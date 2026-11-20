@@ -25,6 +25,10 @@ import type { BloomParams } from './features/bloom.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
+import {
+  createDynamicResolution,
+  inspectorGpuSample
+} from './dynamic-resolution.ts';
 import { createAdditivePass } from './features/additive-pass.ts';
 import {
   cloudsNeedRebuild,
@@ -44,8 +48,21 @@ import {
   frameViewNode,
   VIEW_INPUT
 } from './features/frame-view.ts';
+import {
+  createDofStage,
+  createLensStage,
+  createMotionBlurStage,
+  type LensStage
+} from './features/lens.ts';
+import { createModernOutput } from './features/output-transform.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import { FEATURES } from './features/registry.ts';
+import {
+  createResolve,
+  DEFAULT_TUNABLES,
+  type Resolve,
+  type ResolveTunables
+} from './features/resolve.ts';
 import {
   shadowLevers,
   shadowNeedsRebuild,
@@ -59,9 +76,16 @@ import {
   type FrameSetup,
   sameFrame
 } from './frame-setup.ts';
+import { CLASSIC_LENS, type LensSetup, sameLens } from './lens-setup.ts';
 import { createLightingContributions } from './lighting-contributions.ts';
 import { createOverlayLayers } from './overlay-layers.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
+import {
+  CLASSIC_RESOLVE,
+  graphKeyOf,
+  hasResolveStage,
+  type ResolveSetup
+} from './resolve-setup.ts';
 
 /** A stage over TSL colour nodes. */
 export type PipelineStage = Stage<Node, StageContext>;
@@ -175,6 +199,20 @@ export const createPipeline = ({
   const skyFrame = createSkyFrame();
   /** The debug view of a frame input (`frame.view`; development and debug builds only). */
   const view = { level: 0, stretch: 20, view: 'off' as FrameView };
+  // The resolve and the render scale (T-456, temporal-aa.md and dynamic-resolution.md "As built"): no stage, four
+  // samples and scale 1 in Classic, so the Classic graph and frame are unchanged.
+  let resolveSetup: ResolveSetup = {
+    ...CLASSIC_RESOLVE,
+    msaaSamples: preset.render.msaaSamples
+  };
+  let resolve: Resolve | undefined;
+  let resolveTunables: ResolveTunables = DEFAULT_TUNABLES;
+  let renderScale = 1;
+  const resolution = createDynamicResolution({
+    gpuMs: inspectorGpuSample(renderer),
+    /** The page's monotonic clock. */
+    now: () => performance.now()
+  });
   const pipeline = new RenderPipeline(renderer);
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
@@ -189,11 +227,9 @@ export const createPipeline = ({
       return exactAdditive ? chain.additive.composite(color) : color;
     }
   });
-  stages.add({
-    ...outputFeature.stage,
-    /** The encode, then the overlay layers over the encoded frame (premultiplied, display values). */
-    build: (color: Node) => overlays.composite(outputFeature.stage.build(color))
-  });
+  // The overlay layers are composited over the frame after the `display` slot (T-457), so no display effect (grade,
+  // spatial AA, lens) bends the canvas HUD; with no display stage this is the graph it was.
+  stages.add(outputFeature.stage);
 
   /** The inputs a debug view reads, from the built pieces. */
   const viewInputs = (): FrameViewInputs => ({
@@ -228,12 +264,83 @@ export const createPipeline = ({
     },
     enabled: true,
     id: 'frame-view',
+    // Last of the display slot (lens-effects.md, "Reasoning").
+    order: 20,
     slot: 'display'
+  };
+  // The output and lens part of the frame (T-457, lens-effects.md): what `setLens` built, none in Classic.
+  let lens: LensSetup = CLASSIC_LENS;
+  let modernOutput: ReturnType<typeof createModernOutput> | undefined;
+  const lensStages = new Map<string, LensStage>();
+  /** The motion blur amount and the lens flags the built stages read live. */
+  const motionAmount = { value: 0 };
+  const lensFlags = { aberration: false, distortion: false };
+  /** The camera's aspect for the lens's round radius. */
+  const aspect = {
+    /** The camera's width over height (a perspective camera's `aspect`). */
+    get value() {
+      return (camera as Camera & { readonly aspect?: number }).aspect ?? 1;
+    }
+  };
+  /** Takes a lens stage out of the list and frees it after the next frame. */
+  const dropLensStage = (id: 'dof' | 'lens' | 'motion-blur') => {
+    const old = lensStages.get(id);
+
+    if (old === undefined) return;
+    stages.remove(id);
+    retired.push(old);
+    lensStages.delete(id);
+  };
+  /** Adds a lens stage to its slot. */
+  const addLensStage = (stage: LensStage) => {
+    stages.add({ ...stage, enabled: true });
+    lensStages.set(stage.id, stage);
+  };
+
+  /**
+   * Applies a render scale at a frame boundary (dynamic-resolution.md, "As built"): the scene pass and the additive pass
+   * that shares its depth, the pre-pass at its own scale of it, and the stage's scaled targets. Each distinct scale
+   * reallocates those targets (r187 `PassNode.setSize`), so it changes only between steps.
+   */
+  // spec: docs/modern-rendering/dynamic-resolution.md#as-built-t-456
+  const applyScale = (next: number) => {
+    renderScale = next;
+    chain.feature.scenePass.setResolutionScale(next);
+    chain.additive.setScaleAndSamples(next, resolveSetup.msaaSamples);
+    if (prePass !== undefined && frame.prePassScale !== null) {
+      prePass.update({ scale: frame.prePassScale * next });
+    }
+    resolve?.setScale(next);
+  };
+
+  /** Replaces the resolve stage for the current setup (or removes it); the old one is freed after a frame. */
+  const buildResolve = () => {
+    if (resolve !== undefined) {
+      stages.remove(resolve.stage.id);
+      retired.push(resolve);
+      resolve = undefined;
+    }
+
+    if (hasResolveStage(resolveSetup)) {
+      resolve = createResolve(
+        {
+          camera,
+          /** The current scene pass. */
+          scenePass: () => chain.feature.scenePass
+        },
+        resolveSetup,
+        resolveTunables
+      );
+      resolve.setScale(renderScale);
+      stages.add(resolve.stage);
+    }
   };
 
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
   const rebuild = () => {
-    pipeline.outputNode = stages.compose(chain.feature.scenePass, context);
+    pipeline.outputNode = overlays.composite(
+      stages.compose(chain.feature.scenePass, context) as Node<'vec4'>
+    );
     pipeline.needsUpdate = true;
   };
 
@@ -315,10 +422,32 @@ export const createPipeline = ({
               view: view.view
             }
           }),
+      // Only listed away from the Classic resolve and scale, so the Classic description is unchanged (T-456).
+      ...(graphKeyOf(resolveSetup) === graphKeyOf(CLASSIC_RESOLVE) &&
+      resolveSetup.scaleMode === 'off' &&
+      renderScale === 1
+        ? {}
+        : {
+            resolve: {
+              ...(resolve === undefined
+                ? { stage: false }
+                : { stage: true, ...resolve.describe() }),
+              kind: resolveSetup.kind,
+              renderScale,
+              resolution: resolution.describe(),
+              scenePassSize: {
+                height: chain.feature.scenePass.renderTarget.height,
+                width: chain.feature.scenePass.renderTarget.width
+              },
+              tunables: resolveTunables
+            }
+          }),
       // Only listed while built, so the Classic description is unchanged (T-454).
       ...(sunShadows === undefined ? {} : { shadows: sunShadows.describe() }),
       // Only listed while built, so the Classic description is unchanged (T-460).
       ...(clouds === undefined ? {} : { clouds: clouds.describe() }),
+      // Only listed away from the Classic output and lens, so the Classic description is unchanged (T-457).
+      ...(sameLens(lens, CLASSIC_LENS) ? {} : { lens: { ...lens } }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
       ...(contributions.list().length > 0
         ? { lightingContributions: contributions.list() }
@@ -333,6 +462,8 @@ export const createPipeline = ({
       sunShadows?.detach();
       sunShadows?.dispose();
       clouds?.dispose();
+      resolve?.dispose();
+      for (const stage of lensStages.values()) stage.dispose();
       pyramid?.dispose();
       prePass?.dispose();
       chain.additive.dispose();
@@ -359,10 +490,18 @@ export const createPipeline = ({
       ...(pyramid === undefined
         ? {}
         : { 'depth-pyramid': pyramid.ownedResources() }),
+      ...(resolve === undefined ? {} : { resolve: resolve.ownedResources() }),
       ...(sunShadows === undefined
         ? {}
         : { 'sun-shadows': sunShadows.ownedResources() }),
-      ...(clouds === undefined ? {} : { clouds: clouds.ownedResources() })
+      ...(clouds === undefined ? {} : { clouds: clouds.ownedResources() }),
+      // Listed only while built, so the Classic record is unchanged (T-457).
+      ...Object.fromEntries(
+        [...lensStages.values()].map((stage) => [
+          stage.id,
+          stage.ownedResources()
+        ])
+      )
     }),
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -387,6 +526,12 @@ export const createPipeline = ({
     },
     /** Renders the frame through the stages (the overlay layers included). */
     render: () => {
+      // The render scale for this frame, from the last frames' samples (Off and Classic: always 1, nothing read).
+      const nextScale = resolution.frame();
+
+      if (nextScale !== renderScale) applyScale(nextScale);
+      // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
+      chain.feature.markFresh();
       // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
       clouds?.frame(skyFrame);
       pipeline.render();
@@ -396,10 +541,52 @@ export const createPipeline = ({
         retired = [];
       }
     },
+    /** The run-time render scale (modes, controller, trace); the `dynamicResolution` levers drive its debug values. */
+    resolution,
     /** Whether any additive particle is alive this frame; the accumulation pass is skipped while none is (ADR 0022). */
     setAdditiveActive: (alive: boolean) => {
       additiveActive = alive;
       chain.additive.setActive(alive);
+    },
+    /**
+     * Builds, keeps or drops the Modern sky and clouds (T-460) for a resolved Clouds quality level, at a frame boundary.
+     * The same technique is live; another one replaces them, the replaced ones (and their `lighting` contribution) leave
+     * now and are disposed after the next frame (ADR 0018 Decision 5). `undefined` (Classic) puts the painted sky back.
+     */
+    // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+    setClouds: (next: CloudsParams | undefined) => {
+      if (next === undefined && clouds === undefined) return undefined;
+
+      if (
+        next !== undefined &&
+        clouds !== undefined &&
+        !cloudsNeedRebuild(clouds.params(), next)
+      ) {
+        return clouds.update(next);
+      }
+
+      if (clouds !== undefined) {
+        const old = clouds;
+
+        contributions.remove(old.contribution.id);
+        inputs.delete('skyCube');
+        retired.push(old);
+        clouds = undefined;
+      }
+
+      if (next !== undefined) {
+        clouds = createClouds(
+          { camera, host: skyHost, renderer, scene, sun: lighting.sun },
+          next
+        );
+        contributions.add(clouds.contribution);
+        inputs.set('skyCube', cubeTexture(clouds.cubeTexture));
+      }
+
+      applyLighting();
+      rebuild();
+
+      return undefined;
     },
     /** Turns the additive particles' exact accumulation on or off (ADR 0022) and rebuilds the graph. */
     setExactAdditive: (enabled: boolean) => {
@@ -527,11 +714,11 @@ export const createPipeline = ({
         inputs.delete('prePassDepth');
         inputs.delete('prePassNormal');
       } else if (prePass !== undefined && next.prePassScale !== null) {
-        prePass.update({ scale: next.prePassScale });
+        prePass.update({ scale: next.prePassScale * renderScale });
       } else if (next.prePassScale !== null) {
         prePass = prePassFeature.create(
           { camera, scene },
-          { scale: next.prePassScale }
+          { scale: next.prePassScale * renderScale }
         );
         inputs.set('prePassDepth', prePass.inputs.depth);
         inputs.set('prePassNormal', prePass.inputs.normal);
@@ -585,6 +772,74 @@ export const createPipeline = ({
       return undefined;
     },
     /**
+     * Builds the output transform and the lens stages a resolved mix asks for (T-457, lens-effects.md), at a frame
+     * boundary after `setFrame`: the Modern curve in the `output` stage, depth of field and motion blur in the
+     * `resolve` slot, the lens in `display`. A changed technique replaces its stage (the old one is freed after the next
+     * frame); a live value (the motion blur amount, the lens flags) only writes its uniform. The same setup changes
+     * nothing, so all-classic builds nothing. Motion blur needs the frame's `velocity` input.
+     */
+    // spec: docs/modern-rendering/lens-effects.md
+    setLens: (next: LensSetup) => {
+      if (next.motionBlur > 0 && inputs.get('velocity') === undefined) {
+        return new Error(
+          'motion blur needs the velocity frame input, which the frame setup has not built'
+        );
+      }
+
+      if (sameLens(next, lens)) return undefined;
+
+      const previous = lens;
+
+      lens = next;
+
+      if (next.output !== previous.output) {
+        if (next.output === 'modern') modernOutput ??= createModernOutput();
+        output.modern = next.output === 'modern' ? modernOutput : undefined;
+      }
+
+      if (
+        next.dof?.kind !== previous.dof?.kind ||
+        next.dof?.scale !== previous.dof?.scale
+      ) {
+        dropLensStage('dof');
+        if (next.dof !== null) {
+          addLensStage(
+            createDofStage(
+              {
+                camera: camera as Camera & { readonly far: number },
+                /** The current scene pass's view Z. */
+                viewZ: () => chain.feature.scenePass.getViewZNode()
+              },
+              next.dof
+            )
+          );
+        }
+      }
+
+      motionAmount.value = next.motionBlur;
+      if (next.motionBlur > 0 && !lensStages.has('motion-blur')) {
+        const velocity = inputs.get('velocity');
+
+        if (velocity !== undefined) {
+          addLensStage(createMotionBlurStage(velocity, motionAmount));
+        }
+      } else if (next.motionBlur === 0) {
+        dropLensStage('motion-blur');
+      }
+
+      lensFlags.aberration = next.aberration;
+      lensFlags.distortion = next.distortion;
+      if ((next.aberration || next.distortion) && !lensStages.has('lens')) {
+        addLensStage(createLensStage(lensFlags, aspect));
+      } else if (!next.aberration && !next.distortion) {
+        dropLensStage('lens');
+      }
+
+      rebuild();
+
+      return undefined;
+    },
+    /**
      * Dev inspector only: changes the `output` stage's tone mapping and output colour space, and rebuilds the graph.
      * ADR 0015 fixes the shipped values (identity, sRGB); this is how a look change is tried before its own ADR.
      */
@@ -595,6 +850,67 @@ export const createPipeline = ({
       output.colorSpace = settings.colorSpace;
       output.toneMapping = settings.toneMapping;
       rebuild();
+    },
+    /**
+     * Applies a resolved setup's resolve and render scale (T-456) at a frame boundary: the scene pass's samples (in place,
+     * with the additive pass that shares its depth), the `resolve` stage when its graph changes (the old one freed after
+     * a frame), the RCAS amount live, and the render-scale mode. The same setup changes nothing, so all-classic builds
+     * nothing. Velocity is the frame backbone's (`setFrame`), which the resolver derives for the temporal family.
+     */
+    // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+    setResolve: (
+      next: ResolveSetup,
+      tunables: ResolveTunables = resolveTunables
+    ) => {
+      if (
+        (next.kind === 'traa' || next.kind === 'taau') &&
+        next.msaaSamples > 0
+      ) {
+        return new Error(
+          `${next.kind} with MSAA draws the raw jittered frame (temporal-aa.md, "Pitfalls")`
+        );
+      }
+
+      if (next.kind === 'traa' && next.scaleMode !== 'off') {
+        return new Error(
+          'traa cannot draw below output size: use taau (temporal-aa.md, "Modes")'
+        );
+      }
+
+      const graphChanged =
+        graphKeyOf(next) !== graphKeyOf(resolveSetup) ||
+        tunables.currentWeight !== resolveTunables.currentWeight ||
+        tunables.maxVelocityPixels !== resolveTunables.maxVelocityPixels;
+      const samplesChanged = next.msaaSamples !== resolveSetup.msaaSamples;
+
+      resolveSetup = next;
+      resolveTunables = tunables;
+
+      if (samplesChanged) {
+        chain.feature.setSamples(next.msaaSamples);
+        chain.additive.setScaleAndSamples(renderScale, next.msaaSamples);
+      }
+
+      if (graphChanged) {
+        // A temporal node builds the scene pass's textures into every material that reads its result (r187
+        // `TRAANode.js:420-424` `setup`), so with the pass's per-render update (`RENDER`, for a same-frame readback; specs
+        // game/shell.md) the scene drew once more for each such pass, and its velocity read previous = current on the
+        // second draw (`VelocityNode` keeps the previous matrix per render). The scene pass now draws once per pipeline
+        // render for every reader (`scene-pass.ts` `markFresh`, T-457, which replaced T-456's switch to `FRAME` here);
+        // the additive particle pass keeps the temporal family's once-per-frame switch.
+        const once = next.kind === 'traa' || next.kind === 'taau';
+
+        chain.additive.setOncePerFrame(once);
+        buildResolve();
+        rebuild();
+      }
+
+      resolve?.setSharpness(next.sharpness);
+      resolution.configure(next);
+
+      if (resolution.scale() !== renderScale) applyScale(resolution.scale());
+
+      return undefined;
     },
     /**
      * Builds, updates or drops the sun's real-time shadow (T-454) for a resolved Shadow quality level, at a frame
@@ -658,56 +974,14 @@ export const createPipeline = ({
 
       return undefined;
     },
-    /**
-     * Builds, keeps or drops the Modern sky and clouds (T-460) for a resolved Clouds quality level, at a frame boundary.
-     * The same technique is live; another one replaces them, the replaced ones (and their `lighting` contribution) leave
-     * now and are disposed after the next frame (ADR 0018 Decision 5). `undefined` (Classic) puts the painted sky back.
-     */
-    // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
-    setClouds: (next: CloudsParams | undefined) => {
-      if (next === undefined && clouds === undefined) return undefined;
-
-      if (
-        next !== undefined &&
-        clouds !== undefined &&
-        !cloudsNeedRebuild(clouds.params(), next)
-      ) {
-        return clouds.update(next);
-      }
-
-      if (clouds !== undefined) {
-        const old = clouds;
-
-        contributions.remove(old.contribution.id);
-        inputs.delete('skyCube');
-        retired.push(old);
-        clouds = undefined;
-      }
-
-      if (next !== undefined) {
-        clouds = createClouds(
-          { camera, host: skyHost, renderer, scene, sun: lighting.sun },
-          next
-        );
-        contributions.add(clouds.contribution);
-        inputs.set('skyCube', cubeTexture(clouds.cubeTexture));
-      }
-
-      applyLighting();
-      rebuild();
-
-      return undefined;
-    },
-    /** Tells the sky about the scene's map once (its mission's horizon, sun and sky box); a built sky keeps its own. */
-    setSkyHost: (host: SkyHost) => {
-      skyHost = host;
-    },
-    /** The record the scene writes each frame before `render`: the render clock and the gameplay wind (T-460). */
-    skyFrame,
     /** Writes tuning values (the `shadows` levers) and applies them to the built cascades, if any. */
     setShadowTuning: (values: Partial<ShadowTuning>) => {
       Object.assign(shadowTuning, values);
       sunShadows?.updateTuning();
+    },
+    /** Tells the sky about the scene's map once (its mission's horizon, sun and sky box); a built sky keeps its own. */
+    setSkyHost: (host: SkyHost) => {
+      skyHost = host;
     },
     /** Turns a stage on or off and rebuilds the output node; an unknown or required stage is an error. */
     setStage: (id: string, enabled: boolean) => {
@@ -731,7 +1005,9 @@ export const createPipeline = ({
       }
     },
     /** Development and debug builds (`shadows` levers): the sun shadow's live tuning, applied by `setShadowTuning`. */
-    shadowTuning: (): Readonly<ShadowTuning> => shadowTuning
+    shadowTuning: (): Readonly<ShadowTuning> => shadowTuning,
+    /** The record the scene writes each frame before `render`: the render clock and the gameplay wind (T-460). */
+    skyFrame
   };
 };
 

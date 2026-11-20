@@ -1,0 +1,100 @@
+# T-455: Modern analytic fog (T-450 wave A)
+
+- **Goal:** G1
+- **Agent:** re-architect (phase worker); a separate re-architect validator judges
+- **Oracle:** PASS when all of these hold, on one tree:
+  1. `cd apps/game && bun test src/render-kit/stack/world-fog-layers.test.ts src/render-kit/stack/world-fog-modern.test.ts src/render-kit/stack/sky-look.test.ts`:
+     0 fail. They pin fog.md's oracles 1 (closed form against a 4,096-step integral on 100 seeded rays, near-horizontal
+     and floor/ceiling-crossing ones included, within 0.001 of transmittance), 2 (monotonic in distance; thinner as the
+     camera rises above a ceiling), 4 (the sun lobe), 5 (the underwater list replaces the filter on the frame the eye
+     crosses, never both), 7 (each map seeded from its mission: swamp floor 10 m and ceiling 41 m; world_4 190 to
+     197 m; metalworld_2 0 to 20 m; world_1 the distance layer only) and 8 (Classic reports `original`); the levels'
+     setups (`high`/`ultra` fall back to the march and say so); three returns to `classic` restoring the same Classic
+     node, haze values and material state; the levers' identity defaults.
+  2. `cd apps/game && bun test src/render-kit src/scenes/match/world.test.ts src/scenes/match/validation`: 0 fail (the
+     errors of `work/t-183/botzin.patch.exe` missing from the worktree's `work/` are not failures).
+  3. `pnpm --filter @botzin/doc-links start check`: `PASS ... 0 broken`.
+  4. One narrow real-GPU smoke, `apps/game/e2e/modern.ts --scenes feature:fog --poses sightline,valley --no-triggers
+--perf-frames 240 --size 2560x1440 --levers '{"fog.distanceScale":0.3,"fog.ceiling":20,"fog.ceilingFalloff":0.03}'`,
+     adapter not `swiftshader`, at `--settings classic`, `{"volumetricsQuality":"low"}` and
+     `{"volumetricsQuality":"medium"}`: each ends `PASS modern summary`; at `low` and `medium` the feature's frame check
+     passes (every probe panel within 4 levels per channel of the CPU evaluator of the level drawn, the fog growing with
+     distance on both rows, thinner on the 70 m row than the 6 m row at every fogged distance); the worker views the
+     frames.
+- **Attempts:** 1/3
+- **Depends on:** T-453
+
+## Objective
+
+The Modern fog model every Volumetrics level shares (a layer list seeded per map from its mission's fog) drawn per
+fragment by the closed form (`low`) and the march (`medium`), in every material kind, with the sun in-scatter following
+the `sky` levers, the underwater medium in place of the flat filter, levers in the `fog` group, and the seam the fog
+volume replaces; `classic` stays the original fog exactly.
+
+## Done when
+
+- [x] Layer model, seed, CPU evaluators (`world-fog-layers.ts`), TSL evaluators and uniforms
+      (`world-fog-layers-node.ts`), the Modern half of the model (`world-fog-modern.ts`), the feature switching models
+      per level (`features/fog.ts`), wired through `GraphicsTarget.setFog` and `RenderStack.setFog`.
+- [x] Every material kind: fogged materials by the scene node; water, interiors, particles, smoke trails and the skybox
+      by `markModernFog`; blend by the material's blending; the Classic self-fogging consumers read haze 0.
+- [x] Underwater medium (`createUnderwaterSync( host, medium )`); Classic keeps the filter; lava keeps its filter.
+- [x] `fog` levers extended (8 Modern levers, identity at default).
+- [x] Feature scene `?feature=fog` with its frame check; `modern.ts` records a feature's `check()`.
+- [x] Docs: `fog.md` (status, "The Modern fog as built", levers, measured, Covers, r187), `quality-tiers.md`,
+      `specs/game/scenes/validation.md`, `volumetricsQuality.json` (`built`, measured cites).
+- [ ] Validator verdict.
+
+## Notes / evidence
+
+- Runs: `work/t-455/run3-{classic,low,medium}.log`, frames, `perf.json` and `check.json` under
+  `work/t-455/run3-<level>/feature-fog/` (worktree `work/wt/modern-fog`).
+- three.js r187 behaviour found here: `NodeMaterialObserver.needsRefresh` skips the object-group uniform upload of a
+  material with no node properties once its properties stop changing; the scene fog node's uniforms then never reached
+  such a material after a lever write (`work/t-455/run2-*` predecessors, and an ad-hoc session: the probe panels kept
+  the first frame's fog). The layer uniforms are in the render group. The Classic fog's object-group uniforms (`start`,
+  `span`, the bands) have the same gap for plain materials: the `fog.distanceScale` lever does not reach a plain
+  `MeshBasicNodeMaterial` in Classic (seen on the feature scene's panels). Not changed here (Classic).
+
+## Questions
+
+- 2026-11-20, for the orchestrator: `fog.marchSteps` is a tier value in `fog.md` but not a key of the level file; the
+  brief allowed only `built` flags and measured values there, so it is the `fog.marchSteps` lever (default 12). Add it
+  to `volumetricsQuality.json` (medium 12, high/ultra fallback 16?) when the level schema may change.
+- 2026-11-20: the Classic fog's uniforms (see Notes) do not reach plain node materials after a lever write; a one-line
+  `setGroup(renderGroup)` in `world-fog.ts` would fix it but changes Classic shader bindings. Owner or T-466 to decide.
+
+## Attempt log
+
+### Attempt 1 (re-architect, 2026-11-20)
+
+- **Did:** see "Done when". Shared files touched (small, additive): `graphics-settings.ts` (`setFog?` on the target,
+  called after the frame), `render-stack.ts` (`setFog`, `describeFog`, `fogModel`), `world-fog.ts` (`modern`,
+  `setClassicHaze`; `setFog` also reseeds the layers), `sky-look.ts` (8 levers, `fogTuningOf`, `fog.modern?.setTuning`),
+  `scenes/match/world.ts` (target spread with `setFog`; the underwater sync's medium), `validation/feature.ts` (target,
+  `check` on the seam), `validation/features/registry.ts` (`fog` line, optional `check`), `e2e/modern.ts` (record a
+  feature's check), `underwater-filter.ts`, one `markModernFog` line each in `water.ts`, `interior-materials.ts`,
+  `sky.ts`, `particle-layer.ts`, `smoke-trail.ts`; `world.test.ts` fake; `quality-tiers.md`, `validation.md`.
+- **Result:** oracle 1 PASS (23 tests); oracle 2 PASS (render-kit, world, validation: 0 fail; 2 errors from the missing
+  `work/t-183` exe; `src/scenes/match` also shows T-452's pre-existing `production build` import-boundary failure on
+  `validation/feature.ts` and the paraglide module errors of the sparse worktree, neither from this task); oracle 3: no
+  broken citation (`work/t-455/doc-links.log`: `PASS ... 0 broken`); oracle 4 PASS: `work/t-455/run3-{classic,low,medium}.log` each `PASS modern
+summary` (adapter `nvidia/ampere`), the frame check at `low` and `medium` PASS with every probe within 1 level of the
+  CPU evaluator; frames viewed (`sightline.png`, `valley.png`): fog rising with distance, the 70 m row thinner, the water
+  fogged, the plateau clear before the start.
+- **Measured (2560x1440, RTX 3070, `nvidia/ampere`, the feature scene, scene pass p50, levers as the oracle):** see
+  fog.md "Measured (T-455)": scene pass p50 classic 0.263 ms, low 0.265 ms (+0.002), medium 0.419 ms (+0.156); written
+  into `volumetricsQuality.json`'s `low` and `medium` cites.
+- **Decisions to check:** the distance layer's density leaves 1 % at the visible distance (far plane hidden) and has no
+  height term by default (the Classic fog has none; `fog.ceiling*` levers add one); volume layers take `fogColor`, not
+  `fogVolumeColor` (binary evidence, `FOG_VOLUME_COLOUR_USED`); the sky's Classic bans stay under the Modern fog;
+  `skyAffect` 0.35 over the whole box (no horizon weighting); the start is a hard step, not a ramp; a material created
+  after a level change is fogged only from the next change (explosions' lazily added layers); particles are fogged
+  under Modern though Classic leaves them unfogged; underwater switches with no blend (fog.md oracle 5 asks for none).
+- **Unverified (for the batch run):** the sinks (world_1, swamp, world_4, metalworld_2) at `low`/`medium`: the real
+  terrain, interiors, water, particles, sky and bans under the layers; the underwater medium on the GPU (only the Bun
+  sync test); the seeded look against the reference frames; `high`/`ultra` on the GPU; a level change back to Classic on
+  the GPU (only the Bun lifecycle test) and `renderer.info` back to baseline; the Classic suite and e2e (Classic code
+  paths unchanged except `setFog` bookkeeping and the target spread); the allocation profile (no per-frame work added:
+  the underwater sync reads `fogModel()`, a string, each frame); lightning, breathing and rain fog (not built).
+- **Next:** the validator.

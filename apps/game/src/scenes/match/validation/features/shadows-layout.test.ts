@@ -2,7 +2,12 @@
 // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
 import { describe, expect, test } from 'bun:test';
 
-import { COLUMN_HEIGHT, groundHeight, probePoints, shadowOnGround } from './shadows-layout.ts';
+import {
+  COLUMN_HEIGHT,
+  groundHeight,
+  probePoints,
+  shadowOnGround
+} from './shadows-layout.ts';
 
 /** The unit vector toward a sun at `elevation` degrees whose light travels toward +x. */
 const toSunAt = (elevation: number) => {
@@ -40,7 +45,14 @@ describe('the shadows scene layout', () => {
 
     expect(probes.inside[0]).toBeCloseTo(0.45 * length, 1);
     expect(probes.inside[1]).toBeCloseTo(0, 6);
-    expect(Math.hypot(probes.outside[0] - probes.inside[0], probes.outside[1] - probes.inside[1])).toBeCloseTo(4, 6);
-    expect(probes.outside[2]).toBe(groundHeight(probes.outside[0], probes.outside[1]));
+    expect(
+      Math.hypot(
+        probes.outside[0] - probes.inside[0],
+        probes.outside[1] - probes.inside[1]
+      )
+    ).toBeCloseTo(4, 6);
+    expect(probes.outside[2]).toBe(
+      groundHeight(probes.outside[0], probes.outside[1])
+    );
   });
 });

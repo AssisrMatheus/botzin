@@ -18,11 +18,11 @@ export type CloudKind = (typeof CLOUD_KINDS)[number];
 
 /** What a Clouds quality level builds: the Modern sky under one cloud technique; `undefined` at `classic`. */
 export type CloudsParams = {
-  /** The cloud map's side, texels (clouds.md section 3: 1024). */
-  readonly mapSize: number;
-  readonly kind: CloudKind;
   /** The sky cube's face size published as the `skyCube` frame input (clouds.md section 9: 64 to 128). */
   readonly cubeSize: number;
+  readonly kind: CloudKind;
+  /** The cloud map's side, texels (clouds.md section 3: 1024). */
+  readonly mapSize: number;
   /** High's sky map side (512) and Ultra's march scale (a quarter of the frame per axis); 0 when unused. */
   readonly volumeSize: number;
 };

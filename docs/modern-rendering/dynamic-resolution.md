@@ -1,6 +1,7 @@
 # Dynamic resolution
 
-> **Status:** Planned
+> **Status:** Built (T-456): the modes, the controller, its levers and trace, the frame cap. Production timestamps
+> (ADR D) and the first-run choice are deferred. See "As built (T-456)"
 
 A controller that lowers the scene's render size when the GPU is over budget and raises it again when there is room.
 The output size, the HUD and the canvas never change. How the smaller image is brought back to output size is on
@@ -23,11 +24,11 @@ renders fewer pixels ([`frame.md`](frame.md), "GPU budget").
 
 ## The signals a browser gives
 
-| Signal                              | What it is                                                                                                        | Limits                                                                                                                                                                          |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GPU pass time (`timestamp-query`)   | Per render pass and compute call, through `renderer.resolveTimestampsAsync` (`three-renderer` `Renderer.js:3018`) | Optional WebGPU feature, present on about 99% of surveyed WebGPU browsers (`web3dsurvey-ts-all`). Quantised to 100 µs in Chrome. Arrives one or more frames late (`chrome-121`) |
-| `requestAnimationFrame` interval    | Time between presented frames                                                                                     | Locked to the display's refresh: a frame that fits reports exactly one interval, so spare capacity is invisible (`mdn-raf`)                                                     |
-| `performance.now()` around the draw | CPU time spent building and submitting the frame                                                                  | 100 µs resolution, 5 µs when cross-origin isolated (`mdn-perf-now`). Says nothing about the GPU                                                                                 |
+| Signal                              | What it is                                                                                                                | Limits                                                                                                                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GPU pass time (`timestamp-query`)   | Per render pass and compute call, through `renderer.resolveTimestampsAsync` (`three-renderer` `Renderer.js:3369` in r187) | Optional WebGPU feature, present on about 99% of surveyed WebGPU browsers (`web3dsurvey-ts-all`). Quantised to 100 µs in Chrome. Arrives one or more frames late (`chrome-121`) |
+| `requestAnimationFrame` interval    | Time between presented frames                                                                                             | Locked to the display's refresh: a frame that fits reports exactly one interval, so spare capacity is invisible (`mdn-raf`)                                                     |
+| `performance.now()` around the draw | CPU time spent building and submitting the frame                                                                          | 100 µs resolution, 5 µs when cross-origin isolated (`mdn-perf-now`). Says nothing about the GPU                                                                                 |
 
 GPU pass time is the primary signal. The port already creates the renderer with timestamp tracking for the
 Inspector and `test:perf` (`best-practices/threejs.md`, "GPU compute and timing"). The production build needs the
@@ -40,20 +41,20 @@ frames, so it probes: step up after a quiet period, step back on the first miss.
 ## What changing resolution costs in three.js r186
 
 - `scenePass.setResolutionScale( s )` is the right control: it resizes that pass's targets only (`three-pass`
-  `PassNode.js:497-503`). `renderer.setPixelRatio` resizes the canvas and with it every target in the chain
+  `PassNode.js:526-534` in r187). `renderer.setPixelRatio` resizes the canvas and with it every target in the chain
   (`three-canvastarget` `CanvasTarget.js:136-144`), and is never called per frame.
 - Every distinct scale **reallocates** the pass's attachments: `setSize` disposes and re-creates colour, emissive,
-  velocity and depth (`three-pass` `PassNode.js:935-943`). At 1920x1080 that is about 33 MB of half-float colour,
+  velocity and depth (`three-pass` `PassNode.js:994-1003` in r187). At 1920x1080 that is about 33 MB of half-float colour,
   velocity and depth per change (arithmetic). There is no viewport-inside-a-fixed-target mode, which is what Unreal
   and the classic Intel design use to make changes free (`ue-dynres`, `binks-2011-gamedev`).
 - So the scale moves in **a few fixed steps**, rarely, never continuously.
 - `TRAANode` re-seeds its history on any size change; `TAAUNode` keeps its output-size history (`three-traa`
-  `TRAANode.js:389-399`, `three-taau`). The temporal family therefore uses `taau` whenever this controller is on.
+  `TRAANode.js:366-375` in r187, `three-taau` `TAAUNode.js:400-421`). The temporal family therefore uses `taau` whenever this controller is on.
 - **Clustered lights.** `ClusteredLightsNode` sizes its grid from the drawing buffer while fragments index tiles by
   `screenCoordinate`; inside a scaled pass those may disagree (code reading, not run: `HYPOTHESIS`). The first task
   that combines the two tests it.
 - A later improvement, if reallocation proves visible: render into a maximum-size target through
-  `PassNode.setViewport` (`three-pass` `PassNode.js:979-1035`) and give the resolve a UV scale. The r186 resolve
+  `PassNode.setViewport` (`three-pass` `PassNode.js:1072` in r187) and give the resolve a UV scale. The r186 resolve
   nodes read the whole texture's size, so this needs a change in them and is out of scope for the first version.
 
 ## Specification
@@ -277,6 +278,46 @@ if (pendingScale !== undefined) {
 }
 ```
 
+## As built (T-456)
+
+Checked against three.js r187. Code: `render-kit/stack/resolve-setup.ts` (`resolveSetupOf`, `resolveRenderScale`),
+`resolution-controller.ts` (the controller), `dynamic-resolution.ts` (modes, signals, levers, trace), `pipeline.ts`
+(`applyScale` at the frame boundary), `engine/frame-limiter.ts` and `engine/loop.ts` (the frame cap).
+
+- **Modes from the settings.** Dynamic resolution on is Auto; otherwise Target resolution below 1 is Fixed, else Off.
+  Classic is Off at scale 1: the pipeline then reads no signal and changes no target.
+- **What a scale change touches**: the scene pass (`setResolutionScale`), the additive particle pass that shares its
+  depth texture, the pre-pass at its own scale times the render scale, and the resolve stage's scaled targets (TAAU's
+  beauty when a stage before it changed the colour, FSR 1's input). The canvas and the HUD overlay layers never change.
+- **Signals.** In a debug session with `?inspector`, the sample is the newest resolved Inspector frame's GPU time,
+  summed over its passes but shadow and fog-volume ones (`inspectorGpuSample`); a frame whose timestamps are still in
+  flight is skipped. Without the Inspector (production today; timestamps in production are ADR D, deferred) the sample
+  is the frame interval, with the fallback's undo-and-hold rule. The refresh rate is estimated as the shortest frame
+  interval of each 120-frame block and caps the target.
+- **Controller** as specified above, with corrections its tests found: the window does not fill during a cooldown (the
+  sketch above wrote past its 30-entry array while cooling down), and a frame counts as CPU-bound only when it has a GPU
+  sample; a window mostly CPU-bound holds. Oracle addition 1's "alternating 0.9 and 1.0 times the budget" steps down
+  under this page's own rule (its 90th percentile, 1.0, is above 0.95), so the test alternates 0.8 and 0.9, inside the
+  hysteresis band.
+- **Levers** (group `dynamicResolution`, debug builds): `forceStep` (-1, or a step index for oracle addition 2),
+  `minStep`, `maxStep`, and `loadMs`: synthetic GPU milliseconds at scale 1 added to the sample in proportion to the
+  pixel count, so a controller trace can be driven without a heavy scene.
+- **Trace.** The last 600 decisions (frame, scale, sample, reason) sit in typed arrays; `pipeline.describe()` lists them
+  under `resolve.resolution.trace`, so `window.botzin.perf.snapshot().pipeline` carries them. The description gains
+  `resolve` only away from the Classic resolve and scale.
+- **Idle.** The controller idles 60 frames after a switch to Auto; "after a restart" holds because a restart builds a
+  new pipeline.
+
+### Frame cap, as built (T-456)
+
+Limit fps caps the engine loop at Target fps (`loop.setFrameCap`, attached by the match definition from its graphics
+settings, so the sink and the feature scenes have it too). An animation-loop callback that comes before the next
+deadline (less 2 ms of slack) delivers nothing and leaves the loop's clock alone; the deadline moves by one interval per
+delivered frame, so the average rate is the cap, and restarts from now after a stall. The next delivered frame's delta
+covers the whole time since the last one, so a scene's fixed-step simulation runs the same ticks per second and its
+interpolation reads the same clock (`frame-limiter.test.ts`: 60 on 144 Hz delivers 598 to 602 frames in 10 s; the
+32 ms tick count differs by at most one from the uncapped run). The manual clock is never capped.
+
 ## First-run choice
 
 The controller covers the last 2x of performance. The settings cover the rest, and are chosen once
@@ -311,7 +352,9 @@ adopts the settings model ([`roadmap.md`](roadmap.md)).
 
 ## Oracle additions
 
-Beyond the shared oracles in [`frame.md`](frame.md):
+Beyond the shared oracles in [`frame.md`](frame.md). T-456 ran 1 and the unit half of 4 (`resolution-controller.test.ts`,
+`resolve-setup.test.ts`, `dynamic-resolution.test.ts`) and a load-driven trace on the GPU; 2, 3, the browser half of 4
+and 5 are open:
 
 1. **Controller unit tests** (Bun, no GPU): a constant sample at 1.2 times the budget steps down once per window
    until the minimum; at 0.5 times it steps up after three windows; a sample alternating between 0.9 and 1.0 times
@@ -328,3 +371,10 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    turn changes the scene pass's target size as the mode says, and Auto to Fixed keeps the controller's last scale.
 5. **CPU-bound guard.** With an artificial CPU delay injected by a lever and GPU time under budget, the scale does
    not change over 600 frames.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/resolution-controller.ts` the controller
+- `apps/game/src/render-kit/stack/dynamic-resolution.ts` the modes, signals, levers and trace at run time
+- `apps/game/src/render-kit/stack/features/additive-pass.ts` `setScaleAndSamples`, `setOncePerFrame`
+- `apps/game/src/engine/frame-limiter.ts` the frame cap

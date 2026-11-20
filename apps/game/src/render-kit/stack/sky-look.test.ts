@@ -8,6 +8,7 @@ import {
   fogLookLevers,
   fogLookParams,
   fogOf,
+  fogTuningOf,
   hexToRgb,
   lightingOf,
   type MissionFog,
@@ -18,6 +19,7 @@ import {
   weatherLookParams,
   windInto
 } from './sky-look.ts';
+import { IDENTITY_TUNING } from './world-fog-layers.ts';
 
 /** world_1's `Sun` (`world_1.mis:49-54`). */
 const SUN: MissionSun = {
@@ -44,9 +46,28 @@ describe('the render-side sky levers', () => {
     expect(fogOf(FOG, fogLookLevers.defaults)).toEqual(FOG);
   });
 
+  // spec: docs/modern-rendering/time-of-day-weather.md#13-sun-colour-per-altitude-anchored-to-the-missions-sun
+  test('a lowered sun reddens and dims through the atmosphere; the mission elevation keeps its colour (T-460)', () => {
+    const dusk = lightingOf(SUN, {
+      ...skyLookLevers.defaults,
+      elevationOffset: 3 - SUN.elevation
+    });
+    const same = lightingOf(SUN, {
+      ...skyLookLevers.defaults,
+      azimuthOffset: 40
+    });
+
+    expect(same.color).toEqual(SUN.color);
+    expect(dusk.color[0] / dusk.color[2]).toBeGreaterThan(
+      (SUN.color[0] / SUN.color[2]) * 2
+    );
+    expect(dusk.color[1]).toBeLessThan(SUN.color[1]);
+  });
+
   test('offsets, multipliers and scales move the sun and the fog', () => {
     const lighting = lightingOf(SUN, {
       ...skyLookLevers.defaults,
+      atmosphereSun: false,
       azimuthOffset: 90,
       elevationOffset: 200,
       sunColour: '#ff0000',
@@ -115,10 +136,14 @@ describe('the render-side sky levers', () => {
     weatherLookParams.windOverride = true;
 
     const unbind = bindSkyLookLevers(binder as never, {
-      fog: { /** Records the fog. */
-      setFog: (fog) => fogs.push(fog) },
-      lighting: { /** Records the light. */
-      setSunLight: (light) => applied.push(light) },
+      fog: {
+        /** Records the fog. */
+        setFog: (fog) => fogs.push(fog)
+      },
+      lighting: {
+        /** Records the light. */
+        setSunLight: (light) => applied.push(light)
+      },
       missionFog: FOG,
       missionSun: SUN
     });
@@ -147,13 +172,21 @@ describe('the render-side sky levers', () => {
     const calls: string[] = [];
 
     applySkyLook({
-      fog: { /** Records the call. */
-      setFog: () => calls.push('fog') },
-      lighting: { /** Records the call. */
-      setSunLight: () => calls.push('sun') },
+      fog: {
+        /** Records the call. */
+        setFog: () => calls.push('fog')
+      },
+      lighting: {
+        /** Records the call. */
+        setSunLight: () => calls.push('sun')
+      },
       missionFog: FOG,
       missionSun: SUN
     });
     expect(calls).toEqual(['sun', 'fog']);
   });
+});
+
+test('the fog levers tune the Modern layers, the identity at their defaults (T-455)', () => {
+  expect(fogTuningOf(fogLookLevers.defaults)).toEqual(IDENTITY_TUNING);
 });

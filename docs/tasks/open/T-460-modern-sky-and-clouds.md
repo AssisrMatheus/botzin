@@ -63,10 +63,13 @@ real-GPU timing under load (Claude in Chrome) is left to the batch run.
 
 ## Questions
 
-- 2026-11-20: the ground's sun colour stays the mission's when the `sky` levers move the sun (only the clouds take the
-  anchored colour, `time-of-day-weather.md` 1.3); the fog colour likewise stays the mission's at dusk, so clouds near the
-  horizon blend toward a day grey at a low sun. Both belong to the fog (T-455) and ambient (T-458) phases' anchoring;
-  orchestrator to route.
+- 2026-11-20, settled in the merge with `modern-rendering`: **the ground's sun colour now follows a lever-moved sun**
+  through the atmosphere (`sky.atmosphereSun`, on by default: `Sun.color x T( 0, mu ) / T( 0, mu0 )`, exactly the
+  mission's colour at the mission's elevation, so every default frame is unchanged); T-455's Modern fog in-scatter reads
+  the light's colour, so it follows too. **Still open, not this phase's:** the fog's base colour (T-455 seeds it from the
+  mission, `seedFogLook`) does not follow the sun, so clouds near the horizon blend toward a day grey at dusk; and the
+  `fog` levers do not reach the feature stage's plain node materials, the cause T-455 recorded in its Questions (the
+  Classic fog's uniforms lack `setGroup( renderGroup )`, a Classic shader-binding change for the owner or T-466).
 
 ## Attempt log
 

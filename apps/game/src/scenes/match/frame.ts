@@ -202,10 +202,12 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
     // The GUI goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
     hud.render(snapshot);
     // The sky's clock and the gameplay wind, as the wind arrow reads them (T-460; read only, field stores).
-    pipeline.skyFrame.seconds = cells.clock.seconds;
-    pipeline.skyFrame.windX = windDirection[0];
-    pipeline.skyFrame.windY = windDirection[1];
-    pipeline.skyFrame.windSpeed = windSpeed;
+    const sky = pipeline.skyFrame;
+
+    sky.seconds = cells.clock.seconds;
+    sky.windX = windDirection[0];
+    sky.windY = windDirection[1];
+    sky.windSpeed = windSpeed;
     pipeline.render();
   };
 

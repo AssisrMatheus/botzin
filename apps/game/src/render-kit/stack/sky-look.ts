@@ -14,8 +14,10 @@ import { defineLevers } from '@botzin/levers/schema';
 
 import type { EngineLevers } from '../../engine/engine.ts';
 import type { LightingDesc } from './scene-lighting.ts';
+import type { FogLayerTuning } from './world-fog-layers.ts';
 
 import { sunDirectionFromAngles } from '../world/world-environment.ts';
+import { transmittanceToSun } from './features/clouds/sky-time-math.ts';
 
 /** The `sky` group: the sun and the ambient term relative to the mission's `Sun`, and the cloud layers' cover and speed. */
 // spec: docs/specs/game/scenes/validation.md#render-levers
@@ -29,6 +31,10 @@ export const skyLookLevers = defineLevers(
     ambientIntensity: {
       cite: "scales the mission's `Sun.ambient` (1 = the mission's; T-452)",
       number: [1, 0, 4, 0.05]
+    },
+    atmosphereSun: {
+      cite: "the sun's colour through the atmosphere when the elevation lever moves it: Sun.color x T( 0, mu ) / T( 0, mu0 ), 1 at the mission's sun (time-of-day-weather.md 1.3, ADR 0025 R1); off keeps the mission's colour at every elevation (T-460)",
+      flag: true
     },
     azimuthOffset: {
       cite: "degrees added to the mission's `Sun.azimuth` (`sunDirectionFromAngles`, stock `sun.cc:88-99`); 0 = the mission's (T-452)",
@@ -69,18 +75,55 @@ export const skyLookLevers = defineLevers(
   }
 );
 
-/** The `fog` group: the haze's distances and colour relative to the mission's `Sky`. */
+/**
+ * The `fog` group: the haze's distances and colour relative to the mission's `Sky` (both models: the Modern layers are
+ * seeded from them), and the Modern layer fog's own values (T-455; Volumetrics quality above `classic` only, identity at
+ * their defaults: `world-fog-layers.ts` `IDENTITY_TUNING`).
+ */
 // spec: docs/specs/game/scenes/validation.md#render-levers
+// spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
 export const fogLookLevers = defineLevers(
   'fog',
   {
+    anisotropy: {
+      cite: "Modern fog: the Henyey-Greenstein `g` of every map layer (the seeds' 0.6; fog.md 'Phase'); toward the sun the fog glows more as it rises (T-455)",
+      number: [0.6, -0.3, 0.95, 0.01]
+    },
+    ceiling: {
+      cite: "Modern fog: the distance layer's ceiling height, metres (scene Y = Torque Z), read with `ceilingFalloff` (T-455)",
+      number: [0, -200, 800, 1]
+    },
+    ceilingFalloff: {
+      cite: "Modern fog: the distance layer's thinning per metre above `ceiling`; 0 (the seed) keeps it height-free like the Classic fog (fog.md 'One layer'; T-455)",
+      number: [0, 0, 0.2, 0.001]
+    },
     colour: {
       cite: "multiplies the mission's sRGB-encoded `Sky.fogColor` per channel (white = the mission's); `FogModel.setFog` (T-452)",
       colour: '#ffffff'
     },
+    densityScale: {
+      cite: "Modern fog: scales every map layer's density (1 = the seeded layers; T-455)",
+      number: [1, 0, 8, 0.05]
+    },
     distanceScale: {
       cite: "scales the mission's `Sky.fogDistance`, where the haze starts (1 = the mission's; T-452)",
       number: [1, 0, 4, 0.05]
+    },
+    marchSteps: {
+      cite: "Modern fog: the per-fragment march's steps at `medium` (and `high`/`ultra` until the fog volume), 4 to 16 (fog.md 'Parameters'; T-455)",
+      number: [12, 4, 16, 1]
+    },
+    skyAffect: {
+      cite: "Modern fog: the far fog over the skybox, 0 to 1 (fog.md 'Sky', `godot-env` `fog_sky_affect`; low by default so the painted sky stays; T-455)",
+      number: [0.35, 0, 1, 0.05]
+    },
+    sunWeightScale: {
+      cite: "Modern fog: scales every map layer's sun in-scatter weight (1 = the seeded 0.5; T-455)",
+      number: [1, 0, 10, 0.1]
+    },
+    underwaterDensityScale: {
+      cite: "Modern fog: scales the underwater medium's density (1 = the reference's 0.015 per metre; fog.md 'Underwater'; T-455)",
+      number: [1, 0, 8, 0.05]
     },
     visibleScale: {
       cite: "scales the mission's `Sky.visibleDistance`, where the haze is whole (1 = the mission's); the far plane and the sky box keep the mission's (T-452)",
@@ -181,6 +224,29 @@ const scaled = (base: Rgb, multiplier: Rgb, scale: number): Rgb => [
   base[2] * multiplier[2] * scale
 ];
 
+// spec: docs/modern-rendering/time-of-day-weather.md#13-sun-colour-per-altitude-anchored-to-the-missions-sun
+/**
+ * A ground sun colour carried from the mission's elevation to another through the atmosphere's transmittance (T-460):
+ * the same colour at the mission's own elevation, darker and redder toward the horizon, black below it.
+ */
+const atmosphereScaled = (
+  colour: Rgb,
+  missionElevation: number,
+  elevation: number
+): Rgb => {
+  if (elevation === missionElevation) return colour;
+
+  const radians = Math.PI / 180;
+  const anchor = transmittanceToSun(0, Math.sin(missionElevation * radians));
+  const here = transmittanceToSun(0, Math.sin(elevation * radians));
+
+  return [
+    (colour[0] * here[0]) / Math.max(anchor[0], 1e-6),
+    (colour[1] * here[1]) / Math.max(anchor[1], 1e-6),
+    (colour[2] * here[2]) / Math.max(anchor[2], 1e-6)
+  ];
+};
+
 /**
  * The lighting the `sky` levers ask for over the mission's `Sun`. At the defaults it is the mission's exactly: the same
  * colours and `sunDirectionFromAngles(azimuth, elevation)`, the function the map reader used.
@@ -201,7 +267,13 @@ export const lightingOf = (
       hexToRgb(params.ambientColour),
       params.ambientIntensity
     ),
-    color: scaled(sun.color, hexToRgb(params.sunColour), params.sunIntensity),
+    color: atmosphereScaled(
+      scaled(sun.color, hexToRgb(params.sunColour), params.sunIntensity),
+      sun.elevation,
+      params.atmosphereSun && params.elevationOffset !== 0
+        ? elevation
+        : sun.elevation
+    ),
     direction:
       params.azimuthOffset === 0 && params.elevationOffset === 0
         ? sunDirectionFromAngles(sun.azimuth, sun.elevation)
@@ -214,7 +286,12 @@ export const lightingOf = (
 // spec: docs/specs/game/scenes/validation.md#render-levers
 export const fogOf = (
   fog: MissionFog,
-  params: Readonly<Live<typeof fogLookLevers>>
+  params: Readonly<
+    Pick<
+      Live<typeof fogLookLevers>,
+      'colour' | 'distanceScale' | 'visibleScale'
+    >
+  >
 ): MissionFog => {
   const visibleDistance = fog.visibleDistance * params.visibleScale;
 
@@ -224,6 +301,21 @@ export const fogOf = (
     visibleDistance
   };
 };
+
+/** The Modern layer fog's tuning the `fog` levers ask for (T-455); at the defaults the seeded look exactly. */
+// spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
+export const fogTuningOf = (
+  params: Readonly<Live<typeof fogLookLevers>>
+): FogLayerTuning => ({
+  anisotropy: params.anisotropy,
+  ceiling: params.ceiling,
+  ceilingFalloff: params.ceilingFalloff,
+  densityScale: params.densityScale,
+  marchSteps: params.marchSteps,
+  skyAffect: params.skyAffect,
+  sunWeightScale: params.sunWeightScale,
+  underwaterDensityScale: params.underwaterDensityScale
+});
 
 /**
  * Writes the overridden wind into `direction` (a unit vector, Torque axes) and returns its speed, or returns `undefined`
@@ -247,7 +339,11 @@ export const windInto = (
 
 /** What the look moves: the scene lighting's and the fog model's dev setters. */
 export type SkyLookTargets = Readonly<{
-  fog: { readonly setFog: (fog: MissionFog) => void };
+  fog: {
+    /** The Modern layer fog's tuning (T-455); absent on a target with no Modern fog. */
+    readonly modern?: { readonly setTuning: (tuning: FogLayerTuning) => void };
+    readonly setFog: (fog: MissionFog) => void;
+  };
   lighting: { readonly setSunLight: (light: LightingDesc) => void };
   missionFog: MissionFog;
   missionSun: MissionSun;
@@ -258,6 +354,7 @@ export type SkyLookTargets = Readonly<{
 export const applySkyLook = (targets: SkyLookTargets) => {
   targets.lighting.setSunLight(lightingOf(targets.missionSun, skyLookParams));
   targets.fog.setFog(fogOf(targets.missionFog, fogLookParams));
+  targets.fog.modern?.setTuning(fogTuningOf(fogLookParams));
 };
 
 /** Binds one group over its live record, calling `after` once a write has landed. */

@@ -10,6 +10,7 @@ import type { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 
 import type { GpuContentCache } from '../../../../engine/assets/gpu-cache.ts';
 import type { Disposer } from '../../../../engine/disposer.ts';
+import type { EngineLevers } from '../../../../engine/engine.ts';
 import type { createRenderStack } from '../../../../render-kit/stack/render-stack.ts';
 import type { MapEnvironment } from '../../../../render-kit/world/map-environment.ts';
 import type { FeaturePose } from '../poses.ts';
@@ -26,6 +27,8 @@ export type FeatureDefinition = Readonly<{
 
 /** What a built feature hands back. */
 export type FeatureInstance = Readonly<{
+  /** A frame check the feature runs on itself (T-455's `fog`); the harness records what it returns. */
+  check?: () => Promise<unknown>;
   /** Read-outs for a check (counts, sizes); plain data. */
   describe?: () => unknown;
   /** Named camera poses (eye and target, Torque axes, the original's 90 degrees horizontal); the first is the start. */
@@ -44,6 +47,8 @@ export type FeatureStage = Readonly<{
   /** The engine's GPU content cache, for a feature that leases a shape (the bot of `shadows`, T-454). */
   gpu: GpuContentCache;
   ktx: KTX2Loader;
+  /** The lever binder of a debug session, for a feature's own group (T-456); absent without one. */
+  levers?: EngineLevers;
   /** The map whose `Sun` and `Sky` light the stage (`?map=`, world_1 by default). */
   map: string;
   renderer: WebGPURenderer;
@@ -62,6 +67,12 @@ type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
 export const featureModules = {
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
   caster: () => import('./caster.ts'),
+  /** A sightline over a height drop and a water body, with probe panels (the Modern fog phase, T-455). */
+  fog: () => import('./fog.ts'),
+  /** Checker boards at three depths, glowing spheres and a circling block (the output and lens phase, T-457). */
+  lens: () => import('./lens.ts'),
+  /** Thin high-contrast geometry and alpha-tested grilles against the sky, with a camera pan lever (T-456, anti-aliasing). */
+  resolve: () => import('./resolve.ts'),
   /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
   shadows: () => import('./shadows.ts'),
   /** Open sky over a flat ground and a tall column under the map's sun (the Modern sky and clouds phase, T-460). */

@@ -115,9 +115,15 @@ export const verticalFov = (horizontal: number, aspect: number) =>
  */
 export const MATCH_HORIZONTAL_FOV = 90;
 
-/** Sets the match camera's vertical FOV for its current aspect from the original's horizontal one, and updates the projection. */
-export const applyMatchFov = (camera: PerspectiveCamera) => {
-  camera.fov = verticalFov(MATCH_HORIZONTAL_FOV, camera.aspect);
+/**
+ * Sets the match camera's vertical FOV for its current aspect from a horizontal one (the original's by default; the
+ * player's Camera FOV, T-457), and updates the projection.
+ */
+export const applyMatchFov = (
+  camera: PerspectiveCamera,
+  horizontal: number = MATCH_HORIZONTAL_FOV
+) => {
+  camera.fov = verticalFov(horizontal, camera.aspect);
   camera.updateProjectionMatrix();
 };
 

@@ -39,6 +39,8 @@ phases, with every graphics setting a lever that will later be a user setting.
   `work/modern-rendering/`).
 - **Target: about 70 to 80 fps at 2560x1440 on the host (RTX 3070) with everything at its highest level**, shadows
   allowed at medium to high (replaces the 60 fps all-on rule's number in `frame.md`).
+- **Reflections are not only for water (owner, 2026-11-20):** metal, glass and other reflective materials reflect
+  too, by an amount T-459 decides per material from the original's data (environment-mapped materials first).
 - **Allocation:** canvas rule of `AGENTS.md`; profiled only between grouped phases, never blocking a phase.
 
 ## Settings (levers now, user settings later)
@@ -140,6 +142,13 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
   spreading every exposed seam into the handle (one line in the shell, outside this milestone's scope) would remove the
   workaround.
 
+- 2026-11-20 (T-457): in the real-time lighting model a `MeshStandardNodeMaterial` with an HDR `emissiveNode` (the
+  `lens` feature's glowing spheres) draws light blue instead of its emission, with the curve or without it; the baked
+  model draws it. Left to T-463 (emissives) or a T-453 follow-up: the port's own glowing materials may not use
+  `emissiveNode`, so the match may not show it.
+- 2026-11-20 (T-457): the dev server in a `work/wt/*` worktree does not reload edited modules (Vite's watcher appears
+  to ignore paths under `work/`); restart it after an edit. The harnesses start their own server and are unaffected.
+
 ## Attempt log
 
 ### T-451 (re-architect, 2026-11-20)
@@ -173,6 +182,32 @@ shadows as a fixed-step march on the `lighting` seam's `getShadow`, the `shadows
 and foliage registered as casters, `?feature=shadows` with frame probes. Narrow real-GPU smoke on that scene per level;
 the batch run covers the sinks. READY FOR VALIDATION; details and the unverified list in
 [`T-454`](T-454-modern-sun-shadows.md).
+
+### T-455 (re-architect, 2026-11-20)
+
+Analytic fog built: the layer model seeded per map from its mission (`world-fog-layers.ts`), the closed form (`low`) and
+march (`medium`) in one scene fog node over the lighting's sun, every material kind (marks for water, interiors,
+particles, trails, skybox), the Classic haze held at 0 through its uniforms while Modern draws, the underwater medium in
+place of the water filter, 8 Modern `fog` levers, `high`/`ultra` falling back to the march, and `?feature=fog` with a
+probe-panel frame check. Narrow real-GPU smoke PASS (scene pass +0.002 ms low, +0.156 ms medium at 2560x1440).
+READY FOR VALIDATION; details, shared files and the unverified list in [`T-455`](T-455-modern-analytic-fog.md).
+
+### T-456 (re-architect, 2026-11-20)
+
+Resolve and resolution built: the Anti-aliasing levels (MSAA 4 + FSR 1, + SMAA, TAAU, TRAA) in the `resolve` slot before
+bloom and the HUD overlay composite, RCAS from Resample sharpness, the render scale (Off, Fixed, Auto) with the
+dynamic-resolution controller and its trace, the frame cap in the engine loop, `?feature=resolve` and `e2e/modern.ts
+--mixes`. Narrow real-GPU smoke 8/8 PASS; the temporal family now draws the scene once per frame (it drew twice).
+READY FOR VALIDATION; details, questions and the unverified list in
+[`T-456`](T-456-modern-resolve-and-resolution.md).
+
+### T-457 (re-architect, 2026-11-20)
+
+Output and lens built: ADR 0051 (the reference-fitted Lottes curve on the real-time model, exposure 0.7, no grade
+shipped), `lens-effects.md`, depth of field (gaussian half, bokeh half and full), motion blur, the `lens` display stage,
+Camera FOV and shake through `renderer/camera-taste.ts`, the `lens` lever group, `feature=lens`, `modern.ts --variants`,
+in-slot stage `order`, the canvas HUD composited after `display`, and one scene draw per pipeline render (bloom drew
+the scene twice). READY FOR VALIDATION; details in [`T-457`](T-457-modern-output-and-lens.md).
 
 ### T-460 (re-architect, 2026-11-20)
 

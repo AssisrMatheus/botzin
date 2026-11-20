@@ -21,9 +21,9 @@ asked for through the match's params: the page (`pages/_page-params.ts`) reads `
 session. The match's `resolve`, assets, lever binding and seam exposure are shared. The route is a dynamic import behind
 the build gate, so a production build holds none of the validation code and always plays the match.
 
-| URL                                               | Draws                                    |
-| ------------------------------------------------- | ---------------------------------------- |
-| `?match&debug&inspector&sink&map=<map>`           | the kitchen sink of `<map>`              |
+| URL                                               | Draws                                      |
+| ------------------------------------------------- | ------------------------------------------ |
+| `?match&debug&inspector&sink&map=<map>`           | the kitchen sink of `<map>`                |
 | `?match&debug&inspector&feature=<name>[&map=<m>]` | feature scene `<name>`, lit by `<m>`'s sun |
 
 `&inspector` is needed for per-pass GPU times (below). When the page can load any registered scene, `sink` and
@@ -82,7 +82,8 @@ Inspector under `?inspector` (through the match's own `loadDebugParts`, handed i
 only the match scene imports the Inspector module), and the seam `window.botzin.feature` (`poses()`, `setPose(name)`, `describe()`). `build` adds the
 feature's objects, registers their release on `stage.disposer` and returns its named poses (eye and target, Torque axes,
 `FeaturePose`; the stage places the camera itself, so only the debug seam parses dev-camera text) and an optional
-`update(seconds)`. The shell needs `match`, `net` and `resources` to build `window.botzin`, so the feature scene
+`update(seconds)`. In a debug session the stage also hands `levers`, the binder, for a feature's own lever
+group (unbound on the stage's disposer). The shell needs `match`, `net` and `resources` to build `window.botzin`, so the feature scene
 hands placeholders for the first two and `renderer.info.memory` as `resources()`.
 
 The example is `caster`: a box and a sphere on a 40 m plane, registered with the scene lighting as casters and a
@@ -93,6 +94,24 @@ map's sun and a 5 m mound on a 120 m ground, all casters and receivers, poses `o
 `describe()` gives `probes`: screen fractions of a ground point inside the column's shadow predicted from the live sun
 and one 4 m beside it (`features/shadows-layout.ts`), `null` when off screen; the stage hands the engine's GPU content
 cache as `gpu` for the bot's lease ([`lighting-shadows.md`](../../../modern-rendering/lighting-shadows.md#sun-shadows-as-built)).
+A feature may also return `check()`, a frame check it runs on itself; the seam exposes it as
+`window.botzin.feature.check()` and the harness records its result. `fog` (T-455,
+[`fog.md`](../../../modern-rendering/fog.md#the-modern-fog-as-built)) is a sightline from a plateau over a drop into a
+valley with a water body, and two rows of black probe panels at 120 to 420 m, at 6 m and 70 m; its check reads each
+panel's centre from a 960-pixel-wide frame and compares it with the CPU evaluator of the level drawn (within 4 levels
+per channel), and checks the fog grows with distance and, under a height term, thins on the high row. Poses
+`sightline` and `valley`.
+
+`resolve` (T-456): the anti-aliasing worst cases against the sky, unlit so every lighting level draws them alike:
+two poles and twelve wires 1 to 6 cm thick (sub-pixel at the `far` pose), eight bars 2 to 30 degrees off the
+horizontal, a lattice of light bars, and two alpha-tested grilles of round holes (one turned 45 degrees). Poses
+`front`, `far` and `grille`. Its group `resolveScene` holds `panDegreesPerSecond` (default 0, a still frame): the camera
+turns about the vertical at that rate, for the temporal resolve's motion.
+
+`lens` (T-457, [`lens-effects.md`](../../../modern-rendering/lens-effects.md#oracle)): checker boards at 1.5 m, 10 m
+and 60 to 120 m on a checker ground, three glowing spheres, and a block circling at 40 m/s against the sky; pose
+`front`. The `lens` and `tone` lever groups are bound by the match for every feature scene, and the stage fits the camera to
+the player's Camera FOV (`renderer/camera-taste.ts`).
 
 `sky` (T-460) is the sky and clouds phase's: a 3 km flat ground and a 60 m column, both lit by the real-time Lambert
 model the game's materials use, poses `overview`, `zenith` (straight up), `ground` (straight down from 250 m) and
@@ -107,17 +126,19 @@ restores the mission's look). Every value is relative to the map's own, so the d
 reset returns to it. They drive only what exists today; the Modern phases extend the same groups (T-460 the sky state,
 T-465 the weather). Nothing reads or writes the simulation.
 
-| Lever                                                    | Drives today                                                                                  |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `sky.azimuthOffset`, `sky.elevationOffset`               | the sun direction (`setSunLight`: DTS shading and the lights; the baked terrain light stays) |
-| `sky.sunColour`, `sky.sunIntensity`                      | the sun colour, multiplied and scaled                                                         |
-| `sky.ambientColour`, `sky.ambientIntensity`              | the ambient term                                                                              |
-| `sky.groundShare`                                        | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky |
-| `sky.cloudCover`                                         | the cloud layers' alpha scale (0 hides them)                                                  |
-| `sky.cloudSpeed`                                         | the cloud layers' scroll speed scale                                                          |
-| `sky.turbidity`                                          | Modern sky only (T-460): the `@pmndrs/sky` Mie scale; a write re-bakes the sky                |
-| `fog.distanceScale`, `fog.visibleScale`, `fog.colour`    | the fog model's start, end and colour (`setFog`)                                              |
-| `weather.windOverride`, `weather.windAzimuth`, `windSpeed` | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow) |
+| Lever                                                                                                                                | Drives today                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `sky.azimuthOffset`, `sky.elevationOffset`                                                                                           | the sun direction (`setSunLight`: DTS shading and the lights; the baked terrain light stays)                    |
+| `sky.sunColour`, `sky.sunIntensity`                                                                                                  | the sun colour, multiplied and scaled                                                                           |
+| `sky.ambientColour`, `sky.ambientIntensity`                                                                                          | the ambient term                                                                                                |
+| `sky.groundShare`                                                                                                                    | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky                   |
+| `sky.cloudCover`                                                                                                                     | the cloud layers' alpha scale (0 hides them)                                                                    |
+| `sky.cloudSpeed`                                                                                                                     | the cloud layers' scroll speed scale                                                                            |
+| `sky.turbidity`                                                                                                                      | Modern sky only (T-460): the `@pmndrs/sky` Mie scale; a write re-bakes the sky                                  |
+| `sky.atmosphereSun`                                                                                                                  | on (default): a lever-moved sun's colour through the atmosphere, `Sun.color x T(0, mu) / T(0, mu0)` (T-460); the mission's elevation keeps the mission's colour |
+| `fog.distanceScale`, `fog.visibleScale`, `fog.colour`                                                                                | the fog model's start, end and colour (`setFog`); the Modern distance layer is reseeded from them               |
+| `fog.densityScale`, `sunWeightScale`, `anisotropy`, `ceiling`, `ceilingFalloff`, `skyAffect`, `marchSteps`, `underwaterDensityScale` | the Modern layer fog only (T-455, [`fog.md`](../../../modern-rendering/fog.md#levers-the-fog-group-sky-lookts)) |
+| `weather.windOverride`, `weather.windAzimuth`, `windSpeed`                                                                           | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow)                    |
 
 `sky.cloudCover` and `sky.cloudSpeed` are read by the sky in every scene; at their defaults (1) the match draws bit for
 bit as before. The scene's own group `sink` holds `sink.pose` (a pose name, or `match`), and the triggers
@@ -128,15 +149,15 @@ bit as before. The scene's own group `sink` holds `sink.pose` (a pose name, or `
 `window.botzin.perf` (`debug/perf-snapshot.ts`, `perf-stats.ts`) exists in every debug session whose body describes its
 pipeline (the match, the sink, the feature scenes). `snapshot(frames?)` returns one plain-data record:
 
-| Field                            | From                                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `gpu.passes[]`, `gpu.frameMs`    | the three.js Inspector's resolved frames: per render or compute call, its name and GPU ms (`RendererInspector.js` `resolveTimestamp`), summed per name per frame; `source: 'none'` and `why` without `?inspector` |
-| `cpuFrameMs`, `frameIntervalMs`  | the engine loop's frame metrics (`loop.onMetrics`), a fixed ring of the last 600 frames                |
-| `fps`                            | from the intervals: `mean`, `p50`, `low5` (95th-percentile interval), `low1` (99th)                    |
-| `render`                         | the last frame's `renderer.info.render`: draw calls, triangles, points, lines, render calls            |
-| `memory`                         | `renderer.info.memory`                                                                                  |
-| `renderSize`, `adapter`          | the canvas and pixel ratio; `GPUDevice.adapterInfo`                                                     |
-| `graphics`, `pipeline`           | the resolved settings (`{ id, settings, report }`) and `pipeline.describe()`                            |
+| Field                           | From                                                                                                                                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gpu.passes[]`, `gpu.frameMs`   | the three.js Inspector's resolved frames: per render or compute call, its name and GPU ms (`RendererInspector.js` `resolveTimestamp`), summed per name per frame; `source: 'none'` and `why` without `?inspector` |
+| `cpuFrameMs`, `frameIntervalMs` | the engine loop's frame metrics (`loop.onMetrics`), a fixed ring of the last 600 frames                                                                                                                           |
+| `fps`                           | from the intervals: `mean`, `p50`, `low5` (95th-percentile interval), `low1` (99th)                                                                                                                               |
+| `render`                        | the last frame's `renderer.info.render`: draw calls, triangles, points, lines, render calls                                                                                                                       |
+| `memory`                        | `renderer.info.memory`                                                                                                                                                                                            |
+| `renderSize`, `adapter`         | the canvas and pixel ratio; `GPUDevice.adapterInfo`                                                                                                                                                               |
+| `graphics`, `pipeline`          | the resolved settings (`{ id, settings, report }`) and `pipeline.describe()`                                                                                                                                      |
 
 Summaries are nearest-rank percentiles (`p50`, `p95`, `p99`), mean, min and max. `reset()` empties the windows;
 `samples()` counts them. The probe writes two numbers into fixed rings per frame and allocates nothing else there.
@@ -148,7 +169,7 @@ sinks and `feature:caster`) at `--size` (default 2560x1440) with `--settings` (a
 all-classic) and `--levers` (JSON for `levers.setMany`), takes one frame per pose (`--poses a,b` for some; `--no-triggers` skips the
 trigger frames) (the sink adds `explosion`, and
 `strike` on a storm map) with the DOM over the canvas hidden, checks each is drawn (`modern-frames.ts`: mean luma at
-least 12 and at least half the pixels not dark), fires the triggers through the `sink` levers, then writes the perf
+least 12 and at least half the pixels not dark), fires the triggers through the `sink` levers, records a feature's own `check()` as `check.json` (one verdict), then writes the perf
 snapshot over `--perf-frames` frames (default 300) and checks it complete. `--compare-classic` opens a Classic match at
 the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
 Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on
@@ -159,6 +180,18 @@ cloud-shadow ratio, the horizon band against the mission's fog colour, and (with
 a dusk and a high sun; one `CHECK` line each and `PASS|FAIL modern-sky summary`. A feature scene whose `describe()` has `probes` gets one
 `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
+
+`--mixes 'name=<json>|name=<json>'` (T-456) runs several settings mixes in one page instead of the pose and trigger
+flow: each mix is set over all-classic (a `"levers"` key goes to `levers.setMany`), `--mix-settle` frames are drawn
+(default 64, so a temporal history converges), each pose is taken as `<pose>.<mix>.png` with the edge measure
+(`edgeStats`: pixels whose luma step to the right or lower neighbour is above 150 of 255, a full jump an anti-aliased
+edge spreads over two or more pixels), then `perf.<mix>.json`; a mix with `limitFps` is judged by its fps (within 5 %
+of its target) instead of the GPU record. `--port N` pins the dev server's port.
+
+`--variants FILE` (T-457, `modern-variants.ts`) measures several settings mixes in the same boot: the file is a JSON list
+of `{ name, settings?, levers? }`; for each, after the scene's own frames and snapshot, the harness resets every lever,
+sets every setting to `classic`, applies the variant, takes `<pose>.<name>.png` per pose and `perf.<name>.json`, and
+writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) and one more verdict line.
 
 ## Covers
 
@@ -172,6 +205,9 @@ a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the de
 - `apps/game/src/scenes/match/validation/features/caster.ts` the example feature
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
+- `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature and its frame check
+- `apps/game/src/scenes/match/validation/features/resolve.ts` the anti-aliasing feature (T-456)
+- `apps/game/src/scenes/match/validation/features/lens.ts` the output and lens feature (T-457)
 - `apps/game/src/scenes/match/validation/features/sky.ts` the sky and clouds phase's feature
 - `apps/game/e2e/modern-sky-check.ts` the sky scene's frame checks
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
@@ -179,3 +215,4 @@ a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the de
 - `apps/game/src/debug/perf-stats.ts` its numbers
 - `apps/game/e2e/modern.ts` the harness
 - `apps/game/e2e/modern-frames.ts` the harness's frame numbers
+- `apps/game/e2e/modern-variants.ts` the harness's variants (T-457)

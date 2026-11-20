@@ -22,7 +22,6 @@ import type { FeatureDefinition } from './registry.ts';
 
 import { loadBotModel } from '../../../../render-kit/shapes/shape-template.ts';
 import { BOT_SHAPE_URL } from '../../world.ts';
-import { poseText } from '../poses.ts';
 import {
   COLUMN_HEIGHT,
   COLUMN_SIDE,
@@ -64,24 +63,43 @@ const checkerTexture = () => {
 export const feature: FeatureDefinition = {
   /** Adds the ground, the column, the screen and the bot; everything is released with the scene. */
   build: async ({ camera, disposer, gpu, ktx, scene, stack }) => {
-    const botModel = await loadBotModel(BOT_SHAPE_URL, ktx, stack.lighting, gpu).catch(
-      (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
+    const botModel = await loadBotModel(
+      BOT_SHAPE_URL,
+      ktx,
+      stack.lighting,
+      gpu
+    ).catch((error: unknown) =>
+      error instanceof Error ? error : new Error(String(error))
     );
 
     if (botModel instanceof Error) return botModel;
 
-    const groundGeometry = new PlaneGeometry(GROUND_SIZE, GROUND_SIZE, GROUND_GRID, GROUND_GRID);
+    const groundGeometry = new PlaneGeometry(
+      GROUND_SIZE,
+      GROUND_SIZE,
+      GROUND_GRID,
+      GROUND_GRID
+    );
     const positions = groundGeometry.getAttribute('position');
 
     // The plane lies in its own (x, y); turned flat below, its y is Torque y and its z is height.
     for (let index = 0; index < positions.count; index += 1) {
-      positions.setZ(index, groundHeight(positions.getX(index), positions.getY(index)));
+      positions.setZ(
+        index,
+        groundHeight(positions.getX(index), positions.getY(index))
+      );
     }
 
     groundGeometry.computeVertexNormals();
 
-    const groundMaterial = new MeshStandardNodeMaterial({ color: 0x8a8a7a, roughness: 1 });
-    const solidMaterial = new MeshStandardNodeMaterial({ color: 0xc06040, roughness: 0.8 });
+    const groundMaterial = new MeshStandardNodeMaterial({
+      color: 0x8a8a7a,
+      roughness: 1
+    });
+    const solidMaterial = new MeshStandardNodeMaterial({
+      color: 0xc06040,
+      roughness: 0.8
+    });
     const checker = checkerTexture();
     const screenMaterial = new MeshStandardNodeMaterial({
       alphaTest: 0.5,
@@ -89,7 +107,11 @@ export const feature: FeatureDefinition = {
       roughness: 1,
       side: DoubleSide
     });
-    const columnGeometry = new BoxGeometry(COLUMN_SIDE, COLUMN_HEIGHT, COLUMN_SIDE);
+    const columnGeometry = new BoxGeometry(
+      COLUMN_SIDE,
+      COLUMN_HEIGHT,
+      COLUMN_SIDE
+    );
     const screenGeometry = new PlaneGeometry(6, 4);
     const ground = new Mesh(groundGeometry, groundMaterial);
     const column = new Mesh(columnGeometry, solidMaterial);
@@ -104,14 +126,18 @@ export const feature: FeatureDefinition = {
     // Torque (8, -6), 2.5 m up, turned to face the map's sun (its horizontal direction), so its holes cast a full
     // checker rather than an edge-on sliver.
     screen.position.set(8, 2.5, 6);
-    screen.rotation.y = Math.atan2(stack.lighting.sun.position.x, stack.lighting.sun.position.z);
+    screen.rotation.y = Math.atan2(
+      stack.lighting.sun.position.x,
+      stack.lighting.sun.position.z
+    );
     // Torque (-6, -5) on the flat ground.
     bot.holder.position.set(-6, 0, 5);
     scene.add(ground, column, screen, bot.holder);
 
     const roots = [ground, column, screen, bot.holder];
 
-    for (const root of roots) stack.lighting.register(root, { cast: true, receive: true });
+    for (const root of roots)
+      stack.lighting.register(root, { cast: true, receive: true });
 
     disposer.add(() => {
       for (const root of roots) {
@@ -158,18 +184,22 @@ export const feature: FeatureDefinition = {
           probes:
             probes === undefined
               ? null
-              : { inside: onScreen(probes.inside), outside: onScreen(probes.outside) },
+              : {
+                  inside: onScreen(probes.inside),
+                  outside: onScreen(probes.outside)
+                },
           shadowTip: probes?.tip ?? null,
-          sunElevationDeg: (Math.asin(Math.min(1, torqueToSun[2])) * 180) / Math.PI
+          sunElevationDeg:
+            (Math.asin(Math.min(1, torqueToSun[2])) * 180) / Math.PI
         };
       },
       poses: {
         // Low beside the bot: the contact shadow at its feet and the screen's holes.
-        contact: poseText([-1, -12, 2.5], [-6, -4, 1]),
+        contact: { eye: [-1, -12, 2.5], target: [-6, -4, 1] },
         // Within 25 m of the column's shadow, so every level's cascades reach it (`low` ends at 40 m).
-        near: poseText([2, -14, 12], [10, 8, 0]),
+        near: { eye: [2, -14, 12], target: [10, 8, 0] },
         // High and oblique over the column: its whole shadow, the screen's and the bot's in one frame.
-        overview: poseText([4, -34, 30], [-4, 8, 0])
+        overview: { eye: [4, -34, 30], target: [-4, 8, 0] }
       }
     };
   },

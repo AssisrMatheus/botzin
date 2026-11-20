@@ -3,10 +3,10 @@
   "built": true,
   "cite": {
     "classic": "Classic has no bloom stage: packages/graphics-presets/presets/classic.json features {}",
-    "high": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste",
-    "low": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste",
-    "medium": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste",
-    "ultra": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste"
+    "high": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): bloom chain 0.37 ms at 1, one scene draw per frame after the T-457 fix",
+    "low": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): bloom chain 0.37 ms at 1, one scene draw per frame after the T-457 fix",
+    "medium": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): bloom chain 0.37 ms at 1, one scene draw per frame after the T-457 fix",
+    "ultra": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): bloom chain 0.37 ms at 1, one scene draw per frame after the T-457 fix"
   },
   "control": "slider",
   "id": "bloomIntensity",

@@ -43,7 +43,7 @@ export class RealtimeLambertModel extends PhongLightingModel {
     // with or without the light's shadow map (`getShadow` runs only for a light that casts).
     const getSunTerm = (
       builder as
-        { readonly context?: { readonly getSunTerm?: SunTermHook } } | undefined
+        undefined | { readonly context?: { readonly getSunTerm?: SunTermHook } }
     )?.context?.getSunTerm;
     const lightColor =
       getSunTerm === undefined

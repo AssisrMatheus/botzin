@@ -22,6 +22,11 @@ export type Stage<Value, Context> = {
   readonly build: (previous: Value, context: Context) => Value;
   readonly enabled: boolean;
   readonly id: string;
+  /**
+   * The stage's place inside its slot, lower first (default 0); equal orders keep insertion order. Lets two phases add
+   * stages to one slot in a fixed order (T-457: the resolve, then depth of field and motion blur; the lens last).
+   */
+  readonly order?: number;
   /** A required stage (the scene pass, the output transform) can't be disabled. */
   readonly required?: boolean;
   readonly slot: StageSlot;
@@ -38,15 +43,16 @@ export type StageInfo = {
 /** One slot of the pipeline: the domain a stage works in is a property of its slot. */
 export type StageSlot = (typeof STAGE_SLOTS)[number];
 
-/** Creates the stage list. Stages run slot by slot; inside a slot, in the order they were added. */
+/** Creates the stage list. Stages run slot by slot; inside a slot, by `order`, then in the order they were added. */
 export const createStageList = <Value, Context>() => {
   let stages: readonly Stage<Value, Context>[] = [];
 
-  /** The stages in run order: by slot, then by insertion (the sort is stable). */
+  /** The stages in run order: by slot, then by `order`, then by insertion (the sort is stable). */
   const ordered = () =>
     stages.toSorted(
       (left, right) =>
-        STAGE_SLOTS.indexOf(left.slot) - STAGE_SLOTS.indexOf(right.slot)
+        STAGE_SLOTS.indexOf(left.slot) - STAGE_SLOTS.indexOf(right.slot) ||
+        (left.order ?? 0) - (right.order ?? 0)
     );
 
   /** Adds a stage; a duplicate id is an error, not a replacement. */

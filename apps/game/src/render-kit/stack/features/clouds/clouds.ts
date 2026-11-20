@@ -17,7 +17,6 @@ import {
   HalfFloatType,
   type Mesh,
   type Node,
-  type NodeBuilder,
   type PerspectiveCamera,
   Scene,
   Vector2,
@@ -132,6 +131,8 @@ export type CloudsContext = {
 // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
 export const createClouds = (context: CloudsContext, params: CloudsParams) => {
   const { camera, host, renderer, scene, sun } = context;
+  // The match and feature cameras are perspective; another camera keeps the dome's own radius and a 55 degree FOV.
+  const perspective = camera as Partial<PerspectiveCamera>;
   const missionToSun = towardSun(host.missionSun.direction);
   const missionSine = missionToSun[1];
   const u = createCloudUniforms();
@@ -318,8 +319,7 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
         /** The sun's colour times the cloud shadow at the fragment; any other light keeps its own. */
         getSunTerm: (
           colour: Node<'vec3'>,
-          lightNode: { readonly light?: unknown },
-          _builder: NodeBuilder
+          lightNode: { readonly light?: unknown }
         ) => (lightNode.light === sun ? colour.mul(shadow) : colour)
       },
       id: CLOUD_SHADOW_ID,
@@ -420,10 +420,10 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       // Inside the far plane (the maps' is the sky's visible distance, 500 m on world_1): the depth test still lets
       // only sky pixels pay, and the shell intersection does not depend on the dome's radius.
       dome.mesh.scale.setScalar(
-        (0.9 * ((camera as PerspectiveCamera).far ?? DOME_RADIUS)) / DOME_RADIUS
+        (0.9 * (perspective.far ?? DOME_RADIUS)) / DOME_RADIUS
       );
       renderer.getDrawingBufferSize(size);
-      const fov = (camera as PerspectiveCamera).fov ?? 55;
+      const fov = perspective.fov ?? 55;
 
       u.pixelAngle.value =
         (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(size.y, 1);
@@ -432,10 +432,10 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
 
       renderCubeFace();
     },
-    /** The level now. */
-    params: () => current,
     /** Live resources: maps, the cube, the dome, the sky. */
     ownedResources: () => 6,
+    /** The level now. */
+    params: () => current,
     /** Resolves once the sky compiled and anchored. */
     ready: sky.ready,
     /** A level change within the same technique (none today: every level is its own technique). */

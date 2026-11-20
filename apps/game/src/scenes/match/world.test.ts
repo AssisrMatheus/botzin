@@ -121,7 +121,8 @@ const rig = (events: Events, failing?: Failing) => {
 
       return 'none' as const;
     },
-    objects: [new Object3D()]
+    objects: [new Object3D()],
+    tuning: { sky: { layers: { box: true, clouds: true } } }
   };
   /** Fake: group. */
   const group = (name: string) => {
@@ -197,8 +198,14 @@ const rig = (events: Events, failing?: Failing) => {
       return {
         fog: {
           /** Fake: hazeInto. */
-          hazeInto: () => undefined
+          hazeInto: () => undefined,
+          modern: {
+            /** Fake: setSubmerged. */
+            setSubmerged: () => undefined
+          }
         },
+        /** Fake: fogModel (Classic). */
+        fogModel: () => 'original',
         lighting: {
           objects: [group('light')],
           /** Fake: register. */
@@ -211,7 +218,9 @@ const rig = (events: Events, failing?: Failing) => {
             features.push(next);
 
             return refuse.setFeatures;
-          }
+          },
+          /** Fake: setSkyHost (T-460). */
+          setSkyHost: () => undefined
         }
       };
     },

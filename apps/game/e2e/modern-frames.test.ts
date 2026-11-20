@@ -3,11 +3,24 @@ import { describe, expect, test } from 'bun:test';
 
 import type { Image } from './map-capture.ts';
 
-import { agreement, frameStats, isDrawn, probeLuma } from './modern-frames.ts';
+import {
+  agreement,
+  edgeStats,
+  frameStats,
+  isDrawn,
+  probeLuma
+} from './modern-frames.ts';
 
 /** A frame of one colour. */
-const flat = (width: number, height: number, rgb: readonly number[]): Image => ({
-  data: Uint8Array.from({ length: width * height * 3 }, (_unused, index) => rgb[index % 3] ?? 0),
+const flat = (
+  width: number,
+  height: number,
+  rgb: readonly number[]
+): Image => ({
+  data: Uint8Array.from(
+    { length: width * height * 3 },
+    (_unused, index) => rgb[index % 3] ?? 0
+  ),
   height,
   width
 });
@@ -51,5 +64,38 @@ describe('the modern harness frame numbers', () => {
     // Centre column 4 (black) and 5 (lit) with half 0: one pixel each.
     expect(probeLuma(image, 5 / 9, 0, 0)).toBeCloseTo(100, 6);
     expect(probeLuma(image, 4 / 9, 0, 0)).toBeCloseTo(0, 6);
+  });
+});
+
+// spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+describe('edgeStats', () => {
+  /** A 16x16 grey image with a vertical black/white edge at column 8, hard or spread over `ramp` pixels. */
+  const edge = (ramp: number) => {
+    const data = new Uint8Array(16 * 16 * 3);
+
+    for (let y = 0; y < 16; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        const t =
+          ramp === 0
+            ? x < 8
+              ? 0
+              : 1
+            : Math.min(1, Math.max(0, (x - 8 + ramp / 2) / ramp));
+        const value = Math.round(255 * t);
+
+        data.fill(value, (y * 16 + x) * 3, (y * 16 + x) * 3 + 3);
+      }
+    }
+
+    return { data, height: 16, width: 16 };
+  };
+
+  test('a hard edge has more hard steps than an anti-aliased one', () => {
+    const hard = edgeStats(edge(0));
+    const soft = edgeStats(edge(6));
+
+    expect(hard.hardEdges).toBe(15);
+    expect(soft.hardEdges).toBeLessThan(hard.hardEdges);
+    expect(soft.meanStep).toBeGreaterThan(0);
   });
 });

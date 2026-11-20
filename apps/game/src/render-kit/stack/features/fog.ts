@@ -1,10 +1,39 @@
-import type { Scene } from 'three/webgpu';
+import type { Material, Scene } from 'three/webgpu';
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
+import {
+  type FogSunLight,
+  layerFogNode,
+  modernFogMarkOf
+} from '../world-fog-layers-node.ts';
+import { CLASSIC_FOG, type FogSetup, sameFog } from '../world-fog-layers.ts';
 import { createWorldFogModel, type FogSky, installFog } from '../world-fog.ts';
 
-/** Classic's shared original fog model. */
+/** What the fog reports: Classic's model alone, or the Modern layers with the evaluator drawn and the one asked for. */
+export type FogDescription =
+  | {
+      readonly evaluator: 'closed-form' | 'march';
+      /** Why the drawn evaluator differs from the requested one, when it does. */
+      readonly fallback: null | string;
+      readonly layers: number;
+      readonly model: 'layers';
+      readonly requested: FogSetup['requested'];
+      readonly submerged: boolean;
+    }
+  | { readonly model: 'original' };
+
+/** A material three.js may fog (every node material has `fog`; the base `Material` type does not declare it). */
+type Foggable = Material & { fog?: boolean };
+
+/** A marked material's Classic state, put back when the Modern fog goes. */
+type Kept = { readonly fog: boolean; readonly visible: boolean };
+
+/**
+ * The one fog model (ADR 0015 Decision 6) and its scene attachment: Classic's original fog, or the Modern layer fog a
+ * Volumetrics level above `classic` asks for (T-455, `setModel`).
+ */
+// spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
 export const fogFeature = {
   apply: 'live',
   /**
@@ -14,17 +43,88 @@ export const fogFeature = {
   create: (sky?: FogSky) => {
     const model = createWorldFogModel(sky);
     let scene: Scene | undefined;
+    /** Classic's node: kept while the Modern node is installed, so going back reinstalls the very same node. */
     let node: Scene['fogNode'] = null;
-    /** Releases this feature's node without replacing another feature's fog. */
+    let modernNode: Scene['fogNode'] = null;
+    let setup: FogSetup = CLASSIC_FOG;
+    const kept = new Map<Foggable, Kept>();
+    /** Puts every marked material back to its Classic fog and visibility. */
+    const restoreMarked = () => {
+      for (const [material, state] of kept) {
+        material.fog = state.fog;
+        material.visible = state.visible;
+        material.needsUpdate = true;
+      }
+
+      kept.clear();
+    };
+    /**
+     * Fogs every marked material of the scene with the Modern node (or hides the Classic-only ones). Run on a level
+     * change only, never per frame: a material marked after it waits for the next change (the scene's materials are
+     * built with the map).
+     */
+    const applyMarked = (target: Scene) => {
+      target.traverse((object) => {
+        const owned = (object as { material?: Material | Material[] }).material;
+
+        if (owned === undefined) return;
+
+        for (const material of (Array.isArray(owned)
+          ? owned
+          : [owned]) as Foggable[]) {
+          const mark = modernFogMarkOf(material);
+
+          if (mark === undefined || kept.has(material)) continue;
+
+          kept.set(material, {
+            fog: material.fog === true,
+            visible: material.visible
+          });
+          if (mark === 'classic-only') {
+            material.visible = false;
+          } else {
+            material.fog = true;
+            material.needsUpdate = true;
+          }
+        }
+      });
+    };
+    /** Drops the Modern node, if any, and reinstalls Classic's. */
+    const backToClassic = () => {
+      const installed = modernNode;
+
+      if (installed === null || installed === undefined) return;
+      if (scene?.fogNode === installed) scene.fogNode = node;
+      installed.dispose();
+      modernNode = null;
+      restoreMarked();
+      model.setClassicHaze(true);
+    };
+    /** Releases this feature's nodes without replacing another feature's fog. */
     const dispose = () => {
+      backToClassic();
       node?.dispose();
       if (scene !== undefined && scene.fogNode === node) scene.fogNode = null;
       scene = undefined;
       node = null;
+      setup = CLASSIC_FOG;
     };
     const feature = {
-      /** Reports the selected fog model. */
-      describe: () => ({ model: 'original' as const }),
+      /** Reports the fog drawn: `original`, or the layers with their evaluator and any fallback. */
+      describe: (): FogDescription =>
+        setup.model === 'original' || setup.evaluator === 'classic'
+          ? { model: 'original' }
+          : {
+              evaluator: setup.evaluator,
+              fallback:
+                setup.requested === 'volume'
+                  ? 'the fog volume is not built: the march draws the layers'
+                  : null,
+              layers: Math.min(setup.maxLayers, model.modern.layerSlots()),
+              model: 'layers',
+              requested: setup.requested,
+              submerged: model.modern.submerged()
+            },
       dispose,
       /** Installs this model into its scene after the match has created it. */
       install: (target: Scene) => {
@@ -34,9 +134,47 @@ export const fogFeature = {
         node = target.fogNode;
       },
       model,
-      /** Reports the attached node owned by this feature. */
-      ownedResources: () => (node === null ? 0 : 1),
-      /** The only currently supported fog model is original. */
+      /** Reports the attached nodes owned by this feature. */
+      ownedResources: () =>
+        (node === null ? 0 : 1) + (modernNode === null ? 0 : 1),
+      /**
+       * Draws the fog a resolved Volumetrics level asks for (`world-fog-layers.ts` `fogSetupOf`), at a frame boundary:
+       * `original` is Classic's node and haze, exactly; `layers` installs the layer fog node with its evaluator and
+       * layer cap over the scene lighting's sun, holds the Classic haze at 0 and fogs the marked materials. The same
+       * setup changes nothing; a new one disposes the node it replaces.
+       */
+      // spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
+      setModel: (next: FogSetup, sun: FogSunLight): Error | undefined => {
+        if (scene === undefined)
+          return new Error('the fog is not installed in a scene');
+        if (sameFog(next, setup)) return undefined;
+
+        if (next.model === 'original') {
+          backToClassic();
+          setup = next;
+
+          return undefined;
+        }
+
+        const previous = modernNode;
+
+        modernNode = layerFogNode(
+          model.modern.uniforms,
+          sun,
+          next.evaluator === 'closed-form' ? 'closed-form' : 'march',
+          Math.min(next.maxLayers, model.modern.layerSlots())
+        );
+        scene.fogNode = modernNode;
+        previous?.dispose();
+        model.setClassicHaze(false);
+        applyMarked(scene);
+        setup = next;
+
+        return undefined;
+      },
+      /** The fog setup drawn now. */
+      setup: () => setup,
+      /** The fog parameters are applied through {@link setModel}. */
       update: (): Error | undefined => undefined
     };
     return feature satisfies FeatureInstance<{ readonly model: 'original' }>;

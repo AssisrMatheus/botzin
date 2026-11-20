@@ -59,12 +59,22 @@ export const probePoints = (toSun: readonly [number, number, number]) => {
   const along = [tip[0] * PROBE_ALONG, tip[1] * PROBE_ALONG] as const;
   const length = Math.hypot(tip[0], tip[1]);
   // The horizontal perpendicular to the shadow, toward +x of it.
-  const side = length > 0 ? ([tip[1] / length, -tip[0] / length] as const) : ([1, 0] as const);
-  const outside = [along[0] + side[0] * PROBE_SIDE, along[1] + side[1] * PROBE_SIDE] as const;
+  const side =
+    length > 0
+      ? ([tip[1] / length, -tip[0] / length] as const)
+      : ([1, 0] as const);
+  const outside = [
+    along[0] + side[0] * PROBE_SIDE,
+    along[1] + side[1] * PROBE_SIDE
+  ] as const;
 
   return {
     inside: [along[0], along[1], groundHeight(along[0], along[1])] as const,
-    outside: [outside[0], outside[1], groundHeight(outside[0], outside[1])] as const,
+    outside: [
+      outside[0],
+      outside[1],
+      groundHeight(outside[0], outside[1])
+    ] as const,
     tip
   };
 };

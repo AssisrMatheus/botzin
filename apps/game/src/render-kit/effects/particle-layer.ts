@@ -56,6 +56,8 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
+import { markModernFog } from '../stack/world-fog-layers-node.ts';
+
 /**
  * T-154: 1 feeds an additive layer's colour as the encoded value the original blends, 0 as its linear light. The original
  * blends every pass into an 8-bit sRGB-encoded framebuffer (`docs/research/sky-water.md`, "Framebuffer space"), so the
@@ -238,6 +240,8 @@ export const createParticleLayer = ({
   material.depthTest = true;
   material.side = DoubleSide;
   material.fog = false;
+  // T-455: under the Modern fog the particles are fogged by their blending (additive: `c x T`).
+  markModernFog(material, 'fog');
   material.toneMapped = false;
   if (useInverseAlpha) {
     material.blending = CustomBlending;

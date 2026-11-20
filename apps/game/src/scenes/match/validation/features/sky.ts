@@ -71,14 +71,14 @@ export const feature: FeatureDefinition = {
         groundSize: SKY_GROUND_SIZE
       }),
       poses: {
-        // Looking up and along: the sky, the clouds and the column against them.
-        overview: { eye: [0, -120, 8], target: [0, 40, 60] },
-        // Straight up (a hair off the pole so `lookAt` keeps an up axis): the cover check.
-        zenith: { eye: [0, 0, 2], target: [0.01, 0.01, 1000] },
         // Straight down from 250 m (inside the maps' 300 m fog start): the cloud-shadow check.
         ground: { eye: [0, -1, 250], target: [0, 0, 0] },
         // Along the horizon to the east, the column out of view: the horizon colour check.
-        horizon: { eye: [0, 0, 2], target: [1000, 0, 20] }
+        horizon: { eye: [0, 0, 2], target: [1000, 0, 20] },
+        // Looking up and along: the sky, the clouds and the column against them.
+        overview: { eye: [0, -120, 8], target: [0, 40, 60] },
+        // Straight up (a hair off the pole so `lookAt` keeps an up axis): the cover check.
+        zenith: { eye: [0, 0, 2], target: [0.01, 0.01, 1000] }
       }
     };
   },

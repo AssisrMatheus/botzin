@@ -42,6 +42,22 @@ export const scenePassFeature = {
     // Classic uses the same four samples as the renderer used before the preset.
     const scenePass = pass(scene, camera, { samples: params.msaaSamples });
     scenePass.updateBeforeType = NodeUpdateType.RENDER;
+    // One scene draw per pipeline render (T-457). With `RENDER`, three.js draws the pass again for every
+    // `renderer.render` whose material reads one of its textures, and an effect that renders its own quads over the pass
+    // (bloom's mip chain over `emissive`, depth of field's CoC over the view Z) drew the whole scene again: two draws
+    // per frame with bloom on, five with the bokeh depth of field (measured, `work/t-457/`). The pipeline marks the pass
+    // fresh before each of its renders (`markFresh`), so a readback's render in the same animation frame still draws
+    // the scene anew, and every other render in that pipeline render reuses the drawn targets.
+    let fresh = true;
+    const drawScene = scenePass.updateBefore.bind(scenePass);
+
+    /** Draws the scene once after each `markFresh`. */
+    scenePass.updateBefore = (frame: Parameters<typeof drawScene>[0]) => {
+      if (!fresh) return undefined;
+      fresh = false;
+
+      return drawScene(frame);
+    };
     // The Inspector's Performance tab labels the pass's row with this (`PassNode.js` `updateBefore`, r187; frame.md
     // "Measuring"). A label only: the graph and the frame are the same.
     scenePass.name = 'scene';
@@ -115,6 +131,22 @@ export const scenePassFeature = {
     const setEmissive = (on: boolean) => {
       setAttachments({ ...current, emissive: on });
     };
+    let samples = params.msaaSamples;
+    /**
+     * Sets the MSAA sample count in place (T-456: the temporal family draws without MSAA, temporal-aa.md "Modes"). The
+     * pass keeps its MRT nodes; its target's attachments are rebuilt at the next draw (r187 `Textures.js`
+     * `updateRenderTarget` compares the sample count; `PassNode.js:841` reads `options.samples` in `setup`).
+     */
+    // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+    const setSamples = (next: number) => {
+      if (next === samples) return;
+
+      samples = next;
+      (scenePass.options as { samples?: number }).samples = next;
+      scenePass.renderTarget.samples = next;
+      // The additive pass listens for this event and rebuilds its own attachments.
+      scenePass.renderTarget.dispose();
+    };
     /** Turns the velocity attachment on or off (a temporal resolve or motion blur; T-453). */
     const setVelocity = (on: boolean) => {
       setAttachments({ ...current, velocity: on });
@@ -142,18 +174,22 @@ export const scenePassFeature = {
       /** Reports the samples owned by this pass. */
       describe: () =>
         keyOf(current) === ''
-          ? { samples: params.msaaSamples }
+          ? { samples }
           : {
               mrt: [
                 'output',
                 ...ATTACHMENT_NAMES.filter((name) => current[name])
               ],
-              samples: params.msaaSamples
+              samples
             },
       /** Releases the target owned by this feature. */
       dispose: () => {
         if (!disposed) scenePass.dispose();
         disposed = true;
+      },
+      /** Lets the next render draw the scene (once); the pipeline calls it before each of its renders. */
+      markFresh: () => {
+        fresh = true;
       },
       /** The pass owns one render target until it is disposed. */
       ownedResources: () => (disposed ? 0 : 1),
@@ -163,6 +199,7 @@ export const scenePassFeature = {
       scenePass,
       setAttachments,
       setEmissive,
+      setSamples,
       setVelocity,
       stage: {
         /** The scene stage starts the chain with its owned pass. */
@@ -174,7 +211,7 @@ export const scenePassFeature = {
       },
       /** A sample change requires replacing this pass at a frame boundary. */
       update: (next: ScenePassParams) =>
-        next.msaaSamples === params.msaaSamples
+        next.msaaSamples === samples
           ? undefined
           : new Error('scene pass requires rebuild')
     };

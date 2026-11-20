@@ -1,6 +1,6 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": false,
+  "built": true,
   "cite": {
     "classic": "Classic has no target; 60 is read only by Limit fps and Dynamic resolution, both off at classic",
     "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",

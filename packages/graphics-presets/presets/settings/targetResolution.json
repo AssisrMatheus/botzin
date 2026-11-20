@@ -1,6 +1,6 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": false,
+  "built": true,
   "cite": {
     "classic": "Classic renders at 100% of the capped backing store: docs/adr/0018-graphics-presets.md Decision 3 (Resolution)",
     "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",

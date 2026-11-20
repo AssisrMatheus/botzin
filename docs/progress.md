@@ -324,3 +324,8 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   validator `work/t-450/validator-base.md`: T-451 and T-453 PASS (done); T-452 FAIL on two guard tests and the FPS
   widget, fixed, second pass with wave A's batch. Wave A running in worktrees: T-454 shadows, T-455 fog, T-456
   resolve, T-457 output and lens.
+- 2026-11-20: **Modern wave A, three of four built and merged** on `modern-rendering` (`23ebf54`): T-454 sun shadows
+  (cascades, pcf/pcf-wide/pcss, contact shadows), T-455 analytic fog (closed form at low, march at medium, underwater
+  medium), T-456 resolve and resolution (MSAA+FSR 1, SMAA, TAAU, TRAA, RCAS sharpness, dynamic resolution, frame
+  cap). Narrow smokes only; the wave's batch validator (with T-452's second pass) is owed. Running: T-457 output and
+  lens, T-460 sky and clouds, T-458 ambient and AO, T-459 reflections.

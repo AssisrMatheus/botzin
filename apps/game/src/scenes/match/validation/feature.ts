@@ -26,10 +26,10 @@ import {
   windInto
 } from '../../../render-kit/stack/sky-look.ts';
 import { fogColor } from '../../../render-kit/stack/sky.ts';
+import { cameraTaste } from '../../../renderer/camera-taste.ts';
 import {
   applyMatchFarPlane,
   applyMatchFov,
-  MATCH_HORIZONTAL_FOV,
   torqueToScene,
   verticalFov
 } from '../../../renderer/dev-camera.ts';
@@ -37,7 +37,7 @@ import { loadSimFiles } from '../sim/sim-files.ts';
 import { loadFeature } from './features/registry.ts';
 import { type FeaturePose, poseText } from './poses.ts';
 
-/** Places `camera` at a pose: Torque axes to the scene's, the original's horizontal FOV at the camera's aspect. */
+/** Places `camera` at a pose: Torque axes to the scene's, the player's horizontal FOV (the original's 90 by default) at the camera's aspect. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const applyPose = (camera: PerspectiveCamera, pose: FeaturePose) => {
   const [x, y, z] = torqueToScene(pose.eye);
@@ -45,7 +45,8 @@ export const applyPose = (camera: PerspectiveCamera, pose: FeaturePose) => {
 
   camera.position.set(x, y, z);
   camera.lookAt(tx, ty, tz);
-  camera.fov = verticalFov(MATCH_HORIZONTAL_FOV, camera.aspect);
+  // spec: docs/modern-rendering/lens-effects.md#camera-fov-and-camera-shake
+  camera.fov = verticalFov(cameraTaste.horizontalFov, camera.aspect);
   camera.updateProjectionMatrix();
 };
 
@@ -112,7 +113,7 @@ export const composeFeature = async (
 
   const graphics = createGraphicsSettings({
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
-    target: stack.pipeline
+    target: { ...stack.pipeline, setFog: stack.setFog }
   });
 
   // The original clears to the fog colour before it draws the sky box (`sky.cc:619`); the stage has no sky box.
@@ -125,6 +126,9 @@ export const composeFeature = async (
     environment,
     gpu: context.gpu,
     ktx,
+    ...(context.debug?.levers === undefined
+      ? {}
+      : { levers: context.debug.levers }),
     map: data.params.map,
     renderer,
     scene,
@@ -139,6 +143,8 @@ export const composeFeature = async (
 
   const poseNames = Object.keys(built.poses);
   let pose = poseNames[0] ?? '';
+  /** The horizontal FOV the camera was last fitted at. */
+  let appliedFov = cameraTaste.horizontalFov;
   /** Fits the camera to the viewport and re-applies the pose (its FOV depends on the aspect). */
   const fit = () => {
     const { deviceHeight, deviceWidth } = context.viewport.current();
@@ -148,8 +154,11 @@ export const composeFeature = async (
     const current = built.poses[pose];
 
     if (current !== undefined) applyPose(camera, current);
+    appliedFov = cameraTaste.horizontalFov;
   };
   const featureSeam = {
+    /** The feature's own frame check, or null when it has none. */
+    check: () => built.check?.() ?? Promise.resolve(null),
     /** The feature's name, its description, its read-outs and the active pose. */
     describe: () => ({
       description: definition.description,
@@ -242,6 +251,8 @@ export const composeFeature = async (
       },
       /** The feature's update at the frame clock, then the render. */
       frame: (info) => {
+        // A Camera FOV change re-applies the pose at the new field of view (T-457).
+        if (cameraTaste.horizontalFov !== appliedFov) fit();
         const seconds = info.time[FRAME_ELAPSED_S] ?? 0;
         // The sky's clock and the drawn wind (the `weather` levers' override; none = calm): the stage has no simulation.
         const sky = stack.pipeline.skyFrame;

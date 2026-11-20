@@ -13,6 +13,7 @@ import { createTestState, testLevers } from '../../debug/test-levers.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { cell } from '../../engine/lever-cell.ts';
 import { bloomParams } from '../../render-kit/stack/features/bloom-params.ts';
+import { lensParams } from '../../render-kit/stack/features/lens-params.ts';
 import {
   gradeParams,
   toneParams
@@ -127,6 +128,7 @@ describe('the match binds its lever groups with the scene', () => {
       'bloom',
       'tone',
       'grade',
+      'lens',
       'radar'
     ]);
 
@@ -143,6 +145,7 @@ describe('the match binds its lever groups with the scene', () => {
       'bloom.strength',
       'tone.curve',
       'grade.lut',
+      'lens.dofNearLimit',
       'radar.show'
     ]) {
       expect(paths).toContain(path);
@@ -156,6 +159,7 @@ describe('the match binds its lever groups with the scene', () => {
       camera: cameraParams,
       effects: effectsParams,
       grade: gradeParams,
+      lens: lensParams,
       lightning: lightningParams,
       missionAreaWall: missionWallParams,
       radar: radarParams,

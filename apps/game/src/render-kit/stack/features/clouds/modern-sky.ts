@@ -79,7 +79,8 @@ export const createModernSky = ({
   const last = new Vector3(Number.NaN, Number.NaN, Number.NaN);
   let lastTurbidity = Number.NaN;
   let bakes = 0;
-  let disposed = false;
+  // An object, so the async bake sees a `dispose` that ran while it awaited the compile.
+  const life = { disposed: false };
   let anchor: readonly [number, number, number] = [1, 1, 1];
 
   mesh.name = 'modern-sky';
@@ -157,7 +158,7 @@ export const createModernSky = ({
   const ready = (async () => {
     await sky.compileAsync();
 
-    if (disposed) return;
+    if (life.disposed) return;
 
     // The first bake at the mission's sun, then the anchor measured on it (the factor starts at 1).
     sky.update(camera, SHARED_OPTS);
@@ -179,7 +180,7 @@ export const createModernSky = ({
     }),
     /** Frees the library sky (its tables, cube and PMREM) and takes the mesh out of the scene. */
     dispose: () => {
-      disposed = true;
+      life.disposed = true;
       mesh.removeFromParent();
       sky.dispose();
     },

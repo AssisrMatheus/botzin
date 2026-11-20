@@ -13,7 +13,6 @@ import {
 
 import type { FeatureDefinition } from './registry.ts';
 
-
 /** The plane's side, in metres. */
 const PLANE_SIZE = 40;
 
@@ -22,8 +21,14 @@ const PLANE_SIZE = 40;
 export const feature: FeatureDefinition = {
   /** Adds the plane, the box and the sphere; their geometry and materials are released with the scene. */
   build: ({ disposer, scene, stack }) => {
-    const ground = new MeshStandardNodeMaterial({ color: 0x8a8a7a, roughness: 1 });
-    const solid = new MeshStandardNodeMaterial({ color: 0xc06040, roughness: 0.6 });
+    const ground = new MeshStandardNodeMaterial({
+      color: 0x8a8a7a,
+      roughness: 1
+    });
+    const solid = new MeshStandardNodeMaterial({
+      color: 0xc06040,
+      roughness: 0.6
+    });
     const planeGeometry = new PlaneGeometry(PLANE_SIZE, PLANE_SIZE);
     const boxGeometry = new BoxGeometry(2, 2, 2);
     const sphereGeometry = new SphereGeometry(1.2, 32, 16);

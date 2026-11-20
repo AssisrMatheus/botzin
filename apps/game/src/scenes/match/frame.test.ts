@@ -106,7 +106,8 @@ const make = (options: Options = {}) => {
       /** Logs the additive state. */
       setAdditiveActive: (active: boolean) => {
         calls.push(`additive ${String(active)}`);
-      }
+      },
+      skyFrame: { seconds: 0, windSpeed: 0, windX: 0, windY: 0 }
     },
     profile:
       options.profile === true

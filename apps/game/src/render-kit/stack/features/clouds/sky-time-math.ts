@@ -155,6 +155,7 @@ export const anchoredAmbient = (
   const ratio = skyLevel(sunSine) / skyLevel(missionSunSine);
   /** One direction's colour. */
   const of = (split: Rgb): Rgb => {
+    /** The mean of the three directions' split, one channel. */
     const mean = (channel: 0 | 1 | 2) =>
       (AMBIENT_SPLIT.up[channel] +
         AMBIENT_SPLIT.side[channel] +

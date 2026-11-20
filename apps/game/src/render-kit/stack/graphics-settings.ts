@@ -17,9 +17,12 @@ import {
   type SettingValue
 } from '@botzin/graphics-presets/settings';
 
+import type { DynamicResolution } from './dynamic-resolution.ts';
 import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
+import type { ResolveTunables } from './features/resolve.ts';
 
+import { setCameraTaste } from '../../renderer/camera-taste.ts';
 import {
   type CloudsParams,
   cloudsParamsOf
@@ -30,6 +33,9 @@ import {
   sunShadowParamsOf
 } from './features/sun-shadow-params.ts';
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
+import { cameraTasteOf, type LensSetup, lensSetupOf } from './lens-setup.ts';
+import { type ResolveSetup, resolveSetupOf } from './resolve-setup.ts';
+import { type FogSetup, fogSetupOf } from './world-fog-layers.ts';
 
 /** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
 export type FrameViewChoice = {
@@ -42,13 +48,24 @@ export type FrameViewChoice = {
  * frame backbone (T-453: the lighting model, MRT velocity, the pre-pass and the depth pyramid).
  */
 export type GraphicsTarget = {
+  /** The run-time render scale the `dynamicResolution` levers drive (T-456), where the target has one. */
+  readonly resolution?: DynamicResolution;
   /** The Modern sky and clouds of the resolved Clouds quality (T-460); `undefined` keeps the Classic sky. */
   readonly setClouds?: (clouds: CloudsParams | undefined) => Error | undefined;
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
+  /** Where the target owns a fog (T-455): Classic's, or the Modern layers a Volumetrics level asks for. */
+  readonly setFog?: (fog: FogSetup) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
+  /** The output transform and the lens stages (T-457, lens-effects.md), applied after the frame they read. */
+  readonly setLens?: (lens: LensSetup) => Error | undefined;
+  /** The resolve and render scale (T-456), where the target has them. */
+  readonly setResolve?: (
+    setup: ResolveSetup,
+    tunables?: ResolveTunables
+  ) => Error | undefined;
   /** The sun's real-time shadow of the resolved Shadow quality (T-454); `undefined` builds none. */
   readonly setShadows?: (
     shadows: SunShadowParams | undefined
@@ -95,59 +112,96 @@ export const createGraphicsSettings = ({
   readonly target: GraphicsTarget;
 }) => {
   let current: ResolvedSettings = resolveValid(applyToAll('classic'), device);
+
+  // A new scene starts at the original's camera (the taste values are module state the camera reads).
+  setCameraTaste(cameraTasteOf(current.params));
   let view: FrameViewChoice = { level: 0, view: 'off' };
+  // The frame cap the engine loop applies (Limit fps at Target fps, T-456); attached by the scene that owns the loop.
+  let frameCap: ((fps: null | number) => void) | undefined;
+
+  /** Applies Limit fps and Target fps to the attached loop. */
+  // spec: docs/modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456
+  const applyFrameCap = (setup: ResolveSetup) => {
+    frameCap?.(setup.limitFps ? setup.targetFps : null);
+  };
 
   /**
-   * Resolves the whole next choice first, then applies its built part: the features, then the frame backbone the
-   * parameters derive (`frameSetupOf`). A refusal changes nothing (one transaction): a refused frame puts the features
-   * back.
+   * The parts a resolved choice applies to the target, in order: the features (bloom), the frame backbone
+   * (`frameSetupOf`, T-453), the sun shadow after it (its contact shadows read the pre-pass the frame built, T-454), the
+   * Modern fog (T-455), the resolve and render scale (T-456), the output transform and lens stages (T-457).
+   */
+  const steps: readonly {
+    readonly apply: (settings: ResolvedSettings) => Error | undefined;
+    readonly id: string;
+  }[] = [
+    {
+      /** Selective bloom from the preset's features. */
+      apply: ({ preset }) => {
+        const bloom = preset.features.bloom;
+
+        return target.setFeatures(bloom === undefined ? {} : { bloom });
+      },
+      id: 'features'
+    },
+    {
+      /** The frame backbone. */
+      apply: ({ params }) => target.setFrame?.(frameSetupOf(params)),
+      id: 'frame'
+    },
+    {
+      /** The sun's real-time shadow. */
+      apply: ({ params }) => target.setShadows?.(sunShadowParamsOf(params)),
+      id: 'shadows'
+    },
+    {
+      /** The Modern sky and clouds (T-460): after the shadows, whose real-time sun the cloud shadow scales. */
+      apply: ({ params }) => target.setClouds?.(cloudsParamsOf(params)),
+      id: 'clouds'
+    },
+    {
+      /** The Modern fog. */
+      apply: ({ params }) => target.setFog?.(fogSetupOf(params)),
+      id: 'fog'
+    },
+    {
+      /** The resolve and the render scale. */
+      apply: ({ params }) => target.setResolve?.(resolveSetupOf(params)),
+      id: 'resolve'
+    },
+    {
+      /** The output transform and the lens stages (T-457): after the frame, whose velocity motion blur reads. */
+      apply: ({ params }) => target.setLens?.(lensSetupOf(params)),
+      id: 'lens'
+    }
+  ];
+
+  /**
+   * Resolves the whole next choice first, then applies its built part step by step (`steps`). A refusal changes
+   * nothing (one transaction): the steps already applied are put back.
    */
   const commit = (choice: Readonly<Record<string, unknown>>) => {
     const next = resolveSettings(choice, { device });
 
     if (next instanceof SettingsError) return next;
 
-    const bloom = next.preset.features.bloom;
-    const failure = target.setFeatures(bloom === undefined ? {} : { bloom });
+    // Each step applies its part of `next`; on a refusal the steps already applied are put back from `current`, last
+    // first, so the frame is the one before the call. A phase adds its step here, in the order its part must apply.
+    for (let index = 0; index < steps.length; index += 1) {
+      const failure = steps[index]?.apply(next);
 
-    if (failure !== undefined) return failure;
+      if (failure !== undefined) {
+        for (let back = index - 1; back >= 0; back -= 1)
+          steps[back]?.apply(current);
 
-    const frameFailure = target.setFrame?.(frameSetupOf(next.params));
-
-    if (frameFailure !== undefined) {
-      const kept = current.preset.features.bloom;
-
-      target.setFeatures(kept === undefined ? {} : { bloom: kept });
-
-      return frameFailure;
+        return failure;
+      }
     }
 
-    // The sun shadow after the frame: its contact shadows read the pre-pass the frame built (T-454).
-    const shadowFailure = target.setShadows?.(sunShadowParamsOf(next.params));
-
-    if (shadowFailure !== undefined) {
-      const kept = current.preset.features.bloom;
-
-      target.setFrame?.(frameSetupOf(current.params));
-      target.setFeatures(kept === undefined ? {} : { bloom: kept });
-
-      return shadowFailure;
-    }
-
-    // The Modern sky and clouds (T-460), one self-contained step: a refusal puts back what the steps above applied.
-    const cloudsFailure = target.setClouds?.(cloudsParamsOf(next.params));
-
-    if (cloudsFailure !== undefined) {
-      const kept = current.preset.features.bloom;
-
-      target.setShadows?.(sunShadowParamsOf(current.params));
-      target.setFrame?.(frameSetupOf(current.params));
-      target.setFeatures(kept === undefined ? {} : { bloom: kept });
-
-      return cloudsFailure;
-    }
+    applyFrameCap(resolveSetupOf(next.params));
 
     current = next;
+    // spec: docs/modern-rendering/lens-effects.md#camera-fov-and-camera-shake
+    setCameraTaste(cameraTasteOf(next.params));
 
     return next.report;
   };
@@ -158,20 +212,44 @@ export const createGraphicsSettings = ({
       isLevel(level)
         ? commit(applyToAll(level))
         : new SettingsError(`${level} is not a level`),
+    /**
+     * Hands the settings the engine loop's frame cap (`loop.setFrameCap`); returns the detach, which removes the cap. The
+     * scene that owns the loop attaches it (T-456).
+     */
+    attachFrameCap: (setCap: (fps: null | number) => void) => {
+      frameCap = setCap;
+      applyFrameCap(resolveSetupOf(current.params));
+
+      return () => {
+        if (frameCap === setCap) frameCap = undefined;
+        setCap(null);
+      };
+    },
     /** The last resolved result (the preset, every parameter, the report). */
     current: () => current,
     /** The frame backbone the current choice builds (T-453). */
     frame: () => frameSetupOf(current.params),
     /** One setting's value. */
     get: (id: string): SettingValue | undefined => current.settings[id],
+    /** The output transform and lens stages the current choice builds (T-457). */
+    lens: () => lensSetupOf(current.params),
     /** The report of the current choice: the rules' adaptations and the settings that are not built. */
     report: () => current.report,
+    /** The run-time render scale of the target, where it has one (T-456). */
+    resolution: () => target.resolution,
+    /** The resolve setup the current choice builds (T-456). */
+    resolve: () => resolveSetupOf(current.params),
     /** Sets one setting; returns the report, or why it was refused. */
     set: (id: string, value: unknown) =>
       commit({ ...current.settings, [id]: value }),
     /** Sets several settings in one transaction. */
     setMany: (values: Readonly<Record<string, unknown>>) =>
       commit({ ...current.settings, ...values }),
+    /** Debug builds (`resolve.*` levers): the temporal nodes' baked values, applied as a rebuild of the stage. */
+    setResolveTunables: (tunables: ResolveTunables) =>
+      target.setResolve === undefined
+        ? new Error('this scene has no resolve stage')
+        : target.setResolve(resolveSetupOf(current.params), tunables),
     /** Debug builds (`shadows` levers, T-454): writes the sun shadow's tuning; a target without shadows ignores it. */
     setShadowTuning: (values: Partial<ShadowTuning>) => {
       target.setShadowTuning?.(values);

@@ -25,7 +25,6 @@ import {
   wgslFn
 } from 'three/tsl';
 import {
-  type ComputeNode,
   HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -147,7 +146,7 @@ export const createCloudBake = (size: number, tileMetres: number) => {
     });
   })()
     .compute(count)
-    .setName('clouds: bake shape') as unknown as ComputeNode;
+    .setName('clouds: bake shape');
 
   const sunPass = Fn(() => {
     If(instanceIndex.lessThan(uint(count)), () => {
@@ -201,7 +200,7 @@ export const createCloudBake = (size: number, tileMetres: number) => {
     });
   })()
     .compute(count)
-    .setName('clouds: bake sun') as unknown as ComputeNode;
+    .setName('clouds: bake sun');
 
   return {
     cloudMap,

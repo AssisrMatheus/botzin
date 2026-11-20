@@ -120,6 +120,7 @@ describe('the lighting terms (clouds.md section 4)', () => {
   });
 
   test('the energy-conserving step agrees at 8 and 64 steps on a constant medium', () => {
+    /** Runs the step `steps` times over 400 m. */
     const run = (steps: number) => {
       const state = { light: 0, transmittance: 1 };
 

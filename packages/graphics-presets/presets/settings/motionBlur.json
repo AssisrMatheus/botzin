@@ -1,12 +1,12 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": false,
+  "built": true,
   "cite": {
     "classic": "The original has no motion blur: docs/adr/0015-renderer-pipeline-seams.md Decision 3 (no stage)",
-    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal"
+    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 0 is no stage; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): amount 1 adds about 1.1 ms to the final quad (8 taps)",
+    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 0 is no stage; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): amount 1 adds about 1.1 ms to the final quad (8 taps)",
+    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 0 is no stage; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): amount 1 adds about 1.1 ms to the final quad (8 taps)",
+    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 0 is no stage; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): amount 1 adds about 1.1 ms to the final quad (8 taps)"
   },
   "control": "slider",
   "id": "motionBlur",
