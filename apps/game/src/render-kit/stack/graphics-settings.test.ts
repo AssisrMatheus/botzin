@@ -6,7 +6,10 @@ import { describe, expect, test } from 'bun:test';
 import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
 import { cameraTaste } from '../../renderer/camera-taste.ts';
 import { bindGraphicsLevers, graphicsLevers } from './graphics-levers.ts';
-import { createGraphicsSettings, readDeviceFacts } from './graphics-settings.ts';
+import {
+  createGraphicsSettings,
+  readDeviceFacts
+} from './graphics-settings.ts';
 
 /** A pipeline stand-in that records each feature switch. */
 const fakeTarget = () => {
@@ -54,19 +57,19 @@ describe('the graphics settings of a render stack', () => {
     const target = fakeTarget();
     const settings = createGraphicsSettings({ target });
 
-    // Clouds quality is not built yet (Shadow quality is, since T-454).
-    expect(settings.set('cloudsQuality', 'ultra')).toEqual([
-      { kind: 'not-built', setting: 'cloudsQuality', value: 'ultra' }
+    // Texture filtering is not built yet (Shadow quality is since T-454, Clouds quality since T-460).
+    expect(settings.set('textureFiltering', 'ultra')).toEqual([
+      { kind: 'not-built', setting: 'textureFiltering', value: 'ultra' }
     ]);
-    expect(settings.get('cloudsQuality')).toBe('ultra');
-    expect(settings.set('cloudsQuality', 'epic')).toBeInstanceOf(Error);
+    expect(settings.get('textureFiltering')).toBe('ultra');
+    expect(settings.set('textureFiltering', 'epic')).toBeInstanceOf(Error);
     expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
     expect(settings.get('bloomIntensity')).toBe(0);
-    expect(settings.get('cloudsQuality')).toBe('ultra');
+    expect(settings.get('textureFiltering')).toBe('ultra');
   });
 
   // spec: docs/modern-rendering/clouds.md#the-ladder
-  test('clouds quality reaches the target as the level technique; classic and the unbuilt levels as none (T-460)', () => {
+  test('clouds quality reaches the target as the level technique; classic as none (T-460)', () => {
     const clouds: unknown[] = [];
     const settings = createGraphicsSettings({
       target: {
@@ -85,9 +88,30 @@ describe('the graphics settings of a render stack', () => {
     settings.set('cloudsQuality', 'high');
     settings.set('cloudsQuality', 'classic');
     expect(clouds).toEqual([
-      { cubeSize: 64, kind: 'layer', mapSize: 1024, volumeSize: 0 },
-      { cubeSize: 128, kind: 'layer-march', mapSize: 1024, volumeSize: 0 },
-      undefined,
+      {
+        cubeSize: 64,
+        kind: 'layer',
+        mapSize: 1024,
+        marchSteps: 0,
+        temporal: false,
+        volumeSize: 0
+      },
+      {
+        cubeSize: 128,
+        kind: 'layer-march',
+        mapSize: 1024,
+        marchSteps: 0,
+        temporal: false,
+        volumeSize: 0
+      },
+      {
+        cubeSize: 128,
+        kind: 'slab-map',
+        mapSize: 1024,
+        marchSteps: 48,
+        temporal: false,
+        volumeSize: 512
+      },
       undefined
     ]);
   });
@@ -98,7 +122,10 @@ describe('the graphics settings of a render stack', () => {
         backend: { compatibilityMode: false, isWebGPUBackend: true }
       })
     ).toEqual({ compatibility: false, compute: true });
-    expect(readDeviceFacts({})).toEqual({ compatibility: false, compute: false });
+    expect(readDeviceFacts({})).toEqual({
+      compatibility: false,
+      compute: false
+    });
   });
 });
 
@@ -190,7 +217,13 @@ describe('the output and lens settings (T-457)', () => {
     const settings = createGraphicsSettings({ target });
 
     expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
-    expect(settings.setMany({ cameraFov: 100, cameraShake: 0.5, depthEffects: 'high' })).toEqual([]);
+    expect(
+      settings.setMany({
+        cameraFov: 100,
+        cameraShake: 0.5,
+        depthEffects: 'high'
+      })
+    ).toEqual([]);
     expect(order.slice(0, 2)).toEqual(['features', 'frame']);
     expect(order[2]).toContain('"kind":"bokeh"');
     expect(cameraTaste).toEqual({ horizontalFov: 100, shakeScale: 0.5 });

@@ -17,6 +17,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Frames are RGB, 3 bytes a pixel (`map-capture.ts` `decodePng`, as `modern-frames.ts` reads them).
+import {
+  lottesCoefficients,
+  toneParams
+} from '../src/render-kit/stack/features/tone-params.ts';
 import { decodePng, type Image } from './map-capture.ts';
 
 /** The luma change that counts a pixel as cloud (8-bit). */
@@ -133,6 +137,31 @@ export const bandRows = (
   return [row(to), row(from)] as const;
 };
 
+/** sRGB-encoded 0..1 to linear. */
+const toLinear = (value: number) =>
+  value <= 0.040_45 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+
+/** Linear 0..1 to sRGB-encoded 0..1. */
+const toSrgb = (value: number) =>
+  value <= 0.003_130_8 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+
+/**
+ * The 8-bit display value of an sRGB-encoded mission colour after ADR 0051's Modern output (exposure, then the Lottes
+ * curve at the `tone` defaults; a grey keeps its saturation), the curve every real-time-lit frame takes since T-457
+ * (`features/output-transform.ts`). Classic frames take the identity: the colour itself.
+ */
+export const toneDisplay = (srgb: number) => {
+  const { b, c } = lottesCoefficients(toneParams);
+  const x = toLinear(srgb) * toneParams.exposure;
+  const xa = x ** toneParams.contrast;
+  const toned = Math.min(
+    1,
+    Math.max(0, xa / (xa ** toneParams.shoulder * b + c))
+  );
+
+  return Math.round(toSrgb(toned) * 255);
+};
+
 /** Reads one pose's frame of a `modern.ts` output directory. */
 const frame = (dir: string, pose: string) =>
   decodePng(
@@ -186,7 +215,13 @@ if (import.meta.main) {
   );
 
   const horizon = frame(offDir, 'horizon');
-  const expected = (arg('horizon') ?? '209,209,209').split(',').map(Number);
+  // `--tone modern`: the frame took ADR 0051's output curve (real-time lighting since T-457); the anchor is scene-linear,
+  // so the expected display value is the mission's fog colour through the same curve.
+  const missionFog = (arg('fog') ?? '0.82,0.82,0.82').split(',').map(Number);
+  const expected =
+    arg('tone') === 'modern'
+      ? missionFog.map((value) => toneDisplay(value))
+      : (arg('horizon') ?? '209,209,209').split(',').map(Number);
   // The `horizon` pose looks 20 m up at 1 km: a pitch of 1.03 degrees; 90 degrees horizontal at 16:9.
   const verticalFov =
     (2 *

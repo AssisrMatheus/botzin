@@ -15,7 +15,6 @@ import {
   CubeRenderTarget,
   type DirectionalLight,
   HalfFloatType,
-  type Mesh,
   type Node,
   type PerspectiveCamera,
   Scene,
@@ -56,7 +55,14 @@ import {
   mapCoverage,
   TILE_METRES
 } from './clouds-params.ts';
+import {
+  createNoiseVolume,
+  createPixelMarch,
+  createSkyMaps,
+  slabShadowNode
+} from './clouds-volume.ts';
 import { createModernSky } from './modern-sky.ts';
+import { createSkySh } from './sky-sh.ts';
 import { anchoredAmbient, anchoredSunColour } from './sky-time-math.ts';
 
 /** The clouds' `lighting` contribution id. */
@@ -85,6 +91,11 @@ export const createSkyFrame = (): SkyFrame => ({
 export type SkyHost = {
   /** The Classic sky's switches: the Modern sky hides its box and cloud layers while built (the bans stay). */
   readonly classicSky?: { readonly layers: { box: boolean; clouds: boolean } };
+  /**
+   * The sky-to-fog hook (T-460, time-of-day-weather.md 1.5): the Modern fog's base colour times the sky's horizon tint
+   * after a lever moved the sun; `[1, 1, 1]` at the mission's own sun and when the clouds are disposed.
+   */
+  readonly fogTint?: (tint: readonly [number, number, number]) => void;
   /** The map's mean ground height, metres: the sky's fixed bake height (ADR 0025 R6). */
   readonly groundHeight: number;
   /** The mission's `Sky.fogColor`, linear (the horizon anchor and the clouds' fog colour). */
@@ -138,14 +149,44 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
   const u = createCloudUniforms();
   const bake = createCloudBake(params.mapSize, TILE_METRES);
   const kind = params.kind === 'layer' ? 'layer' : 'layer-march';
-  const dome = createCloudDome(bake.cloudMap, kind, u);
+  // High and Ultra: the noise volume, baked once, and the slab's sky maps or per-pixel march (clouds-volume.ts).
+  const slab = params.kind === 'slab-map' || params.kind === 'slab-march';
+  const noise = slab ? createNoiseVolume() : undefined;
+  const skyMaps =
+    noise !== undefined && params.kind === 'slab-map'
+      ? createSkyMaps(bake.cloudMap, noise.volume, u, params.marchSteps)
+      : undefined;
+  const pixelMarch =
+    noise !== undefined && params.kind === 'slab-march'
+      ? createPixelMarch(bake.cloudMap, noise.volume, u, {
+          scale: params.volumeSize,
+          steps: params.marchSteps,
+          temporal: params.temporal
+        })
+      : undefined;
+  const dome = createCloudDome(
+    bake.cloudMap,
+    kind,
+    u,
+    skyMaps === undefined
+      ? pixelMarch === undefined
+        ? undefined
+        : () => pixelMarch.composite()
+      : skyMaps.composite
+  );
+  // The cube draws Low's layer at every level (clouds.md section 9: stable, never Ultra's per-pixel output).
+  const cubeLayer = createCloudDome(bake.cloudMap, 'layer', u);
   const sky = createModernSky({
+    ...(host.fogTint === undefined ? {} : { onHorizonTint: host.fogTint }),
     groundHeight: host.groundHeight,
     horizon: host.horizon,
     missionToSun,
     renderer
   });
-  const shadow = cloudShadowNode(bake.cloudMap, u, positionWorld);
+  const shadow =
+    noise === undefined
+      ? cloudShadowNode(bake.cloudMap, u, positionWorld)
+      : slabShadowNode(bake.cloudMap, noise.volume, u, positionWorld);
   // The sky cube (clouds.md section 9): the sky and the clouds, one face a frame; no PMREM, a box-filtered mip chain.
   const cube = new CubeRenderTarget(params.cubeSize, {
     generateMipmaps: true,
@@ -154,10 +195,11 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
   const cubeCamera = new CubeCamera(1, 1e7, cube);
   const cubeScene = new Scene();
   const cubeSky = sky.secondMesh();
-  const cubeDome = new (dome.mesh.constructor as typeof Mesh)(
-    dome.mesh.geometry,
-    dome.mesh.material
-  );
+  const cubeDome = cubeLayer.mesh;
+  const sh = createSkySh(cube.texture);
+  // Faces rendered since the last bake: the SH runs once the six are current again.
+  let facesSinceBake = 0;
+  let shRuns = 0;
   const toSun = new Vector3();
   const size = new Vector2();
   const drift: Drift = { angle: 0, speed: 0 };
@@ -188,6 +230,7 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
   let bakedThickness = Number.NaN;
   const bakedSun = new Vector3(Number.NaN, Number.NaN, Number.NaN);
 
+  noise?.run(renderer);
   cubeCamera.coordinateSystem = renderer.coordinateSystem;
   cubeCamera.updateCoordinateSystem();
   cubeCamera.position.set(0, host.groundHeight + 2, 0);
@@ -261,6 +304,8 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     bakes += 1;
     writeLight();
     faceOffset.fill(Number.NaN);
+    facesSinceBake = 0;
+    skyMaps?.restart();
   };
 
   /** Reads the live levers into the uniforms (field stores; a changed value only). */
@@ -310,6 +355,13 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     renderer.setRenderTarget(cube, face);
     renderer.render(cubeScene, faceCamera);
     renderer.setRenderTarget(previous, previousFace, previousLevel);
+    facesSinceBake += 1;
+
+    // The sky SH once the cube is whole after a bake (time-of-day-weather.md 1.4: per lighting change, not per frame).
+    if (facesSinceBake === 6) {
+      sh.run(renderer);
+      shRuns += 1;
+    }
   };
 
   return {
@@ -335,14 +387,27 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       kind: current.kind,
       mapSize: current.mapSize,
       offset: [offset[0], offset[1]],
-      sky: sky.describe()
+      shRuns,
+      sky: sky.describe(),
+      ...(pixelMarch === undefined
+        ? {}
+        : { pixelMarch: pixelMarch.describe() }),
+      ...(skyMaps === undefined
+        ? {}
+        : { skyMap: { rows: 16, size: 512, steps: current.marchSteps } })
     }),
     /** Frees everything, gives the Classic sky its box and layers back. */
     dispose: () => {
       dome.mesh.removeFromParent();
       cubeScene.clear();
       dome.dispose();
+      cubeLayer.dispose();
+      sh.dispose();
+      skyMaps?.dispose();
+      pixelMarch?.dispose();
+      noise?.dispose();
       bake.dispose();
+      host.fogTint?.([1, 1, 1]);
       sky.dispose();
       cube.dispose();
 
@@ -430,6 +495,8 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       u.texelMetres.value = TILE_METRES / current.mapSize;
       u.tile.value = TILE_METRES;
 
+      skyMaps?.frame(renderer, camera.position);
+      pixelMarch?.frame(renderer, camera, size);
       renderCubeFace();
     },
     /** Live resources: maps, the cube, the dome, the sky. */
@@ -438,6 +505,8 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     params: () => current,
     /** Resolves once the sky compiled and anchored. */
     ready: sky.ready,
+    /** The sky's nine SH coefficients, a storage buffer of `vec4` (published as the `skySH` frame input). */
+    skySh: sh.coefficients,
     /** A level change within the same technique (none today: every level is its own technique). */
     update: (next: CloudsParams): Error | undefined => {
       if (next.kind !== current.kind)

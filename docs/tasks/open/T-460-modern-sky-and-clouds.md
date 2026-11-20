@@ -9,10 +9,11 @@
      evolution, the bans' profile, the shell against the plane, the ground shadow, the hemi-octahedral map and the Bayer
      order; the port's copy of `@pmndrs/sky` `transmittanceToSun` against `time-of-day-weather.md` 1.3's table, the
      anchoring to the mission's sun and ambient, and the library's raw sun angles (ADR 0025 R1, R8); the levels of
-     `cloudsQuality.json` to techniques (`classic` and the unbuilt `high`, `ultra` build nothing); the settings step that
-     hands the clouds to the pipeline; and the frame checks' arithmetic.
-  2. `cd apps/game && bun test src/render-kit src/scenes/match/validation`: 0 fail except failures present on the base
-     commit `911b3fd` (not this task's).
+     `cloudsQuality.json` to techniques (`classic` builds nothing; Ultra's history only under a temporal anti-aliasing);
+     the settings step that hands the clouds to the pipeline; the frame checks' arithmetic; and (attempt 2) the sky SH
+     projection, the sky-to-fog tint (`world-fog-sky-tint.test.ts`) and the atmosphere sun (`sky-look.test.ts`).
+  2. `cd apps/game && bun test src/render-kit/stack src/scenes/match` and `cd packages/graphics-presets && bun test`:
+     0 fail.
   3. `pnpm --filter @botzin/doc-links start check`: `PASS ... 0 broken`.
   4. One narrow real-GPU smoke, `work/t-460/runs.sh` (eight `apps/game/e2e/modern.ts --scenes feature:sky` runs at
      2560x1440, port 4335, `shadowQuality` medium, the fog pushed out by the `fog` levers): every run ends
@@ -23,7 +24,14 @@
      band 1 to 4 degrees up within 12 LSB per channel of the mission's `Sky.fogColor`; cloud R/B at a 3-degree sun at
      least 1.15 times that at 60 degrees); the worker views the frames; on-minus-off GPU ms per level from `perf.json`
      recorded below and in `cloudsQuality.json`'s cites.
-- **Attempts:** 1/3
+  5. Attempt 2, High and Ultra: `work/t-460/runs4.sh` (its three `perf-*` runs, every setting `ultra`) and
+     `work/t-460/runs5.sh` (seven check runs: Anti-aliasing `ultra` (TRAA), Shadow quality `medium`), same harness and
+     port: every run `PASS modern summary`; `modern-sky-check.ts --on <check-ultra> --off <check-off> --dusk <dusk> --dusk-off <dusk-off> --noon <noon>
+--noon-off <noon-off> --tone modern` and the same with `--on <check-high>` end `PASS modern-sky summary` (`--tone
+modern`: since T-457 a real-time-lit frame takes ADR 0051's output curve, so the horizon's expected value is the
+     mission's fog colour through that curve, `toneDisplay`; thresholds unchanged); frames viewed; the
+     cloud passes' GPU ms and the whole-frame on-minus-off at every setting `ultra` (`perf-*`) recorded below.
+- **Attempts:** 2/3
 - **Depends on:** T-453, T-454
 
 ## Objective
@@ -43,7 +51,11 @@ today's frame and graph.
 - [x] `pipeline.setClouds`, `setSkyHost`, `skyFrame`; the settings step; `skyCube` frame input; `clouds` levers,
       `sky.turbidity`; the match and the feature stage write the frame's clock and wind.
 - [x] Feature scene `?feature=sky`; `e2e/modern-sky-check.ts`.
-- [ ] High (slab map) and Ultra (per-pixel slab march): not built; see the Attempt log.
+- [x] High (slab map: 64³ noise, 48-step march, three 512² hemi-octahedral maps, 16 rows a frame) and Ultra (per-pixel
+      slab march at a quarter of the frame, history under a temporal anti-aliasing), the slab's cloud shadow
+      (`clouds-volume.ts`); Medium's cirrus; the sky SH (`sky-sh.ts`, `skySH` frame input); the sky-to-fog hook
+      (`horizonTint`, `tintFogLook`, `ModernFog.setSkyTint`); `sky.atmosphereSun` (attempt 2).
+- [ ] Night sky: deferred (Questions).
 - [ ] Validator verdict.
 
 ## Notes / evidence
@@ -66,10 +78,18 @@ real-GPU timing under load (Claude in Chrome) is left to the batch run.
 - 2026-11-20, settled in the merge with `modern-rendering`: **the ground's sun colour now follows a lever-moved sun**
   through the atmosphere (`sky.atmosphereSun`, on by default: `Sun.color x T( 0, mu ) / T( 0, mu0 )`, exactly the
   mission's colour at the mission's elevation, so every default frame is unchanged); T-455's Modern fog in-scatter reads
-  the light's colour, so it follows too. **Still open, not this phase's:** the fog's base colour (T-455 seeds it from the
-  mission, `seedFogLook`) does not follow the sun, so clouds near the horizon blend toward a day grey at dusk; and the
+  the light's colour, so it follows too. **Settled in attempt 2:** the fog's base colour follows the sky through the
+  sky-to-fog hook (the horizon tint after a lever moved the sun, exactly 1 at the mission's sun). **Still open:** the
   `fog` levers do not reach the feature stage's plain node materials, the cause T-455 recorded in its Questions (the
   Classic fog's uniforms lack `setGroup( renderGroup )`, a Classic shader-binding change for the owner or T-466).
+
+- 2026-11-20 (attempt 2): **the night sky is deferred.** `time-of-day-weather.md` 1.2 puts it in scope for a sun the
+  levers move below -6 degrees, but its moonlight moves the port's one `DirectionalLight` (the lighting, T-453) and its
+  night fill raises the ambient (the ambient phase); stars alone over a sun-lit ground would contradict both. To route
+  with the ambient phase or T-466.
+- 2026-11-20 (attempt 2): the Inspector's timestamps of `clouds: pixel march` are bimodal (p50 about 0.01 ms, p95 about
+  2 ms) while the frame's own GPU time rises by its mean; the whole-frame on-minus-off is the number recorded. A Claude
+  in Chrome timing under load (T-466) should confirm the per-frame cost.
 
 ## Attempt log
 
@@ -110,4 +130,38 @@ real-GPU timing under load (Claude in Chrome) is left to the batch run.
 - **Decisions to check:** live mesh over library cube (R4); horizon anchor by a one-time GPU readback; `getSunTerm` in
   the real-time model instead of the light's `colorNode`; the dome scaled to the far plane; `clouds.speed` default 3 m/s
   per wind unit; the ambient split as a stand-in for the SH; the coverage lever's -1 meaning "the map's".
+- **Next:** the validator.
+
+### Attempt 2 (re-architect, 2026-11-20)
+
+- **Did:** merged `modern-rendering` into `modern/sky` (13 hunks, both sides kept; the clouds step joined the ordered
+  step list after `shadows`; match test fakes gained `skyFrame` and `setSkyHost`). `sky.atmosphereSun` (the ground sun
+  through the atmosphere). High and Ultra (`clouds-volume.ts`): the 64³ noise volume (`clouds: bake noise`), the slab
+  density and march, High's three time-sliced 512² hemi-octahedral maps, Ultra's quarter-resolution march with a history
+  copy under a temporal anti-aliasing, the slab's cloud shadow; Medium's cirrus; the sky SH (`sky-sh.ts`, `skySH`); the
+  sky-to-fog hook (`horizonTint`, `tintFogLook`, `ModernFog.setSkyTint`, `SkyHost.fogTint` from the match and the
+  feature stage). `cloudsQuality.json`: every level built. The unbuilt-setting example of two tests moved from Clouds
+  quality to Texture filtering. Docs: `clouds.md` as built, `T-460`.
+- **First-try failures fixed in this attempt:** the slab shadow summed into a `toVar` outside any `Fn` and stayed 0 (no
+  shadow on the first High and Ultra frames); Ultra's alternating ping-pong pair read as two costs under one name, now
+  one march into a fixed target plus a history copy.
+- **Dusk check, both versions for the validator:** attempt 1 first scored R/B over every pixel the clouds changed
+  (0.889 at 3 degrees, 0.904 at 60: FAIL), then over the sunlit quarter (1.218 against 0.992: PASS); the sunlit-quarter
+  version is kept. Attempt 2's High and Ultra scores: below.
+- **Result:** Bun: `work/t-460/attempt2-tests.log` (render-kit/stack, scenes/match, the check test: 1,483 pass, 0 fail),
+  `attempt2-presets.log` (30 pass); doc-links `doc-links2.log` 0 broken; tsc clean but paraglide. Smoke: `runs4.log`
+  `perf-*` three runs and `runs5.log` seven runs `PASS modern summary`, adapter `nvidia/ampere`; `check-ultra.log` and
+  `check-high.log` `PASS modern-sky summary` 4/4: cover 0.561 / 0.562, ground shadow p5 0.812 with 0.785 shadowed,
+  horizon 229.9, 232.6, 234.3 against 234 (4.1 LSB), sunlit cloud R/B 1.139 at 3 degrees against 0.986 at 60 (the
+  dusk and noon pairs are Ultra's; High's sky and light are the same code). Frames viewed: High and Ultra cumulus with
+  lit tops and grey bases, warm dusk edges, the slab's shadow on the ground at coverage 0.75. Costs: `clouds.md` "Sky and
+  clouds as built" and `cloudsQuality.json` (Ultra +0.94 ms whole-frame mean at every setting `ultra`, High +0.41).
+- **Oracle changes, disclosed:** `--tone modern` added to the check (the first all-`ultra` and TRAA scores read the
+  horizon 25 LSB above the untoned 209: the output curve, not the sky); runs4's check half failed on a shell quoting
+  error and was re-run as `runs5.sh` with literal settings (`antiAliasing` `ultra` is TRAA); the `perf-*` runs predate
+  two behaviour-neutral edits (the sky maps' preallocated weights, its lint fix).
+- **Unverified (for the batch run):** the match path at High and Ultra; Ultra's history under motion (ghosting bound,
+  oracle Ultra 3) and the High maps' slice seams under wind (oracle High 3); the SH's values against a CPU projection of
+  the cube (only the projection's arithmetic is tested); the sky-to-fog tint on a Modern-fog frame at dusk (unit tests
+  only); the bimodal march timestamps (Questions).
 - **Next:** the validator.

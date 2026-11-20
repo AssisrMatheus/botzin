@@ -52,8 +52,8 @@ describe('the settings resolver', () => {
   });
 
   test('a setting whose feature is not built is accepted, resolved and reported as not built', () => {
-    // Shadow quality is built since T-454; clouds quality is not yet.
-    const result = resolved({ bloomIntensity: 0.5, cloudsQuality: 'high', shadowQuality: 'high' });
+    // Shadow quality is built since T-454, clouds quality since T-460; texture filtering is not yet (wave C).
+    const result = resolved({ bloomIntensity: 0.5, shadowQuality: 'high', textureFiltering: 'high' });
 
     expect(result.params['shadows.cascades']).toBe(3);
     expect(result.preset.lighting).toEqual({
@@ -61,7 +61,7 @@ describe('the settings resolver', () => {
       shadows: { cascades: 3, mapSize: 2048 }
     });
     expect(result.report).toEqual([
-      { kind: 'not-built', setting: 'cloudsQuality', value: 'high' }
+      { kind: 'not-built', setting: 'textureFiltering', value: 'high' }
     ]);
   });
 

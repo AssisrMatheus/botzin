@@ -95,7 +95,7 @@ const hg = (mu: Node<'float'>, g: Node<'float'>) =>
     .div(float(1).add(g.mul(g)).sub(g.mul(mu).mul(2)).max(1e-4).pow(1.5));
 
 /** The two-lobe phase (clouds-math.ts `dualLobe`). */
-const dualLobe = (
+export const dualLobe = (
   mu: Node<'float'>,
   g0: Node<'float'>,
   g1: Node<'float'>,
@@ -103,7 +103,7 @@ const dualLobe = (
 ) => hg(mu, g0).mul(float(1).sub(w)).add(hg(mu, g1).mul(w));
 
 /** Two octaves of sun scattering, a = b = c = 1/2 (clouds-math.ts `sunScatter`). */
-const sunScatter = (
+export const sunScatter = (
   depth: Node<'float'>,
   mu: Node<'float'>,
   u: CloudUniforms
@@ -117,8 +117,12 @@ const sunScatter = (
     );
 
 /** Distance along unit ray `d` from the camera to the shell at `height` (clouds-math.ts `rayShell`, factored). */
-const shellDistance = (d: Node<'vec3'>, height: Node<'float'>) => {
-  const r0 = cameraPosition.y.add(EARTH_RADIUS);
+export const shellDistance = (
+  d: Node<'vec3'>,
+  height: Node<'float'>,
+  eyeY: Node<'float'> = cameraPosition.y
+) => {
+  const r0 = eyeY.add(EARTH_RADIUS);
   const r1 = height.add(EARTH_RADIUS);
   const b = r0.mul(d.y);
 
@@ -136,7 +140,7 @@ const shellDistance = (d: Node<'vec3'>, height: Node<'float'>) => {
 };
 
 /** The two-phase tap of the cloud map at a scene XZ point, at an explicit mip level. */
-const twoPhaseTap = (
+export const twoPhaseTap = (
   map: StorageTexture,
   xz: Node<'vec2'>,
   lod: Node<'float'>,
@@ -151,7 +155,7 @@ const twoPhaseTap = (
 };
 
 /** The fog bans' alpha at a view direction (clouds-math.ts `banFog` at `h = d.y x half / max( |d.x|, |d.z| )`). */
-const banFog = (d: Node<'vec3'>, u: CloudUniforms) => {
+export const banFog = (d: Node<'vec3'>, u: CloudUniforms) => {
   const h = d.y.mul(u.boxHalf).div(max(d.x.abs(), d.z.abs()).max(1e-4));
   const lowerToUpper = h
     .sub(u.banLower)
@@ -170,7 +174,7 @@ const banFog = (d: Node<'vec3'>, u: CloudUniforms) => {
 };
 
 /** Lights one cloud sample (section 4): anchored sun by height, two scattering octaves, powder, ambient, flash. */
-const light = (
+export const light = (
   sunDepth: Node<'float'>,
   viewDepth: Node<'float'>,
   f: Node<'float'>,
@@ -311,20 +315,47 @@ const marchColour = (
     });
   });
 
-  const alpha = float(1)
-    .sub(transmittance)
-    .mul(smoothstep(0, 0.03, d.y));
-
+  const horizon = smoothstep(0, 0.03, d.y);
+  const alpha = float(1).sub(transmittance).mul(horizon);
   // Straight alpha: the accumulated light is premultiplied by the coverage, so divide it back out.
-  return vec4(lit.div(float(1).sub(transmittance).max(1e-4)), alpha);
+  const slab = lit.div(float(1).sub(transmittance).max(1e-4));
+  // Cirrus (clouds.md "Medium", step 6): one tap of the map's R at three times the frequency on a thin shell 3 km
+  // above the base, alpha 0.25 R, lit by the phase only, behind the slab.
+  const cirrusAt = cameraPosition.xz.add(
+    d.xz.mul(shellDistance(d, u.base.add(CIRRUS_ABOVE)))
+  );
+  const cirrusTap = texture(
+    map,
+    cirrusAt.div(u.tile).mul(3).add(u.wind.mul(1.5))
+  )
+    .level(lod.add(1))
+    .r.toConst();
+  const cirrusAlpha = smoothstep(0.1, 0.7, cirrusTap).mul(0.25).mul(horizon);
+  const cirrus = mix(u.sunBase, u.sunTop, 1)
+    .mul(u.sunGain)
+    .mul(dualLobe(mu, u.g0, u.g1, u.phaseMix).mul(0.35))
+    .add(u.ambUp.mul(u.ambientGain));
+  const total = alpha.add(cirrusAlpha.mul(float(1).sub(alpha)));
+
+  return vec4(
+    slab
+      .mul(alpha)
+      .add(cirrus.mul(cirrusAlpha).mul(float(1).sub(alpha)))
+      .div(total.max(1e-4)),
+    total
+  );
 };
+
+/** The cirrus shell's height above the slab's base, metres (clouds.md "Medium": a second, high, thin layer). */
+export const CIRRUS_ABOVE = 3000;
 
 /** Builds the dome for a technique over the baked map; the caller adds it to the scene and moves it to the camera. */
 // spec: docs/modern-rendering/clouds.md#7-the-draw-the-cloud-dome
 export const createCloudDome = (
   map: StorageTexture,
   kind: 'layer' | 'layer-march',
-  u: CloudUniforms
+  u: CloudUniforms,
+  source?: (d: Node<'vec3'>) => Node<'vec4'>
 ) => {
   const colour = Fn(() => {
     const d = positionWorld.sub(cameraPosition).normalize().toConst();
@@ -332,7 +363,11 @@ export const createCloudDome = (
 
     If(d.y.greaterThan(0), () => {
       const cloud =
-        kind === 'layer' ? layerColour(map, d, u) : marchColour(map, d, u);
+        source === undefined
+          ? kind === 'layer'
+            ? layerColour(map, d, u)
+            : marchColour(map, d, u)
+          : source(d);
       const fog = banFog(d, u).mul(u.skyAffect);
 
       out.assign(vec4(mix(cloud.rgb, u.fogColour, fog), cloud.a));

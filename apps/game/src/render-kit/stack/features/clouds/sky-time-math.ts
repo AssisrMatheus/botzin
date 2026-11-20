@@ -200,3 +200,17 @@ export const librarySunAngles = (toSun: readonly [number, number, number]) => {
     elevation: (Math.asin(Math.min(1, Math.max(-1, y))) * 180) / Math.PI
   };
 };
+
+/**
+ * The sky-to-fog tint (T-460): the horizon now over the horizon at the mission's sun, per channel, clamped to [0, 4].
+ * The fog's base colour times it follows the sky at a lever-moved sun; at the mission's sun it is exactly 1.
+ */
+// spec: docs/modern-rendering/time-of-day-weather.md#15-fog-follows-the-sky-anchored-to-the-mission
+export const horizonTint = (
+  now: readonly [number, number, number],
+  mission: readonly [number, number, number]
+): [number, number, number] => [
+  Math.min(4, Math.max(0, now[0] / Math.max(mission[0], 1e-6))),
+  Math.min(4, Math.max(0, now[1] / Math.max(mission[1], 1e-6))),
+  Math.min(4, Math.max(0, now[2] / Math.max(mission[2], 1e-6)))
+];

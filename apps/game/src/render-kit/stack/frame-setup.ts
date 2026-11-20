@@ -66,7 +66,9 @@ export const FRAME_INPUTS = [
   'velocity',
   'emissive',
   // The sky and clouds as a cube, one face refreshed a frame (T-460, clouds.md section 9): reflections and ambient read it.
-  'skyCube'
+  'skyCube',
+  // The sky's nine SH coefficients over that cube, a storage buffer of `vec4` (T-460; time-of-day-weather.md 1.4).
+  'skySH'
 ] as const;
 
 /** One frame input's name. */

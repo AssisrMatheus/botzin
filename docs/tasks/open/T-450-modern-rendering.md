@@ -217,3 +217,8 @@ the frame's gameplay wind, cloud shadows on the real-time sun through the `light
 frame input, `?feature=sky` and `e2e/modern-sky-check.ts`. High and Ultra not built (reported `not-built`). Narrow
 real-GPU smoke PASS; the batch run covers the rest. READY FOR VALIDATION; details and the unverified list in
 [`T-460`](T-460-modern-sky-and-clouds.md).
+
+Attempt 2: High (time-sliced slab sky maps) and Ultra (quarter-resolution slab march, history under TRAA/TAAU) built,
+with the slab's cloud shadow, Medium's cirrus, the `skySH` frame input, the sky-to-fog hook and `sky.atmosphereSun`;
+night sky deferred. Ultra +0.94 ms, High +0.41 ms whole-frame GPU mean at every setting `ultra` (2560x1440). READY FOR
+VALIDATION; details in [`T-460`](T-460-modern-sky-and-clouds.md).

@@ -100,6 +100,11 @@ export const composeFeature = async (
   const horizon = fogColor(environment.sky.fogColor);
 
   stack.pipeline.setSkyHost({
+    // The sky-to-fog hook (T-460): the Modern fog follows a lever-moved sun's horizon.
+    /** Hands the Modern sky's horizon tint to the Modern fog (T-460). */
+    fogTint: (tint) => {
+      stack.fog.modern.setSkyTint(tint);
+    },
     groundHeight: 0,
     horizon: [horizon.r, horizon.g, horizon.b],
     map: data.params.map,

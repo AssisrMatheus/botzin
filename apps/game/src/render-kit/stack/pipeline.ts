@@ -570,6 +570,7 @@ export const createPipeline = ({
 
         contributions.remove(old.contribution.id);
         inputs.delete('skyCube');
+        inputs.delete('skySH');
         retired.push(old);
         clouds = undefined;
       }
@@ -581,6 +582,7 @@ export const createPipeline = ({
         );
         contributions.add(clouds.contribution);
         inputs.set('skyCube', cubeTexture(clouds.cubeTexture));
+        inputs.set('skySH', clouds.skySh);
       }
 
       applyLighting();

@@ -23,6 +23,10 @@ export type CloudsParams = {
   readonly kind: CloudKind;
   /** The cloud map's side, texels (clouds.md section 3: 1024). */
   readonly mapSize: number;
+  /** View steps through the slab (High's sky map, Ultra's per-pixel march); 0 below High. */
+  readonly marchSteps: number;
+  /** Ultra keeps a history only when the anti-aliasing setting is temporal (raymarching.md rule 4). */
+  readonly temporal: boolean;
   /** High's sky map side (512) and Ultra's march scale (a quarter of the frame per axis); 0 when unused. */
   readonly volumeSize: number;
 };
@@ -31,10 +35,7 @@ export type CloudsParams = {
  * The techniques the code has built (T-460: Low and Medium). A level whose technique is not built resolves to no
  * clouds, so the frame stays the Classic sky and the resolver's report says "not built" (`cloudsQuality.json` `built`).
  */
-export const BUILT_CLOUD_KINDS: ReadonlySet<CloudKind> = new Set([
-  'layer',
-  'layer-march'
-]);
+export const BUILT_CLOUD_KINDS: ReadonlySet<CloudKind> = new Set(CLOUD_KINDS);
 
 /** Whether `value` is one of the techniques. */
 const isKind = (value: unknown): value is CloudKind =>
@@ -57,16 +58,33 @@ export const cloudsParamsOf = (
     cubeSize: kind === 'layer' ? 64 : 128,
     kind,
     mapSize: 1024,
+    marchSteps:
+      kind === 'slab-map'
+        ? SLAB_MAP_STEPS
+        : kind === 'slab-march'
+          ? SLAB_MARCH_STEPS
+          : 0,
+    temporal:
+      kind === 'slab-march' &&
+      (params['aa.kind'] === 'taau' || params['aa.kind'] === 'traa'),
     volumeSize: kind === 'slab-map' ? 512 : kind === 'slab-march' ? 4 : 0
   };
 };
+
+/** High's view steps per sky-map texel (a slice is 8,192 texels a frame, so the steps cost little). */
+export const SLAB_MAP_STEPS = 48;
+
+/** Ultra's view steps per quarter-resolution pixel, cut to fit the frame budget (measured, T-460 Attempt log). */
+export const SLAB_MARCH_STEPS = 32;
 
 /** Whether a change from `previous` to `next` replaces the built clouds (a technique change; the rest is live). */
 export const cloudsNeedRebuild = (previous: CloudsParams, next: CloudsParams) =>
   previous.kind !== next.kind ||
   previous.mapSize !== next.mapSize ||
   previous.cubeSize !== next.cubeSize ||
-  previous.volumeSize !== next.volumeSize;
+  previous.volumeSize !== next.volumeSize ||
+  previous.marchSteps !== next.marchSteps ||
+  previous.temporal !== next.temporal;
 
 /**
  * Each map's coverage at match start (clouds.md section 1; time-of-day-weather.md 4.1): overcast on the rain and storm

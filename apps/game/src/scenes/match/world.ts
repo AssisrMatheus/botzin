@@ -560,6 +560,11 @@ export const createMatchWorld = async (
 
   pipeline.setSkyHost({
     classicSky: environment.tuning.sky,
+    // The sky-to-fog hook (T-460): the Modern fog follows a lever-moved sun's horizon.
+    /** Hands the Modern sky's horizon tint to the Modern fog (T-460). */
+    fogTint: (tint) => {
+      stack.fog.modern.setSkyTint(tint);
+    },
     // The sky bakes at a fixed height (ADR 0025 R6); the maps' ground is near y = 0 (HYPOTHESIS: the heightfield mean).
     groundHeight: 0,
     horizon: [skyHorizon.r, skyHorizon.g, skyHorizon.b],

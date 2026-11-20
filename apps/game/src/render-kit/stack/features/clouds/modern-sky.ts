@@ -22,7 +22,7 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
-import { librarySunAngles } from './sky-time-math.ts';
+import { horizonTint, librarySunAngles } from './sky-time-math.ts';
 
 /** `Sky.update`'s options, shared so a call allocates nothing (ADR 0025 R6: omitting it allocates per call). */
 const SHARED_OPTS = {};
@@ -59,6 +59,8 @@ export type ModernSkyOptions = {
   readonly horizon: readonly [number, number, number];
   /** The mission's own toward-sun vector, scene axes. */
   readonly missionToSun: readonly [number, number, number];
+  /** Receives the horizon's tint relative to the mission's after a lever moved the sun (the sky-to-fog hook). */
+  readonly onHorizonTint?: (tint: readonly [number, number, number]) => void;
   readonly renderer: WebGPURenderer;
 };
 
@@ -68,6 +70,7 @@ export const createModernSky = ({
   groundHeight,
   horizon,
   missionToSun,
+  onHorizonTint,
   renderer
 }: ModernSkyOptions) => {
   const sky = new Sky(renderer, {
@@ -101,8 +104,8 @@ export const createModernSky = ({
     return true;
   };
 
-  /** Measures the baked horizon at the mission's sun and sets the per-channel factor that makes it the mission's. */
-  const measureAnchor = async () => {
+  /** The mean linear colour of the baked horizon, 2 degrees up over four bearings (a one-time GPU readback). */
+  const measureHorizon = async (): Promise<[number, number, number]> => {
     const width = 32;
     const height = 4;
     const target = new RenderTarget(width, height, { type: FloatType });
@@ -145,13 +148,34 @@ export const createModernSky = ({
 
     const samples = 4 * width * height;
 
+    return [
+      (sum[0] ?? 0) / samples,
+      (sum[1] ?? 0) / samples,
+      (sum[2] ?? 0) / samples
+    ];
+  };
+  /** The horizon at the mission's sun after the anchor: the mission's fog colour, measured. */
+  let missionHorizon: readonly [number, number, number] = horizon;
+
+  /** Measures the baked horizon at the mission's sun and sets the per-channel factor that makes it the mission's. */
+  const measureAnchor = async () => {
+    const raw = await measureHorizon();
+
     anchor = [
-      horizon[0] / Math.max((sum[0] ?? 0) / samples, 1e-6),
-      horizon[1] / Math.max((sum[1] ?? 0) / samples, 1e-6),
-      horizon[2] / Math.max((sum[2] ?? 0) / samples, 1e-6)
+      horizon[0] / Math.max(raw[0], 1e-6),
+      horizon[1] / Math.max(raw[1], 1e-6),
+      horizon[2] / Math.max(raw[2], 1e-6)
+    ];
+    missionHorizon = [
+      raw[0] * anchor[0],
+      raw[1] * anchor[1],
+      raw[2] * anchor[2]
     ];
     sky.baker.setSkyLuminanceFactor(anchor);
   };
+  // A lever-moved sun's horizon is measured once its bake has finished; the tint goes to `onHorizonTint`.
+  let tintPending = false;
+  let tintBusy = false;
 
   aim(missionToSun[0], missionToSun[1], missionToSun[2]);
 
@@ -199,6 +223,32 @@ export const createModernSky = ({
       if (moved || sky.needsUpdate) {
         sky.update(camera, SHARED_OPTS);
         bakes += 1;
+      }
+
+      if (moved) tintPending = true;
+
+      // The sky-to-fog hook: the new horizon over the mission's, exactly 1 at the mission's own sun (no readback).
+      if (
+        tintPending &&
+        !tintBusy &&
+        !sky.needsUpdate &&
+        onHorizonTint !== undefined
+      ) {
+        tintPending = false;
+
+        if (
+          toSun.x === missionToSun[0] &&
+          toSun.y === missionToSun[1] &&
+          toSun.z === missionToSun[2]
+        ) {
+          onHorizonTint([1, 1, 1]);
+        } else {
+          tintBusy = true;
+          void measureHorizon().then((now) => {
+            tintBusy = false;
+            if (!life.disposed) onHorizonTint(horizonTint(now, missionHorizon));
+          });
+        }
       }
     },
     mesh,

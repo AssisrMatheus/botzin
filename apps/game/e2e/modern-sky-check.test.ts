@@ -3,10 +3,21 @@ import { describe, expect, test } from 'bun:test';
 
 import type { Image } from './map-capture.ts';
 
-import { bandColour, bandRows, changedShare, cloudRedOverBlue, shadowRatios } from './modern-sky-check.ts';
+import {
+  bandColour,
+  bandRows,
+  changedShare,
+  cloudRedOverBlue,
+  shadowRatios,
+  toneDisplay
+} from './modern-sky-check.ts';
 
 /** A `width` x `height` image filled by `paint(x, y)`. */
-const image = (width: number, height: number, paint: (x: number, y: number) => readonly number[]): Image => {
+const image = (
+  width: number,
+  height: number,
+  paint: (x: number, y: number) => readonly number[]
+): Image => {
   const data = new Uint8Array(width * height * 3);
 
   for (let y = 0; y < height; y += 1) {
@@ -22,7 +33,9 @@ const image = (width: number, height: number, paint: (x: number, y: number) => r
 
 describe('the sky frame checks (T-460)', () => {
   const sky = image(10, 10, () => [80, 110, 180]);
-  const clouds = image(10, 10, (x) => (x < 3 ? [230, 230, 230] : [80, 110, 180]));
+  const clouds = image(10, 10, (x) =>
+    x < 3 ? [230, 230, 230] : [80, 110, 180]
+  );
 
   test('the cover share counts the pixels the clouds changed', () => {
     expect(changedShare(clouds, sky)).toBeCloseTo(0.3, 12);
@@ -31,7 +44,9 @@ describe('the sky frame checks (T-460)', () => {
 
   test('a shadowed half of the ground gives its ratio and share', () => {
     const lit = image(10, 10, () => [120, 120, 100]);
-    const shaded = image(10, 10, (x) => (x < 5 ? [60, 60, 50] : [120, 120, 100]));
+    const shaded = image(10, 10, (x) =>
+      x < 5 ? [60, 60, 50] : [120, 120, 100]
+    );
     const ratios = shadowRatios(shaded, lit);
 
     expect(ratios.p5).toBeCloseTo(0.5, 2);
@@ -46,5 +61,11 @@ describe('the sky frame checks (T-460)', () => {
 
     expect(bottom).toBeLessThan(720);
     expect(top).toBeLessThan(bottom);
+  });
+
+  test('the Modern output curve maps black to black, keeps order and stays in 8 bits', () => {
+    expect(toneDisplay(0)).toBe(0);
+    expect(toneDisplay(0.5)).toBeLessThan(toneDisplay(0.82));
+    expect(toneDisplay(1)).toBeLessThanOrEqual(255);
   });
 });

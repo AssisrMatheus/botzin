@@ -20,13 +20,12 @@ describe('Clouds quality levels (cloudsQuality.json)', () => {
       (level) => cloudsParamsOf(clouds.levels[level])?.kind
     );
 
-    // High and Ultra are not built (BUILT_CLOUD_KINDS): they resolve to no clouds.
     expect(kinds).toEqual([
       undefined,
       'layer',
       'layer-march',
-      undefined,
-      undefined
+      'slab-map',
+      'slab-march'
     ]);
   });
 
@@ -38,6 +37,22 @@ describe('Clouds quality levels (cloudsQuality.json)', () => {
 
     expect(cloudsNeedRebuild(low, medium)).toBe(true);
     expect(cloudsNeedRebuild(low, { ...low })).toBe(false);
+  });
+});
+
+describe('Ultra keeps a history only under a temporal anti-aliasing (raymarching.md rule 4)', () => {
+  test('taau and traa turn the history on; msaa and the lower levels do not', () => {
+    expect(
+      cloudsParamsOf({ 'aa.kind': 'taau', 'clouds.kind': 'slab-march' })
+        ?.temporal
+    ).toBe(true);
+    expect(
+      cloudsParamsOf({ 'aa.kind': 'msaa', 'clouds.kind': 'slab-march' })
+        ?.temporal
+    ).toBe(false);
+    expect(
+      cloudsParamsOf({ 'aa.kind': 'traa', 'clouds.kind': 'slab-map' })?.temporal
+    ).toBe(false);
   });
 });
 
