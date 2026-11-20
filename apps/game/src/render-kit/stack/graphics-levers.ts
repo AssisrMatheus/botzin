@@ -16,6 +16,7 @@ import type { EngineLevers } from '../../engine/engine.ts';
 import type { GraphicsSettings } from './graphics-settings.ts';
 
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
+import { shadowLevers, type ShadowTuning } from './features/sun-shadow-params.ts';
 
 /** One setting's lever declaration. */
 const leverOf = (setting: (typeof SETTINGS)[number]): LeverSpec => {
@@ -138,8 +139,30 @@ export const bindGraphicsLevers = (
     )
   );
 
+  // The `shadows` group (T-454): the sun shadow's tuning, when the target draws one.
+  const unbindShadows =
+    settings.shadowTuning() === undefined
+      ? undefined
+      : binder.bind(
+          shadowLevers,
+          Object.fromEntries(
+            Object.keys(shadowLevers.spec).map((key) => [
+              key,
+              {
+                /** The value now. */
+                read: () => settings.shadowTuning()?.[key as keyof ShadowTuning],
+                /** Writes the value; the built cascades take it at once. */
+                write: (value: unknown) => {
+                  settings.setShadowTuning({ [key]: Number(value) });
+                }
+              }
+            ])
+          ) as Parameters<typeof binder.bind<typeof shadowLevers.spec>>[1]
+        );
+
   return () => {
     unbindGraphics();
     unbindFrame();
+    unbindShadows?.();
   };
 };

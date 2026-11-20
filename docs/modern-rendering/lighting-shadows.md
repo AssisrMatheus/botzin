@@ -1,6 +1,7 @@
 # Real-time lighting and shadows
 
-> **Status:** Planned
+> **Status:** Partly built: the sun's cascaded shadows, their filters and contact shadows (T-454, "Sun shadows as
+> built"). The static sun shadow is T-458; local lights are T-463.
 
 The sun as a real-time shadow-casting light, short-lived local lights for shots and explosions, and the shadow
 techniques for each: cascaded shadow maps, filtering, static sun shadow (the former terrain horizon shadow), screen-space contact shadows.
@@ -88,17 +89,17 @@ cascades, 20/60/180 m, 5% blend, 5 taps, normal offset) are the starting values 
 into depth ranges; each range gets its own orthographic shadow map from the sun, so near surfaces get many texels
 and far ones few; the receiving fragment picks the map for its view depth.
 
-| Step                     | Rule                                                                                                                                                   | r186                                                         |
+| Step                     | Rule                                                                                                                                                   | r187                                                         |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| Split distances          | The practical scheme: a blend of logarithmic and uniform splits, `C_i = w x n (f/n)^(i/m) + (1 - w) x ( n + (f - n) i/m )`, `w` 0.5 (`zhang-pssm-gg3`) | `mode: 'practical'` (`three-csm` `CSMShadowNode.js:220-280`) |
+| Split distances          | The practical scheme: a blend of logarithmic and uniform splits, `C_i = w x n (f/n)^(i/m) + (1 - w) x ( n + (f - n) i/m )`, `w` 0.5 (`zhang-pssm-gg3`) | `mode: 'practical'` (`three-csm` `CSMShadowNode.js:213-282`) |
 | Range                    | `shadows.distance`: cascades cover the camera's near plane to this distance, not to the far plane                                                      | `maxFar` (`CSMShadowNode.js:81, 216`)                        |
 | Stable under rotation    | Fit each cascade to a square from the sub-frustum's longest diagonal, so its size does not change as the camera turns (`mjp-shadows`)                  | Done (`CSMShadowNode.js`, inventory 7.7)                     |
 | Stable under translation | Snap the cascade's centre to whole shadow texels, so edges do not crawl as the camera moves (`msdn-shadow-techniques`)                                 | Done (`CSMShadowNode.js:567-568`)                            |
 | Caster range             | Pull the shadow camera back far enough to include casters outside the view (`lightMargin`)                                                             | `lightMargin`, default 200 (`CSMShadowNode.js:97, 566`)      |
-| Blend band               | Cross-fade to the next cascade over a band at each split, so the resolution step is not a visible line (`msdn-csm`)                                    | `csm.fade = true` (`CSMShadowNode.js:112, 402-445`)          |
-| Camera changes           | The app calls `updateFrustums()` when the camera's projection or the settings change                                                                   | Required (`CSMShadowNode.js:359-369`)                        |
+| Blend band               | Cross-fade to the next cascade over a band at each split, so the resolution step is not a visible line (`msdn-csm`)                                    | `csm.fade = true` (`CSMShadowNode.js:112, 377-451`)          |
+| Camera changes           | The app calls `updateFrustums()` when the camera's projection or the settings change                                                                   | Required (`CSMShadowNode.js:362-369`)                        |
 
-`CSMShadowNode` is chosen over r186's newer `SunLight` because `SunLight` is fixed at two cascades (`three-sun-light`,
+`CSMShadowNode` is chosen over r187's newer `SunLight` (`examples/jsm/lights/SunLight.js`) because `SunLight` is fixed at two cascades (`three-sun-light`,
 `SunLightShadow.js:44`) and the tiers need one to four. Both render the scene once per cascade.
 
 **Cost model.** Each cascade is one more submission of the shadow-casting draw list. The GPU side is small (the
@@ -153,7 +154,7 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
 
 | `shadows.filter` | What it is                                                                                                                                                                                        | Cost per shaded fragment        | Needs                                            |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------ |
-| `pcf`            | r186's `PCFShadowMap`: 5 comparison taps on a Vogel disc, rotated per pixel by interleaved gradient noise, each tap a hardware 2x2 comparison (`three-shadow-filter` `ShadowFilterNode.js:34-82`) | 5 taps                          | Nothing                                          |
+| `pcf`            | r187's `PCFShadowMap`: 5 comparison taps on a Vogel disc, rotated per pixel by interleaved gradient noise, each tap a hardware 2x2 comparison (`three-shadow-filter` `ShadowFilterNode.js:72-108`) | 5 taps                          | Nothing                                          |
 | `pcf-wide`       | A 9-tap bilinear comparison kernel covering 6x6 texels with Gaussian-like weights (`castano-witness`), through `shadow.filterNode`                                                                | 9 taps                          | The port writes the filter node                  |
 | `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size                                                | 8 to 12 search + 16 filter taps | The temporal family, to average the rotated taps |
 
@@ -163,7 +164,7 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
   `( receiverDepth - blockerDepth ) x sunAngularSize` in world units. `sunAngularSize` is a look value; the real
   sun's 0.53 degrees gives hard shadows, and the reference's are much softer.
 - **Bias.** Slope-scaled depth bias plus a normal offset (`shadow.normalBias`, world units,
-  `three-light-shadow` `LightShadow.js:74`), scaled per cascade by its texel size. r186 multiplies `bias` by the
+  `three-light-shadow` `LightShadow.js:74`), scaled per cascade by its texel size. r187 multiplies `bias` by the
   cascade index plus one (`CSMShadowNode.js:176`). Values are found with levers on the steepest terrain and the
   thinnest prop, not copied from another engine.
 - **Android.** three.js disables hardware comparison sampling on Android and takes a manual-compare path
@@ -239,7 +240,8 @@ volume documents trails from short-lived lights ([`volumetrics.md`](volumetrics.
 
 ### Code sketch
 
-Written against the installed r186 API; not run.
+Written against the r186 API before T-454 and not run; the sun shadow and contact shadow parts are superseded by the
+built code ("Sun shadows as built" below). The light pool and light buffer parts are T-463's.
 
 ```ts
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
@@ -384,6 +386,86 @@ of the light buffer come from `three/webgpu` and `three/tsl`; those imports are 
 writes `normalView` unpacked in [`frame.md`](frame.md)'s sketch; if it is written packed, as the reference does,
 `unpackRGBToNormal` applies.
 
+## Sun shadows as built
+
+Built by T-454. Nothing below exists at Shadow quality `classic`: the pipeline's `setShadows` receives `undefined`
+(`sun-shadow-params.ts` `sunShadowParamsOf`: the lighting model is baked or the level has no cascade), so the Classic
+description, resources, renderer flags and sun stay as they were. Above `classic` the graphics controller applies it
+after the frame backbone, in the same transaction (`graphics-settings.ts`), because contact shadows read the pre-pass
+the frame builds.
+
+**Cascades.** r187 `CSMShadowNode` (practical splits, `w` 0.5; stabilised under rotation and translation by the node)
+on the scene's one sun, through `sun.shadow.shadowNode`, subclassed in `sun-shadows.ts` (`SunCascades`) for what the
+port needs: the view camera is given (r187 takes the first builder's camera, which could be a reflection's), each
+cascade's shadow camera depth range, depth bias, normal offset and filter radius are set in metres from the `shadows`
+levers (`cascadeValues`: far = `lightMargin` + 1.5 x the cascade's side; bias = `depthBias` over that range; normal
+offset = `normalBias` texels; radius = `softness` metres in texels, at least one), the frustums are refitted when the
+view camera's projection changes (16 compares a frame), and `dispose` also frees the cascades' own shadow nodes (r187
+does not). `cascades`, `mapSize`, `fade` and `filter` rebuild; `distance` and the contact scale are live. The cascades
+follow the sun the `sky` levers move (`setSunLight` moves the light; the node reads its direction every frame).
+
+**Replacing a level.** three.js keeps a light's shadow node inside the light's own light node until the light's
+`dispose` event (r187 `AnalyticLightNode.js:101-107` `disposeShadow`); that event also bumps the light node's version,
+which is part of every lit material's light cache key (`LightsNode.js:166-170`), so every lit material rebuilds. The
+feature therefore detaches a replaced cascade set by clearing `shadowNode` and dispatching `dispose` on the sun; the
+old shadow maps and contact target are freed after the next frame (ADR 0018 Decision 5).
+
+**Casters and receivers** are the roots registered with `createSceneLighting().register`: the terrain, statics,
+interiors and scene objects cast and receive; bots and items cast and receive; projectiles cast; the foliage casts
+(alpha-tested: r187's shadow pass copies the caster's `alphaTest` and multiplies its map's alpha in, `Renderer.js:3680-3770`).
+The terrain casts into the cascades because the static sun shadow is not built (`terrainCastsInCascades`,
+`STATIC_SUN_SHADOW_BUILT`): T-458 sets it, and the terrain then leaves the cascades on levels that ask for it. Water,
+particles and the sky neither cast nor receive (unlit).
+
+**Filters.** `pcf` is r187's own (`ShadowFilterNode.js:72-108`). `pcf-wide` is a 3x3 grid of hardware 2x2 comparisons
+spaced by the cascade's radius, weighted 1-2-1 by 1-2-1 over 16. `pcss` loads the raw depth at 8 rotated Vogel taps
+(`textureLoad` needs no sampler, so the comparison sampler stays), averages the blockers nearer the sun than the receiver,
+sizes the penumbra `( receiver - blocker ) x depth range x tan( sunAngularSize )` in metres, then filters with 16
+hardware comparisons on that disc (1 to 24 texels). r187 `LightShadow.copy` does not copy `filterNode`, so the filter is
+set on each cascade's own shadow after the node clones them (`SunCascades._init`). The renderer's shadow type stays
+`PCFShadowMap` (linear comparison filtering).
+
+**Contact shadows** (`high`, `ultra`; `contact-shadows.ts`): a pass at the level's scale (0.5, 1) over the pre-pass
+depth, reusing r187 `SSSNode`'s target, quad and once-a-frame render with its own march: r187's steps once per screen
+pixel (cost grows with the ray's screen length; 0.96 ms at 2560x1440 in the `shadows` scene) and starts on the surface,
+which on ground seen at a grazing angle marks false hits (grain over the whole ground in T-454's first frames). The
+port's march takes 12 fixed view-space steps of `contactDistance` metres in all, starts off the surface, and counts a
+hit only when the depth in front of the ray exceeds `contactBias` x view distance + 5 mm and is under
+`contactThickness`. Its result multiplies the sun's shadow only, through the `lighting` seam's `getShadow` hook (slot
+`shadow`, id `contact-shadows`; the rule of r187 `builtinShadowContext`, `ContextNode.js:228-241`), and fades to 1
+between 60 % and 100 % of `contactFade` metres from the eye.
+
+**Levers** (`shadows`, bound with `graphics` where the pipeline has a sun shadow, development and debug builds only):
+`softness`, `normalBias`, `depthBias`, `lightMargin`, `sunAngularSize`, `contactDistance`, `contactThickness`,
+`contactBias`, `contactFade`; defaults and citations in `sun-shadow-params.ts`.
+
+**Not built here.** The static sun shadow (section 2, T-458; the hook is `STATIC_SUN_SHADOW_BUILT` and
+`terrainCastsInCascades`), cascade caching (section 1, "Caching"), the screen-space shadow mask (roadmap ADR E), local
+lights and their pool (section 5, T-463: `lights.*` of the level files stay unread). The Classic projected bot shadow
+is untouched at `classic`; in the real-time model it is not drawn on the terrain (the lit terrain material has no
+projected term, T-453) but is still drawn on interiors with a lightmap atlas, so a bot over such an interior has both
+shadows there (`HYPOTHESIS` that this shows: not checked on a map).
+
+### Measured (T-454)
+
+Narrow real-GPU smoke, `feature:shadows` on world_1's sun lowered 10 degrees (`sky.elevationOffset` -10, elevation
+15), 2560x1440, `nvidia/ampere` (RTX 3070), 240 frames at the `overview` pose, Inspector GPU timings
+(`work/t-454/perf-summary.log`; logs `work/t-454/<level>.log`). The frame means are vsync-capped at 60 fps with the GPU
+mostly idle, so whole-frame on-minus-off differences are noise-level; the shadow-specific rows are the cost:
+
+| Level     | Shadow maps (GPU ms, sum) | Contact (GPU ms) | Frame mean, on minus `classic` | `near` probe in/out | `overview` probe in/out |
+| --------- | ------------------------- | ---------------- | ------------------------------ | ------------------- | ----------------------- |
+| `classic` | none                      | none             | 0 (1.230 ms)                   | 55.2 / 55.2 = 1.000 | 55.1 / 55.1 = 1.000     |
+| `low`     | 1 x 1024: 0.032           | none             | +0.40                          | 75.9 / 97.6 = 0.777 | 96.7 / 96.7 = 1.000 (beyond 40 m) |
+| `medium`  | 2 x 1024: 0.051           | none             | +0.25                          | 0.777               | 75.9 / 96.7 = 0.785     |
+| `high`    | 3 x 2048: 0.104           | 0.125 (scale 0.5); pre-pass 0.158 | +0.29             | 0.777               | 0.785                   |
+| `ultra`   | 4 x 2048: 0.135           | 0.446 (scale 1); pre-pass 0.145   | +0.75             | 0.777               | 0.785                   |
+
+The contact term, isolated (`ultra` against `ultra` with `shadows.contactFade` 5, `contact` pose): 99.95 % of pixels
+within 2 LSB; the differing ones are at the bot's feet, its arm and torso creases and the column's base
+(`work/t-454/contact-diff.png`, viewed). r187's own `SSSNode` march measured 0.96 ms at `ultra` and drew grain over the
+whole ground (`work/t-454/try-ultra*`, first attempt), which the port's march replaced.
+
 ## Parameters
 
 | Parameter                | Meaning                                                                                            | Range                       | Apply                                       |
@@ -426,11 +508,13 @@ Budget share (proposal, [`frame.md`](frame.md)): shadow maps and their sampling 
   Decision 5). The lighting feature removes the baked term in the same transaction that turns shadows on.
 - **Peter-panning and acne** come from bias. Normal offset fixes acne on slopes at the cost of a slightly shifted
   shadow (`mjp-shadows`); contact shadows hide the shift where it shows.
-- **Shimmer** when cascades are not stabilised. r186's node does both stabilisations; a custom fit must keep them.
+- **Shimmer** when cascades are not stabilised. r187's node does both stabilisations; a custom fit must keep them.
 - **Cascade seams.** Filter kernels sized in texels change width at a split. Size them in world units.
 - **Alpha-tested casters.** Foliage needs its alpha test in the shadow pass or trees cast solid quads. The shadow
-  material is the renderer's override (`three-shadow` `ShadowNode.js:641-658`); cut-outs go through the material's
-  `castShadowNode` or alpha test, and the first shadow task checks a tree's shadow by eye.
+  material is the renderer's override (r187 `ShadowBaseNode.js:27-45`, applied in `Renderer.js:3925-3975`, which
+  copies the caster's `alphaTest`, `positionNode` and side and multiplies the map's and colour node's alpha in,
+  `Renderer.js:3680-3770`); cut-outs go through the material's `castShadowNode` or alpha test. T-454 checks it by eye on
+  the `shadows` feature scene's checker screen.
 - **Skinned bots** must cast the shadow of their current pose; the shadow pass uses the same skinning.
 - **The pre-pass and the shadow pass both multiply draw calls.** With pre-pass, four cascades and a planar
   reflection, the opaque list is submitted seven times. Instancing and batching of static props are a prerequisite
@@ -455,3 +539,14 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 5. **No recompile on a shot.** Firing and exploding 20 times in an agent-browser run leaves `renderer.info.memory`
    `programs` unchanged.
 6. **Pool steal rule** as a pure test.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/sun-shadow-params.ts` what a level asks for, the rebuild rule, the
+  `shadows` levers and the per-cascade values
+- `apps/game/src/render-kit/stack/features/sun-shadows.ts` the cascades, the filters and the contact contribution
+- `apps/game/src/render-kit/stack/features/contact-shadows.ts` the contact shadow march
+- `apps/game/src/render-kit/stack/pipeline.ts` `setShadows`, `shadowTuning`, `setShadowTuning`
+- `apps/game/src/render-kit/stack/graphics-settings.ts` applying the sun shadow after the frame
+- `apps/game/src/scenes/match/validation/features/shadows.ts` the feature scene
+- `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes

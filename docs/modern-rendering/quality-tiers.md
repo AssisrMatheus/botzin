@@ -124,7 +124,9 @@ The resolver sets these after the rules from the settings that consume them ([`f
 they are never reported, because nobody chose them. The render stack builds what they ask for (T-453,
 [`frame.md`](frame.md#the-frame-backbone-as-built)), together with `lighting.model`: a setting whose own feature is not
 built yet (AO, reflections) still creates its pre-pass or pyramid, which draws only once something reads it. Shadow
-quality above `classic` stays reported `not-built` (no shadow maps yet) while its `lighting.model: realtime` is applied.
+quality above `classic` builds the sun's cascades, filters and contact shadows (T-454,
+[`lighting-shadows.md`](lighting-shadows.md#sun-shadows-as-built)) and is reported built; its `lights.*` values stay
+unread until T-463 builds the local lights.
 
 | Parameter            | Rule                                                                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

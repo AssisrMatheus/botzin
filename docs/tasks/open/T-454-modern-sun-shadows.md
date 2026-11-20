@@ -1,0 +1,119 @@
+# T-454: Modern sun shadows (T-450 wave A)
+
+- **Goal:** G1
+- **Agent:** re-architect (phase worker); a separate re-architect validator judges
+- **Oracle:** PASS when all of these hold, on one tree:
+  1. `cd apps/game && bun test src/render-kit/stack/sun-shadows.test.ts src/render-kit/stack/features/sun-shadow-params.test.ts src/scenes/match/validation/features/shadows-layout.test.ts e2e/modern-frames.test.ts`:
+     0 fail. They pin what each Shadow quality level asks of the sun's shadow (cascades, map size, distance, fade,
+     filter, contact scale; none at `classic` or with a baked model), which changes rebuild, the per-cascade values
+     (texel, radius keeping the softness in metres, normal and depth bias, depth range), that all-classic leaves the
+     pipeline description, resources, sun and renderer untouched, that each level puts a `CSMShadowNode` on the sun with
+     its values, turns the shadow map and the registered casters on and (high, ultra) adds the `contact-shadows`
+     lighting contribution, that low -> ultra -> classic three times replaces the cascades (the sun's `dispose` event
+     each time) and restores the Classic state, that a distance change is live, that contact shadows without a pre-pass
+     are refused with nothing changed, the `shadows` lever group, the scene's predicted shadow and probes, and the
+     harness's probe luma.
+  2. `cd apps/game && bun test src/render-kit src/scenes/match/world.test.ts src/scenes/match/validation`: 0 fail
+     except the two known failures that are not this task's (`src/debug/dev-inspector.test.ts` from T-452, and
+     `water-liquid.test.ts` reading `work/t-183/botzin.patch.exe`, absent from a worktree).
+  3. `pnpm --filter @botzin/doc-links start check`: `PASS ... 0 broken`.
+  4. One narrow real-GPU smoke, `apps/game/e2e/modern.ts --scenes feature:shadows --levers '{"sky.elevationOffset":-10}' --perf-frames 240 --no-triggers --port 4331`
+     at 2560x1440, adapter not `swiftshader`, once per level (`--settings classic` and
+     `'{"shadowQuality":"<level>"}'` for low, medium, high, ultra), each ending `PASS modern summary`:
+     - `PROBE feature-shadows/near`: ratio inside/outside 1.000 +- 0.02 at `classic` (no shadow) and at most 0.90 at
+       every other level (the column's shadow lands where the live sun predicts); `overview` at most 0.90 for medium,
+       high and ultra (`low` ends at 40 m, beyond the overview's probe, so its ratio there is 1);
+     - the worker views `near`, `overview` and `contact` per level: the column, the bot, the mound (terrain
+       self-shadow) and the checker screen (holes lit: alpha test in the shadow pass) cast; no acne or grain on the
+       ground;
+     - on-minus-off GPU ms per level from `perf.json` (the level's frame mean minus `classic`'s, and its shadow-map
+       and contact rows) recorded below and in `shadowQuality.json`'s cites.
+- **Attempts:** 1/3
+- **Depends on:** T-453
+
+## Objective
+
+The sun casts real-time shadows at every Shadow quality level above `classic`: cascaded shadow maps for every caster
+kind, the level's filter, biases and softness as levers, contact shadows on `high` and `ultra` through the `lighting`
+seam, all following the `sky` levers' sun; `classic` stays today's frame and graph.
+
+## Done when
+
+- [x] Cascades (r187 `CSMShadowNode`, subclassed) with per-cascade bias, normal offset, radius and depth range in metres;
+      refit on projection change; a replaced level detached from the sun's light node and disposed after a frame
+      (`features/sun-shadows.ts`, `features/sun-shadow-params.ts`).
+- [x] Filters `pcf` (r187), `pcf-wide` (9-tap weighted), `pcss` (blocker search + penumbra-sized PCF).
+- [x] Contact shadows (`features/contact-shadows.ts`) on the `lighting` seam's `getShadow`, sun only, faded with
+      distance.
+- [x] The pipeline's `setShadows`, applied by the graphics controller after the frame; `shadows` lever group.
+- [x] Casters: interiors, scene objects and foliage registered (`scenes/match/world.ts`); terrain, statics, bots,
+      items, projectiles already were. Static sun shadow hook (`STATIC_SUN_SHADOW_BUILT`, `terrainCastsInCascades`)
+      left for T-458; local lights left for T-463.
+- [x] Feature scene `?feature=shadows`; harness probes and `--port`.
+- [x] Docs: `lighting-shadows.md` "Sun shadows as built" with `Covers`, r187 corrections; `quality-tiers.md`;
+      `specs/game/scenes/validation.md`; `architecture/levers.md`; `shadowQuality.json` built levels and cites.
+- [ ] Validator verdict.
+
+## Notes / evidence
+
+Run outputs under `work/t-454/` (worktree `work/wt/modern-shadows`): `<level>.log`, `<level>/feature-shadows/*.png`,
+`perf.json`, `probes.json`.
+
+Narrow real-GPU smoke, `feature:shadows` on world_1's sun lowered 10 degrees (`sky.elevationOffset` -10, elevation
+15), 2560x1440, `nvidia/ampere` (RTX 3070), 240 frames at the `overview` pose, Inspector GPU timings
+(`work/t-454/perf-summary.log`; logs `work/t-454/<level>.log`). The frame means are vsync-capped at 60 fps with the GPU
+mostly idle, so whole-frame on-minus-off differences are noise-level; the shadow-specific rows are the cost:
+
+| Level     | Shadow maps (GPU ms, sum) | Contact (GPU ms) | Frame mean, on minus `classic` | `near` probe in/out | `overview` probe in/out |
+| --------- | ------------------------- | ---------------- | ------------------------------ | ------------------- | ----------------------- |
+| `classic` | none                      | none             | 0 (1.230 ms)                   | 55.2 / 55.2 = 1.000 | 55.1 / 55.1 = 1.000     |
+| `low`     | 1 x 1024: 0.032           | none             | +0.40                          | 75.9 / 97.6 = 0.777 | 96.7 / 96.7 = 1.000 (beyond 40 m) |
+| `medium`  | 2 x 1024: 0.051           | none             | +0.25                          | 0.777               | 75.9 / 96.7 = 0.785     |
+| `high`    | 3 x 2048: 0.104           | 0.125 (scale 0.5); pre-pass 0.158 | +0.29             | 0.777               | 0.785                   |
+| `ultra`   | 4 x 2048: 0.135           | 0.446 (scale 1); pre-pass 0.145   | +0.75             | 0.777               | 0.785                   |
+
+The contact term, isolated (`ultra` against `ultra` with `shadows.contactFade` 5, `contact` pose): 99.95 % of pixels
+within 2 LSB; the differing ones are at the bot's feet, its arm and torso creases and the column's base
+(`work/t-454/contact-diff.png`, viewed). r187's own `SSSNode` march measured 0.96 ms at `ultra` and drew grain over the
+whole ground (`work/t-454/try-ultra*`, first attempt), which the port's march replaced.
+
+## Questions
+
+None.
+
+## Attempt log
+
+### Attempt 1 (re-architect, 2026-11-20)
+
+- **Did:** `features/sun-shadow-params.ts` (level -> sun shadow, rebuild rule, `shadows` levers, per-cascade values),
+  `features/sun-shadows.ts` (`SunCascades` over r187 `CSMShadowNode`; `pcf-wide`, `pcss` filter nodes set per cascade;
+  detach through the sun's `dispose` event), `features/contact-shadows.ts` (fixed-step biased march on r187 `SSSNode`'s
+  pass), `pipeline.setShadows` / `shadowTuning` / `setShadowTuning`, `graphics-settings.ts` (shadows after the frame,
+  rolled back with it), `graphics-levers.ts` (`shadows` group), `world.ts` (interiors, scene objects, foliage
+  registered), feature scene `shadows` + `shadows-layout.ts`, the stage's `gpu`, `e2e/modern.ts` `--port` and probes,
+  `modern-frames.ts` `probeLuma`. Docs: `lighting-shadows.md` (status, "Sun shadows as built", measured, `Covers`, r187
+  line corrections), `quality-tiers.md`, `specs/game/scenes/validation.md`, `architecture/levers.md`, T-450 log.
+  `shadowQuality.json`: low..ultra built, cites carry the measurements.
+- **Result:** oracle 1 PASS (`work/t-454/oracle1-tests.log`, 22 pass); oracle 2 PASS (`work/t-454/unit-tests.log`, 576
+  pass, 0 fail; the known `work/t-183` ENOENT error only); oracle 3 PASS (`work/t-454/doc-links.log`, 0 broken);
+  oracle 4 PASS (`work/t-454/smoke.log`: six runs `PASS modern summary`, adapter `nvidia/ampere`; probes above; frames
+  viewed: column, bot, mound and checker screen cast at every level, holes lit, no acne or grain after the contact fix;
+  `low` cuts the mound's shadow at 40 m as designed).
+- **First-try failures fixed in this attempt:** the screen stood edge-on to the sun (turned to face it); the first
+  `overview` probe sits beyond `low`'s 40 m (pose `near` added); r187 `SSSNode` grain and 0.96 ms (own march); a lever
+  write before the first build threw (`updateFrustums` guard).
+- **Outside the stated scope (orchestrator to accept):** marking Shadow quality built made two T-451 tests that used it
+  as their "not built" example fail; their example is now `cloudsQuality` (`packages/graphics-presets/src/resolve-settings.test.ts`,
+  `apps/game/src/render-kit/stack/graphics-settings.test.ts`), 29 and 7 pass. `shadowQuality.json` was edited after the
+  smoke (`built` and cites only: they change the report, not the frame).
+- **Unverified (for the batch run):** every sink and a match (terrain lit material, interiors with and without atlas,
+  DTS statics, items, projectiles, foliage on world_1, skinned bot poses while animating); shadow stability under
+  camera motion (oracle 2 of the page); the Classic frame on the GPU after a Modern -> Classic switch (Bun lifecycle
+  tests only) and restart memory; `renderer.info` programs after a level change; cost on a real map (draw-call bound,
+  `three-issue-30560`); the projected bot shadow doubling on atlas interiors; Android's manual-compare path; the
+  allocation profile; bias and softness values on the steepest terrain (defaults chosen on the feature scene).
+- **Decisions to check:** level `built` flags cover the sun shadow while `lights.*` stay unread until T-463; replacing
+  cascades via the sun's `dispose` event (r187 `AnalyticLightNode` listener) rather than a wrapper node; the port's own
+  contact march instead of r187's; contact faded out by 30 m; tuning values (softness 0.12 m, normal bias 1.5 texels,
+  depth bias 0.05 m, contact 0.6 m / 0.3 m / 0.002 per m) are look values, not the reference's.
+- **Next:** the validator.

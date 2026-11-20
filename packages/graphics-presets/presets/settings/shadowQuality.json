@@ -1,12 +1,18 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": [
+    "classic",
+    "low",
+    "medium",
+    "high",
+    "ultra"
+  ],
   "cite": {
     "classic": "Baked lighting, no shadow maps, the Classic lights: docs/research/world-lighting.md T-093; docs/adr/0015-renderer-pipeline-seams.md Decision 5",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+    "high": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 3 cascades x 2048 0.104 GPU ms, contact (scale 0.5) 0.125 ms, pre-pass 0.158 ms; frame on-minus-classic +0.29 ms; lights.* not built until T-463",
+    "low": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 1 cascade x 1024 shadow map 0.032 GPU ms; frame on-minus-classic +0.40 ms (vsync noise); lights.* not built until T-463",
+    "medium": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 2 cascades x 1024 0.051 GPU ms; frame on-minus-classic +0.25 ms (vsync noise); lights.* not built until T-463",
+    "ultra": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 4 cascades x 2048 0.135 GPU ms, contact (scale 1) 0.446 ms, pre-pass 0.145 ms; frame on-minus-classic +0.75 ms; lights.* not built until T-463"
   },
   "control": "dropdown",
   "id": "shadowQuality",

@@ -122,6 +122,12 @@ The group `frame` (T-453, bound with `graphics`) holds `frame.view` (`off`, `nor
 and `frame.viewLevel`: a debug view of one frame input over the whole frame, refused while no resolved setting builds
 that input ([`modern-rendering/frame.md`](../modern-rendering/frame.md#the-frame-backbone-as-built)).
 
+The group `shadows` (T-454, bound with `graphics` where the scene's pipeline has a sun shadow) holds the sun shadow's
+tuning that no Shadow quality level sets: `softness` (metres), `normalBias` (cascade texels), `depthBias` (metres),
+`lightMargin`, `sunAngularSize` (`pcss`), and the contact march's `contactDistance`, `contactThickness`,
+`contactBias` and `contactFade`; a write applies to the built cascades at once
+([`modern-rendering/lighting-shadows.md`](../modern-rendering/lighting-shadows.md#sun-shadows-as-built)).
+
 ## Simulation debug commands (T-183)
 
 `window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185

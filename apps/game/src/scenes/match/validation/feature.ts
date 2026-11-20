@@ -98,6 +98,7 @@ export const composeFeature = async (
     camera,
     disposer: owned,
     environment,
+    gpu: context.gpu,
     ktx,
     map: data.params.map,
     renderer,

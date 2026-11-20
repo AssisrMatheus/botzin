@@ -32,6 +32,29 @@ export const frameStats = ({ data, height, width }: Image) => {
   };
 };
 
+/**
+ * The mean Rec. 709 luma of the square of side `2 * half + 1` pixels around the screen fraction `(u, v)` (0..1 from the
+ * top left), clamped to the frame: a feature scene's probe (T-454, the `shadows` scene's inside and outside points).
+ */
+// spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
+export const probeLuma = ({ data, height, width }: Image, u: number, v: number, half = 7) => {
+  const cx = Math.round(u * (width - 1));
+  const cy = Math.round(v * (height - 1));
+  let luma = 0;
+  let count = 0;
+
+  for (let y = Math.max(0, cy - half); y <= Math.min(height - 1, cy + half); y += 1) {
+    for (let x = Math.max(0, cx - half); x <= Math.min(width - 1, cx + half); x += 1) {
+      const at = (y * width + x) * 3;
+
+      luma += 0.2126 * (data[at] ?? 0) + 0.7152 * (data[at + 1] ?? 0) + 0.0722 * (data[at + 2] ?? 0);
+      count += 1;
+    }
+  }
+
+  return count === 0 ? Number.NaN : luma / count;
+};
+
 /** Whether a frame is drawn: bright enough on average and mostly not dark. */
 export const isDrawn = (stats: ReturnType<typeof frameStats>) =>
   stats.meanLuma >= MIN_MEAN_LUMA && stats.litFraction >= MIN_LIT_FRACTION;
