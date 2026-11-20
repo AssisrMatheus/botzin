@@ -116,6 +116,7 @@ export const createProbeLayout = (
   const side = Math.max(2, Math.floor(size / spacing));
   const span = side * spacing;
   // The grid stays on the block: shift the corner inside it.
+  /** The grid's lower corner on one axis, kept on the block. */
   const clampCorner = (centre: number, start: number) =>
     Math.min(Math.max(centre - span / 2, start), start + blockSize - span);
   const origin: [number, number] = [
@@ -216,27 +217,30 @@ const direction = new Float64Array(3);
 /**
  * Projects `count` ray radiances (RGB triples in `radiance`, ray `i` along `sphereRayInto( i, count, rotation )`) onto
  * folded SH of irradiance, written into `out` (27 numbers, coefficient-major): irradiance at a unit normal is then
- * `sum_k out[k] * term_k( n )`, as `shIrradianceInto` evaluates the sky ambient. The kernel's `project` twin.
+ * `sum_k out[k] * term_k( n )`, as `shIrradianceInto` evaluates the sky ambient. A ray whose `backFace` entry is true
+ * (it hit a back face) is left out and the others renormalised over the valid count. The kernel's `project` twin.
  */
 // spec: docs/modern-rendering/global-illumination.md#bake
 export const projectRaysInto = (
   out: Float64Array,
   radiance: ArrayLike<number>,
   count: number,
-  rotation: number
+  rotation: number,
+  backFace?: ArrayLike<boolean>
 ) => {
   out.fill(0);
 
-  const weight = (4 * Math.PI) / count;
+  let valid = 0;
+
+  for (let ray = 0; ray < count; ray += 1)
+    if (backFace?.[ray] !== true) valid += 1;
+
+  const weight = (4 * Math.PI) / Math.max(valid, 1);
 
   for (let ray = 0; ray < count; ray += 1) {
+    if (backFace?.[ray] === true) continue;
     sphereRayInto(direction, ray, count, rotation);
-    shTermsInto(
-      terms,
-      direction[0] ?? 0,
-      direction[1] ?? 0,
-      direction[2] ?? 0
-    );
+    shTermsInto(terms, direction[0] ?? 0, direction[1] ?? 0, direction[2] ?? 0);
 
     for (let k = 0; k < 9; k += 1) {
       const basis = (BASIS[k] ?? 0) * (terms[k] ?? 0) * weight;
@@ -348,8 +352,8 @@ export const probeCellInto = (
   y: number,
   z: number
 ): ProbeCell => {
-  const gx = (x - (layout.origin[0] ?? 0)) / layout.spacing - 0.5;
-  const gz = (-z - (layout.origin[1] ?? 0)) / layout.spacing - 0.5;
+  const gx = (x - layout.origin[0]) / layout.spacing - 0.5;
+  const gz = (-z - layout.origin[1]) / layout.spacing - 0.5;
   const last = layout.side - 1;
   const fx = Math.floor(gx);
   const fz = Math.floor(gz);
@@ -357,6 +361,7 @@ export const probeCellInto = (
   const j = Math.min(Math.max(fz, 0), last - 1);
   const wx = Math.min(1, Math.max(0, gx - i));
   const wz = Math.min(1, Math.max(0, gz - j));
+  /** The ground height of a column. */
   const ground = (column: number) => layout.columns[column * 4 + 1] ?? 0;
   const g =
     (ground(j * layout.side + i) * (1 - wx) +

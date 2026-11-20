@@ -58,8 +58,18 @@ describe('layout (global-illumination.md 3, "Probe layout")', () => {
   test('a 512 m square holds 12,288 probes at 8 m and 49,152 at 4 m, at the layer heights over the ground', () => {
     const block = flatBlock(10);
     const heights = layerHeightsOf(3, 1, 12);
-    const high = createProbeLayout(block, { centre: [0, 0], size: 512 }, 8, heights);
-    const ultra = createProbeLayout(block, { centre: [0, 0], size: 512 }, 4, heights);
+    const high = createProbeLayout(
+      block,
+      { centre: [0, 0], size: 512 },
+      8,
+      heights
+    );
+    const ultra = createProbeLayout(
+      block,
+      { centre: [0, 0], size: 512 },
+      4,
+      heights
+    );
 
     expect(high.side).toBe(64);
     expect(high.count).toBe(12_288);
@@ -98,14 +108,21 @@ describe('ray set and SH projection (global-illumination.md 3, "Bake")', () => {
 
     for (let index = 0; index < count; index += 1) {
       sphereRayInto(out, index, count, 0.37);
-      expect(Math.hypot(out[0] ?? 0, out[1] ?? 0, out[2] ?? 0)).toBeCloseTo(1, 9);
-      mean = [mean[0]! + out[0]!, mean[1]! + out[1]!, mean[2]! + out[2]!];
+      expect(Math.hypot(out[0] ?? 0, out[1] ?? 0, out[2] ?? 0)).toBeCloseTo(
+        1,
+        9
+      );
+      mean = [
+        (mean[0] ?? 0) + (out[0] ?? 0),
+        (mean[1] ?? 0) + (out[1] ?? 0),
+        (mean[2] ?? 0) + (out[2] ?? 0)
+      ];
       ySquared += (out[1] ?? 0) ** 2;
     }
 
-    expect(Math.abs(mean[0]! / count)).toBeLessThan(0.02);
-    expect(Math.abs(mean[1]! / count)).toBeLessThan(1e-9);
-    expect(Math.abs(mean[2]! / count)).toBeLessThan(0.02);
+    expect(Math.abs((mean[0] ?? 0) / count)).toBeLessThan(0.02);
+    expect(Math.abs((mean[1] ?? 0) / count)).toBeLessThan(1e-9);
+    expect(Math.abs((mean[2] ?? 0) / count)).toBeLessThan(0.02);
     expect(ySquared / count).toBeCloseTo(1 / 3, 2);
   });
 
@@ -128,6 +145,29 @@ describe('ray set and SH projection (global-illumination.md 3, "Bake")', () => {
     }
   });
 
+  // spec: docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464
+  test('back-face rays are left out and the rest renormalised: a uniform sky with 20 % back faces still gives pi L', () => {
+    const count = 64;
+    const radiance = new Float64Array(count * 3).fill(0.5);
+    const backFace = Array.from({ length: count }, (_, ray) => ray % 5 === 0);
+
+    for (let ray = 0; ray < count; ray += 1) {
+      if (backFace[ray] === true) radiance.fill(0, ray * 3, ray * 3 + 3);
+    }
+
+    const sh = new Float64Array(27);
+    const dark = new Float64Array(27);
+    const e = new Float64Array(3);
+
+    projectRaysInto(sh, radiance, count, 0.2, backFace);
+    shIrradianceInto(e, sh, 0, 1, 0);
+    expect(e[0]).toBeCloseTo(Math.PI * 0.5, 1);
+    // Without the mask the zero rays darken the probe by about their share.
+    projectRaysInto(dark, radiance, count, 0.2);
+    shIrradianceInto(e, dark, 0, 1, 0);
+    expect((e[0] ?? 0) / (Math.PI * 0.5)).toBeLessThan(0.85);
+  });
+
   test('an upper-hemisphere sky lights up-facing surfaces and leaves down-facing ones near dark', () => {
     const count = 128;
     const radiance = new Float64Array(count * 3);
@@ -143,10 +183,10 @@ describe('ray set and SH projection (global-illumination.md 3, "Bake")', () => {
 
     projectRaysInto(sh, radiance, count, 0);
     shIrradianceInto(e, sh, 0, 1, 0);
-    expect(e[0]! / Math.PI).toBeGreaterThan(0.9);
-    expect(e[0]! / Math.PI).toBeLessThan(1.1);
+    expect((e[0] ?? 0) / Math.PI).toBeGreaterThan(0.9);
+    expect((e[0] ?? 0) / Math.PI).toBeLessThan(1.1);
     shIrradianceInto(e, sh, 0, -1, 0);
-    expect(e[0]! / Math.PI).toBeLessThan(0.1);
+    expect((e[0] ?? 0) / Math.PI).toBeLessThan(0.1);
   });
 
   test('a probe whose rays all miss sees the sky the ambient is anchored to (radiance coefficients, then projection)', () => {
@@ -170,7 +210,7 @@ describe('ray set and SH projection (global-illumination.md 3, "Bake")', () => {
     // The kernel's miss: radiance = sum_k R_k term_k( d ), clamped at zero.
     for (let ray = 0; ray < count; ray += 1) {
       sphereRayInto(d, ray, count, 0.4);
-      shTermsInto(terms, d[0]!, d[1]!, d[2]!);
+      shTermsInto(terms, d[0] ?? 0, d[1] ?? 0, d[2] ?? 0);
       for (let channel = 0; channel < 3; channel += 1) {
         let sum = 0;
 
@@ -211,31 +251,44 @@ describe('octahedral map and placement', () => {
 
     for (let index = 0; index < 200; index += 1) {
       sphereRayInto(d, index, 200, 0.1);
-      octEncodeInto(uv, d[0]!, d[1]!, d[2]!);
+      octEncodeInto(uv, d[0] ?? 0, d[1] ?? 0, d[2] ?? 0);
       expect(uv[0]).toBeGreaterThanOrEqual(0);
       expect(uv[0]).toBeLessThanOrEqual(1);
       expect(uv[1]).toBeGreaterThanOrEqual(0);
       expect(uv[1]).toBeLessThanOrEqual(1);
-      octDecodeInto(back, uv[0]!, uv[1]!);
-      expect(back[0]).toBeCloseTo(d[0]!, 6);
-      expect(back[1]).toBeCloseTo(d[1]!, 6);
-      expect(back[2]).toBeCloseTo(d[2]!, 6);
+      octDecodeInto(back, uv[0] ?? 0, uv[1] ?? 0);
+      expect(back[0]).toBeCloseTo(d[0] ?? 0, 6);
+      expect(back[1]).toBeCloseTo(d[1] ?? 0, 6);
+      expect(back[2]).toBeCloseTo(d[2] ?? 0, 6);
     }
   });
 
   test('a point at a probe weighs that probe; the grid fades out beside it and above the top layer', () => {
     const heights = layerHeightsOf(3, 1, 12);
-    const layout = createProbeLayout(flatBlock(10), { centre: [0, 0], size: 512 }, 8, heights);
-    const cell: ProbeCell = { i: 0, inside: 0, j: 0, layer: 0, wl: 0, wx: 0, wz: 0 };
+    const layout = createProbeLayout(
+      flatBlock(10),
+      { centre: [0, 0], size: 512 },
+      8,
+      heights
+    );
+    const cell: ProbeCell = {
+      i: 0,
+      inside: 0,
+      j: 0,
+      layer: 0,
+      wl: 0,
+      wx: 0,
+      wz: 0
+    };
     // Column (10, 20), layer 1.
     const probe = (1 * 64 + 20) * 64 + 10;
 
     probeCellInto(
       cell,
       layout,
-      layout.positions[probe * 4]!,
-      layout.positions[probe * 4 + 1]!,
-      layout.positions[probe * 4 + 2]!
+      layout.positions[probe * 4] ?? 0,
+      layout.positions[probe * 4 + 1] ?? 0,
+      layout.positions[probe * 4 + 2] ?? 0
     );
     expect(cell.i + cell.wx).toBeCloseTo(10, 5);
     expect(cell.j + cell.wz).toBeCloseTo(20, 5);

@@ -15,15 +15,7 @@
 // Every formula has a CPU twin in `probe-grid.ts`.
 // spec: docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464
 import * as bvhWebgpu from 'three-mesh-bvh/webgpu';
-import {
-  Fn,
-  If,
-  instanceIndex,
-  mix,
-  storage,
-  uint,
-  uniform
-} from 'three/tsl';
+import { Fn, If, instanceIndex, mix, storage, uint, uniform } from 'three/tsl';
 import {
   type ComputeNode,
   type Node,
@@ -34,7 +26,6 @@ import {
 
 import type { StaticBvh } from './static-bvh.ts';
 
-import { FOLD } from './sky-ambient-sh.ts';
 import {
   BAND_CONVOLUTION,
   BASIS,
@@ -43,6 +34,7 @@ import {
   SH_VEC4,
   VISIBILITY_TILE
 } from './probe-grid.ts';
+import { FOLD } from './sky-ambient-sh.ts';
 
 /** The library's WGSL template tag and ray structs (exported by 0.9.18's `webgpu/index.js`, absent from its `.d.ts`). */
 const { rayIntersectionResultStruct, rayStruct, wgslTagFn } =
@@ -51,8 +43,6 @@ const { rayIntersectionResultStruct, rayStruct, wgslTagFn } =
     readonly rayStruct: unknown;
     readonly wgslTagFn: unknown;
   };
-/** A dispatchable compute node (r187 `ComputeNode`), as this module uses it. */
-type Kernel = ComputeNode;
 /** A WGSL function call: a node with `compute` (TSL method chaining, `ComputeNode.js:318`). */
 type Call = Node & {
   readonly compute: (
@@ -60,6 +50,8 @@ type Call = Node & {
     workgroup: number[]
   ) => { readonly setName: (name: string) => Kernel };
 };
+/** A dispatchable compute node (r187 `ComputeNode`), as this module uses it. */
+type Kernel = ComputeNode;
 /** The `wgslTagFn` template tag, typed for this module. */
 const wgsl = wgslTagFn as (
   strings: TemplateStringsArray,
@@ -93,14 +85,14 @@ const tagged = (code: string, map: Readonly<Record<string, unknown>>) => {
   return wgsl(
     Object.assign([...strings], {
       raw: [...strings]
-    }) as unknown as TemplateStringsArray,
+    }),
     ...values
   );
 };
 
 /** A WGSL float literal (always with a point). */
 const f = (value: number) =>
-  Number.isInteger(value) ? `${value}.0` : String(value);
+  Number.isInteger(value) ? value.toFixed(1) : String(value);
 
 /** Ray `i` of `count` over the sphere, turned by `rotation` (twin of `sphereRayInto`). */
 const sphereRayFn = wgsl`
@@ -159,7 +151,11 @@ export const createProbeBuffers = (
     bounces,
     rays,
     visibility
-  }: { readonly bounces: number; readonly rays: number; readonly visibility: boolean }
+  }: {
+    readonly bounces: number;
+    readonly rays: number;
+    readonly visibility: boolean;
+  }
 ) => {
   const columns = layout.side * layout.side;
   const layoutArray = new Float32Array((layout.count + columns) * 4);
@@ -186,10 +182,14 @@ export const createProbeBuffers = (
     ...all,
     /** Bytes held on the GPU. */
     bytes: () =>
-      [all.display, all.layout, all.previous, all.rays, all.target, ...all.scratch].reduce(
-        (sum, buffer) => sum + buffer.array.byteLength,
-        0
-      ),
+      [
+        all.display,
+        all.layout,
+        all.previous,
+        all.rays,
+        all.target,
+        ...all.scratch
+      ].reduce((sum, buffer) => sum + buffer.array.byteLength, 0),
     /** Frees every buffer. */
     dispose: () => {
       for (const buffer of [
@@ -231,8 +231,8 @@ const layoutConstants = (layout: ProbeLayout) => {
     lastColumn: layout.side - 1,
     layers,
     low,
-    ox: layout.origin[0] ?? 0,
-    oy: layout.origin[1] ?? 0,
+    ox: layout.origin[0],
+    oy: layout.origin[1],
     side: layout.side,
     spacing: layout.spacing,
     top: high
@@ -413,14 +413,18 @@ export const createProbeBakes = (
   const values = bakeUniforms();
   const c = layoutConstants(layout);
   const blocks = Math.ceil(layout.count / CHUNK_PROBES);
-  const layoutRead = storage(buffers.layout, 'vec4', buffers.layoutCount).toReadOnly();
+  const layoutRead = storage(
+    buffers.layout,
+    'vec4',
+    buffers.layoutCount
+  ).toReadOnly();
   const layoutWrite = storage(buffers.layout, 'vec4', buffers.layoutCount);
-  const raysNode = storage(
+  const raysNode = storage(buffers.rays, 'vec4', CHUNK_PROBES * rays + 9);
+  const raysRead = storage(
     buffers.rays,
     'vec4',
     CHUNK_PROBES * rays + 9
-  );
-  const raysRead = storage(buffers.rays, 'vec4', CHUNK_PROBES * rays + 9).toReadOnly();
+  ).toReadOnly();
   const sky = buffers.skyOffset;
   const attributes = bvh.attributes;
   const pi = Math.PI;
@@ -537,12 +541,15 @@ export const createProbeBakes = (
       values.emissiveScale
     )
       .compute(CHUNK_PROBES * rays, [64])
-      .setName(source === null ? 'gi: probe trace (first bounce)' : 'gi: probe trace');
+      .setName(
+        source === null ? 'gi: probe trace (first bounce)' : 'gi: probe trace'
+      );
   };
 
   /** The project kernel writing `target` (one invocation per probe of the block). */
   const projectKernel = (target: StorageBufferAttribute) => {
     const out = storage(target, 'vec4', buffers.irradiance);
+    /** The basis constant times the fold of coefficient `k`, as a WGSL literal. */
     const scale = (k: number) => f((BASIS[k] ?? 0) * (FOLD[k] ?? 0));
     const code = `
     fn bz_probeProject( local: u32, offset: u32, rays: u32 ) -> void {
@@ -555,8 +562,16 @@ export const createProbeBakes = (
       var c0 = vec3f( 0.0 ); var c1 = vec3f( 0.0 ); var c2 = vec3f( 0.0 );
       var c3 = vec3f( 0.0 ); var c4 = vec3f( 0.0 ); var c5 = vec3f( 0.0 );
       var c6 = vec3f( 0.0 ); var c7 = vec3f( 0.0 ); var c8 = vec3f( 0.0 );
+      var valid = 0.0;
       for ( var r = 0u; r < rays; r = r + 1u ) {
-        let l = $RAYS[ base + r ].xyz;
+        let ray = $RAYS[ base + r ];
+        // A back-face hit (w < 0) carries no light: it is left out and the rest renormalised, so the few back faces an
+        // active probe still sees do not darken it (DDGI keeps them only for its distance test).
+        if ( ray.w < 0.0 ) {
+          continue;
+        }
+        valid = valid + 1.0;
+        let l = ray.xyz;
         let d = $SPHERE( r, rays, rotation );
         c0 = c0 + l;
         c1 = c1 + l * d.y;
@@ -568,7 +583,7 @@ export const createProbeBakes = (
         c7 = c7 + l * ( d.x * d.z );
         c8 = c8 + l * ( d.x * d.x - d.y * d.y );
       }
-      let w = 12.5663706144 / f32( rays );
+      let w = 12.5663706144 / max( valid, 1.0 );
       c0 = c0 * ( w * ${scale(0)} ); c1 = c1 * ( w * ${scale(1)} ); c2 = c2 * ( w * ${scale(2)} );
       c3 = c3 * ( w * ${scale(3)} ); c4 = c4 * ( w * ${scale(4)} ); c5 = c5 * ( w * ${scale(5)} );
       c6 = c6 * ( w * ${scale(6)} ); c7 = c7 * ( w * ${scale(7)} ); c8 = c8 * ( w * ${scale(8)} );
@@ -613,15 +628,16 @@ export const createProbeBakes = (
   const projects = new Map<StorageBufferAttribute, Kernel>();
 
   for (const source of sources) {
-    if (!traces.has(source))
-      traces.set(source, traceKernel(source) as Kernel);
+    if (!traces.has(source)) traces.set(source, traceKernel(source));
   }
   for (const target of targets) {
-    if (!projects.has(target))
-      projects.set(target, projectKernel(target) as Kernel);
+    if (!projects.has(target)) projects.set(target, projectKernel(target));
   }
 
-  // Relocation (one invocation per probe, all probes in one dispatch): two rounds of inside tests.
+  // Relocation (one invocation per probe, all probes in one dispatch): two rounds of inside tests. `hit` is reset before
+  // every ray: the closest-hit query prunes by `result.didHit` and `result.dist` on entry (three-mesh-bvh 0.9.18
+  // `getRaycastFirstHitFn.js`, `rayIntersectsBounds`), so a result left from the previous ray turns every farther hit
+  // into a miss (the T-464 bug: a probe inside the test box counted 1 back face of 32 and stayed on).
   const relocateCode = `
     fn bz_probeRelocate( p: u32, rays: u32, ratio: f32, maxMove: f32, range: f32 ) -> void {
       if ( p >= ${String(c.count)}u ) {
@@ -629,34 +645,32 @@ export const createProbeBakes = (
       }
       var pos = $LAYOUT[ p ].xyz;
       let rotation = $ROT( p );
-      for ( var round = 0u; round < 2u; round = round + 1u ) {
+      var ray: $RAY;
+      var hit: $HIT;
+      for ( var attempt = 0u; attempt < 2u; attempt = attempt + 1u ) {
         var back = 0.0;
-        var misses = 0.0;
-        var fronts = 0.0;
         var open = vec3f( 0.0 );
         for ( var r = 0u; r < rays; r = r + 1u ) {
           let d = $SPHERE( r, rays, rotation );
-          var ray: $RAY;
           ray.origin = pos;
           ray.direction = d;
           ray.maxDist = range;
-          var hit: $HIT;
+          hit.didHit = false;
+          hit.dist = 0.0;
           if ( !$FIRST( ray, &hit ) ) {
             open = open + d;
-            misses = misses + 1.0;
           } else if ( hit.side < 0.0 ) {
             back = back + 1.0;
           } else {
-            fronts = fronts + 1.0;
             open = open + d * clamp( hit.dist / maxMove, 0.0, 1.0 );
           }
         }
         if ( back <= ratio * f32( rays ) ) {
-          $LAYOUT[ p ] = vec4f( pos, 1.0 + back + misses * 100.0 + fronts * 10000.0 + f32( round ) * 0.5 );
+          $LAYOUT[ p ] = vec4f( pos, 1.0 );
           return;
         }
         let len = length( open );
-        if ( round == 1u || len < 0.0001 ) {
+        if ( attempt == 1u || len < 0.0001 ) {
           break;
         }
         pos = pos + open / len * maxMove;
@@ -671,16 +685,22 @@ export const createProbeBakes = (
     $RAY: rayStruct,
     $ROT: probeRotationFn,
     $SPHERE: sphereRayFn
-  })(instanceIndex, values.rays, values.backfaceRatio, values.maxMove, values.range)
+  })(
+    instanceIndex,
+    values.rays,
+    values.backfaceRatio,
+    values.maxMove,
+    values.range
+  )
     .compute(layout.count, [64])
-    .setName('gi: probe relocation') as Kernel;
+    .setName('gi: probe relocation');
 
   // The Ultra visibility tile, one invocation per probe texel, in probe blocks (written into the display tail).
   const tileTexels = VISIBILITY_TILE * VISIBILITY_TILE;
   const visibility =
     buffers.visibilityVec4 === 0
       ? undefined
-      : (tagged(
+      : tagged(
           `
     fn bz_probeVisibility( local: u32, offset: u32, range: f32 ) -> void {
       let probe = offset + local / ${String(tileTexels)}u;
@@ -693,14 +713,17 @@ export const createProbeBakes = (
       let pos = $LAYOUT[ probe ].xyz;
       var m = 0.0;
       var m2 = 0.0;
+      var ray: $RAY;
+      var hit: $HIT;
       for ( var s = 0u; s < 4u; s = s + 1u ) {
         let jitter = vec2f( 0.25 + 0.5 * f32( s & 1u ), 0.25 + 0.5 * f32( s >> 1u ) );
         let d = $DEC( ( vec2f( tx, ty ) + jitter ) / ${f(VISIBILITY_TILE)} );
-        var ray: $RAY;
         ray.origin = pos;
         ray.direction = d;
         ray.maxDist = range;
-        var hit: $HIT;
+        // Reset per ray: a result left from the previous ray prunes every farther hit (see the relocation kernel).
+        hit.didHit = false;
+        hit.dist = 0.0;
         var dist = range;
         if ( $FIRST( ray, &hit ) ) {
           dist = hit.dist;
@@ -732,11 +755,11 @@ export const createProbeBakes = (
           }
         )(instanceIndex, values.offset, values.range)
           .compute(CHUNK_PROBES * tileTexels, [64])
-          .setName('gi: probe visibility tile') as Kernel);
+          .setName('gi: probe visibility tile');
 
   // The sky coefficients from the Modern sky's `skySH` (radiance, on the GPU): each times its basis constant and the
   // level that anchors the sky's up irradiance to the ambient's (`skyLevel` holds the target up irradiance).
-  let skyFromSh: (Kernel) | undefined;
+  let skyFromSh: Kernel | undefined;
   let skyFromShSource: Node | undefined;
   /** Builds (or reuses) the kernel reading `skySh`. */
   const skyKernelOf = (skySh: Node) => {
@@ -745,15 +768,15 @@ export const createProbeBakes = (
     skyFromShSource = skySh;
     skyFromSh = tagged(
       `
-    fn bz_probeSkyFromSh( index: u32, target: vec3f ) -> void {
+    fn bz_probeSkyFromSh( index: u32, upTarget: vec3f ) -> void {
       if ( index > 0u ) {
         return;
       }
-      let up = $SH[ 0 ].xyz * ${f((BASIS[0] ?? 0) * (FOLD[0] ?? 0))}
-        + $SH[ 1 ].xyz * ${f((BASIS[1] ?? 0) * (FOLD[1] ?? 0))}
-        - $SH[ 6 ].xyz * ${f((BASIS[6] ?? 0) * (FOLD[6] ?? 0))}
-        - $SH[ 8 ].xyz * ${f((BASIS[8] ?? 0) * (FOLD[8] ?? 0))};
-      let level = target / max( up, vec3f( 0.0001 ) );
+      let up = $SH[ 0 ].xyz * ${f(BASIS[0] * FOLD[0])}
+        + $SH[ 1 ].xyz * ${f(BASIS[1] * FOLD[1])}
+        - $SH[ 6 ].xyz * ${f(BASIS[6] * FOLD[6])}
+        - $SH[ 8 ].xyz * ${f(BASIS[8] * FOLD[8])};
+      let level = upTarget / max( up, vec3f( 0.0001 ) );
       let basis = array<f32, 9>( ${BASIS.map(f).join(', ')} );
       for ( var k = 0u; k < 9u; k = k + 1u ) {
         $RAYS[ ${String(sky)}u + k ] = vec4f( $SH[ k ].xyz * basis[ k ] * level, 0.0 );
@@ -763,7 +786,7 @@ export const createProbeBakes = (
       { $RAYS: raysNode, $SH: skySh }
     )(instanceIndex, values.skyLevel)
       .compute(1, [1])
-      .setName('gi: probe sky from skySH') as Kernel;
+      .setName('gi: probe sky from skySH');
 
     return skyFromSh;
   };
@@ -772,16 +795,32 @@ export const createProbeBakes = (
   const t = uniform(0);
   const displayOut = storage(buffers.display, 'vec4', buffers.irradiance);
   const previousOut = storage(buffers.previous, 'vec4', buffers.irradiance);
-  const targetIn = storage(buffers.target, 'vec4', buffers.irradiance).toReadOnly();
-  const previousIn = storage(buffers.previous, 'vec4', buffers.irradiance).toReadOnly();
-  const displayIn = storage(buffers.display, 'vec4', buffers.irradiance).toReadOnly();
+  const targetIn = storage(
+    buffers.target,
+    'vec4',
+    buffers.irradiance
+  ).toReadOnly();
+  const previousIn = storage(
+    buffers.previous,
+    'vec4',
+    buffers.irradiance
+  ).toReadOnly();
+  const displayIn = storage(
+    buffers.display,
+    'vec4',
+    buffers.irradiance
+  ).toReadOnly();
   const count = buffers.irradiance;
   const blendKernel = Fn(() => {
     If(instanceIndex.lessThan(uint(count)), () => {
       displayOut
         .element(instanceIndex)
         .assign(
-          mix(previousIn.element(instanceIndex), targetIn.element(instanceIndex), t)
+          mix(
+            previousIn.element(instanceIndex),
+            targetIn.element(instanceIndex),
+            t
+          )
         );
     });
   })()
@@ -789,7 +828,9 @@ export const createProbeBakes = (
     .setName('gi: probe blend');
   const keepKernel = Fn(() => {
     If(instanceIndex.lessThan(uint(count)), () => {
-      previousOut.element(instanceIndex).assign(displayIn.element(instanceIndex));
+      previousOut
+        .element(instanceIndex)
+        .assign(displayIn.element(instanceIndex));
     });
   })()
     .compute(count, [64])
@@ -856,39 +897,3 @@ export const createProbeBakes = (
 
 /** The kernels of a layout. */
 export type ProbeBakes = ReturnType<typeof createProbeBakes>;
-
-/** TEMP-DEBUG T-464: one ray's closest hit, written as (didHit, side, dist, 0), (normal, 0). */
-export const debugRay = async (
-  renderer: WebGPURenderer,
-  bvh: StaticBvh,
-  origin: Vector3,
-  direction: Vector3
-) => {
-  const out = new StorageBufferAttribute(new Float32Array(8), 4);
-  const o = uniform(origin);
-  const d = uniform(direction);
-  const kernel = tagged(
-    `
-    fn bz_debugRay( i: u32, o: vec3f, d: vec3f ) -> void {
-      var ray: $RAY;
-      ray.origin = o;
-      ray.direction = normalize( d );
-      ray.maxDist = 0.0;
-      var hit: $HIT;
-      let did = $FIRST( ray, &hit );
-      $OUT[ 0 ] = vec4f( select( 0.0, 1.0, did ), hit.side, hit.dist, f32( hit.indices.w ) );
-      $OUT[ 1 ] = vec4f( hit.normal, 0.0 );
-    }
-  `,
-    {
-      $FIRST: bvh.raycastFirstHit,
-      $HIT: rayIntersectionResultStruct,
-      $OUT: storage(out, 'vec4', 2),
-      $RAY: rayStruct
-    }
-  )(instanceIndex, o, d).compute(1, [1]);
-
-  void renderer.compute(kernel);
-
-  return Array.from(new Float32Array(await renderer.getArrayBufferAsync(out)));
-};

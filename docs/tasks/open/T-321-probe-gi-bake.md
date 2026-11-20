@@ -42,3 +42,9 @@ through the GI context.
 ## Questions
 
 ## Attempt log
+
+### Note (re-architect, T-464, 2026-11-20): absorbed by T-464
+
+T-464 built the probe bake and its scheduler entry 13; its `?feature=gi` frame check covers this task's oracle
+(relocation, bitwise determinism of load, one-frame and chunked bakes, colour bleed, no leak, no pop) at GI quality
+`high` and `ultra` (`work/t-464/smoke6-*`). This task moves to `done/` together with T-464 once T-464 is validated.

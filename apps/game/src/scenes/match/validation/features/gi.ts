@@ -11,8 +11,12 @@ import {
 //   1. relocation: every probe whose nominal position is inside the test box is switched off or moved out of it;
 //   2. determinism: the target copy after a chunked rebake (`rebake.frameBudgetMs` 0.25) equals, bit for bit, the one of
 //      the load bake (every chunk in one frame) and of a second one-frame bake;
-//   3. colour bleed: the red/green ratio of the ground 1.5 m off the block's sun-lit face, over the same ratio on open
-//      ground 24 m away, rises with probes against the sky ambient alone (`gi.share` 0, GI quality medium's term);
+//   3. colour bleed (the GI page's oracle 6, "Bounce present"): a grey witness wall stands 4 m off the block's sun-lit
+//      face, its face toward the block in shade; the red/green ratio of that face, over the same ratio on the test
+//      box's face with the same orientation (same material, no coloured prop), rises with probes against the sky
+//      ambient alone (`gi.share` 0, GI quality medium's term). Sunlit ground 1.5 m off the face (the first design) is
+//      dominated by the direct sun and lies inside one probe spacing, the near field the screen-space bounce covers;
+//      T-464 measured 0.007 there at High;
 //   4. no leak: under the overhang the ground stays under 0.8 of the open ground in front, and the probes lift it by
 //      less than 30 % over the sky ambient alone;
 //   5. no pop: after a `sky.sunIntensity` change the ground under the slab (shadowed before and after, lit only
@@ -45,6 +49,11 @@ const SLAB: readonly [number, number] = [-24, 16];
 const TEST_BOX: readonly [number, number] = [36, 36];
 const TEST_HALF = 3;
 const TEST_HEIGHT = 6;
+/** The witness wall: 6 m wide, 3 m tall, 0.5 m thick, its face `WALL_GAP` m off the block's sun-lit face. */
+const WALL_GAP = 4;
+const WALL_HEIGHT = 3;
+/** Height of the bleed measure points above the ground, metres. */
+const FACE_POINT = 1.5;
 /** Readback size of the check's frames. */
 const CHECK_WIDTH = 960;
 /** Frames drawn before a measured frame (a temporal resolve converges). */
@@ -53,14 +62,14 @@ const SETTLE = 16;
 const BOUNDS = {
   /** Bleed: the near-over-far red/green ratio rises by at least this much with probes. */
   bleed: 0.02,
-  /** Leak: the ground under the overhang against open ground, with probes, stays under this. */
-  leakRatio: 0.8,
   /** Leak: probes lift the ground under the overhang by less than this over the sky ambient alone. */
   leakLift: 1.3,
-  /** No pop: the largest one-frame step against the whole change. */
-  popStep: 0.4,
+  /** Leak: the ground under the overhang against open ground, with probes, stays under this. */
+  leakRatio: 0.8,
   /** No pop: the change must be at least this many 8-bit luma levels for the check to mean anything. */
-  popMinimum: 2
+  popMinimum: 2,
+  /** No pop: the largest one-frame step against the whole change. */
+  popStep: 0.4
 } as const;
 
 /** Raw heights of a flat block. */
@@ -157,6 +166,24 @@ export const feature: FeatureDefinition = {
       TEST_HEIGHT,
       TEST_HALF * 2
     );
+    // The witness wall goes on the block's sun-lit side, read once here (Torque axes; the scene's z is -y).
+    const toSunAtBuild = stack.lighting.sun.position.clone();
+    const sunX = toSunAtBuild.x;
+    const sunY = -toSunAtBuild.z;
+    const wallAlongX = Math.abs(sunX) >= Math.abs(sunY);
+    const wallSign = (wallAlongX ? Math.sign(sunX) : Math.sign(sunY)) || 1;
+    const wallGeometry = wallAlongX
+      ? new BoxGeometry(0.5, WALL_HEIGHT, 6)
+      : new BoxGeometry(6, WALL_HEIGHT, 0.5);
+    /** A Torque point offset `distance` along the wall axis (toward the sun) from `centre`, at `z`. */
+    const alongWall = (
+      centre: readonly [number, number],
+      distance: number,
+      z: number
+    ): [number, number, number] =>
+      wallAlongX
+        ? [centre[0] + wallSign * distance, centre[1], z]
+        : [centre[0], centre[1] + wallSign * distance, z];
     /** Adds a static mesh at Torque (x, y, z) of its centre. */
     const place = (
       mesh: Mesh,
@@ -189,6 +216,10 @@ export const feature: FeatureDefinition = {
       TEST_BOX[1],
       BASE + TEST_HEIGHT / 2
     ]);
+    place(
+      new Mesh(wallGeometry, stoneMaterial),
+      alongWall(BLOCK, BLOCK_HALF + WALL_GAP + 0.25, BASE + WALL_HEIGHT / 2)
+    );
     scene.add(ground, statics);
 
     for (const root of [ground, statics])
@@ -214,6 +245,7 @@ export const feature: FeatureDefinition = {
       slabGeometry.dispose();
       columnGeometry.dispose();
       testGeometry.dispose();
+      wallGeometry.dispose();
       groundMaterial.dispose();
       redMaterial.dispose();
       stoneMaterial.dispose();
@@ -232,25 +264,20 @@ export const feature: FeatureDefinition = {
     const ambient = stack.pipeline.ambient;
     const probes = ambient.probes;
 
-    // TEMP-DEBUG T-464
-    (globalThis as Record<string, unknown>).__gi = { ambient, probes, stack };
-    /** The sun-lit face of the red block: the ground 1.5 m off it, and open ground 24 m beyond, Torque. */
+    /**
+     * The bleed points (Torque) and the poses that see them: the witness wall's face toward the block, and the test
+     * box's face with the same outward normal (toward the block's side, away from the sun), both `FACE_POINT` m up.
+     */
     const bleedPoints = () => {
-      const toSun = stack.lighting.sun.position.clone().normalize();
-      // Scene (x, z) to Torque (x, -z); the face whose outward normal is most toward the sun.
-      const sx = toSun.x;
-      const sy = -toSun.z;
-      const alongX = Math.abs(sx) >= Math.abs(sy);
-      const sign = alongX ? Math.sign(sx) || 1 : Math.sign(sy) || 1;
-      const off = BLOCK_HALF + 1.5;
-      const near: [number, number, number] = alongX
-        ? [BLOCK[0] + sign * off, BLOCK[1], BASE]
-        : [BLOCK[0], BLOCK[1] + sign * off, BASE];
-      const far: [number, number, number] = alongX
-        ? [BLOCK[0] + sign * (off + 24), BLOCK[1], BASE]
-        : [BLOCK[0], BLOCK[1] + sign * (off + 24), BASE];
+      const near = alongWall(BLOCK, BLOCK_HALF + WALL_GAP, BASE + FACE_POINT);
+      const far = alongWall(TEST_BOX, -TEST_HALF, BASE + FACE_POINT);
+      /** A pose 3.5 m in front of a face point (toward its normal, away from the sun) and above it. */
+      const facing = (point: readonly [number, number, number]) => ({
+        eye: alongWall([point[0], point[1]], -3.5, BASE + 7),
+        target: point
+      });
 
-      return { far, near };
+      return { far, farPose: facing(far), near, nearPose: facing(near) };
     };
 
     return {
@@ -357,8 +384,8 @@ export const feature: FeatureDefinition = {
           return -1;
         };
         const determinism = {
-          chunkFrames,
           chunkedVsLoad: firstDifference(loadTarget, chunkedTarget),
+          chunkFrames,
           nowVsLoad: firstDifference(loadTarget, nowTarget)
         };
         const determinismOk =
@@ -407,17 +434,18 @@ export const feature: FeatureDefinition = {
 
           return values;
         };
-        const { far, near } = bleedPoints();
+        const { far, farPose, near, nearPose } = bleedPoints();
         const under: [number, number, number] = [SLAB[0], SLAB[1], BASE];
         const open: [number, number, number] = [SLAB[0], SLAB[1] - 14, BASE];
         /** Both measures at the current `gi.share`. */
         const sample = async () => {
-          look({
-            eye: [BLOCK[0] - 2, BLOCK[1] - 6, BASE + 46],
-            target: [BLOCK[0] + 4, BLOCK[1], BASE]
-          });
+          look(nearPose);
 
-          const bleed = await measure({ far, near });
+          const nearValues = await measure({ near });
+
+          look(farPose);
+
+          const bleed = { ...nearValues, ...(await measure({ far })) };
 
           look({
             eye: [SLAB[0], SLAB[1] - 26, BASE + 1.5],
@@ -441,7 +469,9 @@ export const feature: FeatureDefinition = {
             ? null
             : rgb[0] / rgb[1];
         /** The near-over-far redness of a sample. */
-        const bleedOf = (values: Record<string, [number, number, number] | null>) => {
+        const bleedOf = (
+          values: Record<string, [number, number, number] | null>
+        ) => {
           const n = redness(values.near);
           const f = redness(values.far);
 
@@ -484,6 +514,7 @@ export const feature: FeatureDefinition = {
           const at = onScreen(under);
 
           if (at !== null) {
+            /** The luma under the slab in the next frame. */
             const readUnder = async () => {
               const pixels = await stack.readFrame(width, height);
 
@@ -498,18 +529,19 @@ export const feature: FeatureDefinition = {
               );
             };
 
+            // The first sample follows `gi.share` returning to 1: let the temporal resolve converge first.
+            for (let frame = 0; frame < SETTLE; frame += 1) await readUnder();
             pop.push(await readUnder());
             await commands.set('sky.sunIntensity', before * 2);
-            for (let frame = 0; frame < 240; frame += 1) {
+            // Until the rebake and its blend are done: Ultra's 576 chunks take about one frame each (T-464 measured).
+            for (let frame = 0; frame < 900; frame += 1) {
               pop.push(await readUnder());
-              if (
-                frame > 8 &&
-                ambient.describe().scheduler.state === 'idle'
-              ) {
+              if (frame > 8 && ambient.describe().scheduler.state === 'idle') {
                 break;
               }
             }
-            for (let frame = 0; frame < 8; frame += 1) pop.push(await readUnder());
+            for (let frame = 0; frame < 8; frame += 1)
+              pop.push(await readUnder());
             await commands.set('sky.sunIntensity', before);
             await settle(900);
 
@@ -563,15 +595,15 @@ export const feature: FeatureDefinition = {
       /** The probe GI's description. */
       describe: () => ({ ambient: ambient.describe() }),
       poses: {
-        // Oblique over the block, the overhang and the test box.
-        overview: { eye: [-30, -70, 48], target: [4, 4, 10] },
         // Steep over the red block: the coloured ground around its lit face.
         bleed: { eye: [10, -26, 56], target: [14, -20, 10] },
+        // Oblique over the block, the overhang and the test box.
+        overview: { eye: [-30, -70, 48], target: [4, 4, 10] },
         // Low under the slab's front edge.
         under: { eye: [-24, -10, 11.5], target: [-24, 16, 10.5] }
       }
     };
   },
   description:
-    'a red block, a slab overhang and a closed test box on a flat grey 512 m block under the map sun (the probe GI phase, T-464)'
+    'a red block with a grey witness wall on its sun-lit side, a slab overhang and a closed test box on a flat grey 512 m block under the map sun (the probe GI phase, T-464)'
 };

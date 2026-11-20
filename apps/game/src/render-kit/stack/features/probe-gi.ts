@@ -6,19 +6,24 @@
 // the frame budget and blends it in. The materials read the display copy through `gatherNode` (the ambient's `getGI`).
 // Everything is released with the match or when a level change replaces it, after the frame that drew without it.
 // spec: docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464
+import { storage, uniform } from 'three/tsl';
 import {
   type DirectionalLight,
   type Node,
-  StorageBufferAttribute,
+  type StorageBufferAttribute,
   type WebGPURenderer
 } from 'three/webgpu';
-import { storage, uniform } from 'three/tsl';
 
+import type { TerrainBlock } from './ambient-grid.ts';
 import type * as ProbeBakesModule from './probe-gi-bakes.ts';
 import type { StaticBvh } from './static-bvh.ts';
 
-import type { TerrainBlock } from './ambient-grid.ts';
 import { type RebakeEntry, type RebakeScheduler } from './lighting-rebake.ts';
+import {
+  DEFAULT_GI_TUNING,
+  type GiTuning,
+  type ProbeSetup
+} from './probe-gi-params.ts';
 import {
   createProbeLayout,
   layerHeightsOf,
@@ -27,14 +32,22 @@ import {
   probeMemoryBytes,
   skyRadianceCoefficientsInto
 } from './probe-grid.ts';
-import {
-  DEFAULT_GI_TUNING,
-  type GiTuning,
-  type ProbeSetup
-} from './probe-gi-params.ts';
 
 /** The scheduler entry's id (`LIGHTING_DEPENDENTS` order 13). */
 export const PROBE_GI_ID = 'probe-gi';
+
+/** What the controller needs from its owner. */
+export type ProbeGiContext = {
+  readonly log?: (
+    line: string,
+    data: Readonly<Record<string, unknown>>
+  ) => void;
+  readonly renderer: WebGPURenderer;
+  readonly scheduler: RebakeScheduler;
+  /** The sky inputs now (read at each bake's start). */
+  readonly sky: () => ProbeSkyInputs;
+  readonly sun: DirectionalLight;
+};
 
 /** What the bake reads from the ambient at a bake's start: the sky it is anchored to, and the sun. */
 export type ProbeSkyInputs = {
@@ -46,16 +59,6 @@ export type ProbeSkyInputs = {
   readonly skySh: Node | undefined;
   /** The target up irradiance the ambient anchors the sky to (pi x the mission ambient), per channel. */
   readonly upTarget: readonly [number, number, number];
-};
-
-/** What the controller needs from its owner. */
-export type ProbeGiContext = {
-  readonly log?: (line: string, data: Readonly<Record<string, unknown>>) => void;
-  readonly renderer: WebGPURenderer;
-  readonly scheduler: RebakeScheduler;
-  /** The sky inputs now (read at each bake's start). */
-  readonly sky: () => ProbeSkyInputs;
-  readonly sun: DirectionalLight;
 };
 
 /** Freed after the next two frames. */
@@ -168,7 +171,11 @@ export const createProbeGi = (context: ProbeGiContext) => {
   };
 
   /** GPU completion time of the work submitted so far, from `started`, into `timings[ key ]` (ADR 0017 item 5). */
-  const measure = (key: string, started: number, then?: (ms: number) => void) => {
+  const measure = (
+    key: string,
+    started: number,
+    then?: (ms: number) => void
+  ) => {
     const mine = generation;
 
     void (
@@ -187,6 +194,18 @@ export const createProbeGi = (context: ProbeGiContext) => {
   };
 
   return {
+    /** Every bake chunk of the current light now, then the result shown with no blend (oracle 7's one-frame bake). */
+    bakeNow: () => {
+      if (bakes === undefined) return;
+      const started = performance.now();
+
+      stageValues();
+      for (let index = 0; index < bakes.chunks; index += 1)
+        bakes.runChunk(renderer, index);
+      bakes.keep(renderer);
+      bakes.blend(renderer, 1);
+      measure('lastBakeNowMs', started);
+    },
     /**
      * Builds the probes over a shaded BVH: layout, buffers, kernels, relocation and (Ultra) visibility now, then the
      * load bake of every bounce in one go and the entry for later changes. Returns an error when the BVH has no
@@ -274,18 +293,6 @@ export const createProbeGi = (context: ProbeGiContext) => {
 
       return undefined;
     },
-    /** Every bake chunk of the current light now, then the result shown with no blend (oracle 7's one-frame bake). */
-    bakeNow: () => {
-      if (bakes === undefined) return;
-      const started = performance.now();
-
-      stageValues();
-      for (let index = 0; index < bakes.chunks; index += 1)
-        bakes.runChunk(renderer, index);
-      bakes.keep(renderer);
-      bakes.blend(renderer, 1);
-      measure('lastBakeNowMs', started);
-    },
     /** What a test reads: the setup, the layout, the memory and the measured times. */
     describe: () =>
       setup === null
@@ -312,19 +319,6 @@ export const createProbeGi = (context: ProbeGiContext) => {
             spacing: layout?.spacing ?? 0,
             timings: { ...timings }
           },
-    /** TEMP-DEBUG T-464. */
-    debugRelocate: (rays: number, ratio: number, range = 192, maxMove = 4) => {
-      if (bakes !== undefined) {
-        bakes.values.range.value = range;
-        bakes.values.maxMove.value = maxMove;
-      }
-      if (bakes === undefined || buffers === undefined || layout === undefined) return;
-      (buffers.layout.array as Float32Array).set(layout.positions, 0);
-      buffers.layout.needsUpdate = true;
-      bakes.values.rays.value = rays;
-      bakes.values.backfaceRatio.value = ratio;
-      bakes.relocate(renderer);
-    },
     /** Frees everything now. */
     dispose: () => {
       setup = null;
@@ -362,7 +356,12 @@ export const createProbeGi = (context: ProbeGiContext) => {
       modules: typeof ProbeBakesModule,
       position: Node<'vec3'>,
       normal: Node<'vec3'>
-    ): undefined | { readonly irradiance: Node<'vec3'>; readonly weight: Node<'float'> } => {
+    ):
+      | undefined
+      | {
+          readonly irradiance: Node<'vec3'>;
+          readonly weight: Node<'float'>;
+        } => {
       if (layout === undefined || buffers === undefined) return undefined;
 
       const total = buffers.irradiance + buffers.visibilityVec4;
@@ -387,6 +386,8 @@ export const createProbeGi = (context: ProbeGiContext) => {
         weight: gather.w.mul(share).mul(shown)
       };
     },
+    /** The layout now (the check's CPU side). */
+    layout: () => layout,
     /** Live GPU resources (buffers count as one). */
     ownedResources: () => (buffers === undefined ? 0 : 1),
     /** Development and debug builds: reads a buffer back (the frame check). */
@@ -402,8 +403,6 @@ export const createProbeGi = (context: ProbeGiContext) => {
 
       return new Float32Array(await renderer.getArrayBufferAsync(attribute));
     },
-    /** The layout now (the check's CPU side). */
-    layout: () => layout,
     /** Sets what the level asks; `true` when the built probes no longer match (the owner drops and rebuilds). */
     setSetup: (next: null | ProbeSetup) => {
       setup = next;

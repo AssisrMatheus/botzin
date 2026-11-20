@@ -5,9 +5,6 @@
 // spec: docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464
 import { defineLevers } from '@botzin/levers/schema';
 
-/** How a probe stores its light: SH9 irradiance, plus on Ultra an octahedral hit-distance tile for visibility (ADR 0054). */
-export type ProbeStorage = 'sh' | 'sh+visibility';
-
 /** What a resolved level asks of the probes. */
 export type ProbeSetup = {
   readonly bounces: number;
@@ -16,6 +13,9 @@ export type ProbeSetup = {
   readonly spacing: number;
   readonly storage: ProbeStorage;
 };
+
+/** How a probe stores its light: SH9 irradiance, plus on Ultra an octahedral hit-distance tile for visibility (ADR 0054). */
+export type ProbeStorage = 'sh' | 'sh+visibility';
 
 /** A positive number parameter, or `null`. */
 const positive = (value: unknown) =>
@@ -83,12 +83,36 @@ export const giLevers = defineLevers(
       cite: 'share of back-face first hits that marks a probe inside geometry (`gi.backfaceRatio`, proposal 25 %, global-illumination.md 3 "Relocation"); geometry-only bake',
       number: [0.25, 0.05, 0.75, 0.01]
     },
+    bounce: {
+      cite: "the screen-space bounce over the probes (`probes+ssgi`, global-illumination.md 4; a T-464 lever, not a level, quality-tiers.md): r187 `SSGINode` from the pre-pass and the previous frame's lit colour, its AO replacing the AO setting's node; needs the probes (GI quality high or ultra), the pre-pass and `rg11b10ufloat-renderable`; rebuilds the lighting",
+      flag: false
+    },
+    bounceIntensity: {
+      cite: "the bounce's strength (`SSGINode.giIntensity`; r187's default 10, the example composites `diffuse x gi`, which the port matches by adding pi x gi to the irradiance); look value, live",
+      number: [10, 0, 40, 0.5]
+    },
+    bounceRadius: {
+      cite: 'the bounce search radius, world metres (`gi.radius`, global-illumination.md "Parameters": 1 to 25); live',
+      number: [8, 1, 25, 0.5]
+    },
+    bounceScale: {
+      cite: "the bounce's resolution against the drawing buffer (`SSGINode.resolutionScale`, r187 `SSGINode.js:94`); 0.5 keeps it inside the all-max budget (T-464 measured); live",
+      number: [0.5, 0.25, 1, 0.05]
+    },
+    bounceSlices: {
+      cite: 'hemisphere slices per pixel (`gi.slices`, 1 to 4; r187 temporal presets 1x12, 2x8, 3x16); live',
+      number: [2, 1, 4, 1]
+    },
+    bounceSteps: {
+      cite: 'depth steps per slice side (`gi.steps`, 4 to 32); samples per pixel are slices x steps x 2; live',
+      number: [8, 4, 32, 1]
+    },
     cloudTransmittance: {
       cite: "the cloud layer's mean sun transmittance at the bake (global-illumination.md 3 Bake 3); the clouds publish no mean yet, so 1 until they do (T-464 HYPOTHESIS); rebakes",
       number: [1, 0, 1, 0.01]
     },
     emissiveScale: {
-      cite: 'scale of the static emissive term at probe-ray hits (the BVH `emissive` attribute: material emissive or `userData.giEmissive`; T-463 fills it); rebakes',
+      cite: 'scale of the static emissive term at probe-ray hits (the BVH `emissive` attribute: material emissive or `userData.giEmissive`; the local-lights phase fills it); rebakes',
       number: [1, 0, 8, 0.05]
     },
     extent: {
@@ -116,7 +140,7 @@ export const giLevers = defineLevers(
       number: [192, 16, 1024, 8]
     },
     share: {
-      cite: 'debug A/B: the probes\' share of the ambient (1 = probes replace the sky ambient where they exist, 0 = the sky ambient alone, i.e. GI quality medium\'s term); live',
+      cite: "debug A/B: the probes' share of the ambient (1 = probes replace the sky ambient where they exist, 0 = the sky ambient alone, i.e. GI quality medium's term); live",
       number: [1, 0, 1, 0.05]
     },
     sunBias: {
@@ -137,6 +161,12 @@ export const giLevers = defineLevers(
 /** The tuning record the `gi` levers write in place. */
 export type GiTuning = {
   backfaceRatio: number;
+  bounce: boolean;
+  bounceIntensity: number;
+  bounceRadius: number;
+  bounceScale: number;
+  bounceSlices: number;
+  bounceSteps: number;
   cloudTransmittance: number;
   emissiveScale: number;
   extent: number;
@@ -153,6 +183,12 @@ export type GiTuning = {
 /** The source defaults (the levers' defaults). */
 export const DEFAULT_GI_TUNING: Readonly<GiTuning> = {
   backfaceRatio: 0.25,
+  bounce: false,
+  bounceIntensity: 10,
+  bounceRadius: 8,
+  bounceScale: 0.5,
+  bounceSlices: 2,
+  bounceSteps: 8,
   cloudTransmittance: 1,
   emissiveScale: 1,
   extent: 512,
@@ -166,12 +202,22 @@ export const DEFAULT_GI_TUNING: Readonly<GiTuning> = {
   texturedAlbedo: 0.5
 };
 
-/** What writing a tuning key does: a uniform, a rebake (`GiLook`), the geometry pass, the layout or the BVH. */
-export type GiEffect = 'bvh' | 'geometry' | 'layout' | 'live' | 'rebake';
+/**
+ * What writing a tuning key does: a uniform, a rebake (`GiLook`), the geometry pass, the layout, the BVH, the screen-space
+ * bounce built or dropped (`bounce`), or one of its live values (`screen`).
+ */
+export type GiEffect =
+  'bounce' | 'bvh' | 'geometry' | 'layout' | 'live' | 'rebake' | 'screen';
 
 /** The controller's dispatch per key. */
 export const GI_EFFECT: Readonly<Record<keyof GiTuning, GiEffect>> = {
   backfaceRatio: 'geometry',
+  bounce: 'bounce',
+  bounceIntensity: 'screen',
+  bounceRadius: 'screen',
+  bounceScale: 'screen',
+  bounceSlices: 'screen',
+  bounceSteps: 'screen',
   cloudTransmittance: 'rebake',
   emissiveScale: 'rebake',
   extent: 'layout',

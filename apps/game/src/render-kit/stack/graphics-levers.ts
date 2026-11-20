@@ -19,10 +19,10 @@ import {
   ambientLevers,
   type AmbientTuning
 } from './features/ambient-params.ts';
-import { giLevers, type GiTuning } from './features/probe-gi-params.ts';
 import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
 import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
+import { giLevers, type GiTuning } from './features/probe-gi-params.ts';
 import { DEFAULT_TUNABLES } from './features/resolve.ts';
 import {
   shadowLevers,
@@ -320,7 +320,9 @@ export const bindGraphicsLevers = (
                 read: () => ambient.giTuning()[key as keyof GiTuning],
                 /** Writes the value; the controller applies it (a uniform, a rebake, a relayout or a BVH rebuild). */
                 write: (value: unknown) => {
-                  ambient.setGiTuning({ [key]: Number(value) });
+                  ambient.setGiTuning({
+                    [key]: typeof value === 'boolean' ? value : Number(value)
+                  });
                 }
               }
             ])

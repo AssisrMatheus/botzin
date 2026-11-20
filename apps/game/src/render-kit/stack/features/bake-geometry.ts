@@ -39,7 +39,7 @@ export const mergeTriangles = (geometries: readonly BufferGeometry[]) => {
   const shaded =
     geometries.length > 0 &&
     geometries.every((geometry) =>
-      SHADING_ATTRIBUTES.every((name) => geometry.getAttribute(name) !== undefined)
+      SHADING_ATTRIBUTES.every((name) => geometry.hasAttribute(name))
     );
 
   for (const geometry of geometries) {
@@ -64,8 +64,7 @@ export const mergeTriangles = (geometries: readonly BufferGeometry[]) => {
       const source = geometry.getAttribute(name);
       const target = shading[slot];
 
-      if (target !== undefined)
-        target.set(source.array as Float32Array, vertexBase * 4);
+      if (target !== undefined) target.set(source.array, vertexBase * 4);
     }
 
     for (let vertex = 0; vertex < position.count; vertex += 1) {
@@ -94,7 +93,8 @@ export const mergeTriangles = (geometries: readonly BufferGeometry[]) => {
   for (const [slot, name] of SHADING_ATTRIBUTES.entries()) {
     const array = shading[slot];
 
-    if (array !== undefined) merged.setAttribute(name, new BufferAttribute(array, 4));
+    if (array !== undefined)
+      merged.setAttribute(name, new BufferAttribute(array, 4));
   }
   merged.setIndex(new BufferAttribute(index, 1));
 
@@ -122,7 +122,8 @@ export const materialAlbedoInto = (
   material: Material,
   texturedAlbedo: number
 ) => {
-  const given = (material.userData as { giAlbedo?: readonly number[] }).giAlbedo;
+  const given = (material.userData as { giAlbedo?: readonly number[] })
+    .giAlbedo;
 
   if (given !== undefined && given.length >= 3) {
     out[0] = given[0] ?? 0;
@@ -137,7 +138,8 @@ export const materialAlbedoInto = (
   colour.setRGB(0.5, 0.5, 0.5);
   if (shaded.color instanceof Color) colour.copy(shaded.color);
 
-  const scale = shaded.map === null || shaded.map === undefined ? 1 : texturedAlbedo;
+  const scale =
+    shaded.map === null || shaded.map === undefined ? 1 : texturedAlbedo;
 
   out[0] = colour.r * scale;
   out[1] = colour.g * scale;
@@ -145,7 +147,7 @@ export const materialAlbedoInto = (
 };
 
 /**
- * A material's emitted radiance into `out[0..2]`: `userData.giEmissive` ([r, g, b]) when set (the hook T-463 fills),
+ * A material's emitted radiance into `out[0..2]`: `userData.giEmissive` ([r, g, b]) when set (the hook the local-lights phase fills),
  * else `emissive x emissiveIntensity` of a standard material, else zero.
  */
 // spec: docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464

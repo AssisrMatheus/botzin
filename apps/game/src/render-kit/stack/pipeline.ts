@@ -244,7 +244,9 @@ export const createPipeline = ({
 
       return failure;
     },
-    renderer
+    renderer,
+    /** The scene pass's last-frame colour, for the screen-space bounce (T-464); r187 keeps it once asked. */
+    sceneHistory: () => chain.feature.scenePass.getPreviousTextureNode('output')
   });
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
