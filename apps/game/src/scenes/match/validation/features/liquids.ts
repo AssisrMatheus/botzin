@@ -8,7 +8,13 @@
 // acid's tint. Scene axes in the geometry (y up); Torque axes in the poses and probe points.
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
-import { cameraPosition, mix, positionWorld, smoothstep, vec3 } from 'three/tsl';
+import {
+  cameraPosition,
+  mix,
+  positionWorld,
+  smoothstep,
+  vec3
+} from 'three/tsl';
 import {
   BackSide,
   BoxGeometry,
@@ -26,6 +32,8 @@ import {
 import type { AcceptedBlocks } from '../../../../render-kit/world/water-mask.ts';
 import type { FeatureDefinition } from './registry.ts';
 
+import { applyPose } from '../feature.ts';
+
 import { loadBotModel } from '../../../../render-kit/shapes/shape-template.ts';
 import {
   liquidLevers,
@@ -36,9 +44,18 @@ import {
   inverse2d,
   inverseStockhamRow
 } from '../../../../render-kit/stack/features/liquids/water-reference.ts';
-import { createWater, type WaterParams } from '../../../../render-kit/world/water.ts';
+import {
+  createWater,
+  type WaterParams
+} from '../../../../render-kit/world/water.ts';
 import { FLUID_SPACE_OFFSET } from '../../../../render-kit/world/world-environment.ts';
 import { BOT_SHAPE_URL } from '../../world.ts';
+
+/** The scene's poses: the lake from its south shore, the two pools from above the north shore. */
+const POSES = {
+  shore: { eye: [0, -14, 5], target: [0, 22, -1] },
+  pools: { eye: [0, 22, 24], target: [0, 72, 1] }
+} as const;
 
 /** The check frame's width; its height follows the camera's aspect. */
 const CHECK_WIDTH = 960;
@@ -68,7 +85,11 @@ export const groundAt = (x: number, y: number) => {
   const basin = (cx: number, cy: number) =>
     3 - 2.5 * Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
 
-  return Math.min(bank, basin(POOLS.acid.x, POOLS.acid.y), basin(POOLS.lava.x, POOLS.lava.y));
+  return Math.min(
+    bank,
+    basin(POOLS.acid.x, POOLS.acid.y),
+    basin(POOLS.lava.x, POOLS.lava.y)
+  );
 };
 
 /** Torque `(x, y, z)` is scene `(x, z, -y)`. */
@@ -149,20 +170,24 @@ const nextFrames = (count: number) =>
     requestAnimationFrame(tick);
   });
 
-/** Pixel statistics over a box of a frame (row 0 at the top): mean of each channel, luma deviation, foam share. */
+/** Pixel statistics over a box of a frame (row 0 at the top): mean of each channel and the luma deviation. */
 const boxStats = (
   pixels: Uint8Array,
   width: number,
   box: readonly [number, number, number, number]
 ) => {
-  const [x0, y0, x1, y1] = box.map(Math.round) as [number, number, number, number];
+  const [x0, y0, x1, y1] = box.map(Math.round) as [
+    number,
+    number,
+    number,
+    number
+  ];
   let count = 0;
   let r = 0;
   let g = 0;
   let b = 0;
   let luma = 0;
   let lumaSquare = 0;
-  let foam = 0;
 
   for (let y = Math.max(0, y0); y < y1; y += 1) {
     for (let x = Math.max(0, x0); x < Math.min(width, x1); x += 1) {
@@ -178,9 +203,6 @@ const boxStats = (
       b += pb;
       luma += l;
       lumaSquare += l * l;
-      // Foam: bright and grey (the cartoon tones are near white).
-      if (Math.min(pr, pg, pb) >= 170 && Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 45)
-        foam += 1;
     }
   }
 
@@ -190,7 +212,6 @@ const boxStats = (
   return {
     b: b / n,
     deviation: Math.sqrt(Math.max(lumaSquare / n - mean * mean, 0)),
-    foam: foam / n,
     g: g / n,
     luma: mean,
     r: r / n
@@ -204,7 +225,12 @@ const boxDifference = (
   width: number,
   box: readonly [number, number, number, number]
 ) => {
-  const [x0, y0, x1, y1] = box.map(Math.round) as [number, number, number, number];
+  const [x0, y0, x1, y1] = box.map(Math.round) as [
+    number,
+    number,
+    number,
+    number
+  ];
   let sum = 0;
   let count = 0;
 
@@ -222,6 +248,49 @@ const boxDifference = (
   return sum / Math.max(count, 1);
 };
 
+/**
+ * The share of a box's pixels the foam term whitened: brighter by 20 or more in luma than the same frame with
+ * `foamStrength` 0, and near white grey. A difference, so the sky's glare on wave faces is never counted as foam.
+ */
+const foamShare = (
+  pixels: Uint8Array,
+  without: Uint8Array,
+  width: number,
+  box: readonly [number, number, number, number]
+) => {
+  const [x0, y0, x1, y1] = box.map(Math.round) as [
+    number,
+    number,
+    number,
+    number
+  ];
+  let count = 0;
+  let foam = 0;
+
+  for (let y = Math.max(0, y0); y < y1; y += 1) {
+    for (let x = Math.max(0, x0); x < Math.min(width, x1); x += 1) {
+      const at = (y * width + x) * 4;
+      const pr = pixels[at] ?? 0;
+      const pg = pixels[at + 1] ?? 0;
+      const pb = pixels[at + 2] ?? 0;
+      const luma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+      const before =
+        0.2126 * (without[at] ?? 0) +
+        0.7152 * (without[at + 1] ?? 0) +
+        0.0722 * (without[at + 2] ?? 0);
+
+      count += 1;
+      if (
+        luma - before >= 20 &&
+        Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 60
+      )
+        foam += 1;
+    }
+  }
+
+  return foam / Math.max(count, 1);
+};
+
 /** Rounds for the record. */
 const round = (value: number, digits = 3) => Number(value.toFixed(digits));
 
@@ -230,8 +299,13 @@ const round = (value: number, digits = 3) => Number(value.toFixed(digits));
 export const feature: FeatureDefinition = {
   /** Adds the sky dome, the bed, the lake, the pools, the pole and the bot; all released with the scene. */
   build: async ({ camera, disposer, gpu, ktx, renderer, scene, stack }) => {
-    const botModel = await loadBotModel(BOT_SHAPE_URL, ktx, stack.lighting, gpu).catch(
-      (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
+    const botModel = await loadBotModel(
+      BOT_SHAPE_URL,
+      ktx,
+      stack.lighting,
+      gpu
+    ).catch((error: unknown) =>
+      error instanceof Error ? error : new Error(String(error))
     );
 
     if (botModel instanceof Error) return botModel;
@@ -296,7 +370,13 @@ export const feature: FeatureDefinition = {
       bedHeight,
       blocks: blocksAt(-96, -160, 3),
       depthMaps: undefined,
-      params: blockParams('liquids: lake', 'OceanWater', [-96, -160, -10], 192, 10),
+      params: blockParams(
+        'liquids: lake',
+        'OceanWater',
+        [-96, -160, -10],
+        192,
+        10
+      ),
       reach: 40,
       scene: { fog: stack.fog, sunDirection: stack.lighting.sunDirection },
       shore: undefined,
@@ -373,9 +453,12 @@ export const feature: FeatureDefinition = {
       world.removeFromParent();
       botModel.dispose();
       for (const water of waters) water.dispose();
-      for (const texture of [waterSurface, acidSurface, lavaSurface]) texture.dispose();
-      for (const geometry of [domeGeometry, groundGeometry, poleGeometry]) geometry.dispose();
-      for (const material of [domeMaterial, groundMaterial, red]) material.dispose();
+      for (const texture of [waterSurface, acidSurface, lavaSurface])
+        texture.dispose();
+      for (const geometry of [domeGeometry, groundGeometry, poleGeometry])
+        geometry.dispose();
+      for (const material of [domeMaterial, groundMaterial, red])
+        material.dispose();
       Object.assign(liquidTuning, liquidLevers.defaults);
     });
 
@@ -384,10 +467,17 @@ export const feature: FeatureDefinition = {
     let wading = true;
     let lastStamp = 0;
     /** A Torque point's pixel in a `width` x `height` frame of the current camera. */
-    const pixelOf = (torque: readonly [number, number, number], width: number, height: number) => {
+    const pixelOf = (
+      torque: readonly [number, number, number],
+      width: number,
+      height: number
+    ) => {
       projected.copy(scene3(torque)).project(camera);
 
-      return [((projected.x + 1) / 2) * width, ((1 - projected.y) / 2) * height] as const;
+      return [
+        ((projected.x + 1) / 2) * width,
+        ((1 - projected.y) / 2) * height
+      ] as const;
     };
     /** A square box of `half` pixels around a Torque point. */
     const boxAround = (
@@ -443,10 +533,17 @@ export const feature: FeatureDefinition = {
         let peak = Number.NaN;
         const spectrum = cascades.spectra[c];
 
-        // The CPU reference for the two longest cascades (each a 2D transform in Float64).
-        if (c < 2 && spectrum !== undefined) {
+        // The CPU reference for every cascade (each a 2D transform in Float64): the shortest one carries the Nyquist
+        // modes, where a packing fault shows first.
+        if (spectrum !== undefined) {
           const cpu = inverse2d(
-            evolve(spectrum.h0, n, spectrum.dk, liquidTuning.spectrumDepth, times[c] ?? 0),
+            evolve(
+              spectrum.h0,
+              n,
+              spectrum.dk,
+              liquidTuning.spectrumDepth,
+              times[c] ?? 0
+            ),
             n,
             inverseStockhamRow
           );
@@ -457,7 +554,10 @@ export const feature: FeatureDefinition = {
             const value = cpu[2 * i] ?? 0;
 
             peak = Math.max(peak, Math.abs(value));
-            worst = Math.max(worst, Math.abs(value - (gpu[2 * (base + i)] ?? 0)));
+            worst = Math.max(
+              worst,
+              Math.abs(value - (gpu[2 * (base + i)] ?? 0))
+            );
           }
         }
 
@@ -466,7 +566,9 @@ export const feature: FeatureDefinition = {
           length: cascades.lengths[c],
           maxError: Number.isNaN(worst) ? null : worst,
           maxHeight: Number.isNaN(peak) ? null : round(peak, 4),
-          relativeError: Number.isNaN(worst) ? null : worst / Math.max(peak, 1e-9),
+          relativeError: Number.isNaN(worst)
+            ? null
+            : worst / Math.max(peak, 1e-9),
           seconds: round(times[c] ?? 0, 4),
           varianceRatio: integral > 0 ? round(variance / integral) : null
         });
@@ -475,12 +577,20 @@ export const feature: FeatureDefinition = {
       const matches = results
         .filter((entry) => entry.relativeError !== null)
         .every((entry) => (entry.relativeError ?? 1) <= 2e-3);
-      // One seed is not a 5 % oracle (water.md: single seeds 0.916 to 1.078 at 64^2); the long cascades within 30 %.
-      const variance = results
-        .filter((entry) => entry.cascade < 2)
-        .every((entry) => entry.varianceRatio !== null && Math.abs(entry.varianceRatio - 1) <= 0.3);
+      // One seed is not a 5 % oracle (water.md: single seeds 0.916 to 1.078 at 64^2); every cascade within 30 %.
+      const variance = results.every(
+        (entry) =>
+          entry.varianceRatio !== null &&
+          Math.abs(entry.varianceRatio - 1) <= 0.3
+      );
 
-      return { cascades: results, matches, n, ok: matches && variance, variance };
+      return {
+        cascades: results,
+        matches,
+        n,
+        ok: matches && variance,
+        variance
+      };
     };
 
     return {
@@ -503,7 +613,20 @@ export const feature: FeatureDefinition = {
         camera.updateMatrixWorld();
 
         if (level === 'classic')
-          return { level, pass: drawn.cascades === undefined && drawn.refraction === undefined };
+          return {
+            level,
+            pass: drawn.cascades === undefined && drawn.refraction === undefined
+          };
+
+        // The probes read fixed poses whatever pose the harness left active: the lake from `shore`, the pools from
+        // `pools`; the camera is restored at the end.
+        const saved = {
+          position: camera.position.clone(),
+          quaternion: camera.quaternion.clone()
+        };
+
+        applyPose(camera, POSES.shore);
+        camera.updateMatrixWorld();
 
         const fft = await fftCheck();
         // Motion: the lake between two frames 0.5 s apart.
@@ -513,24 +636,39 @@ export const feature: FeatureDefinition = {
         await new Promise((resolve) => setTimeout(resolve, 500));
 
         const later = await frame(width, height);
-        const motion = { difference: round(boxDifference(first, later, width, lakeBox)) };
+        const motion = {
+          difference: round(boxDifference(first, later, width, lakeBox))
+        };
 
         // Freeze the clock and stop wading, so the comparisons below see the same waves.
         wading = false;
         liquidTuning.timeScale = 0;
 
         const base = await frame(width, height, 8);
-        const shallow = boxStats(base, width, boxAround([-12, LAKE.shoreY - 3, 0], 6, width, height));
-        const deep = boxStats(base, width, boxAround([-12, 0, 0], 6, width, height));
-        const [bandLeft, bandRow] = pixelOf([-30, LAKE.shoreY, 0], width, height);
+        const shallow = boxStats(
+          base,
+          width,
+          boxAround([-12, LAKE.shoreY - 3, 0], 6, width, height)
+        );
+        const deep = boxStats(
+          base,
+          width,
+          boxAround([-12, 0, 0], 6, width, height)
+        );
+        // The shoreline's band: 12 rows either side of where the bed crosses the surface (below, `foamShare`).
+        const [bandLeft, bandRow] = pixelOf(
+          [-30, LAKE.shoreY, 0],
+          width,
+          height
+        );
         const [bandRight] = pixelOf([30, LAKE.shoreY, 0], width, height);
-        // The shoreline's band: 12 rows either side of where the bed crosses the surface.
-        const shoreBand = boxStats(base, width, [bandLeft, bandRow - 12, bandRight, bandRow + 12]);
-        const lakeStats = boxStats(base, width, lakeBox);
         // Absorption: red falls faster than blue with depth.
         const absorption = {
           deepRedOverBlue: round(deep.r / Math.max(deep.b, 1)),
-          ok: !drawn.refraction || deep.r / Math.max(deep.b, 1) < shallow.r / Math.max(shallow.b, 1) - 0.05,
+          ok:
+            !drawn.refraction ||
+            deep.r / Math.max(deep.b, 1) <
+              shallow.r / Math.max(shallow.b, 1) - 0.05,
           shallowRedOverBlue: round(shallow.r / Math.max(shallow.b, 1))
         };
         // Refraction: a frame without the slope offset differs in the lake.
@@ -544,32 +682,13 @@ export const feature: FeatureDefinition = {
 
         const refraction = {
           difference: round(boxDifference(base, unrefracted, width, lakeBox)),
-          ok: !drawn.refraction || boxDifference(base, unrefracted, width, lakeBox) >= 0.3
+          ok:
+            !drawn.refraction ||
+            boxDifference(base, unrefracted, width, lakeBox) >= 0.3
         };
-        // Foam: present along the shore at the levels that draw it; none anywhere with the threshold out of reach.
-        const edge = liquidTuning.foamEdge;
-        const shallowDepth = liquidTuning.foamShallowDepth;
-
-        liquidTuning.foamEdge = 0.95;
-        liquidTuning.foamShallowDepth = 0;
-        liquidTuning.foamWhitecap = -1;
-
-        const foamless = await frame(width, height);
-        const foamOff = boxStats(foamless, width, lakeBox);
-
-        liquidTuning.foamEdge = edge;
-        liquidTuning.foamShallowDepth = shallowDepth;
-        liquidTuning.foamWhitecap = liquidLevers.defaults.foamWhitecap;
-
-        const foams = drawn.foam !== undefined && drawn.foam !== 'none';
-        const foam = {
-          off: round(foamOff.foam, 4),
-          ok: !foams || (shoreBand.foam >= 0.02 && foamOff.foam <= 0.002),
-          open: round(lakeStats.foam, 4),
-          shore: round(shoreBand.foam, 4)
-        };
-        // Caustics: the shallow bed's contrast with and without them.
-        const causticBox = boxAround([2, LAKE.shoreY - 6, 0], 40, width, height);
+        // Caustics: the bed's contrast with and without them, near the eye (about 3.6 m deep, 10 m out), where the
+        // check's frame resolves the cascades that focus them; farther out the footprint fade smooths them away.
+        const causticBox = boxAround([2, -4, 0], 40, width, height);
         const strength = liquidTuning.causticStrength;
 
         liquidTuning.causticStrength = 0;
@@ -581,7 +700,9 @@ export const feature: FeatureDefinition = {
         const withCaustics = boxStats(base, width, causticBox);
         const withoutCaustics = boxStats(plain, width, causticBox);
         const caustics = {
-          contrast: round(withCaustics.deviation / Math.max(withoutCaustics.deviation, 1e-3)),
+          contrast: round(
+            withCaustics.deviation / Math.max(withoutCaustics.deviation, 1e-3)
+          ),
           difference: round(boxDifference(base, plain, width, causticBox)),
           ok:
             drawn.caustics !== true ||
@@ -589,17 +710,107 @@ export const feature: FeatureDefinition = {
               withCaustics.deviation >= withoutCaustics.deviation * 1.05)
         };
 
+        // Foam: what the foam term adds over the same frame without it (`foamStrength` 0). Present along the shore
+        // at the levels that draw it; none anywhere in the lake with its threshold out of reach.
+        const tuned = {
+          decay: liquidTuning.foamDecay,
+          edge: liquidTuning.foamEdge,
+          shallowDepth: liquidTuning.foamShallowDepth,
+          strength: liquidTuning.foamStrength,
+          whitecap: liquidTuning.foamWhitecap
+        };
+        /** The current frame without the foam term (`foamStrength` 0), at the same frozen instant. */
+        const withoutFoam = async () => {
+          liquidTuning.foamStrength = 0;
+
+          const pixels = await frame(width, height);
+
+          liquidTuning.foamStrength = tuned.strength;
+
+          return pixels;
+        };
+        const foamNone = await withoutFoam();
+
+        // Out of reach: no growth, the shore threshold at 0 and the edge at its top. The persistent foam buffer only
+        // decays while the clock runs (a frozen clock keeps it), so it is cleared first: 0.3 s at a fast decay.
+        liquidTuning.foamEdge = 0.95;
+        liquidTuning.foamShallowDepth = 0;
+        liquidTuning.foamWhitecap = -1;
+        liquidTuning.foamDecay = 50;
+        liquidTuning.timeScale = 1;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        liquidTuning.timeScale = 0;
+
+        const foamless = await frame(width, height);
+        const foamlessNone = await withoutFoam();
+
+        liquidTuning.foamDecay = tuned.decay;
+        liquidTuning.foamEdge = tuned.edge;
+        liquidTuning.foamShallowDepth = tuned.shallowDepth;
+        liquidTuning.foamWhitecap = tuned.whitecap;
+
+        const shoreBox = [
+          bandLeft,
+          bandRow - 12,
+          bandRight,
+          bandRow + 12
+        ] as const;
+        const foams = drawn.foam !== undefined && drawn.foam !== 'none';
+        const foamShore = foamShare(base, foamNone, width, shoreBox);
+        const foamOff = foamShare(foamless, foamlessNone, width, lakeBox);
+        const foam = {
+          off: round(foamOff, 4),
+          ok: !foams || (foamShore >= 0.02 && foamOff <= 0.002),
+          open: round(foamShare(base, foamNone, width, lakeBox), 4),
+          shore: round(foamShore, 4)
+        };
+        // The pools: lava shows its crust (a flat Classic texture has no deviation), acid stays green.
+        applyPose(camera, POSES.pools);
+        camera.updateMatrixWorld();
+
+        const poolFrame = await frame(width, height, 8);
+
+        const poolHalf = 14;
+        const lavaStats = boxStats(
+          poolFrame,
+          width,
+          boxAround(
+            [POOLS.lava.x, POOLS.lava.y, POOLS.surface],
+            poolHalf,
+            width,
+            height
+          )
+        );
+        const acidStats = boxStats(
+          poolFrame,
+          width,
+          boxAround(
+            [POOLS.acid.x, POOLS.acid.y, POOLS.surface],
+            poolHalf,
+            width,
+            height
+          )
+        );
+
         liquidTuning.timeScale = 1;
         wading = true;
-
-        // The pools: lava shows its crust (a flat Classic texture has no deviation), acid stays green.
-        const poolHalf = 14;
-        const lavaStats = boxStats(base, width, boxAround([POOLS.lava.x, POOLS.lava.y, POOLS.surface], poolHalf, width, height));
-        const acidStats = boxStats(base, width, boxAround([POOLS.acid.x, POOLS.acid.y, POOLS.surface], poolHalf, width, height));
+        camera.position.copy(saved.position);
+        camera.quaternion.copy(saved.quaternion);
+        camera.updateMatrixWorld();
         const pools = {
-          acid: { b: round(acidStats.b, 1), g: round(acidStats.g, 1), r: round(acidStats.r, 1) },
-          lava: { deviation: round(lavaStats.deviation, 2), luma: round(lavaStats.luma, 1) },
-          ok: lavaStats.deviation >= 4 && acidStats.g > acidStats.r && acidStats.g > acidStats.b
+          acid: {
+            b: round(acidStats.b, 1),
+            g: round(acidStats.g, 1),
+            r: round(acidStats.r, 1)
+          },
+          lava: {
+            deviation: round(lavaStats.deviation, 2),
+            luma: round(lavaStats.luma, 1)
+          },
+          ok:
+            lavaStats.deviation >= 4 &&
+            acidStats.g > acidStats.r &&
+            acidStats.g > acidStats.b
         };
         const moving = motion.difference >= 0.3;
 
@@ -624,11 +835,12 @@ export const feature: FeatureDefinition = {
         };
       },
       /** The feature read-outs. */
-      describe: () => ({ liquids: stack.pipeline.liquids.describe(), pole: POLE, pools: POOLS }),
-      poses: {
-        shore: { eye: [0, -14, 5], target: [0, 22, -1] },
-        pools: { eye: [0, 22, 24], target: [0, 72, 1] }
-      },
+      describe: () => ({
+        liquids: stack.pipeline.liquids.describe(),
+        pole: POLE,
+        pools: POOLS
+      }),
+      poses: POSES,
       /** The blocks' clocks and eye, the bot's wading and its ripple stamps; the dome follows the camera. */
       update: (seconds: number) => {
         clock.seconds = seconds;
@@ -641,7 +853,8 @@ export const feature: FeatureDefinition = {
         const floor = groundAt(x, WADE.y);
 
         bot.holder.position.copy(scene3([x, WADE.y, floor]));
-        bot.holder.rotation.y = Math.cos(seconds * 0.6) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+        bot.holder.rotation.y =
+          Math.cos(seconds * 0.6) >= 0 ? Math.PI / 2 : -Math.PI / 2;
         // A step stamp every 0.25 s while wading (water.md section 11: radius 0.6 m, strength by speed).
         if (wading && seconds - lastStamp >= 0.25) {
           lastStamp = seconds;

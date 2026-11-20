@@ -1,6 +1,7 @@
 # Water surface
 
-> **Status:** Planned
+> **Status:** Built (T-461) at every Liquid quality level, `classic` to `ultra`, with acid and lava; validator pending.
+> What the code does, and where it departs from the plan below, is in "Liquids as built (T-461)".
 
 The Modern water surface: waves, normals and roughness, foam, interaction ripples, refraction, absorption and
 in-water scattering, and the view of the surface from below. What the water **reflects** is the separate
@@ -129,7 +130,7 @@ units. A 512x512 `RedFormat` half-float `DataTexture` over the same region and t
 | Refraction          | Classic alpha by depth                              | colour copy, slope offset, depth rejection              | same                                       | same                                            |
 | Absorption, scatter | per channel by the depth texture; constant tint     | by view thickness; sun x phase                          | + sky ambient, height colour shift         | same                                            |
 | Underside           | Classic filter                                      | Classic filter                                          | Snell's window + total internal reflection | same                                            |
-| Caustics            | —                                                   | —                                                       | —                                          | required, not specified yet (see below)         |
+| Caustics            | —                                                   | —                                                       | —                                          | area-ratio gain on the bed (as built, T-461)    |
 | Target cost         | about 0.4 ms on a phone                             | 0.5 ms on an integrated GPU                             | 0.8 ms on a mid-range GPU                  | 1.0 ms; with reflection, the reference's 1.2 ms |
 
 **Per-level numbers** (look values, tuned against the reference shots; lengths related by `phi^3 ~ 4.236` so the
@@ -1288,6 +1289,111 @@ integral `sum S dk^2`), `evolve` (the time step with the `N/2` shift), `rippleSt
 | Ripple ring after 1 s at 30 Hz steps, at 30, 60 and 144 fps                         | 18.00, 18.00, 18.00 texels                  |
 | CPU `initialSpectrum`, 4 cascades of 256^2                                          | 76 ms in Bun                                |
 
+## Liquids as built (T-461)
+
+One feature module draws every liquid: `render-kit/stack/features/liquids/liquids.ts`. The pipeline builds it on the
+Liquid quality setting (`pipeline.setLiquids`, the graphics settings' `liquids` step after `reflections`), runs its
+compute before the scene pass, and every water block of the world (`world/water.ts`, `liquid.setLiquid`) takes one
+**liquid hook** from it (`world/liquid-surface.ts`). The hook replaces the Classic material's colour and, from
+`medium`, its vertex height; the T-459 reflection hook is composed inside it. At `classic` nothing is built and every
+block keeps its Classic nodes: the original's water, acid and lava exactly.
+
+| Level   | Waves (normals)                                          | Vertex height                | Refraction, absorption, scatter | Foam                                | Ripples       | Caustics |
+| ------- | -------------------------------------------------------- | ---------------------------- | ------------------------------- | ----------------------------------- | ------------- | -------- |
+| classic | Classic                                                  | Classic                      | Classic                         | —                                   | —             | —        |
+| low     | four analytic trains along the wind                      | Classic                      | Classic colour and coverage     | —                                   | —             | —        |
+| medium  | live FFT, 3 x 128^2, one cascade per frame (round-robin) | the two longest, depth-faded | yes                             | Jacobian, one layer, shore          | 256^2 window  | —        |
+| high    | live FFT, 4 x 256^2, all every frame                     | same                         | yes                             | Jacobian, three layers, shore bands | 512^2 window  | —        |
+| ultra   | live FFT, 7 x 256^2, all every frame                     | same                         | yes                             | same                                | 1024^2 window | yes      |
+
+The pieces, by file:
+
+- `liquid-params.ts`: the setup read from the resolver's parameters (`liquidSetupOf`), what it builds
+  (`liquidPlan`), the liquid kind of a block (`liquidKindOf`) and the `liquids` lever group. `water-reference.ts` is
+  the CPU reference the tests and the frame check compare with (sections 1 to 4, 11).
+- `liquid-compute.ts`: the cascades (spectrum evolution, Stockham rows and columns in workgroup memory, assembly into
+  a `StorageArrayTexture` of displacement and Jacobian and one of slopes), the persistent foam buffer, the ripple
+  field (three slots of one storage buffer stepped at a fixed rate) and the periodic Worley foam pattern bake.
+- `liquid-surface-nodes.ts`: the hook's nodes. The normal sums every cascade's slopes with a **footprint fade**: a
+  cascade whose texels are finer than about one pixel (`fwidth` of its uv times `N`) fades out and its slope variance
+  becomes roughness, which stands in for the variance mips of section 5 (not built). Refraction offsets the viewport
+  copy by the slope times the water's thickness along the ray, rejected where the pre-pass depth is in front of the
+  water (or falling back to the bed's metric depth when the frame has no pre-pass). Absorption is per channel along
+  the ray; scatter is Henyey-Greenstein; Fresnel is Schlick with the T-459 reflection or a fallback sky colour; the
+  sun glint is GGX. **Shore foam and its bands read the vertical water depth** (the ray thickness times the view
+  sine), so their width in metres holds at a grazing view.
+- `liquids.ts`: builds per level, keeps the bed depth textures of each block, runs the compute in frame order before
+  the scene pass, and releases everything on a level change or dispose.
+
+**The pre-pass for the water.** From `medium` up, refraction rejection, absorption thickness and shore foam read the
+scene depth, so the resolver derives the pre-pass at scale 0.5 for those Liquid levels
+(`packages/graphics-presets/src/rules.ts`, `derive`); a larger consumer's scale wins. Without it the water would see
+only the bed it was built over: no foam ring at a pole or a bot.
+
+**Departures from the plan above** (each a smaller scope, not a different look): Low animates its normal with four
+analytic trains instead of a baked FFT loop; High and Ultra move the Classic grid's vertices with the two longest
+cascades instead of a camera-following grid (`water.gridQuads` is not read yet); no bicubic normals within 50 m; no
+variance mips (the footprint fade above); no underside (Snell's window): under the surface the T-455 underwater
+medium draws. Ripple stamps come from the feature scene's wading bot; the match's splashes
+(`scenes/match/player-water.ts`) are not yet routed to `pipeline.liquids.stamp`.
+
+### Caustics as built (T-461)
+
+Ultra lights the bed seen through the water with the **area-ratio gain** (`wallace-caustics`): for the bed point along
+the refracted view ray, the surface point its sunlight crossed (the sun refracted by `WATER_IOR` 1.33) gives the
+height Laplacian of the cascades between 0.7 and 15 m, and the gain is `1 / max(|1 + a L|, 1/4)` with
+`a = depth (1 - 1/1.33)` (`causticGain` in `water-reference.ts`: 1 on a flat surface, mean 1 over a gentle sine). The
+gain fades in over the first 0.4 m of depth and out as `exp(-depth / causticDepth)`, and scales with the sun's height.
+The Laplacian takes the same **footprint fade** as the normals: without it, a cascade whose texels are finer than a
+pixel focused a different random curvature into each pixel, and the bed showed per-pixel speckle (measured: 4.5 % of a
+lake strip against the checker's 1.5 % without caustics; with the fade, 1.5 %). Far bed therefore shows no caustics:
+the frame cannot resolve them there.
+
+### Acid and lava as built (T-461)
+
+A block's kind comes from its data: lava by its `liquidType` (`Lava`, `HotLava`, `CrustyLava`); acid by a green or
+acid surface texture (the original has no acid type: metalworld_2's acid is water with `~/data/textures/water_green`),
+a Modern look choice. From `low` both take the Modern model when `liquids.acidLava` is `modern`:
+
+- **acid**: the water model with its waves slowed and flattened (`acidViscosity`), a murky per-metre extinction
+  tinted green (`acidAbsorption`, `acidTint`) and a faint emissive glow of that tint (`acidGlow`, the hook the local
+  lights read);
+- **lava**: its own surface, no waves: dark crust plates from the baked cell pattern (`lavaCrust`) drifting slowly
+  along the flow (`lavaFlow`), with emissive molten cracks between them (`lavaGlow`, the emissive output bloom reads).
+
+**The Nyquist row and column carry no energy** (`initialSpectrum`). The evolution packs two real fields into each
+complex transform (`h + i dDx/dz`, `Dx + i Dz`, the slopes, the Jacobian terms), which holds only where the spectrum
+is Hermitian. On the centred lattice, index 0 (`k = -N/2 dk`) is its own `-k` partner, and the odd fields
+(`i k h`, `-kx kz / k h`) change sign under `k -> -k`, so they are not real there and leak into the field packed with
+them. Only the shortest cascade's band reaches Nyquist; before the fix its GPU height variance was 40 to 45 times its
+band integral (the CPU reference: 0.96), and its folded Jacobian grew foam with the whitecap bias out of reach.
+
+### three.js r187 notes (found by T-461)
+
+- A storage buffer's `setName` becomes a WGSL identifier: a name with spaces (`water fft`) fails WGSL parsing of every
+  compute pipeline that binds it. Use identifiers (`waterFft`, `waterFoam`, `waterRipples`).
+- `toReadOnly()` mutates the storage node it is called on; take a separate node for the read-only view.
+- `workgroupArray(...).element(...)`, `uniformArray(...).element(...)` and array dispatch sizes work but are missing
+  from the r187 types.
+
+### Measured (T-461)
+
+Feature scene `?feature=liquids`, 2560x1440, RTX 3070 (nvidia/ampere), 240 frames per level, Inspector timestamps,
+p50 GPU ms (calls per frame), other settings `classic`; run `work/t-461/run9.log`. The machine was shared with other
+harnesses, so frame totals are noisy (means include spikes); the per-pass p50 values are the stable read.
+
+| Level   | GPU frame p50 (mean) | spectrum | FFT rows | FFT columns | assembly | ripples (x per frame) | pre-pass | scene |
+| ------- | -------------------- | -------- | -------- | ----------- | -------- | --------------------- | -------- | ----- |
+| classic | 0.362 (0.367)        | —        | —        | —           | —        | —                     | —        | 0.299 |
+| low     | 0.372 (0.406)        | —        | —        | —           | —        | —                     | —        | 0.309 |
+| medium  | 0.239 (0.352)        | 0.009    | 0.007    | 0.009       | 0.007    | 0.008 (0.33)          | 0.071    | 0.066 |
+| high    | 0.427 (0.608)        | 0.047    | 0.046    | 0.073       | 0.042    | 0.014 (0.25)          | 0.070    | 0.066 |
+| ultra   | 0.636 (1.011)        | 0.079    | 0.078    | 0.143       | 0.079    | 0.042 (0.36)          | 0.074    | 0.067 |
+
+Ultra's water compute is about 0.42 ms a frame (0.38 ms FFT chain plus ripples at 30 Hz), under the 1.0 ms target
+of "Levels". The GPU height field of every cascade equals the CPU reference within 1e-4 of its peak, and each
+cascade's variance is within 0.78 to 1.05 of its band integral (one seed).
+
 ## Cost
 
 | Job (High, 4 x 256^2) | Traffic per frame (arithmetic)                                 | Reference                            |
@@ -1350,3 +1456,13 @@ Per level:
 
 Each named compute node (`water spectrum`, `water fft rows`, `water fft columns`, `water assembly`,
 `water ripples`) has a GPU time recorded in the task's attempt log and a `test:perf` key.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/liquids/liquids.ts` the liquids feature: build per level, frame compute, release
+- `apps/game/src/render-kit/stack/features/liquids/liquid-params.ts` the setup, the plan, the liquid kind and the `liquids` levers
+- `apps/game/src/render-kit/stack/features/liquids/liquid-compute.ts` the FFT cascades, the foam buffer, the ripple field and the foam pattern bake
+- `apps/game/src/render-kit/stack/features/liquids/liquid-surface-nodes.ts` the liquid hook's nodes: water, acid, lava, caustics
+- `apps/game/src/render-kit/stack/features/liquids/water-reference.ts` the CPU reference of sections 1 to 4 and 11
+- `apps/game/src/render-kit/world/liquid-surface.ts` the liquid hook's types
+- `apps/game/src/scenes/match/validation/features/liquids.ts` the liquids feature scene and its frame check

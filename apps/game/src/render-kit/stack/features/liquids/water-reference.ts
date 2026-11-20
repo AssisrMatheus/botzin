@@ -234,7 +234,8 @@ export const spectrumK = (kx: number, ky: number, p: SpectrumParams) => {
 
 /**
  * `h0` for an `n x n` lattice of side `length` metres, band `[kMin, kMax)`, as interleaved complex.
- * `E |h0|^2 = S dk^2 / 2`, so the variance of the real height field is `sum S dk^2` over the band (`integral`).
+ * `E |h0|^2 = S dk^2 / 2`, so the variance of the real height field is `sum S dk^2` over the band (`integral`). The
+ * Nyquist row and column stay empty (the packed odd fields are not real there).
  */
 // spec: docs/modern-rendering/water.md#1-spectrum-initialisation-cpu
 export const initialSpectrum = (
@@ -255,7 +256,11 @@ export const initialSpectrum = (
       const ky = (y - n / 2) * dk;
       const k = Math.hypot(kx, ky);
       const [gr, gi] = gaussianPair(random);
-      const s = k >= band[0] && k < band[1] ? spectrumK(kx, ky, p) : 0;
+      // The Nyquist row and column (index 0, k = -N/2 dk) are their own -k partner on the lattice, so the odd fields
+      // packed with the height (i k h, -kx kz / k h) are not Hermitian there and would leak into it: they get no energy.
+      const nyquist = x === 0 || y === 0;
+      const s =
+        !nyquist && k >= band[0] && k < band[1] ? spectrumK(kx, ky, p) : 0;
 
       integral += s * dk * dk;
 
@@ -321,8 +326,7 @@ export const cascadeBands = (
     const start =
       rank === 0 ? 0 : (6 * 2 * Math.PI) / (order[rank]?.length ?? 1);
     const next = order[rank + 1];
-    const end =
-      next === undefined ? Infinity : (6 * 2 * Math.PI) / next.length;
+    const end = next === undefined ? Infinity : (6 * 2 * Math.PI) / next.length;
 
     bands[index] = [start, end];
   });
@@ -455,12 +459,11 @@ export const WATER_IOR = 1.33;
  * Clamped to `[ 0, maxGain ]`; a flat surface gives 1.
  */
 // spec: docs/modern-rendering/water.md#caustics-as-built-t-461
-export const causticGain = (
-  depth: number,
-  laplacian: number,
-  maxGain = 4
-) => {
+export const causticGain = (depth: number, laplacian: number, maxGain = 4) => {
   const a = Math.max(depth, 0) * (1 - 1 / WATER_IOR);
 
-  return Math.min(maxGain, 1 / Math.max(Math.abs(1 + a * laplacian), 1 / maxGain));
+  return Math.min(
+    maxGain,
+    1 / Math.max(Math.abs(1 + a * laplacian), 1 / maxGain)
+  );
 };

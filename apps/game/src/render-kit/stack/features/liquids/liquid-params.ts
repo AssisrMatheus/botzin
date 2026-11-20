@@ -201,7 +201,7 @@ export const liquidLevers = defineLevers(
       number: [0.6, 0, 4, 0.01]
     },
     acidGlow: {
-      cite: 'acid: emissive strength of its tint, the glow hook T-463 reads (T-461 look value; 0 = no glow)',
+      cite: 'acid: emissive strength of its tint, the glow hook the local lights read (T-461 look value; 0 = no glow)',
       number: [0.15, 0, 4, 0.01]
     },
     acidTint: {
@@ -249,11 +249,11 @@ export const liquidLevers = defineLevers(
       number: [6, 0.5, 40, 0.1]
     },
     foamShallowDepth: {
-      cite: 'water thickness in metres under which shallow and shore foam grows (water.md "Foam"); look value',
+      cite: 'vertical water depth in metres under which shallow and shore foam grows (water.md "Foam"); look value',
       number: [0.8, 0, 5, 0.05]
     },
     foamShoreSpacing: {
-      cite: 'metres of water thickness between shoreline foam bands (fontmarty-foam); look value',
+      cite: 'metres of vertical water depth between shoreline foam bands (fontmarty-foam); look value',
       number: [0.6, 0.1, 5, 0.05]
     },
     foamStrength: {
@@ -277,7 +277,7 @@ export const liquidLevers = defineLevers(
       number: [0.25, 0, 4, 0.01]
     },
     lavaGlow: {
-      cite: 'lava: emissive strength of the molten cracks, the emissive output bloom and T-463 read (T-461 look value)',
+      cite: 'lava: emissive strength of the molten cracks, the emissive output bloom and the local lights read (T-461 look value)',
       number: [2.5, 0, 10, 0.05]
     },
     lowSlope: {
@@ -343,14 +343,15 @@ export const liquidLevers = defineLevers(
   },
   {
     scope: 'presentation',
-    source:
-      'apps/game/src/render-kit/stack/features/liquids/liquid-params.ts'
+    source: 'apps/game/src/render-kit/stack/features/liquids/liquid-params.ts'
   }
 );
 
 /** The live `liquids` tuning: the levers write it, the feature copies it into uniforms once a frame. */
 export type LiquidTuning = {
-  -readonly [K in keyof typeof liquidLevers.defaults]: (typeof liquidLevers.defaults)[K];
+  -readonly [
+    K in keyof typeof liquidLevers.defaults
+  ]: (typeof liquidLevers.defaults)[K];
 };
 
 /** The one live tuning record (development and debug builds write it through the levers). */

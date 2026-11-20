@@ -59,8 +59,8 @@ import type {
   LiquidHook,
   LiquidSurface
 } from '../../../world/liquid-surface.ts';
-import type { LiquidPlan } from './liquid-params.ts';
 import type { RippleField, WaveCascades } from './liquid-compute.ts';
+import type { LiquidPlan } from './liquid-params.ts';
 
 import { FLUID_SPACE_OFFSET } from '../../../world/world-environment.ts';
 import { RIPPLE_TEXEL } from './liquid-compute.ts';
@@ -163,7 +163,10 @@ export const createSurfaceHook = (
   const bedUv = (x: Node<'float'>, z: Node<'float'>) =>
     vec2(
       x.add(FLUID_SPACE_OFFSET - region.x0).div(region.sizeX),
-      z.negate().add(FLUID_SPACE_OFFSET - region.y0).div(region.sizeY)
+      z
+        .negate()
+        .add(FLUID_SPACE_OFFSET - region.y0)
+        .div(region.sizeY)
     );
   /** The wave frame of a scene xz: rotated into the spectrum's +x by the wind, then moved by the flow. */
   const waveFrame = (xz: Node<'vec2'>) =>
@@ -197,7 +200,11 @@ export const createSurfaceHook = (
           }
 
           return classic.position.add(
-            vec3(0, height.mul(u.heightScale).mul(acid ? u.acidViscosity : 1), 0)
+            vec3(
+              0,
+              height.mul(u.heightScale).mul(acid ? u.acidViscosity : 1),
+              0
+            )
           );
         };
 
@@ -299,6 +306,9 @@ export const createSurfaceHook = (
 
       const at = p.div(length);
       const e = 1 / cascades.n;
+      // The same footprint fade as the normals: a cascade whose texels are finer than a pixel would alias the gain
+      // into per-pixel speckle, so its curvature fades out (the smoothed surface focuses nothing).
+      const keep = smoothstep(2, 0.5, length2(fwidth(at)).mul(cascades.n));
       const dx = texture(cascades.slopes, at.add(vec2(e, 0)))
         .depth(int(c))
         .x.sub(texture(cascades.slopes, at.sub(vec2(e, 0))).depth(int(c)).x);
@@ -306,7 +316,12 @@ export const createSurfaceHook = (
         .depth(int(c))
         .y.sub(texture(cascades.slopes, at.sub(vec2(0, e))).depth(int(c)).y);
 
-      sum = sum.add(dx.add(dz).div(2 * e * length));
+      sum = sum.add(
+        dx
+          .add(dz)
+          .div(2 * e * length)
+          .mul(keep)
+      );
     });
 
     return sum;
@@ -365,7 +380,9 @@ export const createSurfaceHook = (
         return mix(
           vec4(classic.premultiplied, classic.coverage),
           vec4(
-            classic.premultiplied.add(added).add(emissive.mul(classic.coverage)),
+            classic.premultiplied
+              .add(added)
+              .add(emissive.mul(classic.coverage)),
             classic.coverage
           ),
           classic.eyeAbove
@@ -397,12 +414,15 @@ export const createSurfaceHook = (
           ? shifted
           : sceneZ(shifted).lessThan(viewZ).select(screenUV, shifted);
       const thickness = thicknessAt(refracted);
+      // The water's vertical depth under this point: the ray's thickness times its sine, so the shore foam and its
+      // bands keep their width in metres whatever the view angle (the ray is several times longer at a grazing view).
+      const verticalDepth = toEye.y.mul(thickness).max(0);
       let behind: Node<'vec3'> = viewportSharedTexture(refracted).rgb;
 
       if (plan.caustics) {
         // Caustics on the bed seen through the water: the bed point along the ray, the surface point its sunlight
         // crossed (refracted, `WATER_IOR`), and the area-ratio gain of the waves' curvature there (`causticGain`).
-        const bedDepth = toEye.y.mul(thickness).max(0);
+        const bedDepth = verticalDepth;
         const bedXz = xz.sub(toEye.xz.mul(thickness));
         const sunDown = refract(
           u.sunDirection.negate(),
@@ -429,9 +449,7 @@ export const createSurfaceHook = (
         : u.absorption;
       const transmittance = exp(absorption.mul(thickness).negate());
       const mu = dot(u.sunDirection, toEye).negate();
-      const transmission = float(0.98).sub(
-        pow(nDotV.oneMinus(), 5).mul(0.98)
-      );
+      const transmission = float(0.98).sub(pow(nDotV.oneMinus(), 5).mul(0.98));
       const scatterColour = acid ? u.acidTint.mul(0.5) : u.scatter;
       const scatter = transmittance
         .oneMinus()
@@ -454,15 +472,22 @@ export const createSurfaceHook = (
         const at = xz.div(u.foamScale);
         const fields =
           plan.foam === 'layers'
-            ? max(texture(pattern, at), texture(pattern, at.mul(0.62).add(0.37)))
+            ? max(
+                texture(pattern, at),
+                texture(pattern, at.mul(0.62).add(0.37))
+              )
             : texture(pattern, at);
-        const shore = pow(smoothstep(u.foamShallowDepth, 0, thickness), 2);
+        // A shallow depth of 0 means no shore foam: `smoothstep` with equal edges is undefined in WGSL.
+        const shore = pow(
+          smoothstep(max(u.foamShallowDepth, 1e-3), 0, verticalDepth),
+          2
+        ).mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
         const bands =
           plan.foam === 'layers'
             ? aastep(
                 float(0.5),
                 sin(
-                  thickness
+                  verticalDepth
                     .div(u.foamShoreSpacing)
                     .sub(u.time.mul(0.15))
                     .mul(2 * Math.PI)
@@ -486,9 +511,11 @@ export const createSurfaceHook = (
         const light = u.ambient.add(
           u.sunColour.mul(aastep(float(0), dot(normal, u.sunDirection)))
         );
-        const foam = mix(vec3(0.6, 0.7, 0.74), vec3(0.96, 0.97, 0.98), core).mul(
-          light
-        );
+        const foam = mix(
+          vec3(0.6, 0.7, 0.74),
+          vec3(0.96, 0.97, 0.98),
+          core
+        ).mul(light);
 
         surfaceColour = mix(surfaceColour, foam, shape);
       }
@@ -517,7 +544,7 @@ const length2 = (v: Node<'vec2'>) => length(v);
 
 /**
  * Lava (world_4): slow crust plates over molten cracks from the baked cell pattern, drifting along the wind, the Classic
- * colour as the melt, the cracks an emissive output (bloom and T-463 read the MRT `emissive`); no sky reflection (T-459)
+ * colour as the melt, the cracks an emissive output (bloom and the local lights read the MRT `emissive`); no sky reflection (T-459)
  * and no refraction (molten rock is opaque).
  */
 // spec: docs/modern-rendering/water.md#acid-and-lava-as-built-t-461

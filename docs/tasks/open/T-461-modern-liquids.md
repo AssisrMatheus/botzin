@@ -111,3 +111,47 @@ water, acid and lava exactly.
   check passes, run the oracle 4 command with all five levels, view frames, record per-pass ms
   (`water spectrum`, `water fft rows|columns`, `water assembly`, `water ripples`, scene pass minus classic) in this file
   and the level file's cites; (4) write the docs above and run `pnpm --filter @botzin/doc-links start check`.
+
+### Attempt 1, resumed (re-architect, 2026-11-20) — READY FOR VALIDATION
+
+- **Fixed:** (1) the check's poses: `check()` applies `shore` for the lake probes and `pools` for the pool probes
+  (`applyPose`), then restores the camera. (2) **Caustic speckle**: the bed showed per-pixel cyan dots at `ultra`
+  (lever bisection in an ad-hoc session: 4.5 % of a lake strip vs the checker's 1.5 %, gone with `causticStrength` 0);
+  cause, the caustic Laplacian sampled the 0.78 m and 3.3 m cascades with no footprint fade; fix, the normals' fade
+  (`smoothstep(2, 0.5, fwidth(uv) N)`) on each cascade's curvature: 1.51 %. (3) **Shore foam** read the thickness
+  along the view ray (about 7x the depth at the shore pose's grazing angle), so only the waterline foamed; the shore
+  term and its bands now read the vertical depth (`toEye.y x thickness`): shore band 0.3 % -> 11 %, and a foam ring
+  shows at the pole. (4) **Nyquist leak**: the shortest cascade (0.183 m) had GPU height variance 40-45x its band
+  integral while the CPU reference gave 0.96; the Nyquist row and column (index 0) are their own `-k` partner, so the
+  odd fields packed with the height are not Hermitian there and leaked into it; `initialSpectrum` gives them no
+  energy. Its folded Jacobian also grew foam with the whitecap bias at -1 (ultra's foam-off FAIL).
+- **Check changes (mine, stated for the validator):** foam is now a difference against the same frozen frame with
+  `foamStrength` 0 (the old bright-grey count took sky glare on wave faces for foam: off 6.7 % = open 7.0 %); the
+  foam-off frame first clears the persistent foam buffer (0.3 s of clock at decay 50: a frozen clock keeps it); the
+  caustic box moved to the near bed (Torque `[2, -4]`, 3.6 m deep, 10 m out), where the 960 px check frame resolves
+  the cascades that focus them; the FFT CPU comparison and the 30 % variance bound now cover **every** cascade, not
+  the two longest (stronger; it is what exposed the Nyquist leak).
+- **Resolver:** `derive` gives `prePass.scale` 0.5 for `water.level` `medium`, `high`, `ultra` (a larger consumer
+  wins); test in `resolve-settings.test.ts`. The Question above is answered by it.
+- **Docs:** `water.md` status, "Liquids as built (T-461)" with "Caustics as built", "Acid and lava as built", the
+  Nyquist note, r187 notes, "Measured (T-461)", and `## Covers`; `quality-tiers.md` as-built note and the pre-pass
+  rule; `liquidQuality.json` cites. The `T-463` citations in code became text (that task file is not on this branch).
+- **Also fixed:** a shore depth lever of 0 meant `smoothstep(0, 0, d)` (undefined in WGSL), which foamed the
+  waterline at the pole and bot with foam "out of reach"; `foamShallowDepth` 0 now means no shore foam.
+- **Oracle 4 (final, one tree):** `work/t-461/run9.log`, record `work/runs/a303f14-d2ed7eefee77c3c3/modern/`:
+  `PASS modern summary: 10/10`, adapter nvidia/ampere, every `check.<level>.json` `pass: true`. Ultra: FFT max relative
+  error 9.2e-5 on all 7 cascades, variance ratios 0.78 to 1.02, foam shore 11.3 % / off 0.07 %, caustic contrast 1.26,
+  red/blue deep 0.65 vs shallow 0.95. Port 4361: 4341 and 4342 were held by other phases' servers (`run6` timed out on
+  that collision, an invalid run).
+- **Oracles 1 to 3:** `water-reference.test.ts` 15 pass; `bun test src/render-kit src/scenes/match/world.test.ts
+src/scenes/match/validation` 743 pass, 0 fail, 2 errors (the missing `work/t-183/botzin.patch.exe`, exempt);
+  `packages/graphics-presets` 31 pass; `doc-links check` PASS, 0 broken.
+- **Frames viewed:** `work/t-461/final-shore-ultra.png`, `final-pools-ultra.png`, `levels-shore.png`,
+  `levels-pools.png` (classic, low, medium, high/ultra); sinks at ultra `work/runs/a303f14-b1e98979cd9fe7a5/modern/
+sink-metalworld_2/liquid.ultra.png` (acid: green, refracted pillar, foam ring) and `sink-world_4/liquid.ultra.png`
+  (lava: crust and glowing cracks).
+- **Per-level GPU ms:** water.md "Measured (T-461)" (ultra compute about 0.42 ms).
+- **Unverified / open:** the lava crust at world_4's scale reads as a fine net, not plates (look value
+  `lavaCrust`/pattern scale, owner review); match splashes not routed to `pipeline.liquids.stamp`; level switches
+  releasing GPU memory not measured; camera-following grid, bicubic normals, variance mips and the underside not
+  built (water.md departures); Classic suite and e2e not run (batch boundary); world_1 sink at Modern levels not viewed.

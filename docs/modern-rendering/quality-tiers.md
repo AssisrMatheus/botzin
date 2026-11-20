@@ -130,12 +130,12 @@ quality above `classic` builds the sun's cascades, filters and contact shadows (
 [`lighting-shadows.md`](lighting-shadows.md#sun-shadows-as-built)) and is reported built; its `lights.*` values stay
 unread until T-463 builds the local lights.
 
-| Parameter            | Rule                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `prePass.scale`      | the largest consumer's: AO's scale, 1 for contact shadows, the reflection scale beyond `sky`, 0.5 for the light buffer; `—` with none |
-| `depthPyramid`       | on for the pyramid reflection march (`screen-hiz`, `screen+planar`)                                                                   |
-| `scenePass.emissive` | MRT `emissive` while Bloom intensity is above 0                                                                                       |
-| `scenePass.velocity` | MRT velocity for a temporal anti-aliasing or a motion blur above 0                                                                    |
+| Parameter            | Rule                                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prePass.scale`      | the largest consumer's: AO's scale, 1 for contact shadows, the reflection scale beyond `sky`, 0.5 for the light buffer, 0.5 for Liquid quality `medium` and up (T-461); `—` with none |
+| `depthPyramid`       | on for the pyramid reflection march (`screen-hiz`, `screen+planar`)                                                                                                                   |
+| `scenePass.emissive` | MRT `emissive` while Bloom intensity is above 0                                                                                                                                       |
+| `scenePass.velocity` | MRT velocity for a temporal anti-aliasing or a motion blur above 0                                                                                                                    |
 
 ### Shadows and local lights ([`lighting-shadows.md`](lighting-shadows.md)), Shadow quality
 
@@ -248,6 +248,11 @@ shadows on the real-time sun and the `skyCube` frame input; `high` and `ultra` a
 
 `water.level` selects the row of [`water.md`](water.md), "Levels"; the other rows are that page's per-level numbers
 the resolver's rules read. `—` for the grid is the Classic plane or grid.
+
+**As built (T-461)** ([`water.md`](water.md#liquids-as-built-t-461)): every level draws. `water.gridQuads` is not read
+yet (High and Ultra move the Classic grid with the two longest cascades), and `low` animates its normal analytically
+instead of the baked loop (`water.waveCascades` and `water.fftSize` unused there). From `medium` up the water reads the
+scene depth, so the resolver derives the pre-pass at scale 0.5 for those levels (`derive`, "Shared inputs").
 
 ### Particles and weather ([`time-of-day-weather.md`](time-of-day-weather.md)), Particle quality
 
