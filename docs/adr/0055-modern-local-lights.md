@@ -1,4 +1,4 @@
-# 0054. Modern local lights: one falloff on both paths, a fixed per-light pool at `low`, the light buffer as irradiance
+# 0055. Modern local lights: one falloff on both paths, a fixed per-light pool at `low`, the light buffer as irradiance
 
 - **Status:** Proposed (re-architect, T-463, 2026-11-20); needs the independent review
 - **Date:** 2026-11-20
@@ -23,7 +23,7 @@ Evidence read for T-463:
   `renderer.lighting` at a level change builds a full second set of render objects and leaves the old set until each
   material or geometry is disposed (the wave-A leak class, 44 MB per switch).
 - r187 `getDistanceAttenuation` (`src/nodes/lighting/LightUtils.js:13-25`) is `max( d^decay, 0.01 )^-1 x saturate( 1 -
-  ( d / cutoff )^4 )^2`, the function every three.js point light uses; it is a TSL `Fn` the light buffer's fragment can
+( d / cutoff )^4 )^2`, the function every three.js point light uses; it is a TSL `Fn` the light buffer's fragment can
   call.
 - `NodeMaterial.setupLights` (r187 `NodeMaterial.js:1034-1044`) turns a context `getGI` result into an
   `IrradianceNode`; the Lambert/Phong model adds `irradiance x BRDF_Lambert` to the indirect diffuse, the same product a
@@ -41,11 +41,11 @@ Evidence read for T-463:
    key. A level change replaces the set (lit materials rebuild once, as for any level change).
 3. **`medium` and up: the light buffer** as specified (instanced rectangles over each light's sphere after the
    pre-pass, additive into an `rgba16float` target at `localLights.bufferScale` of the drawing buffer, Lambert from the
-   pre-pass normal), drawn by a node in its `updateBefore` once a frame and read by opaque lit materials through
-   `getGI` (slot `gi`), so it is indirect diffuse: AO scales it, as it scales the sky ambient (r187
+   pre-pass normal), drawn by the pipeline once a frame before it renders, outside every pass, and read by opaque lit
+   materials as a plain texture through `getGI` (slot `gi`), so it is indirect diffuse: AO scales it, as it scales the sky ambient (r187
    `PhongLightingModel.js:87-93` multiplies the indirect diffuse by `ambientOcclusion`).
 4. **The steal rule** fills slots by kind then score: strike flashes only in their two reserved slots (buffer levels;
-   T-465 submits them), then events (explosion over projectile over item, the dimmest of a kind first), then static
+   the weather phase of T-450 submits them), then events (explosion over projectile over item, the dimmest of a kind first), then static
    emitters in their own budget (`localLights.staticShare` of `maxLocal`), which events never take. It is recomputed
    from the frame's submissions every frame; no slot persists.
 5. **Producers submit, never the simulation.** The scene lighting owns a submission sink (`localLights`); the effects
@@ -68,6 +68,13 @@ Evidence read for T-463:
   (r187 calls `getShadow` only for a light that casts, and `getSunTerm` is per light); `getGI` needs no material change,
   and the reference also feeds its light buffer as irradiance. The cost is that AO darkens local light; with AO at its
   levels the reference does the same.
+- **Drawing the buffer before the pipeline renders** against **a node drawn from the scene pass** (an `updateBefore`
+  node read through `passTexture`, as r187 `SSSNode`): nested in the scene pass's render, the draw inherited the scene
+  pass's `lighting` context, its lit quad material bound the buffer's own target while drawing into it, and WebGPU
+  refused the command buffer every frame; with the context reset, the nested draw still pulled the pre-pass and the
+  sun's cascades into the scene pass on `world_4` and left the output quad drawing into a pass target. Measured both on
+  the real GPU ([`lighting-shadows.md`](../modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)). The top
+  level has neither problem; the price is that the buffer draws even when no material reads it this frame (0.03 ms).
 - **Recomputing slots each frame** against **persistent slots with steal**: the result set is the same (the best by
   kind and score), the code is pure and tested, and nothing allocates; flicker from ties is bounded to equal lights.
 
@@ -79,5 +86,5 @@ Evidence read for T-463:
   exists only at `low`. A lit transparent material later needs the pool at every level (section 5's cap of 4).
 - Lit materials that are not opaque-lit (MeshBasic shapes, the Classic-lit DTS materials in the baked model) take no
   local light; in the real-time model every lit material does.
-- The light buffer is published as the frame input `localLights` for probe GI and the fog volume (T-464, T-462); the
-  static emitters as `pipeline.localLights.statics()`.
+- The light buffer is published as the frame input `localLights` for probe GI and the fog volume (later phases of
+  T-450); the static emitters as `pipeline.localLights.statics()`.

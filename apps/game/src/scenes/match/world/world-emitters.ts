@@ -45,6 +45,7 @@ import {
   waterRank,
   watersBefore
 } from '../../../render-kit/effects/translucent-order.ts';
+import { particleFeedsBloom } from '../../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import { effectsParams } from '../data/effects-params.ts';
 import {
   type WorldEmitterBlock,
@@ -215,6 +216,7 @@ export const loadWorldEmitters = async ({
 
       const layer = createParticleLayer({
         capacity,
+        emits: particleFeedsBloom(block.particle),
         map:
           block.texture === null
             ? white

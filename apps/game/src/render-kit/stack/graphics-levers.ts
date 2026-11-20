@@ -20,6 +20,10 @@ import {
   type AmbientTuning
 } from './features/ambient-params.ts';
 import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
+import {
+  emissiveLevers,
+  emissiveTuning
+} from './features/emissive/emissive-output.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
 import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
 import {
@@ -370,7 +374,29 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof localLightLevers.spec>>[1]
   );
 
+  // The `emissive` group (T-463): the HDR scale of a self-lit texel and the lava's mark, read each frame by the
+  // emissive attachment's uniforms (emissives.md "Parameters"); reset on unbind.
+  Object.assign(emissiveTuning, emissiveLevers.defaults);
+  const unbindEmissive = binder.bind(
+    emissiveLevers,
+    Object.fromEntries(
+      Object.keys(emissiveLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => emissiveTuning[key as keyof typeof emissiveTuning],
+          /** Writes the value; the attachment reads it on the next frame. */
+          write: (value: unknown) => {
+            emissiveTuning[key as keyof typeof emissiveTuning] = Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof emissiveLevers.spec>>[1]
+  );
+
   return () => {
+    unbindEmissive();
+    Object.assign(emissiveTuning, emissiveLevers.defaults);
     unbindLocalLights();
     Object.assign(localLightTuning, localLightLevers.defaults);
     unbindAmbient?.();

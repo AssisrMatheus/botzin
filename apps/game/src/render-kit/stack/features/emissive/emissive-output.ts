@@ -7,6 +7,10 @@ import type { Material, Node } from 'three/webgpu';
 // - a material marked self-lit ({@link markSelfLit}: the original's self-illuminated materials, the lava surface)
 //   writes its own colour times its mark and the `emissive.gain` lever: an unlit material has no `emissive` property,
 //   so before this it wrote zero and never bloomed (pitfall 2);
+// - a material given an emitted colour ({@link markEmittedColour}: the particles whose datablock emits) writes that
+//   colour times the gain, since its drawn colour is not linear light (the additive layers feed their encoded colour);
+// - the value carries the material's alpha, so a blended material (additive particles, translucent shapes) adds it to
+//   the attachment with its own blend, as it adds its colour;
 // - where the Modern layer fog fogs the material, the value is multiplied by the fog's transmittance at the fragment, so
 //   a distant glow blooms through thick fog no more than it shows (pitfall 1). Under the Classic fog it stays unfogged.
 //
@@ -14,7 +18,7 @@ import type { Material, Node } from 'three/webgpu';
 // `userData` that no Classic shader reads.
 // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
 import { defineLevers } from '@botzin/levers/schema';
-import { diffuseColor, emissive, Fn, uniform, vec3 } from 'three/tsl';
+import { diffuseColor, emissive, Fn, uniform, vec4 } from 'three/tsl';
 
 import {
   isLayerFogNode,
@@ -24,6 +28,9 @@ import { EMISSIVE_DECISIONS } from './emissive-decisions.ts';
 
 /** The `userData` key of a self-lit mark. */
 export const SELF_LIT = 'botzinSelfLit';
+
+/** The `userData` key of an emitted colour (a node), {@link markEmittedColour}. */
+export const EMITTED_COLOUR = 'botzinEmittedColour';
 
 /** The `emissive` lever group: the HDR scale the data cannot give (emissives.md "Parameters"). */
 // spec: docs/modern-rendering/emissives.md#parameters
@@ -62,6 +69,17 @@ const gain = uniform(emissiveLevers.defaults.gain).onFrameUpdate(
 // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
 export const markSelfLit = (material: Material, scale: Node<'float'> | number) => {
   (material.userData as Record<string, unknown>)[SELF_LIT] = scale;
+  material.needsUpdate = true;
+};
+
+/**
+ * Gives a material the linear colour it emits into the attachment (times the `emissive.gain` lever), for a material whose
+ * drawn colour is not that light: the emitting particle layers, whose additive colour is the encoded value the original
+ * blends (`particle-layer.ts` `encodedAdditive`). Read when three.js builds the shader.
+ */
+// spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+export const markEmittedColour = (material: Material, colour: Node<'vec3'>) => {
+  (material.userData as Record<string, unknown>)[EMITTED_COLOUR] = colour;
   material.needsUpdate = true;
 };
 
@@ -105,17 +123,22 @@ export const emissiveOutputNode = (): Node =>
   (
     Fn((builder: { readonly fogNode?: unknown; readonly material: Material }) => {
       const material = builder.material;
+      const colour = (material.userData as Record<string, unknown>)[EMITTED_COLOUR] as
+        | Node<'vec3'>
+        | undefined;
       const mark = selfLitOf(material);
       const base: Node<'vec3'> =
-        mark === undefined
-          ? (emissive)
-          : (diffuseColor.rgb.mul(mark).mul(gain));
+        colour === undefined
+          ? mark === undefined
+            ? emissive
+            : diffuseColor.rgb.mul(mark).mul(gain)
+          : colour.mul(gain);
       const fogged =
         (material as { readonly fog?: boolean }).fog === true &&
         isLayerFogNode(builder.fogNode)
           ? base.mul(layerFogTransmittance)
           : base;
 
-      return vec3(fogged);
+      return vec4(fogged, diffuseColor.a);
     }) as unknown as () => Node
   )();

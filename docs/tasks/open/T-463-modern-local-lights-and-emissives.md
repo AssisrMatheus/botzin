@@ -18,7 +18,7 @@
      **and** the `probe` and `overview` frames, viewed, show the held explosion, projectile and item lights on the ground
      at `medium` (see the PAUSED entry: before the last fix they did not); per-pass GPU ms per level from a `--mixes` run
      recorded below and in `shadowQuality.json`'s cites.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-453, T-454, T-458
 
 ## Objective
@@ -30,14 +30,15 @@ emitters), with `classic` exactly today's frame.
 ## Done when
 
 - [x] Pure pool, falloff, item pulse and steal rule with Bun tests (`features/local-lights/pool.ts`)
-- [x] Pool and light buffer in the pipeline, `lights` settings step, `localLights` lever group, ADR 0054
+- [x] Pool and light buffer in the pipeline, `lights` settings step, `localLights` lever group, ADR 0055
 - [x] Producers: SingleCannon projectile and explosions (`singlecannon-effects.ts`), field items (`driver.ts`)
 - [x] Emissive scan (209 rows) and decisions JSON; completeness test with a planted row; lights re-read from scripts
 - [x] MRT `emissive` per material: self-lit DTS flags and marks, fogged by the layer fog's transmittance
 - [x] `feature=lights` scene with its frame check
-- [ ] Buffer lights visible in normal frames at `medium` from the first commit (fix written, not yet re-run)
-- [ ] Docs: lighting-shadows.md "Local lights as built", Covers of both pages, quality-tiers.md, levers.md, indexes
-- [ ] `shadowQuality.json` cites with measured ms
+- [x] Buffer lights visible in normal frames at `medium` from the first frame a light exists (attempt 2)
+- [x] Docs: lighting-shadows.md "Local lights as built", Covers of both pages, quality-tiers.md, levers.md
+- [x] `shadowQuality.json` cites with measured ms
+- [x] Particle bloom (additive pass `emissive` attachment), `world_4` lava and hot rock static lights (attempt 2)
 
 ## Notes / evidence
 
@@ -78,7 +79,7 @@ new folders 25 pass):
   `emissive-decisions.ts`, `emissive-decisions.test.ts`, `emissive-output.ts` (MRT entry, `markSelfLit`, `emissive`
   levers).
 - `apps/game/src/scenes/match/validation/features/lights.ts` and its registry line.
-- `docs/adr/0054-modern-local-lights.md` (+ index line), `docs/modern-rendering/emissives.md` status and "Emissive pass
+- `docs/adr/0055-modern-local-lights.md` (+ index line), `docs/modern-rendering/emissives.md` status and "Emissive pass
   as built (T-463)".
 
 **Shared files touched (small, additive):** `render-kit/stack/pipeline.ts` (controller, `setLocalLights`, describe,
@@ -110,10 +111,63 @@ baseline on the GPU; the `lights` scene's diagnostics field `glowDiagnostics` is
    buffer's first draw (or bind `emissive`/buffer via a frame-view-like reader) and find the cause.
 2. Re-run the `--mixes` run (command in `work/t-463/` logs) and refresh the table; write the `local-lights` ms into
    `packages/graphics-presets/presets/settings/shadowQuality.json` cites.
-3. Docs: `lighting-shadows.md` "Local lights as built (T-463)" (section 5 status, falloff per ADR 0054, the measured
+3. Docs: `lighting-shadows.md` "Local lights as built (T-463)" (section 5 status, falloff per ADR 0055, the measured
    table, r187 corrections: `NodeMaterial.js:1034-1044` getGI, `PhongLightingModel.js:87-93` AO on indirect,
    `LightUtils.js:13-25`), its `## Covers` (local-lights/*.ts, pipeline `setLocalLights`, `lights.ts`) and emissives.md's
    `## Covers` (emissive/*.ts, `scene-pass.ts`, `world-fog-layers-node.ts`); `quality-tiers.md` ("lights.* unread
    until T-463" line); `docs/architecture/levers.md` groups `localLights`, `emissive`, `lightsScene`; bind the
    `emissive` group; tasks index and T-450 Attempt log; then `pnpm --filter @botzin/doc-links start check`.
 4. Run `npx eslint` on the touched files (last clean run before the pause; `local-lights.ts`, `pipeline.ts` edited since).
+
+### Attempt 2 (re-architect, 2026-11-20): READY FOR VALIDATION
+
+**The medium bug, its cause (evidence, not a guess).** The light buffer was a node drawn from the scene pass's render
+(`updateBefore`, read through `passTexture`). There `renderer.contextNode` is the scene pass's merged `lighting` context
+(r187 `PassNode.js:933`), which `RendererUtils.resetRendererState` neither saves nor resets (`RendererUtils.js:14-75`).
+The buffer's quad material is a `MeshBasicNodeMaterial`, which is lit (`MeshBasicNodeMaterial.js:53`), so it called the
+buffer's own `getGI` (`NodeMaterial.js:1034`) and bound its target while drawing into it: WebGPU dropped that command
+buffer every frame (`[Texture "local-lights"] usage (TextureBinding|RenderAttachment) includes writable usage...`, 2,710
+lines in the attempt-1 `work/t-463/dev.log`). The 1x1-target guess was not the cause. Proof on the real GPU
+(`work/t-463/fix/`, nvidia/ampere, 2560x1440, the light turned on after the medium build with no rebuild, frame taken two
+frames later): with an empty renderer context for the draw, `b-medium-explosion-first.png` shows the explosion,
+projectile and item lights, 0 console errors; the same build with only that line removed,
+`control-b-medium-explosion-first.png` shows none, 97 validation errors. Viewed.
+
+A second fault on `world_4`: its static emitters make the buffer draw every frame, and the nested draw pulled the
+pre-pass and the sun's cascades into the scene pass; the final output quad was then drawn into a pass target
+(`output-msaa`) while sampling it (a WebGPU trace by init script, `work/t-463/fix/webgpu-trace-init.js`, of `renderContext_12`: one
+pipeline, the output transform's shader, attachment `output-msaa`, bind group `output+output`), so frames after the
+first went black (`work/t-463/w4-medium/`, the flat `liquid`, `emitter`, `explosion` frames). Fix: the pipeline draws
+the buffer once a frame before `pipeline.render()`, outside every pass (`localLights.draw(renderer)`), and materials read
+it as a plain texture. After: 0 errors at four `world_4` poses (`fix/w4-after-*.png`); the `lights` scene still passes.
+
+**Built.** Particle bloom: `particleFeedsBloom` (decisions), `particle-layer.ts` `emits` with `markEmittedColour`, the
+additive pass's MRT `emissive` attachment (`setEmissive`), bloom over the sum (`BloomContext.emissive`), frame view
+`particleEmissive`. Found and fixed: r187 MRT entries other than `output` default to no blending (`MRTNode.js:123`), so
+the `emissive` attachment overwrote instead of blending (flat red quads, `fix/w4-sky-particleEmissive-gain4.png`); both
+passes now set `MaterialBlending` for it (`fix/w4-sky-pe2.png` is 0, `fix/w4-emitter-pe2.png` the plume, red 87 to 145;
+`emissive.gain` 0 gives 0). Static lights: `static-emitters.ts` (glow, lava grid over the visible surface, hot rock grid
+by layer cover; `world_4` 1,584 lava and 25 hot rock lights), wired in `scenes/match/world.ts`; the decisions record the
+`glow` of `lavapool` and `hotrock`, recomputed from the PNGs by `static-emitters.test.ts`; `hotrock` now feeds
+`local-light`. `emissive` levers bound. ADR 0054 renumbered 0055 and its Decision 3 updated (Proposed, so edited).
+
+**Checks.** `bun test src/render-kit src/scenes`: 1,886 pass, 0 fail; `packages/graphics-presets`: 31 pass. `tsc`: clean
+outside the missing paraglide files in `src/shell`. ESLint on every file T-463 touched: clean. `doc-links check`: PASS, 0
+broken. GPU: `check-medium3`, `check-ultra3` PASS (`pass: true`); after the last edits `final-medium`, `final-ultra` PASS
+(`pass: true`, nvidia/ampere) and `final-w4` (`sink:world_4`, medium, bloom 1) PASS with every frame drawn (the attempt-1
+run drew flat frames after the first), `final-w4/sink-world_4/overview.png` viewed.
+
+**Timings** (`mixes3`, 2560x1440, `overview`, bloom 1): frame GPU mean classic 0.579, low 0.682, medium 0.718, high 0.799,
+ultra 1.061 ms; `local-lights` pass 0.030 / 0.032 / 0.034 ms; `pre-pass` 0.019 / 0.050 / 0.059 ms (one call a frame).
+
+**Shared files touched** (merge conflicts likely): `pipeline.ts` (frame draw, bloom input, `particleEmissive`, dropped
+`drawingSize`), `frame-setup.ts` (`particleEmissive` input), `features/frame-view.ts`, `features/scene-pass.ts` (MRT
+blend), `features/additive-pass.ts`, `features/bloom.ts`, `graphics-levers.ts` (`emissive` group),
+`scenes/match/world.ts`, `quality-tiers.md`, `shadowQuality.json`, `docs/adr/index.md`, `docs/architecture/levers.md`.
+`git mv` staged the ADR rename in this worktree's index.
+
+**Unverified.** The SingleCannon explosion's particles in the bloom input (not in view at the poses tried); the hot rock
+veins in bloom (terrain material in `packages/terrain-view`, outside the write paths) and the lava surface's own glow
+(T-461); a dense plume at Bloom intensity 1 washes the `world_4` `emitter` view toward white (tuning for T-466); Classic
+readback and memory three times, `test:perf`, a real match, level-change memory on the GPU; contact shadows also read the
+pre-pass from inside the scene pass (T-454) and may meet the same nesting fault on some map.

@@ -87,7 +87,7 @@ const filesOf = (map: string) => {
   return {
     content: CONTENT,
     mapEnvironment,
-    terrainData: { heights: new Uint16Array(4) }
+    terrainData: { alphaMaps: [], heights: new Uint16Array(4), materials: [] }
   } as never as SimFiles;
 };
 
@@ -215,6 +215,11 @@ const rig = (events: Events, failing?: Failing) => {
           sunDirection: [0, 0, 1]
         },
         pipeline: {
+          /** Fake: the local lights' static emitters (T-463). */
+          localLights: {
+            /** Fake: setStatics. */
+            setStatics: () => undefined
+          },
           /** Fake: setFeatures. */
           setFeatures: (next: unknown) => {
             features.push(next);

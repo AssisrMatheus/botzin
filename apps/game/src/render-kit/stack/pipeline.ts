@@ -18,7 +18,6 @@ import {
   type Scene,
   type ToneMapping,
   UnsignedByteType,
-  Vector2,
   type WebGPURenderer
 } from 'three/webgpu';
 
@@ -265,13 +264,6 @@ export const createPipeline = ({
       return failure;
     },
     camera,
-    /** The drawing buffer's size, for the light buffer's first target. */
-    drawingSize: (out) => {
-      const size = renderer.getDrawingBufferSize?.(new Vector2());
-
-      out.width = size?.width ?? 1;
-      out.height = size?.height ?? 1;
-    },
     /** A frame input the light buffer reads. */
     input: (name) => inputs.require(name),
     /** Drops the contribution and rebuilds the graph. */
@@ -313,6 +305,13 @@ export const createPipeline = ({
     ...(localLights.input() === undefined
       ? {}
       : { localLights: localLights.input() }),
+    ...(inputs.get('particleEmissive') === undefined
+      ? {}
+      : {
+          particleEmissive: inputs.get(
+            'particleEmissive'
+          ) as FrameViewInputs['particleEmissive']
+        }),
     ...(prePass === undefined
       ? {}
       : {
@@ -639,6 +638,8 @@ export const createPipeline = ({
       ambient.frame();
       // The local lights' frame (T-463): the steal rule over this frame's submissions; Classic only clears the sink.
       localLights.frame();
+      // The light buffer is drawn here, outside the scene pass, which reads the drawn texture (T-463).
+      localLights.draw(renderer);
       pipeline.render();
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -730,7 +731,9 @@ export const createPipeline = ({
         bloom = undefined;
         // The graph no longer reads the emissive attachment: drop it before the next draw.
         chain.feature.setEmissive(false);
+        chain.additive.setEmissive(false);
         inputs.delete('emissive');
+        inputs.delete('particleEmissive');
         // The render objects three built for the MRT context go once a Classic frame has drawn (ADR 0018 Decision 5).
         retired.push({
           /** Frees the render objects of the MRT `emissive` context. */
@@ -740,12 +743,21 @@ export const createPipeline = ({
         });
       } else {
         chain.feature.setEmissive(true);
+        chain.additive.setEmissive(true);
         inputs.set(
           'emissive',
           chain.feature.scenePass.getTextureNode('emissive')
         );
+        inputs.set('particleEmissive', chain.additive.emissive());
+        // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+        // Bloom blurs the scene's emissive plus the additive particles' (pitfall 3): an emitting particle in the exact
+        // accumulation (ADR 0022) is outside the scene pass's MRT.
         bloom = FEATURES.bloom.create(
-          { scenePass: chain.feature.scenePass },
+          {
+            emissive: chain.feature.scenePass
+              .getTextureNode('emissive')
+              .add(chain.additive.emissive())
+          },
           features.bloom
         );
         const failure = stages.add(bloom.stage);
@@ -754,7 +766,11 @@ export const createPipeline = ({
           bloom.dispose();
           bloom = previousBloom;
           chain.feature.setEmissive(previousBloom !== undefined);
-          if (previousBloom === undefined) inputs.delete('emissive');
+          chain.additive.setEmissive(previousBloom !== undefined);
+          if (previousBloom === undefined) {
+            inputs.delete('emissive');
+            inputs.delete('particleEmissive');
+          }
 
           return failure;
         }

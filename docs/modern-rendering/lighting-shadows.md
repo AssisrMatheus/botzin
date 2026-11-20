@@ -185,6 +185,8 @@ ground, which a cascade's bias and resolution erase (`bend-sss-blog`).
 
 ### 5. Local lights
 
+Built by T-463: see "Local lights as built (T-463)" below, where the build differs from this design.
+
 **Sources.** Presentation events from the simulation's frame: a shot's muzzle flash, a projectile in flight, an
 explosion, a burning field item. Each maps to a light's position, colour, radius and a short intensity curve. The
 mapping is content (JSON, INV-DATA-001) per effect kind; the light is never read back by the simulation.
@@ -483,6 +485,70 @@ within 2 LSB; the differing ones are at the bot's feet, its arm and torso crease
 (`work/t-454/contact-diff.png`, viewed). r187's own `SSSNode` march measured 0.96 ms at `ultra` and drew grain over the
 whole ground (`work/t-454/try-ultra*`, first attempt), which the port's march replaced.
 
+## Local lights as built (T-463)
+
+Decisions in [ADR 0055](../adr/0055-modern-local-lights.md). Section 5 above is the design; where the build differs,
+this section is what the code does.
+
+- **Levels** (`shadowQuality.json` `lights.mode`, `lights.maxLocal`): `classic` builds nothing and the producers keep the
+  Classic lights; `low` a fixed pool of `PointLight`s (4 events plus the static share) on three.js's per-light path, not
+  `DynamicLighting`; `medium`, `high`, `ultra` the light buffer with 8, 16, 32 event slots, two strike slots and the
+  static share (`localLights.staticShare`, 0.5 of `maxLocal`).
+- **One falloff on both paths:** r187 `getDistanceAttenuation` (`LightUtils.js:13-25`) with the datablock radius as the
+  cutoff and `localLights.decay` (1, the stock GL linear term); the reference's `r0` window is not used. The colour is
+  the datablock's times `localLights.gain` (pi). `pool.ts` `distanceAttenuation` mirrors the function for the tests.
+- **The steal rule** (`pool.ts` `selectLights`), recomputed every frame from the scene lighting's submission sink:
+  strike flashes only in their two reserved slots, then explosion over projectile over item (the dimmest of a kind
+  first), then the static emitters in their own budget, the best by intensity, radius and distance to the eye.
+- **The light buffer is drawn by the pipeline before it renders**, outside every pass (`pipeline.ts` frame:
+  `localLights.frame()`, then `localLights.draw(renderer)`, then `pipeline.render()`); the scene pass's opaque lit
+  materials read the drawn `rgba16float` target (`localLights.bufferScale` 0.5 of the drawing buffer) as a plain texture
+  through the `lighting` seam's `getGI` (slot `gi`, r187 `NodeMaterial.js:1034-1044`), so AO scales it as it scales
+  the sky ambient (`PhongLightingModel.js:87-93`). The draw reads the pre-pass depth and normal; the pre-pass is drawn
+  once a frame for it (Inspector: `pre-pass` one call per frame at every buffer level).
+- **Why not a node drawn from the scene pass** (the first build, an `updateBefore` node read through `passTexture`, as
+  r187 `SSSNode` draws): drawn from inside the scene pass's render, the draw ran under the scene pass's merged
+  `lighting` context (`PassNode.js:933` sets `renderer.contextNode`; `RendererUtils.js:14-75` does not save or reset
+  it). The buffer's own `MeshBasicNodeMaterial` is lit (`MeshBasicNodeMaterial.js:53` `lights = true`), so it called
+  the buffer's `getGI` and bound its own target while drawing into it; WebGPU refused that command buffer every frame
+  (`[Texture "local-lights"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the
+same synchronization scope`), the buffer stayed black and no event light reached the frame at `medium` until a graph
+  rebuild changed the compile order. Proven on the real GPU (T-463, `work/t-463/fix/`): with the context swapped for
+  an empty one the lights show two frames after they appear (`b-medium-explosion-first.png`) and the console has no
+  error; with the swap removed and nothing else changed, 97 validation errors and no light
+  (`control-b-medium-explosion-first.png`). The swap then failed on `world_4`, whose static emitters made the buffer
+  draw every frame: the nested draw pulled the pre-pass and the sun's cascades into the scene pass's render, the final
+  output quad was then drawn into a pass target (`output-msaa`) while sampling it, and the frame went black (a WebGPU
+  trace of the failing pass, `work/t-463/fix/`). Drawing the buffer at the top level removes both: no error on
+  `world_4` at four poses (`w4-after-*.png`).
+- **Static emitters** (`static-emitters.ts`, placed once per map in `scenes/match/world.ts`): the lava blocks whose
+  decision row feeds the local lights get one light per 32 m cell whose centre has the surface above the terrain, 2 m
+  over the surface, cutoff 1.5 cells, intensity 1 and the lava's glow colour; the terrain layers whose row feeds them
+  (`world_4`'s hot rock) one per cell the layer covers at least half, at that cover times their glowing share over the
+  lava's (0.0099 against 0.0260, both recomputed from the textures by the test). `world_4`: 1,584 lava lights and 25
+  hot rock lights; the selection scans them every frame for the level's static budget. The `lights` scene places its own
+  four over its lava patch.
+- **Transparents** (particles, water) take no local light; the light buffer is published as the frame input
+  `localLights` and the static emitters as `pipeline.localLights.statics()` for probe GI and the fog volume.
+
+### Measured (T-463)
+
+Real GPU (`nvidia/ampere`, RTX 3070), 2560x1440, `feature:lights` `overview` pose, Bloom intensity 1, 240 frames, the
+Inspector's per-pass GPU timings (`work/t-463/mixes3/feature-lights/perf.<level>.json`); the host was in use, so frame
+means move by a few hundredths of a millisecond between runs:
+
+| Shadow quality | Frame GPU mean (ms) | `scene` | `local-lights` | `pre-pass` |
+| -------------- | ------------------- | ------- | -------------- | ---------- |
+| `classic`      | 0.579               | 0.361   | none           | none       |
+| `low`          | 0.682               | 0.413   | none (pool)    | none       |
+| `medium`       | 0.718               | 0.378   | 0.030          | 0.019      |
+| `high`         | 0.799               | 0.358   | 0.032          | 0.050      |
+| `ultra`        | 1.061               | 0.441   | 0.034          | 0.059      |
+
+The `lights` scene's frame check (`work/t-463/check-medium3/`, `check-ultra3/`): the buffer against the falloff maths at
+seven ground distances, the pool against the buffer at the same probes, the emissive attachment over the lava, the
+smoke and the ground: `pass: true` at `medium` and `ultra`.
+
 ## Parameters
 
 | Parameter                | Meaning                                                                                            | Range                       | Apply                                       |
@@ -569,3 +635,11 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
 - `apps/game/src/render-kit/stack/features/ambient-bakes.ts` the static sun shadow bake and its blend (T-458)
 - `apps/game/src/render-kit/stack/lighting-contributions.ts` chaining `getShadow` (T-458)
+- `apps/game/src/render-kit/stack/features/local-lights/pool.ts` the sink, the steal rule, the packing and the falloff
+- `apps/game/src/render-kit/stack/features/local-lights/params.ts` a level's local lights, the slot budget and the
+  `localLights` levers
+- `apps/game/src/render-kit/stack/features/local-lights/local-lights.ts` the pool, the light buffer and its draw
+- `apps/game/src/render-kit/stack/features/local-lights/static-emitters.ts` the map's static emitters
+- `apps/game/src/render-kit/stack/pipeline.ts` `setLocalLights` and the light buffer's draw in the frame
+- `apps/game/src/scenes/match/world.ts` placing the map's static emitters
+- `apps/game/src/scenes/match/validation/features/lights.ts` the `lights` feature scene and its frame check

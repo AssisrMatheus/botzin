@@ -16,6 +16,11 @@ export type EmissiveDecision = Readonly<{
   consumers: readonly EmissiveConsumer[];
   emits: boolean;
   evidence: string;
+  /**
+   * A glowing surface's texture glow (T-463, `static-emitters.ts` `glowOf`): the mean linear colour of the texels over the
+   * luminance `mask` and their `share`, recomputed from the texture by the test.
+   */
+  glow?: Readonly<{ colour: readonly number[]; mask: number; share: number }>;
   /** What is not yet read from the data, when the decision rests on less than the data. */
   hypothesis?: string;
   /** The levels it emits at, when not every level above `classic` (owner answer 3). */
@@ -84,4 +89,36 @@ export const sharedItemLight = (): ItemLight | undefined => {
   );
 
   return same ? first : undefined;
+};
+
+/** The `particle:<datablock>` decisions that feed bloom, by lower-case datablock name (the engine finds names in any case). */
+const BLOOM_PARTICLES = new Set(
+  Object.entries(EMISSIVE_DECISIONS)
+    .filter(
+      ([id, decision]) =>
+        id.startsWith('particle:') && decision.emits && decision.consumers.includes('bloom')
+    )
+    .map(([id]) => id.slice('particle:'.length).toLowerCase())
+);
+
+/**
+ * Whether the particle datablock `name` emits into bloom (owner answers 1 and 4: flame, spark, explosion, fire and the
+ * lava's red plumes; smoke, splash and bubble do not). An unknown name does not emit.
+ */
+// spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+export const particleFeedsBloom = (name: string) => BLOOM_PARTICLES.has(name.toLowerCase());
+
+/** The recorded glow of a decision (`liquid:Lava:*`, `terrain-material:hotrock`), or `undefined` when it has none. */
+// spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+export const glowOfDecision = (
+  id: string
+): undefined | { colour: [number, number, number]; share: number } => {
+  const glow = EMISSIVE_DECISIONS[id]?.glow;
+
+  if (glow === undefined) return undefined;
+
+  return {
+    colour: [glow.colour[0] ?? 0, glow.colour[1] ?? 0, glow.colour[2] ?? 0],
+    share: glow.share
+  };
 };

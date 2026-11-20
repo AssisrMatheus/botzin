@@ -27,8 +27,8 @@ const RANK: Readonly<Record<LightKind, number>> = {
 };
 
 /**
- * Slots the storm keeps for its strike flashes (lighting-shadows.md section 5, "The pool"): T-465 fills them; nothing
- * else may take them, and a flash never takes an event's slot.
+ * Slots the storm keeps for its strike flashes (lighting-shadows.md section 5, "The pool"): the weather phase of T-450
+ * fills them; nothing else may take them, and a flash never takes an event's slot.
  */
 export const LIGHTNING_SLOTS = 2;
 

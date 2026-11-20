@@ -1,6 +1,8 @@
 import { mrt, output, pass, velocity } from 'three/tsl';
 import {
+  BlendMode,
   type Camera,
+  MaterialBlending,
   NodeUpdateType,
   type Renderer,
   type Scene,
@@ -83,6 +85,9 @@ export const scenePassFeature = {
           ...(set.emissive ? { emissive } : {}),
           ...(set.velocity ? { velocity } : {})
         });
+        // T-463: `emissive` blends with each material's own blending, as `output` does; an MRT entry other than
+        // `output` defaults to none (r187 `MRTNode.js:123`), so a translucent self-lit surface overwrote what lay behind.
+        if (set.emissive) node.setBlendMode('emissive', new BlendMode(MaterialBlending));
         mrts.set(key, node);
       }
 

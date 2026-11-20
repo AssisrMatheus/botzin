@@ -25,12 +25,12 @@ import {
   getViewPosition,
   instanceIndex,
   isBackgroundDepth,
-  passTexture,
   positionGeometry,
   projectionDepth,
   renderGroup,
   screenUV,
   select,
+  texture,
   uniform,
   uniformArray,
   varying,
@@ -45,11 +45,9 @@ import {
   InstancedBufferGeometry,
   Mesh,
   MeshBasicNodeMaterial,
-  Node,
-  type NodeFrame,
-  NodeUpdateType,
-  type PassNode,
+  type Node,
   PointLight,
+  type Renderer,
   RendererUtils,
   RenderTarget,
   RGBAFormat,
@@ -84,8 +82,6 @@ export const LIGHT_BUFFER_PASS = 'local-lights';
 /** What the light buffer draws with. */
 type LightBufferInputs = Readonly<{
   camera: Camera;
-  /** The drawing buffer's size when the buffer is built (its first target size). */
-  drawing: Readonly<{ height: number; width: number }>;
   /** The pre-pass depth (frame input `prePassDepth`). */
   depth: TextureNode;
   /** The pre-pass view normal, unpacked (frame input `prePassNormal`). */
@@ -110,8 +106,6 @@ export type LocalLightsContext = Readonly<{
   /** Adds the light buffer's `getGI` contribution (the pipeline rebuilds its graph). */
   addLighting: (contribution: LightingContribution) => Error | undefined;
   camera: Camera;
-  /** Writes the drawing buffer's size (the renderer's `getDrawingBufferSize`), when there is a renderer. */
-  drawingSize?: (out: { height: number; width: number }) => void;
   /** A frame input by name (`frame-setup.ts`). */
   input: (name: 'prePassDepth' | 'prePassNormal') => Error | Node;
   /** Removes a contribution. */
@@ -123,16 +117,13 @@ export type LocalLightsContext = Readonly<{
 }>;
 
 /**
- * The light buffer as a node: its output is the buffer texture, and reading it (the scene pass's `getGI`) draws the
- * lights first, once per frame, as r187 `SSSNode` draws its target (`passTexture` ties a reader to this node's update).
+ * The light buffer: a half-float target and the instanced draw of the frame's lights into it. The pipeline draws it once a
+ * frame before it renders (`draw`), outside every pass; the scene pass's materials then read the drawn texture as a plain
+ * texture (`textureNode`), so the draw is never nested in the scene pass's render (T-463: nested there, it inherited the
+ * scene pass's `lighting` context, bound its own target while drawing into it, and on `world_4` pulled the pre-pass and
+ * the sun's shadow render inside the scene pass, which left the renderer on a pass target, so the frame went black).
  */
-class LightBufferNode extends Node {
-  /** The node type name three.js registers nodes under. */
-  // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- `Node.type` is an accessor in r187; a field cannot override it
-  static get type() {
-    return 'LightBufferNode';
-  }
-
+class LightBuffer {
   /** The number of lights drawn this frame (the instance count). */
   count = 0;
 
@@ -157,15 +148,9 @@ class LightBufferNode extends Node {
 
   /** Builds the draw over the pre-pass inputs. */
   constructor(inputs: LightBufferInputs) {
-    super('vec4');
-    this.updateBeforeType = NodeUpdateType.FRAME;
     this.camera = inputs.camera;
-    // Sized at once from the drawing buffer: a target first made 1x1 and resized in the first `updateBefore` left the
-    // scene pass's materials sampling the 1x1 texture until the next graph rebuild (measured on the real GPU, T-463).
-    this.target = new RenderTarget(
-      Math.max(1, Math.round(inputs.drawing.width * this.scale)),
-      Math.max(1, Math.round(inputs.drawing.height * this.scale)),
-      {
+    // Sized to the drawing buffer by each draw, which runs before any reader samples it.
+    this.target = new RenderTarget(1, 1, {
       depthBuffer: false,
       format: RGBAFormat,
       type: HalfFloatType
@@ -187,10 +172,7 @@ class LightBufferNode extends Node {
     this.mesh.frustumCulled = false;
     this.scene.name = LIGHT_BUFFER_PASS;
     this.scene.add(this.mesh);
-    this.textureNode = passTexture(
-      this as unknown as PassNode,
-      this.target.texture
-    );
+    this.textureNode = texture(this.target.texture);
   }
 
   /** The target's size and the lights drawn. */
@@ -205,24 +187,14 @@ class LightBufferNode extends Node {
   }
 
   /** Frees the target, the geometry and the material. */
-  override dispose() {
+  dispose() {
     this.target.dispose();
     this.geometry.dispose();
     this.material.dispose();
-    super.dispose();
-  }
-
-  /** The output is the buffer texture node. */
-  override setup() {
-    return this.textureNode;
   }
 
   /** Draws the frame's lights into the target (cleared to zero); nothing to draw still clears it. */
-  override updateBefore(frame: NodeFrame) {
-    const renderer = frame.renderer;
-
-    if (renderer === null) return undefined;
-
+  draw(renderer: Renderer) {
     // r187 `resetRendererState` saves into the state it is given, or a new one on the first frame.
     this.state = RendererUtils.resetRendererState(
       renderer,
@@ -244,8 +216,6 @@ class LightBufferNode extends Node {
     renderer.setRenderTarget(this.target);
     renderer.render(this.scene, this.camera);
     RendererUtils.restoreRendererState(renderer, this.state);
-
-    return undefined;
   }
 
   /**
@@ -318,7 +288,7 @@ export const createLocalLights = (context: LocalLightsContext) => {
   let params: LocalLightParams | undefined;
   let statics: readonly StaticEmitter[] = [];
   let pool: PointLight[] = [];
-  let buffer: LightBufferNode | undefined;
+  let buffer: LightBuffer | undefined;
   /** The static share the pool was built with (a change rebuilds it). */
   let poolShare = localLightTuning.staticShare;
   let written = 0;
@@ -377,13 +347,8 @@ export const createLocalLights = (context: LocalLightsContext) => {
     if (depth instanceof Error) return depth;
     if (normal instanceof Error) return normal;
 
-    const drawing = { height: 1, width: 1 };
-
-    context.drawingSize?.(drawing);
-
-    const node = new LightBufferNode({
+    const node = new LightBuffer({
       camera,
-      drawing,
       depth: depth as TextureNode,
       normal: normal as TextureNode
     });
@@ -434,6 +399,14 @@ export const createLocalLights = (context: LocalLightsContext) => {
     dispose: () => {
       for (const old of teardown()) old.dispose();
       params = undefined;
+    },
+    /**
+     * Draws the light buffer for this frame (`medium` and up), after {@link frame} and before the pipeline renders: at the
+     * top level, never inside a pass. The pool and Classic draw nothing here.
+     */
+    // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+    draw: (renderer: Renderer) => {
+      buffer?.draw(renderer);
     },
     /**
      * Reduces the frame's submissions and the static emitters to the level's slots and hands them to the built path,
@@ -554,7 +527,7 @@ export const createLocalLights = (context: LocalLightsContext) => {
     setStatics: (next: readonly StaticEmitter[]) => {
       statics = next;
     },
-    /** The static emitters now (frame consumers such as probe GI and the fog volume read them, T-464, T-462). */
+    /** The static emitters now (probe GI and the fog volume, later phases of T-450, read them). */
     statics: () => statics
   };
 };

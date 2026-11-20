@@ -70,8 +70,11 @@ export const FRAME_INPUTS = [
   // The sky's nine SH coefficients over that cube, a storage buffer of `vec4` (T-460; time-of-day-weather.md 1.4).
   'skySH',
   // The local light buffer (T-463, lighting-shadows.md "Local lights as built"): diffuse irradiance of the frame's local
-  // lights at the pre-pass surfaces, RGB half float. Probe GI and the fog volume (T-464, T-462) may read it.
-  'localLights'
+  // lights at the pre-pass surfaces, RGB half float. Probe GI and the fog volume (T-450 phases) may read it.
+  'localLights',
+  // The additive particle pass's MRT `emissive` attachment while bloom is on (T-463, emissives.md "Emissive pass as
+  // built"): bloom's second input beside `emissive`.
+  'particleEmissive'
 ] as const;
 
 /** One frame input's name. */

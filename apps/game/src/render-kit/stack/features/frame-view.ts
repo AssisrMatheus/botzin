@@ -17,7 +17,9 @@ export const FRAME_VIEWS = [
   'velocity',
   // T-463: the MRT emissive attachment and the local light buffer, divided by `stretch`.
   'emissive',
-  'localLights'
+  'localLights',
+  // T-463: the additive particle pass's MRT emissive attachment (bloom's second input), divided by `stretch`.
+  'particleEmissive'
 ] as const;
 
 /** One view. */
@@ -35,6 +37,8 @@ export type FrameViewInputs = {
   readonly linearDepth?: Node<'float'>;
   /** The local light buffer (T-463). */
   readonly localLights?: TextureNode;
+  /** The additive particle pass's MRT `emissive` attachment (T-463). */
+  readonly particleEmissive?: TextureNode;
   readonly prePassNormal?: TextureNode;
   readonly pyramid?: TextureNode;
   readonly velocity?: TextureNode;
@@ -48,6 +52,7 @@ export const VIEW_INPUT: Readonly<
   emissive: 'emissive',
   localLights: 'localLights',
   normal: 'prePassNormal',
+  particleEmissive: 'particleEmissive',
   pyramid: 'pyramid',
   velocity: 'velocity'
 };
@@ -72,7 +77,8 @@ export const frameViewNode = (
       return vec4(vec3(depth.oneMinus()), 1);
     }
     case 'emissive':
-    case 'localLights': {
+    case 'localLights':
+    case 'particleEmissive': {
       // Linear HDR divided by `stretch`: a readback scales the byte back by it (the lights frame check, T-463).
       const value = (input as TextureNode).sample(screenUV).rgb;
 

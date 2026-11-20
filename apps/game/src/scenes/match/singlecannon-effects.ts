@@ -81,6 +81,7 @@ import {
   createWaterVolume,
   type WaterPlacement
 } from '../../render-kit/effects/water-volume.ts';
+import { particleFeedsBloom } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { cameraTaste } from '../../renderer/camera-taste.ts';
 import {
@@ -325,6 +326,7 @@ export const loadSingleCannonEffects = async ({
 
     const layer = createParticleLayer({
       capacity: pool.cap,
+      emits: particleFeedsBloom(emitter.particles),
       lazy: name.startsWith('Player'),
       map: particle.texture === null ? white : textureOf(particle.texture),
       name,
