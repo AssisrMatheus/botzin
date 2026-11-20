@@ -1,7 +1,7 @@
 # 0035. One UI scale for the DOM UI: CSS pixels for DPI, native zoom, a user multiplier, and the Classic 4:3 frame as a base
 
-- **Status:** Proposed (re-architect, T-408, 2026-11-19); Decision 4's zoom handling needs the owner's answer (T-408
-  "Questions"), then the independent review. Amends in part [0023](0023-classic-hud-scales-with-the-frame.md)
+- **Status:** Proposed (re-architect, T-408, 2026-11-19); Decision 4's zoom handling set to option B by the
+  orchestrator in the owner's absence (2026-11-19, T-414; the owner may reverse it), then the independent review. Amends in part [0023](0023-classic-hud-scales-with-the-frame.md)
   Decision 1 (the mechanism only: `zoom` on a layer instead of `transform: scale` on the frame) once accepted.
 - **Date:** 2026-11-19
 
@@ -46,7 +46,8 @@
    fills the 4:3 box, so at multiplier 1 it is exactly the 800x600 authored frame in layer units and every control
    anchored at any site lands where ADR 0023's scaled frame puts it (`model.test.ts`, "an authored control anchored at
    any site lands where the scaled frame puts it"); a larger multiplier gives the layer fewer units, so controls grow
-   on screen and stay at their anchor sites instead of leaving the box. The zoom keys in Classic, pending the owner:
+   on screen and stay at their anchor sites instead of leaving the box. The zoom keys in Classic: **B** (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions"; built
+   in T-413):
    - **B (recommended):** while the Classic match HUD is up, the page takes the zoom chords (Ctrl or Cmd with plus,
      minus, 0; Ctrl with the wheel or a pinch) and steps the multiplier (`createUiScale({ zoomKeys })`,
      `zoomStepOfKey`, `zoomStepOfWheel`). ADR 0023 holds exactly at multiplier 1, and the keys scale the HUD as the

@@ -244,6 +244,46 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
   snapshots of UI components in their stories. It never covers the app or the game: game e2e, Classic, MVP, oracles
   and captures stay on agent-browser (INV-PLATFORM-006), unchanged.
 
+- **Orchestrator decisions in the owner's absence (2026-11-19, T-414; the owner may reverse any of them).** The owner:
+  "Ask me all the questions or decide for yourself based on reference or best practices", then "answer the questions
+  ... if not possible, note it down for me".
+  - **Classic zoom keys** (T-408, [ADR 0035](../../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md) Decision 4):
+    option B, the page steps the UI scale while the Classic match HUD is up. It is the only option that keeps both ADR
+    0023's fit at multiplier 1 and the owner's Ctrl/Cmd + and - rule; T-413 built it.
+  - **Weapon pictures** (T-409, T-416, [ADR 0036](../../adr/0036-game-design-tokens.md)): keep their black or lime slot
+    field as packed in the `weapons` atlas. The original has no cut-out of them, and the packed field matches its slot
+    exactly, where a keyed-out picture would lose the glow.
+  - **Team labels** (T-409, ADR 0036): keep the original wording ("red team", "white team") after a colour override.
+    The wording is the original's; a colour override changes paint, not names.
+  - **Storybook's own snapshot addon** (T-411, [ADR 0038](../../adr/0038-storybook-for-solid-2.md)): not adopted. The
+    agent-browser runner is built, free and local, and keeps INV-PLATFORM-006 without a second browser driver
+    (`@storybook/addon-vitest` needs Playwright or WebdriverIO).
+  - **`@ui-sdk` 0.1.0-beta.13** (T-410, [ADR 0037](../../adr/0037-ui-components-package.md)): not exempted from the
+    release-age policy; `@botzin/ui` stays on the newest version the policy admits (beta.10 today). Solid 2.0.3 was
+    exempted because the owner made Solid 2 mandatory; nothing in ui-sdk needs beta.13.
+  - **Pinned versus global Bun** (T-412, [ADR 0039](../../adr/0039-ui-tests-on-bun-with-testing-library.md)): the
+    workspace `test` scripts, which run the pinned Bun, are the only supported way to run UI tests
+    (`pnpm --filter @botzin/<dir> test [file]`); a bare global `bun test` is no reading.
+  - **Modern contrast** (T-409, ADR 0036): deferred with the Modern preset, which is not built. Recommendation: correct
+    the six pairs that fail WCAG AA to AA when Modern is built; Classic keeps the original's pairs for parity.
+- **Still open for the owner (2026-11-19).** Agents do not decide these:
+  1. **Portuguese wording** (T-405): no copy we hold has it; `pt-BR.json` carries the English wording until then.
+  2. **INV-STRUCTURE-002 and INV-STRUCTURE-005 name React** in passing (`invariants/structure.md`); only the owner edits
+     an invariant. The shell is Solid 2 since T-406.
+  3. **Story baselines without original art** (T-411): may they be committed? Until then every baseline stays
+     git-ignored under `work/storybook/`.
+  4. **Upstream fix for `storybook-solidjs-vite`'s `exports` resolver** (T-411): filing it needs the owner's account;
+     the local patch (`patches/storybook-solidjs-vite@10.7.4.patch`) stays.
+  5. **Approval of ADRs 0033 to 0040**: all Proposed; T-415 runs the independent review, the owner approves.
+  6. **REA accepts Ghidra 12.1.x only while 12.2 is installed** (found in T-405): agents do not reconfigure analysis
+     engines.
+  7. **Fonts in builds** (T-413): keep the original font files in production builds, or only the open alternatives
+     until the licence check in `packages/fonts/README.md`?
+  8. **Atlases in production** (T-413): the release bundle lists `ui/atlases`, but only the development route loads
+     it; a production page draws no HUD icon until the asset runtime loads the bundle.
+  9. **Tailwind preflight and ui-sdk's `web.css`** (T-410): keep both as ui-sdk installs them (as built, with the
+     `legacy-shell` layer and the revert inside a game root), or drop them?
+
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).

@@ -78,5 +78,10 @@
   transparent layer.
 - The atlas step must be added to `tooling/asset-pack` (lossless WebP and a JSON manifest under `work/converted`,
   served by a dev route, bundled for releases); until then components show no icons.
-- Six WCAG contrast warnings in `DESIGN.md` are the original's own colour pairs, kept for parity in Classic.
+- Six WCAG contrast warnings in `DESIGN.md` are the original's own colour pairs, kept for parity in Classic. Whether
+  the Modern preset corrects them is deferred with that preset, which is not built; the recommendation is to correct
+  all six to WCAG AA when it is (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions").
+- Weapon pictures keep their black or lime slot field as packed in the `weapons` atlas (`<item>-idle`,
+  `<item>-mounted`), which matches the original's slot; the DOM draws the tab, the metal and the text (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions").
+- Team labels keep the original wording ("red team", "white team") after a user overrides the team colours (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions").
 - The tier tests read declarations as text up to each `;`: a token value must not contain `;` or braces.

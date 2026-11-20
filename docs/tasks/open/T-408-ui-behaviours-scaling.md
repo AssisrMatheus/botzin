@@ -92,6 +92,7 @@ scale is an input), so either answer is wiring in T-413, not a rewrite here.
   and the keys grow and shrink it)? Or should native browser zoom stay untouched there, leaving the Classic HUD at its
   fitted size until the settings control exists (option A), or should odinlite's CSS-pixel size replace ADR 0023's fit
   (option C)?
+- **Orchestrator decision, 2026-11-19 (T-414; owner may reverse):** option B (T-403 "Questions", ADR 0035).
 
 ## Attempt log
 

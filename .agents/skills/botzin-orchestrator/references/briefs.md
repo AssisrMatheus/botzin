@@ -39,6 +39,9 @@ Notes:
 - Name the files the worker must not touch when another worker is running. Disjoint write paths are what make
   parallel work safe in one shared tree (no worktrees).
 - A shared file (for example `match-engine.ts`) belongs to one task at a time. Grant it explicitly.
+- A UI task (`packages/ui*`, `design-system`, `i18n`, `apps/storybook`, `shell/match-hud`) names INV-UI-001 and
+  `docs/best-practices/ui.md` in its brief, and its narrow check is the workspace `test` script
+  (`pnpm --filter @botzin/<dir> test [file]`, the pinned Bun), never a bare `bun test`.
 
 ## Validator (`re-architect`)
 

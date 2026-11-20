@@ -75,6 +75,8 @@ regression and for parity with the original.
   through `@storybook/addon-vitest` (Vitest browser mode, `toMatchScreenshot`), which drives the browser with
   Playwright or WebdriverIO. Is that "Storybook's own tooling" under your refined note, or new Playwright automation
   under INV-PLATFORM-006? Until you say, the agent-browser runner is the route.
+- **Orchestrator decision, 2026-11-19 (T-414; owner may reverse):** not adopted; the agent-browser runner stays
+  (T-403 "Questions", ADR 0038). Baselines and the upstream fix stay open for the owner.
 - **For the owner: baselines in git.** Story baselines live under `work/storybook/` (git-ignored), as the game's goldens
   do. Should baselines of stories that show no original art be committed instead (for example
   `apps/storybook/snapshots/<adapter>/`)?

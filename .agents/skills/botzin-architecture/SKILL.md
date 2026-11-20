@@ -15,7 +15,7 @@ and the ADR table in [`docs/adr/index.md`](../../../docs/adr/index.md).
 ```text
 original files (originals/, work/)            browser
   scripts .cs/.dso, .mis, .ter, .dts, .dif      apps/game (Astro, static)
-        │                                         ├─ TypeScript shell: three.js WebGPU renderer, React HUD, audio, I/O
+        │                                         ├─ TypeScript shell: three.js WebGPU renderer, Solid DOM HUD, audio, I/O
         ▼  tooling/ (Rust, run offline)           │      ▲ reads the fixed binary sim frame in place (ADR 0024)
   content-import → content pack JSON              │      │
   asset-pack     → glTF / WebP / Ogg / KTX2       ├─ WASM: packages/sim (Rust tick functions over JSON content and
@@ -42,6 +42,9 @@ Owner pages are under `docs/` unless they name another folder.
 | ---------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------- |
 | Match rules, turns, physics, items       | `packages/sim`                                           | ADR 0011, `research/game-rules.md`, `research/physics.md`      |
 | Shell: canvas, HUD, store and bus        | `apps/game/src/shell`, `apps/game/src/match`             | `docs/specs/game/shell.md`, ADR 0023 (Classic HUD scale)       |
+| DOM UI: components, containers, HUD events | `packages/ui`, `apps/game/src/shell/match-hud`, `apps/game/src/scenes/match/hud-events.ts` | `docs/specs/ui/hud.md`, `docs/specs/ui/components.md`, ADR 0037, ADR 0040, INV-UI-001 |
+| UI behaviours, design system, locales    | `packages/ui-behaviours`, `packages/design-system`, `packages/i18n` | `docs/specs/ui/behaviours.md`, `docs/specs/ui/design-system.md`, `docs/specs/game/i18n.md`, ADRs 0033, 0035, 0036 |
+| UI stories and tests                     | `apps/storybook`, `packages/ui-testing`                  | `docs/specs/ui/storybook.md`, `docs/specs/ui/testing.md`, ADRs 0038, 0039 |
 | WASM ↔ shell frame                       | `apps/game/src/scenes/match/sim/frame-reader.ts`, `packages/snapshot` | ADR 0024                                                     |
 | Renderer, pipeline stages, presets       | `apps/game/src/renderer`, `packages/graphics-presets`    | ADR 0015, ADR 0018, `best-practices/threejs.md`                |
 | Effects, particles, decals               | `apps/game/src/effects`, `packages/movie`                | ADR 0021/0022, `research/world-emitters.md`                    |

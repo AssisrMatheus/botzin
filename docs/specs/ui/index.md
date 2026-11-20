@@ -2,7 +2,8 @@
 
 > **Status:** Built
 
-Contracts for the shell's shared DOM UI packages (T-403).
+Contracts for the shell's shared DOM UI packages (T-403). The review rules that apply them are in
+[`../../best-practices/ui.md`](../../best-practices/ui.md).
 
 | Page                                   | Covers                                                                                                                                                |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

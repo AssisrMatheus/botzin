@@ -18,7 +18,7 @@ _Last updated: 2026-11-19_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 69    |
+| Open    | 84    |
 | Blocked | 0     |
 | Done    | 317   |
 
@@ -223,7 +223,7 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 | T-327 | open, gate                  | `glyphLayout` trigger; Chat re-wrap per render (in T-331's code)                                |
 | T-328 | open, gate (2nd budget 2/3) | `onTick` per-tick residue, per-shot tails                                                       |
 | T-330 | blocked, closes with T-340  | same residue as T-340                                                                           |
-| T-331 | open, gate (2/3)            | React HUD re-renders every tick while aiming or charging, match-driver, match-audio             |
+| T-331 | done (closed with T-400)    | the per-tick HUD re-render, now replaced by HUD events (T-413, ADR 0040)                        |
 | T-340 | open, gate (2/3)            | `place`, `draw`, `frame`, `environment follow`; manual clock `scene-lighting`, `weaponModelFor` |
 | T-337 | open                        | invariant ids as types (owner: minimal)                                                         |
 | T-338 | open                        | portable freshness check in `.husky/doc-links.sh`                                               |
@@ -262,3 +262,8 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 - 2026-11-19 UI refactor session 1 (paused by the owner): T-404 to T-411, T-416 and T-417 built and committed, none
   validated yet; T-412 (UI testing) in progress and uncommitted; T-413 to T-415 not started. Handoff:
   `handoff/2026-11-19-ui-refactor-1.md`.
+- 2026-11-19 UI refactor, later: T-412 (`225bc19`) and T-413 (`908f790`) built; T-414 (UI docs:
+  `best-practices/ui.md`, AGENTS.md, skills, glossary, owner decisions taken by the orchestrator in the owner's absence,
+  T-403 "Questions") built, uncommitted. Every phase T-404 to T-414 and side task T-416, T-417 is built and none
+  validated: validation, suites and the review of ADRs 0033 to 0040 wait for T-415, the closing phase.
+  Filed T-418: `@astrojs/solid-js` 8 when published (ADR 0034 Decision 7).

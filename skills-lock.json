@@ -6,6 +6,12 @@
       "sourceType": "github",
       "skillPath": "skills/typegpu/SKILL.md",
       "computedHash": "b5716a4eaa4576cd1c1acd750b869ba03cf9321419434ee3d9e0f569dbafbed7"
+    },
+    "ui-sdk": {
+      "source": "vercel-labs/ui",
+      "sourceType": "github",
+      "skillPath": "packages/core/skills/ui-sdk/SKILL.md",
+      "computedHash": "7fe990e9ce15725a0ffee2d1b26a9b67d14c7dd1564f2f75bc22f5900fa1558b"
     }
   }
 }

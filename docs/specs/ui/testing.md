@@ -17,17 +17,19 @@ No browser driver is written for these tests (INV-PLATFORM-006); visual snapshot
 
 ## Commands
 
-| Command                                         | What                                                                                                                              |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @botzin/ui test`                 | Rendering tests, server-rendering checks, the coverage guard, unit tests                                                          |
-| `pnpm --filter @botzin/storybook test`          | Every story as a DOM test, the story coverage test, the runner's tests                                                            |
-| `pnpm --filter @botzin/ui-testing test`         | The setup's own tests: the tween clock, easings, markup, the plugin                                                               |
-| `pnpm --filter @botzin/ui-behaviours test`      | The behaviours on the DOM preload                                                                                                 |
-| `pnpm --filter @botzin/game test`               | The shell's tests on the server preload, then the HUD containers' tests (`*.dom.test.tsx`) on the DOM preload (`bunfig.dom.toml`) |
-| `bun test src/<area>/<Name>.test.tsx` (in `ui`) | One component while iterating                                                                                                     |
+| Command                                                    | What                                                                                                                              |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @botzin/ui test`                            | Rendering tests, server-rendering checks, the coverage guard, unit tests                                                          |
+| `pnpm --filter @botzin/storybook test`                     | Every story as a DOM test, the story coverage test, the runner's tests                                                            |
+| `pnpm --filter @botzin/ui-testing test`                    | The setup's own tests: the tween clock, easings, markup, the plugin                                                               |
+| `pnpm --filter @botzin/ui-behaviours test`                 | The behaviours on the DOM preload                                                                                                 |
+| `pnpm --filter @botzin/game test`                          | The shell's tests on the server preload, then the HUD containers' tests (`*.dom.test.tsx`) on the DOM preload (`bunfig.dom.toml`) |
+| `pnpm --filter @botzin/ui test src/<area>/<Name>.test.tsx` | One component while iterating                                                                                                     |
 
-Every command runs `bun test` plainly; the preload comes from the workspace's `bunfig.toml`, so the hooks' `bun test
-<file>` gets the same setup.
+Every script runs `bun test` plainly; the preload comes from the workspace's `bunfig.toml`, so the hooks' `bun test
+<file>` gets the same setup. Run the tests through these scripts: they run the pinned Bun (the root `bun`
+devDependency), while a bare global `bun test` may be an older Bun that passes where the script fails (T-412; the
+orchestrator's decision, T-403 "Questions").
 
 ## The shared setup
 

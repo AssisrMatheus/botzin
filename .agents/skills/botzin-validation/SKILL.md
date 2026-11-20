@@ -116,6 +116,11 @@ Compute each result once and share it (`AGENTS.md` "Jobs", "Speed"; usage in
   a frame only with a golden blessed on the same adapter.
 - **Re-bless** a golden only with the owner's approval, after you view the new frame next to the old one. Keep a backup
   of the old golden and say where it is.
+- **UI components** are checked per story, not per scene: `snapshots` compares each story with its per-adapter
+  baseline under `work/storybook/baselines/`, and `snapshots:parity` compares a Classic component with its crop of
+  the original by the 95% rule, masks from `apps/storybook/src/snapshots/hud-parity.ts`
+  ([`specs/ui/storybook.md`](../../../docs/specs/ui/storybook.md#visual-snapshots)). Their unit oracle is the
+  workspace `test` script (pinned Bun), never a bare global `bun test` ([`specs/ui/testing.md`](../../../docs/specs/ui/testing.md)).
 
 ## Code, tests and docs links
 

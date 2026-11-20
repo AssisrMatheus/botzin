@@ -4,8 +4,8 @@ From the loop prompt: the closing suites run once per batch of validated tasks, 
 script or one background call per suite, each suite its own job in the slice, the suites side by side, and skip any
 suite that has a valid run record. On a FAIL, attribute it to its task, fix it, and re-run only that suite.
 
-In Claude Code, `.claude/hooks/closing-suites.ts` starts this set (minus the map modes and the original-data cargo
-tests) by itself after a commit that finishes a whole task or section, and wakes the agent with the summary;
+In Claude Code, `.claude/hooks/closing-suites.ts` starts this set (minus the map modes, the original-data cargo
+tests and the Storybook rows) by itself after a commit that finishes a whole task or section, and wakes the agent with the summary;
 `bun .claude/hooks/closing-suites.ts --plan --from <rev>` shows what it would do. Run the rest by hand.
 
 ## The set
@@ -24,6 +24,8 @@ From `apps/game` unless noted. Run on the real GPU; add `--swiftshader` only whe
 | map modes                   | `bun run e2e/run.ts --mode map-<stem>`, one per playable map     | each plays 2x2 to a verdict           |
 | original-data tests (root)  | `cargo test --workspace -- --ignored`                            | PASS                                  |
 | completion line (root)      | `pnpm lint && pnpm format:check && pnpm typecheck && pnpm test`  | PASS                                  |
+| story snapshots (root)      | `pnpm --filter @botzin/storybook build`, then `... snapshots`    | `PASS storybook snapshots`            |
+| HUD parity (root)           | `snapshots:parity` per `HUD_PARITY` entry (`specs/ui/hud.md`)    | each at 95%                           |
 
 `bun run e2e/run.ts --list` prints the current modes (lowercase stems, for example `map-islands`). Trust it over this
 table.

@@ -83,7 +83,9 @@
   adopted:** they are Vitest's and Playwright's image comparisons, not Storybook's own, and need a Playwright (or
   WebdriverIO) browser provider, which INV-PLATFORM-006 and the owner's first snapshot note rule out for automation the
   project writes. Whether a Storybook addon that drives Playwright internally counts as Storybook's tooling is the
-  owner's call (T-411 "Questions"); the agent-browser runner is needed anyway for one-offs and parity.
+  owner's call (T-411 "Questions"); the agent-browser runner is needed anyway for one-offs and parity. Not adopted
+  (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions"): the runner is built, free and local, and keeps INV-PLATFORM-006 without a second browser
+  driver.
 - **Committing story baselines in the app rejected:** image goldens here live under `work/` per adapter (Classic,
   `work/t-091/classic-golden-rtx3070-*`), no image outside `originals/` is committed, and baselines are bound to one
   host's adapter; stories that will show atlas art could never be committed outside `originals/`.

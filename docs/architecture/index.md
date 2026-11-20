@@ -4,34 +4,35 @@
 
 ## Pages
 
-| Page                                               | Covers                                                                                              |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| [`workspaces.md`](workspaces.md)                   | The contract for a new app, package or tooling workspace                                            |
-| [`tooling.md`](tooling.md)                         | Who owns what: Turbo, ESLint, Prettier, hooks, tests, commands                                      |
-| [`vendor.md`](vendor.md)                           | What lives in `vendor/`, licences, and how to use it                                                |
-| [`reverse-engineering.md`](reverse-engineering.md) | How we analyse the original game: evidence, safety, models                                          |
-| [`validation.md`](validation.md)                   | Oracles: how a task's result is checked, and how checks are protected                               |
-| [`agent-loop.md`](agent-loop.md)                   | How agents exchange work through task files and handoffs                                            |
-| [`orchestrator-prompt.md`](orchestrator-prompt.md) | The orchestrator's `/loop` prompt, and what to set up before a session                              |
-| [`levers.md`](levers.md)                           | Dev and debug levers: grouped parameter panels and variant switchers for humans and agents          |
-| [`scenarios.md`](scenarios.md)                     | Match scenarios: set spawns, facing, wind and starting round to reproduce a situation (T-164)       |
-| [`logging.md`](logging.md)                         | Log levels, line format, colours, redaction and filter, in TS, Rust and C++                         |
-| [`doc-links.md`](doc-links.md)                     | Links between code, tests and docs: citation forms, `Covers` sections, the commit gate, graph edges |
-| [`../specs/game/shell.md`](../specs/game/shell.md) | The game app shell: Astro host, WebGPU canvas, Solid HUD, one bus, world labels                     |
+| Page                                               | Covers                                                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [`workspaces.md`](workspaces.md)                   | The contract for a new app, package or tooling workspace                                                                  |
+| [`tooling.md`](tooling.md)                         | Who owns what: Turbo, ESLint, Prettier, hooks, tests, commands                                                            |
+| [`vendor.md`](vendor.md)                           | What lives in `vendor/`, licences, and how to use it                                                                      |
+| [`reverse-engineering.md`](reverse-engineering.md) | How we analyse the original game: evidence, safety, models                                                                |
+| [`validation.md`](validation.md)                   | Oracles: how a task's result is checked, and how checks are protected                                                     |
+| [`agent-loop.md`](agent-loop.md)                   | How agents exchange work through task files and handoffs                                                                  |
+| [`orchestrator-prompt.md`](orchestrator-prompt.md) | The orchestrator's `/loop` prompt, and what to set up before a session                                                    |
+| [`levers.md`](levers.md)                           | Dev and debug levers: grouped parameter panels and variant switchers for humans and agents                                |
+| [`scenarios.md`](scenarios.md)                     | Match scenarios: set spawns, facing, wind and starting round to reproduce a situation (T-164)                             |
+| [`logging.md`](logging.md)                         | Log levels, line format, colours, redaction and filter, in TS, Rust and C++                                               |
+| [`doc-links.md`](doc-links.md)                     | Links between code, tests and docs: citation forms, `Covers` sections, the commit gate, graph edges                       |
+| [`../specs/game/shell.md`](../specs/game/shell.md) | The game app shell: Astro host, WebGPU canvas, Solid HUD, one bus, world labels                                           |
+| [`../specs/ui/index.md`](../specs/ui/index.md)     | The DOM UI packages, the match HUD, Storybook and UI tests; rules in [`../best-practices/ui.md`](../best-practices/ui.md) |
 
 ## Repository layout
 
 > **Status:** Built
 
-| Path              | Holds                                                                                                                                                             | Kind             |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `apps/<dir>`      | Deployable apps: the Astro host that serves the game, and later any serverless function or service (signaling, accounts)                                          | `@botzin/<dir>`  |
-| `packages/<name>` | Reusable code: shared by two or more workspaces, or a library with a public contract (asset loaders, the WASM bridge)                                             | `@botzin/<name>` |
-| `tooling/<name>`  | Scripts, reusable CLIs, mini apps and automation used by the process: asset re-exporters, unpack/extract scripts, Ghidra helpers, task automation. Never deployed | `@botzin/<name>` |
-| `vendor/`         | External sources we reference: the original game, engine sources, Blender add-ons, other repositories. Git-ignored                                                | Not a workspace  |
-| `work/`           | Scratch output: dumps, extracted scripts, converted assets. Git-ignored                                                                                           | Not a workspace  |
-| `binaries/`       | Binaries we build or fetch that fit neither `vendor/` nor `tooling/` (INV-STRUCTURE-004). Git-ignored. Never original or dumped game binaries                     | Not a workspace  |
-| `docs/`           | Project memory (this folder)                                                                                                                                      | —                |
+| Path              | Holds                                                                                                                                                                           | Kind             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `apps/<dir>`      | Deployable apps: the Astro host that serves the game, the Storybook of the UI components (`apps/storybook`), and later any serverless function or service (signaling, accounts) | `@botzin/<dir>`  |
+| `packages/<name>` | Reusable code: shared by two or more workspaces, or a library with a public contract (asset loaders, the WASM bridge)                                                           | `@botzin/<name>` |
+| `tooling/<name>`  | Scripts, reusable CLIs, mini apps and automation used by the process: asset re-exporters, unpack/extract scripts, Ghidra helpers, task automation. Never deployed               | `@botzin/<name>` |
+| `vendor/`         | External sources we reference: the original game, engine sources, Blender add-ons, other repositories. Git-ignored                                                              | Not a workspace  |
+| `work/`           | Scratch output: dumps, extracted scripts, converted assets. Git-ignored                                                                                                         | Not a workspace  |
+| `binaries/`       | Binaries we build or fetch that fit neither `vendor/` nor `tooling/` (INV-STRUCTURE-004). Git-ignored. Never original or dumped game binaries                                   | Not a workspace  |
+| `docs/`           | Project memory (this folder)                                                                                                                                                    | —                |
 
 ### Dependency direction
 

@@ -103,6 +103,9 @@ hud` (copies into `work/converted/client/ui/hud/`, checked against the naming sc
   "red team" and "white team"?
 - **2026-11-19 (contrast):** six colour pairs of the original fail WCAG AA (red digits on blue, yellow chat on grey,
   …). Classic keeps them for parity; should the Modern preset correct them?
+- **Orchestrator decisions, 2026-11-19 (T-414; owner may reverse; T-403 "Questions", ADR 0036):** weapon pictures
+  keep their slot field as packed in the atlas; team labels keep the original wording after a colour override; the
+  contrast question is deferred with the Modern preset, with the recommendation to correct the six pairs to AA then.
 - **2026-11-19 (captures):** the states in `MISSING_REFERENCES` (`src/components.ts`) have no saved native 800x600
   frame; capturing them means launching the original (not done here). The closing phase or the owner schedules it.
 

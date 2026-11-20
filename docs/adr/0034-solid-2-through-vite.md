@@ -73,7 +73,7 @@
   either wrapper).
 - Inline styles are objects keyed by CSS property names with explicit units; boolean ARIA states are written as the
   strings `"true"` and `"false"`.
-- Until `@astrojs/solid-js` 8, no component renders on the server; the follow-up in Decision 7 is filed under T-403.
+- Until `@astrojs/solid-js` 8, no component renders on the server; the follow-up in Decision 7 is T-418.
 - `pnpm-workspace.yaml` `minimumReleaseAgeExclude` lists `solid-js`, `@solidjs/web`, `@solidjs/signals` 2.0.3 and
   `@solidjs/compiler` 2.0.2 with its native packages: published 2026-11-19, younger than the release-age policy,
   allowed by the owner the same day.

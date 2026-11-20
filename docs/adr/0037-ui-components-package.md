@@ -93,7 +93,9 @@
 - Stories (T-411) wrap components in `GameRoot` and a `MessagesContext` built from `en.json`/`pt-BR.json`.
 - `cva` 1.0.0-beta.12 declares a peer `typescript >= 6`; the repository is on 5.9.3 and typechecks cleanly; the peer
   warning stays until the repository moves to TypeScript 6.
-- ui-sdk is a beta that moves daily; upgrades go through the release-age policy and re-read the shipped docs.
+- ui-sdk is a beta that moves daily; upgrades go through the release-age policy and re-read the shipped docs. ui-sdk
+  0.1.0-beta.13 gets no `minimumReleaseAgeExclude` entry: the package stays on the newest version the policy admits
+  (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions").
 - T-413 removes the `legacy-shell` layer together with the legacy shell; until then any new UI must sit inside a
   `GameRoot` to receive Tailwind and the tokens' styles.
 - Tailwind's automatic source detection also scans the app (as it must once containers use utilities), so the built CSS

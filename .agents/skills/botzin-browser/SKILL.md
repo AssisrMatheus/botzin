@@ -38,6 +38,12 @@ From `apps/game`:
 - In Claude Code any failure, timeout or memory kill comes back as exit 2 with a one-line reason. Read the reason,
   then the log. A timeout or memory kill is invalid, never a FAIL: run it again.
 - Subsets are for iterating. The full suites run once at the end of a batch (`botzin-orchestrator`, suites).
+- **Story snapshots** of the UI components use the same rules through their own runner, from the repository root:
+  `pnpm --filter @botzin/storybook build`, then `pnpm --filter @botzin/storybook snapshots [--only <text>]` (or
+  `snapshots:parity <story-id> <reference.png>` against a crop of the original). It opens one agent-browser
+  session on the real GPU, muted, and ends with a `PASS`/`FAIL storybook snapshots:` line
+  ([`specs/ui/storybook.md`](../../../docs/specs/ui/storybook.md#visual-snapshots)). Never Playwright or a cloud
+  service; re-blessing a baseline needs the owner.
 
 ## Ad-hoc session on the real GPU
 

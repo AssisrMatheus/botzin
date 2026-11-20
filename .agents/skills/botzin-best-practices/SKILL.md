@@ -13,7 +13,8 @@ says which page to read for what you are writing, and lists the rules reviews re
 | You are writing…                                             | Language and place                                                      |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
 | Game rules, simulation, collision, game network messages     | Rust in `packages/<name>`, built to WASM (INV-STRUCTURE-005)            |
-| Rendering, DOM UI, audio, I/O in the running app             | TypeScript in `apps/game` (the shell only)                              |
+| Rendering, audio, I/O in the running app                     | TypeScript in `apps/game` (the shell only)                              |
+| A DOM UI component (pure, presentational)                    | Solid in `packages/ui`; its container in the app (`apps/game/src/shell/match-hud`) |
 | Code two or more workspaces share, or a library contract     | `packages/<name>` (`@botzin/<name>`)                                    |
 | A tool, extractor, oracle or automation for the process      | Rust in `tooling/<name>` (INV-STRUCTURE-006); listed in `tooling/index.md` |
 | A browser harness                                            | TypeScript in `apps/game/e2e`                                           |
@@ -29,6 +30,8 @@ An app never imports another app. A new workspace follows
 | Any Rust                                   | [`rust.md`](../../../docs/best-practices/rust.md) (review checklist at the end)          |
 | three.js, TSL, renderer code               | [`threejs.md`](../../../docs/best-practices/threejs.md)                                  |
 | Game loop, input, timing, profiling        | [`game-loop.md`](../../../docs/best-practices/game-loop.md)                              |
+| Solid 2 code (any `.tsx`)                  | [`solidjs.md`](../../../docs/best-practices/solidjs.md)                                  |
+| UI components, containers, HUD, stories    | [`ui.md`](../../../docs/best-practices/ui.md) and [`specs/ui/`](../../../docs/specs/ui/index.md) |
 | A tool or script                           | [`tooling-scripts.md`](../../../docs/best-practices/tooling-scripts.md)                  |
 | Lint, format, Turbo, hooks                 | [`architecture/tooling.md`](../../../docs/architecture/tooling.md)                       |
 | GPU compute or timing                      | `AGENTS.md` "TypeGPU references" and ADR 0017: three.js first                            |
@@ -63,7 +66,15 @@ Read the section you need, not the whole page, unless you are reviewing.
 - Install a dependency in the workspace that imports it: `pnpm --filter @botzin/<dir> add <pkg>`.
 - Never turn an ESLint rule off. A suppression is `eslint-disable-next-line <rule> -- <reason>`; in Rust,
   `#[expect(lint, reason = "...")]`, never `#[allow]`.
-- Tests sit beside the file they test (`bun:test`; `cargo test` for crates).
+- Tests sit beside the file they test (`bun:test`; `cargo test` for crates). UI tests run through the workspace
+  `test` script (`pnpm --filter @botzin/<dir> test [file]`, the pinned Bun), never a bare global `bun test`.
+
+**DOM UI** ([`ui.md`](../../../docs/best-practices/ui.md))
+
+- Pure components in `packages/ui`, containers in the app. The sim never updates an element per frame: HUD events
+  (ADR 0040), and tweens between two known states on anime.js (INV-UI-001).
+- Styles from the `game` tokens only; no bitmap surfaces or baked text; every string a message in both locales;
+  every listener and tween disposed; a story, a test and cases per component.
 - Everything runs on Windows, Linux and macOS (INV-PLATFORM-005): no POSIX-only shell, hard-coded paths or
   single-OS utilities in tools, scripts or servers.
 - Prefer a tool under `tooling/` to a one-off `python` or `bash` call for anything that will run twice. Check

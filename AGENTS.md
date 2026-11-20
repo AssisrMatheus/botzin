@@ -23,7 +23,7 @@ CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.
 | Path | Owns | Kind |
 | --- | --- | --- |
 | `apps/*` | Deployable apps: the Astro host that serves the game, the Storybook of the UI components (`apps/storybook`); later any serverless service (signaling, accounts) | `@botzin/<dir>` |
-| `packages/*` | Reusable code, including ported game modules (`sim`, `dif`, `terrain`, `codec`, `eslint-config`, …) | `@botzin/<name>` |
+| `packages/*` | Reusable code, including ported game modules (`sim`, `dif`, `terrain`, `codec`, `eslint-config`, …) and the DOM UI (`ui`, `ui-behaviours`, `design-system`, `i18n`, `ui-testing`) | `@botzin/<name>` |
 | `tooling/*` | Scripts, CLIs, mini apps and automation for the process (re-exporters, extractors, Ghidra helpers). Never deployed | `@botzin/<name>` |
 | `vendor/` | External sources, git-ignored: `Botzin!!!` (Wine prefix with the original game), `Botzin.OpenMASE` (server emulator, GPL-3.0), `Torque-Marble-Blast-Gold` (closest TGE source, 1.2 base) and `tge14` (stock TGE 1.4 SDK), both unlicensed and read-only references; `Torque Engine DTS Unwrap parser` (closed-source Ultimate Unwrap3D DTS/DSQ plugin, a format reference that may be reverse-engineered) | Not a workspace |
 | `work/` | Scratch: dumps, extracted scripts, converted assets. Git-ignored | Not a workspace |
@@ -47,6 +47,7 @@ pnpm test          # Bun
 pnpm format
 pnpm --filter @botzin/<dir> <script>   # one workspace
 pnpm --filter @botzin/storybook dev|build|snapshots   # UI stories; snapshots compare the built stories with their baselines
+pnpm --filter @botzin/ui test [src/<area>/<Name>.test.tsx]   # UI tests: always the workspace script (pinned Bun), never a bare global `bun test`
 ```
 
 **Task-completion line:** `pnpm lint && pnpm format && pnpm typecheck && pnpm test`. In Claude Code the hooks run the
@@ -257,7 +258,7 @@ and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practic
 - **Avoid per-frame and per-tick allocation in the three.js canvas path; a minimal amount is accepted (owner,
   2026-11-19).** The rule and every allocation profile cover the canvas only (renderer, scenes, kits, sim glue, and the three.js
   HUD overlay layer drawn before the Solid UI: radar, wind compass), never the
-  Solid and JavaScript UI (`src/shell/`, `src/pages/`), which the gate reports but does not judge. Take performance into
+  Solid DOM UI (`packages/ui`, `src/shell/`, `src/pages/`), which the gate reports but does not judge. Take performance into
   account in every change and never add allocation to the frame or tick path without need, but do not chase absolute
   zero or an old target: they were set while the game and its architecture were young, and chasing them costs time and
   maintainability. After each big milestone, profile again (`--mode allocation`, the Inspector) and refactor what makes
@@ -284,6 +285,8 @@ at the path that mirrors its source, titled `<Group>/<Component>`; the app's cov
 the components through Storybook's MCP server (`http://127.0.0.1:6006/mcp` while `storybook dev` runs: `docs-list`,
 `docs-show`) or `apps/storybook/dist/manifests/components.json` after a build. Story snapshots are agent-browser
 screenshots compared with per-adapter baselines under `work/storybook/`; re-blessing a baseline needs the owner.
+The rules a UI review rejects on (pure components and containers, HUD events, tokens, tests) are in
+[`docs/best-practices/ui.md`](docs/best-practices/ui.md).
 
 ## TypeGPU references
 
@@ -447,6 +450,7 @@ validator pass, run records, frames), `botzin-docs` (tasks, ADRs, specs, researc
 | Writing or reviewing TypeScript | `docs/best-practices/typescript.md` |
 | Writing or reviewing three.js renderer code | `docs/best-practices/threejs.md` |
 | Writing or reviewing Solid UI code (Solid 2, not 1.x or React habits) | `docs/best-practices/solidjs.md` |
+| Writing or reviewing UI components, containers or HUD code | `docs/best-practices/ui.md`, `docs/specs/ui/index.md` |
 | Writing GPU compute or GPU timing code | "TypeGPU references" above, ADR 0017 |
 | Writing the game loop, input, timing or profiling code | `docs/best-practices/game-loop.md` |
 | Running a repeatable command, or writing a tool | `tooling/index.md`, `docs/best-practices/tooling-scripts.md` |

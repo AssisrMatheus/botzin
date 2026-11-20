@@ -76,3 +76,6 @@ What forced the shape, found while building it (T-412 Attempt log):
 - The build swap in the plugin names files inside `solid-js`, `@solidjs/web`, `@solidjs/signals`, `@ui-sdk/solid` and
   `storybook-solidjs-vite`; upgrading one of them reruns the package's `solid-plugin.test.ts` and the suites above.
 - `@botzin/ui-testing` must never import `@botzin/ui` or `@botzin/ui-behaviours` (workspace cycle).
+- UI tests run only through the workspace `test` scripts, which use the pinned Bun (the root `bun` devDependency);
+  a bare global `bun test` is not a supported reading (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions"; T-412 found the global Bun passing where the
+  pinned one failed).
