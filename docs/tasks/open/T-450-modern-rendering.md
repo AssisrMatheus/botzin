@@ -39,6 +39,8 @@ phases, with every graphics setting a lever that will later be a user setting.
   `work/modern-rendering/`).
 - **Target: about 70 to 80 fps at 2560x1440 on the host (RTX 3070) with everything at its highest level**, shadows
   allowed at medium to high (replaces the 60 fps all-on rule's number in `frame.md`).
+- **Reflections are not only for water (owner, 2026-11-20):** metal, glass and other reflective materials reflect
+  too, by an amount T-459 decides per material from the original's data (environment-mapped materials first).
 - **Allocation:** canvas rule of `AGENTS.md`; profiled only between grouped phases, never blocking a phase.
 
 ## Settings (levers now, user settings later)
