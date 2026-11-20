@@ -109,6 +109,15 @@ await window.botzin.match.loadLut('/luts/my-grade.cube'); // any .cube URL; sele
 Checked on 2026-11-10 in agent-browser (SwiftShader): every curve draws, `none` and both groups off reproduce the
 untouched Modern frame exactly, Classic drops both stages with the levers on, and a loaded `.cube` grades the image.
 
+## Graphics settings (T-451, ADR 0050)
+
+One lever per graphics setting, `graphics.<setting>` (22 levers, the group `graphics`, built from the level files of
+`packages/graphics-presets/presets/settings/`), and the console commands `window.botzin.graphics` (`get`, `set`,
+`setMany`, `applyToAll`, `export`, `report`, `list`, `params`, `preset`) in a debug session. Each value is resolved by
+the settings resolver; a setting whose feature is not built is kept and reported `not-built`. What each level drives:
+[`modern-rendering/quality-tiers.md`](../modern-rendering/quality-tiers.md#levers). A feature's own parameters go in a
+group named after the feature (`shadows.mapSize`): a lever path has exactly one dot.
+
 ## Simulation debug commands (T-183)
 
 `window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185

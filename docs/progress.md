@@ -314,3 +314,7 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   Validator: `work/t-427/validator.md`, PASS on the second pass.
 - 2026-11-20: **T-425 rewritten by the owner** (the match HUD is DOM components and CSS only, like the original in
   both languages); phase 1 measured both builds' bars (`research/hud-bars-both-languages.md`); phase 2 running.
+- 2026-11-20: **Modern rendering milestone filed (owner): parent T-450**, phases T-451 to T-466 on branch
+  `modern-rendering` (worktree `work/wt/modern`; ids T-450 to T-479 and ADRs 0050 to 0059 reserved). Base phases one
+  at a time (T-451 settings and seams, T-452 validation scenes, T-453 frame backbone), then three parallel waves and
+  a closing phase. Engine and three.js canvas only; no sim, shell or UI change. Running: T-451.

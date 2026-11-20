@@ -1,0 +1,294 @@
+import { describe, expect, test } from 'bun:test';
+
+import classicData from '../presets/classic.json';
+import {
+  applyToAll,
+  type ReportEntry,
+  type ResolvedSettings,
+  resolveSettings
+} from './resolve-settings.ts';
+import { DERIVED, RULES } from './rules.ts';
+import { type Level, LEVELS, SETTINGS, SettingsError } from './settings.ts';
+
+/** Resolves and fails the test on an error value. */
+const resolved = (
+  ...args: Parameters<typeof resolveSettings>
+): ResolvedSettings => {
+  const result = resolveSettings(...args);
+
+  if (result instanceof SettingsError) throw result;
+
+  return result;
+};
+
+/** The adaptation entries a rule made. */
+const byRule = (report: readonly ReportEntry[], rule: string) =>
+  report.filter((entry) => entry.kind === 'adapted' && entry.rule === rule);
+
+describe('the settings resolver', () => {
+  // spec: docs/adr/0050-per-setting-graphics-levels.md
+  test('every setting at classic resolves to exactly the Classic preset, with nothing to report', () => {
+    for (const choice of [{}, applyToAll('classic')]) {
+      const result = resolved(choice);
+
+      expect(result.id).toBe('classic');
+      expect(result.preset).toEqual(classicData as never);
+      expect(result.report).toEqual([]);
+    }
+  });
+
+  test('any one setting off classic makes the preset Modern, and Classic fields it does not own stay', () => {
+    const result = resolved({ bloomIntensity: 1 });
+
+    expect(result.id).toBe('modern');
+    expect(result.preset.features.bloom).toEqual({
+      radius: 0.5,
+      strength: 1,
+      threshold: 0
+    });
+    expect(result.preset.lighting).toEqual(classicData.lighting as never);
+    expect(result.preset.render).toEqual(classicData.render);
+    expect(result.report).toEqual([]);
+  });
+
+  test('a setting whose feature is not built is accepted, resolved and reported as not built', () => {
+    const result = resolved({ bloomIntensity: 0.5, shadowQuality: 'high' });
+
+    expect(result.params['shadows.cascades']).toBe(3);
+    expect(result.preset.lighting).toEqual({
+      model: 'realtime',
+      shadows: { cascades: 3, mapSize: 2048 }
+    });
+    expect(result.report).toEqual([
+      { kind: 'not-built', setting: 'shadowQuality', value: 'high' }
+    ]);
+  });
+
+  test('apply to all sets every setting to that level; a missing setting takes the fallback', () => {
+    const ultra = resolved(applyToAll('ultra'));
+
+    expect(ultra.settings).toEqual(
+      resolved({}, { fallback: 'ultra' }).settings
+    );
+    expect(ultra.settings.shadowQuality).toBe('ultra');
+    expect(ultra.settings.bloomIntensity).toBe(1);
+    expect(ultra.preset.render.msaaSamples).toBe(0);
+    expect(ultra.preset.features.aa).toEqual({ kind: 'traa' });
+    expect(ultra.preset.fog.model).toBe('layers');
+  });
+
+  test('an unknown setting or a refused value is an error value', () => {
+    expect(resolveSettings({ shadows: 'high' })).toBeInstanceOf(SettingsError);
+    expect(resolveSettings({ shadowQuality: 'epic' })).toBeInstanceOf(
+      SettingsError
+    );
+    expect(resolveSettings({ cameraFov: 200 })).toBeInstanceOf(SettingsError);
+  });
+
+  test('every level of every setting resolves to a preset the schema accepts', () => {
+    for (const setting of SETTINGS) {
+      for (const level of LEVELS) {
+        expect(resolveSettings({ [setting.id]: level })).not.toBeInstanceOf(
+          SettingsError
+        );
+      }
+    }
+  });
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#dependencies-and-fallbacks
+describe('the dependency rules (oracle addition 1: each conflicting combination, its output and its report)', () => {
+  test('TRAA with dynamic resolution becomes TAAU', () => {
+    const result = resolved({ antiAliasing: 'ultra', dynamicResolution: true });
+
+    expect(result.params['aa.kind']).toBe('taau');
+    expect(byRule(result.report, 'traa-with-dynamic-resolution')).toMatchObject(
+      [{ from: 'traa', param: 'aa.kind', setting: 'antiAliasing', to: 'taau' }]
+    );
+    expect(
+      resolved({ antiAliasing: 'ultra', dynamicResolution: false }).params[
+        'aa.kind'
+      ]
+    ).toBe('traa');
+  });
+
+  test('GTAO without a temporal anti-aliasing becomes SSAO', () => {
+    const result = resolved({ antiAliasing: 'medium', aoQuality: 'high' });
+
+    expect(result.params['ao.kind']).toBe('ssao');
+    expect(byRule(result.report, 'gtao-needs-temporal')).toHaveLength(1);
+    expect(
+      resolved({ antiAliasing: 'high', aoQuality: 'high' }).params['ao.kind']
+    ).toBe('gtao');
+  });
+
+  test('probe GI over Classic baked lighting turns the probes off', () => {
+    const result = resolved({ giQuality: 'ultra', shadowQuality: 'classic' });
+
+    expect(result.params['gi.kind']).toBeNull();
+    expect(result.params['gi.probeSpacing']).toBeNull();
+    expect(result.params['skyVisibility.enabled']).toBe(true);
+    expect(byRule(result.report, 'gi-probes-need-realtime-sun')).toHaveLength(
+      6
+    );
+  });
+
+  test('no usable compute: probes off, the fog volume becomes the march, rain streaks become the composite', () => {
+    for (const device of [
+      { compatibility: true, compute: true },
+      { compatibility: false, compute: false }
+    ]) {
+      const result = resolved(applyToAll('ultra'), { device });
+
+      expect(result.params['gi.kind']).toBeNull();
+      expect(result.params['fog.evaluator']).toBe('march');
+      expect(result.params['fog.volumeGrid']).toBeNull();
+      expect(result.params['shafts.kind']).toBe('march');
+      expect(result.params['weather.rain']).toBe('composite');
+      expect(result.params['particles.gpuExtra']).toBe(0);
+      expect(byRule(result.report, 'compute-unusable').length).toBeGreaterThan(
+        0
+      );
+    }
+  });
+
+  test('shafts and the volumetric shadow need the sun shadows', () => {
+    const result = resolved({
+      shadowQuality: 'classic',
+      volumetricsQuality: 'medium'
+    });
+
+    expect(result.params['shafts.kind']).toBeNull();
+    expect(result.params['volumetricShadow.mapSize']).toBeNull();
+    expect(byRule(result.report, 'shafts-need-shadows')).toHaveLength(4);
+  });
+
+  test('the flash lights need the light buffer', () => {
+    const result = resolved({ particleQuality: 'high', shadowQuality: 'low' });
+
+    expect(result.params['weather.flashLights']).toBeNull();
+    expect(
+      byRule(result.report, 'flash-lights-need-light-buffer')
+    ).toHaveLength(1);
+  });
+
+  test('the flash in the fog needs the fog volume', () => {
+    const result = resolved({
+      particleQuality: 'high',
+      volumetricsQuality: 'medium'
+    });
+
+    expect(result.params['weather.flashInFogVolume']).toBe(false);
+    expect(
+      byRule(result.report, 'flash-in-volume-needs-fog-volume')
+    ).toHaveLength(1);
+  });
+
+  test('ripple stamps need the water ripples', () => {
+    const result = resolved({ liquidQuality: 'low', particleQuality: 'high' });
+
+    expect(result.params['weather.rippleStampsPerFrame']).toBeNull();
+    expect(byRule(result.report, 'ripple-stamps-need-ripples')).toHaveLength(1);
+  });
+
+  test('puddles without screen reflections reflect the sky', () => {
+    const result = resolved({
+      particleQuality: 'high',
+      reflectionQuality: 'low'
+    });
+
+    expect(result.params['weather.puddles']).toBe('sky');
+    expect(
+      byRule(result.report, 'puddles-need-screen-reflections')
+    ).toHaveLength(1);
+  });
+
+  test('the flash map needs the Modern clouds', () => {
+    const result = resolved({
+      particleQuality: 'high',
+      volumetricsQuality: 'classic'
+    });
+
+    expect(result.params['weather.flashMap']).toBeNull();
+    expect(byRule(result.report, 'flash-map-needs-modern-clouds')).toHaveLength(
+      1
+    );
+  });
+
+  test('every rule has a test above and fires on some combination', () => {
+    expect(RULES.map((rule) => rule.id)).toEqual([
+      'traa-with-dynamic-resolution',
+      'gtao-needs-temporal',
+      'gi-probes-need-realtime-sun',
+      'compute-unusable',
+      'shafts-need-shadows',
+      'flash-lights-need-light-buffer',
+      'flash-in-volume-needs-fog-volume',
+      'ripple-stamps-need-ripples',
+      'puddles-need-screen-reflections',
+      'flash-map-needs-modern-clouds'
+    ]);
+  });
+
+  test('the derived inputs follow their consumers', () => {
+    expect(resolved({}).params['prePass.scale']).toBeNull();
+    expect(resolved({ aoQuality: 'medium' }).params['prePass.scale']).toBe(0.5);
+    expect(resolved({ shadowQuality: 'high' }).params['prePass.scale']).toBe(1);
+    expect(resolved({ reflectionQuality: 'high' }).params.depthPyramid).toBe(
+      true
+    );
+    expect(resolved({ motionBlur: 0.3 }).params['scenePass.velocity']).toBe(
+      true
+    );
+    expect(resolved({ bloomIntensity: 1 }).params['scenePass.emissive']).toBe(
+      true
+    );
+  });
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#oracle-additions
+test('independence: changing one setting changes only its own parameters, the rules’ and the derived ones (oracle addition 2)', () => {
+  const ruled = new Set([...RULES.flatMap((rule) => rule.writes), ...DERIVED]);
+  let pairs = 0;
+
+  for (const changed of SETTINGS) {
+    const own = new Set(Object.keys(changed.levels.classic));
+
+    for (const other of SETTINGS) {
+      if (other === changed) continue;
+
+      for (const otherLevel of LEVELS) {
+        for (const background of ['classic', 'ultra'] as const) {
+          const base = {
+            ...applyToAll(background),
+            [other.id]: otherLevel
+          } as Record<string, unknown>;
+          const results = LEVELS.map(
+            (level: Level) => resolved({ ...base, [changed.id]: level }).params
+          );
+
+          for (const [index, params] of results.entries()) {
+            const previous = results[index - 1];
+
+            if (previous === undefined) continue;
+
+            for (const [param, value] of Object.entries(params)) {
+              if (JSON.stringify(previous[param]) === JSON.stringify(value)) {
+                continue;
+              }
+
+              expect(
+                own.has(param) || ruled.has(param),
+                `${changed.id} moved ${param} (other ${other.id}=${otherLevel})`
+              ).toBe(true);
+            }
+          }
+
+          pairs += 1;
+        }
+      }
+    }
+  }
+
+  expect(pairs).toBe(22 * 21 * LEVELS.length * 2);
+});

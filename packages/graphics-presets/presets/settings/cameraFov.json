@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": false,
+  "cite": {
+    "classic": "bin:0x56d73a, 90 degrees horizontal: docs/adr/0018-graphics-presets.md Decision 3 (Aspect); apps/game/src/renderer/dev-camera.ts MATCH_HORIZONTAL_FOV",
+    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal"
+  },
+  "control": "slider",
+  "id": "cameraFov",
+  "label": "Camera FOV",
+  "levels": {
+    "classic": {
+      "camera.horizontalFov": 90
+    },
+    "high": {
+      "camera.horizontalFov": 90
+    },
+    "low": {
+      "camera.horizontalFov": 90
+    },
+    "medium": {
+      "camera.horizontalFov": 90
+    },
+    "ultra": {
+      "camera.horizontalFov": 90
+    }
+  },
+  "page": "docs/modern-rendering/frame.md",
+  "range": {
+    "max": 110,
+    "min": 70,
+    "step": 1
+  }
+}

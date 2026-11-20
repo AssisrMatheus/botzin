@@ -1,0 +1,72 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "The original's particle emitters and precipitation, drawn as today: packages/movie particles.rs; apps/game/src/scenes/match/world.ts precipitation",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "particleQuality",
+  "label": "Particle quality",
+  "levels": {
+    "classic": {
+      "particles.gpuExtra": null,
+      "weather.drops": null,
+      "weather.flashInFogVolume": false,
+      "weather.flashLights": null,
+      "weather.flashMap": null,
+      "weather.puddles": null,
+      "weather.rain": "classic",
+      "weather.rippleStampsPerFrame": null,
+      "weather.splashes": null
+    },
+    "high": {
+      "particles.gpuExtra": 1,
+      "weather.drops": 20000,
+      "weather.flashInFogVolume": true,
+      "weather.flashLights": 2,
+      "weather.flashMap": 256,
+      "weather.puddles": "screen",
+      "weather.rain": "streaks",
+      "weather.rippleStampsPerFrame": 64,
+      "weather.splashes": 1024
+    },
+    "low": {
+      "particles.gpuExtra": 0,
+      "weather.drops": null,
+      "weather.flashInFogVolume": false,
+      "weather.flashLights": null,
+      "weather.flashMap": null,
+      "weather.puddles": null,
+      "weather.rain": "composite",
+      "weather.rippleStampsPerFrame": null,
+      "weather.splashes": null
+    },
+    "medium": {
+      "particles.gpuExtra": 0.5,
+      "weather.drops": 8000,
+      "weather.flashInFogVolume": false,
+      "weather.flashLights": 2,
+      "weather.flashMap": 128,
+      "weather.puddles": null,
+      "weather.rain": "streaks",
+      "weather.rippleStampsPerFrame": 32,
+      "weather.splashes": null
+    },
+    "ultra": {
+      "particles.gpuExtra": 1,
+      "weather.drops": 40000,
+      "weather.flashInFogVolume": true,
+      "weather.flashLights": 2,
+      "weather.flashMap": 512,
+      "weather.puddles": "screen",
+      "weather.rain": "streaks+far",
+      "weather.rippleStampsPerFrame": 64,
+      "weather.splashes": 4096
+    }
+  },
+  "page": "docs/modern-rendering/time-of-day-weather.md"
+}

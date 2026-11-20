@@ -1,0 +1,77 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "Baked lighting, no shadow maps, the Classic lights: docs/research/world-lighting.md T-093; docs/adr/0015-renderer-pipeline-seams.md Decision 5",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "shadowQuality",
+  "label": "Shadow quality",
+  "levels": {
+    "classic": {
+      "lighting.model": "baked",
+      "lights.maxLocal": null,
+      "lights.mode": "classic",
+      "shadows.cascades": 0,
+      "shadows.contactScale": null,
+      "shadows.distance": null,
+      "shadows.fade": false,
+      "shadows.filter": null,
+      "shadows.mapSize": null,
+      "shadows.terrainHorizon": false
+    },
+    "high": {
+      "lighting.model": "realtime",
+      "lights.maxLocal": 16,
+      "lights.mode": "buffer",
+      "shadows.cascades": 3,
+      "shadows.contactScale": 0.5,
+      "shadows.distance": 180,
+      "shadows.fade": true,
+      "shadows.filter": "pcf-wide",
+      "shadows.mapSize": 2048,
+      "shadows.terrainHorizon": true
+    },
+    "low": {
+      "lighting.model": "realtime",
+      "lights.maxLocal": 4,
+      "lights.mode": "pool",
+      "shadows.cascades": 1,
+      "shadows.contactScale": null,
+      "shadows.distance": 40,
+      "shadows.fade": false,
+      "shadows.filter": "pcf",
+      "shadows.mapSize": 1024,
+      "shadows.terrainHorizon": true
+    },
+    "medium": {
+      "lighting.model": "realtime",
+      "lights.maxLocal": 8,
+      "lights.mode": "buffer",
+      "shadows.cascades": 2,
+      "shadows.contactScale": null,
+      "shadows.distance": 80,
+      "shadows.fade": true,
+      "shadows.filter": "pcf",
+      "shadows.mapSize": 1024,
+      "shadows.terrainHorizon": true
+    },
+    "ultra": {
+      "lighting.model": "realtime",
+      "lights.maxLocal": 32,
+      "lights.mode": "buffer",
+      "shadows.cascades": 4,
+      "shadows.contactScale": 1,
+      "shadows.distance": 300,
+      "shadows.fade": true,
+      "shadows.filter": "pcss",
+      "shadows.mapSize": 2048,
+      "shadows.terrainHorizon": true
+    }
+  },
+  "page": "docs/modern-rendering/lighting-shadows.md"
+}

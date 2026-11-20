@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "Classic has no bloom stage: packages/graphics-presets/presets/classic.json features {}",
+    "high": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste",
+    "low": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste",
+    "medium": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste",
+    "ultra": "packages/graphics-presets/presets/modern.json features.bloom.strength 1 (three.js BloomNode default); taste"
+  },
+  "control": "slider",
+  "id": "bloomIntensity",
+  "label": "Bloom intensity",
+  "levels": {
+    "classic": {
+      "bloom.intensity": 0
+    },
+    "high": {
+      "bloom.intensity": 1
+    },
+    "low": {
+      "bloom.intensity": 1
+    },
+    "medium": {
+      "bloom.intensity": 1
+    },
+    "ultra": {
+      "bloom.intensity": 1
+    }
+  },
+  "page": "docs/modern-rendering/frame.md",
+  "range": {
+    "max": 2,
+    "min": 0,
+    "step": 0.05
+  }
+}

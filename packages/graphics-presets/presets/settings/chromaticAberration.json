@@ -1,0 +1,32 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": false,
+  "cite": {
+    "classic": "The original has no lens effects: docs/adr/0015-renderer-pipeline-seams.md Decision 4 (identity output)",
+    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal"
+  },
+  "control": "toggle",
+  "id": "chromaticAberration",
+  "label": "Chromatic aberration",
+  "levels": {
+    "classic": {
+      "lens.chromaticAberration": false
+    },
+    "high": {
+      "lens.chromaticAberration": false
+    },
+    "low": {
+      "lens.chromaticAberration": false
+    },
+    "medium": {
+      "lens.chromaticAberration": false
+    },
+    "ultra": {
+      "lens.chromaticAberration": false
+    }
+  },
+  "page": "docs/modern-rendering/frame.md"
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "The original has no ambient occlusion pass: docs/research/world-lighting.md",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "aoQuality",
+  "label": "AO quality",
+  "levels": {
+    "classic": {
+      "ao.kind": null,
+      "ao.multiBounce": false,
+      "ao.samples": null,
+      "ao.scale": null
+    },
+    "high": {
+      "ao.kind": "gtao",
+      "ao.multiBounce": true,
+      "ao.samples": 16,
+      "ao.scale": 0.5
+    },
+    "low": {
+      "ao.kind": null,
+      "ao.multiBounce": false,
+      "ao.samples": null,
+      "ao.scale": null
+    },
+    "medium": {
+      "ao.kind": "ssao",
+      "ao.multiBounce": true,
+      "ao.samples": 8,
+      "ao.scale": 0.5
+    },
+    "ultra": {
+      "ao.kind": "gtao",
+      "ao.multiBounce": true,
+      "ao.samples": 32,
+      "ao.scale": 0.5
+    }
+  },
+  "page": "docs/modern-rendering/ambient-occlusion.md"
+}

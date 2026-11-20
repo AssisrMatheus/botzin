@@ -17,6 +17,7 @@ import type {
   SceneContext,
   SceneDefinition
 } from '../../engine/scenes/scene-definition.ts';
+import type { GraphicsSettings } from '../../render-kit/stack/graphics-settings.ts';
 import type * as DebugSeamModule from './debug-seam.ts';
 import type { MatchCells } from './frame.ts';
 import type { createGpuTiming } from './gpu-timing.ts';
@@ -30,6 +31,7 @@ import { createDecals } from '../../render-kit/effects/decals.ts';
 import { createFootprints } from '../../render-kit/effects/footprints.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { ADDITIVE_LAYER } from '../../render-kit/stack/features/additive-pass.ts';
+import { bindGraphicsLevers } from '../../render-kit/stack/graphics-levers.ts';
 import { fluidRegion } from '../../render-kit/world/water-depth.ts';
 import { cameraParams } from '../../renderer/camera-params.ts';
 import { bindRenderer } from '../../renderer/renderer-binding.ts';
@@ -81,7 +83,14 @@ const PROJECTILE_COLOUR = 0xff7a00;
 export type CreateMatchBody = (
   context: SceneContext<EngineContext>,
   data: MatchData
-) => Promise<Error | (MatchSeams & { readonly scene: Scene })>;
+) => Promise<
+  | Error
+  | (MatchSeams & {
+      /** The world's graphics settings, which the `graphics` lever group binds (ADR 0050). */
+      readonly graphicsSettings?: GraphicsSettings;
+      readonly scene: Scene;
+    })
+>;
 
 /** The parts only a debug build holds: what `loadDebugParts` returns. */
 export type DebugParts = {
@@ -93,6 +102,8 @@ export type DebugParts = {
 
 /** The seams a match's body hands to the debug capability record, by the name each is exposed under. */
 export type MatchSeams = {
+  /** `window.botzin.graphics` (ADR 0050), present when the debug seam was built. */
+  readonly graphics?: unknown;
   readonly match: unknown;
   readonly net: unknown;
   readonly resources: unknown;
@@ -216,7 +227,7 @@ export const composeMatch = async (
   context: SceneContext<EngineContext>,
   data: MatchData,
   modules: MatchModules = matchModules
-): Promise<Error | (MatchSeams & { readonly scene: Scene })> => {
+): ReturnType<CreateMatchBody> => {
   const { bus, canvas, disposer, ktx, page, renderer } = context;
   const preset = resolve({ base: 'classic' }, {});
   if (preset instanceof Error) return preset;
@@ -893,6 +904,8 @@ export const composeMatch = async (
   });
 
   return {
+    ...(debugSeam === undefined ? {} : { graphics: debugSeam.graphics }),
+    graphicsSettings: matchWorld.graphics,
     match: debugSeam?.match,
     net: debugSeam?.net,
     resources: debugSeam?.resources,
@@ -939,7 +952,8 @@ export const composeMatch = async (
 // spec: docs/specs/game/engine/scene-levers.md#rules
 const withLevers = (
   context: SceneContext<EngineContext>,
-  scene: Scene
+  scene: Scene,
+  graphics?: GraphicsSettings
 ): Scene => {
   const binder = context.debug?.levers;
 
@@ -953,6 +967,12 @@ const withLevers = (
     activate: () => {
       for (const unbind of bindMatchLevers(binder)) {
         context.disposer.add(unbind);
+      }
+
+      // spec: docs/modern-rendering/quality-tiers.md#levers
+      // `graphics.<setting>` over this match's settings (ADR 0050), unbound with the scene like the other groups.
+      if (graphics !== undefined) {
+        context.disposer.add(bindGraphicsLevers(binder, graphics));
       }
 
       scene.activate();
@@ -977,11 +997,37 @@ export const matchSceneOf = (
       return body;
     }
 
+    if (body.graphics !== undefined) {
+      context.debug?.expose('graphics', body.graphics);
+    }
+
     context.debug?.expose('match', body.match);
     context.debug?.expose('net', body.net);
     context.debug?.expose('resources', body.resources);
 
-    return withLevers(context, body.scene);
+    const scene = withLevers(context, body.scene, body.graphicsSettings);
+    const graphics = body.graphics;
+
+    if (graphics === undefined || context.debug === undefined) return scene;
+
+    // The page builds `window.botzin` from its own key list once the load resolves, after `create` exposed the seams
+    // (`shell/Game.tsx`), so `graphics` is exposed again on the first frame, when the handle exists. Until the page
+    // passes every exposed seam through, this keeps `window.botzin.graphics` (ADR 0050 Decision 5) without editing the
+    // shell (T-450 scope rules; question in T-450).
+    let late = true;
+
+    return {
+      ...scene,
+      /** Exposes `graphics` once more on the first frame, then draws the frame. */
+      frame: (info) => {
+        if (late) {
+          late = false;
+          context.debug?.expose('graphics', graphics);
+        }
+
+        scene.frame(info);
+      }
+    };
   },
   exclusive: true,
   planAssets: planMatchAssets,

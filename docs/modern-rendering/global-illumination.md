@@ -64,7 +64,7 @@ effect" (`therrien-2023-slides`).
 This is the owner's rule applied (2026-11-17, [`index.md`](index.md), "Rules these pages follow"): what runs every
 frame is screen-space or a texture read; rays against the world are used for GI, and only in bakes spread over
 frames. With every setting at its highest level the per-frame GI cost is the gather plus the screen-space bounce,
-which is what lets the whole frame hold 60 fps ([`frame.md`](frame.md), "The all-on rule").
+which is what lets the whole frame hold the 70 to 80 fps target ([`frame.md`](frame.md), "The all-max rule").
 
 **A public worked example of the dynamic options.** `heckel-gi-2026` builds, in three.js TSL and compute, the two
 per-frame techniques this page weighs, and its author's own list of their limits matches the reasons above
@@ -519,8 +519,8 @@ export const createScreenSpaceBounce = (
 };
 ```
 
-Its cost follows the pixel count, so it is the first thing the all-on budget watches
-([`frame.md`](frame.md), "The all-on rule"): `2 x 8` is the level's default, `1 x 12` the step down before the
+Its cost follows the pixel count, so it is the first thing the all-max budget watches
+([`frame.md`](frame.md), "The all-max rule"): `2 x 8` is the level's default, `1 x 12` the step down before the
 setting drops to `probes`, and Automatic render scale lowers its cost with everything else's.
 
 ### Fallback: the height-grid tracer

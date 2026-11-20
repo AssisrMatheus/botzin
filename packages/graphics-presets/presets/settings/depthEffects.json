@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "The original has no depth of field: docs/adr/0015-renderer-pipeline-seams.md Decision 3",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "depthEffects",
+  "label": "Depth effects",
+  "levels": {
+    "classic": {
+      "dof.kind": null,
+      "dof.scale": null
+    },
+    "high": {
+      "dof.kind": "bokeh",
+      "dof.scale": 0.5
+    },
+    "low": {
+      "dof.kind": null,
+      "dof.scale": null
+    },
+    "medium": {
+      "dof.kind": "gaussian",
+      "dof.scale": 0.5
+    },
+    "ultra": {
+      "dof.kind": "bokeh",
+      "dof.scale": 1
+    }
+  },
+  "page": "docs/modern-rendering/frame.md"
+}

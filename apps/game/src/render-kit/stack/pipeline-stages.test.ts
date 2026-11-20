@@ -15,11 +15,13 @@ const mark = (
   slot
 });
 
-test('the slots run scene, volumetrics, godrays, bloom, output, display', () => {
+// spec: docs/modern-rendering/frame.md#how-features-plug-in
+test('the slots run scene, volumetrics, godrays, resolve, bloom, output, display', () => {
   expect([...STAGE_SLOTS]).toEqual([
     'scene',
     'volumetrics',
     'godrays',
+    'resolve',
     'bloom',
     'output',
     'display'
@@ -34,14 +36,18 @@ test('stages run by slot and then by insertion, whatever the order they were add
     mark('output', 'output'),
     mark('bloom-b', 'bloom'),
     mark('scene', 'scene'),
-    mark('bloom-a', 'bloom')
+    mark('bloom-a', 'bloom'),
+    mark('taau', 'resolve')
   ]) {
     expect(stages.add(stage)).toBeUndefined();
   }
 
-  expect(stages.compose('', null)).toBe('>scene>bloom-b>bloom-a>output>fxaa');
+  expect(stages.compose('', null)).toBe(
+    '>scene>taau>bloom-b>bloom-a>output>fxaa'
+  );
   expect(stages.list().map(({ id }) => id)).toEqual([
     'scene',
+    'taau',
     'bloom-b',
     'bloom-a',
     'output',

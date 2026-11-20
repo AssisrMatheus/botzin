@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": false,
+  "cite": {
+    "classic": "The original has no motion blur: docs/adr/0015-renderer-pipeline-seams.md Decision 3 (no stage)",
+    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
+    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal"
+  },
+  "control": "slider",
+  "id": "motionBlur",
+  "label": "Motion blur amount",
+  "levels": {
+    "classic": {
+      "motionBlur.amount": 0
+    },
+    "high": {
+      "motionBlur.amount": 0
+    },
+    "low": {
+      "motionBlur.amount": 0
+    },
+    "medium": {
+      "motionBlur.amount": 0
+    },
+    "ultra": {
+      "motionBlur.amount": 0
+    }
+  },
+  "page": "docs/modern-rendering/frame.md",
+  "range": {
+    "max": 1,
+    "min": 0,
+    "step": 0.05
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": false,
+  "cite": {
+    "classic": "The mission's own visibleDistance (scale 1): docs/research/sky-water.md; bin:0x5cd630",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "slider",
+  "id": "viewDistance",
+  "label": "View distance",
+  "levels": {
+    "classic": {
+      "view.distanceScale": 1
+    },
+    "high": {
+      "view.distanceScale": 1.25
+    },
+    "low": {
+      "view.distanceScale": 0.75
+    },
+    "medium": {
+      "view.distanceScale": 1
+    },
+    "ultra": {
+      "view.distanceScale": 1.5
+    }
+  },
+  "page": "docs/modern-rendering/fog.md",
+  "range": {
+    "max": 2,
+    "min": 0.5,
+    "step": 0.05
+  }
+}

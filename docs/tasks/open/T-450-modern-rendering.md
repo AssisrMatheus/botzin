@@ -1,0 +1,145 @@
+# T-450: Modern rendering (milestone, parent)
+
+- **Goal:** G1
+- **Agent:** re-architect (one Opus agent per phase; orchestrator: main loop)
+- **Oracle:** every phase's own oracle (a feature scene, the kitchen-sink scene or a match; frame checks and
+  Inspector timings), then the closing phase T-466 (all-max frame at 2560x1440 on the host, allocation profile,
+  one batched Opus validator)
+- **Attempts:** 0/3
+- **Depends on:** T-132 (done), T-360 (done)
+
+## Objective
+
+Build the Modern preset's rendering from [`docs/modern-rendering/`](../../modern-rendering/index.md) (the oracle), in
+phases, with every graphics setting a lever that will later be a user setting.
+
+## Where the work happens
+
+- Branch `modern-rendering`, integration worktree `work/wt/modern` (sparse: `apps packages tooling docs patches`).
+  Nothing lands on `main` until the owner merges. Other work is running on `main` in the shell and the UI components.
+- Base phases run one at a time in the integration worktree. Parallel phases each get a scope-only worktree
+  `work/wt/modern-<phase>` on branch `modern/<phase>` cut from `modern-rendering`; the orchestrator merges.
+- Ids reserved for this milestone, so they cannot collide with `main`: tasks T-450 to T-479, ADRs 0050 to 0059.
+
+## Scope rules (owner, 2026-11-20)
+
+- **Touch only the engine and the three.js canvas path:** `apps/game/src/{engine,render-kit,renderer,scenes,debug}`,
+  `apps/game/e2e`, `packages/graphics-presets`, `packages/levers`, `docs/`. **Never** `apps/game/src/shell`,
+  `src/pages`, `packages/ui*`, `packages/design-system`, `packages/i18n`, `apps/storybook`.
+- **The simulation is not touched.** Rendering and simulation stay decoupled. If a phase finds the frame lacks a
+  value rendering needs, it writes the need under "Questions" here and carries on with a render-side lever. The sky
+  state in the simulation (roadmap M-19 `SkySetting`, `SetSky`) is therefore deferred: sun, wind, clouds and
+  weather are render-side levers for now.
+- **No settings UI.** Settings are Inspector levers and console commands only (INV-LEVERS-001, INV-LEVERS-002).
+- **Classic is a level of every setting that fits** (owner, replaces "Classic is not a level" in
+  `quality-tiers.md`): levels run `classic`, `low`, `medium`, `high`, `ultra`; `classic` is exactly the original
+  game and today's port. Every setting at `classic` is the Classic preset; players mix levels freely.
+- **Ultra is the most we support, not realism.** The look is the reference frames'
+  ([`reference-frame.md`](../../modern-rendering/reference-frame.md), `vendor/render-captures/`, exports under
+  `work/modern-rendering/`).
+- **Target: about 70 to 80 fps at 2560x1440 on the host (RTX 3070) with everything at its highest level**, shadows
+  allowed at medium to high (replaces the 60 fps all-on rule's number in `frame.md`).
+- **Allocation:** canvas rule of `AGENTS.md`; profiled only between grouped phases, never blocking a phase.
+
+## Settings (levers now, user settings later)
+
+The settings phase (T-451) decides what each level drives and writes it into `quality-tiers.md`:
+
+| Control  | Setting                                                                                                  |
+| -------- | -------------------------------------------------------------------------------------------------------- |
+| Check    | Dynamic resolution; Limit fps; Chromatic aberration; Lens distortion                                     |
+| Slider   | Target resolution (dynamic off); Target fps; Camera FOV; Camera shake; Motion blur amount; Resample      |
+|          | sharpness; Bloom intensity; View distance                                                                |
+| Dropdown | Anti-aliasing; Depth effects (depth of field); Texture filtering; Shadow quality; Liquid quality (water, |
+|          | acid, lava); Reflection quality; AO quality; GI quality; Volumetrics quality; Particle quality           |
+
+## Validation
+
+1. A **feature scene** per element (a body of water for water, and so on).
+2. The **kitchen-sink scene**: world_1, a bot, a particle emitter, everything laid out statically and driven by
+   levers (sun, wind, clouds, lighting), no match simulation.
+   **One kitchen sink per element family (owner, 2026-11-20)**, each on a map that has the element, built by T-452
+   as one scene parameterised by map: the base one on world_1 (water), a **thunderstorm** one (swamp or deadcolony:
+   lightning, storm fog, in-cloud flashes), a **lava** one (world_4: magma, hot rock, glow) and an **acid** one
+   (metalworld_2). Each lays out the map's own elements plus the bot and the emitter, with levers to trigger what
+   the match would (a strike, a flash).
+3. A **match**, like the e2e run.
+
+The Classic goldens and the default e2e compare Classic and are not this milestone's oracle; a phase must not change
+what Classic draws (every setting at `classic`). Validate in batches, with the Inspector, serialized timings and
+logs; Needle tools and Claude in Chrome are available for real-GPU timing.
+
+## Phases
+
+Base, one at a time (each depends on the one before):
+
+| Task  | Phase                                                                                                     |
+| ----- | --------------------------------------------------------------------------------------------------------- |
+| T-451 | Settings and seams: ADR 0050 (amends 0018), per-setting levels with `classic`, resolver, level files,     |
+|       | `graphics.*` levers and console commands, the `lighting` context seam and the `resolve` slot              |
+| T-452 | Validation base: kitchen-sink scene, feature-scene scaffold, sky/sun/wind levers, serialized GPU timings, |
+|       | a `--mode modern` harness that captures frames and timings per settings mix                               |
+| T-453 | Frame backbone: HDR scene pass with MRT (output, emissive, velocity), pre-pass (depth, normal), depth     |
+|       | pyramid, the real-time lighting model in every material (sun, no shadows yet, baked term off)             |
+
+Wave A, in parallel after T-453:
+
+| Task  | Phase                                                                                                    |
+| ----- | -------------------------------------------------------------------------------------------------------- |
+| T-454 | Sun shadows: cascades, filters, static sun shadow / terrain horizon, contact shadows (M-02, M-13)        |
+| T-455 | Analytic fog: height layers, sun in-scatter, underwater medium (M-05)                                    |
+| T-456 | Resolve and resolution: MSAA/FXAA/TRAA/TAAU, FSR 1 and sharpness, dynamic resolution, target resolution, |
+|       | fps limit and target (M-06, M-07)                                                                        |
+| T-457 | Output and lens: ADR 0051 tone curve and grade, bloom intensity, chromatic aberration, lens distortion,  |
+|       | motion blur, depth of field, camera FOV and shake (M-12)                                                 |
+
+Wave B, in parallel after wave A:
+
+| Task  | Phase                                                                                                      |
+| ----- | ---------------------------------------------------------------------------------------------------------- |
+| T-458 | Ambient: sky ambient, static BVH, sky visibility, rebake scheduler, screen-space AO (M-03, M-04; T-317 to  |
+|       | T-320)                                                                                                     |
+| T-459 | Reflections: sky cube, screen-space march, depth-pyramid march, planar fallback (M-08, M-15)               |
+| T-460 | Sky and clouds, with render-side sky-state levers (M-18, the render half of M-19)                          |
+| T-461 | Liquids: the Modern water surface (waves, foam, flow, ripples, refraction, absorption, caustics), acid and |
+|       | lava (M-17)                                                                                                |
+
+Wave C, in parallel after wave B:
+
+| Task  | Phase                                                                                      |
+| ----- | ------------------------------------------------------------------------------------------ |
+| T-462 | Volumetrics: light shafts, the froxel fog volume, god rays, local fog volumes (M-09, M-10) |
+| T-463 | Local lights and emissives (M-11, M-21)                                                    |
+| T-464 | Probe GI and screen-space bounce (M-14, M-16; T-321)                                       |
+| T-465 | Particles, GPU skinning, texture filtering, view distance, weather (M-20)                  |
+
+Closing:
+
+| Task  | Phase                                                                                                  |
+| ----- | ------------------------------------------------------------------------------------------------------ |
+| T-466 | All-max frame at 1440p measured and tuned to the target, allocation profile, restart memory, docs, the |
+|       | batched validator, handoff                                                                             |
+
+Each phase agent files its own child task file from `template.md` (id above) with a PASS/FAIL oracle, works only its
+phase, appends its Attempt log, and leaves the tree for the orchestrator to review and commit.
+
+## Notes / evidence
+
+- The docs name three.js r186; the installed version is r187. A phase checks every three.js fact against
+  `apps/game/node_modules/three/` and corrects the page it follows.
+
+## Questions
+
+- 2026-11-20 (T-451): `shell/Game.tsx` builds `window.botzin` from a fixed key list (`match`, `net`, `resources`), so a
+  seam a scene exposes at `create` is missing on the first load. T-451 re-exposes `graphics` on the match's first frame;
+  spreading every exposed seam into the handle (one line in the shell, outside this milestone's scope) would remove the
+  workaround.
+
+## Attempt log
+
+### T-451 (re-architect, 2026-11-20)
+
+Settings and seams built: ADR 0050, `quality-tiers.md` rewritten for the 22 settings with `classic` levels, level files,
+resolver and rules in `packages/graphics-presets`, `graphics.<setting>` levers and `window.botzin.graphics`, the
+`lighting` contribution seam and the `resolve` slot. READY FOR VALIDATION; details in
+[`T-451`](T-451-modern-settings-and-seams.md).

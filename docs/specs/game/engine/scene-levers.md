@@ -40,6 +40,13 @@ contract, the registry and the console commands are on the levers page.
   reload is a debug action; no check reads the panel after one). Today the match also binds the render-kit groups it
   drives (`skyBans`, `skyClouds`, `bloom`, `tone`, `grade`, `missionAreaWall`) because it still owns the pipeline; they
   move to the engine's list when an engine-owned stack exists.
+- **The `graphics` group (ADR 0050, T-451).** `withLevers` also binds `graphics` (`render-kit/stack/graphics-levers.ts`,
+  `bindGraphicsLevers`) over the world's settings (`MatchWorld.graphics`), on the same scope's disposer; it is not in
+  `MATCH_LEVER_GROUPS` because it binds a per-match object, not a module record. The debug seam builds
+  `window.botzin.graphics` (`debug/graphics-commands.ts`) and the definition exposes it as `graphics` at `create` and
+  once more on the scene's first frame: the page builds `window.botzin` from its own key list after the load resolves
+  (`shell/Game.tsx`, out of the milestone's scope), so a seam exposed at `create` alone would be missing on the first
+  load (T-450, "Questions").
 
 ## Covers
 

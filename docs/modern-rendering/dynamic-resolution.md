@@ -70,12 +70,13 @@ Render scale is either automatic or set by the user, never both. The user picks 
 
 - **Levers now, a settings screen later.** Until the settings screen exists, the mode, the fixed scale and the
   target frame rate are levers, set through the debug console like every other lever (INV-LEVERS-001):
-  `graphics.render.scaleMode`, `graphics.render.scale`, `graphics.dynamicResolution.targetFps` (names follow the
-  existing `graphics.dynamicResolution.forceStep`; the task that adds them lists them in
-  `architecture/levers.md`). The settings screen later writes the same three values; nothing else changes.
+  the settings levers `graphics.dynamicResolution`, `graphics.targetResolution` and `graphics.targetFps` (ADR 0050;
+  [`quality-tiers.md`](quality-tiers.md#levers)); the controller's own parameters (bounds, `forceStep`) go in a
+  `dynamicResolution` group, since a lever path has one dot. The settings screen later writes the same values.
 - **The target is the user's.** Auto holds the frame rate the user asked for, not a rate the game picked. A target
-  above the display's refresh rate is held at the refresh rate, since no frame can be shown sooner. The default is
-  60, the rate the all-on rule is judged at ([`frame.md`](frame.md), "The all-on rule").
+  above the display's refresh rate is held at the refresh rate, since no frame can be shown sooner. The `classic`
+  value is 60 (read by nothing while Dynamic resolution and Limit fps are off); `ultra` is 75, inside the owner's 70
+  to 80 fps target ([`frame.md`](frame.md), "The all-max rule").
 - **Switching is live.** Auto to Fixed keeps the scale the controller was at until the user moves it; Fixed or Off
   to Auto starts the controller from the current scale with an empty window. A mode change is at most one
   reallocation of the scaled targets.

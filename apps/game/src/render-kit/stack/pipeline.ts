@@ -2,7 +2,7 @@
 // stages may transform it, and an explicit `renderOutput` stage does the tone mapping and the encode. No effect is
 // enabled yet; each future effect (volumetrics, god rays, bloom, an anti-aliasing pass) is one stage in its slot and
 // edits no other stage. Nothing outside this file calls `renderer.render(scene, camera)` for the match frame.
-import { type pass, renderOutput } from 'three/tsl';
+import { context as contextNode, type pass, renderOutput } from 'three/tsl';
 import {
   type Camera,
   type ColorSpace,
@@ -16,10 +16,12 @@ import {
 } from 'three/webgpu';
 
 import type { BloomParams } from './features/bloom.ts';
+import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
 import { createAdditivePass } from './features/additive-pass.ts';
 import { FEATURES } from './features/registry.ts';
+import { createLightingContributions } from './lighting-contributions.ts';
 import { createOverlayLayers } from './overlay-layers.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
 
@@ -116,6 +118,9 @@ export const createPipeline = ({
   // select of a 1x1 texture, and every scene has the same graph, so two scenes with one preset still draw alike.
   const overlays = createOverlayLayers();
   const stages = createStageList<Node, StageContext>();
+  // The `lighting` seam (ADR 0050 Decision 4): features that feed the scene pass's materials. Empty in Classic, so the
+  // pass keeps `contextNode = null` and draws exactly as before.
+  const contributions = createLightingContributions();
   const pipeline = new RenderPipeline(renderer);
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
@@ -142,9 +147,35 @@ export const createPipeline = ({
     pipeline.needsUpdate = true;
   };
 
+  /** Puts the merged contributions on the scene pass (or none), and asks it to rebuild its merged context. */
+  const applyLighting = () => {
+    const merged = contributions.merge();
+    const scenePass = chain.feature.scenePass;
+
+    scenePass.contextNode =
+      merged === undefined ? null : contextNode(merged);
+    // `PassNode._getContextNode` keys its cache on the pass's version (r187 `PassNode.js:973`).
+    scenePass.needsUpdate = true;
+  };
+
   rebuild();
 
   return {
+    /**
+     * Adds a `lighting` contribution to the scene pass's context, in its slot's order, and rebuilds the graph; a
+     * duplicate id or a clashing context key is an error and changes nothing.
+     */
+    // spec: docs/modern-rendering/frame.md#how-features-plug-in
+    addLighting: (contribution: LightingContribution) => {
+      const failure = contributions.add(contribution);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
     /** Adds a stage in its slot (disabled stages are left out of the graph); a duplicate id is an error. */
     addStage: (stage: PipelineStage) => {
       const failure = stages.add(stage);
@@ -179,7 +210,11 @@ export const createPipeline = ({
         type: typeName(chain.feature.scenePass.renderTarget.texture.type)
       },
       slots: [...STAGE_SLOTS],
-      stages: stages.list()
+      stages: stages.list(),
+      // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
+      ...(contributions.list().length > 0
+        ? { lightingContributions: contributions.list() }
+        : {})
     }),
     /** Frees the pass target, the pipeline quad and the stage nodes. */
     dispose: () => {
@@ -201,6 +236,17 @@ export const createPipeline = ({
       output: outputFeature.ownedResources(),
       scene: chain.feature.ownedResources()
     }),
+    /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
+    removeLighting: (id: string) => {
+      const failure = contributions.remove(id);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
     /** Drops an optional stage and rebuilds the output node; a required stage or an unknown id is an error. */
     removeStage: (id: string) => {
       const failure = stages.remove(id);

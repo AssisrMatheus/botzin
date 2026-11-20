@@ -31,6 +31,15 @@ what they return, and drives it from its own `frame`. The kit decides how things
   scene passes the Classic preset and gets the match's lighting, fog model, tone mapping and output.
 - A scene may pass a different preset (a menu that wants a softer look). It never patches the stack after building it;
   a variant is a preset value.
+- **Settings and seams (ADR 0050, T-451).** A scene's per-setting graphics state is `createGraphicsSettings({ device,
+target: pipeline })` (`render-kit/stack/graphics-settings.ts`): it starts with every setting at `classic` (the Classic
+  preset the stack was built with), resolves a change through `@botzin/graphics-presets` once per change, and applies
+  only the built part through `pipeline.setFeatures` (today, Bloom intensity); the rest is reported `not-built`
+  ([`modern-rendering/quality-tiers.md`](../../../modern-rendering/quality-tiers.md#levers)). The pipeline's slots are
+  `scene`, `volumetrics`, `godrays`, `resolve`, `bloom`, `output`, `display`, and a `lighting` feature adds a context
+  contribution to the scene pass (`pipeline.addLighting`, `lighting-contributions.ts`) instead of a stage
+  ([`modern-rendering/frame.md`](../../../modern-rendering/frame.md#how-features-plug-in)). With no contribution and
+  every setting at `classic`, `describe()` lists no contributions and the frame is the Classic frame.
 - Each scene has its own stack instance, because the pipeline holds per-scene render targets. The compiled pipelines
   behind it are shared through the one renderer ([engine-and-scene.md](engine-and-scene.md#one-renderer-per-page)).
 

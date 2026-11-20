@@ -1,0 +1,87 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "The original's linear distance fog, bans and cloud layers: docs/research/sky-water.md; bin:0x5cd630,0x5df840",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "volumetricsQuality",
+  "label": "Volumetrics quality",
+  "levels": {
+    "classic": {
+      "clouds.kind": "classic",
+      "fog.evaluator": "classic",
+      "fog.maxLayers": null,
+      "fog.model": "original",
+      "fog.volumeGrid": null,
+      "fog.volumeHistory": null,
+      "fog.volumeLamps": false,
+      "fog.volumeNoise": false,
+      "shafts.kind": null,
+      "shafts.scale": null,
+      "shafts.steps": null,
+      "volumetricShadow.mapSize": null
+    },
+    "high": {
+      "clouds.kind": "slab-map",
+      "fog.evaluator": "volume",
+      "fog.maxLayers": 4,
+      "fog.model": "layers",
+      "fog.volumeGrid": [96, 54, 64],
+      "fog.volumeHistory": 0.9,
+      "fog.volumeLamps": false,
+      "fog.volumeNoise": false,
+      "shafts.kind": "volume",
+      "shafts.scale": null,
+      "shafts.steps": null,
+      "volumetricShadow.mapSize": 1024
+    },
+    "low": {
+      "clouds.kind": "layer",
+      "fog.evaluator": "closed-form",
+      "fog.maxLayers": 2,
+      "fog.model": "layers",
+      "fog.volumeGrid": null,
+      "fog.volumeHistory": null,
+      "fog.volumeLamps": false,
+      "fog.volumeNoise": false,
+      "shafts.kind": null,
+      "shafts.scale": null,
+      "shafts.steps": null,
+      "volumetricShadow.mapSize": null
+    },
+    "medium": {
+      "clouds.kind": "layer-march",
+      "fog.evaluator": "march",
+      "fog.maxLayers": 3,
+      "fog.model": "layers",
+      "fog.volumeGrid": null,
+      "fog.volumeHistory": null,
+      "fog.volumeLamps": false,
+      "fog.volumeNoise": false,
+      "shafts.kind": "march",
+      "shafts.scale": 0.25,
+      "shafts.steps": 16,
+      "volumetricShadow.mapSize": 512
+    },
+    "ultra": {
+      "clouds.kind": "slab-march",
+      "fog.evaluator": "volume",
+      "fog.maxLayers": 6,
+      "fog.model": "layers",
+      "fog.volumeGrid": [160, 90, 128],
+      "fog.volumeHistory": 0.95,
+      "fog.volumeLamps": true,
+      "fog.volumeNoise": true,
+      "shafts.kind": "volume",
+      "shafts.scale": null,
+      "shafts.steps": null,
+      "volumetricShadow.mapSize": 1024
+    }
+  },
+  "page": "docs/modern-rendering/volumetrics.md"
+}

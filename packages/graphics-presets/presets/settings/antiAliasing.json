@@ -1,0 +1,42 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "MSAA 4 in the scene pass, no AA stage: apps/game/src/engine/webgpu.ts antialias; packages/graphics-presets/presets/classic.json render.msaaSamples",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "antiAliasing",
+  "label": "Anti-aliasing",
+  "levels": {
+    "classic": {
+      "aa.kind": null,
+      "aa.upscale": null,
+      "render.msaaSamples": 4
+    },
+    "high": {
+      "aa.kind": "taau",
+      "aa.upscale": null,
+      "render.msaaSamples": 0
+    },
+    "low": {
+      "aa.kind": null,
+      "aa.upscale": "fsr1",
+      "render.msaaSamples": 4
+    },
+    "medium": {
+      "aa.kind": "smaa",
+      "aa.upscale": "fsr1",
+      "render.msaaSamples": 4
+    },
+    "ultra": {
+      "aa.kind": "traa",
+      "aa.upscale": null,
+      "render.msaaSamples": 0
+    }
+  },
+  "page": "docs/modern-rendering/temporal-aa.md"
+}

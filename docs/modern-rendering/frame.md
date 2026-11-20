@@ -162,20 +162,25 @@ texture and every material to change its depth function, so it is measured befor
 
 ## How features plug in
 
-ADR 0018 Decision 2 gives every feature one interface (`apps/game/src/renderer/features/feature.ts`) and one seam.
-The Modern frame needs three things from that contract. The first exists; the other two are amendments this spec
-proposes ([`roadmap.md`](roadmap.md), "Decisions that need an ADR").
+ADR 0018 Decision 2 gives every feature one interface (`apps/game/src/render-kit/stack/features/feature.ts`) and one
+seam. The Modern frame needs three things from that contract; ADR 0050 Decision 4 records the two amendments, built in
+T-451.
 
 1. **Stages after the scene pass** (exists): a feature returns a stage `{ id, slot, build( previous ) }`. Light
    shafts, the resolve, bloom and sharpening are stages.
-2. **Inputs before the scene pass** (new): AO, GI, contact shadows and the fog volume are not transformations of the
-   scene colour. They are textures the scene pass's materials read. A feature with seam `lighting` returns a
-   `context` contribution instead of a stage, and the scene-pass feature merges the contributions into
-   `scenePass.contextNode` in a fixed order. This replaces ADR 0018 Decision 2.3's description of the `lighting`
-   slot as a colour stage.
-3. **A `resolve` slot** (new) between `godrays` and `bloom`, in linear HDR, for the temporal resolve. Bloom and the
-   tone curve must see the anti-aliased, upscaled image ("temporal AA is a firewall", `karis-2014-taa`). The slot list
-   becomes `scene`, `lighting`, `volumetrics`, `godrays`, `resolve`, `bloom`, `output`, `display`.
+2. **Inputs before the scene pass** (built, T-451): AO, GI, contact shadows and the fog volume are not
+   transformations of the scene colour. They are inputs the scene pass's materials read. A feature with seam
+   `lighting` returns a **context contribution** (`LightingFeatureInstance`) instead of a stage: the context hooks
+   three.js r187 calls while it builds a material (`getAO`, `NodeMaterial.js:1066`; `getGI`, `:1034`; `getShadow`,
+   `AnalyticLightNode.js:233`) or named values. The pipeline (`pipeline.addLighting` / `removeLighting`) merges the
+   contributions into `scenePass.contextNode` (`PassNode.js:354`, merged with the renderer's at `:970-984`) in the
+   fixed order `shadow`, `ao`, `gi`, `volume` (`lighting-contributions.ts`); `getAO` and `getGI` chain in that order,
+   any other key has one owner. With no contribution the pass keeps no context node, the Classic frame. There is no
+   `lighting` slot: this replaces ADR 0018 Decision 2.3.
+3. **A `resolve` slot** (built, T-451) between `godrays` and `bloom`, in linear HDR, for the temporal resolve and the
+   FSR 1 upscale. Bloom and the tone curve must see the anti-aliased, upscaled image ("temporal AA is a firewall",
+   `karis-2014-taa`). The slot list is `scene`, `volumetrics`, `godrays`, `resolve`, `bloom`, `output`, `display`
+   (`pipeline-stages.ts` `STAGE_SLOTS`).
 
 | Feature                 | Seam         | Contributes                                                         | `apply` when a value changes                                                |
 | ----------------------- | ------------ | ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -301,7 +306,17 @@ reference host (RTX 3070 at reference clocks) at 1920x1080 output, so `test:perf
   minus off, per level
   (ADR 0018 Decision 6). Classic's numbers must not move when a Modern feature is added.
 
-### The all-on rule (owner, 2026-11-17)
+### The all-max rule (owner, 2026-11-20; was the all-on rule of 2026-11-17)
+
+**Every setting at its highest level, together, holds about 70 to 80 fps at 2560x1440 output on the host (RTX 3070),
+with Shadow quality allowed at `medium` or `high` for this check** (owner, 2026-11-20; T-450, "Scope rules"; ADR 0050
+Decision 6). That is 12.5 to 14.3 ms per frame for the GPU, the CPU and the browser's compositor, and it replaces the
+60 fps (16.7 ms) number of the rule below, whose reasoning otherwise stands. Restated: the all-max frame is budgeted at
+1440p at **8.5 ms of GPU** (proposal, leaving about 4 to 5 ms), about 4.8 ms at 1080p for a cost that is all per
+pixel; the `modern-all-max` check below holds the 95th-percentile frame at or under 14.3 ms with Automatic render scale
+at or above the 0.77 step. T-466 measures it and restates the `ultra` row.
+
+The earlier rule, kept for its reasoning:
 
 Every setting at its highest level, together, holds a reasonably stable 60 fps **on the host (RTX 3070) at
 2560x1440 output** (owner, 2026-11-17): 16.7 ms per frame for the GPU, the CPU and the browser's compositor.
@@ -327,7 +342,7 @@ What that means for the table above, whose rows are stated at 1920x1080 for `tes
 - **Dynamic resolution is the safety valve, not the plan.** Render scale Automatic may step down to hold the rate
   ([`dynamic-resolution.md`](dynamic-resolution.md)); the budget is still stated at a fixed 100% scale, so the valve
   absorbs spikes and slower machines instead of hiding a feature that is too expensive.
-- **Check (proposal).** A `test:perf` scenario `modern-all-on`: every setting at its highest level on world_1 at
+- **Check (proposal, numbers restated above).** A `test:perf` scenario `modern-all-max`: every setting at its highest level on world_1 at
   2560x1440 output on the host. At a fixed 100% render scale the frame's GPU time is at most 10 ms; with Automatic
   the controller stays at or above the 0.77 step and the 95th-percentile frame time is at most 16.7 ms.
 - **Not an invariant yet.** The owner keeps this and the screen-space rule as rules of these pages until the Modern
@@ -357,3 +372,9 @@ Taken from ADR 0018 Decisions 3, 5 and 6, so a feature page lists only what it a
 5. A frame check the feature page defines: a numeric property of a rendered frame that is true only when the feature
    works (for example, mean luminance inside a known shadow against outside it). Frames are inspected by eye once
    before a tolerance is accepted (owner rule on re-blessed frames).
+
+## Covers
+
+- `apps/game/src/render-kit/stack/pipeline-stages.ts` the slots, `resolve` among them
+- `apps/game/src/render-kit/stack/lighting-contributions.ts` the `lighting` seam's contribution list and merge order
+- `apps/game/src/render-kit/stack/features/feature.ts` the feature contract and `LightingFeatureInstance`

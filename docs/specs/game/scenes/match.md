@@ -83,6 +83,8 @@ The map world takes its numbers through the `WORLD_*` cells of `render-kit/world
 the detail height, the frame's milliseconds), so no double is passed boxed: `statics.update` reads the detail height and
 `projectedShadows.update` the milliseconds from the cells. The debug switches (`fogStart`, `fullTerrain`,
 `interiorHazeOnly`, `skyCloudPreview`, `preset`) are params of the match (`readWorldSwitches`); the world reads no URL.
+The world also holds the per-setting graphics state over its pipeline (`graphics`, ADR 0050), created right after the
+render stack with every setting at `classic`; it changes nothing until a lever or command sets a setting.
 
 ## Params
 
@@ -395,7 +397,8 @@ the moment it is held. See the task's Questions.
 ## The debug seam
 
 `scenes/match/debug-seam.ts` builds the members the browser tests read (the shape of `apps/game/e2e/match-seam.ts` is
-unchanged) from the match's pieces; it decides no rule.
+unchanged) from the match's pieces; it decides no rule. It also builds the `graphics` commands (`window.botzin.graphics`,
+ADR 0050) over the world's settings.
 
 ## Covers
 

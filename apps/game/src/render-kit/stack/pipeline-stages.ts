@@ -1,11 +1,17 @@
 // The ordered, toggleable stage list of the match render pipeline (ADR 0015, decision 3). Pure data and ordering:
 // it imports no three.js, so Bun tests run it without a GPU. `pipeline.ts` gives the stages their TSL nodes.
 
-/** The fixed slots, in the order they run. */
+/**
+ * The fixed slots, in the order they run. `resolve` (ADR 0050 Decision 4) holds the temporal resolve and upscale in
+ * linear HDR, so bloom and the tone curve see the anti-aliased image. AO, GI, contact shadows and the fog volume are
+ * not slots: they are `lighting` context contributions the scene pass reads (`lighting-contributions.ts`).
+ */
+// spec: docs/modern-rendering/frame.md#how-features-plug-in
 export const STAGE_SLOTS = [
   'scene',
   'volumetrics',
   'godrays',
+  'resolve',
   'bloom',
   'output',
   'display'

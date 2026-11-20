@@ -1,0 +1,82 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "The mission Sun's flat ambient and the baked lightmap: docs/research/world-lighting.md T-093",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "giQuality",
+  "label": "GI quality",
+  "levels": {
+    "classic": {
+      "ambient.model": "classic",
+      "gi.bounces": null,
+      "gi.kind": null,
+      "gi.probeLayers": null,
+      "gi.probeSpacing": null,
+      "gi.raysPerProbe": null,
+      "gi.storage": null,
+      "skyVisibility.bend": null,
+      "skyVisibility.enabled": false,
+      "skyVisibility.rays": null,
+      "skyVisibility.resolution": null
+    },
+    "high": {
+      "ambient.model": "sh",
+      "gi.bounces": 2,
+      "gi.kind": "probes",
+      "gi.probeLayers": 3,
+      "gi.probeSpacing": 8,
+      "gi.raysPerProbe": 64,
+      "gi.storage": "sh",
+      "skyVisibility.bend": 1,
+      "skyVisibility.enabled": true,
+      "skyVisibility.rays": 32,
+      "skyVisibility.resolution": 2
+    },
+    "low": {
+      "ambient.model": "hemisphere",
+      "gi.bounces": null,
+      "gi.kind": null,
+      "gi.probeLayers": null,
+      "gi.probeSpacing": null,
+      "gi.raysPerProbe": null,
+      "gi.storage": null,
+      "skyVisibility.bend": 0,
+      "skyVisibility.enabled": true,
+      "skyVisibility.rays": 16,
+      "skyVisibility.resolution": 1
+    },
+    "medium": {
+      "ambient.model": "sh",
+      "gi.bounces": null,
+      "gi.kind": null,
+      "gi.probeLayers": null,
+      "gi.probeSpacing": null,
+      "gi.raysPerProbe": null,
+      "gi.storage": null,
+      "skyVisibility.bend": 0.5,
+      "skyVisibility.enabled": true,
+      "skyVisibility.rays": 32,
+      "skyVisibility.resolution": 1
+    },
+    "ultra": {
+      "ambient.model": "sh",
+      "gi.bounces": 3,
+      "gi.kind": "probes",
+      "gi.probeLayers": 3,
+      "gi.probeSpacing": 4,
+      "gi.raysPerProbe": 128,
+      "gi.storage": "octahedral",
+      "skyVisibility.bend": 1,
+      "skyVisibility.enabled": true,
+      "skyVisibility.rays": 64,
+      "skyVisibility.resolution": 2
+    }
+  },
+  "page": "docs/modern-rendering/global-illumination.md"
+}

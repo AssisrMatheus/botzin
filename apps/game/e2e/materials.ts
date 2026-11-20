@@ -260,12 +260,13 @@ export const materialChecks = async (browser: Browser, url: string) => {
   const optional = pipeline?.stages.filter((stage) => !stage.required) ?? [];
 
   add(
-    'pipeline: the slots run scene, volumetrics, godrays, bloom, output, display',
+    'pipeline: the slots run scene, volumetrics, godrays, resolve, bloom, output, display',
     JSON.stringify(pipeline?.slots) ===
       JSON.stringify([
         'scene',
         'volumetrics',
         'godrays',
+        'resolve',
         'bloom',
         'output',
         'display'

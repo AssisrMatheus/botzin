@@ -1,0 +1,52 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "The original's water reflection: docs/research/sky-water.md",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "reflectionQuality",
+  "label": "Reflection quality",
+  "levels": {
+    "classic": {
+      "reflections.maxSteps": null,
+      "reflections.planarScale": null,
+      "reflections.scale": null,
+      "reflections.skyCubeSize": null,
+      "reflections.water": "classic"
+    },
+    "high": {
+      "reflections.maxSteps": 64,
+      "reflections.planarScale": null,
+      "reflections.scale": 0.5,
+      "reflections.skyCubeSize": 128,
+      "reflections.water": "screen-hiz"
+    },
+    "low": {
+      "reflections.maxSteps": null,
+      "reflections.planarScale": null,
+      "reflections.scale": null,
+      "reflections.skyCubeSize": 32,
+      "reflections.water": "sky"
+    },
+    "medium": {
+      "reflections.maxSteps": 12,
+      "reflections.planarScale": null,
+      "reflections.scale": 0.5,
+      "reflections.skyCubeSize": 64,
+      "reflections.water": "screen"
+    },
+    "ultra": {
+      "reflections.maxSteps": 128,
+      "reflections.planarScale": 0.5,
+      "reflections.scale": 1,
+      "reflections.skyCubeSize": 128,
+      "reflections.water": "screen+planar"
+    }
+  },
+  "page": "docs/modern-rendering/reflections.md"
+}

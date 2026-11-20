@@ -1,0 +1,32 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": false,
+  "cite": {
+    "classic": "Classic draws once per display refresh (requestAnimationFrame), no cap: apps/game/src/engine/ loop",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "toggle",
+  "id": "limitFps",
+  "label": "Limit fps",
+  "levels": {
+    "classic": {
+      "frame.limitFps": false
+    },
+    "high": {
+      "frame.limitFps": false
+    },
+    "low": {
+      "frame.limitFps": true
+    },
+    "medium": {
+      "frame.limitFps": false
+    },
+    "ultra": {
+      "frame.limitFps": false
+    }
+  },
+  "page": "docs/modern-rendering/dynamic-resolution.md"
+}

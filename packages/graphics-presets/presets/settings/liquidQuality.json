@@ -1,0 +1,62 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "The original's water, acid and lava: docs/research/sky-water.md; apps/game/src/render-kit/world/water.ts",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "liquidQuality",
+  "label": "Liquid quality",
+  "levels": {
+    "classic": {
+      "liquids.acidLava": "classic",
+      "water.caustics": false,
+      "water.fftSize": null,
+      "water.gridQuads": null,
+      "water.level": "classic",
+      "water.rippleWindow": null,
+      "water.waveCascades": 0
+    },
+    "high": {
+      "liquids.acidLava": "modern",
+      "water.caustics": false,
+      "water.fftSize": 256,
+      "water.gridQuads": 256,
+      "water.level": "high",
+      "water.rippleWindow": 512,
+      "water.waveCascades": 4
+    },
+    "low": {
+      "liquids.acidLava": "modern",
+      "water.caustics": false,
+      "water.fftSize": 128,
+      "water.gridQuads": null,
+      "water.level": "low",
+      "water.rippleWindow": null,
+      "water.waveCascades": 2
+    },
+    "medium": {
+      "liquids.acidLava": "modern",
+      "water.caustics": false,
+      "water.fftSize": 128,
+      "water.gridQuads": null,
+      "water.level": "medium",
+      "water.rippleWindow": 256,
+      "water.waveCascades": 3
+    },
+    "ultra": {
+      "liquids.acidLava": "modern",
+      "water.caustics": true,
+      "water.fftSize": 256,
+      "water.gridQuads": 384,
+      "water.level": "ultra",
+      "water.rippleWindow": 1024,
+      "water.waveCascades": 7
+    }
+  },
+  "page": "docs/modern-rendering/water.md"
+}

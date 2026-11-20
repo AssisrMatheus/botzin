@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "cite": {
+      "additionalProperties": false,
+      "properties": {
+        "classic": { "minLength": 1, "type": "string" },
+        "high": { "minLength": 1, "type": "string" },
+        "low": { "minLength": 1, "type": "string" },
+        "medium": { "minLength": 1, "type": "string" },
+        "ultra": { "minLength": 1, "type": "string" }
+      },
+      "required": ["classic", "low", "medium", "high", "ultra"],
+      "type": "object"
+    },
+    "level": {
+      "additionalProperties": { "$ref": "#/definitions/value" },
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)+$"
+      },
+      "type": "object"
+    },
+    "levels": {
+      "additionalProperties": false,
+      "properties": {
+        "classic": { "$ref": "#/definitions/level" },
+        "high": { "$ref": "#/definitions/level" },
+        "low": { "$ref": "#/definitions/level" },
+        "medium": { "$ref": "#/definitions/level" },
+        "ultra": { "$ref": "#/definitions/level" }
+      },
+      "required": ["classic", "low", "medium", "high", "ultra"],
+      "type": "object"
+    },
+    "value": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "minLength": 1, "type": "string" },
+        { "items": { "type": "number" }, "minItems": 1, "type": "array" }
+      ]
+    }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "built": {
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "items": { "enum": ["classic", "low", "medium", "high", "ultra"] },
+          "type": "array",
+          "uniqueItems": true
+        }
+      ]
+    },
+    "cite": { "$ref": "#/definitions/cite" },
+    "control": { "enum": ["dropdown", "slider", "toggle"] },
+    "id": { "pattern": "^[a-z][A-Za-z0-9]*$", "type": "string" },
+    "label": { "minLength": 1, "type": "string" },
+    "levels": { "$ref": "#/definitions/levels" },
+    "page": { "minLength": 1, "type": "string" },
+    "range": {
+      "additionalProperties": false,
+      "properties": {
+        "max": { "type": "number" },
+        "min": { "type": "number" },
+        "step": { "exclusiveMinimum": 0, "type": "number" }
+      },
+      "required": ["min", "max", "step"],
+      "type": "object"
+    }
+  },
+  "required": ["id", "label", "control", "page", "built", "levels", "cite"],
+  "title": "GraphicsSetting",
+  "type": "object"
+}

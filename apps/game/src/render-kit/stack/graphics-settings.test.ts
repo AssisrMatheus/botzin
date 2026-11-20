@@ -1,0 +1,134 @@
+import { classic } from '@botzin/graphics-presets/preset';
+import { SETTINGS } from '@botzin/graphics-presets/settings';
+import { createRegistry } from '@botzin/levers/registry';
+import { describe, expect, test } from 'bun:test';
+
+import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
+import { bindGraphicsLevers, graphicsLevers } from './graphics-levers.ts';
+import { createGraphicsSettings, readDeviceFacts } from './graphics-settings.ts';
+
+/** A pipeline stand-in that records each feature switch. */
+const fakeTarget = () => {
+  const calls: unknown[] = [];
+
+  return {
+    calls,
+    /** Records the switch; refuses a bloom strength of 1.5 to test the rollback. */
+    setFeatures: (features: { readonly bloom?: { strength: number } }) => {
+      calls.push(features);
+
+      return features.bloom?.strength === 1.5
+        ? new Error('refused by the pipeline')
+        : undefined;
+    }
+  };
+};
+
+// spec: docs/modern-rendering/quality-tiers.md#levers
+describe('the graphics settings of a render stack', () => {
+  test('they start at classic: the Classic preset, nothing reported, nothing applied', () => {
+    const target = fakeTarget();
+    const settings = createGraphicsSettings({ target });
+
+    expect(settings.current().preset).toEqual(classic);
+    expect(settings.report()).toEqual([]);
+    expect(target.calls).toEqual([]);
+  });
+
+  test('bloom intensity is built: it reaches the pipeline, and back to classic removes it', () => {
+    const target = fakeTarget();
+    const settings = createGraphicsSettings({ target });
+
+    expect(settings.set('bloomIntensity', 0.8)).toEqual([]);
+    expect(target.calls.at(-1)).toEqual({
+      bloom: { radius: 0.5, strength: 0.8, threshold: 0 }
+    });
+    expect(settings.toJSON().id).toBe('modern');
+    expect(settings.set('bloomIntensity', 'classic')).toEqual([]);
+    expect(target.calls.at(-1)).toEqual({});
+    expect(settings.toJSON().id).toBe('classic');
+  });
+
+  test('an unbuilt setting is accepted, kept and reported; a refused value or switch changes nothing', () => {
+    const target = fakeTarget();
+    const settings = createGraphicsSettings({ target });
+
+    expect(settings.set('shadowQuality', 'ultra')).toEqual([
+      { kind: 'not-built', setting: 'shadowQuality', value: 'ultra' }
+    ]);
+    expect(settings.get('shadowQuality')).toBe('ultra');
+    expect(settings.set('shadowQuality', 'epic')).toBeInstanceOf(Error);
+    expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
+    expect(settings.get('bloomIntensity')).toBe(0);
+    expect(settings.get('shadowQuality')).toBe('ultra');
+  });
+
+  test('the device facts come from the backend; a missing backend has no compute', () => {
+    expect(
+      readDeviceFacts({
+        backend: { compatibilityMode: false, isWebGPUBackend: true }
+      })
+    ).toEqual({ compatibility: false, compute: true });
+    expect(readDeviceFacts({})).toEqual({ compatibility: false, compute: false });
+  });
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#levers
+describe('the graphics lever group and console commands', () => {
+  test('one lever per setting, graphics.<setting>, each defaulting to its classic value', () => {
+    expect(graphicsLevers.name).toBe('graphics');
+    expect(graphicsLevers.levers.map((lever) => lever.path)).toEqual(
+      SETTINGS.map((setting) => `graphics.${setting.id}`)
+    );
+    expect(graphicsLevers.defaults).toMatchObject({
+      bloomIntensity: 0,
+      cameraFov: 90,
+      dynamicResolution: false,
+      shadowQuality: 'classic'
+    });
+  });
+
+  test('the registry sets a setting through the group and rolls back a refused write', async () => {
+    const registry = createRegistry();
+    const settings = createGraphicsSettings({ target: fakeTarget() });
+    const unbind = bindGraphicsLevers({ bind: registry.bind }, settings);
+
+    expect(
+      await registry.commands.set('graphics.aoQuality', 'high')
+    ).toMatchObject({ ok: true });
+    expect(settings.get('aoQuality')).toBe('high');
+    expect(
+      await registry.commands.set('graphics.bloomIntensity', 1.5)
+    ).not.toMatchObject({ ok: true });
+    expect(settings.get('bloomIntensity')).toBe(0);
+
+    unbind();
+    registry.dispose();
+  });
+
+  test('the commands get, set, apply to all, export and report as plain data', () => {
+    const commands = createGraphicsCommands(
+      createGraphicsSettings({ target: fakeTarget() })
+    );
+
+    // GI high over Classic baked lighting: reported not built, and its probes adapted off by the rule.
+    expect(commands.set('giQuality', 'high')).toContainEqual({
+      kind: 'not-built',
+      setting: 'giQuality',
+      value: 'high'
+    });
+    expect(commands.params()['gi.kind']).toBeNull();
+    expect(commands.get('giQuality')).toBe('high');
+    expect(commands.set('giQuality', 'epic')).toHaveProperty('error');
+    expect(commands.get('nope')).toHaveProperty('error');
+    expect(JSON.parse(commands.export())).toMatchObject({
+      id: 'modern',
+      settings: { giQuality: 'high' }
+    });
+    expect(commands.applyToAll('classic')).toEqual([]);
+    expect(commands.preset()).toEqual(classic);
+    expect(commands.list()).toHaveLength(SETTINGS.length);
+    expect(commands.applyToAll('high')).not.toHaveProperty('error');
+    expect(commands.report().length).toBeGreaterThan(0);
+  });
+});

@@ -32,6 +32,11 @@ import {
   loadBotModel
 } from '../../render-kit/shapes/shape-template.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../../render-kit/shapes/static-detail.ts';
+import {
+  createGraphicsSettings,
+  type GraphicsSettings,
+  readDeviceFacts
+} from '../../render-kit/stack/graphics-settings.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
 import {
@@ -166,6 +171,8 @@ export type MatchWorld = Readonly<{
   foliage:
     | Exclude<Awaited<ReturnType<WorldParts['createFoliage']>>, Error>
     | undefined;
+  /** The graphics settings over this world's pipeline (ADR 0050); every setting starts at `classic`. */
+  graphics: GraphicsSettings;
   /** The map world's inputs, kept for the kit check (`debug/kit-frame.ts`). */
   inputs: Omit<MapWorldInputs, 'shadowReceiver'>;
   interiors: LoadedWorld['interiors'];
@@ -330,6 +337,13 @@ export const createMatchWorld = async (
   if (stack instanceof Error) return fail(stack);
 
   const { lighting, pipeline } = stack;
+  // spec: docs/modern-rendering/quality-tiers.md#levers
+  // The per-setting graphics state (ADR 0050): resolved once per change, never per frame; the built part reaches the
+  // pipeline through `setFeatures`, the rest is reported "not built".
+  const graphics = createGraphicsSettings({
+    device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
+    target: pipeline
+  });
   // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
   const projectedShadows = parts.createProjectedShadows({
     haze: stack.fog.hazeInto,
@@ -615,6 +629,7 @@ export const createMatchWorld = async (
       projectedShadows.update(camera, view);
     },
     foliage,
+    graphics,
     inputs: worldInputs,
     interiors,
     lighting,

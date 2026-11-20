@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": false,
+  "cite": {
+    "classic": "Classic has no resample pass: docs/adr/0015-renderer-pipeline-seams.md Decision 3 (display slot empty)",
+    "high": "docs/modern-rendering/research/capture-water-post-aa.md section 8 (RCAS 0.2 after the upscale); proposal",
+    "low": "docs/modern-rendering/research/capture-water-post-aa.md section 8 (RCAS 0.2 after the upscale); proposal",
+    "medium": "docs/modern-rendering/research/capture-water-post-aa.md section 8 (RCAS 0.2 after the upscale); proposal",
+    "ultra": "docs/modern-rendering/research/capture-water-post-aa.md section 8 (RCAS 0.2 after the upscale); proposal"
+  },
+  "control": "slider",
+  "id": "resampleSharpness",
+  "label": "Resample sharpness",
+  "levels": {
+    "classic": {
+      "aa.sharpness": 0
+    },
+    "high": {
+      "aa.sharpness": 0.3
+    },
+    "low": {
+      "aa.sharpness": 0.2
+    },
+    "medium": {
+      "aa.sharpness": 0.2
+    },
+    "ultra": {
+      "aa.sharpness": 0.4
+    }
+  },
+  "page": "docs/modern-rendering/temporal-aa.md",
+  "range": {
+    "max": 1,
+    "min": 0,
+    "step": 0.05
+  }
+}

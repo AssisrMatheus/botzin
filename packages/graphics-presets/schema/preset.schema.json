@@ -39,7 +39,7 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
-              "enum": ["msaa", "smaa", "fxaa", "traa"]
+              "enum": ["msaa", "smaa", "fxaa", "taau", "traa"]
             }
           },
           "required": ["kind"],
@@ -72,7 +72,7 @@
       "additionalProperties": false,
       "properties": {
         "model": {
-          "enum": ["original", "height"]
+          "enum": ["original", "height", "layers"]
         }
       },
       "required": ["model"],

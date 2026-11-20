@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "Each material keeps its Classic filter (sgTextureTrilinear false, anisotropy 1): apps/game/src/render-kit/world/mission-area-wall.ts",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "textureFiltering",
+  "label": "Texture filtering",
+  "levels": {
+    "classic": {
+      "textures.anisotropy": 1,
+      "textures.filter": "classic"
+    },
+    "high": {
+      "textures.anisotropy": 8,
+      "textures.filter": "trilinear"
+    },
+    "low": {
+      "textures.anisotropy": 1,
+      "textures.filter": "trilinear"
+    },
+    "medium": {
+      "textures.anisotropy": 4,
+      "textures.filter": "trilinear"
+    },
+    "ultra": {
+      "textures.anisotropy": 16,
+      "textures.filter": "trilinear"
+    }
+  },
+  "page": "docs/modern-rendering/frame.md"
+}

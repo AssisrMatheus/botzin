@@ -42,6 +42,7 @@ import type { MatchWorld } from './world.ts';
 
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { changedPixels } from '../../debug/frame-diff.ts';
+import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
 import { renderObjectCounts } from '../../debug/uniform-groups.ts';
 import { blendPose, toScene } from '../../render-kit/interpolation.ts';
 import { DEV_CAMERA_MARKER, sceneToTorque } from '../../renderer/dev-camera.ts';
@@ -909,5 +910,9 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     worldEmitters: cells.worldEmitters?.stats() ?? null
   });
 
-  return { match, net, populateInspector, resources };
+  // spec: docs/modern-rendering/quality-tiers.md#levers
+  // `window.botzin.graphics`: the per-setting graphics commands over the world's settings (ADR 0050).
+  const graphics = createGraphicsCommands(matchWorld.graphics);
+
+  return { graphics, match, net, populateInspector, resources };
 };
