@@ -86,3 +86,29 @@ built here.
   taste settings hold one Modern default at every level; `render.maxRenderDpr` fixed at 1.75; the `graphics` group has
   22 levers (one dot per path); the first-frame re-expose of `graphics`.
 - **Next:** the validator; then T-452.
+
+### Validation (2026-11-20, Opus re-architect) - PASS
+
+- **Citations.** three.js r187 lines checked in `apps/game/node_modules/three` (0.187.0): `PassNode.js:354` `contextNode`,
+  `:970` `_getContextNode`, `NodeMaterial.js:1034` `getGI`, `:1066` `getAO`, `AnalyticLightNode.js:233` `getShadow`,
+  `WebGPUBackend.js:258` `compatibilityMode`: all match. `doc-links check`: `PASS doc-links check: 5168 citations in
+  1217 files, 266 Covers entries, 0 broken`; `refs packages/graphics-presets/src/resolve-settings.ts` lists
+  `quality-tiers.md` Covers.
+- **Oracle.** `cd packages/graphics-presets && bun test src`: 29 pass, 0 fail (incl. all-classic equals `classic.json`,
+  monotonic with the listed exceptions, 23 level files). Game tests of the touched files: 766 pass, 2 fail, both
+  T-452's (see T-452). Batch run record `work/runs/1bc0cc2-9820a485f10c6f9a/modern-batch-classic.result` (`PASS modern
+  summary: 15/15 checks`, nvidia/ampere, key valid for the clean tree at 1bc0cc2).
+- **Classic unchanged / dispose.** Live match `?match&debug&map=world_1`, nvidia/ampere: the Classic `describe()` is
+  stages `scene, output`, `mrt []`, no `lightingContributions`, no `model`, slots with `resolve` (the only change from
+  1ac58c6, matching the one-line diff of `e2e/materials.ts`). `applyToAll('ultra')` then `applyToAll('classic')` three
+  times: programs 57, render targets 14, uniform buffers 346 back to baseline every cycle; textures 72 -> 76 (+0.19 MB)
+  after the first real-time switch and flat after (the terrain's lit material uploaded on first use, not growth;
+  `work/t-450/cycle.out`, `cycle2.out`). Per setting: bloom returns exactly; `aoQuality`/`reflectionQuality` alone
+  allocate nothing.
+- **Settings vs page.** Mechanical cross-check of the 56 parameter-table rows of `quality-tiers.md` against
+  `presets/settings/*.json` (`work/t-450/tables.py`): every value matches (the only parser misses are two-parameter
+  cells, checked by hand). 23 controls (4 checks, 8 sliders, 11 dropdowns incl. Clouds quality) as T-450's table.
+- **Diff.** In scope. Production build (`astro build`, `work/t-450/prod-dist`): no `graphics-commands`, perf probe or
+  sink code; lever schemas ship inert as the existing groups do, binding needs `context.debug` (INV-LEVERS-001 holds).
+- **Verdict.** PASS. Fix when ADR 0050 is accepted: its line 21 still says "22 named controls ... ten dropdowns"; lines
+  51 and 101 and the page say 23 and eleven.

@@ -13,7 +13,6 @@ import {
 
 import type { FeatureDefinition } from './registry.ts';
 
-import { poseText } from '../poses.ts';
 
 /** The plane's side, in metres. */
 const PLANE_SIZE = 40;
@@ -60,9 +59,9 @@ export const feature: FeatureDefinition = {
       /** The feature read-outs. */
       describe: () => ({ meshes: 3, planeSize: PLANE_SIZE }),
       poses: {
-        front: poseText([0, -14, 6], [0, 0, 1]),
-        side: poseText([14, 2, 4], [0, 0, 1]),
-        top: poseText([0.5, -0.5, 30], [0, 0, 0])
+        front: { eye: [0, -14, 6], target: [0, 0, 1] },
+        side: { eye: [14, 2, 4], target: [0, 0, 1] },
+        top: { eye: [0.5, -0.5, 30], target: [0, 0, 0] }
       }
     };
   },

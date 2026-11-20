@@ -185,8 +185,11 @@ const drawFrames = async (browser: Browser, count: number, timeout = 60_000) => 
   );
 };
 
-/** Hides everything over the canvas (the DOM HUD, the Inspector), so a screenshot holds the frame alone. */
-const HIDE = `(() => { let s = document.getElementById('modern-harness-hide'); if (s === null) { s = document.createElement('style'); s.id = 'modern-harness-hide'; document.head.append(s); } s.textContent = 'body > *:not(#game) { visibility: hidden !important; } #game main > *:not(canvas) { visibility: hidden !important; }'; return true; })()`;
+/**
+ * Hides everything over the canvas (the DOM HUD, the Inspector), so a screenshot holds the frame alone. The Inspector's
+ * own elements (its FPS toggle sets its own visibility) are taken out of the layout (`DEV_INSPECTOR_MARKER`).
+ */
+const HIDE = `(() => { let s = document.getElementById('modern-harness-hide'); if (s === null) { s = document.createElement('style'); s.id = 'modern-harness-hide'; document.head.append(s); } s.textContent = 'body > *:not(#game) { visibility: hidden !important; } #game main > *:not(canvas) { visibility: hidden !important; } [data-testid=botzin-dev-inspector], [data-testid=botzin-dev-inspector] *, .profiler-toggle, .profiler-panel, .profiler-shell { display: none !important; }'; return true; })()`;
 
 /** Takes the page's frame into `path`, checks it carries no colour profile, decodes it and scores it. */
 const shoot = async (browser: Browser, path: string) => {

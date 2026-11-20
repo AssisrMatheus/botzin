@@ -18,7 +18,8 @@
   1. `classic` is a level of every setting that fits; levels run `classic` < `low` < `medium` < `high` < `ultra`;
      `classic` is exactly the original game and today's port; every setting at `classic` is the Classic preset;
      players mix levels freely. This replaces `quality-tiers.md`'s "Classic is not a level".
-  2. The settings are 22 named controls: four checks, eight sliders, ten dropdowns (T-450's table).
+  2. The settings are 23 named controls: four checks, eight sliders, eleven dropdowns (T-450's table, with Clouds
+     quality added by the owner the same day).
   3. Ultra is the most the port supports, not realism; the target is about 70 to 80 fps at 2560x1440 on the host
      (RTX 3070) with everything at its highest level, shadows allowed at medium to high. This replaces the 60 fps
      number of `frame.md`'s all-on rule.

@@ -11,6 +11,7 @@ import type { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 import type { Disposer } from '../../../../engine/disposer.ts';
 import type { createRenderStack } from '../../../../render-kit/stack/render-stack.ts';
 import type { MapEnvironment } from '../../../../render-kit/world/map-environment.ts';
+import type { FeaturePose } from '../poses.ts';
 
 /** One feature scene's definition. */
 export type FeatureDefinition = Readonly<{
@@ -24,8 +25,8 @@ export type FeatureDefinition = Readonly<{
 export type FeatureInstance = Readonly<{
   /** Read-outs for a check (counts, sizes); plain data. */
   describe?: () => unknown;
-  /** Named camera poses as the dev camera's text (`x,y,z;tx,ty,tz;<fov>h`, Torque axes); the first is the start pose. */
-  poses: Readonly<Record<string, string>>;
+  /** Named camera poses (eye and target, Torque axes, the original's 90 degrees horizontal); the first is the start. */
+  poses: Readonly<Record<string, FeaturePose>>;
   /** Called once per frame before the render, with the frame clock in seconds. */
   update?: (seconds: number) => void;
 }>;

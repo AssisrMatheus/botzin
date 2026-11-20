@@ -106,3 +106,40 @@ snapshot and a harness that captures frames and timings per settings mix. No Mod
   to the simulation (deferred by T-450); `weather.*` overrides only the sink's frozen snapshot wind; the sink keeps the
   match's tick-0 bots (two in a local setup) and the canvas HUD.
 - **Next:** the validator; then T-453.
+
+### Validation (2026-11-20, Opus re-architect) - FAIL
+
+- **Citations.** `doc-links check` `PASS ... 0 broken`; `refs .../validation/sink.ts` lists `specs/game/scenes/validation.md`
+  Covers. Still driver read: it never steps the session; the wind override is a render-side copy of the snapshot.
+- **Oracle.** Batch run `work/runs/1bc0cc2-9820a485f10c6f9a/modern-batch-classic.result`: `PASS modern summary: 15/15
+  checks, 5 scenes at 2560x1440, settings classic`, adapter nvidia/ampere, `--compare-classic` 99.77 % within 12 LSB;
+  `feature:caster` perf now 2560x1440 with GPU passes (the run1 defect is fixed). Valid for the clean tree at 1bc0cc2.
+- **Frames.** Viewed every frame of the four sinks and the caster (contact sheets `work/t-450/sheets/*.png`) and the
+  Classic pair: all drawn; swamp strike visible; world_4 `liquid` is washed out by the lava fog (Classic look, not a
+  defect of this task); world_4 `bot` frames the bot very small. The Inspector FPS widget is still in every first frame.
+- **Diff.** Two repository guard tests now fail, both caused by `scenes/match/validation/feature.ts` (new in 0f19a91):
+  `src/debug/dev-inspector.test.ts` ("only the match scene imports it": `feature.ts:158` imports `dev-inspector.ts`)
+  and `src/scenes/match/debug-seam.test.ts` ("only the debug seam imports the dev camera and dev pose parsers":
+  `feature.ts` imports `parseDevCamera`). T-453 reported the first as pre-existing; the second was not reported. The
+  production bundle holds neither module (checked), so behaviour is safe, but the tests pin INV-LEVERS-002 / T-392,
+  T-393 and are red. Relative sky/fog/weather levers: a sound base (one schema per map, reset = the mission's look; a
+  later absolute sim sky state composes under them as the base value).
+- **Verdict.** FAIL. Close: make both guard tests pass, either by routing the Inspector attach and the pose parsing of
+  the feature stage through the match's composition / debug seam, or by an orchestrator-approved allow-list entry for
+  `validation/feature.ts` with its reason (not by the worker). Also hide the Inspector FPS widget in harness frames
+  before any frame comparison uses them.
+
+### Attempt 2 (re-architect, 2026-11-20): the validator's FAIL items
+
+- **Did:** `validation/feature.ts` no longer imports `debug/dev-inspector.ts` or `parseDevCamera`: the Inspector (and
+  the uniform tracker) come from the match's `loadDebugParts`, passed in with `MatchComposition` (`route.ts` hands it
+  to `composeFeature` too); feature poses are data (`FeaturePose`, eye and target, in `poses.ts`), placed with
+  `torqueToScene`/`verticalFov` and shown as dev-camera text by `poseText`, so nothing parses text there. The guard
+  tests are unchanged. `e2e/modern.ts`'s hide rule takes the Inspector's own elements out of the layout
+  (`[data-testid=botzin-dev-inspector]`, `.profiler-toggle`, `.profiler-panel`, `.profiler-shell`: `display: none`;
+  the FPS toggle set its own visibility, so `visibility: hidden` on its parent did not hide it). Spec updated.
+- **Result:** `bun test src/debug/dev-inspector.test.ts src/scenes/match/debug-seam.test.ts src/scenes/match/validation
+  e2e/modern-frames.test.ts`: 0 fail (`work/t-452/fix-tests.log`); typecheck and lint clean on the touched files. One
+  world_1 sink `bot` pose on the real GPU for the widget: `work/t-452/fix-smoke.log`, frame
+  `work/t-452/fix-smoke/sink-world_1/bot.png`.
+- **Unverified:** `feature:caster` on the GPU after the pose change (the batch run's).

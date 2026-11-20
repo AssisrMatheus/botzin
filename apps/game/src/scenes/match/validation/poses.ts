@@ -5,6 +5,9 @@
 // Pure: Bun tests run it.
 // spec: docs/specs/game/scenes/validation.md#the-kitchen-sink-scene
 
+/** A feature scene's pose: an eye and a target in Torque axes, seen at the original's 90 degrees horizontal. */
+export type FeaturePose = Readonly<{ eye: Point; target: Point }>;
+
 /** A point in Torque axes: x east, y north, z up. */
 export type Point = readonly [number, number, number];
 

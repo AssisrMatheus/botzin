@@ -106,3 +106,23 @@ None.
 - **Pre-existing, not this task:** `src/debug/dev-inspector.test.ts` fails on `scenes/match/validation/feature.ts`
   importing the inspector (T-452, commit 0f19a91); the paraglide typecheck errors of the sparse worktree.
 - **Next:** the validator; then wave A (T-454 to T-457) reads `pipeline.frameInputs`.
+
+### Validation (2026-11-20, Opus re-architect) - PASS
+
+- **Citations.** r187 facts checked in the installed three 0.187.0: `VXGIVolume.js:28` `MipStorageTexture3DNode`,
+  `GTAONode.js:304` `passTexture`, `TempNode.js:10` deprecated, `PhongLightingModel` diffuse path; WebGPU core storage
+  formats have `rg32float`, not `rg16float`, so the `rg32float` pyramid is right. `doc-links check` `PASS ... 0 broken`;
+  `refs .../depth-pyramid.ts` lists `frame.md` Covers.
+- **Oracle.** Tests: `bun test src/render-kit src/scenes/match/shape-loaders.test.ts ...` all pass for this task's files
+  (the 2 fails are T-452's). Batch runs: `work/runs/1bc0cc2-9820a485f10c6f9a/modern-batch-classic.result` (15/15) and
+  `modern-batch-realtime.result` (`PASS modern summary: 3/3 checks`, world_1 sink, mix shadowQuality low, aoQuality
+  medium, reflectionQuality high, motionBlur 0.5, nvidia/ampere), valid for the clean tree.
+- **Frames.** Viewed the real-time `bot` and `overview` frames: terrain, tusks, dome, bot and interiors lit by the sun;
+  nothing black. In that mix `perf.json` lists no `pre-pass` or `depth-pyramid` pass: unread pieces stay idle, and the
+  live match shows `aoQuality`/`reflectionQuality` alone allocate nothing (`work/t-450/cycle2.out`).
+- **Diff.** No per-frame allocation added to the canvas path (pyramid `updateBefore` iterates kernels, rebuilds only on
+  resize; pre-pass, setFrame and setModel run at frame boundaries). `REALTIME_GROUND_SHARE` 0.5 is labelled a look value
+  and `HYPOTHESIS`; intensity pi is derived (Lambert divides by pi). Switch away and back: programs, render targets and
+  uniform buffers return to baseline over 3 cycles; +4 textures (0.19 MB) after the first real-time switch, flat after.
+- **Verdict.** PASS. Classic frame vs 1ac58c6: no frame at 1ac58c6 exists and the Classic suite was out of this batch's
+  brief; the closing Classic suite is the binding check.

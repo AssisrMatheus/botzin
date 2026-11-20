@@ -78,9 +78,11 @@ a `FeatureDefinition` (`description`, `build(stage)`). Adding a feature scene is
 lit and fogged by the map's own `Sun` and `Sky` (`?map=`, world_1 by default; read from the content through
 `loadSimFiles`, no session is created), the fog colour as the background, the per-setting graphics state (ADR 0050),
 the render-side levers, the match's render-scale cap (`maxRenderDpr`, which also sizes the renderer), the three.js
-Inspector under `?inspector` (as the match attaches it), and the seam `window.botzin.feature` (`poses()`, `setPose(name)`, `describe()`). `build` adds the
-feature's objects, registers their release on `stage.disposer` and returns its named poses (dev-camera text) and an
-optional `update(seconds)`. The shell needs `match`, `net` and `resources` to build `window.botzin`, so the feature scene
+Inspector under `?inspector` (through the match's own `loadDebugParts`, handed in with the match's composition, so
+only the match scene imports the Inspector module), and the seam `window.botzin.feature` (`poses()`, `setPose(name)`, `describe()`). `build` adds the
+feature's objects, registers their release on `stage.disposer` and returns its named poses (eye and target, Torque axes,
+`FeaturePose`; the stage places the camera itself, so only the debug seam parses dev-camera text) and an optional
+`update(seconds)`. The shell needs `match`, `net` and `resources` to build `window.botzin`, so the feature scene
 hands placeholders for the first two and `renderer.info.memory` as `resources()`.
 
 The example is `caster`: a box and a sphere on a 40 m plane, registered with the scene lighting as casters and a

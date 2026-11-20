@@ -10,7 +10,7 @@ import { PerspectiveCamera, Scene } from 'three/webgpu';
 import type { EngineContext } from '../../../engine/engine.ts';
 import type { SceneContext } from '../../../engine/scenes/scene-definition.ts';
 import type { MatchData } from '../resolve.ts';
-import type { CreateMatchBody } from '../scene.ts';
+import type { CreateMatchBody, MatchComposition } from '../scene.ts';
 
 import { createGraphicsCommands } from '../../../debug/graphics-commands.ts';
 import { createDisposer } from '../../../engine/disposer.ts';
@@ -24,32 +24,24 @@ import { bindSkyLookLevers } from '../../../render-kit/stack/sky-look.ts';
 import {
   applyMatchFarPlane,
   applyMatchFov,
-  parseDevCamera,
+  MATCH_HORIZONTAL_FOV,
   torqueToScene,
   verticalFov
 } from '../../../renderer/dev-camera.ts';
 import { loadSimFiles } from '../sim/sim-files.ts';
 import { loadFeature } from './features/registry.ts';
+import { type FeaturePose, poseText } from './poses.ts';
 
-/** Places `camera` at a pose's text (the dev camera's: Torque axes, the FOV on its axis); returns why it was refused. */
+/** Places `camera` at a pose: Torque axes to the scene's, the original's horizontal FOV at the camera's aspect. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
-export const applyPose = (camera: PerspectiveCamera, text: string) => {
-  const pose = parseDevCamera(text);
-
-  if (pose instanceof Error) return pose.message;
-
-  const [x, y, z] = torqueToScene(pose.position);
+export const applyPose = (camera: PerspectiveCamera, pose: FeaturePose) => {
+  const [x, y, z] = torqueToScene(pose.eye);
   const [tx, ty, tz] = torqueToScene(pose.target);
 
   camera.position.set(x, y, z);
   camera.lookAt(tx, ty, tz);
-  camera.fov =
-    pose.fovAxis === 'horizontal'
-      ? verticalFov(pose.fovDegrees, camera.aspect)
-      : pose.fovDegrees;
+  camera.fov = verticalFov(MATCH_HORIZONTAL_FOV, camera.aspect);
   camera.updateProjectionMatrix();
-
-  return null;
 };
 
 /** Composes the feature scene the params name over the map's environment. */
@@ -57,7 +49,8 @@ export const applyPose = (camera: PerspectiveCamera, text: string) => {
 export const composeFeature = async (
   context: SceneContext<EngineContext>,
   data: MatchData,
-  name: string
+  name: string,
+  { matchModules }: MatchComposition
 ): ReturnType<CreateMatchBody> => {
   const { bus, disposer, ktx, renderer } = context;
   const definition = await loadFeature(name);
@@ -126,7 +119,9 @@ export const composeFeature = async (
 
     if (deviceWidth === 0 || deviceHeight === 0) return;
     camera.aspect = deviceWidth / deviceHeight;
-    applyPose(camera, built.poses[pose] ?? '');
+    const current = built.poses[pose];
+
+    if (current !== undefined) applyPose(camera, current);
   };
   const featureSeam = {
     /** The feature's name, its description, its read-outs and the active pose. */
@@ -137,8 +132,14 @@ export const composeFeature = async (
       name,
       pose
     }),
-    /** The named poses as dev-camera text. */
-    poses: () => ({ ...built.poses }),
+    /** The named poses as dev-camera text (`?camera=` of a match takes the same). */
+    poses: () =>
+      Object.fromEntries(
+        Object.entries(built.poses).map(([key, value]) => [
+          key,
+          poseText(value.eye, value.target)
+        ])
+      ),
     /** Moves the camera to a named pose; returns why it was refused, or null. */
     setPose: (next: string) => {
       const text = built.poses[next];
@@ -146,20 +147,24 @@ export const composeFeature = async (
       if (text === undefined) return `no pose ${next}; poses: ${poseNames.join(', ')}`;
       pose = next;
 
-      return applyPose(camera, text);
+      applyPose(camera, text);
     }
   };
   /** Stops following the viewport; set at `activate`. */
   let stopFollowing: () => void = () => undefined;
-  // The three.js Inspector (`?debug&inspector`), as the match attaches it: its resolved frames are the perf probe's
-  // per-pass GPU times. This module is already debug-only.
-  const inspector =
-    context.debug?.inspector === true
-      ? (await import('../../../debug/dev-inspector.ts')).attachInspector(renderer)
-      : undefined;
+  // The match's debug-only parts (its `loadDebugParts`, behind the build gate): the three.js Inspector under
+  // `?debug&inspector`, whose resolved frames are the perf probe's per-pass GPU times, and the uniform tracker.
+  const { inspector, uniformTracker } = await matchModules.loadDebugParts(
+    context,
+    import.meta.env.DEV && data.params.debug.performance,
+    data.params.debug.inspector
+  );
 
   disposer.add(owned.dispose);
-  if (inspector !== undefined) disposer.add(inspector.dispose);
+  disposer.add(() => {
+    inspector?.dispose();
+    uniformTracker?.dispose();
+  });
 
   return {
     graphics: createGraphicsCommands(graphics),

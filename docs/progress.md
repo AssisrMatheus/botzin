@@ -318,3 +318,9 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   `modern-rendering` (worktree `work/wt/modern`; ids T-450 to T-479 and ADRs 0050 to 0059 reserved). Base phases one
   at a time (T-451 settings and seams, T-452 validation scenes, T-453 frame backbone), then three parallel waves and
   a closing phase. Engine and three.js canvas only; no sim, shell or UI change. Running: T-451.
+- 2026-11-20: **Modern base built (T-451, T-452, T-453)** on `modern-rendering`: ADR 0050 and the 23 per-setting
+  levels with `classic`, the resolver and `graphics.*` levers; the four kitchen sinks, feature scenes, perf snapshot
+  and `e2e/modern.ts`; the pre-pass, depth pyramid, velocity, frame inputs and the real-time lighting model. Batch
+  validator `work/t-450/validator-base.md`: T-451 and T-453 PASS (done); T-452 FAIL on two guard tests and the FPS
+  widget, fixed, second pass with wave A's batch. Wave A running in worktrees: T-454 shadows, T-455 fog, T-456
+  resolve, T-457 output and lens.
