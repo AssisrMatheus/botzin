@@ -32,6 +32,17 @@ export const decalFade = (ageMs: number) =>
       ? 1 - (ageMs - DECAL_FADE_START_MS) / (DECAL_TIMEOUT_MS / 4)
       : 1;
 
+/**
+ * A clock in milliseconds handed to {@link createDecalQueue}'s `purgeFrom`. A class, not a `{ ms: 0 }` literal: every
+ * one-key `ms` literal shares one hidden class, and tailwind-merge's `{ ms: scaleMargin() }` (the UI's `cn`, T-413) tags
+ * its field, after which each double written to it is a new heap number per frame (T-415; `docs/research/hud-allocation.md`,
+ * cause 2).
+ */
+export class MsClock {
+  /** The time in milliseconds. */
+  ms = 0;
+}
+
 /** A fixed ring of the live decals, oldest first, each with the time it was added. */
 export const createDecalQueue = (capacity = MAX_DECALS) => {
   const born = new Float64Array(capacity);
@@ -50,7 +61,7 @@ export const createDecalQueue = (capacity = MAX_DECALS) => {
     }
   };
   /** The clock {@link purge} hands to {@link purgeFrom}: one object, rewritten per call. */
-  const pace = { ms: 0 };
+  const pace = new MsClock();
   /** {@link purgeFrom} with the time as an argument. */
   const purge = (now: number) => {
     pace.ms = now;

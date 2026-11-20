@@ -34,6 +34,9 @@ how an effect looks and moves once started; the scene decides when one starts.
   prints into it too. The sim reads moved with the triggers: `blow-up-point.ts` (the entity lookup of a blow-up's point)
   and `player-water.ts` (the bot's water rules over `EntityView`) live in `scenes/match/`, and `render-kit/effects/`
   imports nothing from `@botzin/snapshot` (a lint zone in `apps/game/eslint.config.mjs`, types included).
+- The decals' per-frame clock (`decals.ts` `age`, `decal-queue.ts` `pace`) is an `MsClock` instance, not a `{ ms: 0 }`
+  literal: V8 shares one hidden class among all one-key `ms` literals, and the UI's tailwind-merge makes
+  `{ ms: scaleMargin() }`, which tags the field so each double written to it is a new heap number (T-415).
 
 ## The trigger queue, drained once per frame
 

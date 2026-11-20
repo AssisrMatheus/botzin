@@ -54,6 +54,7 @@ impl Fixture {
             "hud/classic",
             "music/world_1",
             "effects/common",
+            "ui/atlases",
         ] {
             let _ = bundles.insert(name.into(), json!(format!("{name}/manifest.json")));
             write(&assets.join(name).join("test.ogg"), b"test")?;

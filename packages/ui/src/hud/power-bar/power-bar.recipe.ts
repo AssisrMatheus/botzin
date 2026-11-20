@@ -19,8 +19,12 @@ export const powerBarParts = {
   display:
     'absolute [--gui-display-face:var(--game-color-display-face-meter)] [--gui-display-shadow:var(--game-power-bar-display-shadow)]',
   divider: 'absolute bg-(--game-power-bar-rule)',
-  /** The charge's window inside the display: `fill` of the design system's map (116,560 320x28), less the display's 113,553. */
-  fill: 'inset-auto top-7 left-3 h-28 w-320',
-  gauge: 'h-full w-full',
+  /** The charge's window inside the meter: `fill` of the design system's map (116,560 320x28), less the meter's 116,556. */
+  fill: 'inset-auto top-4 left-0 h-28 w-320',
+  /**
+   * The meter inside the display's three edge rings (113..439 x 553..592 less 3 units a side: 116..436 x 556..589,
+   * `bottom.png` rows 6..8 and 44..46 are the rings, T-415 fix), so the rings stay visible around it.
+   */
+  gauge: 'absolute inset-3',
   scale: 'absolute whitespace-nowrap text-game-power-bar-scale-fg'
 } as const;

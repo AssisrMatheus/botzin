@@ -2,6 +2,7 @@
 // The match HUD layer on a real bus: nothing before the match, then every element anchored in the Classic scale layer
 // at its site; the zoom keys step the user's multiplier on the bus (ADR 0035 Decision 4, option B); unmounting gives
 // the keys back.
+import { captureConsole } from '@botzin/ui-testing/console';
 import { flush, render } from '@botzin/ui-testing/render';
 import { describe, expect, test } from 'bun:test';
 
@@ -52,6 +53,26 @@ describe('MatchHud', () => {
     );
     expect(layer?.querySelector('[data-anchor-layer]')).not.toBeNull();
     view.unmount();
+  });
+
+  // T-415: the e2e console check caught `[STRICT_READ_UNTRACKED]` on the atlases handed to `AtlasesContext`; Solid's
+  // development build reports such reads as console warnings, so mounting the HUD into a match must log none.
+  test('mounting into a match logs no Solid diagnostic', () => {
+    const capture = captureConsole();
+    try {
+      const bus = createGameBus();
+      const view = render(() => (
+        <main>
+          <MatchHud bus={bus} />
+        </main>
+      ));
+      bus.dispatch({ match: matchAt(), type: 'match/update' });
+      flush();
+      view.unmount();
+    } finally {
+      capture.restore();
+    }
+    expect(capture.logs).toEqual([]);
   });
 
   test("Ctrl + and Ctrl - step the multiplier, Ctrl 0 resets it; unmounted, the keys are the browser's again", () => {

@@ -4,8 +4,5 @@ export {
   chatInputParts,
   chatInputRecipe
 } from './chat-input.recipe.ts';
-export {
-  ChatInput,
-  type ChatChannel,
-  type ChatInputProps
-} from './ChatInput.tsx';
+export { ChatInput } from './ChatInput.tsx';
+export type { ChatChannel, ChatInputProps } from './ChatInput.tsx';

@@ -90,7 +90,7 @@ type Trace = {
     number
   ])[];
   readonly c: readonly (readonly [number, number, number])[];
-  /** The HUD score elements' text at the sample, read from the DOM beside the snapshot. */
+  /** The HUD score elements' text at the sample, read from the DOM beside the snapshot: each team's total under `hud-score` (T-413's `Score`, T-415). */
   readonly d?: readonly string[];
   readonly l: number;
   readonly p: number;
@@ -148,7 +148,7 @@ const RECORDER = `(() => {
       r: s.hud.roundNum,
       t: s.hud.turnNum,
       w: s.hud.winnerTeam,
-      d: [...document.querySelectorAll('[data-testid]')].filter((e) => /score/i.test(e.getAttribute('data-testid'))).map((e) => e.textContent)
+      d: [...document.querySelectorAll('[data-testid=hud-score] [data-team]')].map((e) => e.textContent)
     }]);
   };
   setInterval(sample, 20);
@@ -224,7 +224,7 @@ const scoreVector = (entry: Trace | undefined) =>
 /** The text and test ids of the match HUD in the React DOM. */
 const readDom = (browser: Browser) =>
   browser.evaluate<{ ids: string[]; scoreTexts: string[]; text: string }>(
-    `(() => { const ids = [...document.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid')); return { ids, scoreTexts: [...document.querySelectorAll('[data-testid]')].filter((e) => /score/i.test(e.getAttribute('data-testid'))).map((e) => e.textContent), text: document.querySelector('[data-testid=hud-match]')?.textContent ?? '' }; })()`
+    `(() => { const ids = [...document.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid')); return { ids, scoreTexts: [...document.querySelectorAll('[data-testid=hud-score] [data-team]')].map((e) => e.textContent), text: document.querySelector('[data-testid=hud-match]')?.textContent ?? '' }; })()`
   );
 
 /** Steps 1 to 6: the two-browser match. */
@@ -255,8 +255,9 @@ const playMatch = async (
   const [pa, pb] = pages as [PageLog, PageLog];
 
   try {
+    // T-415: `url` is the locale's page (`/en/`, T-405); the dev routes sit at the server's root.
     const ruleset = (
-      (await (await fetch(`${url}__dev/content.json`)).json()) as {
+      (await (await fetch(new URL('/__dev/content.json', url))).json()) as {
         ruleset: Ruleset;
       }
     ).ruleset;

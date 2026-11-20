@@ -22,6 +22,8 @@
     --game-score-team-2-fg: var(--game-color-team-2);
     --game-score-label-team-1-fg: var(--game-color-team-1);
     --game-score-label-team-2-fg: var(--game-color-team-2);
+    --game-score-label-1-halo: var(--game-text-shadow-emboss);
+    --game-score-label-2-halo: var(--game-text-shadow-halo-dark);
     --game-score-divider: var(--game-color-divider);
 
     /* TeamBalance: top bar 161..317 */
@@ -104,7 +106,7 @@
       var(--game-pattern-brushed),
       linear-gradient(var(--game-color-metal-low), var(--game-color-metal-low));
     --game-aim-display-bg: var(--game-color-display-face-deep);
-    --game-aim-display-shadow: var(--game-shadow-display);
+    --game-aim-display-shadow: var(--game-shadow-display-low);
     --game-aim-fg: var(--game-color-fg-display);
     --game-aim-label-fg: var(--game-color-fg-default);
     --game-aim-label-shadow: var(--game-text-shadow-emboss);
@@ -121,7 +123,7 @@
         var(--game-color-metal-low-shadow)
       );
     --game-power-bar-display-bg: var(--game-pattern-meter-face);
-    --game-power-bar-display-shadow: var(--game-shadow-display);
+    --game-power-bar-display-shadow: var(--game-shadow-display-low);
     --game-power-bar-ticks: var(--game-pattern-meter-ticks);
     --game-power-bar-fill: var(--game-gradient-charge);
     --game-power-bar-fill-mask: var(--game-mask-meter-stripes);
@@ -148,9 +150,9 @@
       --game-shadow-display-active
     );
     --game-inventory-slot-tab-bg: var(--game-color-display-face-tab);
-    --game-inventory-slot-tab-shadow: var(--game-shadow-display-rings);
+    --game-inventory-slot-tab-shadow: var(--game-shadow-tab-rings);
     --game-inventory-slot-tab-bg-mounted: var(--game-color-display-face-active);
-    --game-inventory-slot-tab-shadow-mounted: var(--game-shadow-display-active);
+    --game-inventory-slot-tab-shadow-mounted: var(--game-shadow-tab-active);
     --game-inventory-slot-number-fg: var(--game-color-fg-inverse);
     --game-inventory-slot-ammo-fg: var(--game-color-fg-default);
   }

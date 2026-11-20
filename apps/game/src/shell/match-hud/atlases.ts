@@ -48,11 +48,13 @@ const loadDevAtlas = async (
 };
 
 /**
- * The HUD's atlases as a signal: none at first, then those the dev route serves. A load that lands after the owner was
- * disposed is dropped.
+ * The HUD's atlases: none at first, then those the dev route serves. A load that lands after the owner was disposed is
+ * dropped. The object is handed to `AtlasesContext` once (a provider's value is read once, untracked); its fields are
+ * getters over a signal, so the elements, which read them in JSX or accessors, draw the icons when the load lands
+ * (T-415: reading the signal at the provider froze the empty set and Solid reported `STRICT_READ_UNTRACKED`).
  * @returns the atlases
  */
-export const createHudAtlases = () => {
+export const createHudAtlases = (): HudAtlases => {
   const [atlases, setAtlases] = createSignal<HudAtlases>({});
 
   if (import.meta.env.DEV) {
@@ -73,5 +75,20 @@ export const createHudAtlases = () => {
     });
   }
 
-  return atlases;
+  return {
+    /**
+     * The `general` atlas, once loaded.
+     * @returns the atlas
+     */
+    get general() {
+      return atlases().general;
+    },
+    /**
+     * The `weapons` atlas, once loaded.
+     * @returns the atlas
+     */
+    get weapons() {
+      return atlases().weapons;
+    }
+  };
 };

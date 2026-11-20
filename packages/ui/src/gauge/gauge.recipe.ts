@@ -1,7 +1,8 @@
 // spec: docs/specs/ui/design-system.md#shared-surfaces
 // Gauge: a track and the fill that covers a fraction of it. `stripes` is the team balance gauge: team-white stripes
 // (5 on, 2 off) under team-red ones, each shaded across and darker on its top rows (`top.png` 170..307 x 15..32,
-// `equilibrioprogress.png`). `meter` is the power meter: the striped meter face with two tick rows, and the charge
+// `equilibrioprogress.png`). `meter` is the power meter: the striped meter face with a tick row on its top and bottom edges (the meter sits inside
+// its display's rings), and the charge
 // ramp masked to 2-on 1-off stripes (`bottom.png` 113..439 x 24..63, tick rows 27-28 and 59-60, `powerbar.png`).
 //
 // The fill never stretches its paint: the window translates left by the uncovered fraction and the paint translates
@@ -25,7 +26,7 @@ export const gaugeTrackRecipe = cva({
     ...baseVariants,
     pattern: {
       meter:
-        'bg-game-display-face-meter [background-image:var(--game-pattern-meter-ticks),var(--game-pattern-meter-ticks),var(--game-pattern-meter-face)] [background-position:0_calc(3*var(--game-space-unit)),left_0_bottom_calc(2*var(--game-space-unit)),0_0] [background-repeat:repeat-x,repeat-x,repeat] [background-size:auto_calc(2*var(--game-space-unit)),auto_calc(2*var(--game-space-unit)),auto]',
+        'bg-game-display-face-meter [background-image:var(--game-pattern-meter-ticks),var(--game-pattern-meter-ticks),var(--game-pattern-meter-face)] [background-position:0_0,left_0_bottom_0,0_0] [background-repeat:repeat-x,repeat-x,repeat] [background-size:auto_calc(2*var(--game-space-unit)),auto_calc(2*var(--game-space-unit)),auto]',
       stripes:
         'bg-(--gui-gauge-track) [background-image:var(--game-pattern-gauge-top-shade),var(--game-pattern-gauge-shade)] [mask-image:var(--game-mask-gauge-stripes)] [--gui-gauge-track:var(--game-color-team-2)]'
     }

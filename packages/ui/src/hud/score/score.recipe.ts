@@ -18,8 +18,11 @@ export const scoreParts = {
     'absolute [--gui-display-face:var(--game-score-display-bg)] [--gui-display-shadow:var(--game-score-display-shadow)]',
   divider: 'absolute bg-game-score-divider',
   icon: 'absolute',
-  label1: 'absolute whitespace-nowrap text-game-score-label-team-1-fg',
-  label2: 'absolute whitespace-nowrap text-game-score-label-team-2-fg',
+  /** The labels keep the halo the original bakes around them: light around red, dark around white (T-415 fix). */
+  label1:
+    'absolute whitespace-nowrap text-game-score-label-team-1-fg [text-shadow:var(--game-score-label-1-halo)]',
+  label2:
+    'absolute whitespace-nowrap text-game-score-label-team-2-fg [text-shadow:var(--game-score-label-2-halo)]',
   value1:
     'absolute flex items-center justify-center whitespace-nowrap text-game-score-team-1-fg',
   value2:

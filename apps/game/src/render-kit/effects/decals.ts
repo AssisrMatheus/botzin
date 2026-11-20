@@ -44,7 +44,8 @@ import {
   DECAL_ALPHA_TEST,
   DECAL_FADE_START_MS,
   DECAL_TIMEOUT_MS,
-  MAX_DECALS
+  MAX_DECALS,
+  MsClock
 } from './decal-queue.ts';
 import { DECAL_TEXTURES } from './footprints.ts';
 
@@ -218,7 +219,7 @@ export const createDecals = (
   };
 
   /** The decals' clock in milliseconds, the field {@link advanceFrom} hands the queue. */
-  const age = { ms: 0 };
+  const age = new MsClock();
 
   /**
    * Ages every decal by the frame's milliseconds, read from `clock.deltaMs` (the clock is a uniform: no buffer is touched); a

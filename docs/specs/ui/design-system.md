@@ -107,7 +107,7 @@ The shared vocabulary every component is built from, named by purpose:
 | Frame       | `color-frame-line`, `gradient-frame-foot`, `clip-chamfer-bottom-right`, `border-width-frame-foot`                                                                                                                                                                                                                      |
 | Slot        | `color-slot`, `size-slot-pitch`                                                                                                                                                                                                                                                                                        |
 | Button      | `color-button-face*`, `gradient-button-face`, `shadow-bevel-raised`                                                                                                                                                                                                                                                    |
-| Text        | `color-fg-*` (default, inverse, muted, display, display-dim, label, accent, chat, message and codes 1 to 6, interactive), `text-shadow-drop`, `-emboss`, `-none`, `typo-<role>-*`                                                                                                                                      |
+| Text        | `color-fg-*` (default, inverse, muted, display, display-dim, label, accent, chat, message and codes 1 to 6, interactive), `text-shadow-drop`, `-emboss` (a soft light halo), `-halo-dark`, `-none`, `typo-<role>-*`                                                                                                    |
 | Teams       | `color-team-1`, `color-team-2`                                                                                                                                                                                                                                                                                         |
 | Layout      | `space-*`, `size-*`, `radius-*`, `border-width-hairline`                                                                                                                                                                                                                                                               |
 | Motion      | `duration-state`, `-tick`, `-progress-tick`, `-notice-hold`, `-credits-scroll`; `ease-state`, `ease-linear`                                                                                                                                                                                                            |
@@ -177,20 +177,33 @@ declare every family and its alternative (`apps/game/src/styles/fonts.css`, `app
 `font-display: block`, T-413; `apps/game/src/styles/fonts.test.ts` holds them to `GAME_FONTS` and to each other); whether
 a published build may hold the originals is an owner question (T-413).
 
+**Sizes and line boxes (T-415 fix).** A profile's `fontSize` is a Torque text cell (stock `winFont.cc` calls
+`CreateFont(size, …)`: a GDI cell height), and each face drew its cache at its own scale, so the CSS size of a role is
+not the profile's number. A role's size is the primitive `font-size-<face>-<size>`, fitted so the browser reproduces the
+advances of the original's cache `<face>_<size>.gft` (`work/converted/client/ui/cache`,
+[`../../research/gft-fonts.md`](../../research/gft-fonts.md)) over 13 strings, to 0.1 to 2.1%: Arial 14 at 10.6,
+Arial 16 at 12.9, Tahoma 14 at 12.35, FFF Galaxy Bold 12 at 10.8, Ozone 14, 24 and 38 at 13.65, 22.35 and 34.4
+(`04B_03` 8 and the labels measured on bitmaps keep their sizes). The role's line height is the cell itself (the
+profile's size in units), and the apps' `@font-face` rules carry `ascent-override` and `descent-override` that put the
+baseline where the cache has it (Ozone 12 of 14, 20 of 24, 32 of 38; Arial 11 of 14, 13 of 16; Tahoma 12 of 14; FFF
+Galaxy 10 of 12) on every platform. What stays apart is rasterisation: the cache's glyphs are GDI bitmaps, and two
+`04B_03` glyphs (`t`, `k`) advance one unit less there than in the TTF; small Ozone draws merged dots in the cache and
+separate dots here.
+
 ## Shared surfaces
 
-| Surface          | Tokens                                                                                         | Measured from (`originals/game/…`)                         |
-| ---------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Metal bar        | `color-metal-*`, `pattern-brushed`; per component a left-to-right gradient                     | `top.png` and `bottom.png` section faces                   |
-| Divider, rule    | `color-divider` (top bar, 1 unit), `color-rule` (bottom bar)                                   | `top.png` x 160, 318, 685; `bottom.png` x 105, 447, row 17 |
-| Display          | a face plus `shadow-display` (three inset rings per side, a 4-unit indigo glow)                | `top.png` 96..153 x 13..35 (Score's second box)            |
-| Trough           | `color-trough`, `shadow-trough` (left and bottom only)                                         | `bottom.png` 106..799 x 0..16                              |
-| Gauge track/fill | team colour, `pattern-gauge-shade`, `pattern-gauge-top-shade`, `mask-gauge-stripes`            | `top.png` 170..307 x 15..32, `equilibrioprogress.png`      |
-| Meter            | `pattern-meter-face`, `pattern-meter-ticks`, `gradient-charge`, `mask-meter-stripes`           | `bottom.png` 113..439 x 24..63, `powerbar.png`             |
-| Frame            | `color-frame-line`, `gradient-frame-foot`, `clip-chamfer-bottom-right`                         | `playerlistHudBorderArray.png`                             |
-| Slot             | `color-slot`; mounted: `color-display-face-active`, `shadow-display-active`                    | `weapons/singlecannon_n.png`, `_d.png`                     |
-| Button (menus)   | `gradient-button-face`, `shadow-bevel-raised`, `color-fg-interactive-*`                        | `menu/common/b01_n.png`, `_h.png`, `lobby/b01_i.png`       |
-| Panel (menus)    | `radius-panel`, `color-display-face-lobby`, `-input`, `color-display-rim`, `color-bg-backdrop` | `lobby/bg_lobby.png`, `login/bg_login.png`                 |
+| Surface          | Tokens                                                                                                                                                                       | Measured from (`originals/game/…`)                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Metal bar        | `color-metal-*`, `pattern-brushed`; per component a left-to-right gradient                                                                                                   | `top.png` and `bottom.png` section faces                                                        |
+| Divider, rule    | `color-divider` (top bar, 1 unit), `color-rule` (bottom bar)                                                                                                                 | `top.png` x 160, 318, 685; `bottom.png` x 105, 447, row 17                                      |
+| Display          | a face plus `shadow-display` (three inset rings per side, a 4-unit indigo glow); the bottom bar's displays `shadow-display-low` (a deeper glow)                              | `top.png` 96..153 x 13..35 (Score's second box); `bottom.png` around the aim and power displays |
+| Trough           | `color-trough`, `shadow-trough` (left and bottom only)                                                                                                                       | `bottom.png` 106..799 x 0..16                                                                   |
+| Gauge track/fill | team colour, `pattern-gauge-shade`, `pattern-gauge-top-shade`, `mask-gauge-stripes`                                                                                          | `top.png` 170..307 x 15..32, `equilibrioprogress.png`                                           |
+| Meter            | `pattern-meter-face`, `pattern-meter-ticks`, `gradient-charge`, `mask-meter-stripes`                                                                                         | `bottom.png` 113..439 x 24..63, `powerbar.png`                                                  |
+| Frame            | `color-frame-line`, `gradient-frame-foot` (a clear row, a frame-line row, then the slate steps), `clip-chamfer-bottom-right`                                                 | `playerlistHudBorderArray.png`                                                                  |
+| Slot             | `color-slot`; mounted: `color-display-face-active`, `shadow-display-active`; tab: `shadow-tab-rings` (two per side), mounted `shadow-tab-active` (three lime rings per side) | `weapons/singlecannon_n.png`, `_d.png`                                                          |
+| Button (menus)   | `gradient-button-face`, `shadow-bevel-raised`, `color-fg-interactive-*`                                                                                                      | `menu/common/b01_n.png`, `_h.png`, `lobby/b01_i.png`                                            |
+| Panel (menus)    | `radius-panel`, `color-display-face-lobby`, `-input`, `color-display-rim`, `color-bg-backdrop`                                                                               | `lobby/bg_lobby.png`, `login/bg_login.png`                                                      |
 
 The other screens (login, lobby, options; frames `work/t-042/run2-login.png`, `run2-lobby.png`, 1024x768) add the
 panel, button and backdrop vocabulary: brushed-steel panels with 4-unit round corners and feet, azure displays with an
@@ -216,10 +229,10 @@ layer the layer is 800x600 units ([`behaviours.md`](behaviours.md#the-classic-fr
 | AimDirection    | `0, 547, 106, 53`   | `bottom.png` `0, 18, 106, 53`                    |
 | PowerBar        | `106, 547, 342, 53` | `bottom.png` `106, 18, 342, 53`                  |
 | Inventory       | `448, 513, 352, 87` | `bottom.png` `448, 18, 352, 53`                  |
-| InventorySlot   | `456, 552, 34, 41`  | `weapons/singlecannon_n.png` `0, 0, 34, 41`      |
+| InventorySlot   | `455, 552, 34, 41`  | `weapons/singlecannon_n.png` `0, 0, 34, 41`      |
 
-Two shapes need more than one box: the RoundTimer display's notch (top-left 21x19 cut for the stopwatch, rounded
-6-unit step) is **the one inline SVG**, because its rings and glow must follow the notch and `box-shadow` follows only
+Two shapes need more than one box: the RoundTimer display's notch (`692, 3, 102, 33`, top-left 20x20 cut for the
+stopwatch, rounded 7-unit step; three 1-unit rings per side and a blurred glow, T-415 fix) is **the one inline SVG**, because its rings and glow must follow the notch and `box-shadow` follows only
 the box; the leaderboard's chamfered corner is a `clip-path`. The degree marks are 4-unit CSS rings. No surface uses
 grain beyond the faint brushed streak (`pattern-brushed`, a repeating gradient).
 
@@ -229,16 +242,16 @@ Every label baked into a bitmap becomes live text with these tokens; the boxes a
 places text by its ink, not its line box. The message keys are `hud_*` in `packages/i18n` (T-413): `hud_red_team`,
 `hud_white_team`, `hud_team_balance`, `hud_clock_unit`, `hud_chat`, `hud_angle`, `hud_direction`, `hud_power_scale`.
 
-| Component    | Text (en)          | Ink box (`x, y, w, h`)                 | Role               | Colour token                   | Effect |
-| ------------ | ------------------ | -------------------------------------- | ------------------ | ------------------------------ | ------ |
-| Score        | `red team`         | `17, 3, 36, 5`                         | `hud-label`        | `--game-score-label-team-1-fg` | none   |
-| Score        | `white team`       | `103, 3, 43, 5`                        | `hud-label`        | `--game-score-label-team-2-fg` | none   |
-| TeamBalance  | `team balance`     | `213, 3, 53, 5`                        | `hud-label`        | `--game-team-balance-label-fg` | emboss |
-| RoundTimer   | `s`                | `774, 19, 7, 12`                       | `hud-clock-unit`   | `--game-round-timer-unit-fg`   | none   |
-| ChatInput    | `CHAT`             | `68, 533, 27, 8`                       | `hud-label-strong` | `--game-chat-input-label-fg`   | none   |
-| AimDirection | `angle`            | `20, 560, 21, 7`                       | `hud-label`        | `--game-aim-label-fg`          | emboss |
-| AimDirection | `direction`        | `15, 582, 34, 5`                       | `hud-label`        | `--game-aim-label-fg`          | emboss |
-| PowerBar     | `0`, `10`, … `100` | y 553, h 5; x and w in `components.ts` | `hud-label`        | `--game-power-bar-scale-fg`    | none   |
+| Component    | Text (en)          | Ink box (`x, y, w, h`)                 | Role               | Colour token                   | Effect              |
+| ------------ | ------------------ | -------------------------------------- | ------------------ | ------------------------------ | ------------------- |
+| Score        | `red team`         | `17, 3, 36, 5`                         | `hud-label`        | `--game-score-label-team-1-fg` | emboss (light halo) |
+| Score        | `white team`       | `103, 3, 43, 5`                        | `hud-label`        | `--game-score-label-team-2-fg` | halo-dark           |
+| TeamBalance  | `team balance`     | `213, 3, 53, 5`                        | `hud-label`        | `--game-team-balance-label-fg` | emboss              |
+| RoundTimer   | `s`                | `772, 19, 9, 12`                       | `hud-clock-unit`   | `--game-round-timer-unit-fg`   | none                |
+| ChatInput    | `CHAT`             | `68, 533, 27, 8`                       | `hud-label-strong` | `--game-chat-input-label-fg`   | none                |
+| AimDirection | `angle`            | `20, 560, 21, 7`                       | `hud-label`        | `--game-aim-label-fg`          | emboss              |
+| AimDirection | `direction`        | `15, 582, 34, 5`                       | `hud-label`        | `--game-aim-label-fg`          | emboss              |
+| PowerBar     | `0`, `10`, … `100` | y 553, h 5; x and w in `components.ts` | `hud-label`        | `--game-power-bar-scale-fg`    | none                |
 
 The menus' baked labels (all 238 images under `lang/<l>/base/client/ui/menu/`, [`../../research/languages.md`](../../research/languages.md))
 follow the same rule when their screens are ported. No icon in the atlases carries text.
@@ -250,7 +263,7 @@ the asset pipeline reads; `src/atlases.ts` types it.
 
 | Atlas     | Members                                                                                                                                                                                                                                              | Cell                |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `general` | `stopwatch` (`top.png` `693, 2, 15, 17`), `score-separator` (`top.png` `72, 16, 14, 14`), `angle` and `direction` (`bottom.png` `5, 30, 7, 7`, `5, 52, 7, 7`), `lag` (`lagIcon.png`, 32x32)                                                          | the crop's own size |
+| `general` | `stopwatch` (`top.png` `692, 1, 16, 18`, its dark outline included), `score-separator` (`top.png` `72, 16, 14, 14`), `angle` and `direction` (`bottom.png` `5, 30, 7, 7`, `5, 52, 7, 7`), `lag` (`lagIcon.png`, 32x32)                               | the crop's own size |
 | `weapons` | per item of `base/client/ui/weapons/` (30 items, 77 pictures; the states each item has are listed in `atlases.json`): `<item>-idle` and `<item>-mounted` (the field `0, 14, 33, 27` of `_n.png` and `_d.png`), `<item>-crosshair` (`_ch.png`, 32x32) | 33x27, 32x32        |
 
 - **Key-out.** A member cut from a composite bitmap (`keyOut` set) sat on metal; the pipeline turns that colour

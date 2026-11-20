@@ -298,6 +298,12 @@ describe('allocation rule v2 (T-333)', () => {
       why: 'ui'
     });
     expect(verdictOf({ ...site, module: 'game/pages' }).fail).toBe(false);
+    // T-415: the UI's packages (`@botzin/ui`, `@botzin/ui-behaviours`) are the same UI; a canvas package is not.
+    expect(verdictOf({ ...site, module: 'ui/motion' }).why).toBe('ui');
+    expect(verdictOf({ ...site, module: 'ui-behaviours/scale' }).why).toBe(
+      'ui'
+    );
+    expect(verdictOf({ ...site, module: 'ui-kit/x' }).fail).toBe(true);
     expect(verdictOf({ ...site, module: 'game/render-kit' }).fail).toBe(true);
   });
 

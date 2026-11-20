@@ -19,5 +19,9 @@ export type HudAtlases = {
   readonly weapons?: AtlasSource | undefined;
 };
 
-/** The atlases, provided once above the HUD elements (`<AtlasesContext value={atlases}>`); none by default. */
+/**
+ * The atlases, provided once above the HUD elements (`<AtlasesContext value={atlases}>`); none by default. A provider's
+ * value is read once: atlases that arrive later are fields that read a signal (getters), and the elements read them
+ * only inside JSX or accessors, so they follow the load.
+ */
 export const AtlasesContext = createContext<HudAtlases>({});

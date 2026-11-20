@@ -130,7 +130,7 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
       >
         <Show when={inMatch()}>
           <MessagesContext value={m}>
-            <AtlasesContext value={atlases()}>
+            <AtlasesContext value={atlases}>
               <GameRoot
                 class="h-full w-full overflow-hidden"
                 data-anchor-layer=""

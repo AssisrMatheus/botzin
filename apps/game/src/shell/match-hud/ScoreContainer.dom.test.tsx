@@ -27,5 +27,11 @@ describe('ScoreContainer', () => {
     });
     flush();
     expect([total(1), total(2)]).toEqual(['12', '34']);
+    // T-415: the MVP oracle reads the totals under this test id (`e2e/mvp.ts` step 5).
+    expect(
+      [...document.querySelectorAll('[data-testid=hud-score] [data-team]')].map(
+        (element) => element.textContent
+      )
+    ).toEqual(['12', '34']);
   });
 });

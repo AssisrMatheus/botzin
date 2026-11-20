@@ -14,15 +14,17 @@ export const gameLeaderboardRecipe = cva({
 
 /** The classes of each part. */
 export const gameLeaderboardParts = {
-  cell: 'overflow-hidden',
+  /** A cell: the text 3 units in (stock `onRenderCell` insets 4; the browser's glyphs sit 1 unit further in, T-415 fix). */
+  cell: 'overflow-hidden pl-3',
   fill: 'absolute bg-(--game-leaderboard-bg)',
   frame: 'absolute',
+  /** The header line, its cell centred in the control as a stock `GuiTextCtrl` draws it. */
   header:
-    'absolute overflow-hidden whitespace-pre text-game-leaderboard-header-fg',
+    'absolute flex items-center overflow-hidden whitespace-pre text-game-leaderboard-header-fg',
   list: 'absolute m-0 list-none overflow-hidden p-0',
   /**
-   * One row: `columns = "0 89 133"` (`playerList.gui:68`), the text 4 units into each cell (stock `onRenderCell`), a
-   * cell `font height + 2` high (stock `guiTextListCtrl.cc`).
+   * One row: `columns = "0 89 133"` (`playerList.gui:68`), a cell `font height + 2` high (stock `guiTextListCtrl.cc`),
+   * the font's 14-unit cell centred in it.
    */
   row: 'typo-body grid h-16 grid-cols-[calc(89*var(--game-space-unit))_calc(44*var(--game-space-unit))_1fr] items-center whitespace-pre data-[team="1"]:text-game-leaderboard-row-team-1-fg data-[team="2"]:text-game-leaderboard-row-team-2-fg'
 } as const;

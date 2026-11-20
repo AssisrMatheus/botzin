@@ -207,6 +207,10 @@ local; net, the `onTick` fan-out and everything drawn stay in the body.
   session. Each frees a session once; a second call does nothing.
 - **Fed time.** The driver's fed time is a one-element number cell (`fedMs()`, a `[number]`: no indexed-read `?? 0`), which the manual clock reads; no `stats()`
   object is built on the frame path (T-380, allocation findings P3 and P6 of T-360).
+- **Held time.** The fixed loop's held milliseconds live in an instance of their own class (`HeldTime` in
+  `sim/fixed-loop.ts`), not a one-key literal: V8 gives every `{ left: … }` literal one hidden class, and the UI's
+  tailwind-merge makes `{ left: scaleInset() }`, which tags the field, after which each double written to it is a new
+  heap number per frame (T-415). The decals' clock has the same fix (`MsClock`, [effects](../engine/effects.md)).
 - **Rays.** `rayCast`, `rayT` and `terrainCast` read the local session, else the rollback one the body hands over with
   `useNet`, and return the no-hit value (`-1`, normal zeros) when there is none.
 

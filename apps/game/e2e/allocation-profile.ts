@@ -495,6 +495,23 @@ export const UI_MODULES: ReadonlySet<string> = new Set([
   'game/shell'
 ]);
 
+/**
+ * The packages of that UI (T-403 moved it out of `src/shell/`): the Solid components (`@botzin/ui`, ADR 0037) and
+ * their DOM behaviours (`@botzin/ui-behaviours`); only the shell imports them, never the canvas. Outside the rule too.
+ */
+export const UI_PACKAGES: ReadonlySet<string> = new Set([
+  'ui',
+  'ui-behaviours'
+]);
+
+/**
+ * Whether a site's module is the Solid and JavaScript UI, which the gate reports but never judges.
+ * @param module the site's module (`moduleOf`)
+ * @returns true for the UI
+ */
+export const isUiModule = (module: string) =>
+  UI_MODULES.has(module) || UI_PACKAGES.has(module.split('/')[0] ?? '');
+
 /** The gate's verdict on one site and why. */
 export type Verdict = {
   readonly fail: boolean;
@@ -508,8 +525,8 @@ export const verdictOf = (
   accepted: readonly AcceptedSite[] = ACCEPTED_SITES
 ): Verdict => {
   // Owner, 2026-11-19 (T-400): the allocation rule covers the three.js canvas only; the Solid and JavaScript UI is
-  // reported but never judged.
-  if (UI_MODULES.has(site.module)) return { fail: false, why: 'ui' };
+  // reported but never judged; its packages are part of it (T-415).
+  if (isUiModule(site.module)) return { fail: false, why: 'ui' };
 
   const entry = acceptedFor(site, accepted);
 

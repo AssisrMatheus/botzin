@@ -6,7 +6,7 @@
         {
           "keyOut": "#6f727e",
           "name": "stopwatch",
-          "rect": [693, 2, 15, 17],
+          "rect": [692, 1, 16, 18],
           "source": "lang/en-us/base/client/ui/menu/hud/top.png",
           "usedBy": "RoundTimer"
         },

@@ -15,9 +15,13 @@ export const chatInputRecipe = cva({
 /** The classes of each part. */
 export const chatInputParts = {
   divider: 'absolute bg-game-chat-input-rule',
-  /** The edit field: the profile's text colour and caret, no field paint of its own (`ChatHudEditProfile`). */
+  /**
+   * The edit field: the profile's text colour and caret, no field paint of its own (`ChatHudEditProfile`). Its text
+   * starts 3 units in, as stock `GuiTextEditCtrl` draws it (`drawRect.point.x + 3`; the original's "hello" ink at 149,
+   * `work/t-417/frames/chat-input-open.png`, T-415 fix).
+   */
   field:
-    'typo-body min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 text-game-chat-input-fg caret-(--game-chat-input-caret) outline-none',
+    'typo-body min-w-0 flex-1 appearance-none border-0 bg-transparent py-0 pr-0 pl-3 text-game-chat-input-fg caret-(--game-chat-input-caret) outline-none',
   header: 'absolute bg-(image:--game-chat-input-label-bg)',
   label: 'absolute whitespace-nowrap text-game-chat-input-label-fg',
   /**

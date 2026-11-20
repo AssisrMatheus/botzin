@@ -25,5 +25,6 @@ export const ScoreContainer = (props: { readonly bus: GameBus }) => {
     (state) => state.match?.teamScores[1] ?? 0
   );
 
-  return <Score team1={team1()} team2={team2()} />;
+  // `hud-score`: the MVP oracle reads each team's shown total under it (`e2e/mvp.ts` step 5, T-415).
+  return <Score data-testid="hud-score" team1={team1()} team2={team2()} />;
 };

@@ -139,16 +139,22 @@
       var(--game-primitive-color-orange) 50%,
       var(--game-primitive-color-red-2) 100%
     );
+    /* The border array's B piece (playerlistHudBorderArray.png rows 4..10): a frame-line row, then the slate steps;
+       its first row stays clear so the fill shows above the line (hud frames: rows 221..227, T-415 fix) */
     --game-gradient-frame-foot: linear-gradient(
       to bottom,
-      var(--game-primitive-color-slate-1) 0 calc(1 * var(--game-primitive-unit)),
-      var(--game-primitive-color-slate-2) calc(1 * var(--game-primitive-unit))
+      transparent 0 calc(1 * var(--game-primitive-unit)),
+      var(--game-primitive-color-steel-3) calc(1 * var(--game-primitive-unit))
         calc(2 * var(--game-primitive-unit)),
-      var(--game-primitive-color-slate-3) calc(2 * var(--game-primitive-unit))
+      var(--game-primitive-color-slate-1) calc(2 * var(--game-primitive-unit))
+        calc(3 * var(--game-primitive-unit)),
+      var(--game-primitive-color-slate-2) calc(3 * var(--game-primitive-unit))
         calc(4 * var(--game-primitive-unit)),
-      var(--game-primitive-color-slate-4) calc(4 * var(--game-primitive-unit))
-        calc(5 * var(--game-primitive-unit)),
-      var(--game-primitive-color-slate-5) calc(5 * var(--game-primitive-unit))
+      var(--game-primitive-color-slate-3) calc(4 * var(--game-primitive-unit))
+        calc(6 * var(--game-primitive-unit)),
+      var(--game-primitive-color-slate-4) calc(6 * var(--game-primitive-unit))
+        calc(7 * var(--game-primitive-unit)),
+      var(--game-primitive-color-slate-5) calc(7 * var(--game-primitive-unit))
         100%
     );
     --game-gradient-button-face: linear-gradient(
@@ -271,8 +277,13 @@
     /* top.png row 24, x 92..95: the glow ramps from the metal to indigo over 4 px outside the edge */
     --game-shadow-display-glow: 0 0 calc(4 * var(--game-primitive-unit))
       calc(1 * var(--game-primitive-unit)) var(--game-primitive-color-indigo-1);
+    /* The bottom bar's displays glow a deeper indigo (bottom.png; hud-dressed.png 50..52,565) */
+    --game-shadow-display-glow-low: 0 0 calc(4 * var(--game-primitive-unit))
+      calc(1 * var(--game-primitive-unit)) var(--game-primitive-color-indigo-3);
     --game-shadow-display:
       var(--game-shadow-display-rings), var(--game-shadow-display-glow);
+    --game-shadow-display-low:
+      var(--game-shadow-display-rings), var(--game-shadow-display-glow-low);
     --game-shadow-display-active:
       inset 0 calc(1 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-lime-face-4),
@@ -284,6 +295,50 @@
         var(--game-primitive-color-lime-face-6),
       inset 0 calc(3 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-lime-face-3),
+      inset 0 calc(-3 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-2);
+    /* A tray slot's tab: two rings per side (weapons/singlecannon_n.png 13..32 x 1..13, T-415 fix) */
+    --game-shadow-tab-rings:
+      inset 0 calc(1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-tab-ring-3),
+      inset calc(1 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-tab-ring-7),
+      inset calc(-1 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-tab-ring-6),
+      inset 0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-tab-ring-8),
+      inset 0 calc(2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-tab-ring-1),
+      inset calc(2 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-tab-ring-4),
+      inset calc(-2 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-tab-ring-2),
+      inset 0 calc(-2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-tab-ring-5);
+    /* The mounted tab: three lime rings per side (weapons/singlecannon_d.png 13..32 x 1..13, T-415 fix) */
+    --game-shadow-tab-active:
+      inset 0 calc(1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-4),
+      inset calc(1 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-lime-edge-5),
+      inset calc(-1 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-lime-edge-6),
+      inset 0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-7),
+      inset 0 calc(2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-5),
+      inset calc(2 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-lime-edge-3),
+      inset calc(-2 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-lime-edge-4),
+      inset 0 calc(-2 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-6),
+      inset 0 calc(3 * var(--game-primitive-unit)) 0
+        var(--game-primitive-color-lime-face-3),
+      inset calc(3 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-lime-edge-2),
+      inset calc(-3 * var(--game-primitive-unit)) 0 0
+        var(--game-primitive-color-lime-edge-1),
       inset 0 calc(-3 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-lime-face-2);
     /* bottom.png 106..108 and rows 14..16: the trough's shadow on the left and bottom only */
@@ -307,24 +362,31 @@
 
     /* Text effects. The original draws the black copy first, then the colour copy 1 px up and left (bin:0x4e5660,
        docs/research/gft-fonts.md#drawing-stock-dgldrawtext): a hard drop shadow at +1,+1, for `fontShadow`
-       profiles. The engraved labels on metal carry a light pixel under each stroke (observation,
-       work/t-409/sheets/labels.png; HYPOTHESIS for the exact offset). */
+       profiles. The engraved labels on metal carry a soft light halo below and right of each stroke (bottom.png "angle",
+       "direction": the metal lifts by 20 to 45 levels around the strokes; fitted against
+       work/t-417/frames/turn-running-mounted-slot.png, T-415 fix). */
     --game-text-shadow-drop: calc(1 * var(--game-primitive-unit))
       calc(1 * var(--game-primitive-unit)) 0 var(--game-primitive-color-black);
-    --game-text-shadow-emboss: 0 calc(1 * var(--game-primitive-unit)) 0
-      var(--game-primitive-color-steel-4);
+    --game-text-shadow-emboss: calc(0.5 * var(--game-primitive-unit))
+      calc(1 * var(--game-primitive-unit))
+      calc(1.5 * var(--game-primitive-unit))
+      var(--game-primitive-color-sheen-55);
+    /* The top bar's white label sits in a dark 1-unit halo (top.png "white team": the metal darkens by 25 to 45
+       levels around the strokes; fitted against work/t-417/frames/turn-running-mounted-slot.png, T-415 fix) */
+    --game-text-shadow-halo-dark: 0 0 calc(1 * var(--game-primitive-unit))
+      var(--game-primitive-color-shade-80);
     --game-text-shadow-none: var(--game-primitive-text-shadow-none);
 
     /* Typography roles: one bundle per role (family, size, weight, style, leading, tracking) */
     --game-typo-hud-clock-family: var(--game-primitive-font-ozone);
-    --game-typo-hud-clock-size: var(--game-primitive-font-size-38);
+    --game-typo-hud-clock-size: var(--game-primitive-font-size-ozone-38);
     --game-typo-hud-clock-weight: var(--game-primitive-font-weight-regular);
     --game-typo-hud-clock-style: var(--game-primitive-font-style-normal);
-    --game-typo-hud-clock-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-clock-leading: var(--game-primitive-font-size-38);
     --game-typo-hud-clock-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-hud-clock-unit-family: var(--game-primitive-font-ozone);
-    --game-typo-hud-clock-unit-size: var(--game-primitive-font-size-26);
+    --game-typo-hud-clock-unit-size: var(--game-primitive-font-size-18);
     --game-typo-hud-clock-unit-weight: var(
       --game-primitive-font-weight-regular
     );
@@ -333,17 +395,17 @@
     --game-typo-hud-clock-unit-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-hud-score-family: var(--game-primitive-font-ozone);
-    --game-typo-hud-score-size: var(--game-primitive-font-size-24);
+    --game-typo-hud-score-size: var(--game-primitive-font-size-ozone-24);
     --game-typo-hud-score-weight: var(--game-primitive-font-weight-regular);
     --game-typo-hud-score-style: var(--game-primitive-font-style-normal);
-    --game-typo-hud-score-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-score-leading: var(--game-primitive-font-size-24);
     --game-typo-hud-score-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-hud-value-family: var(--game-primitive-font-ozone);
-    --game-typo-hud-value-size: var(--game-primitive-font-size-14);
+    --game-typo-hud-value-size: var(--game-primitive-font-size-ozone-14);
     --game-typo-hud-value-weight: var(--game-primitive-font-weight-regular);
     --game-typo-hud-value-style: var(--game-primitive-font-style-normal);
-    --game-typo-hud-value-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-value-leading: var(--game-primitive-font-size-14);
     --game-typo-hud-value-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-hud-wind-family: var(--game-primitive-font-pixel-ex);
@@ -375,31 +437,33 @@
     --game-typo-hud-label-strong-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-hud-weapon-name-family: var(--game-primitive-font-fff-galaxy);
-    --game-typo-hud-weapon-name-size: var(--game-primitive-font-size-12);
+    --game-typo-hud-weapon-name-size: var(
+      --game-primitive-font-size-fff-galaxy-12
+    );
     --game-typo-hud-weapon-name-weight: var(--game-primitive-font-weight-bold);
     --game-typo-hud-weapon-name-style: var(--game-primitive-font-style-normal);
-    --game-typo-hud-weapon-name-leading: var(--game-primitive-leading-cell);
+    --game-typo-hud-weapon-name-leading: var(--game-primitive-font-size-12);
     --game-typo-hud-weapon-name-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-body-family: var(--game-primitive-font-arial);
-    --game-typo-body-size: var(--game-primitive-font-size-14);
+    --game-typo-body-size: var(--game-primitive-font-size-arial-14);
     --game-typo-body-weight: var(--game-primitive-font-weight-regular);
     --game-typo-body-style: var(--game-primitive-font-style-normal);
-    --game-typo-body-leading: var(--game-primitive-leading-cell);
+    --game-typo-body-leading: var(--game-primitive-font-size-14);
     --game-typo-body-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-chat-family: var(--game-primitive-font-arial);
-    --game-typo-chat-size: var(--game-primitive-font-size-16);
+    --game-typo-chat-size: var(--game-primitive-font-size-arial-16);
     --game-typo-chat-weight: var(--game-primitive-font-weight-regular);
     --game-typo-chat-style: var(--game-primitive-font-style-normal);
-    --game-typo-chat-leading: var(--game-primitive-leading-cell);
+    --game-typo-chat-leading: var(--game-primitive-font-size-16);
     --game-typo-chat-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-motd-family: var(--game-primitive-font-tahoma);
-    --game-typo-motd-size: var(--game-primitive-font-size-14);
+    --game-typo-motd-size: var(--game-primitive-font-size-tahoma-14);
     --game-typo-motd-weight: var(--game-primitive-font-weight-regular);
     --game-typo-motd-style: var(--game-primitive-font-style-normal);
-    --game-typo-motd-leading: var(--game-primitive-leading-cell);
+    --game-typo-motd-leading: var(--game-primitive-font-size-14);
     --game-typo-motd-tracking: var(--game-primitive-tracking-0);
 
     --game-typo-heading-family: var(--game-primitive-font-tahoma);
@@ -478,7 +542,7 @@
     /* Shapes */
     --game-radius-none: var(--game-primitive-radius-0);
     --game-radius-panel: var(--game-primitive-radius-4);
-    --game-radius-notch: var(--game-primitive-radius-6);
+    --game-radius-notch: var(--game-primitive-radius-7);
     --game-radius-round: var(--game-primitive-radius-full);
 
     /* Icons from an atlas (atlases.ts `atlasIconStyle`) */

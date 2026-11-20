@@ -48,24 +48,24 @@ colors:
 typography:
   hud-clock:
     fontFamily: Ozone
-    fontSize: 38px
+    fontSize: 34.4px
     fontWeight: 400
-    lineHeight: 1
+    lineHeight: 38px
   hud-clock-unit:
     fontFamily: Ozone
-    fontSize: 26px
+    fontSize: 18px
     fontWeight: 400
     lineHeight: 1
   hud-score:
     fontFamily: Ozone
-    fontSize: 24px
+    fontSize: 22.35px
     fontWeight: 400
-    lineHeight: 1
+    lineHeight: 24px
   hud-value:
     fontFamily: Ozone
-    fontSize: 14px
+    fontSize: 13.65px
     fontWeight: 400
-    lineHeight: 1
+    lineHeight: 14px
   hud-wind:
     fontFamily: Pixel Ex New
     fontSize: 19px
@@ -88,24 +88,24 @@ typography:
     lineHeight: 1
   hud-weapon-name:
     fontFamily: FFF Galaxy
-    fontSize: 12px
+    fontSize: 10.8px
     fontWeight: 700
-    lineHeight: 1
+    lineHeight: 12px
   body:
     fontFamily: Arial
-    fontSize: 14px
+    fontSize: 10.6px
     fontWeight: 400
-    lineHeight: 1
+    lineHeight: 14px
   chat:
     fontFamily: Arial
-    fontSize: 16px
+    fontSize: 12.9px
     fontWeight: 400
-    lineHeight: 1
+    lineHeight: 16px
   motd:
     fontFamily: Tahoma
-    fontSize: 14px
+    fontSize: 12.35px
     fontWeight: 400
-    lineHeight: 1
+    lineHeight: 14px
   heading:
     fontFamily: Tahoma
     fontSize: 14px
@@ -134,7 +134,7 @@ typography:
 rounded:
   none: 0px
   panel: 4px
-  notch: 6px
+  notch: 7px
 spacing:
   unit: 1px
   list-cell-inset: 4px
@@ -282,7 +282,7 @@ The feel is a toy cockpit: dense, mechanical, a little loud, never glossy. Every
 - **Azure (#2b8be1, primary):** the display faces. Each display has its own face (#2d96f4 for the clock, #2d92ee for
   the message line, #2a7fcd for the aim values, #246db2 striped for the power meter) and the same rings: highlight
   #819cb5 on top, #487093 left, #154571 right, #0d2c48 at the bottom, each followed by two softer rings.
-- **Indigo glow (#5e6db8):** a 4-unit halo around every display.
+- **Indigo glow (#445cd2, #2a3cb4 on the bottom bar):** a 4-unit halo around every display.
 - **Team red (#ff0000) and team white (#ffffff):** scores, team labels, the team balance gauge, leaderboard rows.
   They are semantic tokens with a user override (`--game-override-color-team-1`, `--game-override-color-team-2`).
 - **Lime (#b5ff02, tertiary; #a1da2b mounted face):** the mounted weapon's name, the mounted tray slot, accents.
@@ -294,9 +294,12 @@ The feel is a toy cockpit: dense, mechanical, a little loud, never glossy. Every
 ## Typography
 
 Real fonts from `@botzin/fonts`, named exactly as the original's GUI profiles name them, each with an open-licence
-fallback. Sizes are the profiles' sizes in frame units; a line is one font height (Torque's text cell).
+fallback. A profile's size is a Torque text cell (a GDI cell height), and each face drew its cache at its own scale:
+a role's CSS size is the size that reproduces the cached font's advances (Arial 14 draws at 10.6, Arial 16 at 12.9,
+Tahoma 14 at 12.35, FFF Galaxy 12 at 10.8, Ozone 14, 24 and 38 at 13.65, 22.35 and 34.4), and its line height is the
+cell itself, with the baseline where the cache has it.
 
-- **Ozone** (dotted LCD): the clock (38), scores (24), the clock's unit (26, measured), aim values (14), menu values
+- **Ozone** (dotted LCD): the clock (38), scores (24), the clock's unit (18, measured), aim values (14), menu values
   (12, 18). Always on a display face, always black or navy.
 - **04B_03** (8): every small label on the HUD (team names, "team balance", "angle", "direction", the power scale,
   slot numbers and ammo). Lower case as the original prints it.
@@ -326,7 +329,7 @@ original's profile says so (`--game-text-shadow-drop`).
 ## Shapes
 
 Rectangles with square corners almost everywhere. Two exceptions: the clock's display has a notch at its top left for
-the stopwatch, with a 6-unit rounded step (the one inline SVG, because its rings and glow must follow the notch), and
+the stopwatch, with a 7-unit rounded step (the one inline SVG, because its rings and glow must follow the notch), and
 the leaderboard's frame cuts its bottom-right corner at 45 degrees over 8 units (`clip-path`). Menu panels round
 their corners by 4 units. The degree mark beside the aim values is a 4-unit ring.
 

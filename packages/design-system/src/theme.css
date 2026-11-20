@@ -224,8 +224,12 @@
   /* Shapes and elevation */
   --shadow-game-display-rings: var(--game-shadow-display-rings);
   --shadow-game-display-glow: var(--game-shadow-display-glow);
+  --shadow-game-display-glow-low: var(--game-shadow-display-glow-low);
+  --shadow-game-display-low: var(--game-shadow-display-low);
   --shadow-game-display: var(--game-shadow-display);
   --shadow-game-display-active: var(--game-shadow-display-active);
+  --shadow-game-tab-rings: var(--game-shadow-tab-rings);
+  --shadow-game-tab-active: var(--game-shadow-tab-active);
   --shadow-game-trough: var(--game-shadow-trough);
   --shadow-game-bevel-raised: var(--game-shadow-bevel-raised);
   --radius-game-none: var(--game-radius-none);

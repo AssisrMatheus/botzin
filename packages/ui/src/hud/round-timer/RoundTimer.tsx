@@ -2,6 +2,7 @@
 import {
   createEffect,
   createSignal,
+  For,
   omit,
   Show,
   untrack,
@@ -21,6 +22,7 @@ import { componentGeometry } from '../geometry.ts';
 import {
   clockText,
   ROUND_TIMER_NOTCH_PATH,
+  ROUND_TIMER_RINGS,
   roundTimerParts,
   roundTimerRecipe
 } from './round-timer.recipe.ts';
@@ -100,16 +102,29 @@ export function RoundTimer(props: RoundTimerProps) {
         aria-hidden="true"
         class={roundTimerParts.display}
         style={GEOMETRY.part('display')}
-        viewBox="0 0 103 33"
+        viewBox="0 0 102 33"
       >
         <path
           d={ROUND_TIMER_NOTCH_PATH}
           style={{
-            fill: 'var(--game-round-timer-display-bg)',
-            stroke: 'var(--game-color-display-ring-top-1)',
-            'stroke-width': '1'
+            fill: 'var(--game-color-display-glow)',
+            filter: 'blur(calc(2 * var(--game-space-unit)))',
+            stroke: 'var(--game-color-display-glow)',
+            'stroke-width': '2'
           }}
         />
+        <path
+          d={ROUND_TIMER_NOTCH_PATH}
+          style={{ fill: 'var(--game-round-timer-display-bg)' }}
+        />
+        <For each={ROUND_TIMER_RINGS}>
+          {(ring) => (
+            <path
+              d={ring.path}
+              style={{ fill: 'none', stroke: ring.color, 'stroke-width': '1' }}
+            />
+          )}
+        </For>
       </svg>
       <Show when={atlases.general}>
         {(general) => (

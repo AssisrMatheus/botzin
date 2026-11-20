@@ -43,7 +43,8 @@ is a box of its measured size with its parts placed inside it ([Geometry](#geome
 | `team1Label`, `team2Label` | Override a label; the default keeps the original's wording |
 
 A group named by `port_aria_score`. A total swaps its text, as the original's text controls do. Container:
-`ScoreContainer`, from `state.match.teamScores`.
+`ScoreContainer`, from `state.match.teamScores`; it carries `data-testid="hud-score"`, under which the MVP oracle reads
+each team's total (`[data-team]`, `e2e/mvp.ts` step 5, T-415).
 
 ### TeamBalance
 
@@ -78,7 +79,8 @@ keeping the last 40 (`HYPOTHESIS`, the chat log's bound).
 `top.png` 686..799 x 0..39. The turn clock (`TurnClock`, `GuiClockHud`, 716,-1 48x38, `format = "SS"`,
 `playGui.gui:186-200`): whole seconds left, two digits, rounded up (`HYPOTHESIS` on the rounding), Ozone 38, beside the
 stopwatch icon (`general` `stopwatch`) and the unit `s` (`hud_clock_unit`). The display's notched outline is the design
-system's one inline SVG.
+system's one inline SVG (`ROUND_TIMER_NOTCH_PATH`, `ROUND_TIMER_RINGS`: the face, three 1-unit rings per side and a
+blurred glow, at 692,3 102x33 with a 7-unit step corner, measured on `top.png`, T-415 fix).
 
 | Prop        | Meaning                                                          |
 | ----------- | ---------------------------------------------------------------- |
@@ -94,8 +96,11 @@ counts down on the client (`botzin.patch.exe` `FUN_004e3840`, `FUN_004e3980`). A
 
 The player list (`PlayerListGui`, `script:base/client/ui/playerList.gui`) at 0,39 160x190: a scrim in a hairline frame
 with an 8-unit foot and a chamfered corner (`Frame`), the header `MsgPlayerListMsg` (`lang/en-us.lng:239`, yellow,
-Arial 14 at 7,2 of the fill) and one row per player in columns at 0, 89 and 133 (`playerList.gui:68`), 16 units a row
-(stock `guiTextListCtrl`), team 1's rows in team 1's colour (`\x02`, `customProfiles.cs:62`).
+Arial 14 at 7,2 of the fill, its 14-unit cell centred in the 18-unit control) and one row per player in columns at 0,
+89 and 133 (`playerList.gui:68`) of the list at 3,60, 16 units a row (stock `guiTextListCtrl`), team 1's rows in team 1's
+colour (`\x02`, `customProfiles.cs:62`). The text sits 3 units into each cell and the header starts at 8: there the
+browser's glyphs land on the original's ink (7, 95, 139 and 9; `work/t-417/frames/turn-running-mounted-slot.png`, T-415
+fix).
 
 | Prop     | Meaning                                                |
 | -------- | ------------------------------------------------------ |
@@ -125,8 +130,8 @@ A polite `log` named by `port_aria_chat_log`; its element keeps `data-testid="hu
 
 `bottom.png` 0..799 x 0..17: the `CHAT` header (`hud_chat`, Pixel Ex New 10) and the recessed trough. While open, the
 message line (`MessageHud`, `chatHud.gui:1-50`, frame at 103,529): the prompt `ALL:` or `TEAM:` (`MsgGameMsgAll`,
-`MsgGameMsgTeam`) 14 units in, the field 6 after it (`messageHud.cs:11`, `:36-39`), 120 characters at most
-(`chatHud.gui:46-48`).
+`MsgGameMsgTeam`) 14 units in, the field 6 after it (`messageHud.cs:11`, `:36-39`), its text 3 units into the field as
+stock `GuiTextEditCtrl` draws it (`drawRect.point.x + 3`, T-415 fix), 120 characters at most (`chatHud.gui:46-48`).
 
 | Prop                 | Meaning                                 |
 | -------------------- | --------------------------------------- |
@@ -157,7 +162,9 @@ direction `180 - degrees(wrapped yaw)` (`hud-rules.ts`, T-296), `botHudShown`.
 
 `bottom.png` 106..446 x 18..70: the charge meter (`GuiChargeProgressCtrl(Charge)`, 116,560 320x28,
 `playGui.gui:187-188`) on the striped meter display with its tick rows (`Gauge` `meter`), under the scale 0 to 100 as
-live text (`hud_power_scale` per figure, at the ink boxes measured on `bottom.png`).
+live text (`hud_power_scale` per figure, at the ink boxes measured on `bottom.png`). The figures sit on the display's
+top edge, so they come after the display in the markup and draw over it (T-415). The meter sits inside the display's
+three rings (116..436 x 556..589), its tick rows on its own top and bottom edges (T-415 fix).
 
 | Prop    | Meaning                                                                                                    |
 | ------- | ---------------------------------------------------------------------------------------------------------- |
@@ -170,8 +177,11 @@ holds, it does not ping-pong. A `meter` named by `port_aria_power`. Container: `
 
 ### Inventory
 
-`bottom.png` 448..799 x 18..70 and the mounted weapon's name above it: the tray's ten slots (`InvDlg` at 455,552, slot
-`i` at `1 + i x 34`, `playGui.cs:56-79`; the bar draws ten empty slots) and `MountedName` (449,513 346x19,
+`bottom.png` 448..799 x 18..70 and the mounted weapon's name above it: the tray's ten slots (`InvDlg` at 455,552,
+`playGui.cs:56-79`; the bar draws ten empty slots), slot `i` at `455 + i x 34`: the bar's empty fields start there
+(`bottom.png`) and the original's frame draws its second item there (`HYPOTHESIS` on `updateInv`'s `%x = 1`, which
+would put items one unit right; its first item sits at 456, `work/t-417/frames/turn-running-mounted-slot.png`, T-415
+fix) and `MountedName` (449,513 346x19,
 `playGui.gui:371-377`, FFF Galaxy 12, right-justified).
 
 | Prop         | Meaning                                                                                                      |
@@ -188,7 +198,8 @@ named by the item's description message (`ItemDesc_<class>`, `lang/en-us.lng:15`
 ### InventorySlot
 
 One tray cell (`PlayGuiItem`, `dynamicObjectsGui.gui:583-680`, 34x41): the slot number (white, at 4,-3), the ammo on
-the tab (black, at 13,-3, right-justified, 04B_03 8), the tab (blue, lime when mounted) and the field with the weapon's
+the tab (black, at 13,-3, right-justified, 04B_03 8; both 12 or 18 by 18 controls with the 8-unit cell centred,
+baseline at 560), the tab (13,1 20x13: blue with two rings per side, lime with three when mounted, `weapons/singlecannon_n.png`, `_d.png`) and the field with the weapon's
 picture (`weapons` atlas `<item>-idle` or `<item>-mounted`, the field as packed: black idle, lime mounted).
 
 | Prop                                | Meaning                                                                 |
@@ -213,7 +224,10 @@ stock `GuiTextCtrl` does.
 and image URL), as it hands down its messages. In development the game serves them from `work/converted/client/ui/atlas/`
 under `/__dev/ui/atlas/` (`apps/game/astro.config.mjs`, `shell/match-hud/atlases.ts`); the release puts them in the
 `ui/atlases` bundle (`tooling/asset-pack/src/bundles.rs`). Without an atlas no icon is drawn and none takes space.
-Stories use the placeholder atlases.
+Stories use the placeholder atlases. A provider's value is read once, untracked: atlases that arrive after the HUD
+mounts are getters over a signal (`createHudAtlases`), and the elements read them only in JSX or accessors, so the
+icons appear when the load lands (T-415; reading the signal at the provider froze the empty set and Solid reported
+`STRICT_READ_UNTRACKED`).
 
 ## Motion values
 
@@ -272,7 +286,7 @@ a larger multiplier keeps each element's size in units and its site. While the l
   (the eleven, their entries, every map name, every token declared and none primitive); `recipes.test.ts`.
 - `apps/game`: each container's `<Name>Container.dom.test.tsx` on the DOM preload (`bunfig.dom.toml`): driven by bus
   state and events, the DOM read at the start, middle and end of each tween; `MatchHud.dom.test.tsx` (anchoring, zoom
-  keys); `hud-rules.test.ts`; `scenes/match/hud-events.test.ts` (one event per change, none per tick).
+  keys, no Solid diagnostic logged at mount); `hud-rules.test.ts`; `scenes/match/hud-events.test.ts` (one event per change, none per tick).
 - `apps/storybook`: the stories as Bun tests, the coverage test, `hud-parity.test.ts`.
 
 ## Covers

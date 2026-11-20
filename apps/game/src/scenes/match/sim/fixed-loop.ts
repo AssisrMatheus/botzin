@@ -19,13 +19,24 @@ export type TimeBlock = { alpha: number; deltaMs: number };
 /** Makes a zeroed time block. */
 export const createTimeBlock = (): TimeBlock => ({ alpha: 0, deltaMs: 0 });
 
+/**
+ * The milliseconds held over to the next frame. A class, not a `{ left: 0 }` literal: a literal shares its hidden class
+ * with every one-key `left` literal any loaded code makes, and tailwind-merge's `{ left: scaleInset() }` (the UI's `cn`,
+ * T-413) turns that field into a tagged one, so each double written to it became a new heap number per frame (T-415).
+ * An instance of its own class keeps its own map and a double field.
+ */
+class HeldTime {
+  /** Milliseconds not yet simulated. */
+  left = 0;
+}
+
 /** Creates the accumulator for a tick length in milliseconds (`ruleset.tickMs`, read from the simulation). */
 export const createFixedLoop = (
   tickMs: number,
   maxTicks = MAX_TICKS_PER_FRAME
 ) => {
   // A closure-captured `let` holding a double is a heap number replaced on every write; a field of a plain object is not, and reading it needs no `?? 0`, which boxes the double in the lower tiers (T-331, T-340).
-  const cell = { left: 0 };
+  const cell = new HeldTime();
   /** The result, reused: the caller reads it before the next call. */
   const result = { alpha: 0, ticks: 0 };
 

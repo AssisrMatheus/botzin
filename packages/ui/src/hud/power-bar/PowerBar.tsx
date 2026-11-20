@@ -61,19 +61,6 @@ export function PowerBar(props: PowerBarProps) {
         class={powerBarParts.divider}
         style={GEOMETRY.part('divider')}
       />
-      <For each={GEOMETRY.spec.labels}>
-        {(label) => (
-          <Text
-            aria-hidden="true"
-            class={powerBarParts.scale}
-            role="hud-label"
-            style={GEOMETRY.label(label.name)}
-            trim
-          >
-            {resolveText(messages, 'hud_power_scale', { value: label.text })}
-          </Text>
-        )}
-      </For>
       <Display class={powerBarParts.display} style={GEOMETRY.part('display')}>
         <Gauge
           aria-label={resolveText(messages, 'port_aria_power', {})}
@@ -91,6 +78,20 @@ export function PowerBar(props: PowerBarProps) {
           </GaugeTrack>
         </Gauge>
       </Display>
+      {/* After the display: the original's scale (`bottom.png` 116,24 to 436,29) sits on the display's top edge (T-415). */}
+      <For each={GEOMETRY.spec.labels}>
+        {(label) => (
+          <Text
+            aria-hidden="true"
+            class={powerBarParts.scale}
+            role="hud-label"
+            style={GEOMETRY.label(label.name)}
+            trim
+          >
+            {resolveText(messages, 'hud_power_scale', { value: label.text })}
+          </Text>
+        )}
+      </For>
     </div>
   );
 }

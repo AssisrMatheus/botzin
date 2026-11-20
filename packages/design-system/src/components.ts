@@ -433,19 +433,22 @@ export const GAME_COMPONENTS = {
     values: [
       {
         color: '--game-leaderboard-header-fg',
-        control: 'playerList.gui:74-85 header at 7,2 (ChatHudTextProfile)',
+        control:
+          'playerList.gui:74-85 header at 7,2, 142x18 (ChatHudTextProfile, textOffset 0 0): the 14-unit cell centred, ' +
+          'baseline 54; the cached glyphs draw 1 unit in, so the ink starts at 9 (turn-running-mounted-slot.png, T-415 fix)',
         justify: 'left',
         name: 'header',
-        rect: [9, 41, 140, 18],
+        rect: [8, 41, 141, 18],
         role: 'body'
       },
       {
         color: '--game-leaderboard-row-team-2-fg',
         control:
-          'playerList.gui:32-70 rows from 4,61, columns 0 89 133, pitch 16',
+          'playerList.gui:32-70 rows: the list at 3,60 (scroll 2,0 + list 1,1 under the 20-unit header), columns 0 89 133, ' +
+          'pitch 16; the text 3 units into each cell lands the ink where the original has it (7, 95, 139; T-415 fix)',
         justify: 'left',
         name: 'rows',
-        rect: [4, 61, 152, 160],
+        rect: [3, 60, 153, 160],
         role: 'body'
       }
     ]
@@ -504,12 +507,12 @@ export const GAME_COMPONENTS = {
     ]
   },
   InventorySlot: {
-    box: [456, 552, 34, 41],
+    box: [455, 552, 34, 41],
     icons: [
       {
         atlas: 'weapons',
         name: '{item}-idle | {item}-mounted',
-        rect: [456, 566, 33, 27]
+        rect: [455, 566, 33, 27]
       }
     ],
     labels: [],
@@ -525,7 +528,7 @@ export const GAME_COMPONENTS = {
           background: 'var(--game-inventory-slot-tab-bg)',
           'box-shadow': 'var(--game-inventory-slot-tab-shadow)'
         },
-        rect: [469, 552, 20, 14]
+        rect: [468, 553, 20, 13]
       },
       {
         name: 'tab-mounted',
@@ -533,12 +536,12 @@ export const GAME_COMPONENTS = {
           background: 'var(--game-inventory-slot-tab-bg-mounted)',
           'box-shadow': 'var(--game-inventory-slot-tab-shadow-mounted)'
         },
-        rect: [469, 552, 20, 14]
+        rect: [468, 553, 20, 13]
       },
       {
         name: 'field',
         recipe: { background: 'var(--game-inventory-slot-field-bg)' },
-        rect: [456, 566, 33, 27]
+        rect: [455, 566, 33, 27]
       },
       {
         name: 'field-mounted',
@@ -546,7 +549,7 @@ export const GAME_COMPONENTS = {
           background: 'var(--game-inventory-slot-field-bg-mounted)',
           'box-shadow': 'var(--game-inventory-slot-field-shadow-mounted)'
         },
-        rect: [456, 566, 33, 27]
+        rect: [455, 566, 33, 27]
       }
     ],
     references: [
@@ -573,13 +576,13 @@ export const GAME_COMPONENTS = {
       {
         id: 'inventory-slot-frame',
         masks: [],
-        source: frame([456, 552, 34, 41]),
+        source: frame([455, 552, 34, 41]),
         state: 'slot 1: SingleCannon, 100 rounds, not mounted'
       },
       {
         id: 'inventory-slot-mounted-hud',
         masks: [],
-        source: t417('turn-running-mounted-slot.png', [490, 552, 34, 41]),
+        source: t417('turn-running-mounted-slot.png', [489, 552, 34, 41]),
         state: 'slot 2 (the second pitch): SingleCannon, 5 rounds, mounted'
       }
     ],
@@ -587,19 +590,21 @@ export const GAME_COMPONENTS = {
       {
         color: '--game-inventory-slot-number-fg',
         control:
-          'dynamicObjectsGui.gui:654 slot number at 4,-3 (GuiBotzin03WhiteTextProfile)',
+          'dynamicObjectsGui.gui:654 slot number at 4,-3, 12x18 (GuiBotzin03WhiteTextProfile): the 8-unit cell centred, ' +
+          'baseline 560; ink from 461 in turn-running-mounted-slot.png (T-415 fix)',
         justify: 'left',
         name: 'number',
-        rect: [460, 549, 10, 10],
+        rect: [460, 554, 12, 8],
         role: 'hud-label'
       },
       {
         color: '--game-inventory-slot-ammo-fg',
         control:
-          'dynamicObjectsGui.gui:668 ammo at 13,-3 (GuiBotzin03BlackTextProfile)',
+          'dynamicObjectsGui.gui:668 ammo at 13,-3, 18x18, right (GuiBotzin03BlackTextProfile): the 8-unit cell ' +
+          'centred, baseline 560; ink to 485 in turn-running-mounted-slot.png (T-415 fix)',
         justify: 'right',
         name: 'ammo',
-        rect: [469, 549, 20, 10],
+        rect: [467, 554, 20, 8],
         role: 'hud-label'
       }
     ]
@@ -733,12 +738,12 @@ export const GAME_COMPONENTS = {
   },
   RoundTimer: {
     box: [686, 0, 114, 40],
-    icons: [{ atlas: 'general', name: 'stopwatch', rect: [693, 2, 15, 17] }],
+    icons: [{ atlas: 'general', name: 'stopwatch', rect: [692, 1, 16, 18] }],
     labels: [
       label(
         'unit',
         's',
-        [774, 19, 7, 12],
+        [772, 19, 9, 12],
         '--game-round-timer-unit-fg',
         '--game-text-shadow-none',
         'hud-clock-unit'
@@ -750,11 +755,11 @@ export const GAME_COMPONENTS = {
       {
         name: 'display',
         note:
-          'Notched outline: the top-left 21x19 is cut for the stopwatch and the step corner is rounded ' +
+          'Notched outline: the top-left 20x20 is cut for the stopwatch and the step corner is rounded ' +
           '(--game-round-timer-notch-radius). Rings and glow must follow the notch, which box-shadow cannot do, ' +
           'so this part is the one inline SVG (a path with three inset strokes and a blurred indigo stroke under it).',
         recipe: display('round-timer'),
-        rect: [691, 3, 103, 33]
+        rect: [692, 3, 102, 33]
       }
     ],
     references: [
@@ -804,13 +809,15 @@ export const GAME_COMPONENTS = {
         'team-1',
         'red team',
         [17, 3, 36, 5],
-        '--game-score-label-team-1-fg'
+        '--game-score-label-team-1-fg',
+        '--game-score-label-1-halo'
       ),
       label(
         'team-2',
         'white team',
         [103, 3, 43, 5],
-        '--game-score-label-team-2-fg'
+        '--game-score-label-team-2-fg',
+        '--game-score-label-2-halo'
       )
     ],
     measuredFrom: top([0, 0, 161, 40]),

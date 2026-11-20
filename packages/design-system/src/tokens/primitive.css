@@ -72,8 +72,11 @@
     --game-primitive-color-azure-23: #0b2034; /* bottom.png 120,27: PowerBar tick dots */
 
     /* Indigo: the glow around displays and the lobby panel rims. */
-    --game-primitive-color-indigo-1: #5e6db8; /* top.png 95,24: display glow next to the edge */
+    --game-primitive-color-indigo-1: #445cd2; /* top bar display glow: top.png 93..95,24 over the metal, solved for the
+      4-unit blur with 1-unit spread of `shadow-display-glow` (T-415 fix; the composited pixel there is #5f6eb8) */
     --game-primitive-color-indigo-2: #3c458e; /* bg_lobby.png 438,100: lobby display rim */
+    --game-primitive-color-indigo-3: #2a3cb4; /* bottom bar display glow: bottom.png around the angle, direction and
+      power displays (hud-dressed.png 50..52,565 and 70,571..573), solved like indigo-1 (T-415 fix) */
 
     /* Slate: the leaderboard frame's foot (playerlistHudBorderArray.png column 10, rows 5 to 10). */
     --game-primitive-color-slate-1: #4a5962; /* row 5 */
@@ -94,6 +97,26 @@
     --game-primitive-color-lime-face-5: #97b558; /* row 2: top edge, ring 2 */
     --game-primitive-color-lime-face-6: #658a1b; /* row 12: bottom edge, ring 2 */
     --game-primitive-color-lime-face-7: #32440d; /* row 13: bottom edge, ring 1 */
+
+    /* Tab rings: the two edge rings per side of a tray slot's tab (weapons/singlecannon_n.png: row 1 and 2, rows 12
+       and 13 at column 20; columns 13 and 14, 31 and 32 at row 7; T-415 fix). */
+    --game-primitive-color-tab-ring-1: #397cb9; /* row 2: top, ring 2 */
+    --game-primitive-color-tab-ring-2: #277ac6; /* column 31: right, ring 2 */
+    --game-primitive-color-tab-ring-3: #5d7993; /* row 1: top, ring 1 */
+    --game-primitive-color-tab-ring-4: #2d74b5; /* column 14: left, ring 2 */
+    --game-primitive-color-tab-ring-5: #2473ba; /* row 12: bottom, ring 2 */
+    --game-primitive-color-tab-ring-6: #1f629e; /* column 32: right, ring 1 */
+    --game-primitive-color-tab-ring-7: #375a78; /* column 13: left, ring 1 */
+    --game-primitive-color-tab-ring-8: #184c7b; /* row 13: bottom, ring 1 */
+
+    /* Lime edges: the mounted tab's left and right rings (weapons/singlecannon_d.png row 7, columns 13..15 and
+       30..32; T-415 fix). Its top and bottom rings are the lime face steps. */
+    --game-primitive-color-lime-edge-1: #9ad129; /* column 30: right, ring 3 */
+    --game-primitive-color-lime-edge-2: #8dbd2b; /* column 15: left, ring 3 */
+    --game-primitive-color-lime-edge-3: #85a83a; /* column 14: left, ring 2 */
+    --game-primitive-color-lime-edge-4: #77a220; /* column 31: right, ring 2 */
+    --game-primitive-color-lime-edge-5: #799147; /* column 13: left, ring 1 */
+    --game-primitive-color-lime-edge-6: #4c6714; /* column 32: right, ring 1 */
 
     /* Text and gauge colours (profiles and pixels). */
     --game-primitive-color-lime-1: #c8ff00; /* profiles:222 GuiGLHudWindText "200 255 0" */
@@ -126,6 +149,12 @@
        team colour by the same factors (white e3 ee f9 ff f9, red e3 ee f9 ff f9), drawn as black at these alphas. */
     /* Brushed-metal streaks: a light and a dark row a few levels off the metal (top.png 66..94, rows 0..12). */
     --game-primitive-color-sheen-2: rgb(255 255 255 / 0.016);
+    --game-primitive-color-sheen-55: rgb(
+      255 255 255 / 0.55
+    ); /* the engraved labels' light halo (T-415 fix) */
+    --game-primitive-color-shade-80: rgb(
+      0 0 0 / 0.8
+    ); /* the white team label's dark halo (T-415 fix) */
     --game-primitive-color-shade-11: rgb(0 0 0 / 0.11); /* 0xe3 / 0xff = 0.89 */
     --game-primitive-color-shade-7: rgb(
       0 0 0 / 0.067
@@ -159,9 +188,19 @@
     --game-primitive-font-size-18: 18px;
     --game-primitive-font-size-19: 19px;
     --game-primitive-font-size-24: 24px;
-    --game-primitive-font-size-26: 26px;
     --game-primitive-font-size-38: 38px;
     --game-primitive-font-size-80: 80px;
+    /* The CSS size at which each face draws as the original's cached font of that Torque size (T-415 fix). Torque sizes
+       are GDI cell heights, and the cache drew each face at its own scale: these sizes reproduce the advances of
+       `<face>_<size>.gft` (work/converted/client/ui/cache, docs/research/gft-fonts.md) in the browser, fitted over 13
+       strings to within 0.1 to 2.1% (work/t-415-compare/fix/tools/calib.js). The cell itself stays the line height. */
+    --game-primitive-font-size-arial-14: 10.6px; /* Arial_14.gft */
+    --game-primitive-font-size-arial-16: 12.9px; /* Arial_16.gft */
+    --game-primitive-font-size-tahoma-14: 12.35px; /* Tahoma_14.gft */
+    --game-primitive-font-size-fff-galaxy-12: 10.8px; /* FFF_Galaxy_Bold_12.gft ("G1 SINGLE CANNON": 150 cached, 151 here) */
+    --game-primitive-font-size-ozone-14: 13.65px; /* Ozone_14.gft */
+    --game-primitive-font-size-ozone-24: 22.35px; /* Ozone_24.gft */
+    --game-primitive-font-size-ozone-38: 34.4px; /* Ozone_38.gft */
     --game-primitive-font-weight-regular: 400;
     --game-primitive-font-weight-bold: 700;
     --game-primitive-font-style-normal: normal;
@@ -174,7 +213,7 @@
     --game-primitive-unit: 1px;
     --game-primitive-radius-0: 0px;
     --game-primitive-radius-4: 4px; /* bg_lobby.png 5,1: lobby panel corner */
-    --game-primitive-radius-6: 6px; /* top.png 707..713,19..24: the RoundTimer notch's rounded corner */
+    --game-primitive-radius-7: 7px; /* top.png 705..712,16..23: the RoundTimer notch's rounded corner (T-415 fix) */
     --game-primitive-radius-full: 50%; /* bottom.png 91,27 4x4: the degree ring */
 
     /* How pictorial art is resampled: the original draws its GUI bitmaps unfiltered at 800x600 (HYPOTHESIS until the

@@ -6,69 +6,60 @@ export {
   clampOffset,
   clampPoint,
   keepReachable,
-  reachableStrip,
-  type Bounds
+  reachableStrip
 } from './clamp.ts';
+export type { Bounds } from './clamp.ts';
 export {
   offsetMagnitude,
   placedTopLeft,
   rectGap,
   residualOffset,
   sitePoint,
-  topAnchoredPlacement,
-  type PlacedInput,
-  type SitePairing
+  topAnchoredPlacement
 } from './geometry.ts';
-export {
-  idleTracker,
-  stepTracker,
-  type CandidateTracker
-} from './hysteresis.ts';
+export type { PlacedInput, SitePairing } from './geometry.ts';
+export { idleTracker, stepTracker } from './hysteresis.ts';
+export type { CandidateTracker } from './hysteresis.ts';
 export {
   anchorSiteFractions,
   anchorSites,
   isAnchorSite,
   isSamePairing,
-  layerTarget,
-  type AnchorSite,
-  type AnchorTarget,
-  type Offset,
-  type Placement,
-  type Point,
-  type Rect,
-  type SiteFraction
+  layerTarget
 } from './model.ts';
-export {
-  elementPairings,
-  findPairing,
-  sitePairsFor,
-  type DockAlignment,
-  type DockSide,
-  type ElementPairing,
-  type OverlayCorner,
-  type PairingKey,
-  type SitePair
+export type {
+  AnchorSite,
+  AnchorTarget,
+  Offset,
+  Placement,
+  Point,
+  Rect,
+  SiteFraction
+} from './model.ts';
+export { elementPairings, findPairing, sitePairsFor } from './pairings.ts';
+export type {
+  DockAlignment,
+  DockSide,
+  ElementPairing,
+  OverlayCorner,
+  PairingKey,
+  SitePair
 } from './pairings.ts';
-export { reifyChildren, type MeasuredRects, type ReifyInput } from './reify.ts';
-export {
-  resolveAnchor,
-  resolveDefaults,
-  type AnchorCandidate,
-  type AnchorResolution,
-  type ResolveAnchorInput
+export { reifyChildren } from './reify.ts';
+export type { MeasuredRects, ReifyInput } from './reify.ts';
+export { resolveAnchor, resolveDefaults } from './resolve.ts';
+export type {
+  AnchorCandidate,
+  AnchorResolution,
+  ResolveAnchorInput
 } from './resolve.ts';
-export {
-  anchorAttrs,
-  anchorNameOf,
-  placementStyle,
-  type AnchorAttrs,
-  type AnchorStyle
-} from './style.ts';
+export { anchorAttrs, anchorNameOf, placementStyle } from './style.ts';
+export type { AnchorAttrs, AnchorStyle } from './style.ts';
 export {
   childIdsOf,
   descendantIdsOf,
   isAcyclicTarget,
   parentIdOf,
-  topologicalOrder,
-  type PlacedRecord
+  topologicalOrder
 } from './tree.ts';
+export type { PlacedRecord } from './tree.ts';
