@@ -145,3 +145,17 @@ summary` (adapter `nvidia/ampere`), the frame check at `low` and `medium` PASS w
   on the GPU (same node, other evaluator), the feature scene's probe check after the lobe change (its expected values
   come from the same CPU formula; the Bun tests pass), the island silhouettes rising out of swamp's 10 to 41 m mist (they
   read darker than the mist around them: the expected look of hills above a ground mist, not a seam).
+
+### Validation (second pass) (2026-11-20, Opus re-architect, df026f6) - FAIL
+
+- **Oracle.** `work/runs/df026f6-6f6a8cb44b679662/p2-fog.result`: PASS 12/12 (four sinks, poses bot, liquid, sky,
+  variants classic, Volumetrics low, medium, high, medium + Shadow low). Bun tests and `tsc` clean.
+- **Frames.** `work/t-450/wave-a/p2/swamp-horizon.png`, `swamp-fog.png`, `max-swamp.png`, `w1-sky.png`, `mw2-sky.png`,
+  `w4-fog.png`, `w4-horizon.png`, `w4-horizon-rt.png`.
+- **Verdict.** FAIL, one map: swamp has no seam at the horizon or around islands at low, medium and high, and world_1 and
+  metalworld_2 meet the sky cleanly; world_4's `sky` pose shows a hard line at the horizon at every Modern level. Just
+  above it the fogged sky is sRGB (171,97,45) (real-time lighting (207,126,57)); just below, the band keeps Classic's
+  (166,86,0) (real-time (203,111,0)): a 45 to 57 level step in blue that Classic does not have
+  (`p2/fog/sink-world_4/sky.fog-medium.png` against `sky.classic.png`). Next attempt: bring what draws below world_4's
+  horizon under the Modern fog (or into the sky join), oracle the horizon band check on world_4's `sky` pose as well as
+  swamp's.

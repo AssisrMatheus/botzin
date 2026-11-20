@@ -162,3 +162,17 @@ None.
   after the fix.
 - **Unverified:** the other sinks after this change; metalworld_2's grain (`mw2-grain.png`); camera-motion stability.
 
+
+### Validation (second pass) (2026-11-20, Opus re-architect, df026f6) - FAIL
+
+- **Oracle.** `work/runs/df026f6-6f6a8cb44b679662/p2-w4.result` and `p2-shadows-ultra.result`: PASS. world_4 at high and
+  ultra draws `emitter`, `liquid` and `bot` with the HUD, and the following all-classic variant draws
+  (`work/t-450/wave-a/p2/w4-sheet.png`). Contact pass once per frame (`SSS` 0.535 ms); `contact` frame equal to attempt
+  1's within 2 LSB on 100 % of pixels (`p2/contact-compare.png`); probes 0.779. Bun tests and `tsc` clean.
+- **Frames.** `p2/w4-sheet.png`, `p2/contact-compare.png`, `p2/grain-iso.png` (metalworld_2 bot pose at medium, high,
+  ultra, wave-A-max).
+- **Verdict.** FAIL, one gap: the metalworld_2 grain is real and comes from the shadow filter. A fine static dither
+  covers the penumbra on the shadowed platform at `ultra` (pcss), lighter at `medium`, and TRAA at wave-A-max does not
+  remove it because the pattern is the same every frame (`p2/grain-iso.png`). The oracle asks for no grain. Next attempt:
+  remove the visible pattern (per-frame rotation that the temporal resolve averages, or a smoother kernel) and show the
+  metalworld_2 `bot` pose at medium and ultra with and without TRAA. `high` also shows a stair-stepped shadow edge there.

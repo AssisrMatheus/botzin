@@ -156,3 +156,15 @@ output.a) })`, so covered pixels hold zero motion under their blending; none car
   override (it writes zero velocity there too, which TRAA should reproject correctly; not run); the depth-of-field
   frame measures after the size change (not re-run; frames of `a2-lens2` hold the variants); the sinks other than
   world_4.
+
+### Validation (second pass) (2026-11-20, Opus re-architect, df026f6) - PASS
+
+- **Oracle.** `work/runs/df026f6-6f6a8cb44b679662/p2-lens.result` (3/3) with `e2e/modern-lens-frames.ts`: every measure
+  passes (dof 0.04/1/0.10, 0.10/1/0.14, 0.10/1/0.16; smear 0.26 against 0.014; aberration 4 px; distortion 0.946/0.982;
+  FOV 0.700; bloom halo +48); `p2-max.result` 12/12. Bun tests (`tone-params`, `hud-velocity`) and `tsc` clean.
+- **Frames.** `work/t-450/wave-a/p2/lens-sheet.png`: glow spheres (255,255,254), were (213,237,254); `max-w4.png`: lava
+  orange and yellow, nothing blue or darkened; `explosion-w1.png`: white core, the same lilac fringe as before;
+  `w1-max-bot.png` and `pan-tag.png`: name tag and health bar intact with motion blur 1, still and under a camera pan of
+  about 20 degrees per second.
+- **Measured.** Ultra depth of field on the sinks 0.79 to 1.01 ms (was 2.30 to 2.35); 1.73 ms in the lens scene.
+- **Verdict.** PASS.
