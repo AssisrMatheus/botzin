@@ -43,6 +43,9 @@ phases, with every graphics setting a lever that will later be a user setting.
   too, by an amount T-459 decides per material. The original's data (environment-mapped materials) is a hint, not
   the gate: where it has none, the phase improvises and adds reflection where it applies, as authored Modern look
   values.
+- **Classic code may change, its result may not (owner, 2026-11-20):** a phase may change Classic bindings and code
+  when the Classic preset (every setting at `classic`) still looks and behaves exactly the same; it proves it with a
+  before/after all-`classic` frame.
 - **Allocation:** canvas rule of `AGENTS.md`; profiled only between grouped phases, never blocking a phase.
 
 ## Settings (levers now, user settings later)
