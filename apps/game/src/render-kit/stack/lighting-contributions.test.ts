@@ -51,20 +51,59 @@ test('chained hooks compose in slot order, whatever the order they were added in
 
 test('a duplicate id, or a single-owner key given twice, is refused and changes nothing', () => {
   const list = createLightingContributions();
-  /** The contact shadow's hook. */
-  const shadow = () => 'contact';
-  /** A second shadow hook, which clashes. */
-  const other = () => 'other';
+  /** A single-owner context value (a fog volume's texture, by name). */
+  const volume = { name: 'volume' };
+  /** A second value under the same key, which clashes. */
+  const other = { name: 'other' };
 
   expect(
-    list.add({ context: { getShadow: shadow }, id: 'contact', slot: 'shadow' })
+    list.add({
+      context: { fogVolume: volume },
+      id: 'fog-volume',
+      slot: 'volume'
+    })
   ).toBeUndefined();
-  expect(list.add({ context: {}, id: 'contact', slot: 'ao' })).toBeInstanceOf(
-    Error
-  );
   expect(
-    list.add({ context: { getShadow: other }, id: 'other', slot: 'volume' })
+    list.add({ context: {}, id: 'fog-volume', slot: 'ao' })
   ).toBeInstanceOf(Error);
-  expect(list.list()).toEqual([{ id: 'contact', slot: 'shadow' }]);
-  expect(list.merge()).toEqual({ getShadow: shadow });
+  expect(
+    list.add({ context: { fogVolume: other }, id: 'other', slot: 'volume' })
+  ).toBeInstanceOf(Error);
+  expect(list.list()).toEqual([{ id: 'fog-volume', slot: 'volume' }]);
+  expect(list.merge()).toEqual({ fogVolume: volume });
+});
+
+// T-458: the contact shadows and the static sun shadow both act on the sun's shadow, in slot then add order.
+test('two getShadow hooks chain: the later one sees the earlier result, the light and its colour', () => {
+  const list = createLightingContributions();
+  const light = { name: 'sun' };
+
+  list.add({
+    context: {
+      /** A fake shadow hook that records its input. */
+      getShadow: (node: { shadowColorNode: string }) =>
+        `${node.shadowColorNode}>contact`
+    },
+    id: 'contact',
+    slot: 'shadow'
+  });
+  list.add({
+    context: {
+      /** A fake shadow hook that records its input. */
+      getShadow: (node: {
+        colorNode: string;
+        light: unknown;
+        shadowColorNode: string;
+      }) =>
+        `${node.shadowColorNode}>static(${node.colorNode},${node.light === light ? 'sun' : '?'})`
+    },
+    id: 'static-sun-shadow',
+    slot: 'shadow'
+  });
+
+  const merged = list.merge() as { getShadow: (node: unknown) => unknown };
+
+  expect(
+    merged.getShadow({ colorNode: 'c', light, shadowColorNode: 'cascade' })
+  ).toBe('cascade>contact>static(c,sun)');
 });

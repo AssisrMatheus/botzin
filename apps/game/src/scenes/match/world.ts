@@ -38,6 +38,7 @@ import {
   readDeviceFacts
 } from '../../render-kit/stack/graphics-settings.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
+import { fogColor } from '../../render-kit/stack/sky.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
 import {
   loadMapWorld,
@@ -552,6 +553,30 @@ export const createMatchWorld = async (
     });
   }
 
+  // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+  // The Modern sky's facts of this map (T-460): its horizon, its sun, its sky box, and the Classic sky's switches it
+  // turns off while built. Nothing is built until a Clouds quality level above `classic` asks.
+  const skyHorizon = fogColor(mapEnvironment.sky.fogColor);
+
+  pipeline.setSkyHost({
+    classicSky: environment.tuning.sky,
+    // The sky-to-fog hook (T-460): the Modern fog follows a lever-moved sun's horizon.
+    /** Hands the Modern sky's horizon tint to the Modern fog (T-460). */
+    fogTint: (tint) => {
+      stack.fog.modern.setSkyTint(tint);
+    },
+    // The sky bakes at a fixed height (ADR 0025 R6); the maps' ground is near y = 0 (HYPOTHESIS: the heightfield mean).
+    groundHeight: 0,
+    horizon: [skyHorizon.r, skyHorizon.g, skyHorizon.b],
+    map,
+    missionSun: mapEnvironment.sun,
+    sky: {
+      fogVolumes: mapEnvironment.sky.fogVolumes,
+      visibleDistance:
+        mapEnvironment.sky.visibleDistance *
+        mapEnvironment.sky.visibleDistanceMod
+    }
+  });
   // The original clears the viewport to the fog colour before the sky box (`Sky::renderObject`, `sky.cc:619`).
   scene.background = environment.background;
   scene.add(
@@ -564,6 +589,8 @@ export const createMatchWorld = async (
     ...environment.objects,
     ...precipitation.map((drops) => drops.mesh)
   );
+  // T-459: the water blocks' reflection hooks and the sky the reflection cube renders (no hook while Classic).
+  scope.add(pipeline.reflections.attach(environment.reflections));
   // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
   lighting.register(terrain.mesh, { cast: true, receive: true });
   lighting.register(statics.group, { cast: true, receive: true });
@@ -571,7 +598,26 @@ export const createMatchWorld = async (
   // billboards cast (r187 carries `alphaTest` and the map's alpha into the shadow pass) and, unlit, receive nothing.
   lighting.register(interiors.group, { cast: true, receive: true });
   lighting.register(sceneObjects.group, { cast: true, receive: true });
-  if (foliage !== undefined) lighting.register(foliage.mesh, { cast: true, receive: false });
+  if (foliage !== undefined)
+    lighting.register(foliage.mesh, { cast: true, receive: false });
+  // T-458: the static world the Modern ambient's BVH and bakes trace: the terrain block, the statics and the interiors
+  // (never the scene objects, which move, nor the foliage cut-outs). Nothing is built until a mix asks for it.
+  pipeline.setStaticWorld({
+    horizon: [
+      stack.fog.colorLinear.r,
+      stack.fog.colorLinear.g,
+      stack.fog.colorLinear.b
+    ],
+    roots: [statics.group, interiors.group],
+    terrain: {
+      heights: terrainData.heights,
+      origin: mapEnvironment.terrain.position,
+      squareSize: mapEnvironment.terrain.squareSize
+    }
+  });
+  scope.add(() => {
+    pipeline.setStaticWorld(undefined);
+  });
 
   /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */
   // Under the Modern fog, water's flat filter becomes the fog's underwater layer list (T-455, fog.md "Underwater").

@@ -12,9 +12,37 @@ export const LIGHTING_SLOTS = ['shadow', 'ao', 'gi', 'volume'] as const;
 
 /**
  * Hooks that chain: each takes the previous value as its first argument (`getAO( input, builder )`,
- * `getGI( input, builder )`), so two contributions compose in slot order. Any other key has one owner.
+ * `getGI( input, builder )`), so two contributions compose in slot order. `getShadow` chains too (T-458: the contact
+ * shadows and the static sun shadow both act on the sun): see {@link chainShadow}. Any other key has one owner.
  */
-const CHAINED: ReadonlySet<string> = new Set(['getAO', 'getGI']);
+const CHAINED: ReadonlySet<string> = new Set(['getAO', 'getGI', 'getShadow']);
+
+/** What a `getShadow` hook reads of the light node three.js hands it (r187 `AnalyticLightNode.js:233`). */
+type ShadowInput = {
+  readonly colorNode?: unknown;
+  readonly light?: unknown;
+  readonly shadowColorNode?: unknown;
+};
+
+/**
+ * Composes two `getShadow` hooks (T-458): the later one sees the earlier one's result as the light's shadowed colour,
+ * with the same light and base colour, so each multiplies or bounds the sun's shadow in slot order.
+ */
+const chainShadow =
+  (first: Chained, second: Chained): Chained =>
+  /** Runs `first` on the light node, then `second` on its result. */
+  (lightNode, ...rest) => {
+    const node = lightNode as ShadowInput;
+
+    return second(
+      {
+        colorNode: node.colorNode,
+        light: node.light,
+        shadowColorNode: first(lightNode, ...rest)
+      },
+      ...rest
+    );
+  };
 
 /** One feature's contribution to the scene pass's context. */
 export type LightingContribution = {
@@ -55,7 +83,10 @@ const mergeAll = (contributions: readonly LightingContribution[]) => {
         typeof previous === 'function' &&
         typeof value === 'function'
       ) {
-        merged[key] = chain(previous as Chained, value as Chained);
+        merged[key] =
+          key === 'getShadow'
+            ? chainShadow(previous as Chained, value as Chained)
+            : chain(previous as Chained, value as Chained);
       } else {
         return new Error(
           `lighting context "${key}" is given by both "${owner}" and "${contribution.id}"`

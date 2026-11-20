@@ -367,6 +367,11 @@ export const loadEnvironment = async ({
       sky.group,
       ...waters.map((water) => water.mesh)
     ] satisfies Object3D[],
+    /** What the reflection feature attaches (T-459): the sky its cube renders, and every block's reflection hook. */
+    reflections: {
+      sky: [sky.group] satisfies Object3D[],
+      surfaces: waters.map((water) => water.reflection)
+    },
     /** What the dev inspector moves: the sky's layers and ban colour, and each block's flow, wave height and opacity. */
     tuning: {
       sky: {

@@ -117,13 +117,13 @@ Chromatic aberration, Lens distortion), all read live by uniforms; schema
 `apps/game/src/render-kit/stack/features/lens-params.ts`, bound by the match and the feature scenes
 ([`modern-rendering/lens-effects.md`](../modern-rendering/lens-effects.md)).
 
-| Lever                                     | Default   | What it does                                                                         |
-| ----------------------------------------- | --------- | ------------------------------------------------------------------------------------ |
-| `lens.dofNearLimit`, `lens.dofNearRamp`   | 2.5, 1.5  | metres in front of the camera that stay sharp, and the ramp to full near blur         |
-| `lens.dofFarShare`, `lens.dofFarRamp`     | 0.6, 0.25 | the far limit as a share of the camera far plane, and the ramp past it               |
-| `lens.dofBokehScale`, `lens.dofRadius`    | 1, 1.5    | the bokeh's size (`high`, `ultra`); the Gaussian tap spacing (`medium`)              |
-| `lens.motionSamples`, `lens.motionMaxLength` | 8, 0.05 | taps along the motion; the longest blur as a share of the screen                    |
-| `lens.aberration`, `lens.distortion`      | 0.002, 0.06 | the channel pull toward the centre at the corners; the barrel's `k`                |
+| Lever                                        | Default     | What it does                                                                  |
+| -------------------------------------------- | ----------- | ----------------------------------------------------------------------------- |
+| `lens.dofNearLimit`, `lens.dofNearRamp`      | 2.5, 1.5    | metres in front of the camera that stay sharp, and the ramp to full near blur |
+| `lens.dofFarShare`, `lens.dofFarRamp`        | 0.6, 0.25   | the far limit as a share of the camera far plane, and the ramp past it        |
+| `lens.dofBokehScale`, `lens.dofRadius`       | 1, 1.5      | the bokeh's size (`high`, `ultra`); the Gaussian tap spacing (`medium`)       |
+| `lens.motionSamples`, `lens.motionMaxLength` | 8, 0.05     | taps along the motion; the longest blur as a share of the screen              |
+| `lens.aberration`, `lens.distortion`         | 0.002, 0.06 | the channel pull toward the centre at the corners; the barrel's `k`           |
 
 ## Graphics settings (T-451, ADR 0050)
 
@@ -150,6 +150,13 @@ Also bound with `graphics` where the scene's pipeline has them (T-456): the grou
 `resolve` (`maxVelocityPixels`, `currentWeight`: the temporal nodes' baked values, a change rebuilds the stage,
 [`modern-rendering/temporal-aa.md`](../modern-rendering/temporal-aa.md#as-built-t-456)). The `resolve` feature scene adds
 `resolveScene.panDegreesPerSecond`.
+
+The group `clouds` (T-460, bound with `graphics`) holds the Modern clouds' look values no Clouds quality level sets:
+`coverage` (-1 = the map's own), `density` and `thickness` (these three re-bake the cloud map), `base`, `speed` (drift
+per unit of gameplay wind), `windEase`, `evolvePeriod`, `sunGain`, `ambientGain`, `phaseG0`, `phaseG1`, `phaseMix`,
+`skyAffect`, `shadowStrength`, `steps` (Medium) and `flash` (the storm hook for T-465); the built clouds read them each
+frame. The `sky` group gains `turbidity` (the Modern sky's Mie scale; a write re-bakes the sky)
+([`modern-rendering/clouds.md`](../modern-rendering/clouds.md#sky-and-clouds-as-built)).
 
 ## Simulation debug commands (T-183)
 

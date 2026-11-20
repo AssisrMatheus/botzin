@@ -57,15 +57,63 @@ describe('the graphics settings of a render stack', () => {
     const target = fakeTarget();
     const settings = createGraphicsSettings({ target });
 
-    // Clouds quality is not built yet (Shadow quality is, since T-454).
-    expect(settings.set('cloudsQuality', 'ultra')).toEqual([
-      { kind: 'not-built', setting: 'cloudsQuality', value: 'ultra' }
+    // Texture filtering is not built yet (Shadow quality is since T-454, Clouds quality since T-460).
+    expect(settings.set('textureFiltering', 'ultra')).toEqual([
+      { kind: 'not-built', setting: 'textureFiltering', value: 'ultra' }
     ]);
-    expect(settings.get('cloudsQuality')).toBe('ultra');
-    expect(settings.set('cloudsQuality', 'epic')).toBeInstanceOf(Error);
+    expect(settings.get('textureFiltering')).toBe('ultra');
+    expect(settings.set('textureFiltering', 'epic')).toBeInstanceOf(Error);
     expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
     expect(settings.get('bloomIntensity')).toBe(0);
-    expect(settings.get('cloudsQuality')).toBe('ultra');
+    expect(settings.get('textureFiltering')).toBe('ultra');
+  });
+
+  // spec: docs/modern-rendering/clouds.md#the-ladder
+  test('clouds quality reaches the target as the level technique; classic as none (T-460)', () => {
+    const clouds: unknown[] = [];
+    const settings = createGraphicsSettings({
+      target: {
+        ...fakeTarget(),
+        /** Records the clouds the settings ask for. */
+        setClouds: (next: unknown) => {
+          clouds.push(next);
+
+          return undefined;
+        }
+      }
+    });
+
+    settings.set('cloudsQuality', 'low');
+    settings.set('cloudsQuality', 'medium');
+    settings.set('cloudsQuality', 'high');
+    settings.set('cloudsQuality', 'classic');
+    expect(clouds).toEqual([
+      {
+        cubeSize: 64,
+        kind: 'layer',
+        mapSize: 1024,
+        marchSteps: 0,
+        temporal: false,
+        volumeSize: 0
+      },
+      {
+        cubeSize: 128,
+        kind: 'layer-march',
+        mapSize: 1024,
+        marchSteps: 0,
+        temporal: false,
+        volumeSize: 0
+      },
+      {
+        cubeSize: 128,
+        kind: 'slab-map',
+        mapSize: 1024,
+        marchSteps: 48,
+        temporal: false,
+        volumeSize: 512
+      },
+      undefined
+    ]);
   });
 
   test('the device facts come from the backend; a missing backend has no compute', () => {

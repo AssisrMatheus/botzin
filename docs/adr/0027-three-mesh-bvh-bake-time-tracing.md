@@ -1,7 +1,7 @@
 # 0027. Bake-time ray tracing: `three-mesh-bvh` 0.9.18 (`three-mesh-bvh/webgpu`), one static BVH built at load and never refitted
 
-- **Status:** Proposed (re-architect, 2026-11-14, Modern rendering design revision); needs the independent review
-  (T-317)
+- **Status:** Accepted with conditions C1-C6 (2026-11-20, T-317, reviewer: re-architect, independent review in T-458;
+  see "Review"). Proposed by re-architect, 2026-11-14, Modern rendering design revision
 - **Date:** 2026-11-14
 
 ## Context
@@ -164,3 +164,55 @@ lists functions that 0.9.18 does not have yet, such as `getVertex`, so the tarba
   imported; T-318 checks the built chunk).
 - An upgrade of the library is its own task, with the triggers above and the GPU-against-CPU parity test as its
   oracle. Adopting a GPU builder (PR #853) is not needed while the BVH is built once.
+
+## Review
+
+**Verdict: Accepted with conditions C1-C6** (2026-11-20, T-317, carried out in T-458 by a re-architect that did not
+write the ADR). The decision was checked against the primary sources and then built: the static BVH, the sky-visibility
+and static sun shadow kernels run on the host's RTX 3070 and agree with the CPU tree ray for ray
+(`work/t-458/`, `docs/tasks/open/T-458-modern-ambient-and-ao.md`).
+
+**Sources read.** `three-mesh-bvh` 0.9.18 from `npm pack` into a fresh temp directory (`src/webgpu/BVHComputeData.js`,
+`src/webgpu/index.js`, `index.d.ts`, `src/webgpu/nodes/WGSLTagFnNode.js`, `src/webgpu/shapecastFns/getRaycastAnyHitFn.js`,
+`src/workers/generateMeshBVH.worker.js`, `src/core/MeshBVH.js`) and its example `example/webgpu_gpuPathTracingSimple.js`
+at tag `v0.9.18` (`gh api`); three r187 as installed in `apps/game/node_modules/three` (the ADR names r186; the port
+is on r187); ADRs 0025, 0019, 0017, 0015 and 0002; INV-LEVERS-001 and 002, INV-PLATFORM-001 and 007,
+INV-STRUCTURE-005.
+
+**Confirmed.** WebGPU and TSL only on the `webgpu/` path; `BVHComputeData` "requires three.js r185 or higher"
+(`BVHComputeData.js:83`), so r187 qualifies. `update()` throws when the traversal would overrun the 60-entry stack
+(`:358-366`). `dispose()` disposes each storage attribute (`:682-690`), which r187's `BufferAttribute.dispose` turns into
+a freed GPU buffer (`core/BufferAttribute.js:694`, `renderers/common/Attributes.js`). The traversal functions are WGSL
+function nodes the port's kernels call by template (`wgslTagFn`), as the library's own kernels do.
+
+**Points the task asked about.**
+
+- _INV-STRUCTURE-005._ The BVH and its bakes are renderer code: they exist only to light the frame, the simulation
+  never reads them (ADR 0028 Decision 12), and the three.js renderer is the TypeScript shell the invariant names. No
+  conflict.
+- _INV-PLATFORM-001 / ADR 0002._ Only `three-mesh-bvh` (the core `MeshBVH`, in the build thread and for the CPU twin)
+  and `three-mesh-bvh/webgpu` are imported; the modules load on the first level that needs the BVH (a dynamic
+  import), so Classic never fetches them. The built-chunk check for `WebGLRenderer` is still to run (T-466 bundle
+  check): unverified.
+- _Memory._ The packed buffers are created once per BVH build and freed with it; nothing is allocated per query.
+
+**Conditions** (they amend the Decision; the code follows them):
+
+- **C1. The build thread is the port's own module** (`static-bvh.worker.ts`): the same steps as
+  `GenerateMeshBVHWorker` (`MeshBVH` with `indirect: true`, `MeshBVH.serialize`, buffers transferred), kept in the app
+  so the bundler resolves the worker URL like any app module rather than relative to a pre-bundled dependency.
+  Decision 1's `three-mesh-bvh/worker` import is dropped.
+- **C2. One merged world-space geometry.** The bake copy is the terrain block at full resolution from its heights
+  (the drawn terrain is a camera-driven level-of-detail mesh, `terrain-factory.ts` `lodDriver`), plus every opaque
+  triangle under the static roots, transformed to world space and merged (`bake-geometry.ts`). One tree, no
+  top-level instancing: instance dedupe (Decision 2's "any repeat ... as an instance") is a memory optimisation left
+  for when a map's statics make the merged copy large; T-466 measures it.
+- **C3. Attributes are `position` only until probe GI.** `albedo` and `emissive` (Decision 3) are needed only by the
+  probe bake (T-464), which adds them with their sources.
+- **C4. Typed wrapper and the `.d.ts` gap.** 0.9.18's `index.d.ts` omits `rayStruct` and `wgslTagFn` (exported by
+  `webgpu/index.js` as "temporary exports"); the port types them in `ambient-bakes.ts`, and an upgrade checks they
+  still exist.
+- **C5. Fallback.** The height-grid tracer is not built. Trigger (b) is measured: the BVH build plus packing took
+  about 0.2 s on the feature scene's 131k triangles (the record in T-458), far under 3 s; a failed build (stack
+  overrun, a thread error) turns sky visibility and the static sun shadow off and is reported in `describe()`.
+- **C6. Trigger (c) and (d) stay open:** the full-map ray throughput and a 600-frame allocation profile are T-466's.

@@ -143,6 +143,10 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
   seam a scene exposes at `create` is missing on the first load. T-451 re-exposes `graphics` on the match's first frame;
   spreading every exposed seam into the handle (one line in the shell, outside this milestone's scope) would remove the
   workaround.
+- 2026-11-20 (T-458): GI and AO quality above `classic` with Shadow quality `classic` (the baked lighting model) draw
+  nothing of the ambient (the baked materials have no ambient or indirect term), but the resolver reports them built.
+  A rule `ambient-needs-realtime-lighting` in `packages/graphics-presets/src/rules.ts` (outside the phase's write paths)
+  would report it; the pre-pass the AO level derives is then built for nothing. Answered: written in T-458 attempt 2.
 
 - 2026-11-20 (T-457): ~~in the real-time lighting model an HDR emissive draws light blue~~ Answered by the wave-A
   validator: it was T-457's own curve, which fell past white; fixed in T-457 attempt 2 (ADR 0051, the white-point
@@ -209,3 +213,41 @@ shipped), `lens-effects.md`, depth of field (gaussian half, bokeh half and full)
 Camera FOV and shake through `renderer/camera-taste.ts`, the `lens` lever group, `feature=lens`, `modern.ts --variants`,
 in-slot stage `order`, the canvas HUD composited after `display`, and one scene draw per pipeline render (bloom drew
 the scene twice). READY FOR VALIDATION; details in [`T-457`](T-457-modern-output-and-lens.md).
+
+### T-460 (re-architect, 2026-11-20)
+
+Sky and clouds built at Clouds quality `low` and `medium`: `@pmndrs/sky` 0.6.0 works on r187 (live mesh, anchored to
+each map's fog colour, re-baked on a sky-lever change), the baked cloud map, the layer and the layer march drifting with
+the frame's gameplay wind, cloud shadows on the real-time sun through the `lighting` seam (`getSunTerm`), the `skyCube`
+frame input, `?feature=sky` and `e2e/modern-sky-check.ts`. High and Ultra not built (reported `not-built`). Narrow
+real-GPU smoke PASS; the batch run covers the rest. READY FOR VALIDATION; details and the unverified list in
+[`T-460`](T-460-modern-sky-and-clouds.md).
+
+Attempt 2: High (time-sliced slab sky maps) and Ultra (quarter-resolution slab march, history under TRAA/TAAU) built,
+with the slab's cloud shadow, Medium's cirrus, the `skySH` frame input, the sky-to-fog hook and `sky.atmosphereSun`;
+night sky deferred. Ultra +0.94 ms, High +0.41 ms whole-frame GPU mean at every setting `ultra` (2560x1440). READY FOR
+VALIDATION; details in [`T-460`](T-460-modern-sky-and-clouds.md).
+
+### T-458 (re-architect, 2026-11-20)
+
+Ambient and AO built: ADRs 0027 and 0028 reviewed and accepted with conditions (T-317), the static BVH (terrain at full
+resolution from its heights, statics, interiors; own build thread; dynamic import), the rebake scheduler and
+`LIGHTING_DEPENDENTS` with entries 8 and 11, terrain sky visibility and the static sun shadow as BVH bakes in storage
+buffers, the sky ambient (hemisphere, SH9 anchored to the mission, a `SkyRadianceSource` the sky phase replaces), r187
+SSAO/GTAO on the `lighting` seam, `getShadow` chaining, `?feature=ambient`. Narrow real-GPU smoke PASS at two mixes;
+the batch run covers the rest. READY FOR VALIDATION; details, questions and the unverified list in
+[`T-458`](T-458-modern-ambient-and-ao.md).
+
+### T-459 (re-architect, 2026-11-20)
+
+Reflections built: the reflection hook on every liquid surface (lava excluded), the sky cube source over the map's
+Classic sky, the linear and depth-pyramid marches in one reduced-scale pass, the planar fallback at `ultra`, and (owner
+addition) reflective shape and interior materials by an authored class table with sky cube at `low` to `high` and the
+shared march at `ultra`; `reflections` levers, `?feature=reflect` with its frame check. Narrow real-GPU smoke 10/10 PASS
+(frame on minus classic: +0.02, +0.17, +0.38, +0.98 ms). READY FOR VALIDATION; details, shared files and the
+unverified list in [`T-459`](T-459-modern-reflections.md).
+
+Attempt 2 (after merging `modern/ambient`): the reflections sample T-460's `skyCube` above Clouds `classic`; worn metal
+down to a faint tint; `ultra` cut to scale 0.75, 96 iterations, planar 0.25 (0.59 ms per-pass sum, inside 1.0 ms);
+the r187 `PassTextureNode.clone` fix also in `frame-view.ts`.
+

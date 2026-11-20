@@ -619,6 +619,8 @@ export const createSceneLighting = (
 
       if (actor !== undefined) actor.dirty = true;
     },
+    /** The mission's ambient colour now (the `sky` levers move it): the level the Modern sky ambient anchors to (T-458). */
+    missionAmbient: (): Readonly<Color> => ambient.color,
     /** The lighting model the materials build with now (`baked` until a setting asks for `realtime`). */
     model: () => model,
     /** The lights to add to the scene: the ambient light and the sun. */
@@ -652,6 +654,14 @@ export const createSceneLighting = (
       for (const actor of ambientActors.values()) actor.dirty = true;
     },
     setModel,
+    /**
+     * T-458: whether the interim hemisphere lights the real-time model. The Modern sky ambient (`ambient.ts`) turns it
+     * off (intensity 0, so no light set change rebuilds a material) while it feeds the ambient through the `lighting`
+     * seam's `getGI`, and back on when it goes.
+     */
+    setRealtimeHemisphere: (enabled: boolean) => {
+      hemisphere.intensity = enabled ? REALTIME_LIGHT_INTENSITY : 0;
+    },
     setShadows,
     /**
      * Dev inspector only: moves the sun's colour and direction (Torque travel direction) and the ambient term. The

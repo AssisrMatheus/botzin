@@ -60,6 +60,11 @@ import type { FogModel } from '../stack/world-fog.ts';
 
 import { markModernFog } from '../stack/world-fog-layers-node.ts';
 import { waterBlockHazeNode } from '../stack/world-fog-water.ts';
+import {
+  type LiquidReflection,
+  liquidReflects,
+  type ReflectiveSurface
+} from './liquid-reflection.ts';
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
 import { createEyeTest, WARP_MARGIN } from './water-eye.ts';
 import {
@@ -413,8 +418,10 @@ export const createWater = ({
   const decoded = sRGBTransferEOTF(encoded) as Node<'vec3'>;
   const premultiplied = decoded.mul(coverage);
   const material = new MeshBasicNodeMaterial();
+  // The Classic colour node: kept, so a level going back to `classic` puts this very node back (T-459).
+  const classicColour = vec4(premultiplied, coverage);
 
-  material.colorNode = vec4(premultiplied, coverage);
+  material.colorNode = classicColour;
   // The colour is already multiplied by the coverage: `ONE, ONE_MINUS_SRC_ALPHA` puts what is behind at `1 - coverage`.
   material.blending = CustomBlending;
   material.blendSrc = OneFactor;
@@ -435,6 +442,25 @@ export const createWater = ({
   // `m_Step[2]` of the eye (3D distance to the flat surface point) a vertex that would cross the eye's height by a quarter
   // metre is held there, fully within `m_Step[1]`, blended between. `eyeAbove` is `m_Eye.Z > sSurfaceAtEye`.
   const eyeAbove = uniform(1);
+  /**
+   * The Modern reflection over the Classic colour (T-459, reflections.md "What the water shader gets"): Schlick's Fresnel
+   * at the hook's F0 for the flat surface's up normal, times the level's radiance along the mirrored view, added in the
+   * linear domain where the water covers, faded by the Classic haze like the passes (0 under the Modern fog, which fogs
+   * the whole output), and only while the eye is above the surface.
+   */
+  const withReflection = (hook: LiquidReflection) => {
+    const toEye = cameraPosition.sub(positionWorld).normalize();
+    const reflected = vec3(toEye.x.negate(), toEye.y, toEye.z.negate());
+    const cosTheta = toEye.y.max(0);
+    const fresnel = hook.fresnelF0.add(
+      hook.fresnelF0.oneMinus().mul(cosTheta.oneMinus().pow(5))
+    );
+    const added = hook
+      .radiance(reflected, hook.roughness)
+      .mul(fresnel.mul(haze.oneMinus()).mul(coverage).mul(eyeAbove));
+
+    return vec4(premultiplied.add(added), coverage);
+  };
   const waveZ = positionLocal.y.add(
     sin(vertexX.mul(WAVE_FREQUENCY).add(seconds))
       .add(sin(vertexY.mul(WAVE_FREQUENCY).add(seconds)))
@@ -555,6 +581,21 @@ export const createWater = ({
     mesh,
     /** The surface alpha of the single-texture path (`surfaceOpacity`), a uniform the inspector may change. */
     opacity,
+    /** The reflection hook's surface (T-459): `setReflection( undefined )` is the Classic material exactly. */
+    reflection: {
+      height: region.surfaceZ,
+      name: params.name,
+      reflects: liquidReflects(params.liquidType),
+      /** Puts the hook's colour node on the material, or the Classic one back. */
+      setReflection: (hook: LiquidReflection | undefined) => {
+        const next = hook === undefined ? classicColour : withReflection(hook);
+
+        if (next !== material.colorNode) {
+          material.colorNode = next;
+          material.needsUpdate = true;
+        }
+      }
+    } satisfies ReflectiveSurface,
     /**
      * Places the eye (scene coordinates): `EyeSubmerged` (`fluidQuadTree.cc:184`) picks the surface's face (`fluidRender.cc:133`),
      * the surface near the eye is flattened to the side it is on, and the camera filter shows while submerged. Returns whether

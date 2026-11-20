@@ -46,9 +46,28 @@ describe('the render-side sky levers', () => {
     expect(fogOf(FOG, fogLookLevers.defaults)).toEqual(FOG);
   });
 
+  // spec: docs/modern-rendering/time-of-day-weather.md#13-sun-colour-per-altitude-anchored-to-the-missions-sun
+  test('a lowered sun reddens and dims through the atmosphere; the mission elevation keeps its colour (T-460)', () => {
+    const dusk = lightingOf(SUN, {
+      ...skyLookLevers.defaults,
+      elevationOffset: 3 - SUN.elevation
+    });
+    const same = lightingOf(SUN, {
+      ...skyLookLevers.defaults,
+      azimuthOffset: 40
+    });
+
+    expect(same.color).toEqual(SUN.color);
+    expect(dusk.color[0] / dusk.color[2]).toBeGreaterThan(
+      (SUN.color[0] / SUN.color[2]) * 2
+    );
+    expect(dusk.color[1]).toBeLessThan(SUN.color[1]);
+  });
+
   test('offsets, multipliers and scales move the sun and the fog', () => {
     const lighting = lightingOf(SUN, {
       ...skyLookLevers.defaults,
+      atmosphereSun: false,
       azimuthOffset: 90,
       elevationOffset: 200,
       sunColour: '#ff0000',

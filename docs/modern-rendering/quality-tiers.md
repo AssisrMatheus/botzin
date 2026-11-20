@@ -67,7 +67,7 @@ quality, Render scale into Target resolution and Dynamic resolution.
 | Dropdown | AO quality (`aoQuality`)                     | `ao.kind`, scale, samples, multi-bounce                                                                            | off                                                          | off; SSAO 8; GTAO 16; GTAO 32 (SSAO when AA is not temporal)                                                            | `classic`                                    | T-458               |
 | Dropdown | GI quality (`giQuality`)                     | ambient model, terrain sky visibility, probe GI                                                                    | the mission Sun's flat ambient and the baked lightmap        | hemisphere; SH + sky visibility; + probes 8 m; + probes 4 m                                                             | `classic`                                    | T-458, T-464        |
 | Dropdown | Volumetrics quality (`volumetricsQuality`)   | fog model and evaluator, layers, fog volume, light shafts, volumetric shadow                                       | the original's fog and bans                                  | closed-form layers; march + shafts; fog volume; larger volume with lamps and noise                                      | `classic`, `low`, `medium` (fog; shafts not) | T-455, T-462        |
-| Dropdown | Clouds quality (`cloudsQuality`)             | the cloud technique (owner, 2026-11-20: its own setting)                                                           | the map's painted skybox and the original's cloud layers     | baked cloud layer; layer march; slab map; per-pixel cloud march                                                         | `classic`                                    | T-460               |
+| Dropdown | Clouds quality (`cloudsQuality`)             | the cloud technique (owner, 2026-11-20: its own setting)                                                           | the map's painted skybox and the original's cloud layers     | baked cloud layer; layer march; slab map; per-pixel cloud march                                                         | `classic`, `low`, `medium`                   | T-460               |
 | Dropdown | Particle quality (`particleQuality`)         | extra GPU particles, rain technique and counts, splashes, ripple stamps, puddles, lightning flash                  | the original's emitters and precipitation                    | the "Particles and weather" table                                                                                       | `classic`                                    | T-465               |
 
 Weather is the map's own (iceland's rain, swamp's and deadcolony's lightning): Particle quality only chooses how well
@@ -175,17 +175,29 @@ Local lights belong to Shadow quality: both are direct light, and a shadowed loc
 The `ao.*` rows are AO quality, the others GI quality. The screen-space bounce (`probes+ssgi`) is a T-464 lever, not a
 level, until it is measured inside the all-max budget.
 
+Built by T-458: AO quality at every level and GI quality `low` and `medium` (the sky ambient, sky visibility and, with
+Shadow quality's `shadows.terrainHorizon`, the static sun shadow), only under the real-time lighting model
+([`global-illumination.md`](global-illumination.md#ambient-as-built-t-458)); with the baked model the rule
+`ambient-needs-realtime-lighting` turns them off and reports it. On `high` and `ultra` the sky ambient and
+sky visibility at their resolution draw; `gi.*` (probes) waits for T-464.
+
 ### Reflections ([`reflections.md`](reflections.md)), Reflection quality
 
 | Parameter                 | `classic` | `low` | `medium` | `high`       | `ultra`         |
 | ------------------------- | --------- | ----- | -------- | ------------ | --------------- |
 | `reflections.water`       | `classic` | `sky` | `screen` | `screen-hiz` | `screen+planar` |
-| `reflections.scale`       | —         | —     | 0.5      | 0.5          | 1               |
-| `reflections.maxSteps`    | —         | —     | 12       | 64           | 128             |
-| `reflections.planarScale` | —         | —     | —        | —            | 0.5             |
+| `reflections.scale`       | —         | —     | 0.5      | 0.5          | 0.75            |
+| `reflections.maxSteps`    | —         | —     | 12       | 64           | 96              |
+| `reflections.planarScale` | —         | —     | —        | —            | 0.25            |
 | `reflections.skyCubeSize` | —         | 32    | 64       | 128          | 128             |
 
 `maxSteps` is the linear march's step count at `medium` and the pyramid march's iteration cap above.
+
+Built by T-459 ([`reflections.md`](reflections.md#reflections-as-built-t-459)): every level, through the reflection hook on
+every liquid surface (lava keeps its own look) and the reflective materials of the shapes and interiors
+([`reflections.md`](reflections.md#reflective-materials)): the sky cube at `low` to `high`, and the water's pyramid march at
+`ultra`, by an authored class table (Modern look values, levers in the `reflections` group). `classic` sets no hook and
+no material term: the Classic water and shapes draw as before.
 
 ### Volumetrics ([`fog.md`](fog.md), [`volumetrics.md`](volumetrics.md)), Volumetrics quality
 
@@ -216,6 +228,11 @@ volume is built, and the fog feature reports the fallback. `fog.marchSteps` is n
 
 The cloud kinds are [`clouds.md`](clouds.md)'s Low to Ultra rows; `classic` is the map's painted skybox and the
 original cloud layers. Clouds are their own setting (owner, 2026-11-20), apart from Volumetrics quality.
+
+As built (T-460): `low` and `medium` draw the `@pmndrs/sky` sky under the baked layer or the layer march, with cloud
+shadows on the real-time sun and the `skyCube` frame input; `high` and `ultra` are not built yet
+(`BUILT_CLOUD_KINDS`) and resolve to the Classic sky, reported `not-built`. Their tuning is the `clouds` lever group
+([`clouds.md`](clouds.md#sky-and-clouds-as-built)).
 
 ### Liquids ([`water.md`](water.md)), Liquid quality
 
@@ -257,19 +274,20 @@ setting, then applies these rules in order (`src/rules.ts`) and reports every ch
 parameter, from, to), so a settings screen can say why a choice was adapted. A combination is **adapted, never
 refused**.
 
-| Rule (id)                          | When                                                                        | Resolution                                                                                            |
-| ---------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `traa-with-dynamic-resolution`     | `aa.kind` `traa` with Dynamic resolution on                                 | `taau` (TRAA restarts its history on resize)                                                          |
-| `traa-with-render-scale`           | `aa.kind` `traa`, Dynamic resolution off, Target resolution below 1         | `taau` (TRAA cannot draw below output size; T-456)                                                    |
-| `gtao-needs-temporal`              | `ao.kind` `gtao` without a temporal `aa.kind`                               | `ssao`                                                                                                |
-| `gi-probes-need-realtime-sun`      | `gi.kind` `probes` with `lighting.model` `baked` (Shadow quality `classic`) | probes off; sky ambient and sky visibility stay                                                       |
-| `compute-unusable`                 | the device has no usable compute (compatibility mode, or no WebGPU backend) | probes off; fog volume becomes the 8-step march; shafts march; rain composite; no extra GPU particles |
-| `shafts-need-shadows`              | shafts or the volumetric shadow with `shadows.cascades` 0                   | shafts and volumetric shadow off                                                                      |
-| `flash-lights-need-light-buffer`   | `weather.flashLights` without `lights.mode` `buffer`                        | off; the ambient lift remains                                                                         |
-| `flash-in-volume-needs-fog-volume` | `weather.flashInFogVolume` without the fog volume                           | off; the layer lift remains                                                                           |
-| `ripple-stamps-need-ripples`       | rain ripple stamps without the water ripple field                           | off; the procedural ripple normal                                                                     |
-| `puddles-need-screen-reflections`  | puddles reading the screen reflection without one                           | `sky`: puddles reflect the sky cube                                                                   |
-| `flash-map-needs-modern-clouds`    | the lightning flash map over Classic clouds                                 | off; ambient lift only                                                                                |
+| Rule (id)                          | When                                                                        | Resolution                                                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `traa-with-dynamic-resolution`     | `aa.kind` `traa` with Dynamic resolution on                                 | `taau` (TRAA restarts its history on resize)                                                                                 |
+| `traa-with-render-scale`           | `aa.kind` `traa`, Dynamic resolution off, Target resolution below 1         | `taau` (TRAA cannot draw below output size; T-456)                                                                           |
+| `gtao-needs-temporal`              | `ao.kind` `gtao` without a temporal `aa.kind`                               | `ssao`                                                                                                                       |
+| `gi-probes-need-realtime-sun`      | `gi.kind` `probes` with `lighting.model` `baked` (Shadow quality `classic`) | probes off                                                                                                                   |
+| `ambient-needs-realtime-lighting`  | a sky ambient, sky visibility or AO with `lighting.model` `baked`           | `ambient.model` `classic`, sky visibility off, AO off (no pre-pass for it): the baked materials have no ambient term (T-458) |
+| `compute-unusable`                 | the device has no usable compute (compatibility mode, or no WebGPU backend) | probes off; fog volume becomes the 8-step march; shafts march; rain composite; no extra GPU particles                        |
+| `shafts-need-shadows`              | shafts or the volumetric shadow with `shadows.cascades` 0                   | shafts and volumetric shadow off                                                                                             |
+| `flash-lights-need-light-buffer`   | `weather.flashLights` without `lights.mode` `buffer`                        | off; the ambient lift remains                                                                                                |
+| `flash-in-volume-needs-fog-volume` | `weather.flashInFogVolume` without the fog volume                           | off; the layer lift remains                                                                                                  |
+| `ripple-stamps-need-ripples`       | rain ripple stamps without the water ripple field                           | off; the procedural ripple normal                                                                                            |
+| `puddles-need-screen-reflections`  | puddles reading the screen reflection without one                           | `sky`: puddles reflect the sky cube                                                                                          |
+| `flash-map-needs-modern-clouds`    | the lightning flash map over Classic clouds                                 | off; ambient lift only                                                                                                       |
 
 Rules that cannot fire because one setting owns both sides are not rules but level-file facts, checked by the schema
 tests: a temporal `aa.kind` has `render.msaaSamples` 0, and a shadowed local light needs cascades (both Shadow

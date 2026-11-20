@@ -1,6 +1,7 @@
 # Global illumination
 
-> **Status:** Planned
+> **Status:** Built for GI quality `low` and `medium` (T-458, "Ambient as built": sky ambient, static BVH, terrain
+> sky visibility); probe GI and the screen-space bounce are T-464's
 
 Everything that lights a surface other than the direct sun and local lights: the sky's ambient light, how much of
 the sky each point can see, and light bounced from nearby surfaces. Screen-space ambient occlusion, which adds
@@ -545,6 +546,88 @@ The plan before 2026-11-14, kept for ADR 0027's fallback triggers and for a devi
 - **Also its oracle:** with a BVH that holds the terrain only, section 2's result and this march agree within a stated
   tolerance on three test grids (flat, pit, ridge), which cross-checks the BVH bake against an independent method.
 
+## Ambient as built (T-458)
+
+Built by T-458 (GI quality `low` and `medium`; probe GI, sections 3 and 4, is T-464). Nothing below exists unless the
+lighting model is `realtime` (Shadow quality above `classic`) and GI quality has a sky ambient (`ambient.model`
+`hemisphere` or `sh`): `ambientSetupOf` returns `undefined` otherwise, so all-classic and every baked mix build none of
+it, and the Classic frame and graph are today's. The baked materials of Classic have no ambient, indirect or AO term to
+feed; the resolver's rule `ambient-needs-realtime-lighting` turns GI and AO off on such a mix and reports it
+([`quality-tiers.md`](quality-tiers.md#dependencies-and-fallbacks)).
+
+**The sky source with the Modern sky (T-460).** While Clouds quality is above `classic`, the pipeline publishes the
+`skySH` frame input (nine radiance coefficients of the sky cube, sky and clouds, on the basis `projectSkyInto` uses).
+The ambient then takes its shape from it on the GPU: irradiance at the (bent) normal folded with the same constants
+(`FOLD`), divided by the sky's own up irradiance and multiplied by the mission level (`hemiSky`, pi x the mission
+ambient, blended by entry 8), so the level stays the mission's while the shape follows the sky, clouds included. The
+`hemisphere` level reads the sky's up and down irradiance the same way. With Clouds quality `classic` the Classic source
+draws, as before. `skySH` is re-projected by T-460 after each of its own bakes; that bake is not a scheduler entry
+(it runs from `clouds.frame` on its own trigger, so registering it as entries 3 and 7 means moving T-460's trigger into
+the scheduler): a sky change therefore reaches the ambient at once, not blended. Left for T-466.
+
+One controller (`features/ambient.ts`), owned by the pipeline, applied by the graphics settings after the sun shadow
+(`graphics-settings.ts` step `ambient`), and fed once a frame before the render (`pipeline.render`). It reaches the
+materials only through the `lighting` seam:
+
+| Hook (slot)            | What                                                                                                                                                                               |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getGI` (`gi`)         | The sky ambient's irradiance at the normal, bent toward the sky-visibility bent normal by `skyVisibility.bend` near the ground                                                     |
+| `getAO` (`ao`)         | Sky visibility times screen-space AO ([`ambient-occlusion.md`](ambient-occlusion.md#as-built-t-458)), with the multi-bounce correction                                             |
+| `getShadow` (`shadow`) | The sun's shadow bounded by the static sun shadow, `min( cascade, static )` ([`lighting-shadows.md`](lighting-shadows.md#2-static-sun-shadow-formerly-the-terrain-horizon-shadow)) |
+
+T-453's interim hemisphere light stays in the scene at intensity 0 while the sky ambient draws
+(`setRealtimeHemisphere`), so no light-set change rebuilds a material; it returns when the ambient goes.
+
+**The static BVH** ([ADR 0027](../adr/0027-three-mesh-bvh-bake-time-tracing.md) as reviewed, C1-C6). The bake copy is
+the terrain block at full resolution from its heights (the drawn terrain is a camera-driven LOD mesh) plus every opaque
+triangle under the static roots the scene registers (`pipeline.setStaticWorld`: world_1's statics and interiors; never
+the scene objects, which move, nor the foliage cut-outs), in world space, merged into one geometry
+(`bake-geometry.ts`; a one-material mesh's geometry groups are ignored, as r187 draws it,
+`StandardDrawingPipeline.js:246`). The tree is built off the main thread (`static-bvh.worker.ts`, `MeshBVH` with
+`indirect: true`), deserialized, packed by `BVHComputeData.update()` with `position` only, and disposed with the
+match or when no level needs it. The BVH modules load with the first level that needs them (dynamic import).
+
+**Sky ambient** (entry 8 of [`lighting-rebakes.md`](lighting-rebakes.md#ambient-as-built-t-458)). The source is a
+`SkyRadianceSource`: until T-460 publishes its sky cube, `classicSkySource` (the mission ambient at the zenith, the fog
+colour at the horizon, a square-root falloff between; below the horizon `ambient.groundAlbedo x sun colour x sun
+elevation sine`); T-460 replaces it with `setSkySource`. It is projected on the CPU onto 9 SH coefficients over a fixed
+32 x 64 equal-area grid, folded with the cosine lobe's constants, and anchored per channel so an up-facing surface gets
+exactly pi x the mission ambient (the T-453 level, `REALTIME_LIGHT_INTENSITY`). The anchor is taken at each bake: the
+Classic source's upper hemisphere does not depend on the sun, so a sun move changes only the ground bounce, and an
+ambient lever moves the level. `hemisphere` reads the up and down irradiance of the same coefficients. The shader
+evaluates the polynomial per fragment (9 uniforms) times `ambient.intensity`.
+
+**Terrain sky visibility** (section 2). A `vec4` storage buffer per texel (`skyVisibility.resolution` texels per
+terrain square), the ground point and normal per texel on the exact triangulated surface (`ambient-grid.ts`), rays
+from the cosine set rotated by the texel's hash, `bvh_RaycastAnyHit` with `maxDist = ambient.skyRange` (a ray that
+reaches it is open), called from a `wgslTagFn` kernel in 4,096-texel chunks, one chunk a frame after the BVH is ready;
+the materials read it bilinearly by world position and fade it out above `ambient.skyLift`. Storage buffers, not a
+storage texture: no format limit applies and the materials read them with `storage().element()`.
+
+**Measured (T-458)** on `?feature=ambient` (`overview` pose), 2560x1440, RTX 3070 (`nvidia/ampere`), the perf
+snapshot over 240 frames per mix (`work/t-458/perf/feature-ambient/perf.<mix>.json`); also in the level files' cites:
+
+| Mix (on Shadow quality `medium`, TAAU) | Frame GPU p50 | On minus `base` | Its own passes (GPU ms p50)                                  |
+| -------------------------------------- | ------------- | --------------- | ------------------------------------------------------------ |
+| `base` (GI and AO `classic`)           | 0.794         | 0               | scene 0.285                                                  |
+| GI `low` (hemisphere, sky vis 16 rays) | 0.834         | +0.04           | scene 0.379 (+0.094: the ambient and the static-sun lookups) |
+| GI `medium` (SH, sky vis 32 rays)      | 0.950         | +0.16           | scene 0.440 (+0.155)                                         |
+| + AO `medium` (SSAO 8)                 | 1.134         | +0.34           | SSAO 0.091, blur 0.073, pre-pass 0.033                       |
+| + AO `high` (GTAO 16)                  | 1.317         | +0.52           | AO 0.336, pre-pass 0.032                                     |
+| + AO `ultra` (GTAO 32)                 | 1.605         | +0.81           | AO 0.615, pre-pass 0.034                                     |
+
+One-off costs: the static BVH of the feature scene's 132,092 triangles, collect 15 ms, build off-thread about 0.1 s,
+packing 12 ms, about 0.21 s in all; the static sun shadow's load bake (262,144 texels x 8 rays, 64 chunks in one
+frame) 16.8 GPU ms (about 125 million any-hit rays per second); a sky-visibility chunk (4,096 texels x 2 heights)
+about 0.7 ms at 16 rays and 1.1 to 2 ms at 32. The feature scene is light, so the GPU stays at low clocks and the
+frame numbers are indicative; the world_1 numbers are T-466's.
+
+**r187 corrections to this page.** The page's code sketches name r186; on r187: the `getAO` result is a `float`
+(`PropertyNode.js:435` `ambientOcclusion`), so the multi-bounce correction takes the albedo's luminance, not a colour
+per channel ([`ambient-occlusion.md`](ambient-occlusion.md#as-built-t-458)); a TSL `a.mix( b, t )` is `mix( b, t, a )`
+(the method form is `mixElement`), so the port writes `mix( a, b, t )`; `three-mesh-bvh` 0.9.18's `.d.ts` omits
+`rayStruct` and `wgslTagFn`, which its `webgpu` entry exports.
+
 ## Parameters
 
 | Parameter                  | Meaning                                                                   | Range           | Apply                                      |
@@ -666,3 +749,20 @@ Beyond the shared oracles in [`frame.md`](frame.md) and [`lighting-rebakes.md`](
 8. **No leak through terrain or interiors.** A probe layer over a ridge: the irradiance of a fragment on the ridge's
    shadowed side is lower than on its sunlit side by a stated ratio; a probe placed inside a test box is relocated or
    switched off.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/ambient.ts` the controller: sky ambient, sky visibility and their `lighting`
+  contributions
+- `apps/game/src/render-kit/stack/features/ambient-params.ts` what a GI quality level asks for and the `ambient` levers
+- `apps/game/src/render-kit/stack/features/ambient-grid.ts` the terrain grid and the CPU references of the ray sets
+- `apps/game/src/render-kit/stack/features/ambient-bakes.ts` the bake kernels
+- `apps/game/src/render-kit/stack/features/grid-sample.ts` the materials' lookup
+- `apps/game/src/render-kit/stack/features/sky-ambient-sh.ts` the sky source and its spherical harmonics
+- `apps/game/src/render-kit/stack/features/bake-geometry.ts` the static BVH's bake copy
+- `apps/game/src/render-kit/stack/features/static-bvh.ts` the static BVH
+- `apps/game/src/render-kit/stack/features/static-bvh.worker.ts` its build thread
+- `apps/game/src/render-kit/stack/pipeline.ts` `setAmbient`, `setStaticWorld`, `ambient`
+- `apps/game/src/render-kit/stack/graphics-settings.ts` applying the ambient after the sun shadow
+- `apps/game/src/render-kit/stack/scene-lighting.ts` `missionAmbient`, `setRealtimeHemisphere`
+- `apps/game/src/scenes/match/validation/features/ambient.ts` the feature scene and its frame check

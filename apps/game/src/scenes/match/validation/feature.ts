@@ -20,7 +20,12 @@ import {
   readDeviceFacts
 } from '../../../render-kit/stack/graphics-settings.ts';
 import { createRenderStack } from '../../../render-kit/stack/render-stack.ts';
-import { bindSkyLookLevers } from '../../../render-kit/stack/sky-look.ts';
+import {
+  bindSkyLookLevers,
+  weatherLookParams,
+  windInto
+} from '../../../render-kit/stack/sky-look.ts';
+import { fogColor } from '../../../render-kit/stack/sky.ts';
 import { cameraTaste } from '../../../renderer/camera-taste.ts';
 import {
   applyMatchFarPlane,
@@ -89,6 +94,27 @@ export const composeFeature = async (
 
     return stack;
   }
+
+  // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+  // The Modern sky's facts of this map (T-460): its horizon, its sun and its sky box; the stage is flat at z = 0.
+  const horizon = fogColor(environment.sky.fogColor);
+
+  stack.pipeline.setSkyHost({
+    // The sky-to-fog hook (T-460): the Modern fog follows a lever-moved sun's horizon.
+    /** Hands the Modern sky's horizon tint to the Modern fog (T-460). */
+    fogTint: (tint) => {
+      stack.fog.modern.setSkyTint(tint);
+    },
+    groundHeight: 0,
+    horizon: [horizon.r, horizon.g, horizon.b],
+    map: data.params.map,
+    missionSun: environment.sun,
+    sky: {
+      fogVolumes: environment.sky.fogVolumes,
+      visibleDistance:
+        environment.sky.visibleDistance * environment.sky.visibleDistanceMod
+    }
+  });
 
   const graphics = createGraphicsSettings({
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
@@ -165,6 +191,8 @@ export const composeFeature = async (
       applyPose(camera, text);
     }
   };
+  /** The drawn wind's direction, written by `windInto` each frame (Torque axes). */
+  const windDirection: [number, number, number] = [0, 1, 0];
   /** Stops following the viewport; set at `activate`. */
   let stopFollowing: () => void = () => undefined;
   // The match's debug-only parts (its `loadDebugParts`, behind the build gate): the three.js Inspector under
@@ -230,7 +258,16 @@ export const composeFeature = async (
       frame: (info) => {
         // A Camera FOV change re-applies the pose at the new field of view (T-457).
         if (cameraTaste.horizontalFov !== appliedFov) fit();
-        built.update?.(info.time[FRAME_ELAPSED_S] ?? 0);
+        const seconds = info.time[FRAME_ELAPSED_S] ?? 0;
+        // The sky's clock and the drawn wind (the `weather` levers' override; none = calm): the stage has no simulation.
+        const sky = stack.pipeline.skyFrame;
+        const speed = windInto(weatherLookParams, windDirection);
+
+        sky.seconds = seconds;
+        sky.windX = windDirection[0];
+        sky.windY = windDirection[1];
+        sky.windSpeed = speed ?? 0;
+        built.update?.(seconds);
         stack.render();
       }
     },

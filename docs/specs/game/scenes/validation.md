@@ -89,6 +89,12 @@ hands placeholders for the first two and `renderer.info.memory` as `resources()`
 The example is `caster`: a box and a sphere on a 40 m plane, registered with the scene lighting as casters and a
 receiver (Classic draws no shadows), poses `front`, `side` and `top`.
 
+`ambient` (T-458, [`global-illumination.md`](../../../modern-rendering/global-illumination.md#ambient-as-built-t-458))
+is a 512 m terrain block of 2 m squares with a 6 m crease, a 12 m slab overhang on a column and close props,
+registered as the pipeline's static world (`pipeline.setStaticWorld`) so the BVH and the bakes trace them; poses
+`overview`, `props`, `under`, `crease`. Its check reads the sky-visibility and static-sun buffers back against the CPU
+references and measures the crease, the overhang and a prop's base against open ground, AO on and off.
+
 `shadows` (T-454) is the sun shadow phase's: the match's bot, an 8 m column, an alpha-tested checker screen turned to the
 map's sun and a 5 m mound on a 120 m ground, all casters and receivers, poses `overview`, `near` and `contact`. Its
 `describe()` gives `probes`: screen fractions of a ground point inside the column's shadow predicted from the live sun
@@ -102,6 +108,15 @@ panel's centre from a 960-pixel-wide frame and compares it with the CPU evaluato
 per channel), and checks the fog grows with distance and, under a height term, thins on the high row. Poses
 `sightline` and `valley`.
 
+`reflect` (T-459, [`reflections.md`](../../../modern-rendering/reflections.md#reflections-as-built-t-459)): a still water
+body (the Classic water material, single-texture path, no waves) under a bright camera-centred gradient dome, a lakebed,
+and a shore shelf with a red 8 m pole, a yellow box, the match's bot, a `metalplate4` sphere and a tilted `WIND-OWA` pane
+(classed by name like map materials). It attaches the water and the dome to `pipeline.reflections`. Poses `low` (eye
+2.5 m over the water) and `edges`. Its check reads a 960-pixel-wide frame: the pole's red in the water at the analytic
+mirror pixel and the end of its red run within 8 rows of the mirrored top (at the levels that march; none elsewhere), no
+black pixel and no row step above 6 levels in the bottom 6 % and the side columns of the water, and each reflective
+material's luminance against the same frame with `materialAmount` 0 (sphere at least 1 level, pane 3; none in Classic).
+
 `resolve` (T-456): the anti-aliasing worst cases against the sky, unlit so every lighting level draws them alike:
 two poles and twelve wires 1 to 6 cm thick (sub-pixel at the `far` pose), eight bars 2 to 30 degrees off the
 horizontal, a lattice of light bars, and two alpha-tested grilles of round holes (one turned 45 degrees). Poses
@@ -112,6 +127,12 @@ turns about the vertical at that rate, for the temporal resolve's motion.
 and 60 to 120 m on a checker ground, three glowing spheres, and a block circling at 40 m/s against the sky; pose
 `front`. The `lens` and `tone` lever groups are bound by the match for every feature scene, and the stage fits the camera to
 the player's Camera FOV (`renderer/camera-taste.ts`).
+
+`sky` (T-460) is the sky and clouds phase's: a 3 km flat ground and a 60 m column, both lit by the real-time Lambert
+model the game's materials use, poses `overview`, `zenith` (straight up), `ground` (straight down from 250 m) and
+`horizon` (east, the column out of view). The feature stage tells the pipeline the map's sky facts (`setSkyHost`) and
+writes its clock and the `weather` levers' wind into `pipeline.skyFrame` each frame (calm without the override);
+`e2e/modern-sky-check.ts` scores its frames ([`clouds.md`](../../../modern-rendering/clouds.md#sky-and-clouds-as-built)).
 
 ## Render levers
 
@@ -128,6 +149,8 @@ T-465 the weather). Nothing reads or writes the simulation.
 | `sky.groundShare`                                                                                                                    | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky                   |
 | `sky.cloudCover`                                                                                                                     | the cloud layers' alpha scale (0 hides them)                                                                    |
 | `sky.cloudSpeed`                                                                                                                     | the cloud layers' scroll speed scale                                                                            |
+| `sky.turbidity`                                                                                                                      | Modern sky only (T-460): the `@pmndrs/sky` Mie scale; a write re-bakes the sky                                  |
+| `sky.atmosphereSun`                                                                                                                  | on (default): a lever-moved sun's colour through the atmosphere, `Sun.color x T(0, mu) / T(0, mu0)` (T-460); the mission's elevation keeps the mission's colour |
 | `fog.distanceScale`, `fog.visibleScale`, `fog.colour`                                                                                | the fog model's start, end and colour (`setFog`); the Modern distance layer is reseeded from them               |
 | `fog.densityScale`, `sunWeightScale`, `anisotropy`, `ceiling`, `ceilingFalloff`, `skyAffect`, `marchSteps`, `underwaterDensityScale` | the Modern layer fog only (T-455, [`fog.md`](../../../modern-rendering/fog.md#levers-the-fog-group-sky-lookts)) |
 | `weather.windOverride`, `weather.windAzimuth`, `windSpeed`                                                                           | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow)                    |
@@ -166,7 +189,10 @@ snapshot over `--perf-frames` frames (default 300) and checks it complete. `--co
 the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
 Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on
 every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>/<pose>.png`, `<scene>/perf.json`,
-`summary.json`, and the line `PASS|FAIL modern summary: ...`. A feature scene whose `describe()` has `probes` gets one
+`summary.json`, and the line `PASS|FAIL modern summary: ...`. `e2e/modern-sky-check.ts --on DIR --off DIR` (T-460)
+scores two `feature:sky` runs, clouds on and `clouds.coverage` 0: the cover share of the `overview` sky, the ground's
+cloud-shadow ratio, the horizon band against the mission's fog colour, and (with `--dusk`, `--noon`) the clouds' R/B at
+a dusk and a high sun; one `CHECK` line each and `PASS|FAIL modern-sky summary`. A feature scene whose `describe()` has `probes` gets one
 `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
 
@@ -195,8 +221,12 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
 - `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature and its frame check
+- `apps/game/src/scenes/match/validation/features/reflect.ts` the reflection feature scene
 - `apps/game/src/scenes/match/validation/features/resolve.ts` the anti-aliasing feature (T-456)
+- `apps/game/src/scenes/match/validation/features/ambient.ts` the ambient feature and its frame check (T-458)
 - `apps/game/src/scenes/match/validation/features/lens.ts` the output and lens feature (T-457)
+- `apps/game/src/scenes/match/validation/features/sky.ts` the sky and clouds phase's feature
+- `apps/game/e2e/modern-sky-check.ts` the sky scene's frame checks
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers

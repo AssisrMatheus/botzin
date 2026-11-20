@@ -4,6 +4,7 @@
 // edits no other stage. Nothing outside this file calls `renderer.render(scene, camera)` for the match frame.
 import {
   context as contextNode,
+  cubeTexture,
   type pass,
   renderOutput,
   vec4
@@ -29,6 +30,18 @@ import {
   inspectorGpuSample
 } from './dynamic-resolution.ts';
 import { createAdditivePass } from './features/additive-pass.ts';
+import { createAmbient } from './features/ambient.ts';
+import {
+  cloudsNeedRebuild,
+  type CloudsParams
+} from './features/clouds/clouds-params.ts';
+import {
+  type Clouds,
+  createClouds,
+  createSkyFrame,
+  DEFAULT_SKY_HOST,
+  type SkyHost
+} from './features/clouds/clouds.ts';
 import { depthPyramidFeature } from './features/depth-pyramid.ts';
 import {
   type FrameView,
@@ -45,6 +58,11 @@ import {
 } from './features/lens.ts';
 import { createModernOutput } from './features/output-transform.ts';
 import { prePassFeature } from './features/pre-pass.ts';
+import {
+  type ReflectionSetup,
+  reflectionTuning
+} from './features/reflection-params.ts';
+import { createReflections } from './features/reflections.ts';
 import { FEATURES } from './features/registry.ts';
 import {
   createResolve,
@@ -182,6 +200,10 @@ export const createPipeline = ({
   let sunShadows: SunShadows | undefined;
   let shadowParams: SunShadowParams | undefined;
   const shadowTuning: ShadowTuning = { ...shadowLevers.defaults };
+  // The Modern sky and clouds (T-460): none in Classic. The scene writes `skyFrame` each frame and `setSkyHost` once.
+  let clouds: Clouds | undefined;
+  let skyHost: SkyHost = DEFAULT_SKY_HOST;
+  const skyFrame = createSkyFrame();
   /** The debug view of a frame input (`frame.view`; development and debug builds only). */
   const view = { level: 0, stretch: 20, view: 'off' as FrameView };
   // The resolve and the render scale (T-456, temporal-aa.md and dynamic-resolution.md "As built"): no stage, four
@@ -199,6 +221,51 @@ export const createPipeline = ({
     now: () => performance.now()
   });
   const pipeline = new RenderPipeline(renderer);
+  // The water and material reflections (T-459): nothing in Classic; a level's instance is retired like any feature.
+  const reflections = createReflections(
+    {
+      camera,
+      inputs,
+      renderer,
+      scene,
+      /** The current scene pass. */
+      scenePass: () => chain.feature.scenePass
+    },
+    (old) => {
+      retired.push(old);
+    }
+  );
+  // The Modern ambient (T-458): sky ambient, static BVH, sky visibility, static sun shadow, screen-space AO and the
+  // lighting rebake scheduler, all on the `lighting` seam. Builds nothing until a resolved mix asks (`setAmbient`).
+  const ambient = createAmbient({
+    /** Adds a contribution and rebuilds the graph. */
+    addLighting: (contribution) => {
+      const failure = contributions.add(contribution);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
+    camera,
+    /** A frame input the ambient reads. */
+    input: (name) => inputs.require(name),
+    lighting,
+    /** Drops a contribution and rebuilds the graph. */
+    removeLighting: (id) => {
+      const failure = contributions.remove(id);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
+    renderer
+  });
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
   // `output` stage, so a stage in the `display` slot sees display-referred values.
@@ -367,6 +434,8 @@ export const createPipeline = ({
 
       return failure;
     },
+    /** The Modern ambient (T-458): its levers, frame check and description read it. */
+    ambient,
     /** What a test reads: the stages and slots, the scene target, the output settings, the fog and the lighting. */
     describe: () => ({
       features: {
@@ -429,6 +498,14 @@ export const createPipeline = ({
           }),
       // Only listed while built, so the Classic description is unchanged (T-454).
       ...(sunShadows === undefined ? {} : { shadows: sunShadows.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-459).
+      ...(reflections.active() ? { reflections: reflections.describe() } : {}),
+      // Only listed while built, so the Classic description is unchanged (T-458).
+      ...(ambient.describe().model === null
+        ? {}
+        : { ambient: ambient.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-460).
+      ...(clouds === undefined ? {} : { clouds: clouds.describe() }),
       // Only listed away from the Classic output and lens, so the Classic description is unchanged (T-457).
       ...(sameLens(lens, CLASSIC_LENS) ? {} : { lens: { ...lens } }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
@@ -438,12 +515,15 @@ export const createPipeline = ({
     }),
     /** Frees the pass target, the pipeline quad and the stage nodes. */
     dispose: () => {
+      reflections.dispose();
       pipeline.dispose();
+      ambient.dispose();
       for (const old of retired) old.dispose();
       retired = [];
       bloom?.dispose();
       sunShadows?.detach();
       sunShadows?.dispose();
+      clouds?.dispose();
       resolve?.dispose();
       for (const stage of lensStages.values()) stage.dispose();
       pyramid?.dispose();
@@ -476,6 +556,13 @@ export const createPipeline = ({
       ...(sunShadows === undefined
         ? {}
         : { 'sun-shadows': sunShadows.ownedResources() }),
+      ...(reflections.active()
+        ? { reflections: reflections.ownedResources() }
+        : {}),
+      ...(ambient.ownedResources() === 0
+        ? {}
+        : { ambient: ambient.ownedResources() }),
+      ...(clouds === undefined ? {} : { clouds: clouds.ownedResources() }),
       // Listed only while built, so the Classic record is unchanged (T-457).
       ...Object.fromEntries(
         [...lensStages.values()].map((stage) => [
@@ -484,6 +571,16 @@ export const createPipeline = ({
         ])
       )
     }),
+    /**
+     * The reflection feature (T-459): a scene attaches its liquid surfaces and sky objects (`attach`, returns the
+     * detach); `describe` reads the level built now.
+     */
+    reflections: {
+      attach: reflections.attach,
+      describe: reflections.describe,
+      /** The live `reflections` tuning the built level reads (the levers write the same record). */
+      tuning: () => reflectionTuning
+    },
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
       const failure = contributions.remove(id);
@@ -513,6 +610,10 @@ export const createPipeline = ({
       if (nextScale !== renderScale) applyScale(nextScale);
       // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
       chain.feature.markFresh();
+      // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
+      clouds?.frame(skyFrame);
+      // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
+      ambient.frame();
       // The contact shadow pass draws here, before the scene pass and never nested in it (T-454 attempt 2).
       sunShadows?.beforeFrame(renderer);
       // A frame that throws inside a pass skips that pass's restore of the render target; without this every later
@@ -536,6 +637,50 @@ export const createPipeline = ({
     setAdditiveActive: (alive: boolean) => {
       additiveActive = alive;
       chain.additive.setActive(alive);
+    },
+    /** Applies the Modern ambient a resolved mix asks for (T-458, `ambientSetupOf`); `undefined` builds none. */
+    setAmbient: ambient.set,
+    /**
+     * Builds, keeps or drops the Modern sky and clouds (T-460) for a resolved Clouds quality level, at a frame boundary.
+     * The same technique is live; another one replaces them, the replaced ones (and their `lighting` contribution) leave
+     * now and are disposed after the next frame (ADR 0018 Decision 5). `undefined` (Classic) puts the painted sky back.
+     */
+    // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+    setClouds: (next: CloudsParams | undefined) => {
+      if (next === undefined && clouds === undefined) return undefined;
+
+      if (
+        next !== undefined &&
+        clouds !== undefined &&
+        !cloudsNeedRebuild(clouds.params(), next)
+      ) {
+        return clouds.update(next);
+      }
+
+      if (clouds !== undefined) {
+        const old = clouds;
+
+        contributions.remove(old.contribution.id);
+        inputs.delete('skyCube');
+        inputs.delete('skySH');
+        retired.push(old);
+        clouds = undefined;
+      }
+
+      if (next !== undefined) {
+        clouds = createClouds(
+          { camera, host: skyHost, renderer, scene, sun: lighting.sun },
+          next
+        );
+        contributions.add(clouds.contribution);
+        inputs.set('skyCube', cubeTexture(clouds.cubeTexture));
+        inputs.set('skySH', clouds.skySh);
+      }
+
+      applyLighting();
+      rebuild();
+
+      return undefined;
     },
     /** Turns the additive particles' exact accumulation on or off (ADR 0022) and rebuilds the graph. */
     setExactAdditive: (enabled: boolean) => {
@@ -803,6 +948,13 @@ export const createPipeline = ({
       rebuild();
     },
     /**
+     * Builds the water and material reflections of a resolved Reflection quality level (T-459) at a frame boundary,
+     * after `setFrame` (the march reads the pre-pass and the pyramid it builds): Classic sets no hook, the step cap is
+     * live, any other change builds the new level and retires the old after a frame.
+     */
+    // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
+    setReflections: (next: ReflectionSetup) => reflections.set(next),
+    /**
      * Applies a resolved setup's resolve and render scale (T-456) at a frame boundary: the scene pass's samples (in place,
      * with the additive pass that shares its depth), the `resolve` stage when its graph changes (the old one freed after
      * a frame), the RCAS amount live, and the render-scale mode. The same setup changes nothing, so all-classic builds
@@ -930,6 +1082,10 @@ export const createPipeline = ({
       Object.assign(shadowTuning, values);
       sunShadows?.updateTuning();
     },
+    /** Tells the sky about the scene's map once (its mission's horizon, sun and sky box); a built sky keeps its own. */
+    setSkyHost: (host: SkyHost) => {
+      skyHost = host;
+    },
     /** Turns a stage on or off and rebuilds the output node; an unknown or required stage is an error. */
     setStage: (id: string, enabled: boolean) => {
       const failure = stages.setEnabled(id, enabled);
@@ -940,6 +1096,8 @@ export const createPipeline = ({
 
       return failure;
     },
+    /** Registers the match's static world for the ambient's BVH and bakes (T-458); `undefined` forgets it. */
+    setStaticWorld: ambient.setStaticWorld,
     /**
      * Debug look development only (`features/tone-grade.ts`): runs a transform on the linear colour inside the
      * `output` stage, before the encode, or removes it, and rebuilds the graph. ADR 0015 Decision 4 keeps the shipped
@@ -952,7 +1110,9 @@ export const createPipeline = ({
       }
     },
     /** Development and debug builds (`shadows` levers): the sun shadow's live tuning, applied by `setShadowTuning`. */
-    shadowTuning: (): Readonly<ShadowTuning> => shadowTuning
+    shadowTuning: (): Readonly<ShadowTuning> => shadowTuning,
+    /** The record the scene writes each frame before `render`: the render clock and the gameplay wind (T-460). */
+    skyFrame
   };
 };
 

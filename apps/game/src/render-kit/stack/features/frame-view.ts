@@ -6,7 +6,16 @@
 // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
 import type { Node, TextureNode } from 'three/webgpu';
 
-import { int, ivec2, screenUV, textureSize, vec2, vec3, vec4 } from 'three/tsl';
+import {
+  int,
+  ivec2,
+  screenUV,
+  textureLoad,
+  textureSize,
+  vec2,
+  vec3,
+  vec4
+} from 'three/tsl';
 
 /** The views the `frame.view` lever offers; `off` draws the frame. */
 export const FRAME_VIEWS = [
@@ -72,9 +81,14 @@ export const frameViewNode = (
       const size = vec2(
         textureSize(pyramid, int(level)) as unknown as Node<'ivec2'>
       );
-      const texel = pyramid
-        .load(ivec2(screenUV.mul(size)))
-        .level(int(level)) as Node<'vec4'>;
+      // A plain load of the pyramid's texture: r187 `PassTextureNode.clone` (`PassNode.js`) rebuilds the node from its
+      // pass and texture only, so `.load( coord ).level( l )` on the pass texture node drops the coordinate and reads
+      // the wrong texel (T-459). The size read above keeps the pass node, and its update, in the graph.
+      const texel = textureLoad(
+        pyramid.value,
+        ivec2(screenUV.mul(size)),
+        int(level)
+      ) as unknown as Node<'vec4'>;
       const near = texel.x.oneMinus().mul(stretch).clamp(0, 1);
       const far = texel.y.oneMinus().mul(stretch).clamp(0, 1);
 

@@ -18,11 +18,24 @@ import {
 } from '@botzin/graphics-presets/settings';
 
 import type { DynamicResolution } from './dynamic-resolution.ts';
+import type { Ambient } from './features/ambient.ts';
 import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
 import type { ResolveTunables } from './features/resolve.ts';
 
 import { setCameraTaste } from '../../renderer/camera-taste.ts';
+import {
+  type AmbientSetup,
+  ambientSetupOf
+} from './features/ambient-params.ts';
+import {
+  type CloudsParams,
+  cloudsParamsOf
+} from './features/clouds/clouds-params.ts';
+import {
+  type ReflectionSetup,
+  reflectionSetupOf
+} from './features/reflection-params.ts';
 import {
   type ShadowTuning,
   type SunShadowParams,
@@ -44,8 +57,14 @@ export type FrameViewChoice = {
  * frame backbone (T-453: the lighting model, MRT velocity, the pre-pass and the depth pyramid).
  */
 export type GraphicsTarget = {
+  /** The Modern ambient controller (T-458), where the target has one: its levers and checks read it. */
+  readonly ambient?: Ambient;
   /** The run-time render scale the `dynamicResolution` levers drive (T-456), where the target has one. */
   readonly resolution?: DynamicResolution;
+  /** The Modern ambient a resolved mix asks for (T-458); `undefined` builds none. */
+  readonly setAmbient?: (setup: AmbientSetup | undefined) => Error | undefined;
+  /** The Modern sky and clouds of the resolved Clouds quality (T-460); `undefined` keeps the Classic sky. */
+  readonly setClouds?: (clouds: CloudsParams | undefined) => Error | undefined;
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
@@ -55,6 +74,8 @@ export type GraphicsTarget = {
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
   /** The output transform and the lens stages (T-457, lens-effects.md), applied after the frame they read. */
   readonly setLens?: (lens: LensSetup) => Error | undefined;
+  /** The water and material reflections of the resolved Reflection quality (T-459), where the target has them. */
+  readonly setReflections?: (setup: ReflectionSetup) => Error | undefined;
   /** The resolve and render scale (T-456), where the target has them. */
   readonly setResolve?: (
     setup: ResolveSetup,
@@ -122,7 +143,8 @@ export const createGraphicsSettings = ({
   /**
    * The parts a resolved choice applies to the target, in order: the features (bloom), the frame backbone
    * (`frameSetupOf`, T-453), the sun shadow after it (its contact shadows read the pre-pass the frame built, T-454), the
-   * Modern fog (T-455), the resolve and render scale (T-456), the output transform and lens stages (T-457).
+   * clouds (T-460) and the ambient (T-458), the reflections over the frame and the clouds' sky cube (T-459), the Modern
+   * fog (T-455), the resolve and render scale (T-456), the output transform and lens stages (T-457).
    */
   const steps: readonly {
     readonly apply: (settings: ResolvedSettings) => Error | undefined;
@@ -146,6 +168,24 @@ export const createGraphicsSettings = ({
       /** The sun's real-time shadow. */
       apply: ({ params }) => target.setShadows?.(sunShadowParamsOf(params)),
       id: 'shadows'
+    },
+    {
+      /** The Modern sky and clouds (T-460): after the shadows, whose real-time sun the cloud shadow scales. */
+      apply: ({ params }) => target.setClouds?.(cloudsParamsOf(params)),
+      id: 'clouds'
+    },
+    {
+      /** The Modern ambient (T-458): after the shadows (its static sun term chains with their contact term) and the clouds (whose `skySH` it reads); the pre-pass AO reads is the frame's. */
+      apply: ({ params }) => target.setAmbient?.(ambientSetupOf(params)),
+      id: 'ambient'
+    },
+    {
+      /**
+       * The water and material reflections (T-459): after the frame (the pre-pass and pyramid the march reads) and the
+       * clouds (the `skyCube` they sample when Clouds quality is above `classic`).
+       */
+      apply: ({ params }) => target.setReflections?.(reflectionSetupOf(params)),
+      id: 'reflections'
     },
     {
       /** The Modern fog. */
@@ -196,6 +236,8 @@ export const createGraphicsSettings = ({
   };
 
   return {
+    /** The Modern ambient controller of the target, if any (T-458). */
+    ambient: () => target.ambient,
     /** Sets every setting to one level ("apply to all"); returns the report, or why it was refused. */
     applyToAll: (level: string) =>
       isLevel(level)

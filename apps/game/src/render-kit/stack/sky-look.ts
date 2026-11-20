@@ -17,6 +17,7 @@ import type { LightingDesc } from './scene-lighting.ts';
 import type { FogLayerTuning } from './world-fog-layers.ts';
 
 import { sunDirectionFromAngles } from '../world/world-environment.ts';
+import { transmittanceToSun } from './features/clouds/sky-time-math.ts';
 
 /** The `sky` group: the sun and the ambient term relative to the mission's `Sun`, and the cloud layers' cover and speed. */
 // spec: docs/specs/game/scenes/validation.md#render-levers
@@ -30,6 +31,10 @@ export const skyLookLevers = defineLevers(
     ambientIntensity: {
       cite: "scales the mission's `Sun.ambient` (1 = the mission's; T-452)",
       number: [1, 0, 4, 0.05]
+    },
+    atmosphereSun: {
+      cite: "the sun's colour through the atmosphere when the elevation lever moves it: Sun.color x T( 0, mu ) / T( 0, mu0 ), 1 at the mission's sun (time-of-day-weather.md 1.3, ADR 0025 R1); off keeps the mission's colour at every elevation (T-460)",
+      flag: true
     },
     azimuthOffset: {
       cite: "degrees added to the mission's `Sun.azimuth` (`sunDirectionFromAngles`, stock `sun.cc:88-99`); 0 = the mission's (T-452)",
@@ -58,6 +63,10 @@ export const skyLookLevers = defineLevers(
     sunIntensity: {
       cite: "scales the mission's `Sun.color` (1 = the mission's; T-452)",
       number: [1, 0, 4, 0.05]
+    },
+    turbidity: {
+      cite: 'Modern sky only (T-460): the @pmndrs/sky Mie scale (1 = Earth default, ADR 0025); a change re-bakes the sky, Classic never reads it',
+      number: [1, 0, 10, 0.05]
     }
   },
   {
@@ -219,6 +228,29 @@ const scaled = (base: Rgb, multiplier: Rgb, scale: number): Rgb => [
   base[2] * multiplier[2] * scale
 ];
 
+// spec: docs/modern-rendering/time-of-day-weather.md#13-sun-colour-per-altitude-anchored-to-the-missions-sun
+/**
+ * A ground sun colour carried from the mission's elevation to another through the atmosphere's transmittance (T-460):
+ * the same colour at the mission's own elevation, darker and redder toward the horizon, black below it.
+ */
+const atmosphereScaled = (
+  colour: Rgb,
+  missionElevation: number,
+  elevation: number
+): Rgb => {
+  if (elevation === missionElevation) return colour;
+
+  const radians = Math.PI / 180;
+  const anchor = transmittanceToSun(0, Math.sin(missionElevation * radians));
+  const here = transmittanceToSun(0, Math.sin(elevation * radians));
+
+  return [
+    (colour[0] * here[0]) / Math.max(anchor[0], 1e-6),
+    (colour[1] * here[1]) / Math.max(anchor[1], 1e-6),
+    (colour[2] * here[2]) / Math.max(anchor[2], 1e-6)
+  ];
+};
+
 /**
  * The lighting the `sky` levers ask for over the mission's `Sun`. At the defaults it is the mission's exactly: the same
  * colours and `sunDirectionFromAngles(azimuth, elevation)`, the function the map reader used.
@@ -239,7 +271,13 @@ export const lightingOf = (
       hexToRgb(params.ambientColour),
       params.ambientIntensity
     ),
-    color: scaled(sun.color, hexToRgb(params.sunColour), params.sunIntensity),
+    color: atmosphereScaled(
+      scaled(sun.color, hexToRgb(params.sunColour), params.sunIntensity),
+      sun.elevation,
+      params.atmosphereSun && params.elevationOffset !== 0
+        ? elevation
+        : sun.elevation
+    ),
     direction:
       params.azimuthOffset === 0 && params.elevationOffset === 0
         ? sunDirectionFromAngles(sun.azimuth, sun.elevation)

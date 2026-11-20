@@ -13,6 +13,7 @@ import {
   MAX_FOG_LAYERS,
   type Rgb,
   seedFogLook,
+  tintFogLook,
   tuneFogLook
 } from './world-fog-layers.ts';
 
@@ -34,6 +35,8 @@ export const createModernFog = (sky: FogSky) => {
   };
   let tuning: FogLayerTuning = IDENTITY_TUNING;
   let submerged = false;
+  // The sky's horizon tint (T-460): 1 unless the Modern sky reports a lever-moved sun.
+  let skyTint: Rgb = [1, 1, 1];
   let look: FogLook = seedFogLook(sky);
   /** Reseeds from the mission values, applies the tuning and writes the active list into the uniforms. */
   const apply = () => {
@@ -51,6 +54,7 @@ export const createModernFog = (sky: FogSky) => {
       ),
       tuning
     );
+    look = tintFogLook(look, skyTint);
     uniforms.setLayers(submerged ? look.underwater : look.layers, look.range);
     uniforms.skyAffect.value = look.skyAffect;
     uniforms.horizonBlend.value = tuning.horizonBlend;
@@ -71,6 +75,17 @@ export const createModernFog = (sky: FogSky) => {
     /** Follows the `fog` levers' mission values (colour, distances): the distance layer is reseeded from them. */
     setMission: (next: MissionFogValues) => {
       mission = next;
+      apply();
+    },
+    /** The sky-to-fog hook (T-460): the Modern sky's horizon tint for a lever-moved sun; `[1, 1, 1]` is the mission's. */
+    setSkyTint: (next: Rgb) => {
+      if (
+        next[0] === skyTint[0] &&
+        next[1] === skyTint[1] &&
+        next[2] === skyTint[2]
+      )
+        return;
+      skyTint = next;
       apply();
     },
     /** Switches to the underwater medium while the eye is submerged (fog.md "Underwater"); a value write, no rebuild. */

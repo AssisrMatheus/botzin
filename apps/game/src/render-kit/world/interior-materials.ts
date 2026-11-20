@@ -35,6 +35,11 @@ import {
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 import type { FogModel } from '../stack/world-fog.ts';
 
+import {
+  materialReflectionKey,
+  trackReflectiveMaterial,
+  withMaterialReflection
+} from '../stack/material-reflection.ts';
 import { RealtimeLambertModel } from '../stack/realtime-lambert.ts';
 import { SHAPE_TEXENV_RGB_SCALE } from '../stack/shape-light.ts';
 import { markModernFog } from '../stack/world-fog-layers-node.ts';
@@ -116,7 +121,8 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
   override customProgramCacheKey() {
     const key = `interior-lightmap-${String(this.lightmap.id)}-${String(this.base?.id)}-${this.shadow === undefined ? 'plain' : 'shadow'}`;
 
-    return this.realtime() ? `${key}:realtime` : key;
+    // T-459: a built Reflection quality level adds its key (empty in Classic, so the Classic key is unchanged).
+    return `${this.realtime() ? `${key}:realtime` : key}${materialReflectionKey(this)}`;
   }
 
   /**
@@ -173,7 +179,12 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
       ? mix(lit, vec3(this.fogging.model.colorEncodedNode), this.fogging.haze())
       : lit;
 
-    return sRGBTransferEOTF(fogged) as Node<'vec3'>;
+    // T-459: the reflective materials' term, faded by the per-vertex haze like the lit colour (none in Classic).
+    return withMaterialReflection(
+      this,
+      sRGBTransferEOTF(fogged) as Node<'vec3'>,
+      this.fogging ? this.fogging.haze().oneMinus() : undefined
+    );
   }
 
   /** Whether the scene lighting asks for the real-time model. */
@@ -282,6 +293,7 @@ export const convertLightmappedMaterials = (
       // The lighting model follows the scene's (T-453); a model change rebuilds the shader.
       node.lighting = lighting;
       lighting?.trackModelMaterial(node);
+      trackReflectiveMaterial(node);
 
       if (fog && interiorFog) {
         node.fogging = fog;

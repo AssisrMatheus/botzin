@@ -1,0 +1,1056 @@
+// The Modern ambient (T-458; global-illumination.md "Ambient as built", ambient-occlusion.md "As built"): the sky
+// ambient in place of T-453's interim hemisphere, the static BVH of the match, the terrain sky visibility and the static
+// sun shadow baked against it, the lighting rebake scheduler that keeps the static sun shadow and the sky ambient
+// current, and screen-space AO. Everything reaches the materials through the pipeline's `lighting` seam:
+//   - `getGI` (slot `gi`): the sky ambient's irradiance at the (bent) normal, hemisphere or SH, at the mission level;
+//   - `getAO` (slot `ao`): sky visibility times screen-space AO, with the multi-bounce correction; it scales the
+//     indirect term only (three.js r187 `PhongLightingModel.indirect`, `PhysicalLightingModel.ambientOcclusion`);
+//   - `getShadow` (slot `shadow`): the sun's shadow bounded by the static sun shadow, `min( cascade, static )`.
+// The pipeline owns one controller: `set` applies a resolved mix at a frame boundary (nothing in all-classic), `frame`
+// runs once before each render (change polling, the scheduler, the geometry bake), and `dispose` frees everything with
+// the match. A level change disposes what it replaces after a frame has drawn without it (ADR 0018 Decision 5).
+// spec: docs/modern-rendering/global-illumination.md#ambient-as-built-t-458
+import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js';
+import { ssao } from 'three/addons/tsl/display/SSAONode.js';
+import {
+  clamp,
+  diffuseColor,
+  dot,
+  float,
+  max,
+  min,
+  mix,
+  normalize,
+  normalWorld,
+  positionWorld,
+  screenUV,
+  sqrt,
+  uniform,
+  vec3,
+  vec4
+} from 'three/tsl';
+import {
+  type Camera,
+  type Node,
+  type Object3D,
+  Vector3,
+  type WebGPURenderer
+} from 'three/webgpu';
+
+import type { LightingContribution } from '../lighting-contributions.ts';
+import type { SceneLighting } from '../scene-lighting.ts';
+import type * as BakesModule from './ambient-bakes.ts';
+import type * as BvhModule from './static-bvh.ts';
+
+import { createAmbientGrid, type TerrainBlock } from './ambient-grid.ts';
+import {
+  type AmbientSetup,
+  type AmbientTuning,
+  DEFAULT_AMBIENT_TUNING,
+  needsBvh,
+  sameAo,
+  TUNING_EFFECT
+} from './ambient-params.ts';
+import { collectBakeGeometry } from './bake-geometry.ts';
+import { type GridPlacement, gridSample } from './grid-sample.ts';
+import {
+  createRebakeScheduler,
+  DEFAULT_REBAKE_TUNING,
+  LightingInput,
+  type RebakeEntry,
+  type RebakeTuning
+} from './lighting-rebake.ts';
+import {
+  anchorScaleInto,
+  type ClassicSkyInputs,
+  classicSkySource,
+  FOLD,
+  hemisphereInto,
+  projectSkyInto,
+  scaleSh,
+  type SkyRadianceSource
+} from './sky-ambient-sh.ts';
+
+/** The modules that import `three-mesh-bvh`, loaded on the first level that needs the BVH (Classic never loads them). */
+type BvhModules = {
+  readonly bakes: typeof BakesModule;
+  readonly bvh: typeof BvhModule;
+};
+
+/** Loads the BVH modules once. */
+let bvhModules: Promise<BvhModules> | undefined;
+
+/** The BVH modules, fetched on first use. */
+const loadBvhModules = () => {
+  bvhModules ??= Promise.all([
+    import('./ambient-bakes.ts'),
+    import('./static-bvh.ts')
+  ]).then(([bakes, bvh]) => ({ bakes, bvh }));
+
+  return bvhModules;
+};
+
+/** What the controller draws with: the pipeline's pieces it reads and the seam it feeds. */
+export type AmbientContext = {
+  readonly addLighting: (
+    contribution: LightingContribution
+  ) => Error | undefined;
+  readonly camera: Camera;
+  /** The frame inputs it reads (the pre-pass depth and normal). */
+  readonly input: (
+    name: 'prePassDepth' | 'prePassNormal' | 'skySH'
+  ) => Error | Node;
+  readonly lighting: SceneLighting;
+  readonly log?: (
+    line: string,
+    data: Readonly<Record<string, unknown>>
+  ) => void;
+  readonly removeLighting: (id: string) => Error | undefined;
+  readonly renderer: WebGPURenderer;
+};
+
+/** The static world a match registers: the terrain block and the roots of every static mesh (statics, interiors). */
+export type StaticWorld = {
+  /** The mission's fog colour, linear: the Classic sky source's horizon. */
+  readonly horizon: readonly [number, number, number];
+  readonly roots: readonly Object3D[];
+  readonly terrain?: TerrainBlock;
+};
+
+/** The contribution ids, one per slot. */
+export const AMBIENT_IDS = {
+  ao: 'ambient-occlusion',
+  gi: 'sky-ambient',
+  shadow: 'static-sun-shadow'
+} as const;
+
+/**
+ * Geometry-bake chunks per frame: one 4,096-texel chunk is about 0.5 to 2 GPU ms at 16 to 32 rays (T-458, measured), so the
+ * 16 (256-texel grid) or 64 (512) chunks spread over as many frames.
+ */
+const GEOMETRY_CHUNKS_PER_FRAME = 1;
+/** Luma weights of linear sRGB (Rec. 709): the multi-bounce correction's albedo (r187's AO property is a float). */
+const LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+/** One RGB as a tuple. */
+type Rgb = [number, number, number];
+
+/** A placement's uniforms-free description for `gridSample`. */
+const placementOf = (grid: BakesModule.GridBuffers): GridPlacement => ({
+  origin: grid.grid.origin,
+  side: grid.grid.side,
+  texel: grid.grid.texel
+});
+
+/** Creates the controller; it builds nothing until `set` is given a setup. */
+// spec: docs/modern-rendering/global-illumination.md#ambient-as-built-t-458
+export const createAmbient = (context: AmbientContext) => {
+  const { camera, lighting, renderer } = context;
+  const tuning: AmbientTuning = { ...DEFAULT_AMBIENT_TUNING };
+  const rebakeTuning: RebakeTuning = { ...DEFAULT_REBAKE_TUNING };
+  const scheduler = createRebakeScheduler({
+    ...(context.log === undefined ? {} : { log: context.log }),
+    /** The clock now, ms. */
+    now: () => performance.now(),
+    tuning: rebakeTuning
+  });
+  let setup: AmbientSetup | undefined;
+  let world: StaticWorld | undefined;
+  let bvh: BvhModule.StaticBvh | undefined;
+  /** Set once the BVH modules are loaded (before `bvh`). */
+  let modules: BvhModules | undefined;
+  let bvhError: string | undefined;
+  /** Bumped whenever a build is started or the BVH is dropped, so a stale async build is discarded. */
+  let bvhGeneration = 0;
+  let building = false;
+  let disposed = false;
+  /** Freed after the next two frames (the frame that drew without them has then finished). */
+  let retired: { dispose: () => void; frames: number }[] = [];
+  const timings: Record<string, number> = {};
+
+  // The sky ambient: the displayed, previous and target coefficients (folded SH, 27 numbers), written into the uniforms.
+  /** One SH coefficient's uniform. */
+  const coefficient = () => uniform(new Vector3());
+  const shUniforms = [
+    coefficient(),
+    coefficient(),
+    coefficient(),
+    coefficient(),
+    coefficient(),
+    coefficient(),
+    coefficient(),
+    coefficient(),
+    coefficient()
+  ] as const;
+  const hemiSky = uniform(new Vector3());
+  const hemiGround = uniform(new Vector3());
+  const intensity = uniform(tuning.intensity);
+  const bend = uniform(0);
+  const shShown = new Float64Array(27);
+  const shPrevious = new Float64Array(27);
+  const shTarget = new Float64Array(27);
+  const hemisphere = new Float64Array(6);
+  const anchor = new Float64Array(3);
+  const skyInputs: ClassicSkyInputs = {
+    ambient: [0, 0, 0],
+    groundAlbedo: tuning.groundAlbedo,
+    horizon: [0.5, 0.5, 0.5],
+    sunColor: [1, 1, 1],
+    toSun: [0, 1, 0]
+  };
+  let source: SkyRadianceSource = classicSkySource(skyInputs);
+  /** The last lighting seen, to turn a lever's change into an event (6 compares a frame, nothing allocated). */
+  const seen = {
+    ambient: new Vector3(-1, -1, -1),
+    sun: new Vector3(),
+    sunColor: new Vector3(-1, -1, -1)
+  };
+  const toSun = new Vector3();
+
+  // The bakes.
+  let skyGrid: BakesModule.GridBuffers | undefined;
+  let skyBake:
+    ReturnType<typeof BakesModule.createSkyVisibilityBake> | undefined;
+  /** Next chunk of the running geometry bake, or -1 when none runs. */
+  let skyCursor = -1;
+  let skyReady = false;
+  let sunGrid: BakesModule.GridBuffers | undefined;
+  let sunBake: ReturnType<typeof BakesModule.createStaticSunBake> | undefined;
+  let removeSunEntry: (() => void) | undefined;
+  const lift = uniform(tuning.skyLift);
+  const sunFade = uniform(tuning.staticSunFade);
+
+  // Screen-space AO.
+  let aoNode: ReturnType<typeof gtao> | ReturnType<typeof ssao> | undefined;
+  let aoBuilt: AmbientSetup['ao'] = null;
+
+  /** The contributions now in the pipeline, by id. */
+  const added = new Set<string>();
+
+  /** Reads the lighting into the sky source's inputs (scene direction toward the sun, colours). */
+  const readLighting = () => {
+    toSun.copy(lighting.sun.position).normalize();
+    skyInputs.toSun = [toSun.x, toSun.y, toSun.z];
+    skyInputs.sunColor = [
+      lighting.sun.color.r,
+      lighting.sun.color.g,
+      lighting.sun.color.b
+    ];
+
+    const ambient = lighting.missionAmbient();
+
+    skyInputs.ambient = [ambient.r, ambient.g, ambient.b];
+    skyInputs.groundAlbedo = tuning.groundAlbedo;
+  };
+
+  /** Writes the shown coefficients into the uniforms (and the hemisphere colours from them). */
+  const writeSh = () => {
+    for (let index = 0; index < 9; index += 1) {
+      shUniforms[index]?.value.set(
+        shShown[index * 3] ?? 0,
+        shShown[index * 3 + 1] ?? 0,
+        shShown[index * 3 + 2] ?? 0
+      );
+    }
+    hemisphereInto(hemisphere, shShown);
+    hemiSky.value.set(
+      hemisphere[0] ?? 0,
+      hemisphere[1] ?? 0,
+      hemisphere[2] ?? 0
+    );
+    hemiGround.value.set(
+      hemisphere[3] ?? 0,
+      hemisphere[4] ?? 0,
+      hemisphere[5] ?? 0
+    );
+  };
+
+  /** Entry 8: the sky SH and the anchored ambient (CPU). */
+  const skyAmbientEntry: RebakeEntry = {
+    /** Keeps what is shown as the previous value. */
+    beginBlend: () => {
+      shPrevious.set(shShown);
+    },
+    /** Shows the blend at parameter `t`. */
+    blend: (t) => {
+      for (let index = 0; index < 27; index += 1) {
+        const from = shPrevious[index] ?? 0;
+
+        shShown[index] = from + ((shTarget[index] ?? 0) - from) * t;
+      }
+      writeSh();
+    },
+    /** The chunk count of a bake. */
+    chunks: () => 0,
+    id: AMBIENT_IDS.gi,
+    /** Runs one chunk. */
+    runChunk: () => undefined,
+    /**
+     * Projects the source and anchors it to the mission ambient now: an up-facing surface gets exactly the mission
+     * level. The Classic source's upper hemisphere does not depend on the sun, so a sun move keeps the scale
+     * (global-illumination.md 1) and changes only the ground bounce; an ambient lever moves the level.
+     */
+    stage: () => {
+      readLighting();
+      projectSkyInto(shTarget, source);
+      anchorScaleInto(anchor, shTarget, skyInputs.ambient);
+      scaleSh(shTarget, anchor);
+    }
+  };
+
+  scheduler.register(skyAmbientEntry);
+
+  /** Entry 11: the static sun shadow (GPU, 4096-texel chunks). */
+  const sunEntry: RebakeEntry = {
+    /** Keeps what is shown as the previous value. */
+    beginBlend: () => {
+      sunBake?.keep(renderer);
+    },
+    /** Shows the blend at parameter `t`. */
+    blend: (t) => {
+      sunBake?.blend(renderer, t);
+    },
+    /** The chunk count of a bake. */
+    chunks: () => sunBake?.chunks ?? 0,
+    id: AMBIENT_IDS.shadow,
+    /** Runs one chunk. */
+    runChunk: (index) => {
+      sunBake?.runChunk(renderer, index);
+    },
+    /** Stages the entry's new value. */
+    stage: () => {
+      if (sunBake === undefined) return;
+      toSun.copy(lighting.sun.position).normalize();
+      sunBake.values.toSun.value.copy(toSun);
+      sunBake.values.rays.value = Math.max(1, Math.round(tuning.staticSunRays));
+      sunBake.values.tanRadius.value = Math.tan(
+        (tuning.staticSunDisc * Math.PI) / 360
+      );
+      sunBake.values.bias.value = tuning.staticSunBias;
+    }
+  };
+
+  /** Retires a disposable: freed once two frames have run. */
+  const retire = (item: undefined | { dispose: () => void }) => {
+    if (item !== undefined) retired.push({ dispose: item.dispose, frames: 2 });
+  };
+
+  /** The sky-visibility factor and the bend weight at a fragment, or `undefined` without a ready bake. */
+  const skyTerms = () => {
+    if (skyBake === undefined || skyGrid === undefined || !skyReady)
+      return undefined;
+
+    const placement = placementOf(skyGrid);
+    const visibility = skyBake.node();
+    const ground = skyGrid.groundNode();
+    const vis = gridSample(
+      placement,
+      positionWorld,
+      (index) => visibility.element(index),
+      vec4(0.5, 0.5, 1, 1)
+    ) as Node<'vec4'>;
+    const groundY = (
+      gridSample(
+        placement,
+        positionWorld,
+        (index) => ground.element(index),
+        vec4(0, -1e9, 0, 0)
+      ) as Node<'vec4'>
+    ).y;
+    const h = positionWorld.y.sub(groundY);
+    const lifted = clamp(h.div(lift), 0, 1);
+    // Ground to head height (bridges included), then the open sky high above the ground (global-illumination.md 2).
+    const sky = mix(
+      mix(vis.z, vis.w, lifted),
+      float(1),
+      clamp(h.sub(lift).div(lift), 0, 1)
+    );
+    const bentXz = vis.xy.mul(2).sub(1);
+    const bent = normalize(
+      vec3(
+        bentXz.x,
+        sqrt(max(float(0), float(1).sub(dot(bentXz, bentXz)))),
+        bentXz.y
+      )
+    );
+
+    return { bent, near: float(1).sub(lifted), sky };
+  };
+
+  /** The `getGI` irradiance: the sky ambient at the (bent) normal, times the intensity lever. */
+  const irradianceNode = (terms: ReturnType<typeof skyTerms>): Node<'vec3'> => {
+    const n =
+      terms === undefined
+        ? normalWorld
+        : normalize(mix(normalWorld, terms.bent, bend.mul(terms.near)));
+    // The Modern sky's own SH (T-460's `skySH`: nine radiance coefficients of the sky cube, sky and clouds, on the
+    // same basis as `projectSkyInto`), present while Clouds quality is above `classic`: its shape, at the mission's
+    // level (`hemiSky` is pi x the mission ambient, the Classic source's up irradiance, blended by entry 8).
+    const skySh = context.input('skySH');
+
+    if (!(skySh instanceof Error)) {
+      const buffer = skySh as unknown as {
+        readonly element: (index: number) => Node<'vec4'>;
+      };
+      /** Irradiance of the sky's SH at a unit direction (folded on the fly). */
+      const at = (
+        x: Node<'float'>,
+        y: Node<'float'>,
+        z: Node<'float'>
+      ): Node<'vec3'> => {
+        const terms9: Node<'float'>[] = [
+          float(1),
+          y,
+          z,
+          x,
+          x.mul(y),
+          y.mul(z),
+          z.mul(z).mul(3).sub(1),
+          x.mul(z),
+          x.mul(x).sub(y.mul(y))
+        ];
+        let sum: Node<'vec3'> = vec3(0);
+
+        for (let index = 0; index < 9; index += 1) {
+          sum = sum.add(
+            buffer
+              .element(index)
+              .xyz.mul(FOLD[index] ?? 0)
+              .mul(terms9[index] ?? float(0))
+          );
+        }
+
+        return max(vec3(0), sum);
+      };
+      const up = at(float(0), float(1), float(0));
+      const level = hemiSky.div(max(up, vec3(1e-4)));
+
+      if (setup?.model === 'hemisphere') {
+        const down = at(float(0), float(-1), float(0));
+
+        return mix(down, up, n.y.mul(0.5).add(0.5)).mul(level).mul(intensity);
+      }
+
+      return at(n.x, n.y, n.z).mul(level).mul(intensity);
+    }
+
+    if (setup?.model === 'hemisphere') {
+      return mix(hemiGround, hemiSky, n.y.mul(0.5).add(0.5)).mul(intensity);
+    }
+
+    const [c0, c1, c2, c3, c4, c5, c6, c7, c8] = shUniforms;
+    const { x, y, z } = n;
+    const sum = c0
+      .add(c1.mul(y))
+      .add(c2.mul(z))
+      .add(c3.mul(x))
+      .add(c4.mul(x.mul(y)))
+      .add(c5.mul(y.mul(z)))
+      .add(c6.mul(z.mul(z).mul(3).sub(1)))
+      .add(c7.mul(x.mul(z)))
+      .add(c8.mul(x.mul(x).sub(y.mul(y))));
+
+    return max(vec3(0), sum).mul(intensity);
+  };
+
+  /** The `getAO` value: sky visibility times screen-space AO, with the multi-bounce correction when the level asks. */
+  const aoValue = (
+    terms: ReturnType<typeof skyTerms>
+  ): Node<'float'> | undefined => {
+    const screen =
+      aoNode === undefined
+        ? undefined
+        : (aoNode.getTextureNode().sample(screenUV) as Node<'vec4'>).r;
+    const visibility =
+      terms === undefined
+        ? screen
+        : screen === undefined
+          ? terms.sky
+          : terms.sky.mul(screen);
+
+    if (visibility === undefined) return undefined;
+    if (aoBuilt?.multiBounce !== true) return visibility;
+
+    // Jimenez et al. 2016: G( A, rho ) = ( ( a A - b ) A + c ) A, never below A (ambient-occlusion.md "Multi-bounce").
+    const rho = dot(diffuseColor.rgb, LUMA);
+    const a = rho.mul(2.0404).sub(0.3324);
+    const b = rho.mul(4.7951).sub(0.6417);
+    const cubic = rho.mul(2.7552).add(0.6903);
+
+    return max(
+      visibility,
+      visibility.mul(a).sub(b).mul(visibility).add(cubic).mul(visibility)
+    );
+  };
+
+  /** The static sun term at a fragment, faded out above the ground. */
+  const staticSunNode = (): Node<'float'> | undefined => {
+    if (sunBake === undefined || sunGrid === undefined) return undefined;
+
+    const placement = placementOf(sunGrid);
+    const shown = sunBake.node();
+    const ground = sunGrid.groundNode();
+    const vis = gridSample(
+      placement,
+      positionWorld,
+      (index) => shown.element(index),
+      float(1)
+    ) as Node<'float'>;
+    const groundY = (
+      gridSample(
+        placement,
+        positionWorld,
+        (index) => ground.element(index),
+        vec4(0, -1e9, 0, 0)
+      ) as Node<'vec4'>
+    ).y;
+
+    return mix(
+      vis,
+      float(1),
+      clamp(positionWorld.y.sub(groundY).div(sunFade), 0, 1)
+    );
+  };
+
+  /** Removes every contribution, then adds the ones the built pieces give; the pipeline rebuilds once per call. */
+  const refreshContributions = () => {
+    for (const id of added) context.removeLighting(id);
+    added.clear();
+
+    if (setup === undefined) return;
+
+    const terms = skyTerms();
+    const irradiance = irradianceNode(terms);
+    const occlusion = aoValue(terms);
+    const sunTerm = staticSunNode();
+    const sun = lighting.sun;
+    const contributions: LightingContribution[] = [
+      {
+        context: {
+          /** The sky ambient's irradiance for an opaque lit material (r187 `NodeMaterial.setupLights`). */
+          getGI: (
+            input: Node<'vec3'> | null,
+            { material }: { material: { transparent: boolean } }
+          ) =>
+            material.transparent
+              ? input
+              : input === null
+                ? irradiance
+                : input.add(irradiance)
+        },
+        id: AMBIENT_IDS.gi,
+        slot: 'gi'
+      }
+    ];
+
+    if (occlusion !== undefined) {
+      contributions.push({
+        context: {
+          /** Scales the indirect term only; transparent materials are left alone (`builtinAOContext`). */
+          getAO: (
+            input: Node<'float'> | null,
+            { material }: { material: { transparent: boolean } }
+          ) =>
+            material.transparent
+              ? input
+              : input === null
+                ? occlusion
+                : input.mul(occlusion)
+        },
+        id: AMBIENT_IDS.ao,
+        slot: 'ao'
+      });
+    }
+
+    if (sunTerm !== undefined) {
+      contributions.push({
+        context: {
+          /** The sun's shadow bounded by the static term: `min( c x cascade, c x static )` per channel. */
+          getShadow: ({
+            colorNode,
+            light,
+            shadowColorNode
+          }: {
+            readonly colorNode: Node<'vec3'>;
+            readonly light: unknown;
+            readonly shadowColorNode: Node<'vec3'>;
+          }) =>
+            light === sun
+              ? min(shadowColorNode, colorNode.mul(sunTerm))
+              : shadowColorNode
+        },
+        id: AMBIENT_IDS.shadow,
+        slot: 'shadow'
+      });
+    }
+
+    for (const contribution of contributions) {
+      const failure = context.addLighting(contribution);
+
+      if (failure === undefined) added.add(contribution.id);
+      else
+        context.log?.('ambient contribution refused', {
+          id: contribution.id,
+          message: failure.message
+        });
+    }
+  };
+
+  /** Drops the bakes (and the static sun entry), retiring their buffers. */
+  const dropBakes = () => {
+    removeSunEntry?.();
+    removeSunEntry = undefined;
+    retire(skyBake);
+    retire(skyGrid);
+    retire(sunBake);
+    retire(sunGrid);
+    skyBake = undefined;
+    skyGrid = undefined;
+    sunBake = undefined;
+    sunGrid = undefined;
+    skyCursor = -1;
+    skyReady = false;
+  };
+
+  /** Drops the BVH (and everything traced against it). */
+  const dropBvh = () => {
+    dropBakes();
+    retire(bvh);
+    bvh = undefined;
+    bvhGeneration += 1;
+    building = false;
+  };
+
+  /** Builds the bakes the setup asks for over the ready BVH; the static sun shadow is baked now (no blend). */
+  const buildBakes = () => {
+    if (
+      bvh === undefined ||
+      modules === undefined ||
+      setup === undefined ||
+      world?.terrain === undefined
+    ) {
+      return;
+    }
+
+    const { createGridBuffers, createSkyVisibilityBake, createStaticSunBake } =
+      modules.bakes;
+
+    const wantSky = setup.skyVisibility;
+
+    if (wantSky !== null && skyBake === undefined) {
+      skyGrid = createGridBuffers(
+        createAmbientGrid(world.terrain, wantSky.resolution)
+      );
+      skyBake = createSkyVisibilityBake(bvh, skyGrid);
+      skyBake.values.rays.value = wantSky.rays;
+      skyBake.values.range.value = tuning.skyRange;
+      skyBake.values.lift.value = tuning.skyLift;
+      skyBake.values.bias.value = tuning.skyBias;
+      skyCursor = 0;
+      skyReady = false;
+    }
+
+    if (setup.staticSun && sunBake === undefined) {
+      // Two texels per terrain square, the grid of the original's terrain lightmap (lighting-shadows.md 2).
+      sunGrid = createGridBuffers(createAmbientGrid(world.terrain, 2));
+      sunBake = createStaticSunBake(bvh, sunGrid);
+
+      const registered = scheduler.register(sunEntry);
+
+      removeSunEntry = registered instanceof Error ? undefined : registered;
+
+      const started = performance.now();
+
+      scheduler.runNow(LightingInput.Sun);
+      timings.staticSunLoadCpuMs = performance.now() - started;
+      // The calibration of the chunk estimate (ADR 0017 item 5): the load bake's wall time to the GPU's completion.
+      void (
+        renderer.backend as {
+          device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } };
+        }
+      ).device?.queue
+        ?.onSubmittedWorkDone?.()
+        .then(() => {
+          const total = performance.now() - started;
+          const chunks = sunBake?.chunks ?? 1;
+
+          timings.staticSunLoadMs = total;
+          scheduler.setChunkMs(AMBIENT_IDS.shadow, total / chunks);
+        });
+    }
+  };
+
+  /** Starts the BVH build when a level needs it and the world is known. */
+  const ensureBvh = () => {
+    if (
+      !needsBvh(setup) ||
+      world === undefined ||
+      bvh !== undefined ||
+      building
+    )
+      return;
+    building = true;
+    bvhError = undefined;
+
+    const generation = bvhGeneration;
+    const started = performance.now();
+    const { contents, geometry } = collectBakeGeometry({
+      cutouts: tuning.cutouts,
+      roots: world.roots,
+      ...(world.terrain === undefined ? {} : { terrain: world.terrain })
+    });
+
+    timings.collectMs = performance.now() - started;
+    void loadBvhModules()
+      .then((loaded) => {
+        modules = loaded;
+
+        return loaded.bvh.buildStaticBvh(geometry, contents);
+      })
+      .catch((error: unknown) =>
+        error instanceof Error ? error : new Error(String(error))
+      )
+      .then((result) => {
+        if (generation !== bvhGeneration || disposed) {
+          if (!(result instanceof Error)) result.dispose();
+
+          return;
+        }
+
+        building = false;
+        if (result instanceof Error) {
+          bvhError = result.message;
+          context.log?.(
+            'static BVH failed; sky visibility and the static sun shadow stay off',
+            {
+              message: result.message
+            }
+          );
+
+          return;
+        }
+
+        bvh = result;
+        timings.bvhTotalMs = performance.now() - started;
+        buildBakes();
+        refreshContributions();
+      });
+  };
+
+  /** Builds or drops screen-space AO for the setup. */
+  const applyAo = (next: AmbientSetup['ao']) => {
+    if (sameAo(next, aoBuilt) && (next === null) === (aoNode === undefined))
+      return undefined;
+
+    retire(aoNode);
+    aoNode = undefined;
+    aoBuilt = null;
+
+    if (next === null) return undefined;
+
+    const depth = context.input('prePassDepth');
+    const normal = context.input('prePassNormal');
+
+    if (depth instanceof Error) return depth;
+    if (normal instanceof Error) return normal;
+
+    if (next.kind === 'gtao') {
+      const node = gtao(depth, normal, camera);
+
+      node.samples.value = next.samples;
+      node.radius.value = tuning.aoRadius;
+      node.scale.value = tuning.aoIntensity;
+      node.thickness.value = tuning.aoThickness;
+      // The resolver keeps GTAO only with a temporal resolve (`gtao-needs-temporal`), which accumulates its slices.
+      node.useTemporalFiltering = true;
+      node.resolutionScale = next.scale;
+      aoNode = node;
+    } else {
+      const node = ssao(depth, normal, camera);
+
+      node.samples.value = next.samples;
+      node.radius.value = tuning.aoRadius;
+      node.intensity.value = tuning.aoIntensity;
+      node.resolutionScale = next.scale;
+      aoNode = node;
+    }
+
+    aoBuilt = next;
+
+    return undefined;
+  };
+
+  /** Writes the live AO values into the built node. */
+  const writeAoTuning = () => {
+    if (aoNode === undefined) return;
+    aoNode.radius.value = tuning.aoRadius;
+    if ('thickness' in aoNode) {
+      aoNode.scale.value = tuning.aoIntensity;
+      aoNode.thickness.value = tuning.aoThickness;
+    } else {
+      aoNode.intensity.value = tuning.aoIntensity;
+    }
+  };
+
+  /** Records the lighting as seen; true when the sun or the ambient moved since the last call. */
+  const lightingChanged = () => {
+    const sun = lighting.sun.position;
+    const colour = lighting.sun.color;
+    const ambient = lighting.missionAmbient();
+    let mask = 0;
+
+    if (
+      sun.x !== seen.sun.x ||
+      sun.y !== seen.sun.y ||
+      sun.z !== seen.sun.z ||
+      colour.r !== seen.sunColor.x ||
+      colour.g !== seen.sunColor.y ||
+      colour.b !== seen.sunColor.z
+    ) {
+      mask |= LightingInput.Sun;
+    }
+
+    if (
+      ambient.r !== seen.ambient.x ||
+      ambient.g !== seen.ambient.y ||
+      ambient.b !== seen.ambient.z
+    ) {
+      mask |= LightingInput.AmbientLook;
+    }
+
+    seen.sun.copy(sun);
+    seen.sunColor.set(colour.r, colour.g, colour.b);
+    seen.ambient.set(ambient.r, ambient.g, ambient.b);
+
+    return mask;
+  };
+
+  return {
+    /** What a test reads: the setup, the built pieces, the BVH, the scheduler and the measured times. */
+    describe: () => ({
+      ao: aoBuilt,
+      bvh: bvh?.describe() ?? (building ? 'building' : (bvhError ?? null)),
+      contributions: [...added],
+      model: setup?.model ?? null,
+      scheduler: scheduler.describe(),
+      skyVisibility:
+        skyGrid === undefined || skyBake === undefined
+          ? null
+          : {
+              bias: skyBake.values.bias.value,
+              lift: skyBake.values.lift.value,
+              range: skyBake.values.range.value,
+              rays: skyBake.values.rays.value,
+              ready: skyReady,
+              side: skyGrid.grid.side,
+              texel: skyGrid.grid.texel
+            },
+      source:
+        context.input('skySH') instanceof Error
+          ? source.id
+          : 'sky-sh (T-460 skySH)',
+      staticSun:
+        sunGrid === undefined || sunBake === undefined
+          ? null
+          : {
+              bias: sunBake.values.bias.value,
+              rays: sunBake.values.rays.value,
+              side: sunGrid.grid.side,
+              tanRadius: sunBake.values.tanRadius.value,
+              toSun: [
+                sunBake.values.toSun.value.x,
+                sunBake.values.toSun.value.y,
+                sunBake.values.toSun.value.z
+              ]
+            },
+      timings: { ...timings }
+    }),
+    /** Frees everything now (the match ends). */
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      for (const id of added) context.removeLighting(id);
+      added.clear();
+      lighting.setRealtimeHemisphere(true);
+      dropBvh();
+      retire(aoNode);
+      aoNode = undefined;
+      for (const item of retired) item.dispose();
+      retired = [];
+    },
+    /** Once a frame, before the render: frees retired pieces, turns lighting changes into events, runs the bakes. */
+    frame: () => {
+      if (retired.length > 0) {
+        for (const item of retired) item.frames -= 1;
+        const due = retired.filter((item) => item.frames <= 0);
+
+        if (due.length > 0) {
+          retired = retired.filter((item) => item.frames > 0);
+          for (const item of due) item.dispose();
+        }
+      }
+
+      if (setup === undefined) return;
+
+      const mask = lightingChanged();
+
+      if (mask !== 0) scheduler.event(mask);
+
+      if (skyBake !== undefined && skyCursor >= 0) {
+        const end = Math.min(
+          skyBake.chunks,
+          skyCursor + GEOMETRY_CHUNKS_PER_FRAME
+        );
+
+        for (let index = skyCursor; index < end; index += 1)
+          skyBake.runChunk(renderer, index);
+        skyCursor = end >= skyBake.chunks ? -1 : end;
+        if (skyCursor < 0) {
+          skyReady = true;
+          refreshContributions();
+        }
+      }
+
+      scheduler.frame();
+    },
+    /** Live GPU resources this controller owns (ADR 0018 Decision 5). */
+    ownedResources: () =>
+      (bvh === undefined ? 0 : 1) +
+      (skyBake === undefined ? 0 : 3) +
+      (sunBake === undefined ? 0 : 5) +
+      (aoNode === undefined ? 0 : 1),
+    /** Development and debug builds: reads a bake's result back (the frame check). */
+    read: async (which: 'sky' | 'sun' | 'sunTarget') => {
+      const attribute =
+        which === 'sky'
+          ? skyBake?.result
+          : which === 'sun'
+            ? sunBake?.display
+            : sunBake?.target;
+
+      if (attribute === undefined) return undefined;
+
+      return new Float32Array(await renderer.getArrayBufferAsync(attribute));
+    },
+    /** The rebake levers' live record. */
+    rebakeTuning: (): Readonly<RebakeTuning> => rebakeTuning,
+    /** Development and debug builds: the BVH's CPU any-hit and the grids, for the CPU parity check. */
+    reference: () =>
+      bvh === undefined
+        ? undefined
+        : {
+            anyHit: bvh.anyHitCpu,
+            skyGrid: skyGrid?.grid,
+            sunGrid: sunGrid?.grid,
+            toSun: [toSun.x, toSun.y, toSun.z] as Rgb
+          },
+    /**
+     * Applies a resolved mix's ambient at a frame boundary: the sky ambient's model, sky visibility, the static sun
+     * shadow and screen-space AO. `undefined` (every baked mix, all-classic) removes everything and puts T-453's
+     * hemisphere back. The same setup changes nothing.
+     */
+    set: (next: AmbientSetup | undefined): Error | undefined => {
+      if (next === undefined) {
+        if (setup === undefined) return undefined;
+        setup = undefined;
+        for (const id of added) context.removeLighting(id);
+        added.clear();
+        dropBvh();
+        retire(aoNode);
+        aoNode = undefined;
+        aoBuilt = null;
+        lighting.setRealtimeHemisphere(true);
+
+        return undefined;
+      }
+
+      const failure = applyAo(next.ao);
+
+      if (failure !== undefined) return failure;
+
+      const previous = setup;
+
+      setup = next;
+      bend.value = next.skyVisibility?.bend ?? 0;
+      lighting.setRealtimeHemisphere(false);
+
+      if (previous === undefined) {
+        lightingChanged();
+        scheduler.runNow(LightingInput.AmbientLook);
+      }
+
+      // A size or a part dropped: the bakes rebuild over the same BVH.
+      if (
+        previous !== undefined &&
+        (previous.skyVisibility?.resolution !==
+          next.skyVisibility?.resolution ||
+          (previous.skyVisibility === null) !== (next.skyVisibility === null) ||
+          previous.staticSun !== next.staticSun)
+      ) {
+        dropBakes();
+      }
+
+      if (!needsBvh(next)) dropBvh();
+      else if (skyBake !== undefined && next.skyVisibility !== null) {
+        skyBake.values.rays.value = next.skyVisibility.rays;
+      }
+
+      buildBakes();
+      ensureBvh();
+      refreshContributions();
+
+      return undefined;
+    },
+    /** Writes `rebake` lever values into the scheduler's live record. */
+    setRebakeTuning: (values: Partial<RebakeTuning>) => {
+      Object.assign(rebakeTuning, values);
+    },
+    /** Replaces the sky radiance source (the Modern sky phase's cube reduction); the sky ambient rebakes. */
+    setSkySource: (next: SkyRadianceSource) => {
+      source = next;
+      scheduler.event(LightingInput.SkyLook);
+    },
+    /** Registers the match's static world (or forgets it); a level that needs the BVH builds it now. */
+    setStaticWorld: (next: StaticWorld | undefined) => {
+      dropBvh();
+      world = next;
+      skyInputs.horizon = next?.horizon ?? [0.5, 0.5, 0.5];
+      if (setup !== undefined) {
+        ensureBvh();
+        refreshContributions();
+      }
+    },
+    /** Writes `ambient` lever values; each key does what `TUNING_EFFECT` says. */
+    setTuning: (values: Partial<AmbientTuning>) => {
+      const effects = new Set(
+        Object.keys(values).map(
+          (key) => TUNING_EFFECT[key as keyof AmbientTuning]
+        )
+      );
+
+      Object.assign(tuning, values);
+      intensity.value = tuning.intensity;
+      lift.value = tuning.skyLift;
+      sunFade.value = tuning.staticSunFade;
+      writeAoTuning();
+      if (effects.has('look')) scheduler.event(LightingInput.AmbientLook);
+      if (effects.has('sun-bake')) scheduler.event(LightingInput.Sun);
+      if (effects.has('sky-bake') && skyBake !== undefined) {
+        skyBake.values.range.value = tuning.skyRange;
+        skyBake.values.lift.value = tuning.skyLift;
+        skyBake.values.bias.value = tuning.skyBias;
+        skyCursor = 0;
+      }
+      if (effects.has('bvh') && bvh !== undefined) {
+        dropBvh();
+        ensureBvh();
+        refreshContributions();
+      }
+    },
+    /** The `ambient` levers' live record. */
+    tuning: (): Readonly<AmbientTuning> => tuning
+  };
+};
+
+/** The ambient controller: the success value of {@link createAmbient}. */
+export type Ambient = ReturnType<typeof createAmbient>;
