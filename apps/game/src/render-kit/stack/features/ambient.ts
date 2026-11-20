@@ -9,7 +9,11 @@
 // The pipeline owns one controller: `set` applies a resolved mix at a frame boundary (nothing in all-classic), `frame`
 // runs once before each render (change polling, the scheduler, the geometry bake), and `dispose` frees everything with
 // the match. A level change disposes what it replaces after a frame has drawn without it (ADR 0018 Decision 5).
+// On GI quality `high` and `ultra` it also owns the probe GI (T-464, `probe-gi.ts`): the BVH then carries albedo and
+// emissive, the probes bake through the same scheduler (entry 13), and `getGI` blends the probe irradiance over the sky
+// ambient where the grid has probes.
 // spec: docs/modern-rendering/global-illumination.md#ambient-as-built-t-458
+// spec: docs/modern-rendering/global-illumination.md#probe-gi-as-built-t-464
 import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js';
 import { ssao } from 'three/addons/tsl/display/SSAONode.js';
 import {
@@ -30,6 +34,7 @@ import {
   vec4
 } from 'three/tsl';
 import {
+  Box3,
   type Camera,
   type Node,
   type Object3D,
@@ -40,6 +45,7 @@ import {
 import type { LightingContribution } from '../lighting-contributions.ts';
 import type { SceneLighting } from '../scene-lighting.ts';
 import type * as BakesModule from './ambient-bakes.ts';
+import type * as ProbeBakesModule from './probe-gi-bakes.ts';
 import type * as BvhModule from './static-bvh.ts';
 
 import { createAmbientGrid, type TerrainBlock } from './ambient-grid.ts';
@@ -52,6 +58,13 @@ import {
   TUNING_EFFECT
 } from './ambient-params.ts';
 import { collectBakeGeometry } from './bake-geometry.ts';
+import { type ProbeArea } from './probe-grid.ts';
+import { createProbeGi } from './probe-gi.ts';
+import {
+  GI_EFFECT,
+  type GiTuning,
+  sameProbeBuild
+} from './probe-gi-params.ts';
 import { type GridPlacement, gridSample } from './grid-sample.ts';
 import {
   createRebakeScheduler,
@@ -75,6 +88,7 @@ import {
 type BvhModules = {
   readonly bakes: typeof BakesModule;
   readonly bvh: typeof BvhModule;
+  readonly probes: typeof ProbeBakesModule;
 };
 
 /** Loads the BVH modules once. */
@@ -84,8 +98,9 @@ let bvhModules: Promise<BvhModules> | undefined;
 const loadBvhModules = () => {
   bvhModules ??= Promise.all([
     import('./ambient-bakes.ts'),
-    import('./static-bvh.ts')
-  ]).then(([bakes, bvh]) => ({ bakes, bvh }));
+    import('./static-bvh.ts'),
+    import('./probe-gi-bakes.ts')
+  ]).then(([bakes, bvh, probes]) => ({ bakes, bvh, probes }));
 
   return bvhModules;
 };
@@ -113,6 +128,9 @@ export type AmbientContext = {
 export type StaticWorld = {
   /** The mission's fog colour, linear: the Classic sky source's horizon. */
   readonly horizon: readonly [number, number, number];
+  /** Where the probe grid sits (T-464): its centre (Torque x, y); the size is the `gi.extent` lever. Default: the
+   * centre of the static roots' bounds, else the terrain block's centre. */
+  readonly probeCentre?: readonly [number, number];
   readonly roots: readonly Object3D[];
   readonly terrain?: TerrainBlock;
 };
@@ -142,6 +160,31 @@ const placementOf = (grid: BakesModule.GridBuffers): GridPlacement => ({
   texel: grid.grid.texel
 });
 
+/** Where a static world's probe grid sits: its own centre, else the static roots' bounds, else the terrain block's. */
+const probeAreaOf = (world: StaticWorld): ProbeArea => {
+  if (world.probeCentre !== undefined)
+    return { centre: world.probeCentre, size: 0 };
+
+  const bounds = new Box3();
+
+  for (const root of world.roots) bounds.expandByObject(root);
+  if (!bounds.isEmpty()) {
+    // Scene (x, z) to Torque (x, -z).
+    return {
+      centre: [(bounds.min.x + bounds.max.x) / 2, -(bounds.min.z + bounds.max.z) / 2],
+      size: 0
+    };
+  }
+
+  const terrain = world.terrain;
+  const half = terrain === undefined ? 0 : terrain.squareSize * 128;
+
+  return {
+    centre: [(terrain?.origin[0] ?? 0) + half, (terrain?.origin[1] ?? 0) + half],
+    size: 0
+  };
+};
+
 /** Creates the controller; it builds nothing until `set` is given a setup. */
 // spec: docs/modern-rendering/global-illumination.md#ambient-as-built-t-458
 export const createAmbient = (context: AmbientContext) => {
@@ -163,6 +206,8 @@ export const createAmbient = (context: AmbientContext) => {
   /** Bumped whenever a build is started or the BVH is dropped, so a stale async build is discarded. */
   let bvhGeneration = 0;
   let building = false;
+  /** Whether the running build carries the shading attributes probe GI reads (T-464). */
+  let buildingShaded = false;
   let disposed = false;
   /** Freed after the next two frames (the frame that drew without them has then finished). */
   let retired: { dispose: () => void; frames: number }[] = [];
@@ -199,6 +244,32 @@ export const createAmbient = (context: AmbientContext) => {
     toSun: [0, 1, 0]
   };
   let source: SkyRadianceSource = classicSkySource(skyInputs);
+  /** The target's hemisphere colours (the probe sky's anchor), reused. */
+  const targetHemisphere = new Float64Array(6);
+  // Probe GI (T-464): built over a shaded BVH when the level asks; bakes through the same scheduler (entry 13).
+  const probes = createProbeGi({
+    ...(context.log === undefined ? {} : { log: context.log }),
+    renderer,
+    scheduler,
+    /** The sky the probe rays see on a miss: the ambient's target, or the Modern sky's `skySH` anchored to it. */
+    sky: () => {
+      const skySh = context.input('skySH');
+
+      hemisphereInto(targetHemisphere, shTarget);
+
+      return {
+        folded: shTarget,
+        intensity: tuning.intensity,
+        skySh: skySh instanceof Error ? undefined : skySh,
+        upTarget: [
+          targetHemisphere[0] ?? 0,
+          targetHemisphere[1] ?? 0,
+          targetHemisphere[2] ?? 0
+        ]
+      };
+    },
+    sun: lighting.sun
+  });
   /** The last lighting seen, to turn a lever's change into an event (6 compares a frame, nothing allocated). */
   const seen = {
     ambient: new Vector3(-1, -1, -1),
@@ -520,7 +591,15 @@ export const createAmbient = (context: AmbientContext) => {
     if (setup === undefined) return;
 
     const terms = skyTerms();
-    const irradiance = irradianceNode(terms);
+    const sky = irradianceNode(terms);
+    // Probe GI (T-464): the probes' irradiance where the grid has probes, the sky ambient outside it and before the
+    // load bake shows (`weight` carries the grid's edge fade, `gi.share` and the load fade).
+    const probe =
+      modules === undefined
+        ? undefined
+        : probes.gatherNode(modules.probes, positionWorld, normalWorld);
+    const irradiance =
+      probe === undefined ? sky : mix(sky, probe.irradiance, probe.weight);
     const occlusion = aoValue(terms);
     const sunTerm = staticSunNode();
     const sun = lighting.sun;
@@ -598,6 +677,7 @@ export const createAmbient = (context: AmbientContext) => {
 
   /** Drops the bakes (and the static sun entry), retiring their buffers. */
   const dropBakes = () => {
+    probes.drop();
     removeSunEntry?.();
     removeSunEntry = undefined;
     retire(skyBake);
@@ -678,6 +758,18 @@ export const createAmbient = (context: AmbientContext) => {
           scheduler.setChunkMs(AMBIENT_IDS.shadow, total / chunks);
         });
     }
+
+    if (setup.probes !== null && probes.describe()?.ready !== true) {
+      const failure = probes.build(
+        modules.probes,
+        bvh,
+        world.terrain,
+        probeAreaOf(world)
+      );
+
+      if (failure !== undefined)
+        context.log?.('probe GI not built', { message: failure.message });
+    }
   };
 
   /** Starts the BVH build when a level needs it and the world is known. */
@@ -690,6 +782,7 @@ export const createAmbient = (context: AmbientContext) => {
     )
       return;
     building = true;
+    buildingShaded = setup?.probes != null;
     bvhError = undefined;
 
     const generation = bvhGeneration;
@@ -697,6 +790,15 @@ export const createAmbient = (context: AmbientContext) => {
     const { contents, geometry } = collectBakeGeometry({
       cutouts: tuning.cutouts,
       roots: world.roots,
+      // Probe GI's rays read albedo and emissive at a hit (T-464); the other levels keep the position-only copy.
+      ...(setup?.probes === null || setup === undefined
+        ? {}
+        : {
+            shading: {
+              groundAlbedo: tuning.groundAlbedo,
+              texturedAlbedo: probes.tuning().texturedAlbedo
+            }
+          }),
       ...(world.terrain === undefined ? {} : { terrain: world.terrain })
     });
 
@@ -832,6 +934,7 @@ export const createAmbient = (context: AmbientContext) => {
       bvh: bvh?.describe() ?? (building ? 'building' : (bvhError ?? null)),
       contributions: [...added],
       model: setup?.model ?? null,
+      probes: probes.describe(),
       scheduler: scheduler.describe(),
       skyVisibility:
         skyGrid === undefined || skyBake === undefined
@@ -873,6 +976,7 @@ export const createAmbient = (context: AmbientContext) => {
       added.clear();
       lighting.setRealtimeHemisphere(true);
       dropBvh();
+      probes.dispose();
       retire(aoNode);
       aoNode = undefined;
       for (const item of retired) item.dispose();
@@ -889,6 +993,8 @@ export const createAmbient = (context: AmbientContext) => {
           for (const item of due) item.dispose();
         }
       }
+
+      probes.frame(rebakeTuning.blendMs);
 
       if (setup === undefined) return;
 
@@ -918,7 +1024,8 @@ export const createAmbient = (context: AmbientContext) => {
       (bvh === undefined ? 0 : 1) +
       (skyBake === undefined ? 0 : 3) +
       (sunBake === undefined ? 0 : 5) +
-      (aoNode === undefined ? 0 : 1),
+      (aoNode === undefined ? 0 : 1) +
+      probes.ownedResources(),
     /** Development and debug builds: reads a bake's result back (the frame check). */
     read: async (which: 'sky' | 'sun' | 'sunTarget') => {
       const attribute =
@@ -932,8 +1039,36 @@ export const createAmbient = (context: AmbientContext) => {
 
       return new Float32Array(await renderer.getArrayBufferAsync(attribute));
     },
+    /** The probe GI controller (T-464): its check and description read it. */
+    probes,
+    /** TEMP-DEBUG T-464. */
+    debugRay: (o: Vector3, d: Vector3) =>
+      bvh === undefined || modules === undefined
+        ? undefined
+        : modules.probes.debugRay(renderer, bvh, o, d),
     /** The rebake levers' live record. */
     rebakeTuning: (): Readonly<RebakeTuning> => rebakeTuning,
+    /** Writes `gi` lever values (T-464); each key does what `GI_EFFECT` says. */
+    setGiTuning: (values: Partial<GiTuning>) => {
+      const effects = new Set(
+        Object.keys(values).map((key) => GI_EFFECT[key as keyof GiTuning])
+      );
+
+      probes.setTuning(values);
+      if (effects.has('bvh') && bvh?.shaded === true) {
+        dropBvh();
+        ensureBvh();
+        refreshContributions();
+      } else if (effects.has('layout') || effects.has('geometry')) {
+        probes.drop();
+        buildBakes();
+        refreshContributions();
+      } else if (effects.has('rebake')) {
+        scheduler.event(LightingInput.GiLook);
+      }
+    },
+    /** The `gi` levers' live record. */
+    giTuning: (): Readonly<GiTuning> => probes.tuning(),
     /** Development and debug builds: the BVH's CPU any-hit and the grids, for the CPU parity check. */
     reference: () =>
       bvh === undefined
@@ -953,6 +1088,7 @@ export const createAmbient = (context: AmbientContext) => {
       if (next === undefined) {
         if (setup === undefined) return undefined;
         setup = undefined;
+        probes.setSetup(null);
         for (const id of added) context.removeLighting(id);
         added.clear();
         dropBvh();
@@ -988,6 +1124,16 @@ export const createAmbient = (context: AmbientContext) => {
           previous.staticSun !== next.staticSun)
       ) {
         dropBakes();
+      }
+
+      // Probe GI (T-464): a new build drops the probes; a BVH without (or with needless) shading attributes rebuilds.
+      probes.setSetup(next.probes);
+      if (!sameProbeBuild(previous?.probes ?? null, next.probes)) probes.drop();
+      if (
+        (bvh !== undefined && bvh.shaded !== (next.probes !== null)) ||
+        (building && buildingShaded !== (next.probes !== null))
+      ) {
+        dropBvh();
       }
 
       if (!needsBvh(next)) dropBvh();

@@ -7,6 +7,8 @@
 // spec: docs/modern-rendering/global-illumination.md#ambient-as-built-t-458
 import { defineLevers } from '@botzin/levers/schema';
 
+import { type ProbeSetup, probeSetupOf } from './probe-gi-params.ts';
+
 /** The sky ambient's shape (global-illumination.md, "1. Sky ambient"). */
 export type AmbientModel = 'hemisphere' | 'sh';
 
@@ -19,6 +21,8 @@ export type AmbientSetup = {
     readonly scale: number;
   };
   readonly model: AmbientModel;
+  /** Probe GI (GI quality `high` and `ultra`, T-464); `null` on the levels without it. */
+  readonly probes: null | ProbeSetup;
   readonly skyVisibility: null | {
     readonly bend: number;
     readonly rays: number;
@@ -70,6 +74,7 @@ export const ambientSetupOf = (
           }
         : null,
     model,
+    probes: probeSetupOf(params),
     skyVisibility:
       params['skyVisibility.enabled'] === true &&
       rays !== null &&
@@ -89,7 +94,8 @@ export const ambientSetupOf = (
 
 /** Whether the static BVH is needed (a bake traces it). */
 export const needsBvh = (setup: AmbientSetup | undefined) =>
-  setup !== undefined && (setup.skyVisibility !== null || setup.staticSun);
+  setup !== undefined &&
+  (setup.skyVisibility !== null || setup.staticSun || setup.probes !== null);
 
 /** Two setups' AO nodes are the same build (kind, samples baked into GTAO, scale). */
 export const sameAo = (left: AmbientSetup['ao'], right: AmbientSetup['ao']) =>

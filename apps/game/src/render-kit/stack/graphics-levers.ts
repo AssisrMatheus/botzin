@@ -19,6 +19,7 @@ import {
   ambientLevers,
   type AmbientTuning
 } from './features/ambient-params.ts';
+import { giLevers, type GiTuning } from './features/probe-gi-params.ts';
 import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
 import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
@@ -305,6 +306,26 @@ export const bindGraphicsLevers = (
             ])
           ) as Parameters<typeof binder.bind<typeof ambientLevers.spec>>[1]
         );
+  // The `gi` group (T-464): probe GI's look and bake values.
+  const unbindGi =
+    ambient === undefined
+      ? undefined
+      : binder.bind(
+          giLevers,
+          Object.fromEntries(
+            Object.keys(giLevers.spec).map((key) => [
+              key,
+              {
+                /** The value now. */
+                read: () => ambient.giTuning()[key as keyof GiTuning],
+                /** Writes the value; the controller applies it (a uniform, a rebake, a relayout or a BVH rebuild). */
+                write: (value: unknown) => {
+                  ambient.setGiTuning({ [key]: Number(value) });
+                }
+              }
+            ])
+          ) as Parameters<typeof binder.bind<typeof giLevers.spec>>[1]
+        );
   const unbindRebake =
     ambient === undefined
       ? undefined
@@ -348,6 +369,7 @@ export const bindGraphicsLevers = (
 
   return () => {
     unbindAmbient?.();
+    unbindGi?.();
     unbindRebake?.();
     unbindResolve();
     unbindGraphics();

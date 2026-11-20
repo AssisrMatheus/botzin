@@ -15,6 +15,8 @@ import type { BakeContents } from './bake-geometry.ts';
 
 /** The one WGSL query the bakes use, as the library builds it (`getRaycastAnyHitFn.js`): `fn( ray: Ray ) -> bool`. */
 export type AnyHitFn = unknown;
+/** The closest-hit query (`getRaycastFirstHitFn.js`): `fn( ray: Ray, hit: ptr<function, IntersectionResult> ) -> bool`. */
+export type FirstHitFn = unknown;
 
 /** The static BVH of a match. */
 export type StaticBvh = {
@@ -37,8 +39,17 @@ export type StaticBvh = {
   };
   /** Frees the storage buffers and the bake geometry. */
   readonly dispose: () => void;
+  /**
+   * The packed per-vertex attributes (`position`, and with `shaded` also `albedo` and `emissive`, each `vec4f`), a proxy
+   * storage node a `wgslTagFn` template indexes by a hit's `indices` (T-464's probe rays).
+   */
+  readonly attributes: unknown;
   /** The WGSL occlusion query, for a `wgslTagFn` template. */
   readonly raycastAnyHit: AnyHitFn;
+  /** The WGSL closest-hit query (T-464). */
+  readonly raycastFirstHit: FirstHitFn;
+  /** Whether the packed attributes carry `albedo` and `emissive`. */
+  readonly shaded: boolean;
 };
 
 /**
@@ -104,8 +115,13 @@ export const buildStaticBvh = async (
   geometry.boundsTree = tree;
 
   const holder = new Mesh(geometry);
+  const shaded =
+    geometry.getAttribute('albedo') !== undefined &&
+    geometry.getAttribute('emissive') !== undefined;
   const data = new BVHComputeData(holder, {
-    attributes: { position: 'vec4f' },
+    attributes: shaded
+      ? { albedo: 'vec4f', emissive: 'vec4f', position: 'vec4f' }
+      : { position: 'vec4f' },
     autogenerateBvh: false
   });
 
@@ -152,6 +168,9 @@ export const buildStaticBvh = async (
       geometry.boundsTree = undefined;
       geometry.dispose();
     },
-    raycastAnyHit: data.fns.raycastAnyHit
+    attributes: (data.storage as unknown as { attributes: unknown }).attributes,
+    raycastAnyHit: data.fns.raycastAnyHit,
+    raycastFirstHit: data.fns.raycastFirstHit,
+    shaded
   };
 };

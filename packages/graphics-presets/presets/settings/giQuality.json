@@ -1,6 +1,6 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic", "low", "medium"],
+  "built": ["classic", "low", "medium", "high", "ultra"],
   "cite": {
     "classic": "The mission Sun's flat ambient and the baked lightmap: docs/research/world-lighting.md T-093",
     "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it. Sky ambient and sky visibility (resolution 2) are built by T-458; probe GI (gi.*) is T-464",
