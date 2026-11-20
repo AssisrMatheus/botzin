@@ -6,6 +6,7 @@ import {
   mix,
   output,
   positionWorld,
+  renderGroup,
   select,
   sRGBTransferEOTF,
   sRGBTransferOETF,
@@ -88,8 +89,14 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   // `SceneGraph::mFogDistance`, so both renderers can be captured fogged and unfogged at one camera (`work/t-089/run3/`).
   // The kit reads no URL (render-kit.md, "Rules"): the scene parses it and passes the number.
   const startDistance = sky.fogStart ?? fogDistance;
-  const start = uniform(startDistance);
-  const span = uniform(Math.max(visibleDistance - startDistance, 1e-3));
+  // WHY the render group (T-455 attempt 3, owner 2026-11-20): three's default object group skips the upload for a plain
+  // node material whose own properties stop changing (r187 `NodeMaterialObserver.needsRefresh`), so a lever write after
+  // the first frames never reached such a material (the `fog` feature scene's panels, T-455). The render group uploads
+  // once per render: the same values, so the Classic frame is unchanged.
+  const start = uniform(startDistance).setGroup(renderGroup);
+  const span = uniform(
+    Math.max(visibleDistance - startDistance, 1e-3)
+  ).setGroup(renderGroup);
   // The ramp's own values, kept while the Modern fog holds the Classic haze at 0 (`setClassicHaze`, T-455).
   let rampStart = startDistance;
   let rampSpan = span.value;
@@ -97,7 +104,7 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   // The Modern half of the model (T-455): the map's layer list and its uniforms, drawn only when a Volumetrics level
   // above `classic` asks for it (`features/fog.ts`).
   const modern = createModernFog(sky);
-  const encodedNode = uniform(new Vector3(...fogColor));
+  const encodedNode = uniform(new Vector3(...fogColor)).setGroup(renderGroup);
   /** The distance ramp as a node: 0 to the fog distance, 1 past the visible distance, a parabola between. */
   const rampOf = (distance: Node<'float'>) => {
     const remaining = float(1).sub(distance.sub(start).div(span).clamp(0, 1));
@@ -113,10 +120,10 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   );
   const bandNodes = {
     negative: Array.from({ length: MAX_FOG_BANDS }, () =>
-      uniform(new Vector2())
+      uniform(new Vector2()).setGroup(renderGroup)
     ),
     positive: Array.from({ length: MAX_FOG_BANDS }, () =>
-      uniform(new Vector2())
+      uniform(new Vector2()).setGroup(renderGroup)
     )
   };
   /** The packed bands, rebuilt in place: the shader's uniforms and the CPU haze both read them. */

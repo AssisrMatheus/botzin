@@ -56,7 +56,12 @@ export type ModernFogMark =
   /** Fogged by the scene's fog node while the Modern fog is on, though it fogs itself (or not at all) in Classic. */
   | 'fog'
   /** The skybox: the fog of its ray out to the fog's range, times `skyAffect`. */
-  | 'sky';
+  | 'sky'
+  /**
+   * Hidden in Classic; drawn and fogged as the sky while the Modern fog is on: the backdrop that stands in for the
+   * Classic clear colour below the sky box (`sky.ts`, T-455 attempt 3).
+   */
+  | 'sky-backdrop';
 
 /** The mark of a material, if any. */
 export const modernFogMarkOf = (
@@ -64,7 +69,10 @@ export const modernFogMarkOf = (
 ): ModernFogMark | undefined => {
   const mark: unknown = material.userData.modernFog;
 
-  return mark === 'classic-only' || mark === 'fog' || mark === 'sky'
+  return mark === 'classic-only' ||
+    mark === 'fog' ||
+    mark === 'sky' ||
+    mark === 'sky-backdrop'
     ? mark
     : undefined;
 };
@@ -314,7 +322,8 @@ export const layerFogNode = (
 
   return Fn((builder: { readonly material: Material }) => {
     const material = builder.material;
-    const sky = modernFogMarkOf(material) === 'sky';
+    const mark = modernFogMarkOf(material);
+    const sky = mark === 'sky' || mark === 'sky-backdrop';
     const toPoint = positionWorld.sub(cameraPosition);
     const distance = toPoint.length();
     const d = toPoint.div(max(distance, 1e-6)).toVar();

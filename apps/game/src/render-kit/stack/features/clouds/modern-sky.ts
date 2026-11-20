@@ -14,6 +14,7 @@
 import { Sky } from '@pmndrs/sky';
 import {
   FloatType,
+  type Material,
   type Mesh,
   PerspectiveCamera,
   RenderTarget,
@@ -22,6 +23,7 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import { markModernFog } from '../../world-fog-layers-node.ts';
 import { horizonTint, librarySunAngles } from './sky-time-math.ts';
 
 /** `Sky.update`'s options, shared so a call allocates nothing (ADR 0025 R6: omitting it allocates per call). */
@@ -89,6 +91,11 @@ export const createModernSky = ({
   mesh.name = 'modern-sky';
   // The sky is never fogged at its distance (the maps fog at 500 m); the fog bans draw over it, as over the sky box.
   (mesh.material as unknown as { fog: boolean }).fog = false;
+  // T-455 attempt 3: under the Modern fog it is fogged as the Classic sky box is (`sky`: all of the fog at and below the
+  // horizon), so its ground half meets the fogged terrain: unfogged, world_4 stepped from the sky's (197, 93, 0) above
+  // the horizon to the library's ground (73, 27, 0) below at Volumetrics medium with Clouds medium (`work/gaps/before`).
+  // spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
+  markModernFog(mesh.material as Material, 'sky');
   camera.position.set(0, groundHeight, 0);
   camera.updateMatrixWorld();
 

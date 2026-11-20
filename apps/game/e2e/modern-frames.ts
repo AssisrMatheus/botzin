@@ -9,12 +9,20 @@ export const MIN_MEAN_LUMA = 12;
 export const MIN_LIT_FRACTION = 0.5;
 /** A pixel whose every channel is at or below this is dark. */
 export const DARK_LEVEL = 16;
+/**
+ * ...and its luma's standard deviation is at least this (0 to 255): a frame of one flat colour is not drawn, however
+ * bright. T-454's poisoned scene pass left the canvas at the page background, rgb(16, 20, 24), standard deviation 0,
+ * which passed the two checks above with a lit share of 1 (T-450 handoff, "Known issues to carry"). A real frame of a
+ * scene is far above it (sky gradients, terrain texture, HUD).
+ */
+export const MIN_LUMA_STDEV = 1;
 
-/** Mean Rec. 709 luma and the share of pixels that are not dark. */
+/** Mean Rec. 709 luma, its standard deviation and the share of pixels that are not dark. */
 // spec: docs/specs/game/scenes/validation.md#the-harness
 export const frameStats = ({ data, height, width }: Image) => {
   const pixels = width * height;
   let luma = 0;
+  let lumaSquares = 0;
   let lit = 0;
 
   for (let at = 0; at < pixels * 3; at += 3) {
@@ -22,13 +30,22 @@ export const frameStats = ({ data, height, width }: Image) => {
     const g = data[at + 1] ?? 0;
     const b = data[at + 2] ?? 0;
 
-    luma += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+    luma += y;
+    lumaSquares += y * y;
     if (r > DARK_LEVEL || g > DARK_LEVEL || b > DARK_LEVEL) lit += 1;
   }
 
+  const meanLuma = pixels === 0 ? 0 : luma / pixels;
+
   return {
     litFraction: pixels === 0 ? 0 : lit / pixels,
-    meanLuma: pixels === 0 ? 0 : luma / pixels
+    lumaStdev:
+      pixels === 0
+        ? 0
+        : Math.sqrt(Math.max(lumaSquares / pixels - meanLuma * meanLuma, 0)),
+    meanLuma
   };
 };
 
@@ -37,17 +54,33 @@ export const frameStats = ({ data, height, width }: Image) => {
  * top left), clamped to the frame: a feature scene's probe (T-454, the `shadows` scene's inside and outside points).
  */
 // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
-export const probeLuma = ({ data, height, width }: Image, u: number, v: number, half = 7) => {
+export const probeLuma = (
+  { data, height, width }: Image,
+  u: number,
+  v: number,
+  half = 7
+) => {
   const cx = Math.round(u * (width - 1));
   const cy = Math.round(v * (height - 1));
   let luma = 0;
   let count = 0;
 
-  for (let y = Math.max(0, cy - half); y <= Math.min(height - 1, cy + half); y += 1) {
-    for (let x = Math.max(0, cx - half); x <= Math.min(width - 1, cx + half); x += 1) {
+  for (
+    let y = Math.max(0, cy - half);
+    y <= Math.min(height - 1, cy + half);
+    y += 1
+  ) {
+    for (
+      let x = Math.max(0, cx - half);
+      x <= Math.min(width - 1, cx + half);
+      x += 1
+    ) {
       const at = (y * width + x) * 3;
 
-      luma += 0.2126 * (data[at] ?? 0) + 0.7152 * (data[at + 1] ?? 0) + 0.0722 * (data[at + 2] ?? 0);
+      luma +=
+        0.2126 * (data[at] ?? 0) +
+        0.7152 * (data[at + 1] ?? 0) +
+        0.0722 * (data[at + 2] ?? 0);
       count += 1;
     }
   }
@@ -55,9 +88,11 @@ export const probeLuma = ({ data, height, width }: Image, u: number, v: number, 
   return count === 0 ? Number.NaN : luma / count;
 };
 
-/** Whether a frame is drawn: bright enough on average and mostly not dark. */
+/** Whether a frame is drawn: bright enough on average, mostly not dark, and not one flat colour. */
 export const isDrawn = (stats: ReturnType<typeof frameStats>) =>
-  stats.meanLuma >= MIN_MEAN_LUMA && stats.litFraction >= MIN_LIT_FRACTION;
+  stats.meanLuma >= MIN_MEAN_LUMA &&
+  stats.litFraction >= MIN_LIT_FRACTION &&
+  stats.lumaStdev >= MIN_LUMA_STDEV;
 
 /** A rectangle of rows and columns, as fractions of the frame (0 to 1). */
 export type Region = Readonly<{
