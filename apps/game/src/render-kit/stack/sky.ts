@@ -466,6 +466,9 @@ export const createSky = ({
   banMaterial.depthTest = false;
   banMaterial.depthWrite = false;
   banMaterial.fog = false;
+  // T-455: under the Modern fog the bans (box texel and fog colour) take the same horizon fog as the box, so the
+  // Classic fog colour never shows as a band against the layer fog.
+  markModernFog(banMaterial, 'sky');
   banMaterial.side = DoubleSide;
   banMaterial.toneMapped = false;
 

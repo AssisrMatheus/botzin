@@ -40,7 +40,9 @@ phases, with every graphics setting a lever that will later be a user setting.
 - **Target: about 70 to 80 fps at 2560x1440 on the host (RTX 3070) with everything at its highest level**, shadows
   allowed at medium to high (replaces the 60 fps all-on rule's number in `frame.md`).
 - **Reflections are not only for water (owner, 2026-11-20):** metal, glass and other reflective materials reflect
-  too, by an amount T-459 decides per material from the original's data (environment-mapped materials first).
+  too, by an amount T-459 decides per material. The original's data (environment-mapped materials) is a hint, not
+  the gate: where it has none, the phase improvises and adds reflection where it applies, as authored Modern look
+  values.
 - **Allocation:** canvas rule of `AGENTS.md`; profiled only between grouped phases, never blocking a phase.
 
 ## Settings (levers now, user settings later)
@@ -146,10 +148,9 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
   A rule `ambient-needs-realtime-lighting` in `packages/graphics-presets/src/rules.ts` (outside the phase's write paths)
   would report it; the pre-pass the AO level derives is then built for nothing. Answered: written in T-458 attempt 2.
 
-- 2026-11-20 (T-457): in the real-time lighting model a `MeshStandardNodeMaterial` with an HDR `emissiveNode` (the
-  `lens` feature's glowing spheres) draws light blue instead of its emission, with the curve or without it; the baked
-  model draws it. Left to T-463 (emissives) or a T-453 follow-up: the port's own glowing materials may not use
-  `emissiveNode`, so the match may not show it.
+- 2026-11-20 (T-457): ~~in the real-time lighting model an HDR emissive draws light blue~~ Answered by the wave-A
+  validator: it was T-457's own curve, which fell past white; fixed in T-457 attempt 2 (ADR 0051, the white-point
+  hold).
 - 2026-11-20 (T-457): the dev server in a `work/wt/*` worktree does not reload edited modules (Vite's watcher appears
   to ignore paths under `work/`); restart it after an edit. The harnesses start their own server and are unaffected.
 

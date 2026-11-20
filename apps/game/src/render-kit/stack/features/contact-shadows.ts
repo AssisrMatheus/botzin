@@ -1,5 +1,3 @@
-import type { DirectionalLight, Node, NodeBuilder, TextureNode, UniformNode } from 'three/webgpu';
-
 // Contact shadows (T-454; lighting-shadows.md "4. Contact shadows", "Sun shadows as built"): from each pre-pass pixel, a
 // short march toward the sun through the pre-pass depth; a surface in front of the ray means shadow. It reuses r187
 // `SSSNode` for its target, its quad and its once-a-frame render (`updateBefore`, `setSize`), and replaces the march:
@@ -29,6 +27,17 @@ import {
   uniform,
   uv
 } from 'three/tsl';
+import {
+  type Camera,
+  type DirectionalLight,
+  type Node,
+  type NodeFrame,
+  NodeUpdateType,
+  type Renderer,
+  type Texture,
+  type TextureNode,
+  type UniformNode
+} from 'three/webgpu';
 
 /** The march's step count: fixed, so the cost does not grow with the ray's length on screen. */
 export const CONTACT_STEPS = 12;
@@ -50,9 +59,44 @@ type SssInternals = {
 export class ContactShadowNode extends SSSNode {
   /** Metres of required depth gap per metre of view distance (the false-hit guard). */
   readonly distanceBias: UniformNode<'float'> = uniform(0.002);
+  /** The pass's result as a plain texture (r187 `SSSNode._sssRenderTarget`), for materials to sample. */
+  get output(): Texture {
+    return (this as unknown as { readonly _sssRenderTarget: { readonly texture: Texture } })._sssRenderTarget.texture;
+  }
+  /** Whether {@link buildMarch} ran. */
+  private built = false;
 
-  /** Builds the march (r187 `SSSNode.setup`'s outputs: the material's fragment and the texture node). */
-  override setup(builder: NodeBuilder) {
+  /** The frame count {@link renderNow} hands r187's `updateBefore` (its temporal offset, unused here). */
+  private frames = 0;
+
+  /**
+   * The pass draws only through {@link renderNow}, before the frame's graph, never from a material: r187 `SSSNode`
+   * draws from its texture node's `updateBefore` when a scene-pass material reading it is drawn, so its quad, and the
+   * pre-pass its depth input draws, ran nested inside the scene pass. The pre-pass renders the same scene with the same
+   * camera, so it rebuilt the render list the scene pass was iterating; on world_4's `liquid` view at `ultra` the scene
+   * pass then threw (`renderList[i]` undefined), skipped restoring the render target, and every later frame drew the
+   * output quad into the scene pass's own target, a WebGPU usage conflict that left the canvas blank (T-454 attempt 2).
+   * Materials read {@link output} instead, a plain texture with no `updateBefore`.
+   */
+  constructor(depthNode: TextureNode, camera: Camera, sun: DirectionalLight) {
+    super(depthNode, camera, sun);
+    this.updateBeforeType = NodeUpdateType.NONE;
+  }
+
+  /** Draws the contact pass now, outside any other pass: the pipeline calls it before the frame's graph. */
+  renderNow(renderer: Renderer) {
+    if (!this.built) this.buildMarch();
+    this.frames += 1;
+    SSSNode.prototype.updateBefore.call(this, { frameId: this.frames, renderer } as unknown as NodeFrame);
+  }
+
+  /** Nothing to build in a graph: no graph holds this node (materials read {@link output}); the march is built once. */
+  override setup() {
+    return (this as unknown as SssInternals)._textureNode;
+  }
+
+  /** Builds the march into the pass's material (r187 `SSSNode.setup` does this in a graph's build). */
+  private buildMarch() {
     const self = this as unknown as SssInternals & SSSNode;
     const at = uv();
     /** The pre-pass depth at `point`, as a perspective depth (r187 `projectionDepth`, as `SSSNode`). */
@@ -97,10 +141,9 @@ export class ContactShadowNode extends SSSNode {
       return occlusion.oneMinus();
     });
 
-    self._material.contextNode = context((builder as unknown as { getSharedContext: () => object }).getSharedContext());
+    self._material.contextNode = context({});
     self._material.fragmentNode = march();
     self._material.needsUpdate = true;
-
-    return self._textureNode;
+    this.built = true;
   }
 }

@@ -33,8 +33,8 @@ model, measured below.
    original's lightmaps, authored for an identity output) keeps `NoToneMapping`, so all-classic is Classic and Modern
    fog or bloom over the baked lighting keeps the original's output.
 2. **What.** In the `output` stage, on linear HDR after bloom, before the sRGB encode: multiply by a constant
-   exposure; mix against Rec. 709 luminance by a saturation; apply the Lottes curve per channel with the reference
-   fit; clamp; encode sRGB (`renderOutput` with the identity operator). The values are the `tone` levers
+   exposure; mix against Rec. 709 luminance by a saturation; hold each channel at the white point (`tone.whitePoint`,
+   1); apply the Lottes curve per channel with the reference fit; clamp; encode sRGB (`renderOutput` with the identity operator). The values are the `tone` levers
    (`tone-params.ts`), read live by uniforms; the shipped defaults are exposure **0.7**, saturation 1, and the
    reference-fitted shape. There is no automatic exposure, as in the reference.
 3. **Grade.** A 32x32x32 LUT in the `display` slot, after the encode, is the grade, as in the reference. A grade is
@@ -43,17 +43,25 @@ model, measured below.
 4. **Debug comparison.** `tone.enabled` with `tone.curve` replaces the shipped curve with another (or with `none`, the
    clamp) in debug builds, on any Modern output.
 
+   **The white-point hold (T-457 attempt 2).** The Lottes curve reaches 1 at its white point and falls past it (with
+   the fitted shape, 0.96 at 1.5 and 0.68 at 4), so without the hold every channel above white darkened: a bright
+   orange glow (1, 0.55, 0.2) x 6 x 0.7 came out light blue, sRGB (212, 237, 254), and so did the sun-side sky,
+   explosions and lava (the wave-A validator). With the hold the transform rises or holds per channel from 0 to any
+   value, grey stays grey, and a highlight burns to white as the reference's do (its curve reaches 0.99 at 0.87 and
+   clips; `reference-frame.md`, "Tone and grade"); a saturated highlight keeps its channel order on the way.
+   `tone-params.ts` `modernTone` is the CPU twin of the shader, and `tone-params.test.ts` pins it over 0 to 16.
+
 ## Why
 
-| Candidate                                                    | Verdict                                                                                                                                                                                                                         |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| pmndrs `postprocessing` `ToneMappingEffect` (owner rule: pmndrs first) | Rejected: WebGL `EffectComposer` only; the frame is WebGPU and TSL (INV-PLATFORM-001, ADR 0002)                                                                                                                       |
-| three.js r187 AgX (`agxToneMapping`)                         | Rejected: mid grey 0.18 shows at 0.50 against the reference's 0.66 to 0.71, white at 0.79; a darker, flatter, less saturated frame that needs a higher exposure and a grade to approach the look (measured below)          |
-| three.js r187 ACES Filmic, Neutral, Reinhard                  | Rejected for the same reason: long shoulders that never reach white at the exposed 1.0, where the reference burns highlights to white                                                                                        |
-| A 256-entry table copied from the captures                   | Rejected: no shader or data from the captures enters the repository; a table also cannot be tuned per lever                                                                                                                   |
-| **The Lottes curve, reference-fitted** (chosen)              | Matches the reference's response within about 0.01 over the table; four parameters, all live levers; a few ALU per pixel inside the existing output pass, no texture                                                           |
-| Automatic exposure (histogram or luminance mips)             | Rejected: the reference has none; one constant is cheaper and gives the same picture for the same scene, which a competitive game wants                                                                                        |
-| Gate on a setting or on "any setting above classic"          | Rejected: a curve on the baked lightmaps changes the original's look under a Classic lighting choice; the lighting model is what makes the scene HDR                                                                          |
+| Candidate                                                              | Verdict                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pmndrs `postprocessing` `ToneMappingEffect` (owner rule: pmndrs first) | Rejected: WebGL `EffectComposer` only; the frame is WebGPU and TSL (INV-PLATFORM-001, ADR 0002)                                                                                                                   |
+| three.js r187 AgX (`agxToneMapping`)                                   | Rejected: mid grey 0.18 shows at 0.50 against the reference's 0.66 to 0.71, white at 0.79; a darker, flatter, less saturated frame that needs a higher exposure and a grade to approach the look (measured below) |
+| three.js r187 ACES Filmic, Neutral, Reinhard                           | Rejected for the same reason: long shoulders that never reach white at the exposed 1.0, where the reference burns highlights to white                                                                             |
+| A 256-entry table copied from the captures                             | Rejected: no shader or data from the captures enters the repository; a table also cannot be tuned per lever                                                                                                       |
+| **The Lottes curve, reference-fitted** (chosen)                        | Matches the reference's response within about 0.01 over the table; four parameters, all live levers; a few ALU per pixel inside the existing output pass, no texture                                              |
+| Automatic exposure (histogram or luminance mips)                       | Rejected: the reference has none; one constant is cheaper and gives the same picture for the same scene, which a competitive game wants                                                                           |
+| Gate on a setting or on "any setting above classic"                    | Rejected: a curve on the baked lightmaps changes the original's look under a Classic lighting choice; the lighting model is what makes the scene HDR                                                              |
 
 Measured comparison (T-457, real GPU, 2560x1440): world_1 kitchen sink, pose `bot`, Shadow quality `low`
 (the real-time model), one boot with the `--variants` harness (`work/t-457/tone/sink-world_1/`, frames viewed;

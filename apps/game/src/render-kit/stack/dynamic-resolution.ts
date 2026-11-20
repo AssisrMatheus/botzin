@@ -125,6 +125,8 @@ export const createDynamicResolution = (signals: ResolutionSignals) => {
 
       setup = next;
       controller.configure({ budgetMs: budget() });
+      // A new mode starts a new trace, so a snapshot never carries an earlier mode's decisions (T-456 validator).
+      if (next.scaleMode !== previous.scaleMode) traced = 0;
 
       if (next.scaleMode === 'auto') {
         if (previous.scaleMode !== 'auto') {

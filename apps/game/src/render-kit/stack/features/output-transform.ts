@@ -27,6 +27,9 @@ export const createModernOutput = () => {
   const shoulder = uniform(toneParams.shoulder).onFrameUpdate(
     () => toneParams.shoulder
   );
+  const whitePoint = uniform(toneParams.whitePoint).onFrameUpdate(
+    () => toneParams.whitePoint
+  );
   // The two derived coefficients, recomputed only when a shape lever changed (no object per frame).
   const shape = { b: 0, c: 1, key: [Number.NaN, 0, 0, 0] };
   /** Refreshes `shape` when the curve's inputs changed. */
@@ -66,8 +69,10 @@ export const createModernOutput = () => {
     const linear = rgba.rgb.mul(exposure);
     const grey = dot(linear, vec3(...LUMA));
     const saturated = mix(vec3(grey), linear, saturation).max(0);
-    // Lottes (GDC 2016), per channel as the reference applies its curve: x^a / ((x^a)^d b + c).
-    const xa = pow(saturated, vec3(contrast));
+    // Lottes (GDC 2016), per channel as the reference applies its curve: x^a / ((x^a)^d b + c). The curve reaches 1 at
+    // the white point and falls past it, so a channel is held at the white point first: highlights burn to white, as the
+    // reference's do, instead of darkening and turning hue (T-457 attempt 2; `modernTone` is the CPU twin the tests pin).
+    const xa = pow(saturated.min(whitePoint), vec3(contrast));
     const toned = clamp(
       xa.div(pow(xa, vec3(shoulder)).mul(coefficientB).add(coefficientC)),
       0,

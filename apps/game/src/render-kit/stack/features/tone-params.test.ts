@@ -4,6 +4,7 @@ import {
   GRADE_LUTS,
   gradeLevers,
   lottesCoefficients,
+  modernTone,
   TONE_CURVES,
   toneLevers
 } from './tone-params.ts';
@@ -53,5 +54,45 @@ describe('tone levers', () => {
         }
       }
     }
+  });
+});
+
+// spec: docs/adr/0051-modern-output-transform.md#decision
+describe('the Modern output transform (T-457 attempt 2)', () => {
+  /** Scene values 0 to 16 in steps of 1/64. */
+  const inputs = Array.from({ length: 16 * 64 + 1 }, (_, index) => index / 64);
+  const shape = toneLevers.defaults;
+
+  test('each channel rises or holds over 0..16 and reaches white past the white point', () => {
+    let last = -1;
+
+    for (const value of inputs) {
+      const [red] = modernTone([value, 0, 0], { ...shape, saturation: 1 });
+
+      expect(red).toBeGreaterThanOrEqual(last - 1e-9);
+      last = red;
+    }
+
+    for (const value of [shape.whitePoint / shape.exposure, 2, 4, 16]) {
+      expect(modernTone([value, value, value], shape)[0]).toBeCloseTo(1, 6);
+    }
+  });
+
+  test('equal channels stay equal (grey stays grey) over 0..16', () => {
+    for (const value of inputs) {
+      const [r, g, b] = modernTone([value, value, value], shape);
+
+      expect(g).toBe(r);
+      expect(b).toBe(r);
+    }
+  });
+
+  test('a bright orange burns toward white and keeps its order of channels, never turning blue', () => {
+    // The lens scene's glow (1, 0.55, 0.2) x 6: the validator measured it light blue before the white-point hold.
+    const [r, g, b] = modernTone([6, 3.3, 1.2], shape);
+
+    expect(r).toBeGreaterThanOrEqual(g);
+    expect(g).toBeGreaterThanOrEqual(b);
+    expect(r).toBeCloseTo(1, 6);
   });
 });
