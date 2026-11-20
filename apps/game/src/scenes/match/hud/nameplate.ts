@@ -62,6 +62,7 @@ import {
 import type { OverlayLayer } from '../../../render-kit/stack/overlay-layers.ts';
 import type { GuiFont } from './gui-font.ts';
 
+import { markScreenAnchored } from '../../../render-kit/stack/features/hud-velocity.ts';
 import { scalarUniform } from '../../../render-kit/stack/scalar-uniform.ts';
 import { cameraViewInverse } from '../../../renderer/camera-view.ts';
 import { createSqrtSlots, sqrtSlot } from '../../../renderer/sqrt-slot.ts';
@@ -565,6 +566,8 @@ export const createNameplates = (
   barMaterial.vertexNode = vertexNode;
   barMaterial.colorNode = materialColor;
   barMaterial.opacityNode = opacity;
+  // Screen-anchored: no motion in the velocity attachment, so motion blur leaves the bars sharp (T-457).
+  markScreenAnchored(barMaterial);
 
   /**
    * A bar mesh over `geometry`. A new mesh takes the place of the old one when the plates change (never a new geometry on a

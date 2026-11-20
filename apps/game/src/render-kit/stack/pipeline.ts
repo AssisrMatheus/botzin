@@ -22,6 +22,7 @@ import {
 } from 'three/webgpu';
 
 import type { BloomParams } from './features/bloom.ts';
+import type { LiquidSetup } from './features/liquids/liquid-params.ts';
 import type { LocalLightParams } from './features/local-lights/params.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
@@ -50,15 +51,22 @@ import {
   frameViewNode,
   VIEW_INPUT
 } from './features/frame-view.ts';
+import { setVelocityWritten } from './features/hud-velocity.ts';
 import {
   createDofStage,
   createLensStage,
   createMotionBlurStage,
   type LensStage
 } from './features/lens.ts';
+import { createLiquids } from './features/liquids/liquids.ts';
 import { createLocalLights } from './features/local-lights/local-lights.ts';
 import { createModernOutput } from './features/output-transform.ts';
 import { prePassFeature } from './features/pre-pass.ts';
+import {
+  type ReflectionSetup,
+  reflectionTuning
+} from './features/reflection-params.ts';
+import { createReflections } from './features/reflections.ts';
 import { FEATURES } from './features/registry.ts';
 import {
   createResolve,
@@ -217,6 +225,27 @@ export const createPipeline = ({
     now: () => performance.now()
   });
   const pipeline = new RenderPipeline(renderer);
+  // The water and material reflections (T-459): nothing in Classic; a level's instance is retired like any feature.
+  const reflections = createReflections(
+    {
+      camera,
+      inputs,
+      renderer,
+      scene,
+      /** The current scene pass. */
+      scenePass: () => chain.feature.scenePass
+    },
+    (old) => {
+      retired.push(old);
+    }
+  );
+  // The Modern liquids (T-461): nothing in Classic; a level's instance is retired like any feature.
+  const liquids = createLiquids(
+    { camera, inputs, renderer, sun: lighting.sun },
+    (old) => {
+      retired.push(old);
+    }
+  );
   // The Modern ambient (T-458): sky ambient, static BVH, sky visibility, static sun shadow, screen-space AO and the
   // lighting rebake scheduler, all on the `lighting` seam. Builds nothing until a resolved mix asks (`setAmbient`).
   const ambient = createAmbient({
@@ -246,7 +275,11 @@ export const createPipeline = ({
 
       return failure;
     },
-    renderer
+    renderer,
+    /** The scene pass's colour: last frame's while the bounce draws, before the scene pass (T-463). */
+    sceneColour: () => chain.feature.scenePass.getTextureNode('output'),
+    /** The scene pass's last-frame colour, for the screen-space bounce (T-464); r187 keeps it once asked. */
+    sceneHistory: () => chain.feature.scenePass.getPreviousTextureNode('output')
   });
 
   // The Modern local lights (T-463, lighting-shadows.md "Local lights as built"): the pool at Shadow quality `low`, the
@@ -525,6 +558,10 @@ export const createPipeline = ({
           }),
       // Only listed while built, so the Classic description is unchanged (T-454).
       ...(sunShadows === undefined ? {} : { shadows: sunShadows.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-459).
+      ...(reflections.active() ? { reflections: reflections.describe() } : {}),
+      // Only listed while built, so the Classic description is unchanged (T-461).
+      ...(liquids.active() ? { liquids: liquids.describe() } : {}),
       // Only listed while built, so the Classic description is unchanged (T-458).
       ...(ambient.describe().model === null
         ? {}
@@ -544,6 +581,8 @@ export const createPipeline = ({
     }),
     /** Frees the pass target, the pipeline quad and the stage nodes. */
     dispose: () => {
+      reflections.dispose();
+      liquids.dispose();
       pipeline.dispose();
       ambient.dispose();
       for (const old of retired) old.dispose();
@@ -566,6 +605,16 @@ export const createPipeline = ({
     frameInputs: inputs,
     /** The frame setup built now. */
     frameSetup: () => frame,
+    /**
+     * The liquids feature (T-461): a scene attaches its water, acid and lava blocks (`attach`, returns the detach);
+     * `stamp` adds a ripple from a presentation event; `describe` reads the level built now.
+     */
+    liquids: {
+      attach: liquids.attach,
+      cascades: liquids.cascades,
+      describe: liquids.describe,
+      stamp: liquids.stamp
+    },
     /** The Modern local lights (T-463): their statics, description and frame check read it. */
     localLights,
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
@@ -587,6 +636,10 @@ export const createPipeline = ({
       ...(sunShadows === undefined
         ? {}
         : { 'sun-shadows': sunShadows.ownedResources() }),
+      ...(reflections.active()
+        ? { reflections: reflections.ownedResources() }
+        : {}),
+      ...(liquids.active() ? { liquids: liquids.ownedResources() } : {}),
       ...(ambient.ownedResources() === 0
         ? {}
         : { ambient: ambient.ownedResources() }),
@@ -603,6 +656,16 @@ export const createPipeline = ({
         ])
       )
     }),
+    /**
+     * The reflection feature (T-459): a scene attaches its liquid surfaces and sky objects (`attach`, returns the
+     * detach); `describe` reads the level built now.
+     */
+    reflections: {
+      attach: reflections.attach,
+      describe: reflections.describe,
+      /** The live `reflections` tuning the built level reads (the levers write the same record). */
+      tuning: () => reflectionTuning
+    },
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
       const failure = contributions.remove(id);
@@ -630,17 +693,37 @@ export const createPipeline = ({
       const nextScale = resolution.frame();
 
       if (nextScale !== renderScale) applyScale(nextScale);
-      // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
-      chain.feature.markFresh();
+      // One pre-pass draw a frame, shared by the top-level draws below and the frame's graph (T-463, `pre-pass.ts`).
+      prePass?.markFresh();
+      prePass?.drawNow(renderer);
       // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
       clouds?.frame(skyFrame);
+      // The top-level draws that read last frame's scene colour run before the scene pass is marked fresh, so reading it
+      // never draws the scene; none of them runs nested in the scene pass (T-463, lighting-shadows.md "Local lights as
+      // built"): the reflection march and sky cube (T-459), the screen-space bounce (T-464).
+      reflections.beforeFrame();
+      ambient.beforeFrame();
+      // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
+      chain.feature.markFresh();
       // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
       ambient.frame();
       // The local lights' frame (T-463): the steal rule over this frame's submissions; Classic only clears the sink.
       localLights.frame();
       // The light buffer is drawn here, outside the scene pass, which reads the drawn texture (T-463).
       localLights.draw(renderer);
-      pipeline.render();
+      // The liquids' compute jobs (T-461): the FFT cascades and the ripple steps, before the scene pass reads them.
+      liquids.frame();
+      // The contact shadow pass draws here, before the scene pass and never nested in it (T-454 attempt 2).
+      sunShadows?.beforeFrame(renderer);
+      // A frame that throws inside a pass skips that pass's restore of the render target; without this every later
+      // frame draws its output into the pass's own target and the canvas stays blank (T-454 attempt 2).
+      const target = renderer.getRenderTarget();
+
+      try {
+        pipeline.render();
+      } finally {
+        if (renderer.getRenderTarget() !== target) renderer.setRenderTarget(target);
+      }
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
         for (const old of retired) old.dispose();
@@ -802,6 +885,8 @@ export const createPipeline = ({
 
       if (next.velocity !== previous.velocity) {
         chain.feature.setVelocity(next.velocity);
+        // Screen-anchored HUD draws write zero motion while velocity is written (T-457, `hud-velocity.ts`).
+        setVelocityWritten(next.velocity);
         if (next.velocity) {
           inputs.set(
             'velocity',
@@ -965,6 +1050,13 @@ export const createPipeline = ({
       return undefined;
     },
     /**
+     * Builds the liquids of a resolved Liquid quality level (T-461) at a frame boundary, after `setFrame` (the refraction
+     * reads its pre-pass depth when one is built): Classic sets no hook, any change builds the new level and retires the
+     * old after a frame.
+     */
+    // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+    setLiquids: (next: LiquidSetup) => liquids.set(next),
+    /**
      * Builds, keeps or drops the Modern local lights (T-463) for a resolved Shadow quality level, at a frame boundary
      * after `setFrame` (the light buffer reads its pre-pass). A replaced path is freed after the next frame (ADR 0018
      * Decision 5); `undefined` (Classic) builds none.
@@ -995,6 +1087,13 @@ export const createPipeline = ({
       output.toneMapping = settings.toneMapping;
       rebuild();
     },
+    /**
+     * Builds the water and material reflections of a resolved Reflection quality level (T-459) at a frame boundary,
+     * after `setFrame` (the march reads the pre-pass and the pyramid it builds): Classic sets no hook, the step cap is
+     * live, any other change builds the new level and retires the old after a frame.
+     */
+    // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
+    setReflections: (next: ReflectionSetup) => reflections.set(next),
     /**
      * Applies a resolved setup's resolve and render scale (T-456) at a frame boundary: the scene pass's samples (in place,
      * with the additive pass that shares its depth), the `resolve` stage when its graph changes (the old one freed after

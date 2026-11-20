@@ -152,11 +152,11 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
 
 ### 3. Filtering
 
-| `shadows.filter` | What it is                                                                                                                                                                                         | Cost per shaded fragment        | Needs                                            |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------ |
-| `pcf`            | r187's `PCFShadowMap`: 5 comparison taps on a Vogel disc, rotated per pixel by interleaved gradient noise, each tap a hardware 2x2 comparison (`three-shadow-filter` `ShadowFilterNode.js:72-108`) | 5 taps                          | Nothing                                          |
-| `pcf-wide`       | A 9-tap bilinear comparison kernel covering 6x6 texels with Gaussian-like weights (`castano-witness`), through `shadow.filterNode`                                                                 | 9 taps                          | The port writes the filter node                  |
-| `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size                                                 | 8 to 12 search + 16 filter taps | The temporal family, to average the rotated taps |
+| `shadows.filter` | What it is                                                                                                                                                                                                                                                             | Cost per shaded fragment         | Needs                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
+| `pcf`            | 16 hardware 2x2 comparison taps on a fixed Vogel disc of the cascade's radius (no per-pixel rotation, T-454 attempt 3; r187's own 5-tap rotated `PCFShadowMap`, `three-shadow-filter` `ShadowFilterNode.js:72-108`, drew a static dither), through `shadow.filterNode` | 16 taps                          | The port writes the filter node      |
+| `pcf-wide`       | The same fixed disc with 32 taps, for the wider radii of 2048 maps (the first 3x3 grid, `castano-witness`, stair-stepped at 17 texels)                                                                                                                                 | 32 taps                          | The port writes the filter node      |
+| `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size, all on fixed discs                                                                                                 | 24 search loads + 32 filter taps | Nothing (no rotated taps to average) |
 
 - `shadows.softness` is the disc radius in **world units**, converted per cascade to texels, so the penumbra has
   the same width on both sides of a cascade split (`mjp-shadows`: match kernel width in world space).
@@ -419,11 +419,20 @@ The terrain casts into the cascades because the static sun shadow is not built (
 `STATIC_SUN_SHADOW_BUILT`): T-458 sets it, and the terrain then leaves the cascades on levels that ask for it. Water,
 particles and the sky neither cast nor receive (unlit).
 
-**Filters.** `pcf` is r187's own (`ShadowFilterNode.js:72-108`). `pcf-wide` is a 3x3 grid of hardware 2x2 comparisons
-spaced by the cascade's radius, weighted 1-2-1 by 1-2-1 over 16. `pcss` loads the raw depth at 8 rotated Vogel taps
+**Filters.** Every filter samples one fixed Vogel disc (`sqrt( ( i + 0.5 ) / n )` out at `i` golden angles), the same
+rotation for every pixel and every frame (T-454 attempt 3). `pcf` is 16 hardware 2x2 comparisons on that disc of the
+cascade's radius, `pcf-wide` 32. `pcss` loads the raw depth at 24 taps on the disc of the largest penumbra (24 texels: a
+smaller search left a hard saw-tooth where it stopped finding the caster but the filter disc did not)
 (`textureLoad` needs no sampler, so the comparison sampler stays), averages the blockers nearer the sun than the receiver,
-sizes the penumbra `( receiver - blocker ) x depth range x tan( sunAngularSize )` in metres, then filters with 16
-hardware comparisons on that disc (1 to 24 texels). r187 `LightShadow.copy` does not copy `filterNode`, so the filter is
+sizes the penumbra `( receiver - blocker ) x depth range x tan( sunAngularSize )` in metres, then filters with 32
+hardware comparisons on that disc (1 to 24 texels). Why no per-pixel rotation: the first two attempts rotated the disc
+by interleaved gradient noise (r187 `PCFShadowFilter`'s way, `ShadowFilterNode.js:72-108`), which drew a fixed dither
+over every penumbra (5 or 16 taps over up to 24 texels) that no temporal resolve averages, because the noise is the
+same every frame (metalworld_2, `work/gaps/before`); and `pcf-wide`'s 3x3 grid spaced by the radius drew the edge as
+three steps at 17 texels. With a fixed disc each tap adds a copy of the edge already smoothed over one texel by the
+comparison, and with about one tap per texel of diameter the copies merge into one ramp: simulated on a straight edge,
+at most 2.5 % of the shadow's depth off a smooth ramp for 16 taps at 2 to 6 texels (`low`, `medium`) and 1.1 % for 32
+taps at 17 to 24 texels (`high`, `ultra`), against a 1/16 = 6 % step per pixel with the rotated disc. r187 `LightShadow.copy` does not copy `filterNode`, so the filter is
 set on each cascade's own shadow after the node clones them (`SunCascades._init`). The renderer's shadow type stays
 `PCFShadowMap` (linear comparison filtering).
 
@@ -435,7 +444,11 @@ port's march takes 12 fixed view-space steps of `contactDistance` metres in all,
 hit only when the depth in front of the ray exceeds `contactBias` x view distance + 5 mm and is under
 `contactThickness`. Its result multiplies the sun's shadow only, through the `lighting` seam's `getShadow` hook (slot
 `shadow`, id `contact-shadows`; the rule of r187 `builtinShadowContext`, `ContextNode.js:228-241`), and fades to 1
-between 60 % and 100 % of `contactFade` metres from the eye.
+between 60 % and 100 % of `contactFade` metres from the eye. The pass draws once per frame from `pipeline.render`, before the frame's
+graph (`beforeFrame`), and materials read its target as a plain texture: drawn from a material (r187's `SSSNode`
+texture node), it and the pre-pass it reads ran nested in the scene pass, re-rendered the same scene and camera's render
+list mid-iteration, and broke world_4 at `ultra` (T-454 attempt 2). `pipeline.render` also puts the render target back
+if a frame throws, so one failed frame cannot leave every later one drawing into the scene pass's target.
 
 **Levers** (`shadows`, bound with `graphics` where the pipeline has a sun shadow, development and debug builds only):
 `softness`, `normalBias`, `depthBias`, `lightMargin`, `sunAngularSize`, `contactDistance`, `contactThickness`,

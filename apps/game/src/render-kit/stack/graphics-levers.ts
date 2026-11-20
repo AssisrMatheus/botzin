@@ -27,9 +27,20 @@ import {
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
 import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
 import {
+  liquidLevers,
+  type LiquidTuning,
+  liquidTuning
+} from './features/liquids/liquid-params.ts';
+import {
   localLightLevers,
   localLightTuning
 } from './features/local-lights/params.ts';
+import { giLevers, type GiTuning } from './features/probe-gi-params.ts';
+import {
+  reflectionLevers,
+  type ReflectionTuning,
+  reflectionTuning
+} from './features/reflection-params.ts';
 import { DEFAULT_TUNABLES } from './features/resolve.ts';
 import {
   shadowLevers,
@@ -290,6 +301,49 @@ export const bindGraphicsLevers = (
           ) as Parameters<typeof binder.bind<typeof shadowLevers.spec>>[1]
         );
   const unbindResolve = bindResolveLevers(binder, settings);
+  // The `reflections` group (T-459): the water and material reflections' look values, read once a frame by the built level.
+  const unbindReflections = binder.bind(
+    reflectionLevers,
+    Object.fromEntries(
+      Object.keys(reflectionLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => reflectionTuning[key as keyof ReflectionTuning],
+          /** Writes the value; the next frame reads it. */
+          write: (value: unknown) => {
+            reflectionTuning[key as keyof ReflectionTuning] = Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof reflectionLevers.spec>>[1]
+  );
+
+  // The `liquids` group (T-461): the water, acid and lava look values, read once a frame by the built level (a spectrum
+  // key rebuilds the waves' h0).
+  const unbindLiquids = binder.bind(
+    liquidLevers,
+    Object.fromEntries(
+      Object.keys(liquidLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => liquidTuning[key as keyof LiquidTuning],
+          /** Writes the value; the next frame reads it. */
+          write: (value: unknown) => {
+            const tuning = liquidTuning as Record<string, number | string>;
+
+            tuning[key] =
+              typeof liquidLevers.defaults[key as keyof LiquidTuning] ===
+              'string'
+                ? String(value)
+                : Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof liquidLevers.spec>>[1]
+  );
+
   // The `ambient` and `rebake` groups (T-458): the Modern ambient's look and bake values and the scheduler's.
   const ambient = settings.ambient();
   const unbindAmbient =
@@ -312,6 +366,28 @@ export const bindGraphicsLevers = (
               }
             ])
           ) as Parameters<typeof binder.bind<typeof ambientLevers.spec>>[1]
+        );
+  // The `gi` group (T-464): probe GI's look and bake values.
+  const unbindGi =
+    ambient === undefined
+      ? undefined
+      : binder.bind(
+          giLevers,
+          Object.fromEntries(
+            Object.keys(giLevers.spec).map((key) => [
+              key,
+              {
+                /** The value now. */
+                read: () => ambient.giTuning()[key as keyof GiTuning],
+                /** Writes the value; the controller applies it (a uniform, a rebake, a relayout or a BVH rebuild). */
+                write: (value: unknown) => {
+                  ambient.setGiTuning({
+                    [key]: typeof value === 'boolean' ? value : Number(value)
+                  });
+                }
+              }
+            ])
+          ) as Parameters<typeof binder.bind<typeof giLevers.spec>>[1]
         );
   const unbindRebake =
     ambient === undefined
@@ -399,7 +475,10 @@ export const bindGraphicsLevers = (
     Object.assign(emissiveTuning, emissiveLevers.defaults);
     unbindLocalLights();
     Object.assign(localLightTuning, localLightLevers.defaults);
+    unbindReflections();
+    unbindLiquids();
     unbindAmbient?.();
+    unbindGi?.();
     unbindRebake?.();
     unbindResolve();
     unbindGraphics();

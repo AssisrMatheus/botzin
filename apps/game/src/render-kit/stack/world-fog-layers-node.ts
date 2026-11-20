@@ -24,6 +24,7 @@ import {
   property,
   renderGroup,
   select,
+  smoothstep,
   uniform,
   vec3,
   vec4
@@ -31,9 +32,11 @@ import {
 import {
   AdditiveBlending,
   type Color,
+  CustomBlending,
   type Material,
   MultiplyBlending,
   type Node,
+  OneFactor,
   Vector3,
   Vector4
 } from 'three/webgpu';
@@ -41,6 +44,7 @@ import {
 import {
   type FogLayer,
   HORIZONTAL_DY,
+  ISOTROPIC_PHASE,
   MARCH_STEPS_RANGE,
   MAX_FOG_LAYERS,
   SMALL_EXPONENT
@@ -53,7 +57,12 @@ export type ModernFogMark =
   /** Fogged by the scene's fog node while the Modern fog is on, though it fogs itself (or not at all) in Classic. */
   | 'fog'
   /** The skybox: the fog of its ray out to the fog's range, times `skyAffect`. */
-  | 'sky';
+  | 'sky'
+  /**
+   * Hidden in Classic; drawn and fogged as the sky while the Modern fog is on: the backdrop that stands in for the
+   * Classic clear colour below the sky box (`sky.ts`, T-455 attempt 3).
+   */
+  | 'sky-backdrop';
 
 /** The mark of a material, if any. */
 export const modernFogMarkOf = (
@@ -61,7 +70,10 @@ export const modernFogMarkOf = (
 ): ModernFogMark | undefined => {
   const mark: unknown = material.userData.modernFog;
 
-  return mark === 'classic-only' || mark === 'fog' || mark === 'sky'
+  return mark === 'classic-only' ||
+    mark === 'fog' ||
+    mark === 'sky' ||
+    mark === 'sky-backdrop'
     ? mark
     : undefined;
 };
@@ -228,8 +240,13 @@ const phaseNode = (mu: Node<'float'>, g: Node<'float'>) => {
 
 /** A slot's in-scatter colour for a ray at cosine `mu` to the sun. */
 const colourNode = (slot: Slot, sunColour: Node<'vec3'>, mu: Node<'float'>) =>
-  vec3(slot.ambient).add(
-    vec3(slot.sun).mul(sunColour).mul(phaseNode(mu, slot.anisotropy))
+  max(
+    vec3(slot.ambient).add(
+      vec3(slot.sun)
+        .mul(sunColour)
+        .mul(phaseNode(mu, slot.anisotropy).sub(ISOTROPIC_PHASE))
+    ),
+    vec3(0)
   );
 
 /**
@@ -246,11 +263,13 @@ export const createLayerFogUniforms = () => {
   // material (measured on the `fog` feature scene's probe panels, T-455). The render group uploads once per render.
   const range = uniform(500).setGroup(renderGroup);
   const skyAffect = uniform(0.35).setGroup(renderGroup);
+  const horizonBlend = uniform(0.2).setGroup(renderGroup);
   const marchSteps = uniform(12, 'int').setGroup(renderGroup);
 
   return {
     /** The number of layers the current list holds (the node unrolls at most this many, capped by the level). */
     count: 0,
+    horizonBlend,
     marchSteps,
     range,
     /** Writes a layer list and its range into the slots (unused slots get density 0). */
@@ -319,7 +338,8 @@ export const layerFogNode = (
 
   const node = Fn((builder: { readonly material: Material }) => {
     const material = builder.material;
-    const sky = modernFogMarkOf(material) === 'sky';
+    const mark = modernFogMarkOf(material);
+    const sky = mark === 'sky' || mark === 'sky-backdrop';
     const toPoint = positionWorld.sub(cameraPosition);
     const distance = toPoint.length();
     const d = toPoint.div(max(distance, 1e-6)).toVar();
@@ -394,14 +414,29 @@ export const layerFogNode = (
     layerFogTransmittance.assign(transmittance);
 
     const colour = vec3(output.rgb);
+    // A premultiplied surface (`ONE, ONE_MINUS_SRC_ALPHA`: the water) carries its coverage in the colour, so its
+    // in-scatter is `L x alpha`: the fog of what lies behind it is already in the frame (T-455 attempt 2: the swamp water
+    // drew `L` over a fogged floor and came out lighter than the sky above the horizon).
+    const premultiplied =
+      material.blending === CustomBlending && material.blendSrc === OneFactor;
     const fogged =
       material.blending === AdditiveBlending
         ? colour.mul(transmittance)
         : material.blending === MultiplyBlending
           ? colour.sub(1).mul(transmittance).add(1)
-          : colour.mul(transmittance).add(light);
+          : premultiplied
+            ? colour.mul(transmittance).add(light.mul(output.a))
+            : colour.mul(transmittance).add(light);
 
-    return vec4(sky ? mix(colour, fogged, fog.skyAffect) : fogged, output.a);
+    // The sky's share of the fog (`world-fog-layers.ts` `skyFogWeight`): all of it at the horizon, so ground and sky
+    // meet in the same fog, easing to `skyAffect` above.
+    const skyWeight = mix(
+      float(1),
+      fog.skyAffect,
+      smoothstep(0, max(fog.horizonBlend, 1e-3), d.y)
+    );
+
+    return vec4(sky ? mix(colour, fogged, skyWeight) : fogged, output.a);
   })();
 
   LAYER_FOG_NODES.add(node);

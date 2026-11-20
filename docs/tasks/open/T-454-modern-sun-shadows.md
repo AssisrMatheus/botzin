@@ -28,7 +28,7 @@
        ground;
      - on-minus-off GPU ms per level from `perf.json` (the level's frame mean minus `classic`'s, and its shadow-map
        and contact rows) recorded below and in `shadowQuality.json`'s cites.
-- **Attempts:** 1/3
+- **Attempts:** 3/3
 - **Depends on:** T-453
 
 ## Objective
@@ -64,13 +64,13 @@ Narrow real-GPU smoke, `feature:shadows` on world_1's sun lowered 10 degrees (`s
 (`work/t-454/perf-summary.log`; logs `work/t-454/<level>.log`). The frame means are vsync-capped at 60 fps with the GPU
 mostly idle, so whole-frame on-minus-off differences are noise-level; the shadow-specific rows are the cost:
 
-| Level     | Shadow maps (GPU ms, sum) | Contact (GPU ms) | Frame mean, on minus `classic` | `near` probe in/out | `overview` probe in/out |
-| --------- | ------------------------- | ---------------- | ------------------------------ | ------------------- | ----------------------- |
-| `classic` | none                      | none             | 0 (1.230 ms)                   | 55.2 / 55.2 = 1.000 | 55.1 / 55.1 = 1.000     |
-| `low`     | 1 x 1024: 0.032           | none             | +0.40                          | 75.9 / 97.6 = 0.777 | 96.7 / 96.7 = 1.000 (beyond 40 m) |
-| `medium`  | 2 x 1024: 0.051           | none             | +0.25                          | 0.777               | 75.9 / 96.7 = 0.785     |
-| `high`    | 3 x 2048: 0.104           | 0.125 (scale 0.5); pre-pass 0.158 | +0.29             | 0.777               | 0.785                   |
-| `ultra`   | 4 x 2048: 0.135           | 0.446 (scale 1); pre-pass 0.145   | +0.75             | 0.777               | 0.785                   |
+| Level     | Shadow maps (GPU ms, sum) | Contact (GPU ms)                  | Frame mean, on minus `classic` | `near` probe in/out | `overview` probe in/out           |
+| --------- | ------------------------- | --------------------------------- | ------------------------------ | ------------------- | --------------------------------- |
+| `classic` | none                      | none                              | 0 (1.230 ms)                   | 55.2 / 55.2 = 1.000 | 55.1 / 55.1 = 1.000               |
+| `low`     | 1 x 1024: 0.032           | none                              | +0.40                          | 75.9 / 97.6 = 0.777 | 96.7 / 96.7 = 1.000 (beyond 40 m) |
+| `medium`  | 2 x 1024: 0.051           | none                              | +0.25                          | 0.777               | 75.9 / 96.7 = 0.785               |
+| `high`    | 3 x 2048: 0.104           | 0.125 (scale 0.5); pre-pass 0.158 | +0.29                          | 0.777               | 0.785                             |
+| `ultra`   | 4 x 2048: 0.135           | 0.446 (scale 1); pre-pass 0.145   | +0.75                          | 0.777               | 0.785                             |
 
 The contact term, isolated (`ultra` against `ultra` with `shadows.contactFade` 5, `contact` pose): 99.95 % of pixels
 within 2 LSB; the differing ones are at the bot's feet, its arm and torso creases and the column's base
@@ -117,3 +117,91 @@ None.
   contact march instead of r187's; contact faded out by 30 m; tuning values (softness 0.12 m, normal bias 1.5 texels,
   depth bias 0.05 m, contact 0.6 m / 0.3 m / 0.002 per m) are look values, not the reference's.
 - **Next:** the validator.
+
+### Validation (2026-11-20, Opus re-architect, wave A batch) - FAIL
+
+- **Citations.** `doc-links check` 0 broken; r187 `CSMShadowNode`/`SSSNode` use read in `sun-shadows.ts`,
+  `contact-shadows.ts`.
+- **Oracle.** Feature smoke re-run per level (`work/runs/a5e707b-6c213380d4a427fa/modern-wave-a-shadows-<level>.result`):
+  all PASS; `near` 1.000 / 0.779 at every level above classic; `overview` 1.000 at low (40 m), 0.779 above. Sinks:
+  `.../9d2d42c-6f6a8cb44b679662/modern-batch-wave-a-max.result`, isolation `.../modern-wave-a-iso.result`,
+  `.../modern-wave-a-w4iso.result` (its one FAIL is my out-of-range `contactFade` variant; the rest ran).
+- **Frames.** `work/t-450/wave-a/sheets/shadows.png` (all levels, 3 poses): every caster casts, holes lit, no acne;
+  `mw2-bot-shadow2.png`: one bot shadow on the interior, no doubling; `w4-shadows.png`; `mw2-grain.png`.
+- **Diff.** Scope clean; no per-frame allocation found; all-classic graph and memory equal to the base batch except
+  `lighting.registered`.
+- **Verdict.** FAIL. Shadow quality `high` or `ultra` on the world_4 sink at the `emitter` or `liquid` pose turns the
+  canvas into one flat colour rgb(16,20,24) (luma 19.4, stdev 0, HUD gone) and the page never recovers, all-classic
+  included (`work/t-450/wave-a/w4iso/sink-world_4/emitter.high.png`, `iso/sink-world_4/*.traa-classic.png`); `low` and
+  `medium` draw. The renderer keeps drawing and timing, so something persistent is poisoned (contact shadows are the
+  only difference between medium and high). Next attempt: find and fix it, then show `sink:world_4` at high and ultra
+  drawing all poses and a following all-classic variant drawing. Also check the dither grain on metalworld_2's shadowed
+  platform at wave-A-max (`mw2-grain.png`, not isolated). Camera-motion stability stays unmeasured.
+
+### Attempt 2 (re-architect, 2026-11-20, integration tree)
+
+- **Cause (found live, world_4 sink, `ultra`, `liquid` pose):** the contact pass ran from its texture node's
+  `updateBefore` inside the scene pass; its depth input drew the pre-pass, which renders the same scene with the same
+  camera and so rebuilt the render list the scene pass was iterating. The scene pass threw (`TypeError: Cannot
+destructure property 'object' of 'renderList[i]'`, `Renderer._renderObjects`), skipped `PassNode`'s render-target
+  restore, and from then on every frame's output quad drew into the scene pass's own MSAA target while sampling it
+  (`[Texture "output"] usage (TextureBinding|RenderAttachment)`), so the canvas stayed at the page background, all-classic
+  included. Not a NaN: the contact target is R8 unorm.
+- **Fix:** `contact-shadows.ts`: the march is built once outside any graph, `updateBeforeType` NONE, `renderNow` draws
+  it; `sun-shadows.ts`: materials sample `texture(contact.output)` (no `updateBefore`), `beforeFrame` draws the pass;
+  `pipeline.ts` `render`: `beforeFrame` before `pipeline.render()`, and a `finally` that restores the render target a
+  throwing frame left behind. Docs: `lighting-shadows.md` (contact paragraph).
+- **Registration at classic:** `register` only records the role while shadows are off (no traversal, no flag, no
+  material update); new test `registering casters at all-classic touches no mesh flag and no material`. Kept.
+- **Result:** `bun test src/render-kit/stack/sun-shadows.test.ts src/render-kit/stack/pipeline-frame.test.ts
+src/render-kit/stack/features`: 0 fail (two new tests). Smoke `e2e/modern.ts --scenes sink:world_4 --poses
+emitter,liquid --no-triggers --port 4331 --mixes 'high=...|ultra=...|classic={}'` in one page: `PASS modern summary
+3/3`, adapter `nvidia/ampere`, luma emitter 216/223/218, liquid 101.5/101.7/99.8 (was 19.4), frames viewed: high and
+  ultra draw with cascade shadows, the following all-classic frame draws with the Classic projected bot shadow
+  (`work/t-454/attempt2-w4.log`, `work/t-454/attempt2-w4/sink-world_4/*.png`). No GPU validation error in the live page
+  after the fix.
+- **Unverified:** the other sinks after this change; metalworld_2's grain (`mw2-grain.png`); camera-motion stability.
+
+### Validation (second pass) (2026-11-20, Opus re-architect, df026f6) - FAIL
+
+- **Oracle.** `work/runs/df026f6-6f6a8cb44b679662/p2-w4.result` and `p2-shadows-ultra.result`: PASS. world_4 at high and
+  ultra draws `emitter`, `liquid` and `bot` with the HUD, and the following all-classic variant draws
+  (`work/t-450/wave-a/p2/w4-sheet.png`). Contact pass once per frame (`SSS` 0.535 ms); `contact` frame equal to attempt
+  1's within 2 LSB on 100 % of pixels (`p2/contact-compare.png`); probes 0.779. Bun tests and `tsc` clean.
+- **Frames.** `p2/w4-sheet.png`, `p2/contact-compare.png`, `p2/grain-iso.png` (metalworld_2 bot pose at medium, high,
+  ultra, wave-A-max).
+- **Verdict.** FAIL, one gap: the metalworld_2 grain is real and comes from the shadow filter. A fine static dither
+  covers the penumbra on the shadowed platform at `ultra` (pcss), lighter at `medium`, and TRAA at wave-A-max does not
+  remove it because the pattern is the same every frame (`p2/grain-iso.png`). The oracle asks for no grain. Next attempt:
+  remove the visible pattern (per-frame rotation that the temporal resolve averages, or a smoother kernel) and show the
+  metalworld_2 `bot` pose at medium and ultra with and without TRAA. `high` also shows a stair-stepped shadow edge there.
+
+### Attempt 3 (re-architect, 2026-11-20, worktree `work/wt/modern-gaps`, branch `modern/gaps` from `87bf0c4`)
+
+- **Cause of the grain (from the filter code):** every filter rotated its Vogel disc per pixel by
+  `interleavedGradientNoise( screenCoordinate )` (r187 `PCFShadowFilter` for `pcf`, the port's `pcss`), with no frame
+  term, so each penumbra pixel saw a different 1/5 or 1/16 of the edge and the dither was the same every frame: TRAA
+  cannot average it. `pcf-wide` spaced a 3x3 grid by the radius (up to 17 texels on `high`'s first cascade): three
+  stair steps. Shadow-map resolution was not the cause (texels of about 5 mm against a 12 cm softness: the radius in
+  texels was the problem, not too few texels).
+- **Fix (`features/sun-shadows.ts`):** one fixed Vogel disc for every pixel and frame, no noise. `pcf` 16 and
+  `pcf-wide` 32 hardware 2x2 comparisons on it (`pcf` is now the port's filter, no longer r187's); `pcss` 24 raw loads
+  on the disc of the largest penumbra (24 texels), 32 comparisons on the penumbra disc. A first try kept the `pcss`
+  search at `tan( sun ) x 8 m`: without the noise it showed a hard saw-tooth where the search stopped finding the caster
+  but the wider filter disc did not (`work/gaps/after/`, `ultra`), fixed by searching the full largest disc. Simulated
+  on a straight edge: at most 2.5 % (16 taps, 2 to 6 texels) and 1.1 % (32 taps, 17 to 24 texels) of the shadow depth
+  off a smooth ramp. Docs: `lighting-shadows.md` (filter table, "Filters").
+- **Evidence (real GPU `nvidia/ampere`, 2560x1440, metalworld_2 `bot` pose; `e2e/modern.ts --scenes
+sink:metalworld_2,sink:world_4 --poses bot,sky --variants work/gaps/variants.json`, `PASS modern summary 6/6`):**
+  crops at 100 % `work/gaps/mw2-before.png` against `work/gaps/mw2-after2.png` (low, medium, high, ultra, with and
+  without TRAA; viewed): the dither on medium and ultra and the stepped edge on high are gone, every level draws one
+  smooth ramp. High-frequency luma energy in the penumbra crop (`work/gaps/grain.py`, std of luma minus its 3x3 mean;
+  the texture's own detail is about 2.3): low 2.50 -> 2.31, medium 2.68 -> 2.30, high 2.33 -> 2.31, ultra 2.74 -> 2.30;
+  with TRAA medium 1.99 -> 1.74, ultra 2.36 -> 1.72. `ultra` + TRAA drew no platform shadow before and draws it now.
+- **Cost (scene pass p50 at the harness's perf pose, `work/gaps/perfcmp.py before after2`):** +0.00 to +0.05 ms on
+  both sinks at every level; one earlier run showed +0.23/+0.32 ms at low/medium on metalworld_2 that the rerun did not
+  repeat. Frame totals are vsync-capped and vary by up to 1 ms between runs of the same tree (`classic` itself).
+- **Tests:** oracle 1 files 58 pass 0 fail; oracle 2 728 pass 0 fail (the `work/t-183` exe errors only); doc-links
+  `PASS ... 0 broken`; `tsc` clean.
+- **Unverified:** camera-motion stability of the fixed disc (a fixed kernel does not shimmer by construction, not
+  measured); the cost at a match pose with more shadowed screen.

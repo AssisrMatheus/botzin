@@ -21,7 +21,7 @@
      Target fps 75, `dynamicResolution.loadMs` 16) ends below scale 1 with its scene pass at that scale and the canvas at
      2560x1440; the `cap` mix (Limit fps, Target fps 30) runs 30 fps within 5 %; the temporal mixes draw the scene
      pass once per frame (Inspector `scene` calls 1.00).
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-453
 
 ## Objective
@@ -119,3 +119,55 @@ frame and graph.
 - **Result:** `cd packages/graphics-presets && bun test src` and the resolve-setup test: see the reply. No GPU run
   (orchestrator): the smoke's edge counts and costs were taken at the old sharpness values (0.2 to 0.4), so the ultra
   and high frames would sharpen more now; unverified.
+
+### Validation (2026-11-20, Opus re-architect, wave A batch) - FAIL
+
+- **Citations.** `doc-links check` 0 broken.
+- **Oracle.** Mixes re-run (`work/runs/a5e707b-6c213380d4a427fa/modern-wave-a-resolve.result`): `PASS 8/8`; every level
+  fewer hard edges than classic on both poses (front 36895 -> 25895 / 17083 / 12325 / 29583); trace 1 -> 0.67, scene
+  1715x964 on 2560x1440; cap 30.0 fps; scene once per frame in every mix. Memory: ad-hoc on the world_1 sink
+  (`work/t-450/wave-a/cycle-max.out`, `cycle-bisect.out`).
+- **Frames.** `work/t-450/wave-a/sheets/resolve.png`, `resolve-pan.png` (no trail at 3 deg/s), `hud-radar.png` (HUD not
+  jittered, sharpened or lensed under TRAA and max).
+- **Diff.** Scope clean; frame cap leaves the clock (and so the tick count) alone; no per-frame allocation found.
+- **Verdict.** FAIL. TRAA leaks on every switch on and back to classic: +1 render target, +2 textures, +44.2 MB at
+  2560x1440 per round trip (`cycle-bisect.out` `traa` and `rtTraa`: +2, +4, +88473600 over two trips; every other wave A
+  setting returns to 0); three wave-A-max trips: textures 137 -> 182 -> 226 -> 270 MB. Next attempt: free what the
+  temporal stage builds when it is replaced or removed, oracle a Bun lifecycle test plus the round-trip memory read
+  returning to base. Minor: `ultrapan`'s perf carries the `trace` mix's stale trace.
+
+### Attempt 2 (re-architect, 2026-11-20, validator FAIL: TRAA leak)
+
+- **Cause:** the RCAS stage after TRAA/TAAU was `sharpen(encode(node))`; r187 `sharpen` wraps a non-texture input in an
+  `RTTNode` through `convertToTexture` (`SharpenNode.js:284`), and `SharpenNode.dispose` frees its own target, not that
+  input (`SharpenNode.js:260-268`). The `RTTNode`'s render target has a depth attachment by default: one render target,
+  a half-float colour and a 32-bit depth texture, 29.5 + 14.7 = 44.2 MB at 2560x1440, the validator's number. The
+  same pattern sat in the FXAA/SMAA path without FSR 1 (unbuilt by any level). TRAA/TAAU, FSR 1, SMAA and RCAS free
+  their own targets on `dispose` (`TAAUNode.js:670-681`, `FSR1Node.js:455-465`, `SMAANode.js:676`).
+- **Did:** `features/resolve.ts`: every texture a node in the stage reads is made by the stage (`ownedTexture`,
+  colour only, no depth, freed with the stage), never by a three.js node's own `convertToTexture`.
+  `features/resolve.test.ts` (new): for TRAA, TAAU, FSR 1, FSR 1 + SMAA, SMAA and FXAA, every `RTTNode` reachable from
+  the stage's graph is disposed on a rebuild with a new input and on dispose (it fails on the old code for TRAA and
+  TAAU). `graphics-settings.test.ts`: a refused third step (shadows) with every target method present puts the frame
+  and the features back last-first, never runs fog, resolve or lens, and applies no frame cap.
+  `dynamic-resolution.ts`: a mode change starts a new trace (the `ultrapan` stale-trace note). T-457's `markFresh`
+  checked: it holds no resource (a flag over the scene pass's `updateBefore`).
+- **Result:** Bun `features/resolve.test.ts`, `graphics-settings.test.ts`, `dynamic-resolution.test.ts`,
+  `resolve-setup.test.ts`: 30 pass, 0 fail; tsc clean but for the known paraglide errors. Real GPU (`work/t-456/cycle.ts`
+  in this tree, own dev server on 4333, `?feature=resolve`, 2560x1440, nvidia/ampere; log `work/t-456/cycle.out`):
+  baseline 1 render target, 3 textures, 42.19 MB; TRAA on 5 / 9 / 196.88 MB; five classic -> TRAA -> classic round
+  trips each back to 1 / 3 / 42.19 MB; three classic -> TAAU with Dynamic resolution, `forceStep` 1 then 4 (scene pass
+  2227x1252) -> classic, on 6 / 11 / 215.08 MB, each back to 1 / 3 / 42.19 MB; the `resources()` record equal to the
+  baseline every time (programs excluded: compiled once and cached). `PASS resolve cycle summary: 8 round trips back to
+baseline`.
+- **Unverified:** the wave-A-max round trip on a sink (the validator's `cycle-max.js`), left to the batch re-run.
+
+### Validation (second pass) (2026-11-20, Opus re-architect, df026f6) - PASS
+
+- **Oracle.** Ad-hoc, world_1 sink, real GPU (`work/t-450/wave-a/p2/cycle-max.out`): three wave-A-max round trips,
+  renderTargets 14 -> 47 -> 14 and texturesSize 137.38 -> 783.6 -> 137.58 MB each time, programs 56 back to 56; the
+  +4 small textures (0.19 MB) after the first switch, flat afterwards, are the base batch's known residue. The
+  middle-step refusal test (`a refused middle step puts the earlier steps back last-first and never runs the later
+  ones`) and `features/resolve.test.ts` pass; `tsc` clean. `p2-max.result` PASS 12/12 at TRAA.
+- **Diff.** `features/resolve.ts` owns every texture its nodes read (`ownedTexture`, no depth), freed with the stage.
+- **Verdict.** PASS.

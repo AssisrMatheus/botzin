@@ -201,9 +201,10 @@ plan above, this section is the record.
   values return (`world-fog-modern.test.ts`, three rounds).
 - **Materials that fog themselves.** A material marks itself with `markModernFog( material, mark )` (in `userData`, which
   three's material cache key ignores): `fog` (water, interiors, particles, smoke trails: `fog` turned on while the
-  layers draw), `sky` (the skybox: the fog of its ray to the range `R`, times `skyAffect`), `classic-only` (hidden while
-  the layers draw; unused today: the sky's fog bans stay, they draw the mission's fog colour, the distance layer's
-  ambient). The feature traverses the scene once per level change; a material created later waits for the next change.
+  layers draw), `sky` (the skybox and the sky's fog bans: the fog of their ray to the range `R`, all of it at and below the
+  horizon, easing to `skyAffect` at a ray height of `fog.horizonBlend`, `skyFogWeight`), `sky-backdrop` (the sky's backdrop: hidden in
+  Classic, drawn and fogged as `sky` while the layers draw), `classic-only` (hidden while the layers draw; unused). The
+  Modern sky of T-460 (`@pmndrs/sky`'s live mesh) is marked `sky` too. The feature traverses the scene once per level change; a material created later waits for the next change.
 - **Layers.** `world-fog-layers.ts` `FogLayer`, as "One layer" with two differences: the start is a hard step (the ramp
   length is 0, so the closed form and the march agree on it), and the growth is linear. A falloff of 0 switches its side
   off. The seed (`seedFogLook`): the distance layer in the mission's `fogColor` from its fog distance with the density
@@ -222,8 +223,26 @@ plan above, this section is the record.
   `fog.evaluator: volume`; until T-462 the feature draws the march for them and `describe()` reports
   `requested: volume` with the fallback. That is the seam T-462 replaces.
 - **Sun.** The in-scatter reads the scene lighting's `DirectionalLight` itself (`sun.color`, `sun.position`), so the
-  `sky` levers move the lobe with no copy. Henyey-Greenstein computed directly; no table.
-- **Blending.** Opaque and normal or custom blending `c x T + L`; additive `c x T`; multiplicative `( c - 1 ) x T + 1`,
+  `sky` levers move the lobe with no copy. Henyey-Greenstein computed directly; no table. The lobe is zero-mean:
+  `ambient + sunTint x sunColour x sunWeight x ( phase( mu, g ) - 1 / ( 4 pi ) )`, never below 0, seed weight 0.25, so
+  the fog keeps the mission's `fogColor` on average and only glows toward the sun and dims away from it.
+- **Sky join (attempt 2).** The validator found a seam on swamp at `low` to `high`: the ground mist went pale lavender
+  while the sky above the horizon stayed dark grey-blue. Two causes: the added (not zero-mean) lobe of swamp's blue sun
+  (`Sun.color` 0.45 0.4 1 at elevation 170, `swamp.mis:55-57`) lifted the fog far above its `fogColor`, and the sky
+  took only `skyAffect` of the fog at the horizon while the bans kept the Classic colour. Now the box and the bans take
+  all of the fog along a ray at the horizon, so a far ground point and the sky just above it meet in one colour on every
+  map whatever the painted sky (`world-fog-layers.test.ts`, every seeded map, two suns), and the painted sky stays above
+  the blend. The fog's colour itself is the mission's: a multiplier from the sky state (T-460) scales `ambient` and the
+  lobe in `world-fog-modern.ts` `apply` without touching the join.
+- **Below the box (attempt 3).** The validator found a hard line at world_4's horizon at every level: the sky just
+  above (169, 92, 31) against (166, 86, 0) below. The original clears to the fog colour and draws a five-face box
+  clipped at the bans' lower limit (`sky.ts`; the clear `Sky::renderObject`, `sky.cc:619`), so below the bans the frame
+  is the clear colour, which three draws from `scene.background` and no fog node reaches. The sky now has a backdrop, a
+  sphere of the box's half size drawn first in the fog colour, hidden in Classic (`sky-backdrop`), so under the layers
+  that clear colour takes the same `c x T + L` of its ray as the bans above it and the far ground beside it. With
+  Clouds above `classic`, `@pmndrs/sky`'s ground half (73, 27, 0) drew under the horizon instead; marked `sky`, it takes
+  the same fog. Measured: `work/gaps/before` against `work/gaps/after`.
+- **Blending.** Opaque, normal and source-alpha custom blending `c x T + L`; premultiplied (`ONE, ONE_MINUS_SRC_ALPHA`, the water) `c x T + L x alpha`; additive `c x T`; multiplicative `( c - 1 ) x T + 1`,
   read from the material when three builds its shader.
 - **Uniform group.** The layer uniforms are in three's render group. r187's `NodeMaterialObserver.needsRefresh` skips
   the object-group upload of a material with no node properties (a plain `MeshBasicNodeMaterial`) once its properties
@@ -240,15 +259,16 @@ plan above, this section is the record.
 
 ### Levers (the `fog` group, `sky-look.ts`)
 
-| Lever                               | Default | Drives                                                |
-| ----------------------------------- | ------- | ----------------------------------------------------- |
-| `fog.densityScale`                  | 1       | every map layer's density                             |
-| `fog.sunWeightScale`                | 1       | every map layer's sun weight (seed 0.5)               |
-| `fog.anisotropy`                    | 0.6     | every map layer's `g`                                 |
-| `fog.ceiling`, `fog.ceilingFalloff` | 0, 0    | the distance layer's ceiling (0 falloff: height-free) |
-| `fog.skyAffect`                     | 0.35    | the far fog over the skybox                           |
-| `fog.marchSteps`                    | 12      | the march's steps                                     |
-| `fog.underwaterDensityScale`        | 1       | the underwater medium's density                       |
+| Lever                               | Default | Drives                                                 |
+| ----------------------------------- | ------- | ------------------------------------------------------ |
+| `fog.densityScale`                  | 1       | every map layer's density                              |
+| `fog.sunWeightScale`                | 1       | every map layer's sun weight (seed 0.25)               |
+| `fog.anisotropy`                    | 0.6     | every map layer's `g`                                  |
+| `fog.ceiling`, `fog.ceilingFalloff` | 0, 0    | the distance layer's ceiling (0 falloff: height-free)  |
+| `fog.skyAffect`                     | 0.35    | the far fog over the skybox above the horizon band     |
+| `fog.horizonBlend`                  | 0.2     | the ray height over which the sky eases to `skyAffect` |
+| `fog.marchSteps`                    | 12      | the march's steps                                      |
+| `fog.underwaterDensityScale`        | 1       | the underwater medium's density                        |
 
 `fog.colour`, `fog.distanceScale` and `fog.visibleScale` move both models: the distance layer is reseeded from them.
 

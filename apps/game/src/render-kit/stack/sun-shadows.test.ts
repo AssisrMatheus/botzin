@@ -6,11 +6,14 @@
 import { classic } from '@botzin/graphics-presets/preset';
 import { describe, expect, test } from 'bun:test';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
+import { texture } from 'three/tsl';
 import {
   BoxGeometry,
+  DepthTexture,
   HalfFloatType,
   Mesh,
   MeshStandardNodeMaterial,
+  NodeUpdateType,
   PCFShadowMap,
   PerspectiveCamera,
   Scene,
@@ -18,6 +21,7 @@ import {
 } from 'three/webgpu';
 
 import { WORLD_1_SUN } from '../world/world-environment.ts';
+import { ContactShadowNode } from './features/contact-shadows.ts';
 import { shadowLevers } from './features/sun-shadow-params.ts';
 import { CONTACT_SHADOW_ID } from './features/sun-shadows.ts';
 import { createGraphicsSettings } from './graphics-settings.ts';
@@ -195,6 +199,33 @@ describe('the sun shadow in the pipeline', () => {
     settings.set('shadowQuality', 'medium');
     settings.setShadowTuning({ softness: 0.3 });
     expect(pipeline.shadowTuning().softness).toBe(0.3);
+    pipeline.dispose();
+    lighting.dispose();
+  });
+
+  // T-454 attempt 2: registering casters while shadows are off only records the role.
+  test('registering casters at all-classic touches no mesh flag and no material', () => {
+    const { lighting, pipeline } = stage();
+    const extra = new Mesh(new BoxGeometry(), new MeshStandardNodeMaterial());
+    const version = extra.material.version;
+
+    lighting.register(extra, { cast: true, receive: true });
+    expect(extra.castShadow).toBe(false);
+    expect(extra.receiveShadow).toBe(false);
+    expect(extra.material.version).toBe(version);
+    pipeline.dispose();
+    lighting.dispose();
+  });
+
+  // T-454 attempt 2: the contact pass never draws from a material (nested in the scene pass it broke world_4).
+  test('the contact pass has no updateBefore of its own and materials read a plain texture', () => {
+    const { lighting, pipeline } = stage();
+    const node = new ContactShadowNode(texture(new DepthTexture(4, 4)), new PerspectiveCamera(), lighting.sun);
+
+    expect(node.updateBeforeType).toBe(NodeUpdateType.NONE);
+    expect(node.output.isTexture).toBe(true);
+    expect('updateBefore' in texture(node.output) && texture(node.output).updateBeforeType).toBe(NodeUpdateType.NONE);
+    node.dispose();
     pipeline.dispose();
     lighting.dispose();
   });

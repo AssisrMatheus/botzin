@@ -1,12 +1,18 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": [
+    "classic",
+    "low",
+    "medium",
+    "high",
+    "ultra"
+  ],
   "cite": {
     "classic": "The original's water reflection: docs/research/sky-water.md",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+    "high": "T-459 measured (feature:reflect, 2560x1440, RTX 3070, docs/modern-rendering/reflections.md#reflections-as-built-t-459): pyramid march 64 at 0.5 (QuadMesh 0.18 ms, pyramid about 0.09 ms); frame +0.38 ms",
+    "low": "T-459 measured (feature:reflect, 2560x1440, RTX 3070, docs/modern-rendering/reflections.md#reflections-as-built-t-459): sky cube 32 only; frame GPU p50 on-minus-classic +0.02 ms",
+    "medium": "T-459 measured (feature:reflect, 2560x1440, RTX 3070, docs/modern-rendering/reflections.md#reflections-as-built-t-459): linear march 12 steps at 0.5 (QuadMesh 0.085 ms, pre-pass 0.021 ms); frame +0.17 ms",
+    "ultra": "T-459 attempt 2 measured (feature:reflect with Clouds quality high, 2560x1440, RTX 3070, per-pass Inspector timestamps p50, docs/modern-rendering/reflections.md#reflections-as-built-t-459): march 96 iterations at 0.75 with the reflective materials 0.331 ms, depth pyramid 0.20 ms, pre-pass 0.045 ms, planar at 0.25 0.021 ms: 0.59 ms (was 1.35 ms at scale 1, 128 iterations, planar 0.5)"
   },
   "control": "dropdown",
   "id": "reflectionQuality",
@@ -41,9 +47,9 @@
       "reflections.water": "screen"
     },
     "ultra": {
-      "reflections.maxSteps": 128,
-      "reflections.planarScale": 0.5,
-      "reflections.scale": 1,
+      "reflections.maxSteps": 96,
+      "reflections.planarScale": 0.25,
+      "reflections.scale": 0.75,
       "reflections.skyCubeSize": 128,
       "reflections.water": "screen+planar"
     }

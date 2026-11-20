@@ -26,6 +26,7 @@ import {
   vec4
 } from 'three/tsl';
 import {
+  BackSide,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -37,6 +38,7 @@ import {
   type Node,
   OneFactor,
   OneMinusSrcAlphaFactor,
+  SphereGeometry,
   SrcAlphaFactor,
   SRGBColorSpace,
   type Texture,
@@ -62,6 +64,8 @@ import { markModernFog } from './world-fog-layers-node.ts';
 /** Sky meshes draw before everything else: the opaque list sorts by `renderOrder` first. */
 const SKY_RENDER_ORDER = -1000;
 const BAN_RENDER_ORDER = -990;
+/** The Modern fog's backdrop draws first of all, where the Classic frame shows the clear colour. */
+const BACKDROP_RENDER_ORDER = -1010;
 
 /** The fog colour in three.js's working space, from the sRGB-encoded values the mission and `glColor3ub` use. */
 export const fogColor = (rgb: readonly [number, number, number]) =>
@@ -466,6 +470,9 @@ export const createSky = ({
   banMaterial.depthTest = false;
   banMaterial.depthWrite = false;
   banMaterial.fog = false;
+  // T-455: under the Modern fog the bans (box texel and fog colour) take the same horizon fog as the box, so the
+  // Classic fog colour never shows as a band against the layer fog.
+  markModernFog(banMaterial, 'sky');
   banMaterial.side = DoubleSide;
   banMaterial.toneMapped = false;
 
@@ -477,10 +484,36 @@ export const createSky = ({
 
   // Dev inspector switches: a layer the inspector hides stays hidden whatever the camera height says.
   const layers = { bans: true, box: true, clouds: true };
+  // T-455 attempt 3: the backdrop. The original clears to the fog colour and draws the box without a bottom (five faces,
+  // clipped at the bans' lower limit), so below the bans the frame is the clear colour (`scene.background`). Under the
+  // Modern fog that clear colour stayed the mission's `fogColor` while the fogged ground and the fogged bans just above
+  // took the layer fog: world_4's horizon stepped from (169, 92, 31) above to (166, 86, 0) below at every level
+  // (`work/gaps/before`). The backdrop is that clear colour as a sphere around the camera, hidden in Classic (nothing
+  // in the Classic frame changes) and fogged as the sky by the Modern fog (`sky-backdrop`), so what lies below the box
+  // takes the same `c x T + L` of its ray as the bans and the far ground.
+  // spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
+  const backdropGeometry = new SphereGeometry(half, 32, 16);
+  const backdropMaterial = new MeshBasicNodeMaterial();
+
+  backdropMaterial.colorNode = vec4(color, 1);
+  backdropMaterial.depthTest = false;
+  backdropMaterial.depthWrite = false;
+  backdropMaterial.fog = false;
+  backdropMaterial.side = BackSide;
+  backdropMaterial.toneMapped = false;
+  backdropMaterial.visible = false;
+  markModernFog(backdropMaterial, 'sky-backdrop');
+
+  const backdrop = new Mesh(backdropGeometry, backdropMaterial);
+
+  backdrop.name = 'sky:backdrop';
+  backdrop.renderOrder = BACKDROP_RENDER_ORDER;
+  backdrop.frustumCulled = false;
+
   const group = new Group();
 
   group.name = 'sky';
-  group.add(box, bans);
+  group.add(backdrop, box, bans);
 
   // The last ban values the mesh was built for (NaN until the first build); the mesh is rebuilt on a change only.
   let lastLower = Number.NaN;
@@ -566,8 +599,10 @@ export const createSky = ({
     dispose: () => {
       geometry.dispose();
       banGeometry.dispose();
+      backdropGeometry.dispose();
       boxMaterial.dispose();
       banMaterial.dispose();
+      backdropMaterial.dispose();
     },
     /**
      * Centres the sky on the camera (three.js coordinates, so the Torque height is `y`) and re-fogs for its height. With the

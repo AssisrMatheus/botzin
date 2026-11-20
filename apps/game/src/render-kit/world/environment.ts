@@ -26,7 +26,12 @@ import { skyCloudParams } from '../stack/sky-cloud-params.ts';
 import { cloudLayerCount } from '../stack/sky-cloud-rules.ts';
 import { createSky, realFogColor } from '../stack/sky.ts';
 import { skyManifestRoute } from './map-environment.ts';
-import { buildDepthMaps, emptySquareMask } from './water-depth.ts';
+import { liquidKindOf } from '../stack/features/liquids/liquid-params.ts';
+import {
+  buildDepthMaps,
+  emptySquareMask,
+  terrainHeightAt
+} from './water-depth.ts';
 import { frameFilter } from './water-liquid.ts';
 import { fluidAcceptedBlocks } from './water-mask.ts';
 import { createWater } from './water.ts';
@@ -283,6 +288,11 @@ export const loadEnvironment = async ({
   });
   // A map with no `WaterBlock` (`deadcolony`) draws no water; every other block gets its own mesh, material and bounds.
   const waters: ReturnType<typeof createWater>[] = [];
+  // The terrain under the water, for the Modern liquids' metric depth texture (T-461; built only when a level asks).
+  const empty = emptySquareMask(terrain.emptySquares);
+  /** The terrain height at a fluid-space point. */
+  const bedHeight = (x: number, y: number) =>
+    terrainHeightAt(heights, empty, x, y, terrain.squareSize);
 
   for (const desc of waterDescs) {
     const surface = waterTextures.get(desc.surfaceTexture);
@@ -294,17 +304,20 @@ export const loadEnvironment = async ({
 
     waters.push(
       createWater({
+        bedHeight,
         // Only the blocks the original's accept mask keeps (`water-mask.ts`).
         blocks: fluidAcceptedBlocks(heights, desc, terrain.squareSize),
         // The single-texture path (`UseDepthMask 0`) builds no depth maps.
         depthMaps: desc.useDepthMap
           ? buildDepthMaps(
               heights,
-              emptySquareMask(terrain.emptySquares),
+              empty,
               desc,
               terrain.squareSize
             )
           : undefined,
+        // T-461: water, acid (metalworld_2's green block) or lava, for the Modern liquids.
+        kind: liquidKindOf(desc.liquidType, desc.surfaceTexture),
         params: desc,
         reach: skyDesc.visibleDistance * skyDesc.visibleDistanceMod,
         scene: { fog, sunDirection },
@@ -367,6 +380,13 @@ export const loadEnvironment = async ({
       sky.group,
       ...waters.map((water) => water.mesh)
     ] satisfies Object3D[],
+    /** The Modern liquid hook of every block (T-461). */
+    liquids: waters.map((water) => water.liquid),
+    /** What the reflection feature attaches (T-459): the sky its cube renders, and every block's reflection hook. */
+    reflections: {
+      sky: [sky.group] satisfies Object3D[],
+      surfaces: waters.map((water) => water.reflection)
+    },
     /** What the dev inspector moves: the sky's layers and ban colour, and each block's flow, wave height and opacity. */
     tuning: {
       sky: {

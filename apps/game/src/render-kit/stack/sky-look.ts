@@ -109,6 +109,10 @@ export const fogLookLevers = defineLevers(
       cite: "scales the mission's `Sky.fogDistance`, where the haze starts (1 = the mission's; T-452)",
       number: [1, 0, 4, 0.05]
     },
+    horizonBlend: {
+      cite: "Modern fog: the sky ray height (sine of its elevation) over which the skybox's fog eases from all of it at the horizon to `skyAffect`, so fogged ground and sky meet without a seam (fog.md 'Sky'; T-455)",
+      number: [0.2, 0.01, 1, 0.01]
+    },
     marchSteps: {
       cite: "Modern fog: the per-fragment march's steps at `medium` (and `high`/`ultra` until the fog volume), 4 to 16 (fog.md 'Parameters'; T-455)",
       number: [12, 4, 16, 1]
@@ -118,7 +122,7 @@ export const fogLookLevers = defineLevers(
       number: [0.35, 0, 1, 0.05]
     },
     sunWeightScale: {
-      cite: "Modern fog: scales every map layer's sun in-scatter weight (1 = the seeded 0.5; T-455)",
+      cite: "Modern fog: scales every map layer's sun in-scatter weight (1 = the seeded 0.25, a zero-mean lobe; T-455)",
       number: [1, 0, 10, 0.1]
     },
     underwaterDensityScale: {
@@ -311,6 +315,7 @@ export const fogTuningOf = (
   ceiling: params.ceiling,
   ceilingFalloff: params.ceilingFalloff,
   densityScale: params.densityScale,
+  horizonBlend: params.horizonBlend,
   marchSteps: params.marchSteps,
   skyAffect: params.skyAffect,
   sunWeightScale: params.sunWeightScale,

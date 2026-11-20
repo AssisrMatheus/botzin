@@ -331,6 +331,13 @@ export const DERIVED = [
   'scenePass.velocity'
 ] as const;
 
+/** The Liquid levels whose water reads the pre-pass depth (refraction, absorption thickness, shore foam). */
+const DEPTH_LIQUIDS: ReadonlySet<ParamValue> = new Set([
+  'high',
+  'medium',
+  'ultra'
+]);
+
 /** Computes the derived parameters: the pre-pass at its largest consumer's scale, the pyramid, the MRT attachments. */
 export const derive = (
   params: ReadonlyMap<string, ParamValue>
@@ -346,7 +353,10 @@ export const derive = (
     params.get('ao.kind') === null ? 0 : numberOf('ao.scale'),
     numberOf('shadows.contactScale') > 0 ? 1 : 0,
     SCREEN_REFLECTIONS.has(reflections) ? numberOf('reflections.scale') : 0,
-    params.get('lights.mode') === 'buffer' ? 0.5 : 0
+    params.get('lights.mode') === 'buffer' ? 0.5 : 0,
+    // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+    // The water's refraction rejection, thickness and shore foam read the scene depth from `medium` up (T-461).
+    DEPTH_LIQUIDS.has(params.get('water.level') ?? null) ? 0.5 : 0
   );
 
   return {

@@ -121,7 +121,11 @@ const rig = (events: Events, failing?: Failing) => {
 
       return 'none' as const;
     },
+    /** Fake: the liquid blocks (T-461). */
+    liquids: [],
     objects: [new Object3D()],
+    /** Fake: the reflection parts (T-459). */
+    reflections: { sky: [], surfaces: [] },
     tuning: { sky: { layers: { box: true, clouds: true } } }
   };
   /** Fake: group. */
@@ -215,10 +219,20 @@ const rig = (events: Events, failing?: Failing) => {
           sunDirection: [0, 0, 1]
         },
         pipeline: {
+          /** Fake: the liquids feature (T-461); attaching returns its detach. */
+          liquids: {
+            /** Fake: attach, returning its detach. */
+            attach: () => () => undefined
+          },
           /** Fake: the local lights' static emitters (T-463). */
           localLights: {
             /** Fake: setStatics. */
             setStatics: () => undefined
+          },
+          /** Fake: the reflection feature (T-459); attaching returns its detach. */
+          reflections: {
+            /** Fake: attach, returning its detach. */
+            attach: () => () => undefined
           },
           /** Fake: setFeatures. */
           setFeatures: (next: unknown) => {

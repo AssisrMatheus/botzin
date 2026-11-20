@@ -71,10 +71,16 @@ export const featureModules = {
   caster: () => import('./caster.ts'),
   /** A sightline over a height drop and a water body, with probe panels (the Modern fog phase, T-455). */
   fog: () => import('./fog.ts'),
+  /** A red block, a slab overhang and a closed test box on a flat grey block (the probe GI phase, T-464). */
+  gi: () => import('./gi.ts'),
   /** Checker boards at three depths, glowing spheres and a circling block (the output and lens phase, T-457). */
   lens: () => import('./lens.ts'),
   /** A night-lit ground, local lights from a held explosion, a projectile, an item, and a self-lit lava patch (T-463). */
   lights: () => import('./lights.ts'),
+  /** A lake over a sloping bed with a pole and a wading bot, and acid and lava pools (the Modern liquids phase, T-461). */
+  liquids: () => import('./liquids.ts'),
+  /** Still water under a bright sky, a pole, a bot and metal and glass on the shore (the Modern reflection phase, T-459). */
+  reflect: () => import('./reflect.ts'),
   /** Thin high-contrast geometry and alpha-tested grilles against the sky, with a camera pan lever (T-456, anti-aliasing). */
   resolve: () => import('./resolve.ts'),
   /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */

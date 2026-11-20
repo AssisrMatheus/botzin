@@ -329,3 +329,7 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   medium), T-456 resolve and resolution (MSAA+FSR 1, SMAA, TAAU, TRAA, RCAS sharpness, dynamic resolution, frame
   cap). Narrow smokes only; the wave's batch validator (with T-452's second pass) is owed. Running: T-457 output and
   lens, T-460 sky and clouds, T-458 ambient and AO, T-459 reflections.
+- 2026-11-20: **Modern rendering session 1 paused by the owner.** On `modern-rendering` (`aa62e55`): T-451, T-452,
+  T-453, T-456, T-457 done; T-454 and T-455 open with one gap each; T-458, T-459, T-460 built and merged, not
+  validated. Paused on their own branches as WIP: T-461 liquids, T-463 local lights and emissives, T-464 probe GI.
+  Not started: T-462, T-465, T-466. Handoff: `handoff/2026-11-20-modern-rendering-1.md`.

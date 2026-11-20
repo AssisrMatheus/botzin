@@ -167,12 +167,14 @@ describe('the graphics lever group and console commands', () => {
       createGraphicsSettings({ target: fakeTarget() })
     );
 
-    // GI high over Classic baked lighting: reported not built, and its probes adapted off by the rule.
-    expect(commands.set('giQuality', 'high')).toContainEqual({
-      kind: 'not-built',
-      setting: 'giQuality',
-      value: 'high'
-    });
+    // GI high over Classic baked lighting: built since T-464, so its probes are reported adapted off by the rule.
+    expect(commands.set('giQuality', 'high')).toContainEqual(
+      expect.objectContaining({
+        kind: 'adapted',
+        param: 'gi.kind',
+        rule: 'gi-probes-need-realtime-sun'
+      })
+    );
     expect(commands.params()['gi.kind']).toBeNull();
     expect(commands.get('giQuality')).toBe('high');
     expect(commands.set('giQuality', 'epic')).toHaveProperty('error');
@@ -240,5 +242,67 @@ describe('the output and lens settings (T-457)', () => {
     refuse = false;
     expect(settings.applyToAll('classic')).toEqual([]);
     expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
+  });
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#levers
+describe('the ordered settings steps (T-456 attempt 2)', () => {
+  test('a refused middle step puts the earlier steps back last-first and never runs the later ones', () => {
+    const order: string[] = [];
+    let refuse = false;
+    /** A target method that records its step's name and returns nothing. */
+    const record = (name: string) => () => {
+      order.push(name);
+
+      return undefined;
+    };
+    const capped: (null | number)[] = [];
+    const target = {
+      setFeatures: record('features'),
+      setFog: record('fog'),
+      setFrame: record('frame'),
+      setLens: record('lens'),
+      setResolve: record('resolve'),
+      /** The third step; refuses on demand. */
+      setShadows: () => {
+        order.push('shadows');
+
+        return refuse ? new Error('shadows refused') : undefined;
+      }
+    };
+    const settings = createGraphicsSettings({ target });
+
+    settings.attachFrameCap((fps) => capped.push(fps));
+    order.length = 0;
+    capped.length = 0;
+    refuse = true;
+    expect(
+      settings.setMany({ limitFps: true, shadowQuality: 'high' })
+    ).toBeInstanceOf(Error);
+    expect(order).toEqual([
+      'features',
+      'frame',
+      'shadows',
+      'frame',
+      'features'
+    ]);
+    // The frame cap is applied only after every step succeeded; the kept choice is unchanged.
+    expect(capped).toEqual([]);
+    expect(settings.get('limitFps')).toBe(false);
+
+    refuse = false;
+    order.length = 0;
+    expect(
+      settings.setMany({ limitFps: true, shadowQuality: 'high' })
+    ).not.toBeInstanceOf(Error);
+    expect(order).toEqual([
+      'features',
+      'frame',
+      'shadows',
+      'fog',
+      'resolve',
+      'lens'
+    ]);
+    expect(capped).toEqual([60]);
   });
 });

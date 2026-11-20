@@ -22,10 +22,10 @@
      least 10. Every variant's `pipeline.stages` in `perf.<variant>.json` is exactly its own (all-classic: `scene`,
      `output`), and the `scene` pass runs once per frame in every variant. The worker views every variant frame.
   4. The ADR 0051 comparison: `bun run e2e/modern.ts --scenes sink:world_1 --poses bot --no-triggers --perf-frames 60
-     --variants work/t-457/tone-variants.json` ends `PASS modern summary`; its all-classic `bot.png` against T-453's
+--variants work/t-457/tone-variants.json` ends `PASS modern summary`; its all-classic `bot.png` against T-453's
      (`work/wt/modern/work/t-453/classic/sink-world_1/bot.png`) differs only on animated parts. GPU on-minus-off
      per level is read from `variants.json` and written into the level files' `cite`.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-453
 
 Variants file (`work/t-457/variants.json`): `off`; `bloom` (Bloom intensity 1); `tone-modern` (Shadow quality low: the real-time model and the ADR 0051 curve); `dof-medium`, `dof-high`, `dof-ultra`
@@ -107,3 +107,64 @@ None.
 - **Found, not fixed:** in the real-time model a `MeshStandardNodeMaterial` with an HDR `emissiveNode` draws light blue
   (T-450 Questions); the worktree dev server does not reload edits (T-450 Questions).
 - **Next:** the validator.
+
+### Validation (2026-11-20, Opus re-architect, wave A batch) - FAIL
+
+- **Citations.** `doc-links check` 0 broken; ADR 0051 Proposed (owner acceptance pending).
+- **Oracle.** Lens variants re-run (`work/runs/a5e707b-6c213380d4a427fa/modern-wave-a-lens.result`, `PASS 3/3`) and
+  `e2e/modern-lens-frames.ts`: dof near/focus/far 0.04/1.00/0.10, 0.10/1.00/0.16, 0.12/1.00/0.19; motion smear 0.30 (off
+  0.03); aberration 4 px; distortion 0.946 / 0.982; FOV 0.700; bloom halo +48; every variant's stages its own; scene once
+  per frame. Live stage order on the sinks matches frame.md. Sinks: `.../modern-batch-wave-a-max.result`,
+  `.../modern-wave-a-iso.result`.
+- **Frames.** `work/t-450/wave-a/sheets/lens.png`, `iso-world_1-bot.png`, `bot-crop2-world_1.png`, `max-*.png`.
+- **Diff.** Scope clean; camera taste is presentation only; no per-frame allocation found.
+- **Verdict.** FAIL. (1) The light-blue emissive is this task's: `features/output-transform.ts` applies the Lottes curve
+  to channels above `whitePoint` (hdrMax 1) without clamping them to it, and with contrast 1.08 and shoulder 1.48 the
+  curve falls above 1. The glow (1, 0.55, 0.2) x 6 x 0.7 gives (0.668, 0.849, 0.992), sRGB (212, 237, 254) by
+  arithmetic, (213, 237, 254) measured on `wave-a/lens/feature-lens/front.tone-modern.png`. Every highlight above white
+  darkens and inverts its hue (sun-side sky, explosions, lava). Fix it here, not in T-463; oracle: a Bun test that the
+  curve is monotonic and reaches 1 for inputs above hdrMax, and the glow spheres orange-white in `tone-modern`.
+  (2) Motion blur on a still sink frame turns the bot's name tag into an opaque light box and drops its health bar
+  (`wave-a/iso/sink-world_1/bot.motion.png` against `bot.shadows.png`). Ultra depth of field measured 2.3 ms on the sinks,
+  3.1 ms in the lens scene (cite 2.46).
+
+### Attempt 2 (re-architect, 2026-11-20, after the wave-A validator)
+
+- **Did:** (1) `output-transform.ts` holds each channel at `tone.whitePoint` before the Lottes curve (it falls past
+  white: 0.96 at 1.5, 0.68 at 4), so highlights burn to white instead of darkening and turning blue; `tone-params.ts`
+  `modernTone` is its CPU twin, and `tone-params.test.ts` pins it: each channel rises or holds over 0..16, reaches 1
+  past the white point, equal channels stay equal, the glow (1, 0.55, 0.2) x 6 keeps its channel order. (2) Cause of
+  the name-tag box: the world-space HUD in the scene pass (`hud/world-labels.ts` sprites, `hud/nameplate.ts` bars) is
+  placed by vertex nodes that `VelocityNode` does not follow, so it wrote wrong velocity on still frames (seen in the
+  `frame.view velocity` debug view: a solid box at the tag). New `features/hud-velocity.ts`: while the scene pass
+  writes MRT velocity (`pipeline.setFrame`), those materials carry `mrtNode = mrt({ output, velocity: vec4(0,0,0,
+output.a) })`, so covered pixels hold zero motion under their blending; none carries it in Classic (test
+  `hud-velocity.test.ts`). (3) Depth of field: the bokeh's blur targets at `scale / 2` of the output (ultra half, as
+  r187 builds them; high a quarter) and its near-field CoC Gaussian at the same size; the full-size override is gone.
+  Docs: ADR 0051 (the white-point hold), `lens-effects.md` (screen-anchored draws, depth-of-field levels, before and
+  after), `depthEffects.json` cites.
+- **Result:** tests: `bun test src/render-kit/stack src/scenes/match e2e/modern-lens-frames.test.ts` 1444 pass, 0 fail
+  (`work/t-457/a2-tests.log`, before the depth-of-field change; `pipeline-lens.test.ts` re-run after it, 5 pass);
+  `tsc` clean in the files touched (one error in `resolve.test.ts`, T-456's, untouched); doc-links 0 broken. Real GPU
+  (nvidia/ampere, port 4334): world_4 sink, poses `bot` and `liquid` plus the explosion, Shadow quality low, bloom 1,
+  motion blur 1, `PASS modern summary: 3/3` (`work/t-457/a2-world4.log`); frames viewed (`work/t-457/a2-world4-sheet.png`,
+  `a2-tag.png`): lava orange and yellow, nothing blue or darkened, the name tag and its health bar intact. Lens scene
+  (`work/t-457/a2-lens2.log`, 3/3): the glow spheres white-hot, sRGB (255, 255, 255) at their centres with a warm halo
+  (`a2-glow.png`); depth of field own passes medium 0.37, high 0.52, ultra 0.67 ms (attempt 1: 0.70, 1.57 + 0.6,
+  2.46 + 0.6).
+- **Unverified:** motion blur under a moving camera with the tags (only still frames); a temporal resolve with the HUD
+  override (it writes zero velocity there too, which TRAA should reproject correctly; not run); the depth-of-field
+  frame measures after the size change (not re-run; frames of `a2-lens2` hold the variants); the sinks other than
+  world_4.
+
+### Validation (second pass) (2026-11-20, Opus re-architect, df026f6) - PASS
+
+- **Oracle.** `work/runs/df026f6-6f6a8cb44b679662/p2-lens.result` (3/3) with `e2e/modern-lens-frames.ts`: every measure
+  passes (dof 0.04/1/0.10, 0.10/1/0.14, 0.10/1/0.16; smear 0.26 against 0.014; aberration 4 px; distortion 0.946/0.982;
+  FOV 0.700; bloom halo +48); `p2-max.result` 12/12. Bun tests (`tone-params`, `hud-velocity`) and `tsc` clean.
+- **Frames.** `work/t-450/wave-a/p2/lens-sheet.png`: glow spheres (255,255,254), were (213,237,254); `max-w4.png`: lava
+  orange and yellow, nothing blue or darkened; `explosion-w1.png`: white core, the same lilac fringe as before;
+  `w1-max-bot.png` and `pan-tag.png`: name tag and health bar intact with motion blur 1, still and under a camera pan of
+  about 20 degrees per second.
+- **Measured.** Ultra depth of field on the sinks 0.79 to 1.01 ms (was 2.30 to 2.35); 1.73 ms in the lens scene.
+- **Verdict.** PASS.

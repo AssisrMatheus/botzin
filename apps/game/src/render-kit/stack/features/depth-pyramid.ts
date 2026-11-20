@@ -68,7 +68,10 @@ class DepthPyramidNode extends Node {
   /** The pyramid; resized with the pre-pass. */
   readonly pyramid: StorageTexture;
 
-  /** The texture node readers use (`load(coord).level(l)`). */
+  /**
+   * The texture node readers keep in their graph (it runs the reduction). Read texels with `textureLoad( node.value,
+   * coord, level )`: r187 `PassTextureNode.clone` drops the coordinate of `node.load( coord ).level( l )` (T-459).
+   */
   readonly textureNode: TextureNode;
 
   private height = 0;

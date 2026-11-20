@@ -40,7 +40,12 @@ phases, with every graphics setting a lever that will later be a user setting.
 - **Target: about 70 to 80 fps at 2560x1440 on the host (RTX 3070) with everything at its highest level**, shadows
   allowed at medium to high (replaces the 60 fps all-on rule's number in `frame.md`).
 - **Reflections are not only for water (owner, 2026-11-20):** metal, glass and other reflective materials reflect
-  too, by an amount T-459 decides per material from the original's data (environment-mapped materials first).
+  too, by an amount T-459 decides per material. The original's data (environment-mapped materials) is a hint, not
+  the gate: where it has none, the phase improvises and adds reflection where it applies, as authored Modern look
+  values.
+- **Classic code may change, its result may not (owner, 2026-11-20):** a phase may change Classic bindings and code
+  when the Classic preset (every setting at `classic`) still looks and behaves exactly the same; it proves it with a
+  before/after all-`classic` frame.
 - **Allocation:** canvas rule of `AGENTS.md`; profiled only between grouped phases, never blocking a phase.
 
 ## Settings (levers now, user settings later)
@@ -146,10 +151,9 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
   A rule `ambient-needs-realtime-lighting` in `packages/graphics-presets/src/rules.ts` (outside the phase's write paths)
   would report it; the pre-pass the AO level derives is then built for nothing. Answered: written in T-458 attempt 2.
 
-- 2026-11-20 (T-457): in the real-time lighting model a `MeshStandardNodeMaterial` with an HDR `emissiveNode` (the
-  `lens` feature's glowing spheres) draws light blue instead of its emission, with the curve or without it; the baked
-  model draws it. Left to T-463 (emissives) or a T-453 follow-up: the port's own glowing materials may not use
-  `emissiveNode`, so the match may not show it.
+- 2026-11-20 (T-457): ~~in the real-time lighting model an HDR emissive draws light blue~~ Answered by the wave-A
+  validator: it was T-457's own curve, which fell past white; fixed in T-457 attempt 2 (ADR 0051, the white-point
+  hold).
 - 2026-11-20 (T-457): the dev server in a `work/wt/*` worktree does not reload edited modules (Vite's watcher appears
   to ignore paths under `work/`); restart it after an edit. The harnesses start their own server and are unaffected.
 
@@ -236,3 +240,17 @@ buffers, the sky ambient (hemisphere, SH9 anchored to the mission, a `SkyRadianc
 SSAO/GTAO on the `lighting` seam, `getShadow` chaining, `?feature=ambient`. Narrow real-GPU smoke PASS at two mixes;
 the batch run covers the rest. READY FOR VALIDATION; details, questions and the unverified list in
 [`T-458`](T-458-modern-ambient-and-ao.md).
+
+### T-459 (re-architect, 2026-11-20)
+
+Reflections built: the reflection hook on every liquid surface (lava excluded), the sky cube source over the map's
+Classic sky, the linear and depth-pyramid marches in one reduced-scale pass, the planar fallback at `ultra`, and (owner
+addition) reflective shape and interior materials by an authored class table with sky cube at `low` to `high` and the
+shared march at `ultra`; `reflections` levers, `?feature=reflect` with its frame check. Narrow real-GPU smoke 10/10 PASS
+(frame on minus classic: +0.02, +0.17, +0.38, +0.98 ms). READY FOR VALIDATION; details, shared files and the
+unverified list in [`T-459`](T-459-modern-reflections.md).
+
+Attempt 2 (after merging `modern/ambient`): the reflections sample T-460's `skyCube` above Clouds `classic`; worn metal
+down to a faint tint; `ultra` cut to scale 0.75, 96 iterations, planar 0.25 (0.59 ms per-pass sum, inside 1.0 ms);
+the r187 `PassTextureNode.clone` fix also in `frame-view.ts`.
+

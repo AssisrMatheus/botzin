@@ -108,6 +108,15 @@ panel's centre from a 960-pixel-wide frame and compares it with the CPU evaluato
 per channel), and checks the fog grows with distance and, under a height term, thins on the high row. Poses
 `sightline` and `valley`.
 
+`reflect` (T-459, [`reflections.md`](../../../modern-rendering/reflections.md#reflections-as-built-t-459)): a still water
+body (the Classic water material, single-texture path, no waves) under a bright camera-centred gradient dome, a lakebed,
+and a shore shelf with a red 8 m pole, a yellow box, the match's bot, a `metalplate4` sphere and a tilted `WIND-OWA` pane
+(classed by name like map materials). It attaches the water and the dome to `pipeline.reflections`. Poses `low` (eye
+2.5 m over the water) and `edges`. Its check reads a 960-pixel-wide frame: the pole's red in the water at the analytic
+mirror pixel and the end of its red run within 8 rows of the mirrored top (at the levels that march; none elsewhere), no
+black pixel and no row step above 6 levels in the bottom 6 % and the side columns of the water, and each reflective
+material's luminance against the same frame with `materialAmount` 0 (sphere at least 1 level, pane 3; none in Classic).
+
 `resolve` (T-456): the anti-aliasing worst cases against the sky, unlit so every lighting level draws them alike:
 two poles and twelve wires 1 to 6 cm thick (sub-pixel at the `far` pose), eight bars 2 to 30 degrees off the
 horizontal, a lattice of light bars, and two alpha-tested grilles of round holes (one turned 45 degrees). Poses
@@ -132,19 +141,19 @@ restores the mission's look). Every value is relative to the map's own, so the d
 reset returns to it. They drive only what exists today; the Modern phases extend the same groups (T-460 the sky state,
 T-465 the weather). Nothing reads or writes the simulation.
 
-| Lever                                                                                                                                | Drives today                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `sky.azimuthOffset`, `sky.elevationOffset`                                                                                           | the sun direction (`setSunLight`: DTS shading and the lights; the baked terrain light stays)                    |
-| `sky.sunColour`, `sky.sunIntensity`                                                                                                  | the sun colour, multiplied and scaled                                                                           |
-| `sky.ambientColour`, `sky.ambientIntensity`                                                                                          | the ambient term                                                                                                |
-| `sky.groundShare`                                                                                                                    | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky                   |
-| `sky.cloudCover`                                                                                                                     | the cloud layers' alpha scale (0 hides them)                                                                    |
-| `sky.cloudSpeed`                                                                                                                     | the cloud layers' scroll speed scale                                                                            |
-| `sky.turbidity`                                                                                                                      | Modern sky only (T-460): the `@pmndrs/sky` Mie scale; a write re-bakes the sky                                  |
+| Lever                                                                                                                                | Drives today                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sky.azimuthOffset`, `sky.elevationOffset`                                                                                           | the sun direction (`setSunLight`: DTS shading and the lights; the baked terrain light stays)                                                                    |
+| `sky.sunColour`, `sky.sunIntensity`                                                                                                  | the sun colour, multiplied and scaled                                                                                                                           |
+| `sky.ambientColour`, `sky.ambientIntensity`                                                                                          | the ambient term                                                                                                                                                |
+| `sky.groundShare`                                                                                                                    | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky                                                                   |
+| `sky.cloudCover`                                                                                                                     | the cloud layers' alpha scale (0 hides them)                                                                                                                    |
+| `sky.cloudSpeed`                                                                                                                     | the cloud layers' scroll speed scale                                                                                                                            |
+| `sky.turbidity`                                                                                                                      | Modern sky only (T-460): the `@pmndrs/sky` Mie scale; a write re-bakes the sky                                                                                  |
 | `sky.atmosphereSun`                                                                                                                  | on (default): a lever-moved sun's colour through the atmosphere, `Sun.color x T(0, mu) / T(0, mu0)` (T-460); the mission's elevation keeps the mission's colour |
-| `fog.distanceScale`, `fog.visibleScale`, `fog.colour`                                                                                | the fog model's start, end and colour (`setFog`); the Modern distance layer is reseeded from them               |
-| `fog.densityScale`, `sunWeightScale`, `anisotropy`, `ceiling`, `ceilingFalloff`, `skyAffect`, `marchSteps`, `underwaterDensityScale` | the Modern layer fog only (T-455, [`fog.md`](../../../modern-rendering/fog.md#levers-the-fog-group-sky-lookts)) |
-| `weather.windOverride`, `weather.windAzimuth`, `windSpeed`                                                                           | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow)                    |
+| `fog.distanceScale`, `fog.visibleScale`, `fog.colour`                                                                                | the fog model's start, end and colour (`setFog`); the Modern distance layer is reseeded from them                                                               |
+| `fog.densityScale`, `sunWeightScale`, `anisotropy`, `ceiling`, `ceilingFalloff`, `skyAffect`, `marchSteps`, `underwaterDensityScale` | the Modern layer fog only (T-455, [`fog.md`](../../../modern-rendering/fog.md#levers-the-fog-group-sky-lookts))                                                 |
+| `weather.windOverride`, `weather.windAzimuth`, `windSpeed`                                                                           | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow)                                                                    |
 
 `sky.cloudCover` and `sky.cloudSpeed` are read by the sky in every scene; at their defaults (1) the match draws bit for
 bit as before. The scene's own group `sink` holds `sink.pose` (a pose name, or `match`), and the triggers
@@ -175,7 +184,8 @@ sinks and `feature:caster`) at `--size` (default 2560x1440) with `--settings` (a
 all-classic) and `--levers` (JSON for `levers.setMany`), takes one frame per pose (`--poses a,b` for some; `--no-triggers` skips the
 trigger frames) (the sink adds `explosion`, and
 `strike` on a storm map) with the DOM over the canvas hidden, checks each is drawn (`modern-frames.ts`: mean luma at
-least 12 and at least half the pixels not dark), fires the triggers through the `sink` levers, records a feature's own `check()` as `check.json` (one verdict), then writes the perf
+least 12, at least half the pixels not dark, and a luma standard deviation of at least 1, so a flat one-colour canvas
+fails), fires the triggers through the `sink` levers, records a feature's own `check()` as `check.json` (one verdict), then writes the perf
 snapshot over `--perf-frames` frames (default 300) and checks it complete. `--compare-classic` opens a Classic match at
 the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
 Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on
@@ -212,6 +222,7 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
 - `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature and its frame check
+- `apps/game/src/scenes/match/validation/features/reflect.ts` the reflection feature scene
 - `apps/game/src/scenes/match/validation/features/resolve.ts` the anti-aliasing feature (T-456)
 - `apps/game/src/scenes/match/validation/features/ambient.ts` the ambient feature and its frame check (T-458)
 - `apps/game/src/scenes/match/validation/features/lens.ts` the output and lens feature (T-457)

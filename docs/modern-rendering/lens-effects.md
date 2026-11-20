@@ -15,7 +15,8 @@ presentation: nothing here is read by the simulation, the aim maths or the HUD.
   all-classic leaves today's graph untouched: no stage, no target, no uniform.
 - **Taste, not quality.** Except Depth effects, these are taste settings: every Modern level holds the same default
   and the player moves the slider or check ([`quality-tiers.md`](quality-tiers.md), "Reasoning"). Depth effects is a
-  quality dropdown because its levels differ in cost (a cheap blur, then bokeh at half and full size).
+  quality dropdown because its levels differ in cost (a cheap blur, then bokeh with its blurs at a quarter and at half
+  size).
 - **Where each effect sits** follows the reference and the usual engine order: depth of field and motion blur work on
   the linear HDR image after the resolve (anti-aliased, at output size) and before bloom, so a blurred highlight still
   blooms; the tone curve is in `output`; the grade and the lens (distortion, chromatic aberration) are in `display`,
@@ -69,13 +70,17 @@ after it, 0 inside (`d` the view depth). The cheap level blurs by `smoothstep(0,
 `-s` to r187's `dof()` as its view Z with focus 0 and focal length 1, so its own near and far fields follow the same
 rule (`DepthOfFieldNode.js:377-381`: `CoC = smoothstep(0, focalLength, |-viewZ - focus|)`).
 
-| Level     | `dof.kind`, `dof.scale` | Technique                                                                                                                                                                                         |
-| --------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `classic` | off                     | no stage                                                                                                                                                                                          |
-| `low`     | off                     | no stage                                                                                                                                                                                          |
-| `medium`  | `gaussian`, 0.5         | r187 `gaussianBlur()` at half resolution (`GaussianBlurNode.js:393`), mixed in by the blur factor                                                                                                 |
-| `high`    | `bokeh`, 0.5            | r187 `dof()` (`DepthOfFieldNode.js:572`): CoC at full size, its 64- and 16-tap bokeh blurs at half size (`setSize`, `:262-270`)                                                                   |
-| `ultra`   | `bokeh`, 1              | the same node with its blur targets at full size (a subclass that resizes them after `setSize`); the kernel is in full-size texels (`_invSize`), so the bokeh keeps its size and gains resolution |
+| Level     | `dof.kind`, `dof.scale` | Technique                                                                                                                                                                                                    |
+| --------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `classic` | off                     | no stage                                                                                                                                                                                                     |
+| `low`     | off                     | no stage                                                                                                                                                                                                     |
+| `medium`  | `gaussian`, 0.5         | r187 `gaussianBlur()` at half resolution (`GaussianBlurNode.js:393`), mixed in by the blur factor                                                                                                            |
+| `high`    | `bokeh`, 0.5            | r187 `dof()` with its four blur targets resized to a quarter of the output after each `setSize`; CoC and composite at full size; the kernel is in full-size texels (`_invSize`), so the bokeh keeps its size |
+| `ultra`   | `bokeh`, 1              | r187 `dof()` as built (`DepthOfFieldNode.js:572`): CoC and composite at full size, the 64- and 16-tap blurs at half size (`setSize`, `:262-270`)                                                             |
+
+`dof.scale` is the blur targets' size as twice their share of the output (`scale / 2`). Attempt 1 ran ultra's blurs at
+full size: 2.3 ms on the sinks and 3.1 ms in the lens scene at 2560x1440, about half the wave-A all-max GPU frame, for
+a bokeh of the same size; attempt 2 dropped it (before and after per pass: "Measured").
 
 Depth comes from the scene pass's view Z (`getViewZNode()`), which r187 reads from a multisampled depth texture with
 `textureLoad` when the pass has MSAA (`WGSLNodeBuilder.js:573-640`). Levers (group `lens`): the four band values
@@ -95,6 +100,17 @@ shutter; 0.5 = 180 degrees), clamps its length to `lens.motionMaxLength` of the 
 r187's `motionBlur()` (`MotionBlur.js`) was not used: it adds `numSamples` taps to the centre tap and divides by
 `numSamples`, so every pixel is brightened by `(n + 1) / n` (6 % at its default 16), and it neither clamps the length
 nor scales by the shutter.
+
+**Screen-anchored draws (T-457 attempt 2).** The world-space HUD drawn inside the scene pass (the bots' name tags,
+sprites; the health bars, a mesh placed at the camera by its own vertex node) is positioned by vertex nodes that
+`VelocityNode` does not follow (it projects `positionLocal` through the model matrices), so those draws wrote wrong
+velocity even on a still frame, and motion blur smeared a name tag into an opaque box and lost its health bar (the
+wave-A validator). While the scene pass writes MRT `velocity`, every such material carries a material MRT override
+`velocity = vec4(0, 0, 0, alpha)` (`features/hud-velocity.ts`, registered by `hud/nameplate.ts` and
+`hud/world-labels.ts`; `NodeMaterial.mrtNode` merged over the pass's MRT, r187 `NodeMaterial.js:559-580`): under the
+draw's alpha blending the covered pixels end at zero motion and stay sharp, and transparent parts keep what was drawn
+behind them. With no velocity attachment (Classic) no material carries it. A new screen-anchored draw in the scene pass
+registers with `markScreenAnchored`.
 
 ## Chromatic aberration and lens distortion
 
@@ -184,8 +200,15 @@ size are 2 ms of it); motion blur about 1.1 ms in the final quad; the lens stage
 the tone curve below the noise. The scene pass runs once per frame in every variant (it ran twice with bloom and four
 times with the bokeh depth of field before `markFresh`).
 
-Known limits, left to the closing phase (T-466) or a later look pass: the ultra depth of field's 2.5 ms is large
-against the all-max budget; the cheap depth of field bleeds a bright in-focus object's blur into a blurred background
+**Attempt 2 (after the wave-A validator).** Depth of field, own passes (`DoF [...]` plus its CoC Gaussian) at
+2560x1440 in the lens scene, before and after (`work/t-457/final/`, `work/t-457/a2-lens2/`): medium 0.70 to 0.37 ms
+(unchanged technique; the difference is noise); high 1.57 + about 0.6 ms (CoC blur, not counted in attempt 1) to
+0.52 ms; ultra 2.46 + about 0.6 ms to 0.67 ms. The blur targets went to `scale / 2` of the output (half at ultra, a
+quarter at high) and the CoC blur to the size of the target it fills. The world_4 sink with real-time lighting, bloom
+and motion blur (`work/t-457/a2-world4/`): lava orange and yellow, the explosion and the glow spheres white-hot with a
+warm halo (sRGB 255, 255, 255 at their centres), the name tag and health bar intact.
+
+Known limits, left to the closing phase (T-466) or a later look pass: the cheap depth of field bleeds a bright in-focus object's blur into a blurred background
 (a halo around the glowing spheres; it mixes one whole-frame blur); motion blur's 8 even taps show as ghost copies at
 long blurs (no per-pixel jitter yet); every number here is from the feature scene, none from a match.
 
@@ -195,6 +218,7 @@ long blurs (no per-pixel jitter yet); every number here is from the feature scen
 - `apps/game/src/render-kit/stack/features/lens.ts`
 - `apps/game/src/render-kit/stack/features/lens-params.ts`
 - `apps/game/src/render-kit/stack/features/output-transform.ts`
+- `apps/game/src/render-kit/stack/features/hud-velocity.ts`
 - `apps/game/src/renderer/camera-taste.ts`
 - `apps/game/src/scenes/match/validation/features/lens.ts`
 - `apps/game/e2e/modern-lens-frames.ts`

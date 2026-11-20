@@ -131,12 +131,12 @@ quality above `classic` builds the sun's cascades, filters and contact shadows (
 the local lights (T-463, [`lighting-shadows.md`](lighting-shadows.md#local-lights-as-built-t-463)): the pool at `low`,
 the light buffer from `medium`.
 
-| Parameter            | Rule                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `prePass.scale`      | the largest consumer's: AO's scale, 1 for contact shadows, the reflection scale beyond `sky`, 0.5 for the light buffer; `—` with none |
-| `depthPyramid`       | on for the pyramid reflection march (`screen-hiz`, `screen+planar`)                                                                   |
-| `scenePass.emissive` | MRT `emissive` while Bloom intensity is above 0                                                                                       |
-| `scenePass.velocity` | MRT velocity for a temporal anti-aliasing or a motion blur above 0                                                                    |
+| Parameter            | Rule                                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prePass.scale`      | the largest consumer's: AO's scale, 1 for contact shadows, the reflection scale beyond `sky`, 0.5 for the light buffer, 0.5 for Liquid quality `medium` and up (T-461); `—` with none |
+| `depthPyramid`       | on for the pyramid reflection march (`screen-hiz`, `screen+planar`)                                                                                                                   |
+| `scenePass.emissive` | MRT `emissive` while Bloom intensity is above 0                                                                                                                                       |
+| `scenePass.velocity` | MRT velocity for a temporal anti-aliasing or a motion blur above 0                                                                                                                    |
 
 ### Shadows and local lights ([`lighting-shadows.md`](lighting-shadows.md)), Shadow quality
 
@@ -174,25 +174,34 @@ Local lights belong to Shadow quality: both are direct light, and a shadowed loc
 | `ao.multiBounce`                | no        | no           | yes      | yes      | yes               |
 
 The `ao.*` rows are AO quality, the others GI quality. The screen-space bounce (`probes+ssgi`) is a T-464 lever, not a
-level, until it is measured inside the all-max budget.
+level, until it is measured inside the all-max budget: `gi.bounce` (off by default) over the probes on `high` and
+`ultra` ([`global-illumination.md`](global-illumination.md#screen-space-bounce-as-built-t-464)). On `ultra`,
+`gi.storage` `octahedral` means SH9 irradiance plus the 8x8 octahedral visibility tile (ADR 0054); `high` is SH9 alone.
 
 Built by T-458: AO quality at every level and GI quality `low` and `medium` (the sky ambient, sky visibility and, with
 Shadow quality's `shadows.terrainHorizon`, the static sun shadow), only under the real-time lighting model
 ([`global-illumination.md`](global-illumination.md#ambient-as-built-t-458)); with the baked model the rule
 `ambient-needs-realtime-lighting` turns them off and reports it. On `high` and `ultra` the sky ambient and
-sky visibility at their resolution draw; `gi.*` (probes) waits for T-464.
+sky visibility at their resolution draw, and T-464 built the probes (`gi.*`) over them
+([`global-illumination.md`](global-illumination.md#probe-gi-as-built-t-464), measured per level there).
 
 ### Reflections ([`reflections.md`](reflections.md)), Reflection quality
 
 | Parameter                 | `classic` | `low` | `medium` | `high`       | `ultra`         |
 | ------------------------- | --------- | ----- | -------- | ------------ | --------------- |
 | `reflections.water`       | `classic` | `sky` | `screen` | `screen-hiz` | `screen+planar` |
-| `reflections.scale`       | —         | —     | 0.5      | 0.5          | 1               |
-| `reflections.maxSteps`    | —         | —     | 12       | 64           | 128             |
-| `reflections.planarScale` | —         | —     | —        | —            | 0.5             |
+| `reflections.scale`       | —         | —     | 0.5      | 0.5          | 0.75            |
+| `reflections.maxSteps`    | —         | —     | 12       | 64           | 96              |
+| `reflections.planarScale` | —         | —     | —        | —            | 0.25            |
 | `reflections.skyCubeSize` | —         | 32    | 64       | 128          | 128             |
 
 `maxSteps` is the linear march's step count at `medium` and the pyramid march's iteration cap above.
+
+Built by T-459 ([`reflections.md`](reflections.md#reflections-as-built-t-459)): every level, through the reflection hook on
+every liquid surface (lava keeps its own look) and the reflective materials of the shapes and interiors
+([`reflections.md`](reflections.md#reflective-materials)): the sky cube at `low` to `high`, and the water's pyramid march at
+`ultra`, by an authored class table (Modern look values, levers in the `reflections` group). `classic` sets no hook and
+no material term: the Classic water and shapes draw as before.
 
 ### Volumetrics ([`fog.md`](fog.md), [`volumetrics.md`](volumetrics.md)), Volumetrics quality
 
@@ -243,6 +252,11 @@ shadows on the real-time sun and the `skyCube` frame input; `high` and `ultra` a
 
 `water.level` selects the row of [`water.md`](water.md), "Levels"; the other rows are that page's per-level numbers
 the resolver's rules read. `—` for the grid is the Classic plane or grid.
+
+**As built (T-461)** ([`water.md`](water.md#liquids-as-built-t-461)): every level draws. `water.gridQuads` is not read
+yet (High and Ultra move the Classic grid with the two longest cascades), and `low` animates its normal analytically
+instead of the baked loop (`water.waveCascades` and `water.fftSize` unused there). From `medium` up the water reads the
+scene depth, so the resolver derives the pre-pass at scale 0.5 for those levels (`derive`, "Shared inputs").
 
 ### Particles and weather ([`time-of-day-weather.md`](time-of-day-weather.md)), Particle quality
 

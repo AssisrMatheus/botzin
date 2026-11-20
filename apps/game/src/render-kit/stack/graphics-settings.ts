@@ -33,9 +33,17 @@ import {
   cloudsParamsOf
 } from './features/clouds/clouds-params.ts';
 import {
+  type LiquidSetup,
+  liquidSetupOf
+} from './features/liquids/liquid-params.ts';
+import {
   type LocalLightParams,
   localLightParamsOf
 } from './features/local-lights/params.ts';
+import {
+  type ReflectionSetup,
+  reflectionSetupOf
+} from './features/reflection-params.ts';
 import {
   type ShadowTuning,
   type SunShadowParams,
@@ -74,10 +82,14 @@ export type GraphicsTarget = {
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
   /** The output transform and the lens stages (T-457, lens-effects.md), applied after the frame they read. */
   readonly setLens?: (lens: LensSetup) => Error | undefined;
+  /** The water, acid and lava of the resolved Liquid quality (T-461), where the target has them. */
+  readonly setLiquids?: (setup: LiquidSetup) => Error | undefined;
   /** The Modern local lights of the resolved Shadow quality (T-463); `undefined` keeps the Classic lights. */
   readonly setLocalLights?: (
     lights: LocalLightParams | undefined
   ) => Error | undefined;
+  /** The water and material reflections of the resolved Reflection quality (T-459), where the target has them. */
+  readonly setReflections?: (setup: ReflectionSetup) => Error | undefined;
   /** The resolve and render scale (T-456), where the target has them. */
   readonly setResolve?: (
     setup: ResolveSetup,
@@ -145,7 +157,8 @@ export const createGraphicsSettings = ({
   /**
    * The parts a resolved choice applies to the target, in order: the features (bloom), the frame backbone
    * (`frameSetupOf`, T-453), the sun shadow after it (its contact shadows read the pre-pass the frame built, T-454), the
-   * Modern fog (T-455), the resolve and render scale (T-456), the output transform and lens stages (T-457).
+   * clouds (T-460) and the ambient (T-458), the reflections over the frame and the clouds' sky cube (T-459), the Modern
+   * fog (T-455), the resolve and render scale (T-456), the output transform and lens stages (T-457).
    */
   const steps: readonly {
     readonly apply: (settings: ResolvedSettings) => Error | undefined;
@@ -185,6 +198,19 @@ export const createGraphicsSettings = ({
       apply: ({ params }) =>
         target.setLocalLights?.(localLightParamsOf(params)),
       id: 'lights'
+    },
+    {
+      /**
+       * The water and material reflections (T-459): after the frame (the pre-pass and pyramid the march reads) and the
+       * clouds (the `skyCube` they sample when Clouds quality is above `classic`).
+       */
+      apply: ({ params }) => target.setReflections?.(reflectionSetupOf(params)),
+      id: 'reflections'
+    },
+    {
+      /** The Modern liquids (T-461): after the frame (the pre-pass depth their refraction reads); the reflection hook composes inside them. */
+      apply: ({ params }) => target.setLiquids?.(liquidSetupOf(params)),
+      id: 'liquids'
     },
     {
       /** The Modern fog. */

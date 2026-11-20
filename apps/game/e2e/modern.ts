@@ -382,6 +382,30 @@ const runMixes = async (
       );
     }
 
+    if (seam === 'feature') {
+      // T-459: a feature's own frame check, per mix, at the first pose: `check.<mix>.json` and one verdict.
+      await browser.evaluate(
+        `window.botzin.feature.setPose(${JSON.stringify(poseNames[0] ?? '')})`
+      );
+      await drawFrames(browser, SETTLE_FRAMES);
+
+      const check = await browser.evaluate<null | { pass?: boolean }>(
+        'window.botzin.feature.check?.().then((result) => JSON.parse(JSON.stringify(result))) ?? null'
+      );
+
+      if (check !== null && check !== undefined) {
+        writeFileSync(
+          join(dir, `check.${mix.name}.json`),
+          `${JSON.stringify(check, undefined, 1)}\n`
+        );
+        results.push({
+          detail: `see ${join(dir, `check.${mix.name}.json`)}`,
+          item: `${label} ${mix.name}: the feature's frame check`,
+          ok: check.pass === true
+        });
+      }
+    }
+
     await drawFrames(browser, perfFrames, 180_000);
 
     const perf =

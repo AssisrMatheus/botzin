@@ -138,14 +138,16 @@ type DofInternals = {
   _blur16FarRT: RenderTarget;
   _blur16NearRT: RenderTarget;
   _blur64RT: RenderTarget;
+  _CoCBlurNode: { resolutionScale: number };
   _CoCBlurredRT: RenderTarget;
   setSize: (width: number, height: number) => void;
 };
 
 /**
  * Depth of field: `gaussian` mixes r187's half-size Gaussian blur in by the band's blur factor; `bokeh` hands the band
- * to r187's `dof()` as its view Z (focus 0, focal length 1), with its blurs at half size (`scale` 0.5, the node's own) or
- * resized to full size after each `setSize` (`scale` 1).
+ * to r187's `dof()` as its view Z (focus 0, focal length 1), with its blurs at `scale / 2` of the output: the node's own
+ * half size at `scale` 1 (ultra), a quarter at 0.5 (high). Full-size blurs cost 2.3 to 3.1 ms at 2560x1440 (T-457
+ * attempt 1) and were dropped.
  */
 // spec: docs/modern-rendering/lens-effects.md#depth-of-field-depth-effects
 export const createDofStage = (
@@ -191,18 +193,29 @@ export const createDofStage = (
       node.name = 'dof';
       owned.push({ part: node, targets: DOF_TARGETS.bokeh });
 
-      if (setup.scale >= 1) {
-        // Full size: the node sizes its blur targets at half its input (`setSize`); resize them after it, once per call.
-        const internals = node as unknown as DofInternals;
-        const halfSize = internals.setSize.bind(node);
+      // The near field's CoC blur (`DepthOfFieldNode.js:199`, a Gaussian at the CoC's full size) only feeds the blur-size
+      // `_CoCBlurredRT`, so it runs at that size too: 0.6 ms at 2560x1440 at full size (T-457 attempt 2).
+      (node as unknown as DofInternals)._CoCBlurNode.resolutionScale =
+        setup.scale / 2;
 
-        /** The node's own sizing, then its four blur targets at full size. */
+      if (setup.scale < 1) {
+        // r187's node sizes its blur targets at half its input (`setSize`, `DepthOfFieldNode.js:262-270`); below scale
+        // 1 they go to `scale / 2` of it after each call, keeping the CoC and the composite at full size. Its kernel is
+        // in full-size texels (`_invSize`), so the bokeh keeps its size and loses resolution, not reach (T-457 attempt 2).
+        const internals = node as unknown as DofInternals;
+        const ownSize = internals.setSize.bind(node);
+        const share = setup.scale / 2;
+
+        /** The node's own sizing, then its four blur targets at `scale / 2`. */
         internals.setSize = (width: number, height: number) => {
-          halfSize(width, height);
-          internals._CoCBlurredRT.setSize(width, height);
-          internals._blur64RT.setSize(width, height);
-          internals._blur16NearRT.setSize(width, height);
-          internals._blur16FarRT.setSize(width, height);
+          ownSize(width, height);
+          const blurWidth = Math.max(1, Math.round(width * share));
+          const blurHeight = Math.max(1, Math.round(height * share));
+
+          internals._CoCBlurredRT.setSize(blurWidth, blurHeight);
+          internals._blur64RT.setSize(blurWidth, blurHeight);
+          internals._blur16NearRT.setSize(blurWidth, blurHeight);
+          internals._blur16FarRT.setSize(blurWidth, blurHeight);
         };
       }
 

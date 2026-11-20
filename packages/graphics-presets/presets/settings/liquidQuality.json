@@ -1,12 +1,12 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": ["classic", "low", "medium", "high", "ultra"],
   "cite": {
     "classic": "The original's water, acid and lava: docs/research/sky-water.md; apps/game/src/render-kit/world/water.ts",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+    "high": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070)",
+    "low": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070)",
+    "medium": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070)",
+    "ultra": "docs/modern-rendering/water.md#liquids-as-built-t-461; built and measured by T-461 (feature scene, 2560x1440, RTX 3070)"
   },
   "control": "dropdown",
   "id": "liquidQuality",
