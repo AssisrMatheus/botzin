@@ -11,6 +11,7 @@ import bloomIntensity from '../presets/settings/bloomIntensity.json';
 import cameraFov from '../presets/settings/cameraFov.json';
 import cameraShake from '../presets/settings/cameraShake.json';
 import chromaticAberration from '../presets/settings/chromaticAberration.json';
+import cloudsQuality from '../presets/settings/cloudsQuality.json';
 import depthEffects from '../presets/settings/depthEffects.json';
 import dynamicResolution from '../presets/settings/dynamicResolution.json';
 import giQuality from '../presets/settings/giQuality.json';
@@ -164,6 +165,7 @@ const FILES: readonly unknown[] = [
   aoQuality,
   giQuality,
   volumetricsQuality,
+  cloudsQuality,
   particleQuality
 ];
 

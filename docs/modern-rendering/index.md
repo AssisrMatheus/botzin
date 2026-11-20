@@ -18,7 +18,7 @@ budget and how it is measured, and the oracle a task should carry.
   features are large (probe GI, 3 to 6 ms; the fog volume, 1.6 to 1.9 ms); every screen-space effect is under about
   1 ms ([`reference-frame.md`](reference-frame.md), "Cost by feature"). A feature that cannot fit its share of the
   tier's budget ([`frame.md`](frame.md), "GPU budget") is cut or moved up a tier.
-- **Every parameter is a user setting, per feature.** Each of the 22 settings (T-450's list: shadow, liquid,
+- **Every parameter is a user setting, per feature.** Each of the 23 settings (T-450's list: shadow, liquid,
   reflection, AO, GI, volumetrics and particle quality, anti-aliasing, depth effects, texture filtering, the resolution
   and frame-rate controls, the camera and lens controls, bloom intensity, view distance) has its own levels,
   `classic`, `low`, `medium`, `high`, `ultra`; `classic` is the original game, and every setting at `classic` is the

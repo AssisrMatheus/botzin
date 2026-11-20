@@ -1,0 +1,32 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic"],
+  "cite": {
+    "classic": "The map's painted skybox and the original's cloud layers: docs/research/sky-water.md; bin:0x5cd630,0x5df840",
+    "high": "docs/modern-rendering/clouds.md; docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/clouds.md; docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/clouds.md; docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/clouds.md; docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "dropdown",
+  "id": "cloudsQuality",
+  "label": "Clouds quality",
+  "levels": {
+    "classic": {
+      "clouds.kind": "classic"
+    },
+    "high": {
+      "clouds.kind": "slab-map"
+    },
+    "low": {
+      "clouds.kind": "layer"
+    },
+    "medium": {
+      "clouds.kind": "layer-march"
+    },
+    "ultra": {
+      "clouds.kind": "slab-march"
+    }
+  },
+  "page": "docs/modern-rendering/clouds.md"
+}

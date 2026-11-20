@@ -48,9 +48,9 @@
    (`dropdown`, `slider` or `toggle`), `levels` (each level a flat map of dotted parameter paths to values; every level
    owns the same keys; no parameter is owned by two settings), a `cite` per level, the feature `page`, a slider's
    `range`, and `built` (which values the renderer builds today). A slider or check drives one parameter: a number or
-   flag sets it, a level name sets that level's value. The 22 settings, what each level drives, and which values are
+   flag sets it, a level name sets that level's value. The 23 settings, what each level drives, and which values are
    proposals are in `quality-tiers.md`, "The settings". Settings that the old page had and the owner's list does not are
-   folded in: local lights into Shadow quality, fog and clouds into Volumetrics quality, weather and extra GPU particles
+   folded in: local lights into Shadow quality, fog into Volumetrics quality (clouds are their own setting, Clouds quality: owner, 2026-11-20, after this ADR was drafted), weather and extra GPU particles
    into Particle quality, bloom's on/off into Bloom intensity (0 is off), and render scale into Target resolution and
    Dynamic resolution.
 3. **The resolver.** `resolveSettings(choice, { device, fallback })` in `packages/graphics-presets/src/
@@ -98,11 +98,11 @@ resolve-settings.ts` is pure: it normalises each value (an unknown setting or re
 - **Context contributions over a colour slot.** AO and GI modulate the indirect light inside materials, which a
   colour stage after the scene pass cannot do without darkening direct light; r187 already has the hook
   (`builtinAOContext`, `builtinGIContext`). The rejected `lighting` slot is ADR 0018 Decision 2.3.
-- **One `graphics` group of 22 levers** over one group per setting: a group name has no dot, so `graphics.<setting>`
+- **One `graphics` group of 23 levers** over one group per setting: a group name has no dot, so `graphics.<setting>`
   as a path needs one group; the 4-8 per group guidance (levers.md) is not enforced and the console reads the paths.
 - **Folding the old settings** keeps the owner's list as the only list. Local lights fold into Shadow quality because
-  the shadowed-local-light option needs the shadow maps and both are direct light; clouds into Volumetrics because
-  their high levels are raymarched volumes over the same density model as the fog volume.
+  the shadowed-local-light option needs the shadow maps and both are direct light. Clouds were first folded into Volumetrics; the owner
+  made them their own setting, Clouds quality, the same day.
 
 ## Consequences
 

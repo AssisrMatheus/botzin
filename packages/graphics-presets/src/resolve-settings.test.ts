@@ -205,8 +205,8 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
 
   test('the flash map needs the Modern clouds', () => {
     const result = resolved({
-      particleQuality: 'high',
-      volumetricsQuality: 'classic'
+      cloudsQuality: 'classic',
+      particleQuality: 'high'
     });
 
     expect(result.params['weather.flashMap']).toBeNull();
@@ -290,5 +290,5 @@ test('independence: changing one setting changes only its own parameters, the ru
     }
   }
 
-  expect(pairs).toBe(22 * 21 * LEVELS.length * 2);
+  expect(pairs).toBe(23 * 22 * LEVELS.length * 2);
 });

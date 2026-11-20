@@ -111,7 +111,7 @@ untouched Modern frame exactly, Classic drops both stages with the levers on, an
 
 ## Graphics settings (T-451, ADR 0050)
 
-One lever per graphics setting, `graphics.<setting>` (22 levers, the group `graphics`, built from the level files of
+One lever per graphics setting, `graphics.<setting>` (23 levers, the group `graphics`, built from the level files of
 `packages/graphics-presets/presets/settings/`), and the console commands `window.botzin.graphics` (`get`, `set`,
 `setMany`, `applyToAll`, `export`, `report`, `list`, `params`, `preset`) in a debug session. Each value is resolved by
 the settings resolver; a setting whose feature is not built is kept and reported `not-built`. What each level drives:

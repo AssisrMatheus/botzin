@@ -11,7 +11,7 @@ import {
   SettingsError
 } from './settings.ts';
 
-// The 22 controls of T-450's settings table, by control kind.
+// The 23 controls of T-450's settings table, by control kind.
 const CONTROLS = {
   dropdown: [
     'antiAliasing',
@@ -23,6 +23,7 @@ const CONTROLS = {
     'aoQuality',
     'giQuality',
     'volumetricsQuality',
+    'cloudsQuality',
     'particleQuality'
   ],
   slider: [
@@ -130,7 +131,7 @@ describe('the settings level files', () => {
       }
     }
 
-    expect(SETTINGS).toHaveLength(22);
+    expect(SETTINGS).toHaveLength(23);
   });
 
   test('every level has a citation, and every Modern value cites its page', () => {

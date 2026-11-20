@@ -2,7 +2,7 @@
   "$schema": "../../schema/setting.schema.json",
   "built": ["classic"],
   "cite": {
-    "classic": "The original's linear distance fog, bans and cloud layers: docs/research/sky-water.md; bin:0x5cd630,0x5df840",
+    "classic": "The original's linear distance fog and bans: docs/research/sky-water.md; bin:0x5cd630,0x5df840",
     "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
     "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
     "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
@@ -13,7 +13,6 @@
   "label": "Volumetrics quality",
   "levels": {
     "classic": {
-      "clouds.kind": "classic",
       "fog.evaluator": "classic",
       "fog.maxLayers": null,
       "fog.model": "original",
@@ -27,7 +26,6 @@
       "volumetricShadow.mapSize": null
     },
     "high": {
-      "clouds.kind": "slab-map",
       "fog.evaluator": "volume",
       "fog.maxLayers": 4,
       "fog.model": "layers",
@@ -41,7 +39,6 @@
       "volumetricShadow.mapSize": 1024
     },
     "low": {
-      "clouds.kind": "layer",
       "fog.evaluator": "closed-form",
       "fog.maxLayers": 2,
       "fog.model": "layers",
@@ -55,7 +52,6 @@
       "volumetricShadow.mapSize": null
     },
     "medium": {
-      "clouds.kind": "layer-march",
       "fog.evaluator": "march",
       "fog.maxLayers": 3,
       "fog.model": "layers",
@@ -69,7 +65,6 @@
       "volumetricShadow.mapSize": 512
     },
     "ultra": {
-      "clouds.kind": "slab-march",
       "fog.evaluator": "volume",
       "fog.maxLayers": 6,
       "fog.model": "layers",

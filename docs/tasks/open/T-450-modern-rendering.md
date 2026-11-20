@@ -45,13 +45,13 @@ phases, with every graphics setting a lever that will later be a user setting.
 
 The settings phase (T-451) decides what each level drives and writes it into `quality-tiers.md`:
 
-| Control  | Setting                                                                                                  |
-| -------- | -------------------------------------------------------------------------------------------------------- |
-| Check    | Dynamic resolution; Limit fps; Chromatic aberration; Lens distortion                                     |
-| Slider   | Target resolution (dynamic off); Target fps; Camera FOV; Camera shake; Motion blur amount; Resample      |
-|          | sharpness; Bloom intensity; View distance                                                                |
-| Dropdown | Anti-aliasing; Depth effects (depth of field); Texture filtering; Shadow quality; Liquid quality (water, |
-|          | acid, lava); Reflection quality; AO quality; GI quality; Volumetrics quality; Particle quality           |
+| Control  | Setting                                                                                                        |
+| -------- | -------------------------------------------------------------------------------------------------------------- |
+| Check    | Dynamic resolution; Limit fps; Chromatic aberration; Lens distortion                                           |
+| Slider   | Target resolution (dynamic off); Target fps; Camera FOV; Camera shake; Motion blur amount; Resample            |
+|          | sharpness; Bloom intensity; View distance                                                                      |
+| Dropdown | Anti-aliasing; Depth effects (depth of field); Texture filtering; Shadow quality; Liquid quality (water,       |
+|          | acid, lava); Reflection quality; AO quality; GI quality; Volumetrics quality; Clouds quality; Particle quality |
 
 ## Validation
 
