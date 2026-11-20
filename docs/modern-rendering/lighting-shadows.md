@@ -13,7 +13,10 @@ Rasterised only; no ray tracing. Ambient and bounced light are on
 lumel under them, with shadows off (ADR 0018 Decision 2.2, `research/world-lighting.md`). Modern sets
 `lighting.model: "realtime"`: the same one sun (ADR 0015 Decision 5: one `DirectionalLight`, from the simulation's sky
 state, `MatchState.sky`, absent by default: the mission's own `Sun`) casts shadows, and the baked term is switched off
-through the same lighting object so no pixel is darkened twice. The light's colour is anchored to the mission: the
+through the same lighting object so no pixel is darkened twice. The model without shadows is built (T-453,
+[`frame.md`](frame.md#the-frame-backbone-as-built), "The real-time lighting model"): `lighting.setModel` swaps every
+lit material kind to three.js's lights with a Lambert model and turns the baked term off; the shadows phase adds the
+shadow maps to the same light. The light's colour is anchored to the mission: the
 mission's `Sun.color` at the mission's sun, as Classic, and `missionSunColour x T( 0, mu ) / T( 0, mu0 )` for a sun
 moved by a sky-state change, or a stylised moonlight below -6 degrees. No light of the sky library enters the scene
 (its sun, moon and ambient helpers each add one, and a changed light set rebuilds materials; ADR 0025 R5)
@@ -383,22 +386,22 @@ writes `normalView` unpacked in [`frame.md`](frame.md)'s sketch; if it is writte
 
 ## Parameters
 
-| Parameter                | Meaning                                                                                 | Range                       | Apply                                       |
-| ------------------------ | --------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------- |
-| `lighting.model`         | `baked` (Classic) or `realtime`                                                         | enum (exists in the schema) | `rebuild`                                   |
-| `shadows.cascades`       | Number of sun cascades; 0 is off                                                        | 0 to 4                      | `rebuild`                                   |
-| `shadows.mapSize`        | Texels per cascade side                                                                 | 512, 1024, 1536, 2048, 4096 | `rebuild` (targets)                         |
-| `shadows.distance`       | Far end of the cascades, metres                                                         | 30 to 600                   | `live`                                      |
-| `shadows.fade`           | Cross-fade between cascades                                                             | boolean                     | `rebuild`                                   |
-| `shadows.filter`         | `pcf`, `pcf-wide`, `pcss`                                                               | enum                        | `rebuild`                                   |
-| `shadows.softness`       | Penumbra radius, world units                                                            | 0 to 0.5                    | `live`                                      |
-| `shadows.sunAngularSize` | For `pcss`, degrees                                                                     | 0.5 to 6                    | `live`                                      |
-| `shadows.terrainHorizon` | The static sun shadow texture (key name kept)                                           | boolean                     | `rebuild`                                   |
-| `shadows.staticSunRays`  | Rays per texel toward the sun's disc                                                    | 1 to 32                     | `rebake` (Sun)                              |
-| `shadows.contact`        | Contact shadows: `off`, or `{ scale, maxDistance }`                                     | scale 0.5 to 1              | `rebuild` for on/off and scale, else `live` |
-| `lights.maxLocal`        | Size of the local light pool                                                            | 0 to 64                     | `rebuild` (pool and array sizes)            |
-| `lights.mode`            | `pool` (batched lights in materials) or `buffer` (the light buffer, needs the pre-pass) | enum                        | `rebuild`                                   |
-| `lights.shadowedLocal`   | One shadow-casting local light (measured option)                                        | `off`, 256, 512             | `rebuild`                                   |
+| Parameter                | Meaning                                                                                            | Range                       | Apply                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------- |
+| `lighting.model`         | `baked` (Classic) or `realtime` (built, T-453: [`frame.md`](frame.md#the-frame-backbone-as-built)) | enum (exists in the schema) | `rebuild`                                   |
+| `shadows.cascades`       | Number of sun cascades; 0 is off                                                                   | 0 to 4                      | `rebuild`                                   |
+| `shadows.mapSize`        | Texels per cascade side                                                                            | 512, 1024, 1536, 2048, 4096 | `rebuild` (targets)                         |
+| `shadows.distance`       | Far end of the cascades, metres                                                                    | 30 to 600                   | `live`                                      |
+| `shadows.fade`           | Cross-fade between cascades                                                                        | boolean                     | `rebuild`                                   |
+| `shadows.filter`         | `pcf`, `pcf-wide`, `pcss`                                                                          | enum                        | `rebuild`                                   |
+| `shadows.softness`       | Penumbra radius, world units                                                                       | 0 to 0.5                    | `live`                                      |
+| `shadows.sunAngularSize` | For `pcss`, degrees                                                                                | 0.5 to 6                    | `live`                                      |
+| `shadows.terrainHorizon` | The static sun shadow texture (key name kept)                                                      | boolean                     | `rebuild`                                   |
+| `shadows.staticSunRays`  | Rays per texel toward the sun's disc                                                               | 1 to 32                     | `rebake` (Sun)                              |
+| `shadows.contact`        | Contact shadows: `off`, or `{ scale, maxDistance }`                                                | scale 0.5 to 1              | `rebuild` for on/off and scale, else `live` |
+| `lights.maxLocal`        | Size of the local light pool                                                                       | 0 to 64                     | `rebuild` (pool and array sizes)            |
+| `lights.mode`            | `pool` (batched lights in materials) or `buffer` (the light buffer, needs the pre-pass)            | enum                        | `rebuild`                                   |
+| `lights.shadowedLocal`   | One shadow-casting local light (measured option)                                                   | `off`, 256, 512             | `rebuild`                                   |
 
 The existing schema's `lighting.shadows: off | { mapSize, cascades }` (ADR 0018 Decision 1) grows into the
 `shadows` group above; the names are settled in the task that extends the schema.

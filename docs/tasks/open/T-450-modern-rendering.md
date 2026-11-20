@@ -155,3 +155,12 @@ Validation base built: kitchen sink (`?match&debug&inspector&sink&map=<map>`, no
 (`?feature=caster`), render-side `sky`/`fog`/`weather` levers and the `sink` group, `window.botzin.perf.snapshot()`,
 `e2e/modern.ts`. Narrow real-GPU smoke PASS; the batch run covers the rest. READY FOR VALIDATION; details and the
 unverified list in [`T-452`](T-452-modern-validation-scenes.md).
+
+### T-453 (re-architect, 2026-11-20)
+
+Frame backbone built: `pipeline.setFrame` from the resolver's `lighting.model`, `prePass.scale`, `depthPyramid` and
+`scenePass.velocity` (nothing in all-classic); the pre-pass, the `rg32float` min/max depth pyramid (one named compute
+per level), MRT `velocity`, the typed `pipeline.frameInputs`, the real-time lighting model in terrain, shapes, bots and
+interiors (sun from the `sky` levers, hemisphere ambient, baked terms off), and `frame.view` debug views. Narrow
+real-GPU smoke on the world_1 sink; the batch run covers the rest. READY FOR VALIDATION; details and the unverified list
+in [`T-453`](T-453-modern-frame-backbone.md).

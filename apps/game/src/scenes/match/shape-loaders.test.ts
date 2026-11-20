@@ -10,7 +10,12 @@ import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import { createShapeLoaders, type ShapeLoaderParts } from './shape-loaders.ts';
 
 const KTX = {} as KTX2Loader;
-const LIGHTING = {} as SceneLighting;
+const LIGHTING = {
+  /** The fixture's `model`. */
+  model: () => 'baked',
+  /** The fixture's `trackModelMaterial`. */
+  trackModelMaterial: () => undefined
+} as unknown as SceneLighting;
 
 /** A stand-in template. */
 const standIn = (value: number) => ({

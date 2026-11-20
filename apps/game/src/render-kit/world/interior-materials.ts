@@ -13,7 +13,8 @@ import {
   sRGBTransferOETF,
   texture,
   uv,
-  vec3
+  vec3,
+  vec4
 } from 'three/tsl';
 import {
   DataTexture,
@@ -24,14 +25,17 @@ import {
   MeshStandardMaterial,
   NoColorSpace,
   type Node,
+  type NodeBuilder,
   type Object3D,
   RGBAFormat,
   Texture,
   UnsignedByteType
 } from 'three/webgpu';
 
+import type { SceneLighting } from '../stack/scene-lighting.ts';
 import type { FogModel } from '../stack/world-fog.ts';
 
+import { RealtimeLambertModel } from '../stack/realtime-lambert.ts';
 import { SHAPE_TEXENV_RGB_SCALE } from '../stack/shape-light.ts';
 import { createInteriorFog, interiorBox } from './interior-fog.ts';
 
@@ -84,6 +88,9 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
   /** Dev and debug builds only (T-287 readout): draw the interior black under the haze. The scene passes it; no URL is read here. */
   hazeOnly = false;
 
+  /** The scene lighting whose model this material follows (T-453); without it the material is always baked. */
+  lighting: Pick<SceneLighting, 'model' | 'trackModelMaterial'> | undefined;
+
   /** The instance's lightmap atlas (`TEXCOORD_1` of the converted model addresses it). */
   readonly lightmap: Texture;
 
@@ -106,11 +113,33 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
    * material, which this graph samples directly.
    */
   override customProgramCacheKey() {
-    return `interior-lightmap-${String(this.lightmap.id)}-${String(this.base?.id)}-${this.shadow === undefined ? 'plain' : 'shadow'}`;
+    const key = `interior-lightmap-${String(this.lightmap.id)}-${String(this.base?.id)}-${this.shadow === undefined ? 'plain' : 'shadow'}`;
+
+    return this.realtime() ? `${key}:realtime` : key;
   }
 
-  /** Computes the outgoing colour; three.js still applies alpha, clipping and fog around it. */
-  override setupLighting() {
+  /**
+   * Computes the outgoing colour; three.js still applies alpha, clipping and fog around it. The real-time model (T-453)
+   * drops the lightmap: the base texture, decoded, is the albedo of three.js's lighting over the sun and the ambient,
+   * and the projected shadow and the per-vertex haze apply to that result as they do to the baked one.
+   */
+  // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
+  override setupLighting(builder: NodeBuilder) {
+    if (this.realtime()) {
+      if (this.base) {
+        diffuseColor.assign(
+          vec4(
+            sRGBTransferEOTF(texture(this.base, uv()).rgb) as Node<'vec3'>,
+            diffuseColor.a
+          )
+        );
+      }
+
+      return this.finish(
+        sRGBTransferOETF(super.setupLighting(builder)) as Node<'vec3'>
+      );
+    }
+
     const encoded = (
       this.base
         ? texture(this.base, uv()).rgb
@@ -122,6 +151,19 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
       .mul(lumel)
       .mul(SHAPE_TEXENV_RGB_SCALE)
       .clamp(0, 1);
+
+    return this.finish(litColour);
+  }
+
+  /** The real-time model's Lambert; the basic model otherwise (never reached: the baked lighting returns first). */
+  override setupLightingModel() {
+    return this.realtime()
+      ? new RealtimeLambertModel()
+      : super.setupLightingModel();
+  }
+
+  /** The projected shadow, then the per-vertex haze, over an encoded lit colour; decoded for the linear target. */
+  private finish(litColour: Node<'vec3'>) {
     // Dev only (`?interiorhazeonly`, T-287): black lit colour, so a pixel is the fog colour times the haze.
     const shaded = this.shadow ? litColour.mul(this.shadow) : litColour;
     const lit = this.hazeOnly ? (vec3(0) as Node<'vec3'>) : shaded;
@@ -131,6 +173,11 @@ class LightmappedMaterial extends MeshBasicNodeMaterial {
       : lit;
 
     return sRGBTransferEOTF(fogged) as Node<'vec3'>;
+  }
+
+  /** Whether the scene lighting asks for the real-time model. */
+  private realtime() {
+    return this.lighting?.model() === 'realtime';
   }
 }
 
@@ -196,7 +243,8 @@ export const prepareLightmapAtlas = (map: Texture) => {
 
 /**
  * Replaces the glTF materials of one placed interior (a clone that shares its model's geometry) with materials that
- * multiply the base texture by `lightmap`; returns the new materials, which the caller disposes with the instance.
+ * multiply the base texture by `lightmap`; returns the new materials, which the caller disposes with the instance. With
+ * `lighting`, they follow its model: the real-time one drops the lightmap for three.js's lights (T-453).
  */
 export const convertLightmappedMaterials = (
   root: Object3D,
@@ -210,7 +258,8 @@ export const convertLightmappedMaterials = (
       readonly heightRange: number;
     };
   },
-  shadow?: Node<'vec3'>
+  shadow?: Node<'vec3'>,
+  lighting?: Pick<SceneLighting, 'model' | 'trackModelMaterial'>
 ) => {
   const interiorFog = fogging
     ? createInteriorFog(fogging.model, root, interiorBox(root), fogging.terrain)
@@ -229,6 +278,9 @@ export const convertLightmappedMaterials = (
       node.colorNode = materialColor;
       node.shadow = shadow;
       node.hazeOnly = fogging?.hazeOnly === true;
+      // The lighting model follows the scene's (T-453); a model change rebuilds the shader.
+      node.lighting = lighting;
+      lighting?.trackModelMaterial(node);
 
       if (fog && interiorFog) {
         node.fogging = fog;

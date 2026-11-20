@@ -4,11 +4,15 @@ import {
   BoxGeometry,
   Group,
   Mesh,
+  MeshBasicNodeMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
-  Texture
+  Texture,
+  type WebGPURenderer
 } from 'three/webgpu';
 
+import { createSceneLighting } from '../stack/scene-lighting.ts';
+import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { convertNodeMaterials } from './node-materials.ts';
 
 describe('glTF node materials', () => {
@@ -32,5 +36,32 @@ describe('glTF node materials', () => {
     expect(first.material.opacity).toBe(0.5);
     expect(first.material.transparent).toBe(true);
     expect(second.material).toEqual([first.material, first.material]);
+  });
+
+  // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
+  test('a lit shape keeps its Classic program key while baked and gets its own once real-time (T-453)', () => {
+    const lighting = createSceneLighting(
+      { shadowMap: { enabled: false } } as unknown as WebGPURenderer,
+      WORLD_1_SUN
+    );
+    const root = new Group();
+
+    root.add(new Mesh(new BoxGeometry(), new MeshStandardMaterial()));
+
+    const [material] = convertNodeMaterials(root, lighting);
+    // The baked key is the base class's own (`MeshBasicNodeMaterial.prototype.customProgramCacheKey`), as before T-453.
+    const classicKey = material?.customProgramCacheKey();
+
+    expect(classicKey).toBe(
+      MeshBasicNodeMaterial.prototype.customProgramCacheKey.call(material)
+    );
+    expect(classicKey).not.toContain('realtime');
+    lighting.setModel('realtime');
+    expect(material?.customProgramCacheKey()).toBe(`${String(classicKey)}:realtime`);
+    lighting.setModel('baked');
+    expect(material?.customProgramCacheKey()).toBe(classicKey);
+    material?.dispose();
+    expect(lighting.describe()).not.toHaveProperty('model');
+    lighting.dispose();
   });
 });

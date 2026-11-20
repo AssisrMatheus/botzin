@@ -46,6 +46,10 @@ export const skyLookLevers = defineLevers(
       cite: "degrees added to the mission's `Sun.elevation`, the sum clamped to -30..90 (time-of-day-weather.md 3.3); 0 = the mission's (T-452)",
       number: [0, -120, 90, 0.5]
     },
+    groundShare: {
+      cite: "real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky colour (the ambient); a stand-in for the ground bounce until GI quality builds the sky ambient (global-illumination.md 1). HYPOTHESIS look value",
+      number: [0.5, 0, 1, 0.05]
+    },
     sunColour: {
       cite: "multiplies the mission's `Sun.color` per channel (white = the mission's; T-452)",
       colour: '#ffffff'
@@ -197,7 +201,8 @@ export const lightingOf = (
     direction:
       params.azimuthOffset === 0 && params.elevationOffset === 0
         ? sunDirectionFromAngles(sun.azimuth, sun.elevation)
-        : sunDirectionFromAngles(sun.azimuth + params.azimuthOffset, elevation)
+        : sunDirectionFromAngles(sun.azimuth + params.azimuthOffset, elevation),
+    groundShare: params.groundShare
   };
 };
 

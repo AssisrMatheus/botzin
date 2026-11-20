@@ -44,7 +44,13 @@ describe('a shape template over the GPU content cache (T-390)', () => {
   const KTX = {} as KTX2Loader;
 
   /** A lighting stand-in: the materials only keep it. */
-  const lightingOf = (name: string) => ({ name }) as unknown as SceneLighting;
+  const lightingOf = (name: string) =>
+    ({ /** The fixture's `model`. */
+    model: () => 'baked', /**
+     *
+     */
+    name, /** The fixture's `trackModelMaterial`. */
+    trackModelMaterial: () => undefined }) as unknown as SceneLighting;
 
   /** A source of one textured, standard-material box, with its geometry's disposal recorded. */
   const sourceOf = (freed: string[]): ShapeSource => {

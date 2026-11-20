@@ -121,7 +121,10 @@ stops after its upscale ([`research/capture-water-post-aa.md`](research/capture-
 ### Shared inputs, derived, not a setting
 
 The resolver sets these after the rules from the settings that consume them ([`frame.md`](frame.md), "The pre-pass");
-they are never reported, because nobody chose them.
+they are never reported, because nobody chose them. The render stack builds what they ask for (T-453,
+[`frame.md`](frame.md#the-frame-backbone-as-built)), together with `lighting.model`: a setting whose own feature is not
+built yet (AO, reflections) still creates its pre-pass or pyramid, which draws only once something reads it. Shadow
+quality above `classic` stays reported `not-built` (no shadow maps yet) while its `lighting.model: realtime` is applied.
 
 | Parameter            | Rule                                                                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

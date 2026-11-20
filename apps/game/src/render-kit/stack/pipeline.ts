@@ -2,7 +2,12 @@
 // stages may transform it, and an explicit `renderOutput` stage does the tone mapping and the encode. No effect is
 // enabled yet; each future effect (volumetrics, god rays, bloom, an anti-aliasing pass) is one stage in its slot and
 // edits no other stage. Nothing outside this file calls `renderer.render(scene, camera)` for the match frame.
-import { context as contextNode, type pass, renderOutput } from 'three/tsl';
+import {
+  context as contextNode,
+  type pass,
+  renderOutput,
+  vec4
+} from 'three/tsl';
 import {
   type Camera,
   type ColorSpace,
@@ -20,7 +25,21 @@ import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
 import { createAdditivePass } from './features/additive-pass.ts';
+import { depthPyramidFeature } from './features/depth-pyramid.ts';
+import {
+  type FrameView,
+  type FrameViewInputs,
+  frameViewNode,
+  VIEW_INPUT
+} from './features/frame-view.ts';
+import { prePassFeature } from './features/pre-pass.ts';
 import { FEATURES } from './features/registry.ts';
+import {
+  CLASSIC_FRAME,
+  createFrameInputs,
+  type FrameSetup,
+  sameFrame
+} from './frame-setup.ts';
 import { createLightingContributions } from './lighting-contributions.ts';
 import { createOverlayLayers } from './overlay-layers.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
@@ -121,6 +140,14 @@ export const createPipeline = ({
   // The `lighting` seam (ADR 0050 Decision 4): features that feed the scene pass's materials. Empty in Classic, so the
   // pass keeps `contextNode = null` and draws exactly as before.
   const contributions = createLightingContributions();
+  // The frame backbone (T-453, frame.md "The frame backbone as built"): the pieces a resolved setting consumes, none in
+  // Classic. Features read their texture nodes from `inputs` by name.
+  const inputs = createFrameInputs<Node>();
+  let frame: FrameSetup = CLASSIC_FRAME;
+  let prePass: ReturnType<typeof prePassFeature.create> | undefined;
+  let pyramid: ReturnType<typeof depthPyramidFeature.create> | undefined;
+  /** The debug view of a frame input (`frame.view`; development and debug builds only). */
+  const view = { level: 0, stretch: 20, view: 'off' as FrameView };
   const pipeline = new RenderPipeline(renderer);
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
@@ -140,6 +167,42 @@ export const createPipeline = ({
     /** The encode, then the overlay layers over the encoded frame (premultiplied, display values). */
     build: (color: Node) => overlays.composite(outputFeature.stage.build(color))
   });
+
+  /** The inputs a debug view reads, from the built pieces. */
+  const viewInputs = (): FrameViewInputs => ({
+    ...(prePass === undefined
+      ? {}
+      : {
+          linearDepth: prePass.prePass.getLinearDepthNode(),
+          prePassNormal: prePass.inputs.normal
+        }),
+    ...(pyramid === undefined ? {} : { pyramid: pyramid.input }),
+    ...(frame.velocity
+      ? {
+          velocity: chain.feature.scenePass.getTextureNode('velocity')
+        }
+      : {})
+  });
+  /**
+   * The `frame-view` stage: the chosen buffer over the whole frame, or the frame when its input is not built. The frame
+   * stays in the graph (added times zero), so the scene pass still draws and the Inspector times the whole frame.
+   */
+  const viewStage: PipelineStage = {
+    /** The view's colour node, or the frame unchanged. */
+    build: (color: Node) => {
+      const shown =
+        view.view === 'off'
+          ? undefined
+          : frameViewNode(view.view, viewInputs(), view);
+
+      return shown === undefined
+        ? color
+        : vec4(shown.rgb.add((color as Node<'vec4'>).rgb.mul(0)), 1);
+    },
+    enabled: true,
+    id: 'frame-view',
+    slot: 'display'
+  };
 
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
   const rebuild = () => {
@@ -211,6 +274,23 @@ export const createPipeline = ({
       },
       slots: [...STAGE_SLOTS],
       stages: stages.list(),
+      // Only listed away from the Classic frame, so the Classic description is unchanged (T-453).
+      ...(sameFrame(frame, CLASSIC_FRAME) && view.view === 'off'
+        ? {}
+        : {
+            frame: {
+              inputs: inputs.list(),
+              lightingModel: frame.lightingModel,
+              ...(prePass === undefined
+                ? {}
+                : { prePass: prePass.describe() }),
+              ...(pyramid === undefined
+                ? {}
+                : { depthPyramid: pyramid.describe() }),
+              velocity: frame.velocity,
+              view: view.view
+            }
+          }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
       ...(contributions.list().length > 0
         ? { lightingContributions: contributions.list() }
@@ -222,11 +302,17 @@ export const createPipeline = ({
       for (const old of retired) old.dispose();
       retired = [];
       bloom?.dispose();
+      pyramid?.dispose();
+      prePass?.dispose();
       chain.additive.dispose();
       chain.feature.dispose();
       outputFeature.dispose();
       overlays.dispose();
     },
+    /** The frame inputs registry: the texture nodes of the built pieces, by name (frame.md, "The frame backbone"). */
+    frameInputs: inputs,
+    /** The frame setup built now. */
+    frameSetup: () => frame,
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
     /** The overlay layers the output stage composites (`overlay-layers.ts`). */
     overlays,
@@ -234,7 +320,14 @@ export const createPipeline = ({
     ownedResources: () => ({
       bloom: bloom?.ownedResources() ?? 0,
       output: outputFeature.ownedResources(),
-      scene: chain.feature.ownedResources()
+      scene: chain.feature.ownedResources(),
+      // Listed only while built, so the Classic record is unchanged (T-453).
+      ...(prePass === undefined
+        ? {}
+        : { 'pre-pass': prePass.ownedResources() }),
+      ...(pyramid === undefined
+        ? {}
+        : { 'depth-pyramid': pyramid.ownedResources() })
     }),
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -304,6 +397,7 @@ export const createPipeline = ({
         bloom = undefined;
         // The graph no longer reads the emissive attachment: drop it before the next draw.
         chain.feature.setEmissive(false);
+        inputs.delete('emissive');
         // The render objects three built for the MRT context go once a Classic frame has drawn (ADR 0018 Decision 5).
         retired.push({
           /** Frees the render objects of the MRT `emissive` context. */
@@ -313,6 +407,10 @@ export const createPipeline = ({
         });
       } else {
         chain.feature.setEmissive(true);
+        inputs.set(
+          'emissive',
+          chain.feature.scenePass.getTextureNode('emissive')
+        );
         bloom = FEATURES.bloom.create(
           { scenePass: chain.feature.scenePass },
           features.bloom
@@ -323,12 +421,128 @@ export const createPipeline = ({
           bloom.dispose();
           bloom = previousBloom;
           chain.feature.setEmissive(previousBloom !== undefined);
+          if (previousBloom === undefined) inputs.delete('emissive');
 
           return failure;
         }
       }
 
       if (previousBloom !== undefined) retired.push(previousBloom);
+      rebuild();
+
+      return undefined;
+    },
+    /**
+     * Builds the frame backbone a resolved mix asks for (T-453), at a frame boundary: the lighting model of every
+     * material, MRT `velocity`, the pre-pass at its scale and the depth pyramid over it. Each piece is created only
+     * when asked for; a dropped one leaves the graph now and is disposed (its render objects released) after the next
+     * frame has drawn without it (ADR 0018 Decision 5). The same setup changes nothing, so all-classic builds nothing.
+     */
+    // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
+    setFrame: (next: FrameSetup) => {
+      if (next.depthPyramid && next.prePassScale === null) {
+        return new Error('the depth pyramid needs the pre-pass');
+      }
+
+      if (sameFrame(next, frame)) return undefined;
+
+      const previous = frame;
+
+      frame = next;
+      lighting.setModel(next.lightingModel);
+
+      if (next.velocity !== previous.velocity) {
+        chain.feature.setVelocity(next.velocity);
+        if (next.velocity) {
+          inputs.set(
+            'velocity',
+            chain.feature.scenePass.getTextureNode('velocity')
+          );
+        } else {
+          inputs.delete('velocity');
+          retired.push({
+            /** Frees the render objects of the MRT `velocity` context. */
+            dispose: () => {
+              chain.feature.releaseVariants(renderer);
+            }
+          });
+        }
+      }
+
+      // The pyramid goes before the pre-pass it reads, and comes after it.
+      if (pyramid !== undefined && !next.depthPyramid) {
+        retired.push(pyramid);
+        pyramid = undefined;
+        inputs.delete('depthPyramid');
+      }
+
+      if (prePass !== undefined && next.prePassScale === null) {
+        const old = prePass;
+
+        retired.push({
+          /** Frees the pass and the render objects of its context. */
+          dispose: () => {
+            old.dispose();
+            old.releaseVariants(renderer);
+          }
+        });
+        prePass = undefined;
+        inputs.delete('prePassDepth');
+        inputs.delete('prePassNormal');
+      } else if (prePass !== undefined && next.prePassScale !== null) {
+        prePass.update({ scale: next.prePassScale });
+      } else if (next.prePassScale !== null) {
+        prePass = prePassFeature.create(
+          { camera, scene },
+          { scale: next.prePassScale }
+        );
+        inputs.set('prePassDepth', prePass.inputs.depth);
+        inputs.set('prePassNormal', prePass.inputs.normal);
+      }
+
+      if (pyramid === undefined && next.depthPyramid && prePass !== undefined) {
+        pyramid = depthPyramidFeature.create({ prePass: prePass.prePass });
+        inputs.set('depthPyramid', pyramid.input);
+      }
+
+      rebuild();
+
+      return undefined;
+    },
+    /**
+     * Development and debug builds only (`frame.view`, T-453): shows one frame input over the whole frame (`off` draws
+     * the frame), `level` picking the pyramid level. A view whose input is not built is an error and changes nothing.
+     */
+    setFrameView: (next: {
+      readonly level?: number;
+      readonly stretch?: number;
+      readonly view: FrameView;
+    }) => {
+      if (
+        next.view !== 'off' &&
+        viewInputs()[VIEW_INPUT[next.view]] === undefined
+      ) {
+        return new Error(
+          `frame view ${next.view} needs ${VIEW_INPUT[next.view]}, which no resolved setting builds now`
+        );
+      }
+
+      const wasOff = view.view === 'off';
+
+      view.view = next.view;
+      view.level = Math.max(0, Math.floor(next.level ?? view.level));
+      view.stretch = next.stretch ?? view.stretch;
+
+      if (wasOff && next.view !== 'off') {
+        const failure = stages.add(viewStage);
+
+        if (failure !== undefined) return failure;
+      } else if (!wasOff && next.view === 'off') {
+        const failure = stages.remove(viewStage.id);
+
+        if (failure !== undefined) return failure;
+      }
+
       rebuild();
 
       return undefined;

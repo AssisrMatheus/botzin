@@ -118,6 +118,10 @@ the settings resolver; a setting whose feature is not built is kept and reported
 [`modern-rendering/quality-tiers.md`](../modern-rendering/quality-tiers.md#levers). A feature's own parameters go in a
 group named after the feature (`shadows.mapSize`): a lever path has exactly one dot.
 
+The group `frame` (T-453, bound with `graphics`) holds `frame.view` (`off`, `normal`, `depth`, `pyramid`, `velocity`)
+and `frame.viewLevel`: a debug view of one frame input over the whole frame, refused while no resolved setting builds
+that input ([`modern-rendering/frame.md`](../modern-rendering/frame.md#the-frame-backbone-as-built)).
+
 ## Simulation debug commands (T-183)
 
 `window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185

@@ -1,6 +1,6 @@
 # The Modern frame
 
-> **Status:** Planned
+> **Status:** Partly built: the seams (T-451) and the frame backbone (T-453, "The frame backbone as built")
 
 How one Modern frame is put together: the order of passes, the buffers they share, how each feature plugs into the
 seams that already exist (ADR 0015, ADR 0018), and the GPU budget each tier has to hold. Feature pages describe one
@@ -16,7 +16,7 @@ all of those as screen textures. Post effects (bloom, tone curve, grading, FXAA,
 of material properties; the light buffer is its only deferred lighting step, and water is shaded deferred in its own
 small G-buffer.
 
-That is also the shape three.js r186 is built for:
+That is also the shape three.js r187 (the installed version; the pages were first written against r186) is built for:
 
 - The AO and GI nodes are documented with a separate normal and depth pre-pass, and their result enters the scene
   pass's **lighting** through a context (`builtinAOContext`, `builtinGIContext`), where it scales only the indirect
@@ -101,7 +101,7 @@ All sizes are fractions of the **render size**, which is the output size times t
 | ------------------ | --------------------------------------- | ----------------------- | ---------- | --------------------------------------------------- | ------------------------------ |
 | Pre-pass normal    | RGBA half-float (the pass's own colour) | pre-pass scale          | step 4     | AO, SSGI                                            | AO, SSGI or contact shadows on |
 | Pre-pass depth     | depth                                   | pre-pass scale          | step 4     | AO, SSGI, contact shadows, light shafts, reflection | same                           |
-| Depth pyramid      | RG half-float, mip chain (min, max)     | pre-pass scale, halving | step 4     | water reflection (`screen-hiz`), later AO           | `high`, `ultra`                |
+| Depth pyramid      | RG 32-bit float, mip chain (min, max)   | pre-pass scale, halving | step 4     | water reflection (`screen-hiz`), later AO           | `high`, `ultra`                |
 | AO                 | R8                                      | AO scale                | step 5     | scene pass lighting                                 | AO on                          |
 | GI                 | RG11B10 float                           | render size             | step 5     | scene pass lighting                                 | SSGI on                        |
 | Contact shadow     | R8                                      | its scale               | step 5     | sun light in the scene pass                         | contact shadows on             |
@@ -119,11 +119,12 @@ Notes:
 
 - **Attachment bytes.** The scene pass has at most three half-float RGBA attachments (24 of the 32 bytes allowed).
   A new MRT attachment is a clone of the output texture and so inherits half-float RGBA (`three-pass`
-  `PassNode.js:602-627`). Narrower types (two-channel velocity) are possible per attachment in principle; no shipped
+  `PassNode.js:631-650`, r187). Narrower types (two-channel velocity) are possible per attachment in principle; no shipped
   three.js file does it on a `PassNode`, so it is a `HYPOTHESIS` and an optimisation, not a requirement
   ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md), 12.3).
 - **Scene colour of the last frame** costs nothing extra: `scenePass.getPreviousTextureNode( 'output' )` swaps two
-  textures each frame instead of copying (`three-pass` `PassNode.js:635-721`). SSGI and screen-space water
+  textures each frame instead of copying (`three-pass` `PassNode.js:664-700`, swapped in `updateBefore` at `:906`,
+  r187). SSGI and screen-space water
   reflection read it.
 - **The pre-pass has no MSAA and may be smaller than the scene pass.** Post effects read the pre-pass depth, never
   the scene pass's depth, on tiers where the scene pass is multisampled. A multisampled depth attachment cannot be
@@ -134,10 +135,12 @@ Notes:
 
 One extra traversal of the scene that writes depth and view-space normals with every object's **own material**, so
 alpha-tested foliage and skinned bots match the scene pass exactly. `pass.transparent = false` keeps the transparent
-list out (`three-pass` `PassNode.js:282-290`). The MRT names `normalView` as `output`, which is the wiring the AO
+list out (`three-pass` `PassNode.js:305`, applied at `:922`, r187). The MRT names `normalView` as `output`, which is the wiring the AO
 node documents (`three-gtao` `GTAONode.js:15-42`). Whether the material's lighting is still compiled into the
 pre-pass shaders and merely unused is not established (`HYPOTHESIS`). If it is, the pre-pass gets an empty light
-set through `pass.lighting` (`three-pass` `PassNode.js:292`), so no shadow map is sampled twice.
+set through `pass.lighting` (`three-pass` `PassNode.js:315`, applied at `:925-927`, r187), so no shadow map is sampled
+twice. T-453 built the pre-pass without it; the question stays open for the shadows phase (T-454), which is the first to
+put a shadow map in a material.
 
 It exists only when something reads it. Its consumers, by tier, are in [`quality-tiers.md`](quality-tiers.md).
 
@@ -201,6 +204,70 @@ T-451.
 build time, so changing it is a `rebuild` even though it looks like a number: `GTAONode.samples`, every `TRAANode`
 tunable, the `BilateralBlurNode` sigmas ([`research/threejs-r186-inventory.md`](research/threejs-r186-inventory.md),
 sections 1 and 4). Each feature page lists which of its values are which.
+
+## The frame backbone as built
+
+Built by T-453. Every piece below exists only while a resolved setting consumes it, and all-classic builds none of
+them: the Classic description, the Classic light set and every Classic shader key stay as they were. The resolver's
+parameters say which pieces a mix needs (`frame-setup.ts` `frameSetupOf`, over `lighting.model` and the derived
+`prePass.scale`, `depthPyramid` and `scenePass.velocity` of [`quality-tiers.md`](quality-tiers.md)); the graphics
+controller passes that setup to `pipeline.setFrame` in the same transaction as the features.
+
+| Piece                    | Built when (resolved)                                               | What it is                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Real-time lighting model | `lighting.model` `realtime` (Shadow quality above `classic`)        | every lit material uses three.js's lights with a Lambert model; the baked terms are off                        |
+| Pre-pass                 | `prePass.scale` not `null` (AO, contact shadows, light buffer, SSR) | `pass()` named `pre-pass`: own materials, opaque only, no MSAA, MRT `output: normalView`, the resolver's scale |
+| Depth pyramid            | `depthPyramid` (Reflection quality `high`, `ultra`)                 | one `rg32float` storage texture with a full mip chain, built by one compute dispatch per level                 |
+| MRT `velocity`           | `scenePass.velocity` (temporal AA, or motion blur above 0)          | a third attachment of the scene pass (`velocity`, r187 `VelocityNode`)                                         |
+
+**Frame inputs.** The pipeline writes each built piece's texture node into one typed registry,
+`pipeline.frameInputs` (`frame-setup.ts` `createFrameInputs`): `prePassDepth`, `prePassNormal`, `depthPyramid`,
+`velocity`, `emissive`. A feature reads its input by name in its `create` (`require(name)` is an error naming what
+builds it), so a later phase never rebuilds this wiring. A dropped piece leaves the registry and the graph at once and
+is disposed after the next frame has drawn without it, its render objects released (`render-objects.ts`, ADR 0018
+Decision 5).
+
+**The scene pass.** It is the HDR half-float pass it was (r187 `PassNode` default type), now named `scene` for the
+Inspector, with one MRT node per attachment set (`output` alone, `+ emissive`, `+ velocity`, both), each made once and
+kept, so a switch never leaves a render context behind. The output transform is unchanged (`renderOutput`, identity
+tone curve; the tone curve is T-457).
+
+**The pre-pass and the pyramid run only while read.** three.js renders a pass node from the graph that holds it, so the
+pre-pass draws when a reader of its textures is in the frame's graph, and the pyramid node runs its kernels in its
+`updateBefore` (after drawing the pre-pass through the frame's `updateBeforeNode`, once per frame) when a reader of its
+texture is. A setting whose feature is not built yet (AO, reflections) therefore creates the pieces but draws nothing;
+the `frame.view` lever below is a reader. The pyramid's level 0 copies the pre-pass depth into (min, max); each next
+level takes the min and max of a 3x3 block of the last, clamped at the edge, so odd sizes fold in conservatively. The
+format is `rg32float`, not RG half-float: WebGPU has no `rg16float` storage format, and half precision flattens a
+perspective depth far away. Levels read the previous level through a read-only storage binding of that one mip
+(r187 `VXGIVolume.js` `MipStorageTexture3DNode` is the same fix in 3D); the reader samples it with `load(...).level()`.
+
+**The real-time lighting model.** `lighting.setModel('realtime')` (`scene-lighting.ts`) switches every material kind
+that the original lights:
+
+| Material                                                     | Baked (Classic)                                  | Real-time                                                                                   |
+| ------------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Terrain                                                      | the baked lightmap material                      | the lit material the terrain already had for shadows (`dynamic`), the lightmap off          |
+| Static shapes, scene objects, interiors without an atlas     | `shapeColor()`: the original's vertex light      | three.js lights with `RealtimeLambertModel` (`realtime-lambert.ts`)                         |
+| Bots, mounted images, items, projectiles, debris (`dynamic`) | `dynamicShapeColor()`: the lumel under the shape | the same Lambert                                                                            |
+| Interiors with an atlas                                      | base x lightmap in the encoded domain            | the decoded base texture as albedo of the same Lambert; projected shadow and haze unchanged |
+| Particles, water, foliage, sky, decals                       | unlit                                            | unchanged: unlit (their pages give them no sun term)                                        |
+
+The Lambert is three.js's `PhongLightingModel` without specular, its direct term masked by the DTS zero-normal mask
+(`dts-diffuse.ts`, T-301). The sun is the scene's one `DirectionalLight`, the mission's `Sun` moved by the `sky`
+levers (`setSunLight`); the ambient is a `HemisphereLight` whose sky colour is the mission's `Sun.ambient` and whose
+ground colour is `sky.groundShare` of it (0.5, a `HYPOTHESIS` look value), the simplest ambient that keeps the shade
+from going black until GI quality builds the sky ambient ([`global-illumination.md`](global-illumination.md), "1. Sky
+ambient"). Both light at intensity pi, because three.js divides diffuse by pi (`BRDF_Lambert`). The Classic
+`AmbientLight` stays in the scene at intensity 0 so the Classic light set comes back in its order. A model change sets
+`needsUpdate` on the materials registered with `trackModelMaterial` (no scene walk), whose program cache key gains
+`:realtime`, so the two models never share a program. The `lighting` context seam (`lighting-contributions.ts`) is
+merged into the scene pass as before; nothing contributes yet. No shadow, AO, fog or GI changes here.
+
+**Debug views (`frame.view`, `frame.viewLevel`).** In development and debug builds a `display`-slot stage draws one
+input over the frame: the pre-pass `normal`, its linear `depth`, a `pyramid` level (1 - depth stretched, nearest red,
+farthest green) or the `velocity`. A view whose input is not built is refused; it is also what makes an unread pre-pass
+or pyramid draw, so their Inspector rows can be timed before their consumers exist.
 
 ## A sketch of the whole graph
 
@@ -375,6 +442,14 @@ Taken from ADR 0018 Decisions 3, 5 and 6, so a feature page lists only what it a
 
 ## Covers
 
+- `apps/game/src/render-kit/stack/frame-setup.ts` which backbone pieces a resolved mix builds, and the frame inputs
+- `apps/game/src/render-kit/stack/pipeline.ts` `setFrame`, `frameInputs`, `setFrameView`
+- `apps/game/src/render-kit/stack/features/pre-pass.ts` the pre-pass
+- `apps/game/src/render-kit/stack/features/depth-pyramid.ts` the min/max depth pyramid
+- `apps/game/src/render-kit/stack/features/frame-view.ts` the debug views of the frame inputs
+- `apps/game/src/render-kit/stack/features/render-objects.ts` releasing a dropped MRT context's render objects
+- `apps/game/src/render-kit/stack/features/scene-pass.ts` the scene pass's attachment sets
+- `apps/game/src/render-kit/stack/realtime-lambert.ts` the real-time lighting model
 - `apps/game/src/render-kit/stack/pipeline-stages.ts` the slots, `resolve` among them
 - `apps/game/src/render-kit/stack/lighting-contributions.ts` the `lighting` seam's contribution list and merge order
 - `apps/game/src/render-kit/stack/features/feature.ts` the feature contract and `LightingFeatureInstance`

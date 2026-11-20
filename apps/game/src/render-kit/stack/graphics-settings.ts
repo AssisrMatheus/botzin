@@ -18,12 +18,26 @@ import {
 } from '@botzin/graphics-presets/settings';
 
 import type { BloomParams } from './features/bloom.ts';
+import type { FrameView } from './features/frame-view.ts';
 
-/** What the settings apply to: the pipeline's feature switch (ADR 0018 Decision 1.4). */
+import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
+
+/** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
+export type FrameViewChoice = {
+  readonly level: number;
+  readonly view: FrameView;
+};
+
+/**
+ * What the settings apply to: the pipeline's feature switch (ADR 0018 Decision 1.4) and, where the target has one, its
+ * frame backbone (T-453: the lighting model, MRT velocity, the pre-pass and the depth pyramid).
+ */
 export type GraphicsTarget = {
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
+  readonly setFrame?: (frame: FrameSetup) => Error | undefined;
+  readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
 };
 
 /** The renderer facts the resolver needs (three.js r187 `WebGPUBackend.js:258`; a WebGL 2 backend has no compute). */
@@ -62,8 +76,13 @@ export const createGraphicsSettings = ({
   readonly target: GraphicsTarget;
 }) => {
   let current: ResolvedSettings = resolveValid(applyToAll('classic'), device);
+  let view: FrameViewChoice = { level: 0, view: 'off' };
 
-  /** Resolves the whole next choice first, then applies its built part; a refusal changes nothing (one transaction). */
+  /**
+   * Resolves the whole next choice first, then applies its built part: the features, then the frame backbone the
+   * parameters derive (`frameSetupOf`). A refusal changes nothing (one transaction): a refused frame puts the features
+   * back.
+   */
   const commit = (choice: Readonly<Record<string, unknown>>) => {
     const next = resolveSettings(choice, { device });
 
@@ -73,6 +92,16 @@ export const createGraphicsSettings = ({
     const failure = target.setFeatures(bloom === undefined ? {} : { bloom });
 
     if (failure !== undefined) return failure;
+
+    const frameFailure = target.setFrame?.(frameSetupOf(next.params));
+
+    if (frameFailure !== undefined) {
+      const kept = current.preset.features.bloom;
+
+      target.setFeatures(kept === undefined ? {} : { bloom: kept });
+
+      return frameFailure;
+    }
 
     current = next;
 
@@ -87,6 +116,8 @@ export const createGraphicsSettings = ({
         : new SettingsError(`${level} is not a level`),
     /** The last resolved result (the preset, every parameter, the report). */
     current: () => current,
+    /** The frame backbone the current choice builds (T-453). */
+    frame: () => frameSetupOf(current.params),
     /** One setting's value. */
     get: (id: string): SettingValue | undefined => current.settings[id],
     /** The report of the current choice: the rules' adaptations and the settings that are not built. */
@@ -97,8 +128,22 @@ export const createGraphicsSettings = ({
     /** Sets several settings in one transaction. */
     setMany: (values: Readonly<Record<string, unknown>>) =>
       commit({ ...current.settings, ...values }),
+    /** Debug builds (`frame.view`): shows one frame input over the frame; refused when the target has no views. */
+    setView: (next: FrameViewChoice) => {
+      const failure =
+        target.setFrameView?.(next) ??
+        (target.setFrameView === undefined
+          ? new Error('this scene has no frame views')
+          : undefined);
+
+      if (failure === undefined) view = next;
+
+      return failure;
+    },
     /** The choice as JSON to copy into source or a settings file: `{ id, settings }`. */
-    toJSON: () => ({ id: current.id, settings: current.settings })
+    toJSON: () => ({ id: current.id, settings: current.settings }),
+    /** The debug view now. */
+    view: () => view
   };
 };
 

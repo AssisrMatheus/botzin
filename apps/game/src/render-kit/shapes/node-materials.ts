@@ -4,10 +4,13 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
+  type NodeBuilder,
   type Object3D
 } from 'three/webgpu';
 
 import type { SceneLighting } from '../stack/scene-lighting.ts';
+
+import { RealtimeLambertModel } from '../stack/realtime-lambert.ts';
 
 /** `dynamic`: a player and the image it mounts (ground-lit, T-107); `static`: mission statics and scene objects (T-093). */
 export type ShapeKind = 'dynamic' | 'static';
@@ -24,13 +27,36 @@ class ShapeMaterial extends MeshBasicNodeMaterial {
     super();
     this.lighting = lighting;
     this.kind = kind;
+    lighting.trackModelMaterial(this);
   }
 
-  /** Computes the outgoing colour; three.js still applies alpha, clipping and fog around it. */
-  override setupLighting() {
+  /** The baked model keeps today's key; the real-time shader is a separate program (T-453). */
+  override customProgramCacheKey() {
+    const key = super.customProgramCacheKey();
+
+    return this.lighting.model() === 'realtime' ? `${key}:realtime` : key;
+  }
+
+  /**
+   * Computes the outgoing colour; three.js still applies alpha, clipping and fog around it. The baked model is the
+   * original's fixed-function shading; the real-time one is three.js's lighting over the scene's sun and ambient.
+   */
+  // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
+  override setupLighting(builder: NodeBuilder) {
+    if (this.lighting.model() === 'realtime') {
+      return super.setupLighting(builder);
+    }
+
     return this.kind === 'dynamic'
       ? this.lighting.dynamicShapeColor()
       : this.lighting.shapeColor();
+  }
+
+  /** The real-time model's Lambert; the basic model otherwise (never reached: the baked lighting returns first). */
+  override setupLightingModel() {
+    return this.lighting.model() === 'realtime'
+      ? new RealtimeLambertModel()
+      : super.setupLightingModel();
   }
 }
 

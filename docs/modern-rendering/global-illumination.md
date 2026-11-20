@@ -143,6 +143,11 @@ mission's, its shape the Modern sky's.
   what the probes' rays see when they miss.
 - **Intensity.** `ambient.intensity` is a tier-independent look value, set once against the reference frames.
 
+**Interim ambient (built, T-453).** Until GI quality builds this, the real-time lighting model's ambient is a plain
+`HemisphereLight` in `createSceneLighting`: sky colour the mission's `Sun.ambient`, ground colour `sky.groundShare` of it
+(0.5, a `HYPOTHESIS` look value), at intensity pi (three.js's Lambert divides by pi). It is irradiance, so AO and GI
+contexts will scale it ([`frame.md`](frame.md#the-frame-backbone-as-built)). It has no sky shape and no ground albedo.
+
 three.js pieces: `HemisphereLight`, or `LightProbe` with coefficients filled by the port. The scene's one ambient
 object is still owned by `createSceneLighting` (ADR 0015 Decision 5); the Modern lighting feature swaps its model.
 

@@ -98,6 +98,7 @@ T-465 the weather). Nothing reads or writes the simulation.
 | `sky.azimuthOffset`, `sky.elevationOffset`               | the sun direction (`setSunLight`: DTS shading and the lights; the baked terrain light stays) |
 | `sky.sunColour`, `sky.sunIntensity`                      | the sun colour, multiplied and scaled                                                         |
 | `sky.ambientColour`, `sky.ambientIntensity`              | the ambient term                                                                              |
+| `sky.groundShare`                                        | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky |
 | `sky.cloudCover`                                         | the cloud layers' alpha scale (0 hides them)                                                  |
 | `sky.cloudSpeed`                                         | the cloud layers' scroll speed scale                                                          |
 | `fog.distanceScale`, `fog.visibleScale`, `fog.colour`    | the fog model's start, end and colour (`setFog`)                                              |
