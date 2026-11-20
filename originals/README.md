@@ -7,6 +7,7 @@ This folder may live only in the private repository and in no published build (I
 | Path | Source |
 | --- | --- |
 | `game/` | The install, `vendor/Botzin!!!/drive_c/Program Files (x86)/Green Land Studios/BOTZIN/`: `base/`, `lang/`, `lang.bin`, `version.bin`, `news.txt` |
+| `game-pt-br/` | The Portuguese (Brazil) install, v1.16 (`version.bin` 116), `vendor/Botzin!!! PT-BR/drive_c/Program Files (x86)/Green Land Studios/BOTZIN/`: its language pack only (`lang/pt-br.lng`, `lang/pt-br/`, `lang.bin`, `version.bin`, `news.txt`; T-423, `docs/research/languages.md`). `lang/pt-br/` is copied whole, as the game overlays it on `base/`, so 12 files are byte-identical to English copies here: `menu/buddylist/on.png`, `off.png`, `menu/common/popup/b05_n.png`, `bg_kick.png`, `menu/lobby/b02_i.png`, `b02_n.png` (same paths under `game/lang/en-us/base/client/ui/`), `menu/common/popup/b05_d.png`, `b05_h.png` (= `game/lang/en-us/.../popup/b05_d.png`), `menu/lobby/b02_d.png`, `b02_h.png` (= `game/lang/en-us/.../lobby/b02_d.png`), `menu/lobby/inv01_d.png`, `inv01_h.png` (= `game/base/client/ui/menu/lobby/inv01_d.png`) |
 | `scripts/embedded/` | The 160 compiled scripts (`.dso`) extracted from the unpacked game image (`docs/research/scripts.md`), from `work/scripts/embedded/` |
 | `scripts/decompiled/` | Those scripts decompiled to TorqueScript by `tooling/dso-decompile`, from `work/scripts/decompiled/` |
 | `scripts/patch/` | The patch's scripts, from `work/scripts/patch/` |

@@ -18,9 +18,9 @@ _Last updated: 2026-11-20_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 76    |
+| Open    | 77    |
 | Blocked | 0     |
-| Done    | 332   |
+| Done    | 333   |
 
 ## Queued
 
@@ -288,3 +288,8 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   `@astrojs/solid-js` 8 is installed from Astro's `main` for T-418 (running). Filed T-423 (the original's Portuguese
   from the PT-BR build, running) and T-424 (the original's glyphs and HUD icons as atlases in production builds,
   after T-418). The debug panels stay in production builds for now (pre-production).
+- 2026-11-20: **T-423 done.** `/br/` carries the original's Portuguese: 11 messages from the PT-BR build's
+  `lang/pt-br.lng` (v1.16) and five `hud_*` labels read from its HUD bars, unaccented as the original draws them
+  (`research/languages.md`, "The PT-BR build"); the language pack is under `originals/game-pt-br/`. Validator:
+  `work/t-423/validator.md` (PASS on the second pass). Filed T-425 (the PT-BR HUD bars on `/br/`) and T-426 (the
+  allocation gate fails at 60 Hz on unchanged HEAD; found by T-418, running).

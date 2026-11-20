@@ -34,12 +34,14 @@ describe('Score', () => {
     expect(group.querySelector('[data-team="1"]')).toHaveTextContent('7');
   });
 
+  // T-423: `hud_white_team` under pt-BR is the PT-BR build's baked `time branco`
+  // (`originals/game-pt-br/lang/pt-br/base/client/ui/menu/hud/top.png`, docs/research/languages.md#the-pt-br-build-t-423).
   test('label overrides win; pt-BR shows its own messages', () => {
     renderGame(() => <Score team1={0} team1Label="Rouge" team2={0} />, {
       locale: 'pt-BR'
     });
     expect(screen.getByText('Rouge')).toBeInTheDocument();
-    expect(screen.getByText('white team')).toBeInTheDocument();
+    expect(screen.getByText('time branco')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Placar' })).toBeInTheDocument();
   });
 
