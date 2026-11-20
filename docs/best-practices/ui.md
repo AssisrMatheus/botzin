@@ -59,6 +59,10 @@ in T-403 ("Owner brief", "Questions").
   to look like the original, mapped per component; the original's bitmaps are evidence to measure from. Pictorial art
   (icons, weapon pictures) comes from the per-context atlases through `AtlasesContext` and `AtlasIcon`.
   Owner: [`specs/ui/design-system.md#icon-atlases`](../specs/ui/design-system.md#icon-atlases), T-403 "Questions".
+  One exception, development only: HUD **digits** whose control names a cached font (`glyphs` in the manifest) are
+  drawn from the original's bitmap font through `GlyphText`, with the string kept as text; labels and localized
+  strings never are, and a build or a committed story draws them vector
+  ([`specs/ui/components.md#glyph-text`](../specs/ui/components.md#glyph-text), ADR 0036 note, T-422).
 - **`preset` and `theme` variants.** Most components take `preset` (`classic` built, `modern` accepted and drawn as
   Classic until it exists) and every component takes `theme` (`original`). The Classic look is the recipe's base; a
   preset entry holds only what differs. A JavaScript test of the attribute instead of the `game-preset-*:` variant is
@@ -112,10 +116,15 @@ in T-403 ("Owner brief", "Questions").
 
 The radar, the wind compass and the player plates (world labels) are drawn by the renderer in the three.js canvas,
 not by `packages/ui`: they move every frame with the camera. They follow [`threejs.md`](threejs.md) and the canvas
-allocation rule (`AGENTS.md`, "three.js references"). Today they size themselves from the 4:3 Classic box
-(`classicBox(...).scale`, ADR 0023), so they match the DOM HUD at a UI multiplier of 1 only; reading the scale layer
-through `readUiScale` and `devicePixelsPerUnit` ([ADR 0035](../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md)
-Decision 5) is not wired yet (T-420). The Solid UI is outside the allocation gate, but a review still rejects per-frame work there.
+allocation rule (`AGENTS.md`, "three.js references"). They size themselves from the 4:3 Classic box
+(`classicBox(...).scale`, ADR 0023) times the canvas HUD's zoom, so they follow the DOM HUD's UI multiplier
+([ADR 0035](../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md) Decision 5, T-420). The one seam is
+`scenes/match/hud/ui-zoom.ts`: it reads the bus's `settings.userScale` through a subscription (never per frame) and
+works out `classicZoom` (the DOM layer's clamped `uiScale` over the box fit) again only when the multiplier or the
+stage changes; `scenes/match/hud.ts` hands the zoom to the radar, the wind compass and the plates through their
+`setZoom` on a change. The radar and the wind compass keep their corner of the box (`zoomedRect`, top-right and
+bottom-right) as the DOM elements anchored there do; a plate grows about its projected point. The Solid UI is outside
+the allocation gate, but a review still rejects per-frame work there.
 
 ## Review checklist
 

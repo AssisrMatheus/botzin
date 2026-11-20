@@ -1,7 +1,7 @@
 # 0035. One UI scale for the DOM UI: CSS pixels for DPI, native zoom, a user multiplier, and the Classic 4:3 frame as a base
 
 - **Status:** Proposed (re-architect, T-408, 2026-11-19); Decision 4's zoom handling set to option B by the
-  orchestrator in the owner's absence (2026-11-19, T-414; the owner may reverse it); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner. Decision 5's canvas reading is not built yet (T-420). Amends in part [0023](0023-classic-hud-scales-with-the-frame.md)
+  orchestrator in the owner's absence (2026-11-19, T-414; the owner may reverse it); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner. Decision 5's canvas reading is built through the bus multiplier times the Classic base (T-420: `apps/game/src/scenes/match/hud/ui-zoom.ts`). Amends in part [0023](0023-classic-hud-scales-with-the-frame.md)
   Decision 1 (the mechanism only: `zoom` on a layer instead of `transform: scale` on the frame) once accepted.
 - **Date:** 2026-11-19
 
@@ -59,8 +59,9 @@
    clamps read `readUiScale(layer)` (rendered width over layout width), typed `UiScaleSource`; persistence bounds
    offsets with `maxOffsetFor(stage, scale)`. The canvas HUD (radar, wind compass, player plates) reads the same
    `readUiScale(layer)` on the HUD's scale layer, or the binding's `scale()`, and multiplies by its own pixel ratio
-   (`devicePixelsPerUnit(scale, dpr)`) to draw at the DOM's size. _Pending T-420 (2026-11-20):_ dragging, window
-   clamps and persistence read the seam; the canvas HUD does not yet, so it does not follow the UI multiplier.
+   (`devicePixelsPerUnit(scale, dpr)`) to draw at the DOM's size. _Wired by T-420 (2026-11-20):_ the canvas HUD takes the
+   same scale from the bus's `settings.userScale` times the Classic box fit, with the layer's clamp
+   (`scenes/match/hud/ui-zoom.ts`), read on a change, never per frame.
 6. **No layout shift on first paint.** The layer renders without `data-ui-scaled`, which `scale.css` keeps
    `visibility: hidden`; the binding measures the stage in `onSettled` (in the document, before the browser paints)
    and keeps it current with a `ResizeObserver` (its callbacks run after layout and before paint), the window's

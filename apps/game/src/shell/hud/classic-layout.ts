@@ -2,6 +2,7 @@
 // centred, holding the original's 800x600 GUI frame scaled uniformly by `box / 800`: positions, images and text alike,
 // as the original's window shows it (T-175, `docs/research/play-gui.md` "Scaling"). Pure, so a Bun test states the
 // numbers. Evidence: every authored rectangle is a control of `script:base/client/ui/playGui.gui` (800x600 root, line 8).
+import { uiScale } from '@botzin/ui-behaviours/scale';
 
 /** A rectangle in CSS pixels. */
 export type Rect = {
@@ -140,15 +141,79 @@ export const WIND_ARROW_RECT = {
   width: 81
 } as const satisfies Rect;
 
-/** The wind arrow's rectangle in the stage, in CSS pixels: the control inside the centred box. */
-export const windArrowRect = (stageWidth: number, stageHeight: number) => {
-  const box = classicBox(stageWidth, stageHeight);
-  const inside = relativeRect(WIND_ARROW_RECT, box);
+/** A corner of the 4:3 box a canvas HUD control keeps when the UI multiplier grows or shrinks it. */
+export type CornerSite =
+  'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
+
+// spec: docs/specs/game/shell.md#hud-scale
+/**
+ * The canvas HUD's zoom over the 4:3 box: the DOM HUD layer's effective scale (`uiScale` of the box fit times the user's
+ * multiplier, clamped as the layer's, ADR 0035 Decisions 1 and 4) over the box fit. At multiplier 1 it is exactly 1
+ * while the fit is inside the scale's bounds; the DOM HUD clamps the same way outside them.
+ */
+export const classicZoom = (
+  stageWidth: number,
+  stageHeight: number,
+  userScale: number
+) => {
+  const fit = classicBox(stageWidth, stageHeight).scale;
+
+  return fit > 0 && Number.isFinite(fit)
+    ? uiScale({ base: fit, user: userScale }) / fit
+    : 1;
+};
+
+// spec: docs/specs/game/shell.md#hud-scale
+/**
+ * A control's rectangle in the stage at a zoom, kept at a corner of the box the way the DOM HUD's anchored elements are
+ * (`@botzin/ui-behaviours` anchoring, `shell/match-hud/hud-layout.ts`): its size times the zoom, and its own corner at the
+ * box's corner plus the authored offset times the zoom. Every control kept at one corner scales about that corner, so the
+ * canvas controls and the DOM elements anchored there keep their places relative to each other. `inside` is the control
+ * relative to the box at zoom 1 (`relativeRect`); at zoom 1 the result is the box's corner plus `inside`, unchanged.
+ */
+export const zoomedRect = (
+  inside: Rect,
+  box: Rect,
+  site: CornerSite,
+  zoom: number
+) => {
+  const right = site.endsWith('right');
+  const bottom = site.startsWith('bottom');
+  const grow = zoom - 1;
+  // The control's own corner and the box's, relative to the box; the offset between them scales by the zoom.
+  const cornerX = right ? inside.left + inside.width : inside.left;
+  const cornerY = bottom ? inside.top + inside.height : inside.top;
+  const x = cornerX + (cornerX - (right ? box.width : 0)) * grow;
+  const y = cornerY + (cornerY - (bottom ? box.height : 0)) * grow;
+  const width = inside.width + inside.width * grow;
+  const height = inside.height + inside.height * grow;
 
   return {
-    height: inside.height,
-    left: box.left + inside.left,
-    top: box.top + inside.top,
-    width: inside.width
+    height,
+    left: box.left + (right ? x - width : x),
+    top: box.top + (bottom ? y - height : y),
+    width
   } satisfies Rect;
+};
+
+/** The corner the wind arrow keeps: its control sits in the frame's lower right (`707 389`, `81 81`). */
+export const WIND_ARROW_SITE: CornerSite = 'bottom-right';
+
+/**
+ * The wind arrow's rectangle in the stage, in CSS pixels: the control inside the centred box, at the canvas HUD's zoom
+ * (`classicZoom`) kept at {@link WIND_ARROW_SITE}. Zoom 1 is the control as the 800x600 frame places it.
+ */
+export const windArrowRect = (
+  stageWidth: number,
+  stageHeight: number,
+  zoom = 1
+) => {
+  const box = classicBox(stageWidth, stageHeight);
+
+  return zoomedRect(
+    relativeRect(WIND_ARROW_RECT, box),
+    box,
+    WIND_ARROW_SITE,
+    zoom
+  );
 };

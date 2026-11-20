@@ -274,7 +274,9 @@ scale (anchor positioning and percentages resolve inside the layer); window pers
 The canvas HUD (radar, wind compass, player plates) is drawn by the renderer, outside every scale layer. To draw at
 the DOM UI's size it reads **`readUiScale(layer)`** on the HUD's scale layer (or the binding's `scale()`, or the
 layer's `--ui-scale`), and multiplies by its own pixel ratio: `devicePixelsPerUnit(scale, dpr)` device pixels per
-layer unit. This package does not change the canvas code.
+layer unit. This package does not change the canvas code. The match's canvas HUD takes the second form: the bus's
+`settings.userScale` times the Classic box fit, with this layer's clamp, in `apps/game/src/scenes/match/hud/ui-zoom.ts`
+(T-420), recomputed on a change of the multiplier or the stage size, never per frame.
 
 ## Tests
 

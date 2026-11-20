@@ -107,7 +107,7 @@ describe('recipes', () => {
       )
     );
     const files = [...new Bun.Glob('**/*.recipe.ts').scanSync(import.meta.dir)];
-    expect(files.length).toBe(23);
+    expect(files.length).toBe(24);
     for (const file of files) {
       const source = readFileSync(join(import.meta.dir, file), 'utf8');
       for (const token of tokensOf(source)) {

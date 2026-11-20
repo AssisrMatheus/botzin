@@ -77,7 +77,18 @@ describe('HUD parity plan', () => {
   test("masks are in the element's own units and cover its icons; the reference is a manifest crop", () => {
     const score = HUD_PARITY.find((entry) => entry.reference === 'score-frame');
     if (score === undefined) throw new Error('no score entry');
-    expect(parityMasks(score)).toEqual(['icon-0=72,16,14,14']);
+    // T-422 Q1: the Score crop's last row is GameLeaderboard's top border (the boxes overlap there), left out.
+    expect(parityMasks(score)).toEqual([
+      'world-0=0,39,160,1',
+      'icon-0=72,16,14,14'
+    ]);
+    // T-422 Q2: the digits draw from the original's bitmap fonts, as in the game's development build.
+    expect(parityArgs(score).at(-1)).toBe('--original-glyphs');
+    expect(
+      HUD_PARITY.filter((entry) => entry.glyphs === true).map(
+        (entry) => entry.component
+      )
+    ).toEqual(['Score', 'Score', 'RoundTimer', 'RoundTimer']);
     expect(parityArgs(score).slice(0, 3)).toEqual([
       'parity',
       'hud-score--match-start',

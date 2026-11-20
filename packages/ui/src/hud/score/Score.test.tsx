@@ -7,7 +7,8 @@ import { describe, expect, test } from 'bun:test';
 import { createSignal } from 'solid-js';
 
 import { expectVariantAttributes, renderGame } from '../../test-support.tsx';
-import { scoreRecipe } from './score.recipe.ts';
+import { FONT } from '../../text/GlyphText.cases.tsx';
+import { SCORE_DIGIT_FONT, scoreRecipe } from './score.recipe.ts';
 import { Score } from './Score.tsx';
 
 describe('Score', () => {
@@ -57,6 +58,16 @@ describe('Score', () => {
       scoreRecipe({ class: 'opacity-90', preset: 'modern', theme: 'original' })
     );
     expectVariantAttributes(group, 'modern', 'original');
+  });
+
+  // T-422: in development the totals are the original's `Ozone_24` glyphs; the labels stay text.
+  test('with a digit font both totals draw as glyphs and stay readable; the labels stay text', () => {
+    expect(SCORE_DIGIT_FONT).toBe('Ozone_24');
+    renderGame(() => <Score digitFont={FONT} team1={10} team2={0} />);
+    const group = screen.getByRole('group', { name: 'Score' });
+    const totals = [...group.querySelectorAll('[data-glyphs]')];
+    expect(totals.map((total) => total.textContent)).toEqual(['10', '0']);
+    expect(group).toHaveTextContent('red team');
   });
 
   test('renders on the server without a DOM and mounts to the same markup', async () => {

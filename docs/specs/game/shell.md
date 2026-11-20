@@ -182,8 +182,16 @@ This rule scales the debug panel. The match HUD has its own layer (T-413, [ADR 0
 (`settings.userScale`), as `zoom` on a layer of `layerUnits(box, scale)` units inside the 4:3 box. While it is up, Ctrl
 or Cmd with `+`, `-`, `0` and Ctrl with the wheel step that multiplier (`hud/step-scale` with direction 1, -1 or 0 for
 back to 1; option B of ADR 0035 Decision 4), instead of zooming the page. The canvas HUD (radar, wind compass, plates)
-still follows the 4:3 box alone, so at a multiplier other than 1 it keeps its size while the DOM elements grow
-(follow-up: it reads `readUiScale` on the layer, ADR 0035 Decision 5).
+follows the same multiplier (ADR 0035 Decision 5, T-420) through two rules in `hud/classic-layout.ts`:
+
+- `classicZoom(stage, userScale)` is the layer's effective scale (`uiScale` of the box fit times the multiplier,
+  clamped to 0.5..3) over the box fit: exactly the multiplier while the fit times it is inside the bounds, and exactly
+  1 at multiplier 1 for any fit from 0.5 to 3 (a stage from 400x300 CSS pixels up).
+- `zoomedRect(inside, box, site, zoom)` keeps a control at a corner of the box the way the DOM HUD's anchored elements
+  are (`shell/match-hud/hud-layout.ts`): its size times the zoom, its own corner at the box's corner plus the authored
+  offset times the zoom. At zoom 1 it is the box's corner plus `relativeRect`, unchanged. `radarRect` keeps the
+  top-right corner (`RADAR_SITE`) and `windArrowRect` the bottom-right one (`WIND_ARROW_SITE`); both take the zoom as a
+  third argument, 1 by default.
 
 Differences from odinlite: its HUD scale is only a user setting. Here the fitted scale follows the window, so the
 HUD stays the same share of the screen from 960x540 up, and the user multiplier sits on top. A shell with no menus

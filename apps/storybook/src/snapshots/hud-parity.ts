@@ -21,6 +21,11 @@ export type HudParity = {
    */
   readonly backdrop?: string;
   readonly component: GameComponentName;
+  /**
+   * The component draws digits from the original's bitmap fonts in development (T-422): the comparison runs with
+   * `--original-glyphs`, so the story draws them as the game's dev server does.
+   */
+  readonly glyphs?: true;
   /** The reference's id in the component's `references`. */
   readonly reference: string;
   /** The story's id (`hud-<component>--<story>`). */
@@ -31,11 +36,13 @@ export type HudParity = {
 export const HUD_PARITY: readonly HudParity[] = [
   {
     component: 'Score',
+    glyphs: true,
     reference: 'score-frame',
     story: 'hud-score--match-start'
   },
   {
     component: 'Score',
+    glyphs: true,
     reference: 'score-dressed',
     story: 'hud-score--totals'
   },
@@ -61,11 +68,13 @@ export const HUD_PARITY: readonly HudParity[] = [
   },
   {
     component: 'RoundTimer',
+    glyphs: true,
     reference: 'round-timer-frame',
     story: 'hud-roundtimer--idle'
   },
   {
     component: 'RoundTimer',
+    glyphs: true,
     reference: 'round-timer-dressed',
     story: 'hud-roundtimer--fifteen'
   },
@@ -310,5 +319,6 @@ export const parityArgs = (entry: HudParity): readonly string[] => [
   entry.story,
   `../../${REFERENCE_DIR}/${entry.component}/${entry.reference}.png`,
   ...parityMasks(entry).flatMap((mask) => ['--mask', mask]),
-  ...(entry.backdrop === undefined ? [] : ['--backdrop', entry.backdrop])
+  ...(entry.backdrop === undefined ? [] : ['--backdrop', entry.backdrop]),
+  ...(entry.glyphs === true ? ['--original-glyphs'] : [])
 ];

@@ -30,6 +30,7 @@ import {
   createTrajectoryAid,
   effectiveCeiling
 } from './hud/trajectory-aid.ts';
+import { createUiZoom } from './hud/ui-zoom.ts';
 import { createWindArrow, type WindArrow } from './hud/wind-arrow.ts';
 import { createWorldLabels } from './hud/world-labels.ts';
 import { createMatchHudFeed } from './match-hud-feed.ts';
@@ -250,6 +251,22 @@ export const createHud = async (
     plates.dispose();
   });
 
+  // spec: docs/specs/game/scenes/match.md#the-hud
+  // The canvas HUD's UI-scale seam (ADR 0035 Decision 5): the user's multiplier from the bus (followed from `wire`) over
+  // the stage's 4:3 box. The overlays get the zoom on a change only.
+  const uiZoom = createUiZoom();
+
+  /** Hands the overlays the zoom when the multiplier or the stage changed; a number compare on every other frame. */
+  const syncZoom = () => {
+    if (uiZoom.sync(deps.viewport())) {
+      const zoom = uiZoom.zoom();
+
+      radar?.setZoom(zoom);
+      windArrow?.setZoom(zoom);
+      plates.setZoom(zoom);
+    }
+  };
+
   /** The canvas's drawing size, refilled each frame for the nameplates' target. */
   const overlaySize = new Vector2();
   /** The sky's wind velocity, refilled each frame. */
@@ -369,6 +386,7 @@ export const createHud = async (
      * its own target first, and the pipeline's output stage composites them (T-374).
      */
     render: (snapshot) => {
+      syncZoom();
       renderer.getDrawingBufferSize(overlaySize);
       plates.render(renderer, plateLayer, overlaySize.x, overlaySize.y);
       drawWindArrow(snapshot);
@@ -391,6 +409,7 @@ export const createHud = async (
     update: () => {
       const view = deps.viewport();
 
+      syncZoom();
       labels.update(camera, view.deviceHeight);
       plates.update(camera, view.deviceWidth, view.deviceHeight);
     },
@@ -402,6 +421,7 @@ export const createHud = async (
     },
     /** Part of the HUD. */
     warm: () => {
+      syncZoom();
       renderer.getDrawingBufferSize(overlaySize);
       plates.render(renderer, plateLayer, overlaySize.x, overlaySize.y);
       plates.warm(renderer, plateLayer, overlaySize.x, overlaySize.y);
@@ -453,6 +473,8 @@ export const createHud = async (
       scope.add(() => {
         feeds.dispose();
       });
+      // The user's UI multiplier, read now and on each change of the bus's state, never per frame.
+      scope.add(uiZoom.follow(options.bus));
       wired = {
         controls: options.controls,
         feeds,

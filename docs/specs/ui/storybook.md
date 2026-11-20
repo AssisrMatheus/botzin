@@ -49,13 +49,14 @@ The snapshot commands read the built `dist/`: build first. They take `--adapter 
 
 `src/preview/globals.ts`, registered in `.storybook/preview.tsx`:
 
-| Global           | Values                              | Effect                                                               |
-| ---------------- | ----------------------------------- | -------------------------------------------------------------------- |
-| `theme`          | `original`                          | `GameRoot`'s `theme`                                                 |
-| `preset`         | `classic`, `modern` (reserved)      | `GameRoot`'s `preset`; `modern` renders as Classic                   |
-| `locale`         | `en`, `pt-BR`                       | Paraglide's locale ([Locale](#locale))                               |
-| `scale`          | 0.5 to 2 by 0.25 (`userScaleRange`) | The scale layer's user multiplier on a base of 1                     |
-| `team1`, `team2` | `original`, `blue`, `gold`, `green` | `--game-override-color-team-1`/`-2` (ADR 0036); `original` sets none |
+| Global           | Values                              | Effect                                                                            |
+| ---------------- | ----------------------------------- | --------------------------------------------------------------------------------- |
+| `theme`          | `original`                          | `GameRoot`'s `theme`                                                              |
+| `preset`         | `classic`, `modern` (reserved)      | `GameRoot`'s `preset`; `modern` renders as Classic                                |
+| `locale`         | `en`, `pt-BR`                       | Paraglide's locale ([Locale](#locale))                                            |
+| `scale`          | 0.5 to 2 by 0.25 (`userScaleRange`) | The scale layer's user multiplier on a base of 1                                  |
+| `team1`, `team2` | `original`, `blue`, `gold`, `green` | `--game-override-color-team-1`/`-2` (ADR 0036); `original` sets none              |
+| `glyphs`         | `vector`, `original`                | HUD digits from the original's bitmap fonts ([Original glyphs](#original-glyphs)) |
 
 The initial background is HUD grey (`#6f727e`); black and white are offered. Viewports: the Classic frame (800x600)
 and 1280x720.
@@ -114,6 +115,25 @@ drawn as a filled cell with a frame and a diagonal in a hue from its position, a
 manifest. Deterministic and never original art. Stories of `AtlasIcon` and `Slot` use it until the real atlases exist
 (T-416), and keep using it for committed stories.
 
+## Original glyphs
+
+Stories never show original art, the original's bitmap fonts included: every committed story and every snapshot
+baseline draws HUD digits as vector text. The digits the game draws from the original's `.gft` fonts in development
+([`components.md`](components.md#glyph-text)) reach a story only behind an explicit switch (T-422):
+
+- **The `glyphs` global** (toolbar "Digit glyphs", default `vector`). At `original`, the stories that offer it (`Score`,
+  `RoundTimer`) load their font in a loader (`src/preview/glyph-fonts.ts` `digitFontLoader`, the component's
+  `SCORE_DIGIT_FONT`/`ROUND_TIMER_DIGIT_FONT`) from `/__dev/gui-font/<stem>.json` and its sheets, decoding the sheets
+  before the story renders. A server without that route (a plain `storybook dev`, a host without the originals) answers
+  404 and the story draws vector text.
+- **The parity runner's `--original-glyphs`** serves this host's converted fonts (`work/converted/client/ui/cache`,
+  written by `tooling/gft-convert`, git-ignored) at that route beside `dist/`, and opens the story with
+  `globals=glyphs:original`. It fails (exit 2) when the folder is missing. `HUD_PARITY` sets it for the Score and
+  RoundTimer entries (`glyphs`), so their parity compares what the game's development build draws. `compare` and
+  `bless` never set it, so the baselines stay vector.
+- The `GlyphText` stories use a generated placeholder font (`src/fixtures/placeholder-glyph-font.ts`, a 3x5 dot
+  pattern per digit), never original art.
+
 ## Coverage
 
 `src/stories/coverage.test.ts`: the TypeScript checker reads every JavaScript entry of `@botzin/ui`'s `exports` and
@@ -156,7 +176,7 @@ Vitest's and Playwright's, and need a Playwright or WebdriverIO browser provider
   a partial bitmap does not cover); a scrim over the world (ChatWindow, GameLeaderboard) poses on the reference as
   backdrop instead (`backdrop`, T-415); `parityArgs` gives the `parity` call. `hud-parity.test.ts` checks every story
   and reference exists and every component has one.
-- **Parity** with the original: `parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--backdrop <--variable>]`
+- **Parity** with the original: `parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--backdrop <--variable>] [--original-glyphs]`
   shoots the story's component (`[data-story-frame] > *`) and compares it by the 95% look rule (`--tolerance 24 --pass
 95`), writing a side by side image under `work/storybook/parity/<adapter>/`. `--backdrop` first lays the reference
   under the component at its box and makes that CSS colour variable (the scrim) transparent on it, so the original's
@@ -173,3 +193,5 @@ Vitest's and Playwright's, and need a Playwright or WebdriverIO browser provider
 
 - `apps/storybook/` the app: Storybook configuration, the preview globals and decorator, stories, placeholder atlases,
   the coverage test, and the snapshot runner
+- `apps/storybook/src/preview/glyph-fonts.ts` the original-glyphs loader (T-422)
+- `apps/storybook/src/fixtures/placeholder-glyph-font.ts` the placeholder bitmap font

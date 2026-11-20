@@ -1,9 +1,13 @@
 // spec: docs/specs/ui/storybook.md#story-files
 // spec: docs/specs/ui/hud.md#score
-import { Score } from '@botzin/ui/hud/score';
+import { Score, SCORE_DIGIT_FONT } from '@botzin/ui/hud/score';
 
 import preview from '#storybook/preview';
 
+import {
+  digitFontLoader,
+  loadedDigitFont
+} from '../../../../preview/glyph-fonts.ts';
 import { WithPlaceholderAtlases } from '../../../support.tsx';
 
 const meta = preview.meta({
@@ -13,10 +17,12 @@ const meta = preview.meta({
     team2: { control: { min: 0, step: 1, type: 'number' } }
   },
   component: Score,
+  // T-422: the original's `Ozone_24` digits only with the `glyphs` global at `original` and the fonts served locally.
+  loaders: [digitFontLoader(SCORE_DIGIT_FONT)],
   /** Draws the score with the placeholder separator icon. */
-  render: (args) => (
+  render: (args, context) => (
     <WithPlaceholderAtlases>
-      <Score {...args} />
+      <Score digitFont={loadedDigitFont(context.loaded)} {...args} />
     </WithPlaceholderAtlases>
   ),
   title: 'HUD/Score'

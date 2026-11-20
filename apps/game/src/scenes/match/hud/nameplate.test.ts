@@ -1,6 +1,6 @@
 // T-109: the nameplate rules of `GuiShapeNameHud::onRender` (`bin:0x4e61f0`, `bin:0x4e5ae0`, `bin:0x4e5410`), checked
 // against the values the original recorded in `work/t-028/run/stop-6.png` (docs/research/nameplate-hud.md).
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 
 import {
@@ -325,4 +325,171 @@ test('T-341 vertex-stage pixel: the f32 formula lands on the f64 rule except wit
   expect(total).toBeGreaterThan(1500);
   // `different / total` is the share of positions a boundary decides: well under 1 percent of them.
   expect(different / total).toBeLessThan(0.01);
+});
+
+describe('the plates at the canvas HUD zoom (T-420)', () => {
+  /** A one-glyph font (`A`, advance 6), as `gui-font.test.ts` builds it. */
+  const syntheticFont = async () => {
+    const { parseGuiFontMetrics } =
+      await import('../../../shell/hud/gui-font-metrics.ts');
+    const { CanvasTexture } = await import('three/webgpu');
+    const metrics = parseGuiFontMetrics(
+      JSON.stringify({
+        baseline: 11,
+        chars: [
+          [0, 0, 0, 0, 0, 0, 0, 3],
+          [0, 1, 0, 5, 5, 0, 5, 6]
+        ],
+        height: 14,
+        remap: Array.from({ length: 256 }, (_, code) =>
+          code === 32 ? 0 : code === 65 ? 1 : -1
+        )
+      })
+    );
+
+    if (metrics instanceof Error) throw metrics;
+
+    const texture = new CanvasTexture();
+
+    return {
+      /** Releases the synthetic atlas. */
+      dispose: () => {
+        texture.dispose();
+      },
+      height: 32,
+      metrics,
+      texture,
+      width: 32
+    };
+  };
+
+  /** A node of the TSL graph, as far as the walk reads it. */
+  type GraphNode = {
+    readonly _attributeName?: string;
+    readonly aNode?: GraphNode;
+    readonly bNode?: GraphNode;
+    readonly components?: string;
+    readonly getChildren?: () => GraphNode[];
+    readonly node?: GraphNode;
+    readonly op?: string;
+    readonly value?: Record<string, number>;
+  };
+
+  /** Every node reachable from `root`. */
+  const walk = (root: GraphNode) => {
+    const seen = new Set<GraphNode>();
+    const stack = [root];
+
+    while (stack.length > 0) {
+      const node = stack.pop();
+
+      if (node === undefined || seen.has(node)) continue;
+      seen.add(node);
+      stack.push(...(node.getChildren?.() ?? []));
+    }
+
+    return [...seen];
+  };
+
+  /**
+   * The scale the vertex stage draws a plate's corners at: the value of the uniform component each authored `offset`
+   * coordinate is multiplied by. One value is expected (x and y use the same).
+   */
+  const cornerScales = (vertexNode: GraphNode) =>
+    walk(vertexNode)
+      .filter(
+        (node) =>
+          node.op === '*' &&
+          node.aNode?.node?._attributeName === 'offset' &&
+          node.bNode?.components !== undefined
+      )
+      .map((node) => {
+        const split = node.bNode;
+
+        return split?.node?.value?.[split.components ?? ''] ?? Number.NaN;
+      });
+
+  /** The scale the projected point is cut to: the uniform component the floor divides by (the authored grid). */
+  const gridScales = (vertexNode: GraphNode) =>
+    walk(vertexNode)
+      .filter(
+        (node) =>
+          node.op === '/' &&
+          node.bNode?.components !== undefined &&
+          node.bNode.node?.value?.x !== undefined &&
+          node.aNode?.op === '-'
+      )
+      .map((node) => {
+        const split = node.bNode;
+
+        return split?.node?.value?.[split.components ?? ''] ?? Number.NaN;
+      });
+
+  /** One `update` of one plate at 1280x720 at `zoom` (unset: the default): the corner and grid scales the bars and glyphs draw at. */
+  const drawn = async (zoom: number | undefined) => {
+    const { createNameplates } = await import('./nameplate.ts');
+    const { Mesh, Object3D, PerspectiveCamera, Scene } =
+      await import('three/webgpu');
+    const font = await syntheticFont();
+    const plates = createNameplates(font, () => false);
+    const scene = new Scene();
+    const anchor = new Object3D();
+
+    scene.add(anchor);
+    plates.set('a', {
+      anchor,
+      health: 1,
+      opacity: 1,
+      team: 1,
+      text: 'A'
+    });
+
+    if (zoom !== undefined) {
+      plates.setZoom(zoom);
+    }
+
+    plates.update(new PerspectiveCamera(), 1280, 720);
+
+    const bars = scene.children.find(
+      (child): child is InstanceType<typeof Mesh> => child instanceof Mesh
+    );
+    const material = bars?.material as undefined | { vertexNode?: GraphNode };
+
+    if (material?.vertexNode === undefined) {
+      throw new Error('no bar mesh in the scene');
+    }
+
+    const result = {
+      corners: cornerScales(material.vertexNode),
+      grid: gridScales(material.vertexNode)
+    };
+
+    plates.dispose();
+    font.dispose();
+
+    return result;
+  };
+
+  test("at zoom 1 the text and bar corners and the point's grid are the box's scale, as today", async () => {
+    const box = plateBox(1280, 720).scale;
+    const one = await drawn(1);
+
+    expect(one.corners.length).toBeGreaterThan(0);
+    expect(new Set(one.corners)).toEqual(new Set([box]));
+    expect(new Set(one.grid)).toEqual(new Set([box]));
+    expect(await drawn(undefined)).toEqual(one);
+  });
+
+  test('at zoom 1.25 the text and bar are 1.25 times their size while the point keeps its grid (its site)', async () => {
+    const box = plateBox(1280, 720).scale;
+    const big = await drawn(1.25);
+
+    expect(big.corners.length).toBeGreaterThan(0);
+
+    for (const scale of big.corners) {
+      expect(scale).toBeCloseTo(box * 1.25, 12);
+    }
+
+    expect(new Set(big.grid)).toEqual(new Set([box]));
+  });
 });

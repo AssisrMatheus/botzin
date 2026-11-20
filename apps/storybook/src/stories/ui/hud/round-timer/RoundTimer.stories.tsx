@@ -1,19 +1,25 @@
 // spec: docs/specs/ui/storybook.md#story-files
 // spec: docs/specs/ui/hud.md#roundtimer
-import { RoundTimer } from '@botzin/ui/hud/round-timer';
+import { ROUND_TIMER_DIGIT_FONT, RoundTimer } from '@botzin/ui/hud/round-timer';
 
 import preview from '#storybook/preview';
 
+import {
+  digitFontLoader,
+  loadedDigitFont
+} from '../../../../preview/glyph-fonts.ts';
 import { WithPlaceholderAtlases } from '../../../support.tsx';
 
 const meta = preview.meta({
   args: { clock: { remainingMs: 0, running: false } },
   argTypes: { clock: { control: 'object' } },
   component: RoundTimer,
+  // T-422: the original's `Ozone_38` digits only with the `glyphs` global at `original` and the fonts served locally.
+  loaders: [digitFontLoader(ROUND_TIMER_DIGIT_FONT)],
   /** Draws the timer with the placeholder stopwatch icon. */
-  render: (args) => (
+  render: (args, context) => (
     <WithPlaceholderAtlases>
-      <RoundTimer {...args} />
+      <RoundTimer digitFont={loadedDigitFont(context.loaded)} {...args} />
     </WithPlaceholderAtlases>
   ),
   title: 'HUD/RoundTimer'

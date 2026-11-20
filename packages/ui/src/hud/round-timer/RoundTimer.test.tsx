@@ -15,8 +15,13 @@ import { describe, expect, test } from 'bun:test';
 import { createSignal } from 'solid-js';
 
 import { expectVariantAttributes, renderGame } from '../../test-support.tsx';
+import { FONT } from '../../text/GlyphText.cases.tsx';
 import { TEST_ATLASES } from '../test-atlases.ts';
-import { clockText, roundTimerRecipe } from './round-timer.recipe.ts';
+import {
+  clockText,
+  ROUND_TIMER_DIGIT_FONT,
+  roundTimerRecipe
+} from './round-timer.recipe.ts';
 import { type RoundClock, RoundTimer } from './RoundTimer.tsx';
 
 /**
@@ -95,6 +100,23 @@ describe('RoundTimer', () => {
     expect(digits()).toBe('30');
     view.unmount();
     expect(leakedTweens()).toBe(0);
+  });
+
+  // T-422: in development the digits are the original's `Ozone_38` glyphs; the clock's text and the unit stay text.
+  test('with a digit font the seconds draw as glyphs and stay readable; the unit stays text', () => {
+    expect(ROUND_TIMER_DIGIT_FONT).toBe('Ozone_38');
+    renderGame(() => (
+      <RoundTimer
+        clock={{ remainingMs: 10_000, running: false }}
+        digitFont={FONT}
+      />
+    ));
+    const clock = screen.getByRole('timer');
+    const seconds = clock.querySelector('[data-clock]');
+    expect(seconds).toHaveAttribute('data-glyphs', '');
+    expect(seconds).toHaveTextContent('10');
+    expect(seconds?.querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
+    expect(clock.querySelectorAll('[data-glyphs]')).toHaveLength(1);
   });
 
   test('renders on the server without a DOM and mounts to the same markup', async () => {

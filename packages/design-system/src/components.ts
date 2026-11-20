@@ -77,6 +77,11 @@ export type Value = {
   readonly color: string;
   /** The script line that places it. */
   readonly control: string;
+  /**
+   * The original's cached bitmap font the control draws its digits with (`<fontType>_<fontSize>`, from its profile in
+   * `customProfiles.cs`; `base/client/ui/cache/<stem>.gft`). Development draws those digits from it (`GlyphText`, T-422).
+   */
+  readonly glyphs?: string;
   readonly justify: 'center' | 'left' | 'right';
   readonly name: string;
   /** The control's text box. */
@@ -576,7 +581,11 @@ export const GAME_COMPONENTS = {
       {
         id: 'inventory-slot-frame',
         masks: [],
-        source: frame([455, 552, 34, 41]),
+        // T-422: slot 1 as drawn, at 456 (tab 469..488, number ink from 460, ammo ink to 485 in a800-turn.png and
+        // turn-running-mounted-slot.png), where `updateInv` puts it: `%x = 1` inside `InvDlg` at 455 (decompiled
+        // playGui.cs:58-80, playGui.gui:295-302). Slot 2 is drawn at 489, 33 further (`inventorySlotLeft` of
+        // @botzin/ui/hud/inventory).
+        source: frame([456, 552, 34, 41]),
         state: 'slot 1: SingleCannon, 100 rounds, not mounted'
       },
       {
@@ -591,20 +600,22 @@ export const GAME_COMPONENTS = {
         color: '--game-inventory-slot-number-fg',
         control:
           'dynamicObjectsGui.gui:654 slot number at 4,-3, 12x18 (GuiBotzin03WhiteTextProfile): the 8-unit cell centred, ' +
-          'baseline 560; ink from 461 in turn-running-mounted-slot.png (T-415 fix)',
+          'baseline 560; ink 4 units into the slot as drawn (slot 1 from 460 at 456 in a800-turn.png, slot 2 from 493 ' +
+          'at 489 in turn-running-mounted-slot.png; T-422 fix)',
         justify: 'left',
         name: 'number',
-        rect: [460, 554, 12, 8],
+        rect: [459, 554, 12, 8],
         role: 'hud-label'
       },
       {
         color: '--game-inventory-slot-ammo-fg',
         control:
           'dynamicObjectsGui.gui:668 ammo at 13,-3, 18x18, right (GuiBotzin03BlackTextProfile): the 8-unit cell ' +
-          'centred, baseline 560; ink to 485 in turn-running-mounted-slot.png (T-415 fix)',
+          'centred, baseline 560; ink to 29 units into the slot as drawn (slot 1 to 485 at 456 in a800-turn.png, slot 2 ' +
+          'to 518 at 489 in turn-running-mounted-slot.png; T-422 fix)',
         justify: 'right',
         name: 'ammo',
-        rect: [467, 554, 20, 8],
+        rect: [466, 554, 20, 8],
         role: 'hud-label'
       }
     ]
@@ -791,7 +802,9 @@ export const GAME_COMPONENTS = {
     values: [
       {
         color: '--game-round-timer-fg',
-        control: 'playGui.gui:186-192 TurnClock (716,-1 48x38, format SS)',
+        control:
+          'playGui.gui:186-192 TurnClock (716,-1 48x38, format SS); GuiGLHudTimerText, Ozone 38 (customProfiles.cs:202-207)',
+        glyphs: 'Ozone_38',
         justify: 'right',
         name: 'seconds',
         rect: [716, -1, 48, 38],
@@ -848,13 +861,29 @@ export const GAME_COMPONENTS = {
       },
       {
         id: 'score-frame',
-        masks: [],
+        masks: [
+          {
+            reason:
+              "GameLeaderboard's box (0, 39, 160, 190) overlaps the Score box by this row: the leaderboard's top border " +
+              'covers it in the native frames (204, 204, 204 in a800-turn.png and hud-dressed.png; top.png draws ' +
+              '107, 108, 113 there). T-422, Q1',
+            rect: [0, 39, 160, 1]
+          }
+        ],
         source: frame([0, 0, 161, 40]),
         state: 'match start, scores 0 and 0'
       },
       {
         id: 'score-dressed',
-        masks: [],
+        masks: [
+          {
+            reason:
+              "GameLeaderboard's box (0, 39, 160, 190) overlaps the Score box by this row: the leaderboard's top border " +
+              'covers it in the native frames (204, 204, 204 in a800-turn.png and hud-dressed.png; top.png draws ' +
+              '107, 108, 113 there). T-422, Q1',
+            rect: [0, 39, 160, 1]
+          }
+        ],
         source: t417('hud-dressed.png', [0, 0, 161, 40]),
         state: 'scores 12 and 34'
       }
@@ -862,7 +891,9 @@ export const GAME_COMPONENTS = {
     values: [
       {
         color: '--game-score-team-1-fg',
-        control: 'playGui.gui:267-273 txtTeam1Players',
+        control:
+          'playGui.gui:267-273 txtTeam1Players; GuiGLHudPlayersTextRed, Ozone 24 (customProfiles.cs:234-239)',
+        glyphs: 'Ozone_24',
         justify: 'center',
         name: 'team-1',
         rect: [9, 10, 53, 28],
@@ -870,7 +901,9 @@ export const GAME_COMPONENTS = {
       },
       {
         color: '--game-score-team-2-fg',
-        control: 'playGui.gui:281-287 txtTeam2Players',
+        control:
+          'playGui.gui:281-287 txtTeam2Players; GuiGLHudPlayersTextWhite, Ozone 24 (customProfiles.cs:242-247)',
+        glyphs: 'Ozone_24',
         justify: 'center',
         name: 'team-2',
         rect: [97, 10, 53, 28],

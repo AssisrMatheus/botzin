@@ -61,6 +61,9 @@ const COMPASS_ROUTE = '/__dev/hud/compass.png';
 /** The most bots drawn at once (a match has far fewer ghosted bots; extra ones are dropped). */
 const MAX_BOTS = 64;
 
+/** The first slot of the bots in the radar's input signature: the slots before it hold the camera, levers and layout. */
+const SIG_BOTS = 17;
+
 /** What the radar reads of a bot: its kind, life, team, id and latest tick position (Torque `x, y, z`). */
 export type RadarEntity = {
   readonly curr: { readonly position: readonly [number, number, number] };
@@ -244,6 +247,11 @@ export const createRadar = async () => {
   let compassScaleX = 1;
   let compassScaleY = 1;
   let layoutScale = 0;
+  // spec: docs/specs/game/scenes/match.md#the-hud
+  // The canvas HUD's zoom over the 4:3 box (`classicZoom`, ADR 0035 Decision 5): set by the HUD when the user's UI
+  // multiplier or the stage changes, never read per frame from the bus. 1 draws the control as the 800x600 frame has it.
+  let zoom = 1;
+  let layoutZoom = 1;
   let layoutDrawingWidth = 0;
   let layoutDrawingHeight = 0;
   let bx = 0;
@@ -286,9 +294,9 @@ export const createRadar = async () => {
   };
 
   // What `build` last read, as unboxed numbers: the camera's heading and position elements, the levers, the aim, the layout
-  // scale, then per drawn bot its x, y and team. `build` is a function of these alone, so a frame whose inputs equal them
+  // scale and zoom, then per drawn bot its x, y and team. `build` is a function of these alone, so a frame whose inputs equal them
   // keeps the points it has (the overlay target is still cleared and drawn each frame).
-  const radarSig = new Float64Array(16 + (MAX_BOTS + 1) * 3);
+  const radarSig = new Float64Array(SIG_BOTS + (MAX_BOTS + 1) * 3);
   let radarSigCount = -1;
   let radarSigBots = 0;
 
@@ -330,6 +338,7 @@ export const createRadar = async () => {
     moved = differs(13, aim === null ? Number.NaN : aim[1]) || moved;
     moved = differs(14, bx * 65_536 + by) || moved;
     moved = differs(15, cx * 65_536 + cy) || moved;
+    moved = differs(16, zoom) || moved;
 
     let bots = 0;
 
@@ -346,7 +355,7 @@ export const createRadar = async () => {
       }
 
       if (bots <= MAX_BOTS) {
-        const slot = 16 + bots * 3;
+        const slot = SIG_BOTS + bots * 3;
 
         moved = differs(slot, entity.curr.position[0]) || moved;
         moved = differs(slot + 1, entity.curr.position[1]) || moved;
@@ -412,8 +421,9 @@ export const createRadar = async () => {
     compass[5] = (1 - zz) * compassScaleY;
     compassQuad.matrixWorldNeedsUpdate = true;
     compassAlpha.holder.x = params.compassAlpha;
-    botSize.holder.x = params.botPointSize * scale;
-    targetSize.holder.x = params.targetPointSize * scale;
+    // The points grow with the control at the HUD's zoom (1 leaves them at the lever's size).
+    botSize.holder.x = params.botPointSize * scale * zoom;
+    targetSize.holder.x = params.targetPointSize * scale * zoom;
 
     // The centre point first, then the bots (`bin:0x560d60-0x560f71`).
     let count = 0;
@@ -521,15 +531,17 @@ export const createRadar = async () => {
       stage.cssWidth !== stageWidth ||
       stage.cssHeight !== stageHeight ||
       scale !== layoutScale ||
+      zoom !== layoutZoom ||
       drawingSize.x !== layoutDrawingWidth ||
       drawingSize.y !== layoutDrawingHeight
     ) {
       stageWidth = stage.cssWidth;
       stageHeight = stage.cssHeight;
       layoutScale = scale;
+      layoutZoom = zoom;
       layoutDrawingWidth = drawingSize.x;
       layoutDrawingHeight = drawingSize.y;
-      css = radarRect(stageWidth, stageHeight);
+      css = radarRect(stageWidth, stageHeight, zoom);
       // The control's box in device pixels: the overlay target is exactly this big, and points are placed inside it.
       bx = Math.round(css.left * scale);
       by = Math.round(css.top * scale);
@@ -638,7 +650,14 @@ export const createRadar = async () => {
       compassRotation: turn[0],
       rect: css
     }),
-    render
+    render,
+    /**
+     * Sets the canvas HUD's zoom (`classicZoom` of the stage and the user's UI multiplier): the control grows or shrinks
+     * about its corner of the box (`RADAR_SITE`) on the next frame. Call it on a change only.
+     */
+    setZoom: (value: number) => {
+      zoom = value > 0 && Number.isFinite(value) ? value : 1;
+    }
   };
 };
 

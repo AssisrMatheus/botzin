@@ -15,13 +15,24 @@
 - **Status overlays and the debug panel:** we counted the overlays, accessible names, centre print and server chat lines
   under "every UI string localized" and made them messages. The debug panels stay English. They render in every build
   today (collapsed in a match); gate them to dev and debug builds, or keep them?
-- **Parity rows below 95%:** accept the font-rasterisation residuals or fix them (T-422, table below).
+- **HUD parity is 25 of 25 rows at 95% or more, on two decisions taken without you** (T-422, validator
+  `work/t-422/validator.md`): (1) one mask, row 39 of the two Score references, which is the leaderboard's top border
+  drawn over the Score bar; (2) Score and RoundTimer digits drawn from the original's `.gft` font in development only
+  (`GlyphText`), as the pre-refactor HUD did (`shell/hud/gui-text.tsx`, T-115). Notes added to ADRs 0036 and 0037.
+  Confirm both, or say which to undo.
+- **A production build still draws vector digits** (Score 88.7 to 93.2, RoundTimer 89.8 to 91.3 against the original):
+  shipping the original's glyphs is the "original fonts in production builds" question below.
+- **Story baselines blessed without you:** six re-blessed after viewing (Inventory match-start and mounted,
+  InventorySlot idle and mounted, MOTD broadcast and overflow) and three new (`blocks-glyphtext--*`); 78 of 78 match.
 - **One allocation site accepted without you** (T-419): `terrain-wasm.ts updateBlock => updateBlock`, `maxFrames` 6 in
   `apps/game/e2e/allocation-sites.ts`. It is the allocation you accepted in T-400 group E, under the key it takes when
   V8 does not inline it. Confirm, or remove the entry (the gate then fails about one run in three on it).
 - **Version-check notices stay English** (`engine/versions/boot.ts` `bootNotice` and the reasons it passes on): the
   engine holds the text, so localizing them needs message ids across the engine boundary. No task filed.
-- **Canvas HUD ignores the UI scale** (T-420): radar, wind compass and plates keep their size when you zoom the DOM HUD.
+- **The canvas HUD follows the UI scale now** (T-420). One change at multiplier 1: it takes the DOM layer's 0.5 to 3
+  limit, so below a 400x300 stage it is larger than before and above 2400x1800 CSS pixels smaller (zoom 0.83 at
+  3840x2160, DPR 1). The 800x600 Classic look is unchanged.
+- **T-418 waits on npm:** `@astrojs/solid-js` is still 7.1.6 (Solid 1 only); nothing can be done here until 8 ships.
 - **Story baselines:** may we commit them? They stay git-ignored under `work/storybook/` until you say so.
 - **Upstream fix** for `storybook-solidjs-vite`'s `exports` resolver needs your account; the local patch stays.
 - **Original fonts in production builds**, or only the open alternatives until the licence check
@@ -124,3 +135,12 @@ T-418 (`@astrojs/solid-js` 8, SSR islands), T-419 (allocation cluster), T-420 (c
 - **Terrain warm-ups tried and removed:** they cost about 46 ms a block and a gate still failed with them.
 - **Validator:** `work/t-419/validator.md`. T-419 failed its first pass on the `updateBlock` site only; the entry above
   answers it. T-421 passed with one missing test, now added.
+
+## After the milestone: T-420 and T-422
+
+- **T-420:** `scenes/match/hud/ui-zoom.ts` is the seam: the bus's `settings.userScale` times the Classic box fit, read
+  on a change, never per frame. Radar and wind compass keep their corner of the box; plates grow around their anchor.
+- **T-422:** Tahoma 14 size 12.35 to 12.6; the first held inventory slot at x 456 with its reference crop (cited from
+  `playGui.cs` `updateInv`); the Score mask; `GlyphText` in `packages/ui/src/text/`. The parity plan passes
+  `--original-glyphs` for the four Score and RoundTimer rows and needs `work/converted/client/ui/cache` on the host.
+- **Open from the milestone:** T-418 only.

@@ -86,3 +86,81 @@ describe('createWindArrow redraw rule', () => {
     arrow.dispose();
   });
 });
+
+describe('the wind compass at the canvas HUD zoom (T-420)', () => {
+  /** A 1280x720 page at DPR 1: the 4:3 box is 960x720 at x 160, scale 1.2. */
+  const PAGE = { cssHeight: 720, cssWidth: 1280 };
+
+  /** The box the compass shows on its layer for one frame at `zoom` (unset: the default). */
+  const shownBox = async (zoom: number | undefined) => {
+    const { createWindArrow } = await import('./wind-arrow.ts');
+    const arrow = await createWindArrow();
+
+    if (arrow instanceof Error) throw arrow;
+
+    const { renderer } = fakeRenderer();
+    let box: number[] = [];
+    const recording = {
+      /** Nothing to hide. */
+      hide: () => undefined,
+      /** Keeps the box the compass shows. */
+      show: (_texture: unknown, ...rect: number[]) => {
+        box = rect;
+      }
+    };
+
+    /** The page's buffer: CSS size at DPR 1. */
+    renderer.getDrawingBufferSize = (out: Vector2) =>
+      out.set(PAGE.cssWidth, PAGE.cssHeight);
+
+    if (zoom !== undefined) {
+      arrow.setZoom(zoom);
+    }
+
+    arrow.render(
+      renderer as never,
+      recording as never,
+      IDENTITY,
+      [1, 0, 0],
+      PAGE
+    );
+    arrow.dispose();
+
+    return box;
+  };
+
+  test("at zoom 1 the box is today's: the control inside the 4:3 box", async () => {
+    const { classicBox, relativeRect, WIND_ARROW_RECT } =
+      await import('../../../shell/hud/classic-layout.ts');
+    const fit = classicBox(PAGE.cssWidth, PAGE.cssHeight);
+    const inside = relativeRect(WIND_ARROW_RECT, fit);
+    const today = [
+      Math.round(fit.left + inside.left),
+      Math.round(fit.top + inside.top),
+      inside.width,
+      inside.height
+    ];
+
+    expect(await shownBox(1)).toEqual(today);
+    expect(await shownBox(undefined)).toEqual(today);
+  });
+
+  test('at zoom 1.25 the box is 1.25 times its size and keeps the bottom-right corner', async () => {
+    const { classicBox } = await import('../../../shell/hud/classic-layout.ts');
+    const fit = classicBox(PAGE.cssWidth, PAGE.cssHeight);
+    const right = fit.left + fit.width;
+    const bottom = fit.top + fit.height;
+    const [x1 = 0, y1 = 0, w1 = 0, h1 = 0] = await shownBox(1);
+    const [x2 = 0, y2 = 0, w2 = 0, h2 = 0] = await shownBox(1.25);
+
+    // Rounded to whole device pixels: within one pixel of 1.25 times.
+    expect(Math.abs(w2 - w1 * 1.25)).toBeLessThanOrEqual(1);
+    expect(Math.abs(h2 - h1 * 1.25)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(x2 + w2 - right - (x1 + w1 - right) * 1.25)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(y2 + h2 - bottom - (y1 + h1 - bottom) * 1.25)
+    ).toBeLessThanOrEqual(1);
+  });
+});

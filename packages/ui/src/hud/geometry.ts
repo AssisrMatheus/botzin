@@ -10,7 +10,8 @@ import type { JSX } from '@solidjs/web';
 import {
   type ComponentSpec,
   GAME_COMPONENTS,
-  type GameComponentName
+  type GameComponentName,
+  type Value
 } from '@botzin/design-system/components';
 
 /**
@@ -73,6 +74,8 @@ export type ComponentGeometry = {
   readonly spec: ComponentSpec;
   /** A value's text box in the box. */
   readonly value: (name: string) => JSX.CSSProperties;
+  /** A value's record: its text box in frame units, justification and the cached font it is drawn with (T-422). */
+  readonly valueSpec: (name: string) => Value;
 };
 
 /**
@@ -111,6 +114,20 @@ export const componentGeometry = (
      * @param entry its name in the map
      * @returns its inline position and size
      */
-    value: (entry) => placeIn(rectOf(spec.values, entry), origin)
+    value: (entry) => placeIn(rectOf(spec.values, entry), origin),
+    /**
+     * A value's record in the map.
+     * @param entry its name in the map
+     * @returns the record, or an empty left-justified box when the map lacks it
+     */
+    valueSpec: (entry) =>
+      spec.values.find((value) => value.name === entry) ?? {
+        color: '',
+        control: '',
+        justify: 'left',
+        name: entry,
+        rect: [0, 0, 0, 0],
+        role: ''
+      }
   };
 };

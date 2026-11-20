@@ -45,6 +45,7 @@ export const SCALE_STEPS: readonly number[] = Array.from(
 
 /** The values every story starts with. */
 export const INITIAL_GLOBALS = {
+  glyphs: 'vector',
   locale: 'en',
   preset: 'classic',
   scale: '1',
@@ -86,6 +87,12 @@ const teamItems: readonly ToolbarItem[] = Object.keys(TEAM_COLOURS).map(
 
 /** The globals the toolbar shows. */
 export const GLOBAL_TYPES = {
+  // T-422: `original` draws HUD digits from the original's bitmap fonts where a story offers it, only when the server
+  // serves this host's converted fonts at `/__dev/gui-font/` (the parity runner's `--original-glyphs`); else vector.
+  glyphs: toolbar('Digit glyphs', 'eye', [
+    { title: 'vector (committed stories)', value: 'vector' },
+    { title: "original's bitmap fonts (dev, local files)", value: 'original' }
+  ]),
   locale: toolbar(
     'Locale',
     'globe',

@@ -12,6 +12,12 @@ export type SnapshotCommand =
        * own and the port's text and frame are what is compared.
        */
       readonly backdrop: string | undefined;
+      /**
+       * Draw the digits from the original's bitmap fonts (T-422): the runner serves the converted `.gft` files of this
+       * host (`GLYPH_SOURCE`, git-ignored) at `GLYPH_ROUTE` and opens the story with the `glyphs` global set to
+       * `original`. Off, every story draws vector text, as committed stories do.
+       */
+      readonly glyphs: boolean;
       readonly kind: 'parity';
       readonly masks: readonly string[];
       readonly options: SnapshotOptions;
@@ -74,7 +80,7 @@ export const SUBJECT_SELECTOR = '[data-story-frame] > *';
 export const USAGE = `Usage:
   bun src/snapshots/cli.ts [compare] [--only <text>] [--adapter <key>] [--swiftshader] [--timeout <s>]
   bun src/snapshots/cli.ts bless [--only <text>] [--adapter <key>] [--swiftshader] [--timeout <s>]
-  bun src/snapshots/cli.ts parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--backdrop <--css-variable>] [--adapter <key>] [--swiftshader]
+  bun src/snapshots/cli.ts parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--backdrop <--css-variable>] [--original-glyphs] [--adapter <key>] [--swiftshader]
 
 compare  screenshots every story of the built Storybook (dist/) and compares each with its baseline
 bless    stores the screenshots as the baselines of this adapter (owner approval needed to re-bless)
@@ -92,6 +98,7 @@ export const parseArgs = (
   const masks: string[] = [];
   let adapter: string | undefined;
   let backdrop: string | undefined;
+  let glyphs = false;
   let only: string | undefined;
   let swiftshader = false;
   let timeout = DEFAULT_TIMEOUT;
@@ -103,6 +110,7 @@ export const parseArgs = (
       return argv[index];
     };
     if (arg === '--swiftshader') swiftshader = true;
+    else if (arg === '--original-glyphs') glyphs = true;
     else if (arg === '--adapter') adapter = value();
     else if (arg === '--backdrop') {
       backdrop = value();
@@ -137,7 +145,7 @@ export const parseArgs = (
     if (storyId === undefined || reference === undefined || rest.length > 2) {
       return { error: 'parity takes <story-id> <reference.png>' };
     }
-    return { backdrop, kind, masks, options, reference, storyId };
+    return { backdrop, glyphs, kind, masks, options, reference, storyId };
   }
   return { error: `unknown command ${kind}` };
 };
@@ -214,10 +222,24 @@ export const snapshotPaths = (root: string, adapter: string): SnapshotPaths => {
 };
 
 /**
- * The URL of one story alone in the preview frame, with the toolbar's initial globals.
+ * The URL of one story alone in the preview frame, with the toolbar's initial globals unless some are given.
  * @param origin the static server's origin
  * @param storyId the story id
+ * @param globals Storybook's `globals` URL value (`name:value;...`), or undefined
  * @returns the URL
  */
-export const storyUrl = (origin: string, storyId: string): string =>
-  `${origin}/iframe.html?id=${encodeURIComponent(storyId)}&viewMode=story`;
+export const storyUrl = (
+  origin: string,
+  storyId: string,
+  globals?: string
+): string =>
+  `${origin}/iframe.html?id=${encodeURIComponent(storyId)}&viewMode=story${globals === undefined ? '' : `&globals=${globals}`}`;
+
+/** Where the runner serves the original's converted bitmap fonts with `--original-glyphs` (the dev server's route). */
+export const GLYPH_ROUTE = '/__dev/gui-font/';
+
+/** The converted fonts `tooling/gft-convert` writes on this host, from the repository root (git-ignored, originals). */
+export const GLYPH_SOURCE = 'work/converted/client/ui/cache';
+
+/** The `globals` URL value that selects the original's bitmap fonts in the stories that offer them. */
+export const ORIGINAL_GLYPHS_GLOBALS = 'glyphs:original';

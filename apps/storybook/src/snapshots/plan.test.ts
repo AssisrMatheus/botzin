@@ -60,6 +60,16 @@ describe('parseArgs', () => {
     ).toHaveProperty('error');
   });
 
+  // T-422: the original's bitmap fonts only behind an explicit switch; off by default.
+  test('parity draws the original glyphs only with --original-glyphs', () => {
+    expect(parseArgs(['parity', 'a', 'ref.png'])).toMatchObject({
+      glyphs: false
+    });
+    expect(
+      parseArgs(['parity', 'a', 'ref.png', '--original-glyphs'])
+    ).toMatchObject({ glyphs: true, kind: 'parity' });
+  });
+
   test('bad input is an error, never a run', () => {
     expect(parseArgs(['bless', 'extra'])).toHaveProperty('error');
     expect(parseArgs(['parity', 'one'])).toHaveProperty('error');
@@ -109,6 +119,11 @@ describe('paths and URLs', () => {
   test('a story alone in the preview frame', () => {
     expect(storyUrl('http://127.0.0.1:1', 'blocks-bar--top')).toBe(
       'http://127.0.0.1:1/iframe.html?id=blocks-bar--top&viewMode=story'
+    );
+    expect(
+      storyUrl('http://127.0.0.1:1', 'hud-score--totals', 'glyphs:original')
+    ).toBe(
+      'http://127.0.0.1:1/iframe.html?id=hud-score--totals&viewMode=story&globals=glyphs:original'
     );
   });
 });

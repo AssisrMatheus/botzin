@@ -177,6 +177,11 @@ export const createWindArrow = async () => {
   const poseState = createArrowPoseState(new Matrix4());
   // The control's rectangle in CSS pixels, recomputed only when the stage size changes.
   let css = windArrowRect(1, 1);
+  // spec: docs/specs/game/scenes/match.md#the-hud
+  // The canvas HUD's zoom over the 4:3 box (`classicZoom`, ADR 0035 Decision 5): set by the HUD when the user's UI
+  // multiplier or the stage changes, never read per frame from the bus. 1 draws the control as the 800x600 frame has it.
+  let zoom = 1;
+  let layoutZoom = 1;
   let stageWidth = 0;
   let stageHeight = 0;
   /** Whether the target holds a drawing yet (the first call always draws). */
@@ -282,10 +287,15 @@ export const createWindArrow = async () => {
     }
 
     const scale = drawingSize.x / stage.cssWidth;
-    if (stage.cssWidth !== stageWidth || stage.cssHeight !== stageHeight) {
+    if (
+      stage.cssWidth !== stageWidth ||
+      stage.cssHeight !== stageHeight ||
+      zoom !== layoutZoom
+    ) {
       stageWidth = stage.cssWidth;
       stageHeight = stage.cssHeight;
-      css = windArrowRect(stageWidth, stageHeight);
+      layoutZoom = zoom;
+      css = windArrowRect(stageWidth, stageHeight, zoom);
     }
 
     box.value.set(
@@ -373,7 +383,14 @@ export const createWindArrow = async () => {
       axes: pose.axes,
       direction: [...pose.direction] as Vec3
     }),
-    render
+    render,
+    /**
+     * Sets the canvas HUD's zoom (`classicZoom` of the stage and the user's UI multiplier): the control grows or shrinks
+     * about its corner of the box (`WIND_ARROW_SITE`) on the next frame. Call it on a change only.
+     */
+    setZoom: (value: number) => {
+      zoom = value > 0 && Number.isFinite(value) ? value : 1;
+    }
   };
 };
 

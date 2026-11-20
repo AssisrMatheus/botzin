@@ -144,9 +144,18 @@ describe('the reference manifest', () => {
         expect(scale).toBe(1);
         const inFrame: Rect = [rect[0], rect[1] + offset, rect[2], rect[3]];
         // A native frame shows the whole component; a HUD bitmap may show only the part it draws (Inventory's bar).
-        // A slot's frame crop may be any slot of the tray: one pitch (34 units) or more to the right of the first.
+        // A slot's frame crop may be any slot of the tray as the original draws it (T-422): slot 1 one unit right of
+        // the box (`%x = 1`, playGui.cs:58, decompiled; drawn at 456 in a800-turn.png), every later slot one pitch
+        // (34 units) or more to the right of the box (slot 2 at 489 in turn-running-mounted-slot.png).
         if (name === 'InventorySlot' && native) {
-          expect((inFrame[0] - spec.box[0]) % 34).toBe(0);
+          const offset = inFrame[0] - spec.box[0];
+          expect({
+            id: reference.id,
+            ok: offset === 1 || (offset >= 34 && offset % 34 === 0)
+          }).toEqual({
+            id: reference.id,
+            ok: true
+          });
           expect(inFrame.slice(1)).toEqual(spec.box.slice(1));
         } else if (native) {
           expect({ id: reference.id, rect: inFrame }).toEqual({
@@ -164,6 +173,27 @@ describe('the reference manifest', () => {
     }
   });
 
+  // T-422: a value's glyph font is a cached font stem the dev route serves (`<fontType>_<fontSize>`).
+  test('glyph fonts name a cached font by its profile', () => {
+    for (const [name, spec] of entries) {
+      for (const value of spec.values) {
+        if (value.glyphs === undefined) continue;
+        expect({
+          name,
+          ok: /^[A-Za-z0-9-]+(?:_[A-Za-z]+)*_\d+$/.test(value.glyphs),
+          value: value.name
+        }).toEqual({
+          name,
+          ok: true,
+          value: value.name
+        });
+        expect(value.control).toContain(
+          value.glyphs.replace(/_(\d+)$/, ' $1').replaceAll('_', ' ')
+        );
+      }
+    }
+  });
+
   test('masks lie inside the component box and say why', () => {
     for (const [, spec] of entries) {
       for (const reference of spec.references) {
@@ -173,6 +203,32 @@ describe('the reference manifest', () => {
         }
       }
     }
+  });
+
+  // T-422: the one row GameLeaderboard's top border draws over the Score bar, and nothing more.
+  test("Score's only mask is the row its box shares with GameLeaderboard's", () => {
+    const [left, top, width, height] = GAME_COMPONENTS.Score.box;
+    const [boardLeft, boardTop, boardWidth] =
+      GAME_COMPONENTS.GameLeaderboard.box;
+    const shared: Rect = [
+      Math.max(left, boardLeft),
+      boardTop,
+      Math.min(left + width, boardLeft + boardWidth) -
+        Math.max(left, boardLeft),
+      top + height - boardTop
+    ];
+
+    expect(shared).toEqual([0, 39, 160, 1]);
+    const score: ComponentSpec = GAME_COMPONENTS.Score;
+    const masks: (readonly Rect[] | string)[][] = score.references.map(
+      (reference) => [reference.id, reference.masks.map((mask) => mask.rect)]
+    );
+
+    expect(masks).toEqual([
+      ['score-bitmap', []],
+      ['score-frame', [shared]],
+      ['score-dressed', [shared]]
+    ]);
   });
 
   test('every missing reference names a component of the map', () => {

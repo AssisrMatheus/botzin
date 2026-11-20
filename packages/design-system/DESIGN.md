@@ -103,7 +103,7 @@ typography:
     lineHeight: 16px
   motd:
     fontFamily: Tahoma
-    fontSize: 12.35px
+    fontSize: 12.6px
     fontWeight: 400
     lineHeight: 14px
   heading:
@@ -296,7 +296,7 @@ The feel is a toy cockpit: dense, mechanical, a little loud, never glossy. Every
 Real fonts from `@botzin/fonts`, named exactly as the original's GUI profiles name them, each with an open-licence
 fallback. A profile's size is a Torque text cell (a GDI cell height), and each face drew its cache at its own scale:
 a role's CSS size is the size that reproduces the cached font's advances (Arial 14 draws at 10.6, Arial 16 at 12.9,
-Tahoma 14 at 12.35, FFF Galaxy 12 at 10.8, Ozone 14, 24 and 38 at 13.65, 22.35 and 34.4), and its line height is the
+Tahoma 14 at 12.6 (refitted with kerning on, T-422), FFF Galaxy 12 at 10.8, Ozone 14, 24 and 38 at 13.65, 22.35 and 34.4), and its line height is the
 cell itself, with the baseline where the cache has it.
 
 - **Ozone** (dotted LCD): the clock (38), scores (24), the clock's unit (18, measured), aim values (14), menu values

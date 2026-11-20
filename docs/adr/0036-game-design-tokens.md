@@ -85,3 +85,20 @@
   `<item>-mounted`), which matches the original's slot; the DOM draws the tab, the metal and the text (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions").
 - Team labels keep the original wording ("red team", "white team") after a user overrides the team colours (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions").
 - The tier tests read declarations as text up to each `;`: a token value must not contain `;` or braces.
+
+## Note: digit glyphs from the original's bitmap fonts in development (T-422, 2026-11-20)
+
+Orchestrator decision in the owner's absence, owner to confirm (T-422 Q2). Decision 6 says labels are live text with
+typography tokens. It is not reversed: in development only, the HUD's **digits** (the Score totals, the turn clock's
+seconds) are drawn from the original's cached bitmap fonts (`.gft`, converted by `tooling/gft-convert`), which is glyph
+rendering of live text, not label art baked into an image. The manifest's value names the font (`glyphs`, from the
+control's profile), `GlyphText` in `packages/ui` draws it (`docs/specs/ui/components.md#glyph-text`), the containers
+load it from the dev server's `/__dev/gui-font/` route, and the string stays in the DOM for assistive technology.
+Labels and any message-localized string (the clock's unit `s`) stay vector text; a build has no route and draws the
+vector role; committed stories stay vector and reach the fonts only through the parity runner's `--original-glyphs`
+(`docs/specs/ui/storybook.md#original-glyphs`). Why: it restores the mechanism the legacy shell had before the refactor
+(T-115 `apps/game/src/shell/hud/gui-text.tsx`, under which Score scored 100 and RoundTimer 91 to 96 against the
+original, `work/t-415-compare/report.md`), and the vector Ozone faces cannot rasterise the cache's dots (T-422 lab:
+best fit 230 of 612 ink pixels off for Ozone 38), while the cache's glyphs match the reference crops pixel for pixel.
+Rejected: a new atlas step for glyphs (the converter and the dev route exist); vector digits with an accepted residual
+(the owner asked for the HUD to match the original as it was before).

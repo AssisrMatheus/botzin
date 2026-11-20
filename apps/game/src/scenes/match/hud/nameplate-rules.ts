@@ -77,6 +77,16 @@ export const plateBoxOf = (size: StageSize) => {
   return boxCache;
 };
 
+// spec: docs/specs/game/scenes/match.md#the-hud
+/**
+ * The device pixels one authored pixel of a plate is drawn at: the box's scale (`plateBoxOf`, ADR 0023) times the canvas
+ * HUD's zoom (`classicZoom`, the DOM HUD's UI multiplier over the box, ADR 0035 Decision 5). The name's glyphs and the
+ * bar are this many times their authored size; at zoom 1 it is the box's scale itself. The projected point is still cut
+ * to the box's authored grid, so a plate grows about the same point.
+ */
+export const plateDrawScale = (box: { readonly scale: number }, zoom: number) =>
+  box.scale * zoom;
+
 /** The cone test's slack: `dot >= radians(fov) / 2 - 0.2` (`bin:0x4e5c02`, the double at `0x71c890` is 0.2). */
 export const CONE_SLACK = 0.2;
 

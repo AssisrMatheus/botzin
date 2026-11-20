@@ -1,6 +1,8 @@
 // spec: docs/specs/ui/hud.md#score
 // Score: the top bar's first section (`top.png` 0..160 x 0..39, T-409): two displays with the team totals, the team
 // labels above them and the separator icon between them. Paint comes from the synthetic tokens of its group (`synthetic.css`).
+import { GAME_COMPONENTS } from '@botzin/design-system/components';
+
 import { cva } from '../../lib/cva.ts';
 import { baseVariants } from '../../lib/variants.ts';
 
@@ -28,3 +30,9 @@ export const scoreParts = {
   value2:
     'absolute flex items-center justify-center whitespace-nowrap text-game-score-team-2-fg'
 } as const;
+
+/**
+ * The cached font the scores draw their digits with in development (the manifest's value `glyphs`:
+ * `Ozone_24`, T-422): the container loads it and passes it as `digitFont`.
+ */
+export const SCORE_DIGIT_FONT: string = GAME_COMPONENTS.Score.values[0].glyphs;

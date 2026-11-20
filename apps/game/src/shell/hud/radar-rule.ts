@@ -3,7 +3,13 @@
 // disassembly; the evidence is in `docs/research/play-gui.md` "The radar (T-160)". Pure, allocation-free after creation,
 // the float32 stores of the original kept with `Math.fround` where it stores a float.
 import { createSqrtSlots, sqrtSlot } from '../../renderer/sqrt-slot.ts';
-import { classicBox, type Rect, relativeRect } from './classic-layout.ts';
+import {
+  classicBox,
+  type CornerSite,
+  type Rect,
+  relativeRect,
+  zoomedRect
+} from './classic-layout.ts';
 
 /** The radar control (`script:base/client/ui/playGui.gui:357-370` `GuiRadarCtrl(Radar)`, `position "661 52"`, `extent "128 128"`). */
 export const RADAR_RECT = {
@@ -13,17 +19,21 @@ export const RADAR_RECT = {
   width: 128
 } as const satisfies Rect;
 
-/** The radar's rectangle in the stage, in CSS pixels: the control inside the centred 4:3 box. */
-export const radarRect = (stageWidth: number, stageHeight: number) => {
-  const box = classicBox(stageWidth, stageHeight);
-  const inside = relativeRect(RADAR_RECT, box);
+/** The corner the radar keeps: its control sits in the frame's upper right (`661 52`, `128 128`). */
+export const RADAR_SITE: CornerSite = 'top-right';
 
-  return {
-    height: inside.height,
-    left: box.left + inside.left,
-    top: box.top + inside.top,
-    width: inside.width
-  } satisfies Rect;
+/**
+ * The radar's rectangle in the stage, in CSS pixels: the control inside the centred 4:3 box, at the canvas HUD's zoom
+ * (`classicZoom`) kept at {@link RADAR_SITE} (`zoomedRect`). Zoom 1 is the control as the 800x600 frame places it.
+ */
+export const radarRect = (
+  stageWidth: number,
+  stageHeight: number,
+  zoom = 1
+) => {
+  const box = classicBox(stageWidth, stageHeight);
+
+  return zoomedRect(relativeRect(RADAR_RECT, box), box, RADAR_SITE, zoom);
 };
 
 /** Degrees per radian, the double at `bin:0x739f10`. */

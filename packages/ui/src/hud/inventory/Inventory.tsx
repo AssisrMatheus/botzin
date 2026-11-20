@@ -11,12 +11,11 @@ import { Text } from '../../text/Text.tsx';
 import { componentGeometry, placeIn } from '../geometry.ts';
 import { InventorySlot } from '../inventory-slot/InventorySlot.tsx';
 import {
-  INVENTORY_FIRST_X,
-  INVENTORY_SLOT_PITCH,
   INVENTORY_SLOT_Y,
   INVENTORY_SLOTS,
   inventoryParts,
   inventoryRecipe,
+  inventorySlotLeft,
   slotNumber
 } from './inventory.recipe.ts';
 
@@ -61,18 +60,11 @@ const NAME_STYLE = { ...GEOMETRY.value('weapon-name'), opacity: '1' };
 /**
  * A slot's place in the element.
  * @param index the slot's index
+ * @param held whether the slot holds an item (`inventorySlotLeft`)
  * @returns its inline position and size
  */
-const slotPlace = (index: number) =>
-  placeIn(
-    [
-      INVENTORY_FIRST_X + index * INVENTORY_SLOT_PITCH,
-      INVENTORY_SLOT_Y,
-      34,
-      41
-    ],
-    ORIGIN
-  );
+const slotPlace = (index: number, held: boolean) =>
+  placeIn([inventorySlotLeft(index, held), INVENTORY_SLOT_Y, 34, 41], ORIGIN);
 
 /**
  * The weapon tray: ten slots on the bar, the tray's weapons in the first ones, and the mounted weapon's name above.
@@ -120,7 +112,10 @@ export function Inventory(props: InventoryProps) {
       >
         <Repeat count={INVENTORY_SLOTS}>
           {(index) => (
-            <li class={inventoryParts.slot} style={slotPlace(index)}>
+            <li
+              class={inventoryParts.slot}
+              style={slotPlace(index, itemAt(index) !== undefined)}
+            >
               <InventorySlot
                 ammo={itemAt(index)?.ammo}
                 item={itemAt(index)?.item}

@@ -71,6 +71,7 @@ import {
   DAMAGE_RECT,
   healthBar,
   plateBoxOf,
+  plateDrawScale,
   SHAPE_NAME_HUD,
   type StageSize,
   teamTextRgb,
@@ -86,6 +87,9 @@ const MARGIN = 3;
 
 /** The most plates one layer draws: the bots of a match (T-341). A plate past it is not drawn. */
 export const MAX_PLATES = 32;
+
+/** The overlay's tracked inputs before the plates': the view and projection matrices, the camera, the screen and the box. */
+const PLATE_INPUTS = 44;
 
 /**
  * One bar drawing in the atlas is this wide, in authored pixels, whatever the plate's name: the quad of a plate covers the
@@ -427,8 +431,16 @@ export const createNameplates = (
   const anchorVectors = Array.from({ length: MAX_PLATES }, () => new Vector4());
   const anchors = uniformArray(anchorVectors, 'vec4');
   const screen = uniform(new Vector2(1, 1));
-  // The Classic box: its corner (x, y) and the device pixels one authored pixel covers (`plateScale`, ADR 0023).
-  const box = uniform(new Vector3(0, 0, 1));
+  // The Classic box: its corner (x, y), the device pixels one authored pixel covers (`plateScale`, ADR 0023: the grid the
+  // projected point is cut to), and the device pixels one authored pixel of the plate is drawn at (`plateDrawScale`: the
+  // box's scale times the canvas HUD's zoom, ADR 0035 Decision 5).
+  const box = uniform(new Vector4(0, 0, 1, 1));
+  // spec: docs/specs/game/scenes/match.md#the-hud
+  // The canvas HUD's zoom over the 4:3 box, set by the HUD on a change of the user's UI multiplier or the stage.
+  let zoom = 1;
+  // The box and zoom the drawing scale (`box.w`) was last worked out from.
+  let drawnBox: ReturnType<typeof plateBoxOf> | undefined;
+  let drawnZoom = 1;
   // The camera, as the vertex stage reads it: the view matrix of this frame (`cameraViewInverse`), the projection matrix, the
   // camera's position and look direction, and the view cone's threshold.
   const viewMatrix = new Matrix4();
@@ -440,9 +452,9 @@ export const createNameplates = (
   // Whether the textures are filtered smooth: the original's frame stretch is bilinear, nearest at scale 1 (ADR 0023 Decision 3).
   let smooth = false;
   // What the overlay's drawing reads, as of its last render (T-374: the target is redrawn only when one changed): the
-  // view and projection matrices (32), the camera's position and look (6), the screen and box (5), and per plate its
+  // view and projection matrices (32), the camera's position and look (6), the screen and box (6), and per plate its
   // anchor and opacity (4 each). `overlayDirty` also takes the glyph rebuilds and the first frame.
-  const drawnInputs = new Float64Array(43 + MAX_PLATES * 4);
+  const drawnInputs = new Float64Array(PLATE_INPUTS + MAX_PLATES * 4);
   let overlayDirty = true;
   let drawnWidth = 0;
   let drawnHeight = 0;
@@ -509,8 +521,9 @@ export const createNameplates = (
   const pointX = box.x.add(floor(pixelX.sub(box.x).div(box.z)).mul(box.z));
   const pointY = box.y.add(floor(pixelY.sub(box.y).div(box.z)).mul(box.z));
   const offset = attribute('offset', 'vec2');
-  const cornerX = pointX.add(offset.x.mul(box.z));
-  const cornerY = pointY.add(offset.y.mul(box.z));
+  // The plate grows about its projected point: its corners are authored pixels at the drawing scale.
+  const cornerX = pointX.add(offset.x.mul(box.w));
+  const cornerY = pointY.add(offset.y.mul(box.w));
   const vertexNode = select(
     onScreen,
     vec4(
@@ -821,7 +834,14 @@ export const createNameplates = (
     box.value.y = classic.top;
     box.value.z = classic.scale;
 
-    const wantSmooth = classic.scale > 1 + 1e-6 || classic.scale < 1 - 1e-6;
+    // The drawing scale changes with the box or the zoom only: worked out then, not every frame.
+    if (classic !== drawnBox || zoom !== drawnZoom) {
+      drawnBox = classic;
+      drawnZoom = zoom;
+      box.value.w = plateDrawScale(classic, zoom);
+    }
+
+    const wantSmooth = box.value.w > 1 + 1e-6 || box.value.w < 1 - 1e-6;
 
     if (wantSmooth !== smooth) {
       smooth = wantSmooth;
@@ -904,12 +924,13 @@ export const createNameplates = (
     track(40, box.value.x);
     track(41, box.value.y);
     track(42, box.value.z);
+    track(43, box.value.w);
 
     for (let slot = 0; slot < MAX_PLATES; slot += 1) {
       const vector = anchorVectors[slot];
 
       if (vector !== undefined) {
-        const at = 43 + slot * 4;
+        const at = PLATE_INPUTS + slot * 4;
 
         track(at, vector.x);
         track(at + 1, vector.y);
@@ -1011,5 +1032,13 @@ export const createNameplates = (
     textShown = false;
   };
 
-  return { dispose, remove, render, set, setVisible, update, warm };
+  /**
+   * Sets the canvas HUD's zoom (`classicZoom` of the stage and the user's UI multiplier): every plate's text and bar grow
+   * or shrink about its projected point from the next `update`. Call it on a change only.
+   */
+  const setZoom = (value: number) => {
+    zoom = value > 0 && Number.isFinite(value) ? value : 1;
+  };
+
+  return { dispose, remove, render, set, setVisible, setZoom, update, warm };
 };

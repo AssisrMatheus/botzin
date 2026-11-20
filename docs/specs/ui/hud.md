@@ -38,10 +38,11 @@ is a box of its measured size with its parts placed inside it ([Geometry](#geome
 `playGui.gui:267-287`, Ozone 24, centred), the labels `red team` and `white team` (messages `hud_red_team`,
 `hud_white_team`, baked in `top.png`), the separator icon (`general` atlas `score-separator`).
 
-| Prop                       | Meaning                                                    |
-| -------------------------- | ---------------------------------------------------------- |
-| `team1`, `team2`           | Each team's total                                          |
-| `team1Label`, `team2Label` | Override a label; the default keeps the original's wording |
+| Prop                       | Meaning                                                                   |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `team1`, `team2`           | Each team's total                                                         |
+| `team1Label`, `team2Label` | Override a label; the default keeps the original's wording                |
+| `digitFont`                | The `Ozone_24` bitmap font for the totals ([digit glyphs](#digit-glyphs)) |
 
 A group named by `port_aria_score`. A total swaps its text, as the original's text controls do. Container:
 `ScoreContainer`, from `state.match.teamScores`; it carries `data-testid="hud-score"`, under which the MVP oracle reads
@@ -83,10 +84,11 @@ stopwatch icon (`general` `stopwatch`) and the unit `s` (`hud_clock_unit`). The 
 system's one inline SVG (`ROUND_TIMER_NOTCH_PATH`, `ROUND_TIMER_RINGS`: the face, three 1-unit rings per side and a
 blurred glow, at 692,3 102x33 with a 7-unit step corner, measured on `top.png`, T-415 fix).
 
-| Prop        | Meaning                                                          |
-| ----------- | ---------------------------------------------------------------- |
-| `clock`     | `{ remainingMs, running }` as last set; a new object restarts it |
-| `unitLabel` | Overrides the unit                                               |
+| Prop        | Meaning                                                                    |
+| ----------- | -------------------------------------------------------------------------- |
+| `clock`     | `{ remainingMs, running }` as last set; a new object restarts it           |
+| `unitLabel` | Overrides the unit                                                         |
+| `digitFont` | The `Ozone_38` bitmap font for the seconds ([digit glyphs](#digit-glyphs)) |
 
 While `running` it counts down from `remainingMs` to 0 on its own, linearly, and holds at 0 (`tweenValue`, INV-UI-001):
 the original's server sets the clock once (`clientCmdSetTurnClock`, `script:base/client/game.cs:6-12`) and the control
@@ -181,10 +183,12 @@ holds, it does not ping-pong. A `meter` named by `port_aria_power`. Container: `
 ### Inventory
 
 `bottom.png` 448..799 x 18..70 and the mounted weapon's name above it: the tray's ten slots (`InvDlg` at 455,552,
-`playGui.cs:56-79`; the bar draws ten empty slots), slot `i` at `455 + i x 34`: the bar's empty fields start there
-(`bottom.png`) and the original's frame draws its second item there (`HYPOTHESIS` on `updateInv`'s `%x = 1`, which
-would put items one unit right; its first item sits at 456, `work/t-417/frames/turn-running-mounted-slot.png`, T-415
-fix) and `MountedName` (449,513 346x19,
+`playGui.gui:295-302` and `playGui.cs:58-80`, decompiled; the bar draws ten empty slots), placed as the original draws
+them (`inventorySlotLeft`, T-422): slot 1 at 456, where `updateInv`'s `%x = 1` puts it, and slot `i` after it at
+`455 + i x 34`, where the bar's empty fields start (`bottom.png`) and the original's frames draw the second item
+(489, 33 after the first, not the 34 of `%x += %btnwid`: `HYPOTHESIS` relative sizing; tab, number and ammo of both
+items in `work/t-175/a800-turn.png` and `work/t-417/frames/turn-running-mounted-slot.png`). A slot's number ink starts
+4 units into the slot and its ammo ink ends 29 units into it, in both items. And `MountedName` (449,513 346x19,
 `playGui.gui:371-377`, FFF Galaxy 12, right-justified).
 
 | Prop         | Meaning                                                                                                      |
@@ -220,6 +224,20 @@ value and icon of its `GAME_COMPONENTS` record, relative to the box's top-left, 
 and the map stays the one source of every rectangle (`hud.test.ts` checks every name an element looks up exists).
 Labels are placed by their measured ink box with `Text trim`; values by their control's text box, centred vertically as
 stock `GuiTextCtrl` does.
+
+## Digit glyphs
+
+In development the Score totals and the RoundTimer seconds are drawn from the original's cached bitmap fonts, as the
+legacy shell drew HUD text before the refactor (T-115's `gui-text.tsx`; restored by T-422, ADR 0036 note of
+2026-11-20): the manifest's value names the font its control's profile uses (`glyphs`: `Ozone_24` for
+`GuiGLHudPlayersTextRed`/`White`, `customProfiles.cs:234-247`; `Ozone_38` for `GuiGLHudTimerText`,
+`customProfiles.cs:202-207`), the element exports it (`SCORE_DIGIT_FONT`, `ROUND_TIMER_DIGIT_FONT`) and draws its
+digits through `GlyphText` ([`components.md`](components.md#glyph-text)) when given the font (`digitFont`). The
+containers load it (`apps/game/src/shell/match-hud/glyph-fonts.ts` `createGlyphFont`) from the dev server's
+`/__dev/gui-font/` route over `work/converted/client/ui/cache` (`astro.config.mjs` `GUI_FONT_URL`), only under
+`import.meta.env.DEV`; a build loads nothing and draws the vector role. The clock's unit and every label stay text.
+Measured reason (T-422): the vector Ozone faces cannot rasterise the cache's dots (best lab fits 230 of 612 ink pixels
+off for Ozone 38), while the cache's glyphs are the reference crops pixel for pixel.
 
 ## Icons
 
@@ -286,7 +304,8 @@ a larger multiplier keeps each element's size in units and its site. While the l
 for the part of the box a partial bitmap does not cover (Inventory's bar: the crop script pads it to the box, T-415).
 ChatWindow and GameLeaderboard, whose scrim lets the world show, pose on their reference as backdrop with the scrim
 cleared (`backdrop`), so their text and frame are compared rather than a one-unit ring (T-415). `parityArgs(entry)` is
-the `snapshots:parity` call; T-415 runs them all on the real GPU by the 95% rule
+the `snapshots:parity` call; the entries whose element draws [digit glyphs](#digit-glyphs) add `--original-glyphs`
+(`glyphs`, T-422). T-415 runs them all on the real GPU by the 95% rule
 ([`storybook.md`](storybook.md#visual-snapshots)), after regenerating the crops (`work/t-409/crop-references.py`).
 
 ## Checks
@@ -306,7 +325,8 @@ the `snapshots:parity` call; T-415 runs them all on the real GPU by the 95% rule
 - `packages/ui/src/motion/motion-value.ts` motion values
 - `packages/ui/src/motion/tween.ts` `tweenValue`
 - `packages/ui/src/gauge/Gauge.tsx` the fill's motion
-- `apps/game/src/shell/match-hud/` the containers, the HUD layer, layout, rules, atlases and their tests
+- `apps/game/src/shell/match-hud/` the containers, the HUD layer, layout, rules, atlases, digit glyph fonts and their
+  tests
 - `apps/game/src/scenes/match/hud-events.ts` the HUD events, derived at the sim glue
 - `apps/game/src/scenes/match/hud-events.test.ts` its test
 - `apps/game/bunfig.dom.toml` the DOM preload for the containers' tests

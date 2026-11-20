@@ -1,5 +1,6 @@
 // spec: docs/specs/ui/hud.md#roundtimer
 export {
+  ROUND_TIMER_DIGIT_FONT,
   ROUND_TIMER_NOTCH_PATH,
   clockText,
   roundTimerParts,

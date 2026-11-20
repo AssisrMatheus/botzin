@@ -11,12 +11,14 @@ import {
 
 import type { ElementProps } from '../../lib/props.ts';
 import type { PresetThemeProps } from '../../lib/variants.ts';
+import type { GlyphFont } from '../../text/glyph-font.ts';
 
 import { Bar } from '../../bar/Bar.tsx';
 import { AtlasIcon } from '../../icon/AtlasIcon.tsx';
 import { AtlasesContext } from '../../lib/atlases.ts';
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
 import { tweenValue } from '../../motion/tween.ts';
+import { GlyphText } from '../../text/GlyphText.tsx';
 import { Text } from '../../text/Text.tsx';
 import { componentGeometry } from '../geometry.ts';
 import {
@@ -43,11 +45,18 @@ export type RoundTimerProps = Omit<ElementProps<'div'>, 'children' | 'style'> &
      * real time, and holds at 0 (`GuiClockHud`, `botzin.patch.exe` `FUN_004e3840`, `FUN_004e3980`).
      */
     readonly clock: RoundClock;
+    /**
+     * The original's bitmap font the clock's digits are drawn with (`ROUND_TIMER_DIGIT_FONT`, loaded by the container
+     * in development, T-422); without it they draw in the vector role. The unit stays text.
+     */
+    readonly digitFont?: GlyphFont | undefined;
     /** Overrides the "s" unit label. */
     readonly unitLabel?: string;
   };
 
 const GEOMETRY = componentGeometry('RoundTimer');
+/** The clock's text control (`TurnClock`). */
+const SECONDS = GEOMETRY.valueSpec('seconds');
 
 /**
  * The turn clock: whole seconds left on a notched display. The sim sets it; the element counts down between the time
@@ -78,7 +87,15 @@ export function RoundTimer(props: RoundTimerProps) {
       return running.cancel;
     }
   );
-  const rest = omit(props, 'class', 'clock', 'preset', 'theme', 'unitLabel');
+  const rest = omit(
+    props,
+    'class',
+    'clock',
+    'digitFont',
+    'preset',
+    'theme',
+    'unitLabel'
+  );
   return (
     <div
       {...rest}
@@ -137,14 +154,16 @@ export function RoundTimer(props: RoundTimerProps) {
           </span>
         )}
       </Show>
-      <Text
+      <GlyphText
         class={roundTimerParts.value}
         data-clock=""
+        font={props.digitFont}
+        justify={SECONDS.justify}
+        rect={SECONDS.rect}
         role="hud-clock"
         style={GEOMETRY.value('seconds')}
-      >
-        {text()}
-      </Text>
+        text={text()}
+      />
       <Text
         aria-hidden="true"
         class={roundTimerParts.unit}

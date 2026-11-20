@@ -279,3 +279,8 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   `terrain-wasm.ts updateBlock` site is accepted under its own key with T-400 group E's bound, by the orchestrator in
   the owner's absence. T-421: the aim readout follows `aim/set` events on a change, no per-tick state (ADR 0040
   amended, still Proposed). Validator: `work/t-419/validator.md`. Open from the milestone: T-418, T-420, T-422.
+- 2026-11-20: **T-420 and T-422 done.** The canvas HUD (radar, wind compass, plates) follows the UI multiplier through
+  `scenes/match/hud/ui-zoom.ts`. HUD parity 25 of 25 rows at 95% or more: the inventory's first slot at 456, Tahoma 14
+  at 12.6, one Score mask row, and Score and RoundTimer digits from the original's `.gft` font in development
+  (`GlyphText`); the last two decided by the orchestrator in the owner's absence. Validator:
+  `work/t-422/validator.md`. Open from the milestone: T-418 (waits on `@astrojs/solid-js` 8).

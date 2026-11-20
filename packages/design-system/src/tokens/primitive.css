@@ -196,7 +196,7 @@
        strings to within 0.1 to 2.1% (work/t-415-compare/fix/tools/calib.js). The cell itself stays the line height. */
     --game-primitive-font-size-arial-14: 10.6px; /* Arial_14.gft */
     --game-primitive-font-size-arial-16: 12.9px; /* Arial_16.gft */
-    --game-primitive-font-size-tahoma-14: 12.35px; /* Tahoma_14.gft */
+    --game-primitive-font-size-tahoma-14: 12.6px; /* Tahoma_14.gft: 12.35 fitted the advances with kerning off; the HUD draws with kerning on, where 12.6 gives the cached width ("Welcome to Botzin - good luck": 169 cached, 169.2 here) and the cached x-height (T-422) */
     --game-primitive-font-size-fff-galaxy-12: 10.8px; /* FFF_Galaxy_Bold_12.gft ("G1 SINGLE CANNON": 150 cached, 151 here) */
     --game-primitive-font-size-ozone-14: 13.65px; /* Ozone_14.gft */
     --game-primitive-font-size-ozone-24: 22.35px; /* Ozone_24.gft */

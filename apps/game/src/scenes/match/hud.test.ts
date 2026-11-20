@@ -39,6 +39,12 @@ const partsOf = (events: Events, options: Options = {}) => {
   const wirings: {
     camera: () => { direction: number[]; origin: number[]; range: number };
   }[] = [];
+  /** The zooms handed to the radar, the wind arrow and the plates, as `name:zoom`. */
+  const zooms: string[] = [];
+  /** Records a `setZoom` call of `name`. */
+  const zoomOf = (name: string) => (zoom: number) => {
+    zooms.push(name + ':' + String(zoom));
+  };
   const parts = {
     /** Records the `createHudWiring` call. */
     createHudWiring: (wiring: unknown) => {
@@ -91,6 +97,7 @@ const partsOf = (events: Events, options: Options = {}) => {
           ),
         /** Records the `setVisible` call. */
         setVisible: (v: boolean) => events.push('plates.visible:' + String(v)),
+        setZoom: zoomOf('plates'),
         /** Records the `update` call. */
         update: (_c: unknown, w: number, h: number) =>
           events.push('plates.update:' + String(w) + 'x' + String(h)),
@@ -121,7 +128,8 @@ const partsOf = (events: Events, options: Options = {}) => {
               String(entities.length) +
               ':' +
               String(control)
-          )
+          ),
+        setZoom: zoomOf('radar')
       };
     },
     /** Records the `createWindArrow` call. */
@@ -141,7 +149,8 @@ const partsOf = (events: Events, options: Options = {}) => {
               String(layers.indexOf(layer as never)) +
               ':' +
               wind.join(',')
-          )
+          ),
+        setZoom: zoomOf('wind')
       };
     },
     /** Records the `createWorldLabels` call. */
@@ -197,14 +206,18 @@ const partsOf = (events: Events, options: Options = {}) => {
     layers,
     parts: parts as never as HudParts,
     uploads,
-    wirings
+    wirings,
+    zooms
   };
 };
 
 /** The HUD over the fakes, with the viewport and renderer a frame reads. */
 const build = async (options: Options = {}) => {
   const events: Events = [];
-  const { fed, layers, parts, uploads, wirings } = partsOf(events, options);
+  const { fed, layers, parts, uploads, wirings, zooms } = partsOf(
+    events,
+    options
+  );
   const added: Object3D[] = [];
   const gestures: ((gesture: number) => void)[] = [];
   const chat = {
@@ -217,7 +230,13 @@ const build = async (options: Options = {}) => {
     }
   } as never as HudChat;
   const camera = new PerspectiveCamera();
-  const viewport = { deviceHeight: 480, deviceWidth: 640, dpr: 2 };
+  const viewport = {
+    cssHeight: 480,
+    cssWidth: 640,
+    deviceHeight: 480,
+    deviceWidth: 640,
+    dpr: 2
+  };
   const hud = await createHud(
     {
       camera,
@@ -237,7 +256,7 @@ const build = async (options: Options = {}) => {
         add: (object: Object3D) => added.push(object)
       },
       /** Records the `viewport` call. */
-      viewport: () => viewport as never,
+      viewport: () => viewport,
       visibleDistance: 640
     },
     parts
@@ -245,7 +264,19 @@ const build = async (options: Options = {}) => {
 
   if (hud instanceof Error) throw hud;
 
-  return { added, camera, chat, events, fed, gestures, hud, uploads, wirings };
+  return {
+    added,
+    camera,
+    chat,
+    events,
+    fed,
+    gestures,
+    hud,
+    uploads,
+    viewport,
+    wirings,
+    zooms
+  };
 };
 
 /** What `wire` is given; the dispatched feed is the fake's. */
@@ -258,7 +289,11 @@ const wireOf = (
   boundingBox: () => undefined,
   bus: {
     /** Records the `dispatch` call. */
-    dispatch: () => events.push('dispatch')
+    dispatch: () => events.push('dispatch'),
+    /** The state the HUD's UI-scale seam reads: the default multiplier. */
+    getState: () => ({ settings: { userScale: 1 } }),
+    /** The seam's subscription: nothing changes. */
+    subscribe: () => () => undefined
   } as never,
   controls: {
     /** Records the `gesture` call. */
@@ -744,5 +779,66 @@ describe('the chat gestures', () => {
   test("the chat store is a capability: the scene imports nothing of the shell's store (Q11)", () => {
     expect(SOURCE).not.toMatch(/chat-store/);
     expect(SOURCE).not.toMatch(/from '\.\.\/\.\.\/shell\/hud\//);
+  });
+});
+
+describe('the UI scale (T-420, ADR 0035 Decision 5)', () => {
+  /** A bus with the user's multiplier and its state listeners, as the seam reads them. */
+  const scaleBus = () => {
+    const listeners = new Set<() => void>();
+    let state = { settings: { userScale: 1 } };
+
+    return {
+      /** Supplies the state. */
+      getState: () => state,
+      listeners,
+      /** Replaces the multiplier and tells the listeners, as `hud/step-scale` does. */
+      set: (userScale: number) => {
+        state = { settings: { userScale } };
+
+        for (const listener of listeners) listener();
+      },
+      /** Adds a listener; returns the remover. */
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+
+        return () => listeners.delete(listener);
+      }
+    };
+  };
+
+  test('the bus multiplier reaches the radar, the wind arrow and the plates on a change only, then follows the stage', async () => {
+    const { events, hud, viewport, zooms } = await build();
+    const bus = scaleBus();
+
+    hud.wire({ ...wireOf(events), bus: bus as never });
+    hud.update();
+    expect(zooms).toEqual([]);
+    bus.set(1.25);
+    expect(zooms).toEqual([]);
+    hud.update();
+    expect(zooms).toEqual(['radar:1.25', 'wind:1.25', 'plates:1.25']);
+    hud.update();
+    hud.render({
+      camera: { follow: null },
+      entities: [],
+      hud: { windDirection: [0, 1, 0], windSpeed: 0 }
+    } as never);
+    expect(zooms).toHaveLength(3);
+    // A stage too small for the layer's lower bound: the zoom follows the DOM layer's clamp.
+    viewport.cssWidth = 160;
+    viewport.cssHeight = 120;
+    hud.update();
+    expect(zooms.slice(3)).toEqual(['radar:2.5', 'wind:2.5', 'plates:2.5']);
+  });
+
+  test('the subscription is released with the HUD', async () => {
+    const { events, hud } = await build();
+    const bus = scaleBus();
+
+    hud.wire({ ...wireOf(events), bus: bus as never });
+    expect(bus.listeners.size).toBe(1);
+    hud.dispose();
+    expect(bus.listeners.size).toBe(0);
   });
 });

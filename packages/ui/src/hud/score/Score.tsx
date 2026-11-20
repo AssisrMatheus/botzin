@@ -3,12 +3,14 @@ import { omit, Show, useContext } from 'solid-js';
 
 import type { ElementProps } from '../../lib/props.ts';
 import type { PresetThemeProps } from '../../lib/variants.ts';
+import type { GlyphFont } from '../../text/glyph-font.ts';
 
 import { Bar } from '../../bar/Bar.tsx';
 import { Display } from '../../display/Display.tsx';
 import { AtlasIcon } from '../../icon/AtlasIcon.tsx';
 import { AtlasesContext } from '../../lib/atlases.ts';
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
+import { GlyphText } from '../../text/GlyphText.tsx';
 import { Text } from '../../text/Text.tsx';
 import { componentGeometry } from '../geometry.ts';
 import { scoreParts, scoreRecipe } from './score.recipe.ts';
@@ -16,6 +18,11 @@ import { scoreParts, scoreRecipe } from './score.recipe.ts';
 /** Props of `Score`. */
 export type ScoreProps = Omit<ElementProps<'div'>, 'children' | 'style'> &
   PresetThemeProps & {
+    /**
+     * The original's bitmap font the scores are drawn with (`SCORE_DIGIT_FONT`, loaded by the container in
+     * development, T-422); without it they draw in the vector role. The labels stay text.
+     */
+    readonly digitFont?: GlyphFont | undefined;
     /** Team 1's total (`txtTeam1Players`, `script:base/client/ui/playGui.gui:267-273`). */
     readonly team1: number;
     /** Overrides team 1's label (the "red team" message); the label keeps the original's wording after a recolour. */
@@ -27,6 +34,9 @@ export type ScoreProps = Omit<ElementProps<'div'>, 'children' | 'style'> &
   };
 
 const GEOMETRY = componentGeometry('Score');
+/** The two score controls (`txtTeam1Players`, `txtTeam2Players`). */
+const TEAM_1 = GEOMETRY.valueSpec('team-1');
+const TEAM_2 = GEOMETRY.valueSpec('team-2');
 
 /**
  * The team scores: each team's total on its display, under the team's label, the separator between them. The totals
@@ -40,6 +50,7 @@ export function Score(props: ScoreProps) {
   const rest = omit(
     props,
     'class',
+    'digitFont',
     'preset',
     'team1',
     'team1Label',
@@ -111,22 +122,26 @@ export function Score(props: ScoreProps) {
       >
         {resolveText(messages, 'hud_white_team', {}, props.team2Label)}
       </Text>
-      <Text
+      <GlyphText
         class={scoreParts.value1}
         data-team="1"
+        font={props.digitFont}
+        justify={TEAM_1.justify}
+        rect={TEAM_1.rect}
         role="hud-score"
         style={GEOMETRY.value('team-1')}
-      >
-        {String(props.team1)}
-      </Text>
-      <Text
+        text={String(props.team1)}
+      />
+      <GlyphText
         class={scoreParts.value2}
         data-team="2"
+        font={props.digitFont}
+        justify={TEAM_2.justify}
+        rect={TEAM_2.rect}
         role="hud-score"
         style={GEOMETRY.value('team-2')}
-      >
-        {String(props.team2)}
-      </Text>
+        text={String(props.team2)}
+      />
     </div>
   );
 }

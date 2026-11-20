@@ -182,8 +182,10 @@ a published build may hold the originals is an owner question (T-413).
 not the profile's number. A role's size is the primitive `font-size-<face>-<size>`, fitted so the browser reproduces the
 advances of the original's cache `<face>_<size>.gft` (`work/converted/client/ui/cache`,
 [`../../research/gft-fonts.md`](../../research/gft-fonts.md)) over 13 strings, to 0.1 to 2.1%: Arial 14 at 10.6,
-Arial 16 at 12.9, Tahoma 14 at 12.35, FFF Galaxy Bold 12 at 10.8, Ozone 14, 24 and 38 at 13.65, 22.35 and 34.4
-(`04B_03` 8 and the labels measured on bitmaps keep their sizes). The role's line height is the cell itself (the
+Arial 16 at 12.9, Tahoma 14 at 12.6, FFF Galaxy Bold 12 at 10.8, Ozone 14, 24 and 38 at 13.65, 22.35 and 34.4
+(`04B_03` 8 and the labels measured on bitmaps keep their sizes). Tahoma 14 was refitted with kerning on, as the HUD
+draws (T-422): 12.6 gives the cache's width of the broadcast line and its x-height, where 12.35 (fitted with kerning off)
+drew it 3 units short with a smaller x-height (`work/t-422/lab/`). The role's line height is the cell itself (the
 profile's size in units), and the apps' `@font-face` rules carry `ascent-override` and `descent-override` that put the
 baseline where the cache has it (Ozone 12 of 14, 20 of 24, 32 of 38; Arial 11 of 14, 13 of 16; Tahoma 12 of 14; FFF
 Galaxy 10 of 12) on every platform. What stays apart is rasterisation: the cache's glyphs are GDI bitmaps, and two

@@ -14,6 +14,9 @@ import { createSnapshotBrowser, type SnapshotBrowser } from './browser.ts';
 import {
   adapterKey,
   FRAME_SELECTOR,
+  GLYPH_ROUTE,
+  GLYPH_SOURCE,
+  ORIGINAL_GLYPHS_GLOBALS,
   PARITY_ARGS,
   parseArgs,
   REGRESSION_ARGS,
@@ -100,9 +103,10 @@ const shoot = async (
   origin: string,
   storyId: string,
   selector: string,
-  path: string
+  path: string,
+  globals?: string
 ): Promise<void> => {
-  await browser.open(storyUrl(origin, storyId), READY);
+  await browser.open(storyUrl(origin, storyId, globals), READY);
   if (await browser.failed()) throw new Error(`${storyId}: the story threw`);
   mkdirSync(dirname(path), { recursive: true });
   await browser.screenshot(selector, path);
@@ -149,17 +153,23 @@ const run = async (
 
   if (command.kind === 'parity') {
     const shot = `${ROOT}work/storybook/parity/${adapter}/${command.storyId}.png`;
+    // T-422: the original's bitmap fonts only behind the switch, from this host's converted files.
+    const globals = command.glyphs ? ORIGINAL_GLYPHS_GLOBALS : undefined;
     if (command.backdrop === undefined) {
       await shoot(
         browser,
         server.origin,
         command.storyId,
         SUBJECT_SELECTOR,
-        shot
+        shot,
+        globals
       );
     } else {
       // T-415: the reference under the component and its scrim cleared, so the port's text and frame are compared.
-      await browser.open(storyUrl(server.origin, command.storyId), READY);
+      await browser.open(
+        storyUrl(server.origin, command.storyId, globals),
+        READY
+      );
       if (await browser.failed()) {
         throw new Error(`${command.storyId}: the story threw`);
       }
@@ -247,7 +257,18 @@ const main = async (): Promise<number> => {
     );
     return 2;
   }
-  const server = serveStatic(DIST);
+  const glyphs = command.kind === 'parity' && command.glyphs;
+  // T-422: `--original-glyphs` needs this host's converted fonts (`gft-convert`, originals, never in `dist/`).
+  if (glyphs && !existsSync(`${ROOT}${GLYPH_SOURCE}`)) {
+    console.error(
+      `--original-glyphs: no converted fonts at ${GLYPH_SOURCE} (run tooling/gft-convert on the original's cache)`
+    );
+    return 2;
+  }
+  const server = serveStatic(
+    DIST,
+    glyphs ? [{ dir: `${ROOT}${GLYPH_SOURCE}`, prefix: GLYPH_ROUTE }] : []
+  );
   const browser = createSnapshotBrowser(command.options.swiftshader);
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Stops the browser and the server; called on every exit path. */

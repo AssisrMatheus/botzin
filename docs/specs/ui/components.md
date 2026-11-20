@@ -159,6 +159,32 @@ Paraglide output, so:
 
 Adding a key: add it to `packages/i18n` (both locales), then to `UiMessageInputs` and `UI_MESSAGE_PLACEHOLDERS`.
 
+## Glyph text
+
+`GlyphText` (`packages/ui/src/text/GlyphText.tsx`, T-422) is the one place a string is drawn from a bitmap font: the
+original's cached `.gft` fonts, for HUD digits in development only (ADR 0036 note of 2026-11-20). It takes the
+string, the control's text box and justification from the design system's value (`rect`, `justify`, and `glyphs`,
+the cached font's stem from the control's profile), and the loaded font as a prop (`GlyphFont`: the metrics
+`tooling/gft-convert` writes and each sheet's URL and size).
+
+- **Without a font it is `Text`:** the same element, the vector typography role. That is the production build and
+  every committed story.
+- **With a font** each inked glyph is an `aria-hidden` span, placed as stock `dglDrawText` places it
+  (`glyph-font.ts` `placeGlyphs`: the pen advances by `xIncrement`, the quad at `x + xOrigin`,
+  `y + baseline - yOrigin`) from the origin `GuiTextCtrl` gives the string in its box (`justifiedOrigin`: left, right,
+  or centred with the remainder dropped; vertically centred the same way). Lengths are layer units, so the UI scale
+  scales the glyphs like everything else; the sheet is a luminance mask (`mask-mode: luminance`, scaled without
+  smoothing as the original's nearest-filtered sheets are) and the paint is the element's token colour
+  (`bg-current`). The string itself stays in the element, visually hidden (`sr-only`), for assistive technology and
+  tests.
+- **Digits only.** A string a message localizes (the clock's unit `s`, every label) stays `Text`: it is not a fixed
+  glyph set and its translations need the vector face.
+- **No per-frame work:** the glyphs are a memo of the text and the font; the element changes when either does.
+- Loading the font is the caller's: the game's containers fetch it from the dev server's route
+  (`apps/game/src/shell/match-hud/glyph-fonts.ts`, [`hud.md`](hud.md#digit-glyphs)); stories get it only behind the
+  parity runner's switch ([`storybook.md`](storybook.md#original-glyphs)). The original's files never enter a build or
+  a committed story (INV-ORIGINALS-002, INV-ORIGINALS-005).
+
 ## Animation
 
 `src/motion/`: the one tween helper (owner, T-403: anime.js throughout, the original's easing and timing).
@@ -277,3 +303,5 @@ Stories and story snapshots: [`storybook.md`](storybook.md) (T-411); rendering a
 - `packages/ui/` the package: blocks, recipes, the cva configuration, variants, messages, motion, the stylesheet, the
   example and their tests
 - `apps/game/src/styles/global.css` the app's global stylesheet
+- `packages/ui/src/text/GlyphText.tsx`, `packages/ui/src/text/glyph-font.ts`, `packages/ui/src/text/glyph-text.recipe.ts`
+  glyph text (T-422)

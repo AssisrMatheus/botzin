@@ -2,6 +2,8 @@
 // RoundTimer: the top bar's last section (`top.png` 686..799 x 0..39, T-409): the turn clock's notched display, the
 // stopwatch icon in the notch, the seconds and the unit. The display is the design system's one inline SVG: its rings
 // and glow follow the notch, which `box-shadow` cannot do. Paint comes from the synthetic tokens of its group (`synthetic.css`).
+import { GAME_COMPONENTS } from '@botzin/design-system/components';
+
 import { cva } from '../../lib/cva.ts';
 import { baseVariants } from '../../lib/variants.ts';
 
@@ -105,3 +107,10 @@ export const ROUND_TIMER_RINGS: readonly RoundTimerRing[] = [0, 1, 2].flatMap(
  */
 export const clockText = (milliseconds: number): string =>
   String(Math.max(0, Math.ceil(milliseconds / 1000))).padStart(2, '0');
+
+/**
+ * The cached font the clock draws its digits with in development (the manifest's value `glyphs`:
+ * `Ozone_38`, T-422): the container loads it and passes it as `digitFont`.
+ */
+export const ROUND_TIMER_DIGIT_FONT: string =
+  GAME_COMPONENTS.RoundTimer.values[0].glyphs;

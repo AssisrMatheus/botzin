@@ -348,6 +348,15 @@ imports them for the atlas.
 - **Chat.** The chat store is a capability passed to `createHud` (no scene to shell import). `activate` attaches
   `/1`..`/10` to the controls' `gesture` (T-181), registered with the disposer so `dispose` detaches it; it does nothing
   before `wire`.
+- **The UI scale (T-420).** The radar, the wind compass and the nameplates follow the DOM HUD's user multiplier
+  through one seam, `hud/ui-zoom.ts` (`createUiZoom`, ADR 0035 Decision 5): `wire` makes it follow the bus (it reads
+  `settings.userScale` now and in a state subscription the disposer releases, never per frame), and `update`, `render`
+  and `warm` call `sync` with the viewport, which works out `classicZoom` (`shell.md` "HUD scale") again only when the
+  multiplier or the stage's CSS size changed. On a change the HUD calls `setZoom` on the radar, the wind arrow and the
+  plates. The radar and the wind arrow lay their rectangle out again (`radarRect`, `windArrowRect` at the zoom, kept at
+  their corner of the box), and the radar's points grow by the zoom. The plates draw their glyphs and bar at
+  `plateDrawScale` (the box scale times the zoom) while the projected point is still cut to the box's authored grid, so
+  a plate grows about the same point. At multiplier 1 every value is the one the 4:3 box alone gives.
 - **Parts.** `createHud` takes its GPU- and dev-server-bound parts as a second argument (`HudParts`), the real ones by
   default; `hud.test.ts` drives it with fakes that record their calls.
 
@@ -407,7 +416,7 @@ unchanged) from the match's pieces; it decides no rule.
 - `apps/game/src/scenes/match/data/image-animation-table.ts` the image-state mapping (T-383)
 - `apps/game/src/scenes/match/camera-rig.ts` the camera's rules and the match rig (`createMatchRig`, T-385)
 - `apps/game/src/scenes/match/hud.ts` the match's HUD: its build order, disposer, the overlay part of a frame, the aid upload, the wiring and the chat gestures (T-388)
-- `apps/game/src/scenes/match/hud/` the HUD's overlays: GUI font atlas, nameplates and their rules, radar, wind arrow, trajectory aid, world labels, and their params (placed by T-388)
+- `apps/game/src/scenes/match/hud/` the HUD's overlays: GUI font atlas, nameplates and their rules, radar, wind arrow, trajectory aid, world labels, the UI-scale seam (`ui-zoom.ts`, T-420), and their params (placed by T-388)
 - `apps/game/src/scenes/match/audio.ts` and `apps/game/src/scenes/match/audio/` the match's audio module and the footsteps, water sounds, mission audio and listener rule it reads the sim through (T-387)
 - `apps/game/src/scenes/match/shape-loaders.ts` the driver's item and weapon template loaders over the GPU content cache (T-390)
 - `apps/game/src/shell/hud/gui-font-metrics.ts` the GUI font's pure metrics and layout, shared by the canvas overlays and the DOM HUD (split from `renderer/gui-font.ts` by T-388)

@@ -105,3 +105,12 @@
   a `GameRoot` to receive Tailwind and the tokens' styles.
 - Tailwind's automatic source detection also scans the app (as it must once containers use utilities), so the built CSS
   holds a few utilities matched from words in the legacy code; the `legacy-shell` layer keeps them off the legacy shell.
+
+## Note: `GlyphText` (T-422, 2026-11-20)
+
+Orchestrator decision in the owner's absence, owner to confirm (T-422 Q2). The package gains one pure leaf,
+`GlyphText` (`@botzin/ui/text`): a string drawn from a bitmap font given as a prop (metrics and sheet URLs), placed as
+stock `dglDrawText` and `GuiTextCtrl` place it, in layer units, painted with the element's token colour through a
+luminance mask, with the string kept as visually hidden text. Without a font it is `Text`. The package loads nothing:
+the font comes from the app (the containers' dev-only loader) or a story loader behind a switch. `Score` and
+`RoundTimer` take it as `digitFont` for their digits only (ADR 0036 note of the same date).

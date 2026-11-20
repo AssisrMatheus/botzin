@@ -1,13 +1,19 @@
 // spec: docs/specs/ui/hud.md#roundtimer
 // Container of `RoundTimer`: the clock as the sim glue sets it (`clock/set`, `scenes/match/hud-events.ts`); the element
 // counts down on its own. At mount it starts from the bus's live values (one read, the clock as the last tick left it).
-// The shell's pause holds it and a resume starts it again from the clock the sim kept.
-import { type RoundClock, RoundTimer } from '@botzin/ui/hud/round-timer';
+// The shell's pause holds it and a resume starts it again from the clock the sim kept. In development the seconds are
+// drawn from the original's `Ozone_38` glyphs (`glyph-fonts.ts`, T-422).
+import {
+  ROUND_TIMER_DIGIT_FONT,
+  type RoundClock,
+  RoundTimer
+} from '@botzin/ui/hud/round-timer';
 import { createEffect, createSignal, untrack } from 'solid-js';
 
 import type { GameBus } from '../game-bus.ts';
 
 import { createBusSignal, onBusEvent } from '../bus-signals.ts';
+import { createGlyphFont } from './glyph-fonts.ts';
 
 /**
  * The clock as the live values hold it now.
@@ -45,5 +51,7 @@ export const RoundTimerContainer = (props: { readonly bus: GameBus }) => {
     }
   });
 
-  return <RoundTimer clock={clock()} />;
+  const digitFont = createGlyphFont(ROUND_TIMER_DIGIT_FONT);
+
+  return <RoundTimer clock={clock()} digitFont={digitFont()} />;
 };

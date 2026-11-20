@@ -9,7 +9,11 @@ import { describe, expect, test } from 'bun:test';
 import { createSignal } from 'solid-js';
 
 import { expectVariantAttributes, renderGame } from '../../test-support.tsx';
-import { inventoryRecipe, slotNumber } from './inventory.recipe.ts';
+import {
+  inventoryRecipe,
+  inventorySlotLeft,
+  slotNumber
+} from './inventory.recipe.ts';
 import {
   Inventory,
   type InventoryItem,
@@ -22,6 +26,25 @@ const TRAY: readonly InventoryItem[] = [
 ];
 
 describe('Inventory', () => {
+  // T-422: the original draws its first item at 456 (`%x = 1`), its second at 489, and the bar's empty fields at
+  // 455 + 34 x i (a800-turn.png, turn-running-mounted-slot.png, bottom.png).
+  test('slots sit where the original draws them: the first item one unit right, empty fields on the bar', () => {
+    expect([
+      inventorySlotLeft(0, true),
+      inventorySlotLeft(0, false),
+      inventorySlotLeft(1, true),
+      inventorySlotLeft(1, false),
+      inventorySlotLeft(9, true)
+    ]).toEqual([456, 455, 489, 489, 761]);
+    renderGame(() => <Inventory items={TRAY} />);
+    const [first, second, third] = screen.getAllByRole('listitem');
+    expect([first?.style.left, second?.style.left, third?.style.left]).toEqual([
+      'calc(8 * var(--game-space-unit))',
+      'calc(41 * var(--game-space-unit))',
+      'calc(75 * var(--game-space-unit))'
+    ]);
+  });
+
   test('a list named "Weapons" of ten slots, the tray in the first ones, numbered 1 to 9 then 0', async () => {
     const view = renderGame(() => <Inventory items={TRAY} />);
     const list = screen.getByRole('list', { name: 'Weapons' });

@@ -33,6 +33,9 @@ of `@botzin/ui` render on the server ([ADR 0034](../../adr/0034-solid-2-through-
 - Check the integration's peer range (`solid-js ^2`) and its SSR output against `docs/best-practices/solidjs.md`
   "SSR, hydration and islands" before wiring it.
 
+- 2026-11-20, orchestrator: `npm view @astrojs/solid-js dist-tags` still gives `latest` 7.1.6 and no 8.x tag or
+  prerelease, so the dependency is unmet and no attempt was made. The task waits on the publication, not on work here.
+
 ## Questions
 
 ## Attempt log
