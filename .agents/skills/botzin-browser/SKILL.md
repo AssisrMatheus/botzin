@@ -52,7 +52,7 @@ cd apps/game
 # Dev server with run_in_background (servers have no time limit; you stop it), port 4321:
 pnpm dev
 # The browser, headed on the owner's display, muted (zsh/bash; one flag per line):
-export AGENT_BROWSER_ARGS=$'--mute-audio\n--enable-unsafe-webgpu\n--ozone-platform=wayland\n--enable-features=Vulkan\n--disable-backgrounding-occluded-windows\n--disable-renderer-backgrounding\n--disable-background-timer-throttling'
+export AGENT_BROWSER_ARGS=$'--mute-audio\n--enable-unsafe-webgpu\n--ozone-platform=wayland\n--enable-features=Vulkan\n--disable-backgrounding-occluded-windows\n--disable-renderer-backgrounding\n--disable-background-timer-throttling\n--force-color-profile=srgb\n--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR'
 pnpm exec agent-browser --session bz-<task> --headed open 'http://127.0.0.1:4321/?map=world_1'
 pnpm exec agent-browser --session bz-<task> set viewport 800 600
 pnpm exec agent-browser --session bz-<task> eval "navigator.gpu.requestAdapter().then(a => a ? [a.info.vendor, a.info.architecture, a.info.description].join('/') : 'none')"

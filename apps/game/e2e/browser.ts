@@ -44,9 +44,13 @@ export const goldenName = (view: string) =>
  * Switches that make a real-GPU screenshot plain sRGB (T-311, `docs/research/screenshot-colour-srgb.md`): on Wayland
  * Chrome takes the display's wide-gamut colour space from the compositor (`WaylandWpColorManagerV1`) and encodes an
  * extended-range canvas, and with it the whole screenshot, in it; `--force-color-profile` alone does not change that.
+ * T-415: on this host Chrome later began to report `(dynamic-range: high)` and `(color-gamut: p3)` with HDR off and
+ * converted the captures (`rgb(43 139 225)` read back as `(73,137,218)`, `work/t-415-compare/for-t415.md`); turning
+ * off `WaylandColorManagement` and `HDR` as well keeps them exact. One `--disable-features` switch: Chrome keeps only
+ * the last one it is given.
  */
 export const SRGB_OUTPUT_ARGS = [
-  '--disable-features=WaylandWpColorManagerV1',
+  '--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR',
   '--force-color-profile=srgb'
 ];
 
@@ -118,6 +122,10 @@ const browserEnvironment = (mode: GpuMode) => {
 
   return env;
 };
+
+/** The page expression that reads whether the page sees a high dynamic range display (T-415: a converted capture). */
+export const DYNAMIC_RANGE_EXPRESSION =
+  "matchMedia('(dynamic-range: high)').matches";
 
 /** The page expression that reads the adapter; it returns a one-line description or `none`. */
 const ADAPTER_EXPRESSION = `(async () => {
@@ -222,12 +230,21 @@ export const createBrowser = ({
     adapterLogged = true;
 
     const info = (await evaluate<string>(ADAPTER_EXPRESSION)) ?? 'none';
+    const high = (await evaluate<boolean>(DYNAMIC_RANGE_EXPRESSION)) === true;
 
     console.error(`ADAPTER [${mode}] ${session}: ${info}`);
+    console.error(`DYNAMIC-RANGE [${mode}] ${session}: high=${String(high)}`);
 
     if (mode === 'real' && /swiftshader|llvmpipe|\bnone\b/i.test(info)) {
       throw new Error(
         `real-GPU run got adapter "${info}" (T-282); fix the display or pass --swiftshader`
+      );
+    }
+
+    // T-415: a page that sees a high dynamic range display gets colour-converted screenshots; stop before scoring one.
+    if (mode === 'real' && high) {
+      throw new Error(
+        'real-GPU run reports (dynamic-range: high): its captures are colour-converted (T-415); check SRGB_OUTPUT_ARGS'
       );
     }
   };

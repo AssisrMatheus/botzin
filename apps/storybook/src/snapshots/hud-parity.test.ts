@@ -1,9 +1,13 @@
 // spec: docs/specs/ui/hud.md#parity-snapshots
 // The HUD parity plan names real stories and real references, and every component has at least one comparison.
 import { GAME_COMPONENTS } from '@botzin/design-system/components';
+import {
+  INVENTORY_SLOT_PITCH,
+  INVENTORY_SLOTS
+} from '@botzin/ui/hud/inventory';
 import { describe, expect, test } from 'bun:test';
 
-import { HUD_PARITY, parityArgs, parityMasks } from './hud-parity.ts';
+import { HUD_PARITY, parityArgs, parityMasks, TRAY } from './hud-parity.ts';
 
 /** The stories module of each component, by component name. */
 const STORY_FILES: Readonly<Record<string, string>> = {
@@ -83,6 +87,37 @@ describe('HUD parity plan', () => {
       (entry) => entry.reference === 'chat-window-dressed'
     );
     if (chat === undefined) throw new Error('no chat entry');
-    expect(parityMasks(chat)).toEqual(['world-0=1,1,433,78']);
+    // T-415: a scrim over the world compares on the reference as backdrop, not through a mask over the whole box.
+    expect(parityMasks(chat)).toEqual([]);
+    expect(parityArgs(chat).slice(-2)).toEqual([
+      '--backdrop',
+      '--game-chat-bg'
+    ]);
+  });
+
+  // T-415: Inventory's bitmap covers the bar only (53 of 87 rows); the rows above it are left out, not compared.
+  test('a reference that covers part of the box masks the rest', () => {
+    const hidden = HUD_PARITY.find(
+      (entry) => entry.reference === 'inventory-bitmap'
+    );
+    if (hidden === undefined) throw new Error('no inventory-bitmap entry');
+    expect(parityMasks(hidden)).toContain('outside-0=0,0,352,34');
+  });
+
+  // T-415: the tray's slot pictures are placeholder art in stories, left out like every icon.
+  test("the Inventory's comparisons leave out every slot's picture", () => {
+    expect(TRAY).toEqual({
+      pitch: INVENTORY_SLOT_PITCH,
+      slots: INVENTORY_SLOTS
+    });
+    const mounted = HUD_PARITY.find(
+      (entry) => entry.reference === 'inventory-mounted'
+    );
+    if (mounted === undefined) throw new Error('no inventory-mounted entry');
+    const slots = parityMasks(mounted).filter((mask) =>
+      mask.startsWith('slot-')
+    );
+    expect(slots).toHaveLength(INVENTORY_SLOTS);
+    expect(slots[0]).toBe('slot-0-0=7,53,33,27');
   });
 });

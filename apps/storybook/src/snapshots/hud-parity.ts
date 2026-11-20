@@ -3,7 +3,7 @@
 // The HUD elements' parity plan (T-413): which story shows which state of the original, against which reference crop
 // of the design system's manifest (`@botzin/design-system/components`, T-409, T-417), with which regions left out.
 // The closing phase of T-403 runs it: one `parity <story-id> <reference.png> --mask ...` call per entry
-// (`parityArgs`), on the real GPU, with the crops `work/t-409/crop-references.py` writes. The masks are in the element's own units (its box's top-left
+// (`parityArgs`), on the real GPU, with the crops `work/t-409/crop-references.py` writes (padded to the box where a bitmap covers part of it, T-415). The masks are in the element's own units (its box's top-left
 // is 0,0): the manifest's masks (the world behind a scrim), and every icon, since stories draw placeholder atlases,
 // never the original's art.
 import {
@@ -13,6 +13,13 @@ import {
 
 /** One parity comparison. */
 export type HudParity = {
+  /**
+   * The scrim's colour variable of a component whose scrim lets the world show (T-415): the reference goes under the
+   * component and the scrim is cleared (`cli.ts parity --backdrop`), so the reference's own world and scrim are the
+   * background and the port's text and frame are compared on them. Without it the world masks left only a one-unit
+   * ring to compare.
+   */
+  readonly backdrop?: string;
   readonly component: GameComponentName;
   /** The reference's id in the component's `references`. */
   readonly reference: string;
@@ -63,26 +70,31 @@ export const HUD_PARITY: readonly HudParity[] = [
     story: 'hud-roundtimer--fifteen'
   },
   {
+    backdrop: '--game-leaderboard-bg',
     component: 'GameLeaderboard',
     reference: 'leaderboard-frame',
     story: 'hud-gameleaderboard--alone'
   },
   {
+    backdrop: '--game-leaderboard-bg',
     component: 'GameLeaderboard',
     reference: 'leaderboard-dressed',
     story: 'hud-gameleaderboard--full'
   },
   {
+    backdrop: '--game-chat-bg',
     component: 'ChatWindow',
     reference: 'chat-window-frame',
     story: 'hud-chatwindow--match-start'
   },
   {
+    backdrop: '--game-chat-bg',
     component: 'ChatWindow',
     reference: 'chat-window-dressed',
     story: 'hud-chatwindow--colour-codes'
   },
   {
+    backdrop: '--game-chat-bg',
     component: 'ChatWindow',
     reference: 'chat-window-open',
     story: 'hud-chatwindow--colour-codes-high'
@@ -168,8 +180,92 @@ const relative = (rect: Rect, box: Rect): Rect => [
   rect[3]
 ];
 
+/** Where `bottom.png` sits in the 800x600 frame (`packages/design-system/src/components.ts` `BOTTOM_Y`). */
+const BOTTOM_Y = 529;
+
 /**
- * The regions one comparison leaves out: the manifest's masks and every icon of the component.
+ * A reference's rectangle in frame units: a `bottom.png` crop is offset by where the bitmap sits; every other source
+ * is in frame units already.
+ * @param source the reference's crop
+ * @param source.path the image
+ * @param source.rect the crop in the image's pixels
+ * @returns the rectangle in frame units
+ */
+export const referenceInFrame = (source: {
+  readonly path: string;
+  readonly rect: Rect;
+}): Rect =>
+  source.path.endsWith('/hud/bottom.png')
+    ? [
+        source.rect[0],
+        source.rect[1] + BOTTOM_Y,
+        source.rect[2],
+        source.rect[3]
+      ]
+    : source.rect;
+
+/**
+ * The bands of the box a reference does not cover (a HUD bitmap that draws only part of its component, Inventory's
+ * bar): the crop script pads the reference to the box there, and the comparison leaves them out (T-415).
+ * @param covered the reference's rectangle in frame units
+ * @param box the component's box
+ * @returns the uncovered bands, in frame units
+ */
+const uncovered = (covered: Rect, box: Rect): readonly Rect[] => {
+  // A crop the box's size covers it, wherever it was taken (a slot's frame crop may be any slot of the tray).
+  if (covered[2] === box[2] && covered[3] === box[3]) return [];
+  const bands: Rect[] = [
+    [box[0], box[1], box[2], covered[1] - box[1]],
+    [
+      box[0],
+      covered[1] + covered[3],
+      box[2],
+      box[1] + box[3] - covered[1] - covered[3]
+    ],
+    [box[0], covered[1], covered[0] - box[0], covered[3]],
+    [
+      covered[0] + covered[2],
+      covered[1],
+      box[0] + box[2] - covered[0] - covered[2],
+      covered[3]
+    ]
+  ];
+  return bands.filter((band) => band[2] > 0 && band[3] > 0);
+};
+
+/**
+ * The tray's slot count and pitch (`INVENTORY_SLOTS`, `INVENTORY_SLOT_PITCH` of `@botzin/ui/hud/inventory`, which a
+ * plain `bun` run of the runner cannot import: the entry loads the component's JSX; `hud-parity.test.ts` checks they
+ * agree).
+ */
+export const TRAY = { pitch: 34, slots: 10 } as const;
+
+/**
+ * The Inventory's slot pictures, every slot's `InventorySlot` icon along the tray (T-415): the Inventory's own map has no
+ * icon, but its slots draw placeholder art in stories, so they are left out as every icon is.
+ * @returns the pictures' masks, in frame units
+ */
+const slotPictures = (): readonly {
+  readonly name: string;
+  readonly rect: Rect;
+}[] => {
+  const slot = GAME_COMPONENTS.InventorySlot;
+  return Array.from({ length: TRAY.slots }, (_, index) =>
+    slot.icons.map((icon, part) => ({
+      name: `slot-${String(index)}-${String(part)}`,
+      rect: [
+        icon.rect[0] + index * TRAY.pitch,
+        icon.rect[1],
+        icon.rect[2],
+        icon.rect[3]
+      ] as const
+    }))
+  ).flat();
+};
+
+/**
+ * The regions one comparison leaves out: the manifest's masks (unless the reference is the backdrop), the part of the
+ * box the reference does not cover, and every icon of the component.
  * @param entry the comparison
  * @returns `name=x,y,w,h` values for `--mask`
  */
@@ -177,15 +273,26 @@ export const parityMasks = (entry: HudParity): readonly string[] => {
   const spec = GAME_COMPONENTS[entry.component];
   const box: Rect = spec.box;
   const reference = spec.references.find(({ id }) => id === entry.reference);
+  const worldMasks =
+    entry.backdrop === undefined ? (reference?.masks ?? []) : [];
+  const outside =
+    reference === undefined
+      ? []
+      : uncovered(referenceInFrame(reference.source), box);
   const masks: { readonly name: string; readonly rect: Rect }[] = [
-    ...(reference?.masks ?? []).map((mask, index) => ({
+    ...worldMasks.map((mask, index) => ({
       name: `world-${String(index)}`,
       rect: mask.rect
+    })),
+    ...outside.map((rect, index) => ({
+      name: `outside-${String(index)}`,
+      rect
     })),
     ...spec.icons.map((icon, index) => ({
       name: `icon-${String(index)}`,
       rect: icon.rect
-    }))
+    })),
+    ...(entry.component === 'Inventory' ? slotPictures() : [])
   ];
 
   return masks.map(
@@ -202,5 +309,6 @@ export const parityArgs = (entry: HudParity): readonly string[] => [
   'parity',
   entry.story,
   `../../${REFERENCE_DIR}/${entry.component}/${entry.reference}.png`,
-  ...parityMasks(entry).flatMap((mask) => ['--mask', mask])
+  ...parityMasks(entry).flatMap((mask) => ['--mask', mask]),
+  ...(entry.backdrop === undefined ? [] : ['--backdrop', entry.backdrop])
 ];

@@ -112,9 +112,10 @@ in T-403 ("Owner brief", "Questions").
 
 The radar, the wind compass and the player plates (world labels) are drawn by the renderer in the three.js canvas,
 not by `packages/ui`: they move every frame with the camera. They follow [`threejs.md`](threejs.md) and the canvas
-allocation rule (`AGENTS.md`, "three.js references"). To match the DOM HUD's size they read the scale layer through
-`readUiScale` and `devicePixelsPerUnit` ([ADR 0035](../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md)
-Decision 5). The Solid UI is outside the allocation gate, but a review still rejects per-frame work there.
+allocation rule (`AGENTS.md`, "three.js references"). Today they size themselves from the 4:3 Classic box
+(`classicBox(...).scale`, ADR 0023), so they match the DOM HUD at a UI multiplier of 1 only; reading the scale layer
+through `readUiScale` and `devicePixelsPerUnit` ([ADR 0035](../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md)
+Decision 5) is not wired yet (T-420). The Solid UI is outside the allocation gate, but a review still rejects per-frame work there.
 
 ## Review checklist
 

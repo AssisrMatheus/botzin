@@ -6,15 +6,21 @@
 /** What the runner was asked to do. */
 export type SnapshotCommand =
   | {
-      readonly kind: 'bless' | 'compare';
-      readonly options: SnapshotOptions;
-    }
-  | {
+      /**
+       * A component whose scrim lets the world show (T-415): the reference goes under the component and this CSS
+       * variable, the scrim's colour, is made transparent, so the world and the original's scrim are the reference's
+       * own and the port's text and frame are what is compared.
+       */
+      readonly backdrop: string | undefined;
       readonly kind: 'parity';
       readonly masks: readonly string[];
       readonly options: SnapshotOptions;
       readonly reference: string;
       readonly storyId: string;
+    }
+  | {
+      readonly kind: 'bless' | 'compare';
+      readonly options: SnapshotOptions;
     };
 
 /** Options every command takes. */
@@ -68,7 +74,7 @@ export const SUBJECT_SELECTOR = '[data-story-frame] > *';
 export const USAGE = `Usage:
   bun src/snapshots/cli.ts [compare] [--only <text>] [--adapter <key>] [--swiftshader] [--timeout <s>]
   bun src/snapshots/cli.ts bless [--only <text>] [--adapter <key>] [--swiftshader] [--timeout <s>]
-  bun src/snapshots/cli.ts parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--adapter <key>] [--swiftshader]
+  bun src/snapshots/cli.ts parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--backdrop <--css-variable>] [--adapter <key>] [--swiftshader]
 
 compare  screenshots every story of the built Storybook (dist/) and compares each with its baseline
 bless    stores the screenshots as the baselines of this adapter (owner approval needed to re-bless)
@@ -85,6 +91,7 @@ export const parseArgs = (
   const positional: string[] = [];
   const masks: string[] = [];
   let adapter: string | undefined;
+  let backdrop: string | undefined;
   let only: string | undefined;
   let swiftshader = false;
   let timeout = DEFAULT_TIMEOUT;
@@ -97,7 +104,12 @@ export const parseArgs = (
     };
     if (arg === '--swiftshader') swiftshader = true;
     else if (arg === '--adapter') adapter = value();
-    else if (arg === '--only') only = value();
+    else if (arg === '--backdrop') {
+      backdrop = value();
+      if (backdrop === undefined || !/^--[\w-]+$/.test(backdrop)) {
+        return { error: '--backdrop needs the scrim colour variable, --name' };
+      }
+    } else if (arg === '--only') only = value();
     else if (arg === '--mask') {
       const mask = value();
       if (mask === undefined) return { error: '--mask needs name=x,y,w,h' };
@@ -125,7 +137,7 @@ export const parseArgs = (
     if (storyId === undefined || reference === undefined || rest.length > 2) {
       return { error: 'parity takes <story-id> <reference.png>' };
     }
-    return { kind, masks, options, reference, storyId };
+    return { backdrop, kind, masks, options, reference, storyId };
   }
   return { error: `unknown command ${kind}` };
 };

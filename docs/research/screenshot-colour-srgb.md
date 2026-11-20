@@ -18,6 +18,13 @@ Chrome on Wayland learning the display colour space, and is avoided at launch, n
 - `--disable-features=WaylandWpColorManagerV1` (the display colour space comes from the compositor's wp_color_manager): gamut
   false, screenshot (51, 153, 153), no profile, canvas and DOM alike (`out/real-hdr-nowp.png`, `real-hdr-nowp-flag.png`). The
   owner's own Chromium app already runs with that feature disabled (its `ps` line), a hint of the same display path.
+- **2026-11-20 (T-415):** with that switch Chrome on this host later began to report `(color-gamut: p3)` and
+  `(dynamic-range: high)` true partway through a session (KWin, one output, HDR off), and captures were converted again
+  (DOM `rgb(43 139 225)` read as (73, 137, 218); `work/t-415-compare/for-t415.md`). One switch,
+  `--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR` (Chrome keeps only the last
+  `--disable-features`), with `--force-color-profile=srgb`, keeps the queries false and the bytes exact: the T-311 probe
+  reads (51, 153, 153) in canvas and DOM with `DYNAMIC-RANGE high=false` (`work/t-415/srgb-probe.log`). Which of the
+  three features matters was not isolated. The harnesses now log `DYNAMIC-RANGE` and stop on `high=true`.
 - SwiftShader (Xvfb): (51, 153, 153), no profile (`out/swift-hdr.png`).
 
 ## Why not convert by the profile

@@ -44,6 +44,22 @@ describe('parseArgs', () => {
     });
   });
 
+  // T-415: a scrim over the world compares against the reference laid under the component.
+  test('parity takes a backdrop: the scrim colour variable to clear', () => {
+    expect(
+      parseArgs([
+        'parity',
+        'hud-chatwindow--match-start',
+        'ref.png',
+        '--backdrop',
+        '--game-chat-bg'
+      ])
+    ).toMatchObject({ backdrop: '--game-chat-bg', kind: 'parity' });
+    expect(
+      parseArgs(['parity', 'a', 'ref.png', '--backdrop', 'not-a-variable'])
+    ).toHaveProperty('error');
+  });
+
   test('bad input is an error, never a run', () => {
     expect(parseArgs(['bless', 'extra'])).toHaveProperty('error');
     expect(parseArgs(['parity', 'one'])).toHaveProperty('error');

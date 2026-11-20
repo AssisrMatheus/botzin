@@ -152,12 +152,20 @@ Vitest's and Playwright's, and need a Playwright or WebdriverIO browser provider
   baseline or a size change fails. **Bless** is its own command; changing an existing baseline needs the owner's
   approval (AGENTS.md "Jobs", "GPU").
 - **HUD parity plan** (`src/snapshots/hud-parity.ts`, T-413): `HUD_PARITY` names, per HUD story, the design system's
-  reference it poses and the masks it needs (the world behind a scrim, every placeholder icon); `parityArgs` gives the
-  `parity` call. `hud-parity.test.ts` checks every story and reference exists and every component has one.
-- **Parity** with the original: `parity <story-id> <reference.png> [--mask name=x,y,w,h]...` shoots the story's
-  component (`[data-story-frame] > *`) and compares it by the 95% look rule (`--tolerance 24 --pass 95`), writing a side
-  by side image under `work/storybook/parity/<adapter>/`. The references are the per-component crops of
+  reference it poses and the masks it needs (every placeholder icon, the world the manifest masks, the part of the box
+  a partial bitmap does not cover); a scrim over the world (ChatWindow, GameLeaderboard) poses on the reference as
+  backdrop instead (`backdrop`, T-415); `parityArgs` gives the `parity` call. `hud-parity.test.ts` checks every story
+  and reference exists and every component has one.
+- **Parity** with the original: `parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--backdrop <--variable>]`
+  shoots the story's component (`[data-story-frame] > *`) and compares it by the 95% look rule (`--tolerance 24 --pass
+95`), writing a side by side image under `work/storybook/parity/<adapter>/`. `--backdrop` first lays the reference
+  under the component at its box and makes that CSS colour variable (the scrim) transparent on it, so the original's
+  world and scrim are the background and the port's text and frame are compared on them (T-415). The references are the per-component crops of
   `@botzin/design-system/components` (T-409); originals and crops stay under `work/`.
+- **Colour path**: the real-GPU session adds `--force-color-profile=srgb` and
+  `--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR`, prints `DYNAMIC-RANGE high=<bool>` after
+  its `ADAPTER` line and stops with exit 2 when the page reports `(dynamic-range: high)`: such captures come back
+  colour-converted (T-415).
 - **Output**: one line per story, then a `PASS`/`FAIL storybook snapshots: …` summary line last; exit 0, 1 on a fail, 2
   on a usage or I/O error, 124 on the time limit. Wrap oracle runs in `tooling/run-record`.
 

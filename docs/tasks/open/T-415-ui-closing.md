@@ -24,13 +24,17 @@ obsolete are closed.
 - [x] e2e cause 2: the allocation gate's UI exclusion covers the UI's packages (`ui`, `ui-behaviours`)
 - [x] e2e cause 2: the canvas sites `fixed-loop.ts advanceBlock` and `frame.ts frame` explained (shared literal
       shapes, tailwind-merge) and removed, nothing accepted
-- [ ] e2e cause 2: the intermittent cluster `driver.ts place`, `camera-rig.ts frame`, `driver.ts stepEntity` (1 of
-      2 runs on the final fix) explained and removed
-- [ ] `pnpm lint`: the Prettier/perfectionist export-order conflict decided (tooling)
+- [ ] e2e cause 2: the intermittent cluster `driver.ts place`, `camera-rig.ts frame`, `driver.ts stepEntity`: not
+      found in attempt 2's bounded effort, filed as T-419 (not accepted)
+- [x] `pnpm lint`: the Prettier/perfectionist export-order conflict decided (`37e5e40`); `pnpm lint` 58/58
 - [x] MVP causes: `/__dev/content.json` read from the server root, and the score read under `hud-score`: 7/7 PASS
 - [x] Harness selectors: the MVP score read fixed; every other test id the harnesses name exists (checked below)
 - [ ] Final pass (orchestrator, after every phase landed): full suites side by side, completion line, story snapshots
-- [ ] Baselines blessed under the owner's conditions (2026-11-20), each recorded below
+- [x] Baselines blessed under the owner's conditions (2026-11-20), each recorded below (two left for the owner)
+- [x] Captures colour-exact: `--force-color-profile=srgb`, `--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR`,
+      `DYNAMIC-RANGE` logged and checked in both runners
+- [x] Parity plan: ChatWindow and GameLeaderboard on a backdrop, Inventory "hidden" padded, slot pictures masked
+- [x] Canvas HUD and UI scale: not wired today, `ui.md` corrected, filed as T-420
 - [x] Superseded HUD tasks checked (below)
 
 ## Notes / evidence
@@ -112,34 +116,42 @@ error: Unrecognized token '<'` on steps 1 to 6. Fix: `new URL('/__dev/content.js
 
 ## Parity (story against the original's crop, 95% look rule, nvidia-ampere)
 
-Crops: `work/t-409/reference/<Component>/<id>.png`, recut from the current manifest (`work/t-415/components.json`,
-`python3 -I work/t-409/crop-references.py work/t-415/components.json`; the T-417 references had no crop yet). Runner:
-`work/t-415/parity-all.ts` (one `cli.ts parity` per `HUD_PARITY` entry); log `work/t-415/parity-1.log`; side by
-side `work/storybook/parity/nvidia-ampere/<story>.side.png` (3x copies in `work/t-415/sheets/parity/`).
+Final tree (attempt 2): crops recut by `work/t-409/crop-references.py work/t-415/components.json` (it now pads a
+partial bitmap to the box); runner `work/t-415/parity-all.ts` (one `cli.ts parity` per `HUD_PARITY` entry), log
+`work/t-415/final-parity.log` (Inventory rows after the slot-picture masks: `parity-some.ts hud-inventory--`); side by
+side `work/storybook/parity/nvidia-ampere/<story>.side.png`. `DYNAMIC-RANGE high=false` on every session.
 
-| Component       | Story / reference                    | %                   | Verdict           | Reason seen in the side by side                                                               |
-| --------------- | ------------------------------------ | ------------------- | ----------------- | --------------------------------------------------------------------------------------------- |
-| Score           | match-start / score-frame            | 89.93               | FAIL              | panel paint: the original's brushed-steel bitmap vs a smooth gradient; label font size        |
-| Score           | totals / score-dressed               | 86.05               | FAIL              | the same, plus digit glyphs                                                                   |
-| TeamBalance     | even / team-balance-frame            | 95.21               | PASS              |                                                                                               |
-| TeamBalance     | uneven / team-balance-dressed        | 94.92               | FAIL (0.08 short) | stripe ends; label font                                                                       |
-| MOTDArea        | empty / motd-frame                   | 97.44               | PASS              |                                                                                               |
-| MOTDArea        | broadcast / motd-dressed             | 90.40               | FAIL              | text size and position                                                                        |
-| RoundTimer      | idle / round-timer-frame             | 57.05               | FAIL              | the display frame is offset and its rim differs; digits and `s` unit offset                   |
-| RoundTimer      | fifteen / round-timer-dressed        | 60.63               | FAIL              | the same                                                                                      |
-| GameLeaderboard | alone / leaderboard-frame            | 71.70               | FAIL              | text too large (see font size); header loses `Botz`                                           |
-| GameLeaderboard | full / leaderboard-dressed           | 71.70               | FAIL              | the same                                                                                      |
-| ChatWindow      | 3 entries                            | 0.00                | NOT JUDGED        | the world mask covers the whole box: no compared pixel; text visibly larger than the original |
-| ChatInput       | closed / chat-input-frame            | 99.19               | PASS              |                                                                                               |
-| ChatInput       | open-all / chat-input-open           | 97.09               | PASS              |                                                                                               |
-| AimDirection    | match-start / aim-frame              | 86.94               | FAIL              | value frames' glow and size; digit glyphs                                                     |
-| AimDirection    | blank / aim-bitmap                   | 90.34               | FAIL              | the same                                                                                      |
-| PowerBar        | empty, half, full                    | 81.55, 82.02, 82.73 | FAIL              | the 0 to 100 scale was hidden under the display (fixed, not re-measured); stripe paint        |
-| Inventory       | match-start / inventory-frame        | 86.66               | FAIL              | slot frames and counter boxes                                                                 |
-| Inventory       | mounted / inventory-mounted          | 82.91               | FAIL              | the same                                                                                      |
-| Inventory       | hidden / inventory-bitmap            | n/a                 | PLAN ERROR        | sizes differ (story 352x87, `bottom.png` crop 352x53): the pair cannot compare                |
-| InventorySlot   | idle / inventory-slot-frame          | 70.18               | FAIL              | counter box position and size                                                                 |
-| InventorySlot   | mounted / inventory-slot-mounted-hud | 63.02               | FAIL              | the same                                                                                      |
+| Component       | Story / reference                    | %                   | Verdict           | Residual seen in the side by side                                                                   |
+| --------------- | ------------------------------------ | ------------------- | ----------------- | --------------------------------------------------------------------------------------------------- |
+| Score           | match-start / score-frame            | 93.24               | residual          | label and digit glyph edges (Ozone, FFF Galaxy rasterisation)                                       |
+| Score           | totals / score-dressed               | 88.71               | residual          | the same on two-digit totals                                                                        |
+| TeamBalance     | even, uneven                         | 95.35, 95.06        | PASS              |                                                                                                     |
+| MOTDArea        | empty / motd-frame                   | 99.63               | PASS              |                                                                                                     |
+| MOTDArea        | broadcast / motd-dressed             | 94.18               | residual          | Tahoma glyph edges                                                                                  |
+| RoundTimer      | idle, fifteen                        | 89.75, 91.32        | residual          | digit dots and the `s` glyph; display rim corners                                                   |
+| GameLeaderboard | alone, full (backdrop)               | 98.89, 95.64        | PASS              |                                                                                                     |
+| ChatWindow      | match-start, codes, codes-high (bd)  | 97.64, 95.58, 95.18 | PASS              |                                                                                                     |
+| ChatInput       | closed, open-all                     | 99.19, 97.85        | PASS              |                                                                                                     |
+| AimDirection    | match-start, blank                   | 95.33, 97.97        | PASS              |                                                                                                     |
+| PowerBar        | empty, half, full                    | 95.31, 95.77, 96.48 | PASS              |                                                                                                     |
+| Inventory       | match-start, mounted                 | 94.88, 94.72        | residual          | counter digits and boxes; slot pictures masked                                                      |
+| Inventory       | hidden / inventory-bitmap (padded)   | 99.57               | PASS              |                                                                                                     |
+| InventorySlot   | mounted / inventory-slot-mounted-hud | 92.25               | residual          | glyph edges of `2` and `5`, box corners                                                             |
+| InventorySlot   | idle / inventory-slot-frame          | 83.50               | FAIL, not blessed | the `100` counter box about 1 unit wider at each side than the original's (geometry, not only font) |
+
+"bd": compared on the reference as backdrop (`--backdrop`, below). Attempt 1's table (before the token and parity
+fixes of `be417bd`) is in git history: Score 89.9/86.1, RoundTimer 57/61, GameLeaderboard 71.7, PowerBar about 82.
+
+**Plan fixes (attempt 2).** ChatWindow and GameLeaderboard masked their whole interior (the world behind the scrim),
+so only a one-unit ring was compared (ChatWindow 0.00%). They now pose on their reference as backdrop: `cli.ts parity
+--backdrop <scrim variable>` lays the reference under the component at its box and makes the scrim transparent, so
+the original's world and scrim are the background and the port's text and frame are compared on them. Caveat: a pixel
+where the port draws nothing shows the reference itself, so these numbers measure where the port's glyphs and frame
+land, not the scrim's colour (the scene comparison of `work/t-415-compare/` found the scrim at 92% against the
+pre-refactor port). Inventory "hidden" compared a 352x87 story with a 352x53 `bottom.png` crop: the crop script now
+pastes a partial bitmap into a box-sized image at its place and the plan masks the uncovered rows (`outside-0`). The
+Inventory rows also masked no slot picture (its map has no icon; its slots draw placeholder art): the plan now masks
+every slot's `InventorySlot` icon along the tray (`TRAY`, checked against `INVENTORY_SLOTS`/`INVENTORY_SLOT_PITCH`).
 
 **Font size (one cause behind several rows).** Torque creates a font with `CreateFont(size, …)` (stock
 `platformWin32/winFont.cc:54`): a positive height is the GDI **cell** height (ascent plus descent), and the original's
@@ -154,31 +166,45 @@ Arial 1.1172, Tahoma 1.207, Impact 1.2197, Ozone 1.099, DS-Digital 0.9882, FFF G
 (fontTools). The fix belongs to the design system's typography tokens (per-family cell-to-em ratio from the font
 files), one change for every role; it re-renders every text story.
 
-## Baselines awaiting the bless (final pass)
+## Blessed baselines (attempt 2, owner update 2026-11-20: "try to bless it as much as you can autonomously")
 
-The bless happens once, after every fix (owner update 2026-11-20); nothing is blessed yet. Verdicts on the frames of
-`work/storybook/latest/nvidia-ampere/` against `work/storybook/baselines/nvidia-ampere/` (sheets in `work/t-415/sheets/`):
+All on `nvidia-ampere` (real GPU, `DYNAMIC-RANGE high=false`), by `pnpm exec bun src/snapshots/cli.ts bless --only
+<group>` from `apps/storybook`, after the final build and after viewing each new frame against its old baseline; log
+`work/t-415/bless.log` (65 stories). Sheets: `work/t-415/sheets/fb-1.png` to `fb-4.png` (old | new),
+`final-hud-top.png`, `final-hud-wide.png`, `final-display.png`.
 
-- **Font change only, bless-ready once the typography settles** (the cell-size fix would change them again):
-  `blocks-button--{default,disabled,hover,small}` (width 29 to 26 px, `blocks-small.png`), `blocks-panel--{backdrop,scrim,steel}`,
-  `blocks-text--{default,drop,emboss,trim,roles,tones}`, `blocks-trough--default` (`blocks-text.png`, `blocks-roles.png`:
-  the old frames fell back to a monospace face, the new ones draw the declared originals), `blocks-gameroot--{classic,modern-reserved}`,
-  `examples-scalecontrolexample--{default,at-minimum,tweened}`.
-- **Unsure, for the owner:** `blocks-display--{default,active,faces}` (`display-active-8x.png`): the `digital` role
-  now draws DS-Digital, small and low in the box (glyphs about 9 px high in a 23 px display, on its bottom inset);
-  nothing is clipped, but whether the original's displays look like this needs a look against the original.
-- **New `hud-*` stories (23, no baseline):** rendered and styled (`hud-top.png`, `hud-wide.png`). Before any bless:
-  the leaderboard header loses `Botz` (font size), and the power bar's scale now draws (re-shoot after the fix). Parity
-  below 95% on most of them (table above); bless only those the owner's condition 2 allows after the HUD fixes.
+- **Blessed, intended change only (old baseline existed).** Font and token change of `be417bd` and this task:
+  `blocks-button--{default,disabled,hover,small}` (29 to 26 px wide), `blocks-panel--{backdrop,scrim,steel}`,
+  `blocks-text--{default,drop,emboss,trim,roles,tones}` and `blocks-trough--default` (the declared originals replace
+  a monospace fallback), `blocks-display--{default,active,faces}` and `blocks-gameroot--{classic,modern-reserved}`
+  (the `hud-value` role now draws Ozone at its fitted size; attempt 1's "DS-Digital" note was wrong, the story uses
+  `hud-value`; the value sits low-left as before), `blocks-frame--{default,no-chamfer}` (the thinner foot of the
+  fix), `blocks-gauge--meter` (tick rows on the meter's edges, the fix), `blocks-atlasicon--{default,labelled,general-atlas}`
+  (the stopwatch cell one unit wider, `atlases.json` `general.stopwatch [692, 1, 16, 18]`),
+  `examples-scalecontrolexample--{default,at-minimum,tweened}` (fonts; the "Larger HUD" button is clipped at the right
+  in the old baseline too). Unchanged stories of the same groups were re-stored identical (they passed at tolerance 4):
+  `blocks-atlasicon--{missing,weapons-atlas}`, `blocks-frame--{no-foot,plain}`, `blocks-gauge--{empty,full,stripes}`.
+- **Blessed, new, parity PASS:** `hud-teambalance--{even,uneven,team-1-only}`, `hud-motdarea--{empty,overflow}`,
+  `hud-gameleaderboard--{alone,full}` (header shows `Botz`), `hud-chatwindow--{match-start,colour-codes,colour-codes-high,empty}`,
+  `hud-chatinput--{closed,open-all,open-team}`, `hud-aimdirection--{match-start,blank,aiming}`,
+  `hud-powerbar--{empty,half,full}` (scale drawn over the display), `hud-inventory--hidden`.
+- **Blessed with a residual** (glyph rasterisation and counter boxes; the fix agent's scene numbers put each within
+  a few points of the pre-refactor port): `hud-score--{match-start,totals,label-override}` (93.24, 88.71),
+  `hud-motdarea--broadcast` (94.18), `hud-roundtimer--{idle,fifteen}` (89.75, 91.32; scene 92.5/90.0 against pre
+  91.4/93.0), `hud-inventory--{match-start,mounted}` (94.88, 94.72; scene 87.9 against pre 88.3),
+  `hud-inventoryslot--mounted` (92.25).
+- **Not blessed, for the owner:** `hud-inventoryslot--idle` (83.50: the `100` counter box is wider than the original's,
+  `work/storybook/parity/nvidia-ampere/hud-inventoryslot--idle.side.png`, `work/t-415/sheets/parity/final-hud-inventoryslot--idle.png`)
+  and `hud-inventoryslot--empty` (same counter box, no parity entry; `work/storybook/latest/nvidia-ampere/hud-inventoryslot--empty.png`).
+- No Classic or e2e golden needed a re-bless: Classic 10/10 and `PASS game e2e` on the final tree.
 
 ## Questions
 
-- **2026-11-20, note:** while this attempt ran, another agent began the cell-size fix in the tokens
-  (`--game-primitive-font-size-<face>-<size>`, fitted to the `.gft` advances, `work/t-415-compare/fix/`) and the power
-  bar's display rings; those edits are not this attempt's and its parity numbers predate them.
-- **2026-11-20, for the owner:** the typography tokens treat the original's profile font size as the CSS em; Torque's
-  size is the GDI cell height, so every text role is 12 to 20% too large. Change the tokens to cell semantics (one
-  ratio per family, from the font files), which re-renders every text story and HUD frame?
+- **2026-11-20, for the owner:** `hud-inventoryslot--idle` and `--empty` stay unblessed: the 3-digit counter box is
+  about one unit wider each side than the original's first-slot box in `a800-turn.png`; fix the box or accept it?
+- **2026-11-20, answered in attempt 2:** the typography tokens now size each face at the Torque cell height
+  (`--game-primitive-font-size-<face>-<size>`, fitted to the `.gft` advances, `be417bd`); the lint conflict was solved
+  in `packages/eslint-config` (`37e5e40`).
 
 ## Attempt log
 
@@ -203,3 +229,32 @@ The bless happens once, after every fix (owner update 2026-11-20); nothing is bl
     142/0; `design-system` 44/0; `apps/storybook` 169/0; `bun test e2e/` (game) 48/0; `pnpm --filter @botzin/game
 build` and `@botzin/storybook build` exit 0; `tsc --noEmit` (game) and ESLint on every changed file clean;
     `doc-links check` PASS, 0 broken. The new MatchHud test failed before the atlases fix with the same diagnostic.
+
+### Attempt 2 (re-architect, Opus, 2026-11-20, final pass at `be417bd`)
+
+- Done: the colour path (both runners: one `--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR`
+  switch, since Chrome keeps only the last; `--force-color-profile=srgb`; `DYNAMIC-RANGE` logged beside `ADAPTER`, a
+  real-GPU run stops on `high=true`); AGENTS.md "GPU" and the botzin-browser skill list the flags; the research note
+  `screenshot-colour-srgb.md` records the 2026-11-20 finding. Probe: `bun run e2e/srgb-probe.ts` reads (51, 153, 153)
+  in canvas and DOM, `high=false` (`work/t-415/srgb-probe.log`).
+- The allocation cluster: no new cause found in the bounded effort (no field generalized, Maglev-only deopts, see
+  T-419's evidence); filed T-419, nothing accepted.
+- Parity plan fixes and the bless: above. Canvas HUD scale: `classicBox(...).scale` only, not `readUiScale`; filed
+  T-420, `docs/best-practices/ui.md` "What stays in the canvas" corrected.
+- Final validation: see "Final runs" below.
+
+#### Final runs (real GPU nvidia/ampere, every session `DYNAMIC-RANGE ... high=false`)
+
+Key `be417bd-c2481ae1ca1d70db`, records `work/runs/be417bd-c2481ae1ca1d70db/<suite>.result`; the only edit after
+these runs is this section of this file.
+
+- `e2e`: `PASS game e2e`. `classic`: `Classic summary: 10/10 rows PASS, 0 FAIL, 0 SKIP`. `mvp`: `MVP summary: 7/7
+steps PASS, 0 FAIL`. `storybook-snapshots`: `FAIL storybook snapshots: 2/75 stories differ or failed`, the two
+  left for the owner (`hud-inventoryslot--{empty,idle}`, no baseline).
+- Allocation (`--mode allocation`, suites `alloc-1` to `alloc-3`): 1 of 3 PASS; `alloc-2` and `alloc-3` fail on the
+  T-419 cluster only (`driver.ts place` over its `maxFrames`, `camera-rig.ts frame`, `driver.ts stepEntity`). The e2e
+  suite's own allocation group passed, so 2 of 4 allocation measurements on this tree passed.
+- `pnpm lint` 58/58, `pnpm typecheck` 56/56, `pnpm test` 66/66, `pnpm format:check`, `pnpm --filter @botzin/game
+build` and `@botzin/storybook build`: exit 0 (`work/t-415/final2-*.log`, `final-*-build.log`); `doc-links check`
+  PASS, 0 broken. The previous key `be417bd-d0b4e08b16df876f` (before the Inventory slot masks and this file's
+  attempt-2 text) gave the same e2e, Classic and MVP results.

@@ -275,8 +275,11 @@ a larger multiplier keeps each element's size in units and its site. While the l
 
 `apps/storybook/src/snapshots/hud-parity.ts` `HUD_PARITY`: per story, the reference crop of the original it poses
 (the design system's `references`: `top.png`, `bottom.png`, `work/t-175/a800-turn.png` and the T-417 frames
-`work/t-417/frames/`), with masks for the world behind a scrim and for every icon (stories draw placeholder art).
-`parityArgs(entry)` is the `snapshots:parity` call; T-415 runs them all on the real GPU by the 95% rule
+`work/t-417/frames/`), with masks for every icon (stories draw placeholder art), for the world the manifest masks, and
+for the part of the box a partial bitmap does not cover (Inventory's bar: the crop script pads it to the box, T-415).
+ChatWindow and GameLeaderboard, whose scrim lets the world show, pose on their reference as backdrop with the scrim
+cleared (`backdrop`), so their text and frame are compared rather than a one-unit ring (T-415). `parityArgs(entry)` is
+the `snapshots:parity` call; T-415 runs them all on the real GPU by the 95% rule
 ([`storybook.md`](storybook.md#visual-snapshots)), after regenerating the crops (`work/t-409/crop-references.py`).
 
 ## Checks

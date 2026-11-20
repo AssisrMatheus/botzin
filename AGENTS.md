@@ -215,7 +215,9 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
 - Agent-browser sessions render on the real GPU (RTX 3070): headed on the real display, with DISPLAY and
   WAYLAND_DISPLAY kept and `AGENT_BROWSER_ARGS` set to `--mute-audio`, `--enable-unsafe-webgpu`,
   `--ozone-platform=wayland`, `--enable-features=Vulkan`, `--disable-backgrounding-occluded-windows`,
-  `--disable-renderer-backgrounding` and `--disable-background-timer-throttling` (one per line). Never `--native`.
+  `--disable-renderer-backgrounding`, `--disable-background-timer-throttling`, `--force-color-profile=srgb` and
+  `--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR` (one per line; the last two keep captures
+  plain sRGB, T-415, and the harnesses log `DYNAMIC-RANGE ... high=false` beside `ADAPTER`). Never `--native`.
 - Pages need a secure origin (`http://127.0.0.1:<port>`) for WebGPU; a `data:` URL has no `navigator.gpu`. Check the
   adapter: `requestAdapter()` info must not say `swiftshader`.
 - Covered windows keep full speed; a minimized window draws no frames. Never minimize a test window (measured

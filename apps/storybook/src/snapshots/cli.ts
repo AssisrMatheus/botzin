@@ -136,17 +136,42 @@ const run = async (
   const reported = await browser.adapter();
   const adapter = command.options.adapter ?? adapterKey(reported);
   console.log(`ADAPTER ${reported} -> ${adapter}`);
+  const high = await browser.dynamicRangeHigh();
+  console.log(`DYNAMIC-RANGE high=${String(high)}`);
+  // T-415: a high dynamic range page gets colour-converted screenshots; none is compared on the real GPU.
+  if (high && !command.options.swiftshader) {
+    console.log(
+      'FAIL storybook snapshots: the page reports (dynamic-range: high), so captures are colour-converted (T-415)'
+    );
+    return 2;
+  }
   const paths = snapshotPaths(ROOT, adapter);
 
   if (command.kind === 'parity') {
     const shot = `${ROOT}work/storybook/parity/${adapter}/${command.storyId}.png`;
-    await shoot(
-      browser,
-      server.origin,
-      command.storyId,
-      SUBJECT_SELECTOR,
-      shot
-    );
+    if (command.backdrop === undefined) {
+      await shoot(
+        browser,
+        server.origin,
+        command.storyId,
+        SUBJECT_SELECTOR,
+        shot
+      );
+    } else {
+      // T-415: the reference under the component and its scrim cleared, so the port's text and frame are compared.
+      await browser.open(storyUrl(server.origin, command.storyId), READY);
+      if (await browser.failed()) {
+        throw new Error(`${command.storyId}: the story threw`);
+      }
+      const image = readFileSync(resolve(command.reference)).toString('base64');
+      await browser.backdrop(
+        SUBJECT_SELECTOR,
+        `data:image/png;base64,${image}`,
+        command.backdrop
+      );
+      mkdirSync(dirname(shot), { recursive: true });
+      await browser.screenshot(SUBJECT_SELECTOR, shot);
+    }
     const masks = command.masks.flatMap((mask) => ['--mask', mask]);
     const side = shot.replace(/\.png$/, '.side.png');
     const result = await frameCompare(shot, resolve(command.reference), [

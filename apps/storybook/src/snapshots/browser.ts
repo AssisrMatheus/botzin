@@ -14,7 +14,9 @@ const REAL_GPU_ARGS = [
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
   '--disable-background-timer-throttling',
-  '--disable-features=WaylandWpColorManagerV1',
+  // T-415: with HDR off this host's Chrome still reported `(dynamic-range: high)` and converted captures; one switch,
+  // since Chrome keeps only the last `--disable-features` (the game's `SRGB_OUTPUT_ARGS`, `apps/game/e2e/browser.ts`).
+  '--disable-features=WaylandWpColorManagerV1,WaylandColorManagement,HDR',
   '--force-color-profile=srgb'
 ];
 
@@ -31,8 +33,19 @@ const ADAPTER_EXPRESSION = `(async () => {
 export type SnapshotBrowser = {
   /** Reads the adapter the page got. */
   readonly adapter: () => Promise<string>;
+  /**
+   * Lays an image under an element, at its box, and makes one CSS colour variable on it transparent (T-415, a scrim
+   * over the world posed as the reference's own).
+   */
+  readonly backdrop: (
+    selector: string,
+    imageUrl: string,
+    clearVariable: string
+  ) => Promise<void>;
   /** Closes the session; safe to call twice. */
   readonly close: () => Promise<void>;
+  /** Whether the page sees a high dynamic range display (its screenshots would be colour-converted, T-415). */
+  readonly dynamicRangeHigh: () => Promise<boolean>;
   /** True when Storybook shows its error display instead of the story. */
   readonly failed: () => Promise<boolean>;
   /** Opens a URL and waits until a page expression is true. */
@@ -126,11 +139,29 @@ export const createSnapshotBrowser = (
       const result = await evaluate(ADAPTER_EXPRESSION);
       return typeof result === 'string' ? result : 'none';
     },
+    /**
+     * Lays an image under an element and clears one colour variable on it.
+     * @param selector the element
+     * @param imageUrl the image, a data URL
+     * @param clearVariable the CSS variable to make transparent
+     */
+    async backdrop(selector, imageUrl, clearVariable) {
+      const placed = await evaluate(
+        `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); const d = document.createElement('div'); d.style.cssText = 'position:fixed;pointer-events:none;z-index:-1;background:url(' + ${JSON.stringify(imageUrl)} + ') 0 0/100% 100% no-repeat;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px'; document.body.appendChild(d); document.documentElement.style.background = 'transparent'; document.body.style.background = 'transparent'; el.style.setProperty(${JSON.stringify(clearVariable)}, 'transparent'); return true; })()`
+      );
+      if (placed !== true) throw new Error(`backdrop: no element ${selector}`);
+    },
     /** Closes the session; safe to call twice. */
     async close() {
       if (closed) return;
       closed = true;
       await run(['close']).catch(() => '');
+    },
+    /** Whether the page sees a high dynamic range display. */
+    async dynamicRangeHigh() {
+      return (
+        (await evaluate("matchMedia('(dynamic-range: high)').matches")) === true
+      );
     },
     /** True when Storybook shows its error display instead of the story. */
     async failed() {
