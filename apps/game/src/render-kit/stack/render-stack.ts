@@ -13,7 +13,9 @@ import {
 } from 'three/webgpu';
 
 import type { Disposer } from '../../engine/disposer.ts';
+import type { FogDescription } from './features/fog.ts';
 import type { LightingDesc } from './scene-lighting.ts';
+import type { FogSetup } from './world-fog-layers.ts';
 import type { FogSky } from './world-fog.ts';
 
 import { WORLD_1_SKY } from '../world/world-environment.ts';
@@ -23,10 +25,14 @@ import { createPipeline } from './pipeline.ts';
 /** A scene's render stack. */
 // spec: docs/specs/game/engine/render-kit.md#same-preset-same-pixels
 export type RenderStack = {
+  /** What the fog draws now (`original`, or the layers with their evaluator); allocates, so never per frame. */
+  readonly describeFog: () => FogDescription;
   /** Frees the pipeline, the fog node and the lighting (also run by the scene's disposer). */
   readonly dispose: () => void;
   /** The fog model shapes, water and the sky read. */
   readonly fog: ReturnType<typeof FEATURES.fog.create>['model'];
+  /** The fog model drawn now, without allocating (the per-frame underwater sync reads it). */
+  readonly fogModel: () => FogSetup['model'];
   /** The lighting materials are prepared for. */
   readonly lighting: ReturnType<typeof FEATURES.lighting.create>;
   /** The render pipeline (stages, features, `describe`). */
@@ -43,6 +49,11 @@ export type RenderStack = {
   ) => Promise<Uint8Array>;
   /** Draws one frame to the canvas. */
   readonly render: () => void;
+  /**
+   * Draws the fog a resolved Volumetrics level asks for (T-455): Classic's, or the Modern layers over the lighting's sun.
+   * The graphics settings call it with `fogSetupOf( params )`; it never runs per frame.
+   */
+  readonly setFog: (setup: FogSetup) => Error | undefined;
 };
 
 /** What the stack draws with: the page's one renderer, and the scene's own scene, camera and disposer. */
@@ -124,6 +135,7 @@ export const createRenderStack = (
   });
 
   return {
+    describeFog: fog.describe,
     /** Runs the three teardowns now, once; the disposer will not run them again. */
     dispose: () => {
       // Each remover runs its teardown once, so the scene's disposer will not run it again.
@@ -132,6 +144,8 @@ export const createRenderStack = (
       disposeLighting();
     },
     fog: fog.model,
+    /** The fog model drawn now. */
+    fogModel: () => fog.setup().model,
     lighting,
     pipeline,
     // The target is 8-bit and not `SRGBColorSpace`: the pipeline's `output` stage already encodes in the shader, so an
@@ -165,6 +179,8 @@ export const createRenderStack = (
     /** Draws one frame to the canvas through the pipeline. */
     render: () => {
       pipeline.render();
-    }
+    },
+    /** Draws the fog a Volumetrics level asks for, over the lighting's sun. */
+    setFog: (setup) => fog.setModel(setup, lighting.sun)
   };
 };

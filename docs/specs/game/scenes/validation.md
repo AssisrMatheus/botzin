@@ -21,9 +21,9 @@ asked for through the match's params: the page (`pages/_page-params.ts`) reads `
 session. The match's `resolve`, assets, lever binding and seam exposure are shared. The route is a dynamic import behind
 the build gate, so a production build holds none of the validation code and always plays the match.
 
-| URL                                               | Draws                                    |
-| ------------------------------------------------- | ---------------------------------------- |
-| `?match&debug&inspector&sink&map=<map>`           | the kitchen sink of `<map>`              |
+| URL                                               | Draws                                      |
+| ------------------------------------------------- | ------------------------------------------ |
+| `?match&debug&inspector&sink&map=<map>`           | the kitchen sink of `<map>`                |
 | `?match&debug&inspector&feature=<name>[&map=<m>]` | feature scene `<name>`, lit by `<m>`'s sun |
 
 `&inspector` is needed for per-pass GPU times (below). When the page can load any registered scene, `sink` and
@@ -93,6 +93,13 @@ map's sun and a 5 m mound on a 120 m ground, all casters and receivers, poses `o
 `describe()` gives `probes`: screen fractions of a ground point inside the column's shadow predicted from the live sun
 and one 4 m beside it (`features/shadows-layout.ts`), `null` when off screen; the stage hands the engine's GPU content
 cache as `gpu` for the bot's lease ([`lighting-shadows.md`](../../../modern-rendering/lighting-shadows.md#sun-shadows-as-built)).
+A feature may also return `check()`, a frame check it runs on itself; the seam exposes it as
+`window.botzin.feature.check()` and the harness records its result. `fog` (T-455,
+[`fog.md`](../../../modern-rendering/fog.md#the-modern-fog-as-built)) is a sightline from a plateau over a drop into a
+valley with a water body, and two rows of black probe panels at 120 to 420 m, at 6 m and 70 m; its check reads each
+panel's centre from a 960-pixel-wide frame and compares it with the CPU evaluator of the level drawn (within 4 levels
+per channel), and checks the fog grows with distance and, under a height term, thins on the high row. Poses
+`sightline` and `valley`.
 
 ## Render levers
 
@@ -101,16 +108,17 @@ restores the mission's look). Every value is relative to the map's own, so the d
 reset returns to it. They drive only what exists today; the Modern phases extend the same groups (T-460 the sky state,
 T-465 the weather). Nothing reads or writes the simulation.
 
-| Lever                                                    | Drives today                                                                                  |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `sky.azimuthOffset`, `sky.elevationOffset`               | the sun direction (`setSunLight`: DTS shading and the lights; the baked terrain light stays) |
-| `sky.sunColour`, `sky.sunIntensity`                      | the sun colour, multiplied and scaled                                                         |
-| `sky.ambientColour`, `sky.ambientIntensity`              | the ambient term                                                                              |
-| `sky.groundShare`                                        | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky |
-| `sky.cloudCover`                                         | the cloud layers' alpha scale (0 hides them)                                                  |
-| `sky.cloudSpeed`                                         | the cloud layers' scroll speed scale                                                          |
-| `fog.distanceScale`, `fog.visibleScale`, `fog.colour`    | the fog model's start, end and colour (`setFog`)                                              |
-| `weather.windOverride`, `weather.windAzimuth`, `windSpeed` | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow) |
+| Lever                                                                                                                                | Drives today                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `sky.azimuthOffset`, `sky.elevationOffset`                                                                                           | the sun direction (`setSunLight`: DTS shading and the lights; the baked terrain light stays)                    |
+| `sky.sunColour`, `sky.sunIntensity`                                                                                                  | the sun colour, multiplied and scaled                                                                           |
+| `sky.ambientColour`, `sky.ambientIntensity`                                                                                          | the ambient term                                                                                                |
+| `sky.groundShare`                                                                                                                    | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky                   |
+| `sky.cloudCover`                                                                                                                     | the cloud layers' alpha scale (0 hides them)                                                                    |
+| `sky.cloudSpeed`                                                                                                                     | the cloud layers' scroll speed scale                                                                            |
+| `fog.distanceScale`, `fog.visibleScale`, `fog.colour`                                                                                | the fog model's start, end and colour (`setFog`); the Modern distance layer is reseeded from them               |
+| `fog.densityScale`, `sunWeightScale`, `anisotropy`, `ceiling`, `ceilingFalloff`, `skyAffect`, `marchSteps`, `underwaterDensityScale` | the Modern layer fog only (T-455, [`fog.md`](../../../modern-rendering/fog.md#levers-the-fog-group-sky-lookts)) |
+| `weather.windOverride`, `weather.windAzimuth`, `windSpeed`                                                                           | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow)                    |
 
 `sky.cloudCover` and `sky.cloudSpeed` are read by the sky in every scene; at their defaults (1) the match draws bit for
 bit as before. The scene's own group `sink` holds `sink.pose` (a pose name, or `match`), and the triggers
@@ -121,15 +129,15 @@ bit as before. The scene's own group `sink` holds `sink.pose` (a pose name, or `
 `window.botzin.perf` (`debug/perf-snapshot.ts`, `perf-stats.ts`) exists in every debug session whose body describes its
 pipeline (the match, the sink, the feature scenes). `snapshot(frames?)` returns one plain-data record:
 
-| Field                            | From                                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `gpu.passes[]`, `gpu.frameMs`    | the three.js Inspector's resolved frames: per render or compute call, its name and GPU ms (`RendererInspector.js` `resolveTimestamp`), summed per name per frame; `source: 'none'` and `why` without `?inspector` |
-| `cpuFrameMs`, `frameIntervalMs`  | the engine loop's frame metrics (`loop.onMetrics`), a fixed ring of the last 600 frames                |
-| `fps`                            | from the intervals: `mean`, `p50`, `low5` (95th-percentile interval), `low1` (99th)                    |
-| `render`                         | the last frame's `renderer.info.render`: draw calls, triangles, points, lines, render calls            |
-| `memory`                         | `renderer.info.memory`                                                                                  |
-| `renderSize`, `adapter`          | the canvas and pixel ratio; `GPUDevice.adapterInfo`                                                     |
-| `graphics`, `pipeline`           | the resolved settings (`{ id, settings, report }`) and `pipeline.describe()`                            |
+| Field                           | From                                                                                                                                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gpu.passes[]`, `gpu.frameMs`   | the three.js Inspector's resolved frames: per render or compute call, its name and GPU ms (`RendererInspector.js` `resolveTimestamp`), summed per name per frame; `source: 'none'` and `why` without `?inspector` |
+| `cpuFrameMs`, `frameIntervalMs` | the engine loop's frame metrics (`loop.onMetrics`), a fixed ring of the last 600 frames                                                                                                                           |
+| `fps`                           | from the intervals: `mean`, `p50`, `low5` (95th-percentile interval), `low1` (99th)                                                                                                                               |
+| `render`                        | the last frame's `renderer.info.render`: draw calls, triangles, points, lines, render calls                                                                                                                       |
+| `memory`                        | `renderer.info.memory`                                                                                                                                                                                            |
+| `renderSize`, `adapter`         | the canvas and pixel ratio; `GPUDevice.adapterInfo`                                                                                                                                                               |
+| `graphics`, `pipeline`          | the resolved settings (`{ id, settings, report }`) and `pipeline.describe()`                                                                                                                                      |
 
 Summaries are nearest-rank percentiles (`p50`, `p95`, `p99`), mean, min and max. `reset()` empties the windows;
 `samples()` counts them. The probe writes two numbers into fixed rings per frame and allocates nothing else there.
@@ -141,7 +149,7 @@ sinks and `feature:caster`) at `--size` (default 2560x1440) with `--settings` (a
 all-classic) and `--levers` (JSON for `levers.setMany`), takes one frame per pose (`--poses a,b` for some; `--no-triggers` skips the
 trigger frames) (the sink adds `explosion`, and
 `strike` on a storm map) with the DOM over the canvas hidden, checks each is drawn (`modern-frames.ts`: mean luma at
-least 12 and at least half the pixels not dark), fires the triggers through the `sink` levers, then writes the perf
+least 12 and at least half the pixels not dark), fires the triggers through the `sink` levers, records a feature's own `check()` as `check.json` (one verdict), then writes the perf
 snapshot over `--perf-frames` frames (default 300) and checks it complete. `--compare-classic` opens a Classic match at
 the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
 Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on
@@ -162,6 +170,7 @@ a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the de
 - `apps/game/src/scenes/match/validation/features/caster.ts` the example feature
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
+- `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature and its frame check
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers

@@ -77,7 +77,15 @@ const scenes = (arg('scenes') ?? DEFAULT_SCENES).split(',').map((entry) => {
 /** The run-record key of this tree, or undefined when it cannot be computed. */
 const runKey = () => {
   const child = Bun.spawnSync(
-    ['pnpm', '--filter', '@botzin/run-record', 'start', 'key', '--adapter', adapterName()],
+    [
+      'pnpm',
+      '--filter',
+      '@botzin/run-record',
+      'start',
+      'key',
+      '--adapter',
+      adapterName()
+    ],
     { cwd: ROOT, stderr: 'ignore', stdout: 'pipe' }
   );
   const match = /^key: (\S+)/mu.exec(child.stdout.toString());
@@ -90,7 +98,12 @@ const out =
     const key = runKey();
 
     return key === undefined
-      ? join(ROOT, 'work', 'modern', new Date().toISOString().replaceAll(':', '-'))
+      ? join(
+          ROOT,
+          'work',
+          'modern',
+          new Date().toISOString().replaceAll(':', '-')
+        )
       : join(ROOT, 'work', 'runs', key, 'modern');
   })();
 
@@ -180,7 +193,11 @@ const waitFor = async (
 };
 
 /** Waits until the page has drawn `count` more frames (the perf probe's CPU window counts them). */
-const drawFrames = async (browser: Browser, count: number, timeout = 60_000) => {
+const drawFrames = async (
+  browser: Browser,
+  count: number,
+  timeout = 60_000
+) => {
   await browser.evaluate('window.botzin.perf.reset()');
   await waitFor(
     browser,
@@ -229,7 +246,11 @@ const applySettings = async (browser: Browser) => {
 
 /** What a complete perf snapshot holds (the oracle's "perf snapshot JSON complete"). */
 const perfComplete = (perf: Record<string, unknown>) => {
-  const gpu = perf.gpu as { frames?: number; passes?: unknown[]; source?: string };
+  const gpu = perf.gpu as {
+    frames?: number;
+    passes?: unknown[];
+    source?: string;
+  };
   const render = perf.render as { drawCalls?: number; triangles?: number };
   const size = perf.renderSize as { height?: number; width?: number };
   const fps = perf.fps as { mean?: number };
@@ -247,7 +268,9 @@ const perfComplete = (perf: Record<string, unknown>) => {
     size.width === width && size.height === height
       ? ''
       : `renderSize ${String(size.width)}x${String(size.height)}`,
-    (adapter.vendor ?? '') === '' && (adapter.architecture ?? '') === '' ? 'adapter' : '',
+    (adapter.vendor ?? '') === '' && (adapter.architecture ?? '') === ''
+      ? 'adapter'
+      : '',
     graphics?.settings === undefined ? 'graphics' : '',
     typeof perf.memory === 'object' ? '' : 'memory'
   ].filter(Boolean);
@@ -275,7 +298,9 @@ const runScene = async (
   mkdirSync(dir, { recursive: true });
 
   try {
-    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
     await browser.run(['open', `${server.url}${query}`]);
     await browser.run(['set', 'viewport', String(width), String(height)]);
     await waitFor(
@@ -285,14 +310,19 @@ const runScene = async (
     );
     await applySettings(browser);
     if (levers !== undefined) {
-      const set = await browser.evaluate<unknown>(`window.botzin.levers.setMany(${levers})`);
+      const set = await browser.evaluate<unknown>(
+        `window.botzin.levers.setMany(${levers})`
+      );
 
       if (typeof set === 'object' && set !== null && 'error' in set) {
         throw new Error(`--levers refused: ${JSON.stringify(set)}`);
       }
     }
 
-    const poses = (await browser.evaluate<Record<string, string>>(`window.botzin.${seam}.poses()`)) ?? {};
+    const poses =
+      (await browser.evaluate<Record<string, string>>(
+        `window.botzin.${seam}.poses()`
+      )) ?? {};
     const frames: { name: string; stats: ReturnType<typeof frameStats> }[] = [];
     const probes: Record<string, { inside: number; outside: number; ratio: number }> = {};
 
@@ -303,7 +333,8 @@ const runScene = async (
         `window.botzin.${seam}.setPose(${JSON.stringify(pose)})`
       );
 
-      if (refused !== null && refused !== undefined) throw new Error(`pose ${pose}: ${refused}`);
+      if (refused !== null && refused !== undefined)
+        throw new Error(`pose ${pose}: ${refused}`);
       await drawFrames(browser, SETTLE_FRAMES);
 
       const shot = await shoot(browser, join(dir, `${pose}.png`));
@@ -338,18 +369,25 @@ const runScene = async (
       await drawFrames(browser, SETTLE_FRAMES);
       await browser.evaluate("window.botzin.levers.set('sink.explode', true)");
       await drawFrames(browser, 15);
-      frames.push({ name: 'explosion', stats: (await shoot(browser, join(dir, 'explosion.png'))).stats });
+      frames.push({
+        name: 'explosion',
+        stats: (await shoot(browser, join(dir, 'explosion.png'))).stats
+      });
       if (STORM_MAPS.has(scene.name)) {
         await browser.evaluate("window.botzin.sink.setPose('overview')");
         await drawFrames(browser, SETTLE_FRAMES);
         await browser.evaluate("window.botzin.levers.set('sink.strike', true)");
         await drawFrames(browser, 4);
-        frames.push({ name: 'strike', stats: (await shoot(browser, join(dir, 'strike.png'))).stats });
+        frames.push({
+          name: 'strike',
+          stats: (await shoot(browser, join(dir, 'strike.png'))).stats
+        });
       }
 
-      const described = await browser.evaluate<{ explosions: number; strikes: number }>(
-        'window.botzin.sink.describe()'
-      );
+      const described = await browser.evaluate<{
+        explosions: number;
+        strikes: number;
+      }>('window.botzin.sink.describe()');
       const strikesWanted = STORM_MAPS.has(scene.name) ? 1 : 0;
 
       results.push({
@@ -357,6 +395,30 @@ const runScene = async (
         item: `${label}: the sink levers fired the explosion${strikesWanted === 1 ? ' and the strike' : ''}`,
         ok: described?.explosions === 1 && described.strikes === strikesWanted
       });
+    }
+
+    if (scene.kind === 'feature') {
+      // A feature's own frame check (T-455's `fog`), at the first pose: recorded as `check.json` and one verdict.
+      await browser.evaluate(
+        `window.botzin.feature.setPose(${JSON.stringify(onlyPoses?.[0] ?? Object.keys(poses)[0] ?? '')})`
+      );
+      await drawFrames(browser, SETTLE_FRAMES);
+
+      const check = await browser.evaluate<null | { pass?: boolean }>(
+        'window.botzin.feature.check?.().then((result) => JSON.parse(JSON.stringify(result))) ?? null'
+      );
+
+      if (check !== null && check !== undefined) {
+        writeFileSync(
+          join(dir, 'check.json'),
+          `${JSON.stringify(check, undefined, 1)}\n`
+        );
+        results.push({
+          detail: `see ${join(dir, 'check.json')}`,
+          item: `${label}: the feature's frame check`,
+          ok: check.pass === true
+        });
+      }
     }
 
     const dark = frames.filter((frame) => !isDrawn(frame.stats));
@@ -373,12 +435,15 @@ const runScene = async (
     });
 
     // The measurement: the first pose, a fresh window of `perfFrames` frames, then the snapshot.
-    await browser.evaluate(`window.botzin.${seam}.setPose(${JSON.stringify(onlyPoses?.[0] ?? Object.keys(poses)[0] ?? '')})`);
+    await browser.evaluate(
+      `window.botzin.${seam}.setPose(${JSON.stringify(onlyPoses?.[0] ?? Object.keys(poses)[0] ?? '')})`
+    );
     await drawFrames(browser, perfFrames, 180_000);
 
-    const perf = (await browser.evaluate<Record<string, unknown>>(
-      `JSON.parse(JSON.stringify(window.botzin.perf.snapshot(${String(perfFrames)})))`
-    )) ?? {};
+    const perf =
+      (await browser.evaluate<Record<string, unknown>>(
+        `JSON.parse(JSON.stringify(window.botzin.perf.snapshot(${String(perfFrames)})))`
+      )) ?? {};
 
     writeFileSync(join(dir, 'perf.json'), `${JSON.stringify(perf, undefined, 1)}\n`);
     if (Object.keys(probes).length > 0) {
@@ -411,14 +476,20 @@ const runScene = async (
 };
 
 /** The Classic match from the world_1 sink's `sky` pose, scored against the sink's frame. */
-const compareWithMatch = async (server: { url: string }, sinkSky: Image, pose: string) => {
+const compareWithMatch = async (
+  server: { url: string },
+  sinkSky: Image,
+  pose: string
+) => {
   const browser = createBrowser();
   const dir = join(out, 'classic-match-world_1');
 
   mkdirSync(dir, { recursive: true });
 
   try {
-    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
     await browser.run([
       'open',
       `${server.url}?match&debug&map=world_1&camera=${encodeURIComponent(pose)}`
@@ -434,7 +505,12 @@ const compareWithMatch = async (server: { url: string }, sinkSky: Image, pose: s
     const { image } = await shoot(browser, join(dir, 'sky.png'));
     const whole = agreement(sinkSky, image, CLASSIC_TOLERANCE);
     // The upper half: the sky, the haze and the far terrain, where neither scene draws a bot or an effect.
-    const upper = agreement(sinkSky, image, CLASSIC_TOLERANCE, { x0: 0, x1: 1, y0: 0, y1: 0.5 });
+    const upper = agreement(sinkSky, image, CLASSIC_TOLERANCE, {
+      x0: 0,
+      x1: 1,
+      y0: 0,
+      y1: 0.5
+    });
 
     return {
       detail: `whole frame ${(whole.share * 100).toFixed(2)}% within ${String(CLASSIC_TOLERANCE)} (mean diff ${whole.meanDifference.toFixed(2)}); upper half ${(upper.share * 100).toFixed(2)}% (mean diff ${upper.meanDifference.toFixed(2)})`,
@@ -467,7 +543,11 @@ const main = async () => {
       if (compareClassic && scene.kind === 'sink' && scene.name === 'world_1') {
         results.push(
           ran.sky === undefined || ran.skyPose === undefined
-            ? { detail: 'the world_1 sink has no sky frame', item: 'classic: comparison', ok: false }
+            ? {
+                detail: 'the world_1 sink has no sky frame',
+                item: 'classic: comparison',
+                ok: false
+              }
             : await compareWithMatch(server, ran.sky, ran.skyPose)
         );
       }
@@ -477,7 +557,9 @@ const main = async () => {
   }
 
   for (const result of results) {
-    console.log(`${result.ok ? 'PASS' : 'FAIL'} ${result.item}: ${result.detail}`);
+    console.log(
+      `${result.ok ? 'PASS' : 'FAIL'} ${result.item}: ${result.detail}`
+    );
   }
 
   const passed = results.every((result) => result.ok);

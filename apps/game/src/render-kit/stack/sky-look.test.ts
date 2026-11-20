@@ -8,6 +8,7 @@ import {
   fogLookLevers,
   fogLookParams,
   fogOf,
+  fogTuningOf,
   hexToRgb,
   lightingOf,
   type MissionFog,
@@ -18,6 +19,7 @@ import {
   weatherLookParams,
   windInto
 } from './sky-look.ts';
+import { IDENTITY_TUNING } from './world-fog-layers.ts';
 
 /** world_1's `Sun` (`world_1.mis:49-54`). */
 const SUN: MissionSun = {
@@ -115,10 +117,14 @@ describe('the render-side sky levers', () => {
     weatherLookParams.windOverride = true;
 
     const unbind = bindSkyLookLevers(binder as never, {
-      fog: { /** Records the fog. */
-      setFog: (fog) => fogs.push(fog) },
-      lighting: { /** Records the light. */
-      setSunLight: (light) => applied.push(light) },
+      fog: {
+        /** Records the fog. */
+        setFog: (fog) => fogs.push(fog)
+      },
+      lighting: {
+        /** Records the light. */
+        setSunLight: (light) => applied.push(light)
+      },
       missionFog: FOG,
       missionSun: SUN
     });
@@ -147,13 +153,21 @@ describe('the render-side sky levers', () => {
     const calls: string[] = [];
 
     applySkyLook({
-      fog: { /** Records the call. */
-      setFog: () => calls.push('fog') },
-      lighting: { /** Records the call. */
-      setSunLight: () => calls.push('sun') },
+      fog: {
+        /** Records the call. */
+        setFog: () => calls.push('fog')
+      },
+      lighting: {
+        /** Records the call. */
+        setSunLight: () => calls.push('sun')
+      },
       missionFog: FOG,
       missionSun: SUN
     });
     expect(calls).toEqual(['sun', 'fog']);
   });
+});
+
+test('the fog levers tune the Modern layers, the identity at their defaults (T-455)', () => {
+  expect(fogTuningOf(fogLookLevers.defaults)).toEqual(IDENTITY_TUNING);
 });

@@ -25,6 +25,7 @@ import {
 import type { SkyDesc } from '../world/map-environment.ts';
 
 import { WORLD_1_SKY } from '../world/world-environment.ts';
+import { createModernFog } from './world-fog-modern.ts';
 import { createFogOriginNode, objectFogHaze } from './world-fog-shapes.ts';
 import {
   buildFogBandsInto,
@@ -89,6 +90,13 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   const startDistance = sky.fogStart ?? fogDistance;
   const start = uniform(startDistance);
   const span = uniform(Math.max(visibleDistance - startDistance, 1e-3));
+  // The ramp's own values, kept while the Modern fog holds the Classic haze at 0 (`setClassicHaze`, T-455).
+  let rampStart = startDistance;
+  let rampSpan = span.value;
+  let classicHaze = true;
+  // The Modern half of the model (T-455): the map's layer list and its uniforms, drawn only when a Volumetrics level
+  // above `classic` asks for it (`features/fog.ts`).
+  const modern = createModernFog(sky);
   const encodedNode = uniform(new Vector3(...fogColor));
   /** The distance ramp as a node: 0 to the fog distance, 1 past the visible distance, a parabola between. */
   const rampOf = (distance: Node<'float'>) => {
@@ -125,6 +133,13 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
 
     builtAt = cameraZ;
     buildFogBandsInto(volumes, cameraZ, packed);
+    if (!classicHaze) {
+      // Every band's factor (the odd entries) to 0: the volume term adds nothing while the Modern fog draws the fog.
+      for (let index = 1; index < packed.positive.length; index += 2)
+        packed.positive[index] = 0;
+      for (let index = 1; index < packed.negative.length; index += 2)
+        packed.negative[index] = 0;
+    }
 
     for (let index = 0; index < MAX_FOG_BANDS; index += 1) {
       bandNodes.positive[index]?.value.set(
@@ -258,12 +273,32 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
 
       cells[3] = 1 - remaining * remaining;
     },
+    /**
+     * The Modern half (T-455): the seeded layer list, its tuning, the underwater switch and the uniforms the layer fog
+     * node reads.
+     */
+    modern,
     /** The packed bands as built for the last camera height (read-only view, for tests and the Inspector). */
     packedBands: packed,
     /** `SceneState::getHaze(distance)` (`bin:0x5cd630`) alone: the ramp without the volume term, on numbers. */
     rampAt: rampNumber,
     /** Rebuilds the bands for a camera height now; the shader's own update does this once per render. */
     setCameraHeight,
+    /**
+     * Turns the Classic haze on or off without touching a Classic shader (T-455): off puts the ramp's start out of
+     * reach and the bands' factors at 0, so every consumer that fogs itself in the encoded domain (interiors, water,
+     * terrain detail, the CPU haze of the statics and the projected shadows) reads a haze of 0 while the Modern fog
+     * draws the fog; on restores the values exactly, so Classic is the same frame.
+     */
+    setClassicHaze: (on: boolean) => {
+      if (on === classicHaze) return;
+      classicHaze = on;
+      // 1e30 is finite in float32: the ramp's `( d - start ) / span` stays a number and clamps to 0.
+      start.value = on ? rampStart : 1e30;
+      span.value = rampSpan;
+      // The bands rebuild (zeroed or not) at the next render or CPU haze query.
+      builtAt = Number.NaN;
+    },
     /**
      * Dev inspector only: moves the haze start, its end (the visible distance) and its sRGB-encoded colour. Every
      * consumer of {@link FogModel} follows, because they all read these uniforms.
@@ -273,10 +308,15 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
       readonly distance: number;
       readonly visibleDistance: number;
     }) => {
-      start.value = settings.distance;
-      span.value = Math.max(settings.visibleDistance - settings.distance, 1e-3);
+      rampStart = settings.distance;
+      rampSpan = Math.max(settings.visibleDistance - settings.distance, 1e-3);
+      if (classicHaze) {
+        start.value = rampStart;
+        span.value = rampSpan;
+      }
       linear.setRGB(...settings.color, SRGBColorSpace);
       encodedNode.value.set(...settings.color);
+      modern.setMission(settings);
     },
     visibleDistance,
     /**

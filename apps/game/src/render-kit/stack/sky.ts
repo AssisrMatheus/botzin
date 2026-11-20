@@ -57,6 +57,7 @@ import {
   skyFaces,
   type SkyParams
 } from './sky-state.ts';
+import { markModernFog } from './world-fog-layers-node.ts';
 
 /** Sky meshes draw before everything else: the opaque list sorts by `renderOrder` first. */
 const SKY_RENDER_ORDER = -1000;
@@ -395,6 +396,8 @@ export const createSky = ({
   boxMaterial.depthTest = false;
   boxMaterial.depthWrite = false;
   boxMaterial.fog = false;
+  // T-455: under the Modern fog the box takes the fog of its ray out to the fog's range, times `skyAffect`.
+  markModernFog(boxMaterial, 'sky');
   boxMaterial.side = DoubleSide;
   boxMaterial.toneMapped = false;
 

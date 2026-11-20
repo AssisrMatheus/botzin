@@ -74,10 +74,14 @@ export const composeFeature = async (
   applyMatchFov(camera);
   applyMatchFarPlane(camera, environment.sky.visibleDistance);
 
-  const stack = createRenderStack({ camera, disposer: owned, renderer, scene }, preset, {
-    sky: environment.sky,
-    sun: environment.sun
-  });
+  const stack = createRenderStack(
+    { camera, disposer: owned, renderer, scene },
+    preset,
+    {
+      sky: environment.sky,
+      sun: environment.sun
+    }
+  );
 
   if (stack instanceof Error) {
     owned.dispose();
@@ -87,7 +91,7 @@ export const composeFeature = async (
 
   const graphics = createGraphicsSettings({
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
-    target: stack.pipeline
+    target: { ...stack.pipeline, setFog: stack.setFog }
   });
 
   // The original clears to the fog colour before it draws the sky box (`sky.cc:619`); the stage has no sky box.
@@ -125,6 +129,8 @@ export const composeFeature = async (
     if (current !== undefined) applyPose(camera, current);
   };
   const featureSeam = {
+    /** The feature's own frame check, or null when it has none. */
+    check: () => built.check?.() ?? Promise.resolve(null),
     /** The feature's name, its description, its read-outs and the active pose. */
     describe: () => ({
       description: definition.description,
@@ -145,7 +151,8 @@ export const composeFeature = async (
     setPose: (next: string) => {
       const text = built.poses[next];
 
-      if (text === undefined) return `no pose ${next}; poses: ${poseNames.join(', ')}`;
+      if (text === undefined)
+        return `no pose ${next}; poses: ${poseNames.join(', ')}`;
       pose = next;
 
       applyPose(camera, text);
@@ -197,10 +204,16 @@ export const composeFeature = async (
         }
 
         // The match's render-scale cap (`preset.render.maxRenderDpr`): it also sizes the renderer to the viewport now.
-        disposer.add(context.viewport.setRenderScaleCap(preset.render.maxRenderDpr));
+        disposer.add(
+          context.viewport.setRenderScaleCap(preset.render.maxRenderDpr)
+        );
         stopFollowing = context.viewport.subscribe(fit);
         fit();
-        bus.dispatch({ backend: 'webgpu', sceneTerrain: false, type: 'renderer/ready' });
+        bus.dispatch({
+          backend: 'webgpu',
+          sceneTerrain: false,
+          type: 'renderer/ready'
+        });
       },
       /** Stops following the viewport; the scope's disposer releases the stage. */
       dispose: () => {

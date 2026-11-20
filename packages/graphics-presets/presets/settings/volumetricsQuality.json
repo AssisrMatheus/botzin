@@ -1,12 +1,12 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": ["classic", "low", "medium"],
   "cite": {
     "classic": "The original's linear distance fog and bans: docs/research/sky-water.md; bin:0x5cd630,0x5df840",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it. Until the fog volume is built the fog draws the medium march over 4 layers (T-455, fog.md 'The Modern fog as built')",
+    "low": "docs/modern-rendering/fog.md#the-modern-fog-as-built (T-455): closed-form layers; measured on the fog feature scene at 2560x1440, RTX 3070: scene pass p50 0.265 ms against classic 0.263 ms: +0.002 ms (work/t-455/run3-*)",
+    "medium": "docs/modern-rendering/fog.md#the-modern-fog-as-built (T-455): 12-step march; measured on the fog feature scene at 2560x1440, RTX 3070: scene pass p50 0.419 ms against classic 0.263 ms: +0.156 ms (work/t-455/run3-*); light shafts (shafts.*) not built: the volumetrics phase",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it. Until the fog volume is built the fog draws the medium march over 6 layers (T-455, fog.md 'The Modern fog as built')"
   },
   "control": "dropdown",
   "id": "volumetricsQuality",

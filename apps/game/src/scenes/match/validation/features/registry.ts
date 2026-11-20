@@ -17,13 +17,17 @@ import type { FeaturePose } from '../poses.ts';
 /** One feature scene's definition. */
 export type FeatureDefinition = Readonly<{
   /** Builds the feature's objects into the stage; registers their releases on `stage.disposer`. */
-  build: (stage: FeatureStage) => Error | FeatureInstance | Promise<Error | FeatureInstance>;
+  build: (
+    stage: FeatureStage
+  ) => Error | FeatureInstance | Promise<Error | FeatureInstance>;
   /** One line: what the scene shows and which phase validates with it. */
   description: string;
 }>;
 
 /** What a built feature hands back. */
 export type FeatureInstance = Readonly<{
+  /** A frame check the feature runs on itself (T-455's `fog`); the harness records what it returns. */
+  check?: () => Promise<unknown>;
   /** Read-outs for a check (counts, sizes); plain data. */
   describe?: () => unknown;
   /** Named camera poses (eye and target, Torque axes, the original's 90 degrees horizontal); the first is the start. */
@@ -61,12 +65,15 @@ export const featureModules = {
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
   caster: () => import('./caster.ts'),
   /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
-  shadows: () => import('./shadows.ts')
+  shadows: () => import('./shadows.ts'),
+  /** A sightline over a height drop and a water body, with probe panels (the Modern fog phase, T-455). */
+  fog: () => import('./fog.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */
-export const isFeatureName = (name: string): name is keyof typeof featureModules =>
-  Object.hasOwn(featureModules, name);
+export const isFeatureName = (
+  name: string
+): name is keyof typeof featureModules => Object.hasOwn(featureModules, name);
 
 /** Loads a feature's definition by name, or the error naming the registered ones. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes

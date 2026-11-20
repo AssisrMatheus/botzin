@@ -26,6 +26,7 @@ import {
   sunShadowParamsOf
 } from './features/sun-shadow-params.ts';
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
+import { type FogSetup, fogSetupOf } from './world-fog-layers.ts';
 
 /** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
 export type FrameViewChoice = {
@@ -41,10 +42,14 @@ export type GraphicsTarget = {
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
+  /** Where the target owns a fog (T-455): Classic's, or the Modern layers a Volumetrics level asks for. */
+  readonly setFog?: (fog: FogSetup) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
   /** The sun's real-time shadow of the resolved Shadow quality (T-454); `undefined` builds none. */
-  readonly setShadows?: (shadows: SunShadowParams | undefined) => Error | undefined;
+  readonly setShadows?: (
+    shadows: SunShadowParams | undefined
+  ) => Error | undefined;
   /** Writes the sun shadow's tuning (the `shadows` levers, T-454). */
   readonly setShadowTuning?: (values: Partial<ShadowTuning>) => void;
   /** The sun shadow's tuning now. */
@@ -124,6 +129,19 @@ export const createGraphicsSettings = ({
       target.setFeatures(kept === undefined ? {} : { bloom: kept });
 
       return shadowFailure;
+    }
+
+    // The Modern fog last (T-455); a refusal puts the shadows, the frame and the features back.
+    const fogFailure = target.setFog?.(fogSetupOf(next.params));
+
+    if (fogFailure !== undefined) {
+      const kept = current.preset.features.bloom;
+
+      target.setFeatures(kept === undefined ? {} : { bloom: kept });
+      target.setFrame?.(frameSetupOf(current.params));
+      target.setShadows?.(sunShadowParamsOf(current.params));
+
+      return fogFailure;
     }
 
     current = next;

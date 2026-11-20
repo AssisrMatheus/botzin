@@ -173,3 +173,12 @@ shadows as a fixed-step march on the `lighting` seam's `getShadow`, the `shadows
 and foliage registered as casters, `?feature=shadows` with frame probes. Narrow real-GPU smoke on that scene per level;
 the batch run covers the sinks. READY FOR VALIDATION; details and the unverified list in
 [`T-454`](T-454-modern-sun-shadows.md).
+
+### T-455 (re-architect, 2026-11-20)
+
+Analytic fog built: the layer model seeded per map from its mission (`world-fog-layers.ts`), the closed form (`low`) and
+march (`medium`) in one scene fog node over the lighting's sun, every material kind (marks for water, interiors,
+particles, trails, skybox), the Classic haze held at 0 through its uniforms while Modern draws, the underwater medium in
+place of the water filter, 8 Modern `fog` levers, `high`/`ultra` falling back to the march, and `?feature=fog` with a
+probe-panel frame check. Narrow real-GPU smoke PASS (scene pass +0.002 ms low, +0.156 ms medium at 2560x1440).
+READY FOR VALIDATION; details, shared files and the unverified list in [`T-455`](T-455-modern-analytic-fog.md).
