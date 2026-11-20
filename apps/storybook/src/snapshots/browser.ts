@@ -46,6 +46,8 @@ export type SnapshotBrowser = {
   readonly close: () => Promise<void>;
   /** Whether the page sees a high dynamic range display (its screenshots would be colour-converted, T-415). */
   readonly dynamicRangeHigh: () => Promise<boolean>;
+  /** Evaluates a page expression (a promise is awaited by the page) and returns its JSON result. */
+  readonly evaluate: (expression: string) => Promise<unknown>;
   /** True when Storybook shows its error display instead of the story. */
   readonly failed: () => Promise<boolean>;
   /** Opens a URL and waits until a page expression is true. */
@@ -163,6 +165,7 @@ export const createSnapshotBrowser = (
         (await evaluate("matchMedia('(dynamic-range: high)').matches")) === true
       );
     },
+    evaluate,
     /** True when Storybook shows its error display instead of the story. */
     async failed() {
       return (

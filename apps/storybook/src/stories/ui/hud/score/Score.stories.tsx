@@ -17,7 +17,8 @@ const meta = preview.meta({
     team2: { control: { min: 0, step: 1, type: 'number' } }
   },
   component: Score,
-  // T-422: the original's `Ozone_24` digits only with the `glyphs` global at `original` and the fonts served locally.
+  // T-422, T-427: the original's `Ozone_24` digits by default (the `glyphs` global starts at `original`), from the glyph
+  // atlas in the app's `public/assets/`; vector text without it.
   loaders: [digitFontLoader(SCORE_DIGIT_FONT)],
   /** Draws the score with the placeholder separator icon. */
   render: (args, context) => (

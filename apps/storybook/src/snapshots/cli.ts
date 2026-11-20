@@ -6,33 +6,27 @@
 // Storybook visual testing is the paid Chromatic service, so this runner is the route (ADR 0038).
 //
 // Prints a `PASS` or `FAIL` summary line last; exits 0 on PASS, 1 on FAIL, 2 on a usage or I/O error, 124 on timeout.
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync
-} from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createSnapshotBrowser, type SnapshotBrowser } from './browser.ts';
 import {
   adapterKey,
+  BUILT_ASSETS_INDEX,
   FRAME_SELECTOR,
   GLYPH_ATLAS_FILE,
-  newestGlyphRelease,
   ORIGINAL_GLYPHS_GLOBALS,
   PARITY_ARGS,
   parseArgs,
   REGRESSION_ARGS,
-  RELEASE_ROUTE,
   type SnapshotCommand,
   snapshotPaths,
   storiesToShoot,
   type StoryIndex,
   storyUrl,
   SUBJECT_SELECTOR,
+  uiAtlasesManifest,
   USAGE
 } from './plan.ts';
 import { serveStatic, type StaticServer } from './serve.ts';
@@ -160,7 +154,7 @@ const run = async (
 
   if (command.kind === 'parity') {
     const shot = `${ROOT}work/storybook/parity/${adapter}/${command.storyId}.png`;
-    // T-422: the original's bitmap fonts only behind the switch, from this host's converted files.
+    // T-422, T-427: the switch names the original's bitmap fonts explicitly (also the default global).
     const globals = command.glyphs ? ORIGINAL_GLYPHS_GLOBALS : undefined;
     if (command.backdrop === undefined) {
       await shoot(
@@ -250,24 +244,22 @@ const run = async (
 
 // spec: docs/specs/ui/storybook.md#original-glyphs
 /**
- * The folder of the newest released assets version under `root` whose `ui/atlases` manifest lists the glyph atlas.
- * @param root the released assets root
- * @returns the version's folder, or an Error naming what to run
+ * Why the built Storybook cannot draw the original's glyphs, or undefined when it can: its development pointer names a
+ * `ui/atlases` manifest that lists the glyph atlas (T-427: `asset-pack push`, then the build copies `public/assets/`).
+ * @returns an Error naming what to run, or undefined
  */
-const glyphRelease = (root: string): Error | string => {
-  const versions = existsSync(root) ? readdirSync(root) : [];
-  const version = newestGlyphRelease(versions, (candidate) => {
-    const manifest = join(root, candidate, 'ui', 'atlases', 'manifest.json');
-    return (
-      existsSync(manifest) &&
-      readFileSync(manifest, 'utf8').includes(`"${GLYPH_ATLAS_FILE}"`)
-    );
-  });
-  return version === undefined
-    ? new Error(
-        `no released assets version under ${root} holds ${GLYPH_ATLAS_FILE} (run asset-pack atlas, then asset-pack bundle)`
-      )
-    : join(root, version);
+const builtGlyphAtlas = (): Error | undefined => {
+  const index = `${DIST}${BUILT_ASSETS_INDEX}`;
+  const manifest = existsSync(index)
+    ? uiAtlasesManifest(JSON.parse(readFileSync(index, 'utf8')))
+    : undefined;
+  return manifest !== undefined &&
+    existsSync(`${DIST}${manifest}`) &&
+    readFileSync(`${DIST}${manifest}`, 'utf8').includes(`"${GLYPH_ATLAS_FILE}"`)
+    ? undefined
+    : new Error(
+        `the built Storybook has no ${GLYPH_ATLAS_FILE} under ${BUILT_ASSETS_INDEX} (run asset-pack push, then build Storybook)`
+      );
 };
 
 /**
@@ -287,21 +279,14 @@ const main = async (): Promise<number> => {
     return 2;
   }
   // spec: docs/specs/ui/storybook.md#original-glyphs
-  // T-424: `--original-glyphs` serves a released assets version whose `ui/atlases` bundle holds the glyph atlas
-  // (`asset-pack atlas` then `bundle`; originals, never in `dist/`), the way a production page reads it.
-  const release =
-    command.kind === 'parity' && command.glyphs
-      ? glyphRelease(resolve(ROOT, command.assets))
-      : undefined;
-  if (release instanceof Error) {
-    console.error(`--original-glyphs: ${release.message}`);
+  // T-427: `--original-glyphs` reads the glyph atlas the build copied from `public/assets/`; it fails fast without it.
+  const missing =
+    command.kind === 'parity' && command.glyphs ? builtGlyphAtlas() : undefined;
+  if (missing !== undefined) {
+    console.error(`--original-glyphs: ${missing.message}`);
     return 2;
   }
-  if (release !== undefined) console.log(`ASSETS ${release}`);
-  const server = serveStatic(
-    DIST,
-    release === undefined ? [] : [{ dir: release, prefix: RELEASE_ROUTE }]
-  );
+  const server = serveStatic(DIST);
   const browser = createSnapshotBrowser(command.options.swiftshader);
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Stops the browser and the server; called on every exit path. */

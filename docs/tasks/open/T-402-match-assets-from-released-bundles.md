@@ -23,6 +23,10 @@ version names, so a production page plays a match from the CDN.
 - [ ] From T-424 (validator, 2026-11-20): on a production build's match, every HUD icon and the Score and RoundTimer
       digits draw from the released `ui/atlases` bundle, with no `/__dev/` request (T-424 proved the bundle loads on a
       production page and the glyph rows in stories; the HUD mounts only during a match, which needs this task)
+- [ ] From T-427 (validator, 2026-11-20): the match's renderer, audio, terrain and GUI-font reads move from their
+      `/__dev/` routes to the assets base (`PUBLIC_BOTZIN_ASSETS_BASE`, the app's `public/assets/` folder, ADR 0043),
+      and the boot check's `/__dev/assets/dev/index.json` and the pushed `<assets base>/dev/index.json` become one
+      `dev` index; a real CDN origin needs CORS headers (measured with a second local server)
 
 ## Notes / evidence
 

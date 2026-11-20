@@ -4,22 +4,19 @@ import { Slot } from '@botzin/ui/slot';
 
 import preview from '#storybook/preview';
 
-import { placeholderAtlas } from '../../../fixtures/placeholder-atlas.ts';
-
-/** The weapon pictures come from the placeholder atlas, never the original's art. */
-const weapons = placeholderAtlas('weapons');
+import { storyAtlas } from '../../../preview/ui-bundle.ts';
 
 const meta = preview.meta({
   args: { class: 'h-27 w-33', mounted: false },
   argTypes: { mounted: { control: 'boolean' } },
   component: Slot,
-  /** Draws the slot holding a placeholder weapon picture in its state. */
+  /** Draws the slot holding a weapon picture in its state: the bundle's (T-427), else the placeholder. */
   render: (args) => (
     <Slot {...args}>
       <AtlasIcon
-        manifest={weapons.manifest}
+        manifest={storyAtlas('weapons').manifest}
         name={args.mounted ? 'singlecannon-mounted' : 'singlecannon-idle'}
-        url={weapons.url}
+        url={storyAtlas('weapons').url}
       />
     </Slot>
   ),

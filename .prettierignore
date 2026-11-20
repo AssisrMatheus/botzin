@@ -16,5 +16,6 @@ CLAUDE.md
 vendor/**/*
 work/**/*
 originals/**/*
+apps/*/public/assets/**/*
 binaries/**/*
 packages/fonts/**/*.html

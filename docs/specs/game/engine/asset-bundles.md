@@ -44,9 +44,9 @@ WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is al
 ADR 0042) to `client/ui/atlas/<name>.webp` and `<name>.json` under
 the pack output, deterministic and git-ignored. They are the `ui/atlases` bundle of a release: the bundle step lists
 each image and its manifest with the role `atlas` and requires the bundle (`tooling/asset-pack/src/bundles.rs`,
-T-413), so `asset-pack atlas` runs before it. The client reads them from the dev route in development and, in a
-build, from the bundle of the assets version it pins (`apps/game/src/shell/match-hud/ui-bundle.ts`, T-424; the shell
-reads this one bundle itself, the match's bundles are T-402's). Format and rule: [design-system.md](../../ui/design-system.md#icon-atlases).
+T-413), so `asset-pack atlas` runs before it. The client reads them from this bundle in development and in every
+build, through the app's assets base (`apps/game/src/shell/match-hud/ui-bundle.ts`, T-424, T-427; the shell reads this
+one bundle itself, the match's bundles are T-402's; [apps public assets folder](#apps-public-assets-folder)). Format and rule: [design-system.md](../../ui/design-system.md#icon-atlases).
 
 ## CDN layout
 
@@ -126,6 +126,45 @@ version, never a loosened old one.
 each `manifest.json` with sizes and hashes, writes `index.json` for a new assets version, and checks every reference.
 That change is its own task.
 
+## Apps public assets folder
+
+Owner, 2026-11-20 (T-427, ADR 0043): every app under `apps/` that reads released assets serves them from an uncommitted
+assets folder inside its `public/`, behind a base URL taken from an environment variable; the folder becomes the CDN
+one day by moving the assets and changing the variable.
+
+- **The folder.** `apps/game/public/assets/` and `apps/storybook/public/assets/`, git-ignored (`apps/*/public/assets/`,
+  INV-ORIGINALS-005), in the [CDN layout](#cdn-layout). The game's holds the whole version, as published (the future CDN
+  folder); Storybook's only the bundles it reads (`ui/atlases`), at the same paths, without the version's `index.json`.
+- **The push.** `pnpm --filter @botzin/asset-pack start push [--version <dated>] [--out <released root>] [--app
+apps/<name>]...` (`tooling/asset-pack/src/push.rs`, after `atlas` and `bundle`) checks the version (newest by its
+  numbers under `work/cdn/assets` by default), copies its `index.json`, every manifest it names (older version folders
+  included) and every listed file byte for byte into each app's folder, keeps a file already there with the same bytes
+  and refuses one that differs (INV-RELEASE-003), refuses a folder git does not ignore, checks the copy, and writes
+  `dev/index.json`. Plain copies, no symlinks (INV-PLATFORM-005).
+- **The development pointer.** `dev/index.json` is an index named `dev` whose bundles point at the pushed version's
+  manifests (`../<version>/<bundle>/manifest.json`). A page that pins no version reads it: the game's dev server and a
+  game build without versions (version `dev`), and Storybook. A release build reads the version it pins
+  (INV-RELEASE-002). The pointer is a development file of the apps: it is never published, and `check-bundles` keeps
+  refusing references between `dev` and released versions under the released root.
+- **The base.** One variable per app, `PUBLIC_BOTZIN_ASSETS_BASE`, listed in each app's `.env.example` and read at one
+  seam: the game's `apps/game/src/engine/versions/build-versions.ts` (`assetsBaseOf`, default `/assets`;
+  `assetsFolderUrl` resolves it against the page), Storybook's `apps/storybook/src/preview/assets-base.ts`
+  (`storyAssetsBaseOf`, default `assets/` beside the preview page; `storyAssetsIndexUrl`). A relative default makes a
+  page opened by LAN address read that address; another origin makes every request go there. Modelled on
+  `../odinlite-game` (`apps/site/src/assets/assets-base-url.ts`, `apps/ui-stories/src/assets-base-url.ts`).
+- **Serving.** Astro serves `public/` in `astro dev` and copies it into a build; a game build that declares a client
+  version drops `dist/assets/` (`astro.config.mjs`), because it reads its pinned version from its base and a client
+  version carries no original image. Storybook serves the folder at `/assets/` (`.storybook/main.ts` `staticDirs`) in
+  `storybook dev` and copies it into its build, its own bundle output in `_storybook/` (the game's in `_astro/`, `build.assets`) so nothing else writes to
+  `dist/assets/` (the copy and Vite's writes raced). Turbo hashes `public/assets/**` for both builds.
+- **Kept checks.** `pnpm --filter @botzin/game test:dev-atlases` (`apps/game/e2e/dev-atlases.ts`, a dev page in a
+  match: `ui/atlases` through `/assets/dev/index.json`, glyph digits, no `/__dev/ui/atlas/`) and
+  `pnpm --filter @botzin/storybook test:glyphs` ([storybook](../../ui/storybook.md#original-glyphs)).
+- **What reads it today.** The `ui/atlases` bundle (icon and glyph atlases) in the game's HUD and in Storybook's glyph
+  stories. The match's renderer, audio and terrain files still come from `/__dev/` routes over `work/converted`, and
+  the dev server's working-tree index at `/__dev/assets/dev/index.json` still feeds the boot check: moving them to
+  released bundles, and so to this base, is T-402.
+
 ## Development and distribution
 
 - **Nothing is served publicly for now, but everything behaves as if it were** (owner, 2026-11-17). Release tooling
@@ -145,7 +184,12 @@ That change is its own task.
 - `tooling/asset-pack/src/cli.rs` — bundle command dispatch.
 - `tooling/asset-pack/src/atlas.rs` — the UI icon atlas build step.
 - `tooling/asset-pack/src/glyph_atlas.rs` — the HUD glyph atlas build step (T-424).
-- `apps/game/src/shell/match-hud/ui-bundle.ts` — the shell's read of the released `ui/atlases` bundle (T-424).
+- `apps/game/src/shell/match-hud/ui-bundle.ts` — the shell's read of the `ui/atlases` bundle through the assets base (T-424, T-427).
+- `tooling/asset-pack/src/push.rs` — the push of a released version and its development pointer into the apps' `public/assets/` (T-427).
+- `apps/game/src/engine/versions/build-versions.ts` — the game's assets base seam, `assetsBaseOf` and `assetsFolderUrl` (T-427).
+- `apps/storybook/src/preview/assets-base.ts` — Storybook's assets base seam (T-427).
+- `apps/storybook/.storybook/main.ts` — Storybook serves `public/assets/` and copies it into its build (T-427).
+- `apps/game/e2e/dev-atlases.ts` — the dev-page check of the HUD's reads through the assets base (T-427).
 - `packages/game-schema/schema/assets-index-v1.schema.json` — index schema.
 - `packages/game-schema/schema/asset-bundle-v1.schema.json` — manifest schema.
 - `apps/game/astro.config.mjs` serves the dev shape manifest (T-401)

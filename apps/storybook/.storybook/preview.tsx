@@ -9,6 +9,7 @@ import { definePreview } from 'storybook-solidjs-vite';
 
 import { withStoryFrame } from '../src/preview/decorators.tsx';
 import { GLOBAL_TYPES, INITIAL_GLOBALS } from '../src/preview/globals.ts';
+import { loadStoryUiBundle } from '../src/preview/ui-bundle.ts';
 
 export default definePreview({
   addons: [addonDocs(), addonA11y()],
@@ -17,6 +18,15 @@ export default definePreview({
   // The HUD grey behind every story: the original HUD's metal, so light and dark parts both read, and every snapshot
   // has an opaque background.
   initialGlobals: { ...INITIAL_GLOBALS, backgrounds: { value: 'hud' } },
+  // spec: docs/specs/ui/storybook.md#placeholder-atlases
+  // T-427: the `ui/atlases` bundle from the app's `public/assets/` is read once before any story renders, so the HUD
+  // stories draw the original's icons by default (`storyAtlas`), the placeholders only without the bundle.
+  loaders: [
+    async () => {
+      await loadStoryUiBundle();
+      return {};
+    }
+  ],
   parameters: {
     // Findings show in the panel; they are review findings, not a gate (the testing phase adds tests).
     a11y: { test: 'todo' },

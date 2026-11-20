@@ -54,6 +54,7 @@
     "setup:browsers": "agent-browser install",
     "test": "bun test src --path-ignore-patterns=**/*.dom.test.tsx && bun --config=bunfig.dom.toml test .dom.test.tsx",
     "test:classic": "bun run e2e/classic.ts",
+    "test:dev-atlases": "bun run e2e/dev-atlases.ts",
     "test:dom": "bun --config=bunfig.dom.toml test .dom.test.tsx",
     "test:e2e": "bun run e2e/run.ts",
     "test:e2e:mvp": "bun run e2e/run.ts --mode mvp",

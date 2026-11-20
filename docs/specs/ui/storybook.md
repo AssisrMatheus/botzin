@@ -56,7 +56,7 @@ The snapshot commands read the built `dist/`: build first. They take `--adapter 
 | `locale`         | `en`, `pt-BR`                       | Paraglide's locale ([Locale](#locale))                                            |
 | `scale`          | 0.5 to 2 by 0.25 (`userScaleRange`) | The scale layer's user multiplier on a base of 1                                  |
 | `team1`, `team2` | `original`, `blue`, `gold`, `green` | `--game-override-color-team-1`/`-2` (ADR 0036); `original` sets none              |
-| `glyphs`         | `vector`, `original`                | HUD digits from the original's bitmap fonts ([Original glyphs](#original-glyphs)) |
+| `glyphs`         | `original` (default), `vector`      | HUD digits from the original's bitmap fonts ([Original glyphs](#original-glyphs)) |
 
 The initial background is HUD grey (`#6f727e`); black and white are offered. Viewports: the Classic frame (800x600)
 and 1280x720.
@@ -112,30 +112,49 @@ names.
 `src/fixtures/placeholder-atlas.ts` generates each context atlas (`general`, `weapons`) from the design system's specs
 (`GAME_ATLASES`, `atlasMemberNames`): every icon the spec names, at its crop size, packed in rows of at most 256 px,
 drawn as a filled cell with a frame and a diagonal in a hue from its position, as an SVG `data:` URL with its
-manifest. Deterministic and never original art. Stories of `AtlasIcon` and `Slot` use it until the real atlases exist
-(T-416), and keep using it for committed stories.
+manifest. Deterministic and never original art.
+
+Stories draw the original's icons by default (owner, 2026-11-20, T-427, ADR 0043: "atlases should be loaded on
+storybook and app, from public/assets"). The preview's loader (`.storybook/preview.tsx`) reads the `ui/atlases` bundle
+once, before any story renders, through the assets base (`src/preview/ui-bundle.ts` `loadStoryUiBundle`, the same read
+as the glyph atlas below); `storyAtlas('general' | 'weapons')` then gives the bundle's atlas, and the generated
+placeholder only when the app's `public/assets/` has no bundle (a fresh checkout, a base that points nowhere). The HUD
+stories get them through `AtlasesContext` (`src/stories/support.tsx` `WithPlaceholderAtlases`, now the story atlases),
+`AtlasIcon` and `Slot` stories through `storyAtlas`. Snapshot baselines follow the default, so on a host with the folder
+they shoot the original's icons; no spec requires placeholder baselines, and a vector/placeholder look stays available
+by running without the folder. Re-blessing the changed baselines is the owner's.
 
 ## Original glyphs
 
-Stories never show original art, the original's bitmap fonts included: every committed story and every snapshot
-baseline draws HUD digits as vector text. The digits the game draws from the original's `.gft` fonts in development
-([`components.md`](components.md#glyph-text)) reach a story only behind an explicit switch (T-422):
+Stories draw HUD digits from the original's bitmap fonts by default (owner, 2026-11-20, T-427, ADR 0043), from the
+released assets in the app's git-ignored `public/assets/`, never from a development route. The fonts are the original's,
+shipped under the owners' grant in the `ui/atlases` bundle (ADR 0042); they are never committed (INV-ORIGINALS-005).
 
-- **The `glyphs` global** (toolbar "Digit glyphs", default `vector`). At `original`, the stories that offer it (`Score`,
-  `RoundTimer`) load their font in a loader (`src/preview/glyph-fonts.ts` `digitFontLoader`, the component's
-  `SCORE_DIGIT_FONT`/`ROUND_TIMER_DIGIT_FONT`) from the glyph atlas of a released assets version served at
-  `/assets/release/` (T-424, ADR 0042): its `index.json`, the `ui/atlases` manifest it names, then
-  `client/ui/atlas/glyphs.json` (`parseGlyphAtlas`), as a production page reads it, never a development route; the
-  atlas image is decoded before the story renders. A server without a release (a plain `storybook dev`, a host without
-  one) answers 404 and the story draws vector text.
-- **The parity runner's `--original-glyphs`** serves, at that route beside `dist/`, the newest dated version under
-  `work/cdn/assets` (or `--assets <dir>`) whose `ui/atlases` manifest lists the glyph atlas (`newestGlyphRelease`,
-  `plan.ts`; an `ASSETS <folder>` line names it), and opens the story with `globals=glyphs:original`. It fails (exit 2)
-  when no version holds the atlas: run `asset-pack atlas`, then `asset-pack bundle`. `HUD_PARITY` sets it for the Score
-  and RoundTimer entries (`glyphs`), so their parity compares what a production page draws. `compare` and
-  `bless` never set it, so the baselines stay vector.
-- The `GlyphText` stories use a generated placeholder font (`src/fixtures/placeholder-glyph-font.ts`, a 3x5 dot
-  pattern per digit), never original art.
+- **Where they come from.** `asset-pack push` copies the `ui/atlases` bundle of a released assets version and a development pointer to it
+  (`dev/index.json`) into `apps/storybook/public/assets/`; `.storybook/main.ts` serves the folder at `/assets/` in
+  `storybook dev` and copies it into the built Storybook (`staticDirs`, only when the folder exists). The base is
+  `PUBLIC_BOTZIN_ASSETS_BASE` (`.env.example`, exposed by `vite.config.ts`), else `assets/` relative to the preview
+  page, read at one seam, `src/preview/assets-base.ts` (`storyAssetsBaseOf`, `storyAssetsIndexUrl`): a Storybook opened
+  by LAN address reads that address, and pointing the variable at another origin makes the stories read there.
+- **The `glyphs` global** (toolbar "Digit glyphs", default `original`). At `original` the stories that offer it
+  (`Score`, `RoundTimer`, `GlyphText`'s `OriginalFont`) load their font in a loader (`src/preview/glyph-fonts.ts`
+  `digitFontLoader`, the component's `SCORE_DIGIT_FONT`/`ROUND_TIMER_DIGIT_FONT`): `<base>/dev/index.json`, the
+  `ui/atlases` manifest it names, then `client/ui/atlas/glyphs.json` (`parseGlyphAtlas`), as a production page reads
+  it; the atlas image is decoded before the story renders. At `vector`, or with no folder or a base that points
+  nowhere, the story draws vector text.
+- **The glyph check** (`pnpm --filter @botzin/storybook test:glyphs [--url <origin>]`, `src/snapshots/glyph-check.ts`,
+  pure part `glyphs.ts`) opens `hud-score--totals`, `hud-roundtimer--fifteen` and `blocks-glyphtext--original-font`
+  with the default globals in the built Storybook (served on loopback) or a running one (`--url`, `storybook dev` or a
+  LAN address) and fails unless each draws `[data-glyphs]` text whose sheet loads; it also opens
+  `hud-roundtimer--fifteen`, `hud-score--totals` and `hud-inventory--match-start` and fails when an atlas icon is a
+  generated placeholder (`data:`), is not from the `ui/atlases` bundle, or does not load.
+- **The parity runner's `--original-glyphs`** opens the story with `globals=glyphs:original` and fails fast (exit 2)
+  when the built Storybook holds no glyph atlas under `assets/dev/index.json` (`uiAtlasesManifest`, `plan.ts`): run
+  `asset-pack push`, then build Storybook. `HUD_PARITY` sets it for the Score and RoundTimer entries (`glyphs`).
+- `compare` and `bless` open stories with the default globals, so on a host with the folder the glyph stories shoot
+  the original's digits: their baselines are re-blessed only with the owner. The `Vector`, `PlaceholderFont` and
+  `RightJustified` `GlyphText` stories keep their own fonts (none, or a generated 3x5 dot placeholder,
+  `src/fixtures/placeholder-glyph-font.ts`).
 
 ## Coverage
 
@@ -196,5 +215,7 @@ Vitest's and Playwright's, and need a Playwright or WebdriverIO browser provider
 
 - `apps/storybook/` the app: Storybook configuration, the preview globals and decorator, stories, placeholder atlases,
   the coverage test, and the snapshot runner
-- `apps/storybook/src/preview/glyph-fonts.ts` the original-glyphs loader (T-422)
+- `apps/storybook/src/preview/glyph-fonts.ts` the original-glyphs loader (T-422, T-427)
+- `apps/storybook/src/preview/assets-base.ts` the assets base seam (T-427)
+- `apps/storybook/src/snapshots/glyph-check.ts`, `apps/storybook/src/snapshots/glyphs.ts` the glyph check (T-427)
 - `apps/storybook/src/fixtures/placeholder-glyph-font.ts` the placeholder bitmap font

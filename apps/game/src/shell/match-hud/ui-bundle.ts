@@ -1,14 +1,17 @@
 // spec: docs/specs/ui/hud.md#icons
 // spec: docs/specs/ui/hud.md#digit-glyphs
+// spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
 // ADR 0042
-// The released `ui/atlases` bundle as the HUD reads it in a production build (T-424): the index of the assets version
-// this build pins (`<assets base>/<version>/index.json`, INV-RELEASE-002) names the bundle's manifest, the manifest
-// lists the icon atlases (`general`, `weapons`) and the glyph atlas (`glyphs`, the original's HUD glyphs the owner ships),
-// and each file is read relative to the manifest, as the asset runtime reads a bundle
-// (`docs/specs/game/engine/asset-bundles.md#cdn-layout`). Every delivered JSON is checked against its schema's shape and
-// its manifest size before a field is read; a missing or malformed piece leaves that atlas out, never a crash. The
-// development server keeps its own routes (`atlases.ts`, `glyph-fonts.ts`); the match's own bundles (T-402) are not
-// read here.
+// ADR 0043
+// The `ui/atlases` bundle as the HUD reads it (T-424, T-427): the index of the assets version this page reads
+// (`<assets base>/<version>/index.json`) names the bundle's manifest, the manifest lists the icon atlases (`general`,
+// `weapons`) and the glyph atlas (`glyphs`, the original's HUD glyphs the owner ships), and each file is read relative
+// to the manifest, as the asset runtime reads a bundle (`docs/specs/game/engine/asset-bundles.md#cdn-layout`). A release
+// build reads the version it pins (INV-RELEASE-002); the dev server and a build without versions read `dev`, the
+// development pointer `asset-pack push` writes into the app's `public/assets/` (ADR 0043). The base comes from the one
+// seam, `build-versions.ts` (`ASSETS_BASE`, `assetsFolderUrl`). Every delivered JSON is checked against its schema's
+// shape and its manifest size before a field is read; a missing or malformed piece leaves that atlas out, never a
+// crash. The match's own bundles (T-402) are not read here.
 import type { AtlasManifest } from '@botzin/design-system/atlases';
 import type { AtlasSource } from '@botzin/ui/atlases';
 
@@ -20,6 +23,7 @@ import {
 } from '../../engine/assets/manifest.ts';
 import {
   ASSETS_BASE,
+  assetsFolderUrl,
   BUILD_RELEASE
 } from '../../engine/versions/build-versions.ts';
 
@@ -172,27 +176,35 @@ export const loadUiBundle = async (
 };
 
 /** The page's one load of the bundle. */
-let released: Promise<UiBundle | undefined> | undefined;
+let loaded: Promise<UiBundle | undefined> | undefined;
 
 /**
- * The bundle of the assets version this build pins, loaded once per page: undefined in the development server (it
- * serves its own routes) and when the release has no such bundle.
+ * Where and how this page reads the bundle: the configured assets base resolved against the page, and the version this
+ * build reads (`dev` in development and in a build without versions, else the pinned one).
+ * @param pageUrl the page's base URL (`document.baseURI`)
+ * @returns the loader's inputs, with the page's fetch
+ */
+// spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
+export const pageUiBundleIo = (pageUrl: string): UiBundleIo => ({
+  base: assetsFolderUrl(ASSETS_BASE, pageUrl),
+  /**
+   * Reads through the page's fetch.
+   * @param url the file
+   * @returns the response
+   */
+  fetch: (url) => fetch(url),
+  version: BUILD_RELEASE.assets
+});
+
+/**
+ * The bundle this page reads, loaded once per page: undefined when the assets base has no such bundle (an empty
+ * `public/assets/`, a base that points nowhere), and the HUD then draws vector digits and no icons.
  * @returns the bundle
  */
 // spec: docs/specs/ui/hud.md#icons
-export const releasedUiBundle = (): Promise<UiBundle | undefined> => {
-  if (import.meta.env.DEV) return Promise.resolve(undefined);
-  released ??= loadUiBundle({
-    base: new URL(ASSETS_BASE, document.baseURI).href,
-    /**
-     * Reads through the page's fetch.
-     * @param url the file
-     * @returns the response
-     */
-    fetch: (url) => fetch(url),
-    version: BUILD_RELEASE.assets
-  })
+export const pageUiBundle = (): Promise<UiBundle | undefined> => {
+  loaded ??= loadUiBundle(pageUiBundleIo(document.baseURI))
     .then((bundle) => (bundle instanceof Error ? undefined : bundle))
     .catch(() => undefined);
-  return released;
+  return loaded;
 };

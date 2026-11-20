@@ -4,7 +4,7 @@ import type { JSX } from '@solidjs/web';
 
 import { AtlasesContext } from '@botzin/ui/atlases';
 
-import { placeholderAtlas } from '../fixtures/placeholder-atlas.ts';
+import { storyAtlas } from '../preview/ui-bundle.ts';
 
 /**
  * Forces the button's hover face without a pointer: the same utility `Button` applies behind `hover:`
@@ -44,14 +44,30 @@ export function Row(props: {
   );
 }
 
-/** The placeholder atlases, as the HUD elements read them (`AtlasesContext`); generated, never the original's art. */
-const PLACEHOLDER_ATLASES = {
-  general: placeholderAtlas('general'),
-  weapons: placeholderAtlas('weapons')
+/**
+ * The atlases a HUD story reads (`AtlasesContext`), as the game provides them: the `ui/atlases` bundle's from the app's
+ * `public/assets/` (T-427, `preview/ui-bundle.ts`), else the generated placeholders. Getters, read when the elements
+ * render, after the preview's loader.
+ */
+const STORY_ATLASES = {
+  /**
+   * The general atlas.
+   * @returns the atlas
+   */
+  get general() {
+    return storyAtlas('general');
+  },
+  /**
+   * The weapons atlas.
+   * @returns the atlas
+   */
+  get weapons() {
+    return storyAtlas('weapons');
+  }
 };
 
 /**
- * Provides the placeholder atlases to a HUD element's story, as the game provides the real ones.
+ * Provides the story atlases to a HUD element's story, as the game provides its own (the bundle's, else placeholders).
  * @param props the story's content
  * @param props.children the content
  * @returns the content with the atlases in context
@@ -60,8 +76,6 @@ export function WithPlaceholderAtlases(props: {
   readonly children: JSX.Element;
 }) {
   return (
-    <AtlasesContext value={PLACEHOLDER_ATLASES}>
-      {props.children}
-    </AtlasesContext>
+    <AtlasesContext value={STORY_ATLASES}>{props.children}</AtlasesContext>
   );
 }

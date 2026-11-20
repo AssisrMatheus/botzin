@@ -1,45 +1,18 @@
 // spec: docs/specs/ui/hud.md#icons
 // ADR 0042
-// The match HUD's icon atlases (T-416), as the elements read them (`AtlasesContext`). In development they come from the
-// dev server's route over `work/converted/client/ui/atlas/` (`astro.config.mjs`); a build reads them from the
-// released `ui/atlases` bundle of the assets version it pins (`ui-bundle.ts`, T-424;
-// `docs/specs/game/engine/asset-bundles.md#ui-icon-atlases-t-416`), never the dev route. A missing atlas draws no icon
-// and takes no space, so nothing shifts when one arrives.
-import type { AtlasSource, HudAtlases } from '@botzin/ui/atlases';
+// ADR 0043
+// The match HUD's icon atlases (T-416), as the elements read them (`AtlasesContext`): from the `ui/atlases` bundle the
+// page reads through its assets base (`ui-bundle.ts`, T-424; T-427: the dev server too, from the app's git-ignored
+// `public/assets/`; `docs/specs/game/engine/asset-bundles.md#ui-icon-atlases-t-416`), never a dev route. A missing
+// atlas draws no icon and takes no space, so nothing shifts when one arrives.
+import type { HudAtlases } from '@botzin/ui/atlases';
 
 import { createSignal, onSettled } from 'solid-js';
 
-import { isAtlasManifest, releasedUiBundle } from './ui-bundle.ts';
-
-/** The dev server's atlas route. */
-const DEV_ROUTE = '/__dev/ui/atlas';
-
-/** The atlases the HUD draws from. */
-const NAMES = ['general', 'weapons'] as const;
+import { pageUiBundle } from './ui-bundle.ts';
 
 /**
- * Loads one atlas's manifest from the dev route.
- * @param name the atlas
- * @returns the atlas, or undefined when the route has none
- */
-const loadDevAtlas = async (
-  name: (typeof NAMES)[number]
-): Promise<AtlasSource | undefined> => {
-  const response = await fetch(`${DEV_ROUTE}/${name}.json`);
-
-  if (!response.ok) {
-    return undefined;
-  }
-
-  const manifest: unknown = await response.json();
-
-  return isAtlasManifest(manifest)
-    ? { manifest, url: `${DEV_ROUTE}/${name}.webp` }
-    : undefined;
-};
-
-/**
- * The HUD's atlases: none at first, then those the dev route serves, or in a build the released bundle's. A load that lands after the owner was disposed is
+ * The HUD's atlases: none at first, then the bundle's. A load that lands after the owner was disposed is
  * dropped. The object is handed to `AtlasesContext` once (a provider's value is read once, untracked); its fields are
  * getters over a signal, so the elements, which read them in JSX or accessors, draw the icons when the load lands
  * (T-415: reading the signal at the provider froze the empty set and Solid reported `STRICT_READ_UNTRACKED`).
@@ -50,14 +23,10 @@ export const createHudAtlases = (): HudAtlases => {
 
   onSettled(() => {
     let cancelled = false;
-    const loaded: Promise<HudAtlases> = import.meta.env.DEV
-      ? Promise.all(
-          NAMES.map(async (name) => loadDevAtlas(name).catch(() => undefined))
-        ).then(([general, weapons]) => ({ general, weapons }))
-      : releasedUiBundle().then((bundle) => ({
-          general: bundle?.general,
-          weapons: bundle?.weapons
-        }));
+    const loaded: Promise<HudAtlases> = pageUiBundle().then((bundle) => ({
+      general: bundle?.general,
+      weapons: bundle?.weapons
+    }));
 
     void loaded.then((next) => {
       if (!cancelled) setAtlases(next);

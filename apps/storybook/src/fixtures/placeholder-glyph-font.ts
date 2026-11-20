@@ -1,7 +1,8 @@
 // spec: docs/specs/ui/storybook.md#original-glyphs
 // A placeholder bitmap font for the `GlyphText` stories (T-422): the ten digits as a plain 3x5 dot pattern drawn two
 // units per dot, on one generated sheet (an SVG `data:` URL, white ink on black, the luminance `GlyphText` masks with).
-// Never original art: the original's fonts reach a story only through the parity runner's `--original-glyphs`.
+// Never original art: the original's fonts reach a story only from the released assets in the app's `public/assets/`
+// (`preview/glyph-fonts.ts`, T-427).
 import type { GlyphFont } from '@botzin/ui/text';
 
 /** Each digit's 3x5 pattern, rows top to bottom, one flag per dot. */

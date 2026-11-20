@@ -4,7 +4,8 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 
 /** ESLint configuration for this workspace. */
 export default defineConfig([
-  globalIgnores(['dist/', '__generated__/']),
+  // T-427: the released assets `asset-pack push` copies in (git-ignored, never ours to lint).
+  globalIgnores(['dist/', '__generated__/', 'public/assets/']),
   ...baseConfig,
   ...solidConfig,
   {

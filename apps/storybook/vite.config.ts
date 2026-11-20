@@ -6,11 +6,17 @@
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import solid from '@solidjs/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 import { paraglideOptions } from './i18n.ts';
 
 export default defineConfig({
+  // spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
+  // T-427: `PUBLIC_BOTZIN_ASSETS_BASE` (`.env.example`) reaches the preview as `import.meta.env`, read from this app's
+  // `.env` files whatever folder Storybook runs Vite from; Storybook adds its own `STORYBOOK_` prefix.
+  envDir: fileURLToPath(new URL('./', import.meta.url)),
+  envPrefix: ['VITE_', 'PUBLIC_'],
   // ui-sdk's setup: the app and `@ui-sdk/solid` share one copy of the core in development (ADR 0037).
   optimizeDeps: { exclude: ['@ui-sdk/core'] },
   plugins: [paraglideVitePlugin(paraglideOptions), solid(), tailwindcss()]

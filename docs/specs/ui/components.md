@@ -181,11 +181,12 @@ the cached font's stem from the control's profile), and the loaded font as a pro
 - **Digits only.** A string a message localizes (the clock's unit `s`, every label) stays `Text`: it is not a fixed
   glyph set and its translations need the vector face.
 - **No per-frame work:** the glyphs are a memo of the text and the font; the element changes when either does.
-- Loading the font is the caller's: the game's containers fetch it from the dev server's route in development and from
-  the glyph atlas of the released `ui/atlases` bundle in a build (`apps/game/src/shell/match-hud/glyph-fonts.ts`,
-  `ui-bundle.ts`, [`hud.md`](hud.md#digit-glyphs)); stories get it only behind the parity runner's switch
-  ([`storybook.md`](storybook.md#original-glyphs)). The original's glyphs never enter the client build, git or a
-  committed story; they ship only in a released assets version, under the owners' grant (INV-ORIGINALS-005, ADR 0042).
+- Loading the font is the caller's: the game's containers read it from the glyph atlas of the `ui/atlases` bundle
+  through the app's assets base, in development and in a build (`apps/game/src/shell/match-hud/glyph-fonts.ts`,
+  `ui-bundle.ts`, [`hud.md`](hud.md#digit-glyphs)); stories read it the same way, by default
+  ([`storybook.md`](storybook.md#original-glyphs)). The original's glyphs never enter git or a client release; they
+  ship only in a released assets version, under the owners' grant (INV-ORIGINALS-005, ADR 0042), and reach the apps
+  through their git-ignored `public/assets/` (ADR 0043).
 - **The glyph atlas** (`tooling/asset-pack/src/glyph_atlas.rs`, `asset-pack atlas`): every inked glyph of the fonts the
   HUD names (`HUD_GLYPH_FONTS`, the manifest's `glyphs` values: `Ozone_24`, `Ozone_38`; a test keeps them equal),
   shelf-packed with the icon atlases' packer into `client/ui/atlas/glyphs.webp` (lossless; coverage as `(g, g, g, 255)`

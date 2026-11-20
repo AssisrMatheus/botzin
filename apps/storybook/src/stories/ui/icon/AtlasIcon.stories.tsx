@@ -6,14 +6,14 @@ import { For } from 'solid-js';
 import preview from '#storybook/preview';
 
 import { placeholderAtlas } from '../../../fixtures/placeholder-atlas.ts';
+import { storyAtlas } from '../../../preview/ui-bundle.ts';
 import { Gallery, Row } from '../../support.tsx';
 
 /**
- * Generated placeholders with every icon the spec names, at its crop size. The original's art never enters a story
- * or a committed snapshot; the real atlases come from the asset pipeline (T-416).
+ * The args' defaults: generated placeholders with every icon the spec names, at its crop size. Each story draws from
+ * `storyAtlas` instead (T-427): the `ui/atlases` bundle's atlases from the app's `public/assets/`, else these.
  */
 const general = placeholderAtlas('general');
-const weapons = placeholderAtlas('weapons');
 
 const meta = preview.meta({
   args: { manifest: general.manifest, name: 'stopwatch', url: general.url },
@@ -23,8 +23,14 @@ const meta = preview.meta({
     url: { control: false }
   },
   component: AtlasIcon,
-  /** Draws one icon. */
-  render: (args) => <AtlasIcon {...args} />,
+  /** Draws one icon from the story's general atlas. */
+  render: (args) => (
+    <AtlasIcon
+      {...args}
+      manifest={storyAtlas('general').manifest}
+      url={storyAtlas('general').url}
+    />
+  ),
   title: 'Blocks/AtlasIcon'
 });
 
@@ -40,7 +46,11 @@ export const Missing = meta.story({
   /** Draws the missing icon in a labelled row, so the row shows it takes no space. */
   render: (args) => (
     <Row label={`${args.name} (missing)`}>
-      <AtlasIcon {...args} />
+      <AtlasIcon
+        {...args}
+        manifest={storyAtlas('general').manifest}
+        url={storyAtlas('general').url}
+      />
     </Row>
   )
 });
@@ -54,9 +64,9 @@ export const GeneralAtlas = meta.story({
         {(name) => (
           <Row label={name}>
             <AtlasIcon
-              manifest={general.manifest}
+              manifest={storyAtlas('general').manifest}
               name={name}
-              url={general.url}
+              url={storyAtlas('general').url}
             />
           </Row>
         )}
@@ -73,9 +83,9 @@ export const WeaponsAtlas = meta.story({
       <For each={atlasMemberNames('weapons')}>
         {(name) => (
           <AtlasIcon
-            manifest={weapons.manifest}
+            manifest={storyAtlas('weapons').manifest}
             name={name}
-            url={weapons.url}
+            url={storyAtlas('weapons').url}
           />
         )}
       </For>

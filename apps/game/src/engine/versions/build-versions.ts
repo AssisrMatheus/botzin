@@ -85,12 +85,36 @@ export const baseMismatch = (
     : `client ${client} is built at ${baseUrl}, but is served at ${expected}`;
 };
 
-/** The assets base: `PUBLIC_BOTZIN_ASSETS_BASE`, else `/assets`, the local CDN's layout (`tooling/release serve`). */
+/**
+ * The assets base a build configures: `PUBLIC_BOTZIN_ASSETS_BASE`, else `/assets`, which is both the app's own
+ * git-ignored `public/assets/` folder that `asset-pack push` fills (T-427, ADR 0043) and the local CDN's layout
+ * (`tooling/release serve`). The one place the variable is read; moving the folder to a CDN is a change of the variable.
+ */
+// spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
 // spec: docs/specs/release/versions.md#serving
-export const ASSETS_BASE = baseValue(
-  import.meta.env.PUBLIC_BOTZIN_ASSETS_BASE,
-  '/assets'
-);
+export const assetsBaseOf = (env: {
+  readonly PUBLIC_BOTZIN_ASSETS_BASE?: unknown;
+}): string => baseValue(env.PUBLIC_BOTZIN_ASSETS_BASE, '/assets');
+
+/** This build's assets base (`assetsBaseOf` of the build's environment). */
+// spec: docs/specs/release/versions.md#serving
+export const ASSETS_BASE = assetsBaseOf({
+  PUBLIC_BOTZIN_ASSETS_BASE: import.meta.env.PUBLIC_BOTZIN_ASSETS_BASE
+});
+
+/**
+ * The assets base as an absolute folder URL, ending in `/`: an origin-relative or relative base resolves against the
+ * page, so a page opened by a LAN address reads that address, never a hard-coded loopback; an absolute base (another
+ * origin, a CDN) is taken as it is.
+ * @param base the configured base (`ASSETS_BASE`)
+ * @param pageUrl the page's base URL (`document.baseURI`)
+ * @returns the folder URL
+ */
+// spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
+export const assetsFolderUrl = (base: string, pageUrl: string): string => {
+  const href = new URL(base, pageUrl).href;
+  return href.endsWith('/') ? href : `${href}/`;
+};
 
 /** The sim base: `PUBLIC_BOTZIN_SIM_BASE`, else `/sim`, the local CDN's layout (`tooling/release serve`). */
 // spec: docs/specs/release/versions.md#serving

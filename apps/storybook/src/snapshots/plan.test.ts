@@ -4,12 +4,11 @@ import { describe, expect, test } from 'bun:test';
 import {
   adapterKey,
   DEFAULT_TIMEOUT,
-  newestGlyphRelease,
   parseArgs,
-  RELEASE_SOURCE,
   snapshotPaths,
   storiesToShoot,
-  storyUrl
+  storyUrl,
+  uiAtlasesManifest
 } from './plan.ts';
 
 describe('parseArgs', () => {
@@ -73,11 +72,8 @@ describe('parseArgs', () => {
   });
 
   // spec: docs/specs/ui/storybook.md#original-glyphs
-  // T-424: the glyphs come from a released assets root, `work/cdn/assets` unless `--assets` names another.
-  test('--original-glyphs reads a released assets root, --assets overrides it', () => {
-    expect(
-      parseArgs(['parity', 'a', 'ref.png', '--original-glyphs'])
-    ).toMatchObject({ assets: RELEASE_SOURCE });
+  // T-427: the glyphs come from the built Storybook's own assets (copied from `public/assets/`); no assets root option.
+  test('--assets is no longer an option', () => {
     expect(
       parseArgs([
         'parity',
@@ -85,12 +81,9 @@ describe('parseArgs', () => {
         'ref.png',
         '--original-glyphs',
         '--assets',
-        'work/t-424/cdn/assets'
+        'x'
       ])
-    ).toMatchObject({ assets: 'work/t-424/cdn/assets', glyphs: true });
-    expect(parseArgs(['parity', 'a', 'ref.png', '--assets'])).toHaveProperty(
-      'error'
-    );
+    ).toHaveProperty('error');
   });
 
   test('bad input is an error, never a run', () => {
@@ -152,19 +145,23 @@ describe('paths and URLs', () => {
 });
 
 // spec: docs/specs/ui/storybook.md#original-glyphs
-describe('newestGlyphRelease', () => {
-  test('takes the newest dated version by its numbers among those holding the glyph atlas', () => {
-    const versions = [
-      '2026-11-9-23.0.0',
-      '2026-11-20-8.17.45',
-      '2026-11-20-10.1.2',
-      'dev',
-      'notes'
-    ];
-    expect(newestGlyphRelease(versions, () => true)).toBe('2026-11-20-10.1.2');
+describe('uiAtlasesManifest', () => {
+  test('resolves the development pointer entry to a path under the built Storybook', () => {
     expect(
-      newestGlyphRelease(versions, (version) => version !== '2026-11-20-10.1.2')
-    ).toBe('2026-11-20-8.17.45');
-    expect(newestGlyphRelease(['dev'], () => true)).toBeUndefined();
+      uiAtlasesManifest({
+        assets: 'dev',
+        bundles: {
+          'ui/atlases': '../2026-11-20-8.22.18/ui/atlases/manifest.json'
+        }
+      })
+    ).toBe('assets/2026-11-20-8.22.18/ui/atlases/manifest.json');
+  });
+
+  test('an index without the bundle, or no index, names none', () => {
+    expect(
+      uiAtlasesManifest({ assets: 'dev', bundles: { 'hud/classic': 'x' } })
+    ).toBeUndefined();
+    expect(uiAtlasesManifest(undefined)).toBeUndefined();
+    expect(uiAtlasesManifest({ bundles: { 'ui/atlases': 3 } })).toBeUndefined();
   });
 });

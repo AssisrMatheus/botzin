@@ -37,7 +37,8 @@ const SHELL_COMPONENTS = './src/shell/**/*.tsx';
 /** ESLint configuration for this workspace. */
 export default defineConfig([
   // T-136: the debug build output (`pnpm build:debug`), like `dist/` in the base config.
-  { ignores: ['dist-debug/'] },
+  // T-427: the released assets `asset-pack push` copies into `public/assets/` (git-ignored, never ours to lint).
+  { ignores: ['dist-debug/', 'public/assets/'] },
   ...baseConfig,
   ...astroConfig,
   ...solidConfig,

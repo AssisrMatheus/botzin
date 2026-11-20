@@ -39,3 +39,7 @@ apps/*/work/
 
 # inlang project cache (Paraglide compiler), regenerated on every compile
 **/project.inlang/cache/
+
+# The apps' released assets ("the CDN" for now, T-427, ADR 0043): `asset-pack push` copies a released assets version
+# into each app's public/assets/. Converted originals are never committed (INV-ORIGINALS-005).
+apps/*/public/assets/

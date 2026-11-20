@@ -233,22 +233,22 @@ legacy shell drew HUD text before the refactor (T-115's `gui-text.tsx`; restored
 `GuiGLHudPlayersTextRed`/`White`, `customProfiles.cs:234-247`; `Ozone_38` for `GuiGLHudTimerText`,
 `customProfiles.cs:202-207`), the element exports it (`SCORE_DIGIT_FONT`, `ROUND_TIMER_DIGIT_FONT`) and draws its
 digits through `GlyphText` ([`components.md`](components.md#glyph-text)) when given the font (`digitFont`). The
-containers load it (`apps/game/src/shell/match-hud/glyph-fonts.ts` `createGlyphFont`): in development from the dev
-server's `/__dev/gui-font/` route over `work/converted/client/ui/cache` (`astro.config.mjs` `GUI_FONT_URL`); in a build
-from the glyph atlas of the released `ui/atlases` bundle (`ui-bundle.ts`, T-424, ADR 0042: the owner ships the
-original's glyphs), never the dev route. Until a font arrives, and with a release that has no glyph atlas, the digits
-are the vector role. The clock's unit and every label stay text.
+containers load it (`apps/game/src/shell/match-hud/glyph-fonts.ts` `createGlyphFont`) from the glyph atlas of the
+`ui/atlases` bundle (`ui-bundle.ts`, T-424, ADR 0042: the owner ships the original's glyphs) through the app's assets
+base, in development as in a build (T-427, ADR 0043), never a dev route. Until a font arrives, and with no folder or a
+release that has no glyph atlas, the digits are the vector role. The clock's unit and every label stay text.
 Measured reason (T-422): the vector Ozone faces cannot rasterise the cache's dots (best lab fits 230 of 612 ink pixels
 off for Ozone 38), while the cache's glyphs are the reference crops pixel for pixel.
 
 ## Icons
 
 `@botzin/ui/atlases` `AtlasesContext`: the app hands its per-context atlases down once (`general`, `weapons`; manifest
-and image URL), as it hands down its messages. In development the game serves them from `work/converted/client/ui/atlas/`
-under `/__dev/ui/atlas/` (`apps/game/astro.config.mjs`, `shell/match-hud/atlases.ts`); the release puts them in the
-`ui/atlases` bundle (`tooling/asset-pack/src/bundles.rs`), and a build reads that bundle (T-424, ADR 0042):
-`shell/match-hud/ui-bundle.ts` `releasedUiBundle` fetches, once per page, the index of the assets version the build
-pins (`<assets base>/<version>/index.json`), the bundle's manifest, then `general.json`, `weapons.json` and
+and image URL), as it hands down its messages. The release puts them in the `ui/atlases` bundle
+(`tooling/asset-pack/src/bundles.rs`), and the game reads that bundle in development and in every build (T-424, ADR
+0042; T-427, ADR 0043): `shell/match-hud/ui-bundle.ts` `pageUiBundle` fetches, once per page, the index of the assets
+version the page reads (`<assets base>/<version>/index.json`: the pinned version in a release build, `dev`, the
+pointer `asset-pack push` writes into `public/assets/`, otherwise; the base from `build-versions.ts`
+[`ASSETS_BASE`, `assetsFolderUrl`](../game/engine/asset-bundles.md#apps-public-assets-folder)), the bundle's manifest, then `general.json`, `weapons.json` and
 `glyphs.json` relative to it, each JSON checked against its schema's shape (`engine/assets/manifest.ts`) and its
 listed size; the images are the manifest-relative URLs. A missing or malformed piece leaves that atlas out. Without an
 atlas no icon is drawn and none takes space.

@@ -7,20 +7,15 @@
 export type SnapshotCommand =
   | {
       /**
-       * The released assets root `--original-glyphs` serves from (`--assets`, default `RELEASE_SOURCE`).
-       */
-      readonly assets: string;
-      /**
        * A component whose scrim lets the world show (T-415): the reference goes under the component and this CSS
        * variable, the scrim's colour, is made transparent, so the world and the original's scrim are the reference's
        * own and the port's text and frame are what is compared.
        */
       readonly backdrop: string | undefined;
       /**
-       * Draw the digits from the original's bitmap fonts (T-422, T-424): the runner serves the newest released assets
-       * version under `assets` whose `ui/atlases` bundle holds the glyph atlas at `RELEASE_ROUTE`, the layout a
-       * production page reads, and opens the story with the `glyphs` global set to `original`. Off, every story draws
-       * vector text, as committed stories do.
+       * Draw the digits from the original's bitmap fonts (T-422, T-424, T-427): the runner checks that the built
+       * Storybook holds the glyph atlas (its `assets/dev/index.json` names a `ui/atlases` manifest that lists it, copied
+       * from `public/assets/` by the build) and opens the story with the `glyphs` global set to `original`, the default.
        */
       readonly glyphs: boolean;
       readonly kind: 'parity';
@@ -85,7 +80,7 @@ export const SUBJECT_SELECTOR = '[data-story-frame] > *';
 export const USAGE = `Usage:
   bun src/snapshots/cli.ts [compare] [--only <text>] [--adapter <key>] [--swiftshader] [--timeout <s>]
   bun src/snapshots/cli.ts bless [--only <text>] [--adapter <key>] [--swiftshader] [--timeout <s>]
-  bun src/snapshots/cli.ts parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--backdrop <--css-variable>] [--original-glyphs [--assets <dir>]] [--adapter <key>] [--swiftshader]
+  bun src/snapshots/cli.ts parity <story-id> <reference.png> [--mask name=x,y,w,h]... [--backdrop <--css-variable>] [--original-glyphs] [--adapter <key>] [--swiftshader]
 
 compare  screenshots every story of the built Storybook (dist/) and compares each with its baseline
 bless    stores the screenshots as the baselines of this adapter (owner approval needed to re-bless)
@@ -103,7 +98,6 @@ export const parseArgs = (
   const masks: string[] = [];
   let adapter: string | undefined;
   let backdrop: string | undefined;
-  let assets = RELEASE_SOURCE;
   let glyphs = false;
   let only: string | undefined;
   let swiftshader = false;
@@ -118,12 +112,7 @@ export const parseArgs = (
     if (arg === '--swiftshader') swiftshader = true;
     else if (arg === '--original-glyphs') glyphs = true;
     else if (arg === '--adapter') adapter = value();
-    else if (arg === '--assets') {
-      const dir = value();
-      if (dir === undefined)
-        return { error: '--assets needs a released assets root' };
-      assets = dir;
-    } else if (arg === '--backdrop') {
+    else if (arg === '--backdrop') {
       backdrop = value();
       if (backdrop === undefined || !/^--[\w-]+$/.test(backdrop)) {
         return { error: '--backdrop needs the scrim colour variable, --name' };
@@ -157,7 +146,6 @@ export const parseArgs = (
       return { error: 'parity takes <story-id> <reference.png>' };
     }
     return {
-      assets,
       backdrop,
       glyphs,
       kind,
@@ -256,46 +244,30 @@ export const storyUrl = (
   `${origin}/iframe.html?id=${encodeURIComponent(storyId)}&viewMode=story${globals === undefined ? '' : `&globals=${globals}`}`;
 
 // spec: docs/specs/ui/storybook.md#original-glyphs
-/**
- * Where the runner serves one released assets version with `--original-glyphs` (T-424): the version's folder as a
- * production page reads it (`<assets base>/<version>/`), so the stories load the glyph atlas through the index and the
- * `ui/atlases` manifest, never a development route.
- */
-export const RELEASE_ROUTE = '/assets/release/';
-
-/** The released assets root `asset-pack bundle` writes on this host, from the repository root (git-ignored). */
-export const RELEASE_SOURCE = 'work/cdn/assets';
-
 /** The glyph atlas's path in the `ui/atlases` bundle (`tooling/asset-pack/src/glyph_atlas.rs`). */
 export const GLYPH_ATLAS_FILE = 'client/ui/atlas/glyphs.json';
 
+/** The development pointer in the built Storybook (`asset-pack push`, copied from `public/assets/` by the build). */
+export const BUILT_ASSETS_INDEX = 'assets/dev/index.json';
+
 /**
- * The newest released version (by its numbers, never as text) among `versions` that `holdsGlyphs` accepts.
- * @param versions folder names under the assets root
- * @param holdsGlyphs whether a version's `ui/atlases` bundle lists the glyph atlas
- * @returns the version, or undefined
+ * The `ui/atlases` manifest a development pointer names, as a path under the built Storybook (T-427).
+ * @param index the parsed `assets/dev/index.json`
+ * @returns the manifest's path from the build's root, or undefined when the index names none
  */
-export const newestGlyphRelease = (
-  versions: readonly string[],
-  holdsGlyphs: (version: string) => boolean
-): string | undefined => {
-  const dated =
-    /^(\d{4})-(\d{1,2})-(\d{1,2})-(\d{1,2})\.(\d{1,2})\.(\d{1,2})$/u;
-  /**
-   * A version's numbers.
-   * @param version the folder name
-   * @returns year, month, day, hour, minute, second
-   */
-  const key = (version: string) =>
-    (dated.exec(version)?.slice(1) ?? []).map(Number);
-  return versions
-    .filter((version) => dated.test(version) && holdsGlyphs(version))
-    .toSorted((a, b) => {
-      const [ka, kb] = [key(a), key(b)];
-      const at = ka.findIndex((part, index) => part !== kb[index]);
-      return at === -1 ? 0 : (ka[at] ?? 0) - (kb[at] ?? 0);
-    })
-    .at(-1);
+// spec: docs/specs/ui/storybook.md#original-glyphs
+export const uiAtlasesManifest = (index: unknown): string | undefined => {
+  if (typeof index !== 'object' || index === null || !('bundles' in index)) {
+    return undefined;
+  }
+  const bundles = index.bundles;
+  const relative =
+    typeof bundles === 'object' && bundles !== null && 'ui/atlases' in bundles
+      ? bundles['ui/atlases']
+      : undefined;
+  if (typeof relative !== 'string') return undefined;
+  const path = new URL(relative, `file:///${BUILT_ASSETS_INDEX}`).pathname;
+  return path.slice(1);
 };
 
 /** The `globals` URL value that selects the original's bitmap fonts in the stories that offer them. */

@@ -203,6 +203,11 @@ original owners' grant (INV-ORIGINALS-005). The system still **behaves exactly a
   ([below](#when-versions-do-not-fit)), so iterating needs no release step. The loaders, manifests and checks are the
   same code in both modes. The dev server also serves the working tree's assets index at `/__dev/assets/dev/index.json`: the asset groups found on disk (`dev/environment`, `dev/match`, `dev/terrain`), each at a route of that group, and `assets: "dev"`. The boot check (`checkRelease`, given `devAssetsBase` by the engine only when Vite's `DEV` holds) parses it like a released index, so a missing, malformed, empty or other-version index stops the dev page at boot with an error status. The dev server proxies `/sim/` to the local CDN (`BOTZIN_SIM_CDN`, default `http://127.0.0.1:8765`) so a released sim loads on the page's own origin (`tooling/release serve` sends no CORS headers); `PUBLIC_BOTZIN_SIM_BASE` (default `/sim`) is the sim base.
 
+The apps' released assets come from each app's git-ignored `public/assets/` behind `PUBLIC_BOTZIN_ASSETS_BASE`
+(T-427, ADR 0043, [asset bundles](../game/engine/asset-bundles.md#apps-public-assets-folder)): `asset-pack push` copies a
+released version there with a development pointer, `dev/index.json`, which a page without a pinned version (the dev
+server, a build without versions) reads; a release build reads its pinned version and carries no `public/assets/`.
+
 The dev assets index lists `dev/shapes`, a manifest whose file entries map the served dev shape URLs to their SHA-256
 hashes (T-401). A source missing from that dev manifest keeps the URL fallback.
 
@@ -301,6 +306,7 @@ released room, and a released page never loads a `dev` sim.
   the boot decision (`boot.ts`) and sim-file integrity (`integrity.ts`)
 - `apps/game/src/engine/engine.ts` the boot check before the first scene
 - `apps/game/src/pages/client.json.ts` the build's `client.json`
+- `tooling/asset-pack/src/push.rs` the push of a released assets version into the apps' `public/assets/` (T-427)
 - `apps/game/astro.config.mjs` the build's base and variables, reading `--mode <m>` and `--mode=<m>`
 - `apps/game/e2e/versions.ts` the reload into a match's client against a served local CDN
 - `packages/transport/src/frame.ts` the `hello` that carries the three versions and refuses a malformed one

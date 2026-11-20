@@ -21,9 +21,16 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|check-bundles] [--root <repo>] [--out <path>] [--version <id>] [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
+synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|check-bundles|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
 
 - bundle          write an immutable version under work/cdn/assets (or --out)
+- push            copy the newest released version under work/cdn/assets (or --out; or --version) into each app's
+                  git-ignored public/assets/ (apps/game the whole version, apps/storybook only ui/atlases; or each
+                  --app) and write public/assets/dev/index.json,
+                  the development pointer to it (T-427, ADR 0043); refuses a folder git does not ignore and a file that
+                  differs from the released one
+- --app <dir>[=<bundle>,...]  an app folder apps/<name> for push, with the bundles it reads (none: all; repeatable;
+                  default: apps/game, and apps/storybook=ui/atlases)
 - check-bundles   check the latest version (or --version) under work/cdn/assets (or --out)
 - --version <id>  assets release ID year-month-day-hour.min.sec, local time, no zero padding (default: now)
 
@@ -85,9 +92,17 @@ enum Request {
         missions: Vec<String>,
         /// The interiors of `interior-lighting`, in chunk order.
         difs: Vec<PathBuf>,
-        /// Asset release identifier.
-        version: Box<Option<String>>,
+        /// The release commands' options, boxed to keep the request small.
+        release: Box<ReleaseArgs>,
     },
+}
+
+/// The options of `bundle`, `check-bundles` and `push`.
+struct ReleaseArgs {
+    /// Asset release identifier.
+    version: Option<String>,
+    /// The apps `push` copies into.
+    apps: Vec<PathBuf>,
 }
 
 /// Parses the arguments after the program name; `Err` carries the message to print.
@@ -96,6 +111,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         (None, None, None, None, None, None);
     let mut missions = Vec::new();
     let mut difs = Vec::new();
+    let mut apps = Vec::new();
     let mut version = None;
     let mut args = args;
     while let Some(arg) = args.next() {
@@ -106,6 +122,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--lang" => lang = Some(args.next().ok_or("--lang needs a directory")?.into()),
             "--ktx" => ktx = Some(args.next().ok_or("--ktx needs an executable path")?.into()),
             "--dif" => difs.push(args.next().ok_or("--dif needs a file")?.into()),
+            "--app" => apps.push(args.next().ok_or("--app needs an app folder")?.into()),
             "--input" => input = Some(args.next().ok_or("--input needs a file")?.into()),
             "--version" => version = Some(args.next().ok_or("--version needs an ID")?),
             "--mission" => {
@@ -118,7 +135,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
                 missions.push(stem);
             }
             "build" | "list" | "encoders" | "lighting" | "interior-lighting" | "sounds" | "hud"
-            | "atlas" | "bundle" | "check-bundles"
+            | "atlas" | "bundle" | "check-bundles" | "push"
                 if command.is_none() =>
             {
                 command = Some(arg);
@@ -135,7 +152,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         input,
         missions,
         difs,
-        version: Box::new(version),
+        release: Box::new(ReleaseArgs { version, apps }),
     })
 }
 
@@ -150,7 +167,7 @@ fn find_repo_root(start: &Path) -> Option<PathBuf> {
 /// Runs the tool and returns its exit code, or an I/O error from writing the report.
 fn run() -> io::Result<ExitCode> {
     let mut out = io::stdout().lock();
-    let (command, root, output, lang, ktx, input, missions, difs, version) =
+    let (command, root, output, lang, ktx, input, missions, difs, release) =
         match parse_args(std::env::args().skip(1)) {
             Ok(Request::Help) => {
                 write!(out, "{HELP}")?;
@@ -165,9 +182,9 @@ fn run() -> io::Result<ExitCode> {
                 input,
                 missions,
                 difs,
-                version,
+                release,
             }) => (
-                command, root, out, lang, ktx, input, missions, difs, version,
+                command, root, out, lang, ktx, input, missions, difs, release,
             ),
             Err(message) => {
                 logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
@@ -185,7 +202,8 @@ fn run() -> io::Result<ExitCode> {
         &command,
         &root,
         output.as_deref(),
-        version.as_deref(),
+        release.version.as_deref(),
+        &release.apps,
     )? {
         return Ok(result);
     }
@@ -268,7 +286,7 @@ fn log_resolving(command: &str, layout: &Layout) {
     );
 }
 
-/// Dispatches asset bundle release commands before the conversion path.
+/// Dispatches asset bundle release commands (`bundle`, `check-bundles`, `push`) before the conversion path.
 // spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
 fn bundles_command(
     out: &mut impl Write,
@@ -276,7 +294,12 @@ fn bundles_command(
     root: &Path,
     output: Option<&Path>,
     version: Option<&str>,
+    apps: &[PathBuf],
 ) -> io::Result<Option<ExitCode>> {
+    if command == "push" {
+        let result = push_command(root, output, version, apps);
+        return report_command(out, "push", result).map(Some);
+    }
     if command != "bundle" && command != "check-bundles" {
         return Ok(None);
     }
@@ -287,6 +310,47 @@ fn bundles_command(
         asset_pack::bundles::check(&base, version)
     };
     report_command(out, command, result).map(Some)
+}
+
+/// Copies a released version into each app's `public/assets/` and reports one line per app (T-427).
+// spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
+fn push_command(
+    root: &Path,
+    output: Option<&Path>,
+    version: Option<&str>,
+    apps: &[PathBuf],
+) -> Result<String, String> {
+    let source = output.map_or_else(|| root.join("work/cdn/assets"), |path| root.join(path));
+    let apps: Vec<asset_pack::push::AppPush> = if apps.is_empty() {
+        asset_pack::push::ASSET_APPS
+            .iter()
+            .map(|(app, bundles)| asset_pack::push::AppPush {
+                app: PathBuf::from(app),
+                bundles: bundles.iter().map(|name| (*name).to_owned()).collect(),
+            })
+            .collect()
+    } else {
+        apps.iter()
+            .map(|app| asset_pack::push::AppPush::parse(&app.to_string_lossy()))
+            .collect()
+    };
+    let (version, pushed) = asset_pack::push::push(root, &source, version, &apps, |path| {
+        asset_pack::push::git_ignores(root, path)
+    })?;
+    let lines: Vec<String> = pushed
+        .iter()
+        .map(|app| {
+            format!(
+                "- {}/public/assets: {version} ({} files copied, {} already there), dev/index.json -> {version}",
+                app.app, app.copied, app.kept
+            )
+        })
+        .collect();
+    Ok(format!(
+        "version {version} from {}\n{}",
+        source.display(),
+        lines.join("\n")
+    ))
 }
 
 /// Prints one command's result as a report ending in `PASS <name>` or `FAIL <name>: <message>`.

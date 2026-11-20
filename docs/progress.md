@@ -20,7 +20,7 @@ _Last updated: 2026-11-20_
 | ------- | ----- |
 | Open    | 75    |
 | Blocked | 0     |
-| Done    | 335   |
+| Done    | 336   |
 
 ## Queued
 
@@ -306,3 +306,11 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   pinned assets version (ADR 0042; `pnpm --filter @botzin/game test:prod-atlases`). Score 97.29 and RoundTimer 96.77
   from the released bundle. Left to T-402: the same on a production match (the HUD mounts only in a match).
   Validator: `work/t-424/validator.md`, PASS on the second pass.
+- 2026-11-20: **T-427 done** (owner: "atlases should be loaded on storybook and app, from public/assets"). `asset-pack
+push` copies a checked release into each app's git-ignored `public/assets/`; each app reads the base from
+  `PUBLIC_BOTZIN_ASSETS_BASE` at one seam (ADR 0043). Storybook draws the real icon atlases and the original's glyphs
+  by default; kept checks `test:dev-atlases` (game) and `test:glyphs` (storybook). 19 of 79 story baselines differ by
+  real icons or digits and wait for the owner's re-bless. The match's other `/__dev/` reads stay with T-402.
+  Validator: `work/t-427/validator.md`, PASS on the second pass.
+- 2026-11-20: **T-425 rewritten by the owner** (the match HUD is DOM components and CSS only, like the original in
+  both languages); phase 1 measured both builds' bars (`research/hud-bars-both-languages.md`); phase 2 running.

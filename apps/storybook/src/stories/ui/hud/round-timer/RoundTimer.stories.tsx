@@ -14,7 +14,8 @@ const meta = preview.meta({
   args: { clock: { remainingMs: 0, running: false } },
   argTypes: { clock: { control: 'object' } },
   component: RoundTimer,
-  // T-422: the original's `Ozone_38` digits only with the `glyphs` global at `original` and the fonts served locally.
+  // T-422, T-427: the original's `Ozone_38` digits by default (the `glyphs` global starts at `original`), from the glyph
+  // atlas in the app's `public/assets/`; vector text without it.
   loaders: [digitFontLoader(ROUND_TIMER_DIGIT_FONT)],
   /** Draws the timer with the placeholder stopwatch icon. */
   render: (args, context) => (

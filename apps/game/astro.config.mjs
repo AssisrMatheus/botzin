@@ -6,7 +6,8 @@ import {
   createReadStream,
   existsSync,
   readdirSync,
-  readFileSync
+  readFileSync,
+  rmSync
 } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
@@ -109,10 +110,6 @@ const GUI_FONT_URL =
 // loaded them; the canvas radar and compass, the lag icon and the crosshairs keep theirs.
 const HUD_IMAGE_URL =
   /^\/hud\/((?:radar_base|compass|reticle|reticleSpot|lagIcon)\.png|weapons\/[a-z0-9]+_ch\.png)$/;
-// spec: docs/specs/ui/hud.md#icons
-// T-413: the UI's icon atlases (`asset-pack atlas`, T-416), each image and its manifest, from `work/converted`.
-const UI_ATLAS_URL = /^\/ui\/atlas\/((?:general|weapons)\.(?:webp|json))$/;
-const UI_ATLAS_DIR = `${ROOT}work/converted/client/ui/atlas`;
 // T-168: the centre and bottom print font, a `.fnf` and its nine RGBA sheets, served from the install copy.
 const PRINT_FONT_URL =
   /^\/gui-font\/(Impact_Bold_Italic_80(?:00[0-8])?\.(?:fnf|png))$/;
@@ -239,7 +236,6 @@ const devAssets = () => ({
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const printFont = PRINT_FONT_URL.exec(pathname)?.[1];
       const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
-      const uiAtlas = UI_ATLAS_URL.exec(pathname)?.[1];
       const sound = SOUND_URL.exec(pathname);
       const scenario = SCENARIO_URL.exec(pathname)?.[1];
       const movie = MOVIE_JSON_URL.exec(pathname)?.[1];
@@ -285,7 +281,6 @@ const devAssets = () => ({
           ? undefined
           : `${PRINT_FONT_DIR}/${printFont}`) ??
         (hudImage === undefined ? undefined : `${HUD_IMAGE_DIR}/${hudImage}`) ??
-        (uiAtlas === undefined ? undefined : `${UI_ATLAS_DIR}/${uiAtlas}`) ??
         (scenario === undefined
           ? undefined
           : `${SCENARIO_DIR}/${scenario}.json`) ??
@@ -514,6 +509,31 @@ const releaseBase = () => {
     : `${clientBase}/${version}/`;
 };
 
+// spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
+// ADR 0043
+/**
+ * Keeps the app's released assets out of a release build. `public/assets/` (git-ignored, filled by `asset-pack push`,
+ * T-427) is what the dev server and a build without versions read as their assets base; a release build reads the
+ * assets version it pins from its configured base (INV-RELEASE-002), and a client version carries no original image
+ * (versions.md, "The three versions"), so the folder Astro copied into the output is removed.
+ * @param {boolean} release whether this build declares a client version
+ * @returns {import('astro').AstroIntegration} the integration
+ */
+const releaseWithoutPublicAssets = (release) => ({
+  hooks: {
+    /**
+     * Removes `<outDir>/assets/` from a release build.
+     * @param {{ dir: URL }} options Astro's build result
+     */
+    'astro:build:done': ({ dir }) => {
+      if (release) {
+        rmSync(new URL('assets/', dir), { force: true, recursive: true });
+      }
+    }
+  },
+  name: 'botzin-release-without-public-assets'
+});
+
 /**
  * Sets the messages' locale in the browser before the shell's island hydrates: Astro imports `_page-locale.ts` ahead of
  * every island's component, so the page's `<html lang>` is the locale of the first message the shell renders.
@@ -536,6 +556,10 @@ const pageLocale = () => ({
 
 export default defineConfig({
   base: releaseBase(),
+  // spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
+  // T-427, ADR 0043: the bundler's own files go to `_astro/` (Astro's default, stated so it never moves), never
+  // `assets/`, where the released assets copied from `public/assets/` land; Storybook does the same with `_storybook/`.
+  build: { assets: '_astro' },
   // spec: docs/specs/game/i18n.md#routes
   // Every page but `/` has a locale prefix (`/en/`, `/br/`); `/` is our own page (`src/pages/index.astro`), which picks
   // the visitor's language in the browser, so Astro's own redirect of `/` to the default locale stays off.
@@ -547,7 +571,11 @@ export default defineConfig({
   // spec: docs/specs/game/shell.md#solid
   // Solid 2 through Astro's own integration (ADR 0041): `@astrojs/solid-js` 8 compiles with `@solidjs/vite-plugin` 3 in
   // `ssr` mode, so the shell is an island the page renders on the server and the browser hydrates.
-  integrations: [solid(), pageLocale()],
+  integrations: [
+    solid(),
+    pageLocale(),
+    releaseWithoutPublicAssets(releaseBase() !== '/')
+  ],
   vite: {
     // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
     // ui-sdk's install step: the app and `@ui-sdk/solid` share one copy of `@ui-sdk/core` in development.

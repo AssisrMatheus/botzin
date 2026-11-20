@@ -13,10 +13,10 @@ use crate::paths::Kind;
 use crate::{Layout, resolve};
 
 /// The pinned index schema.
-const INDEX_SCHEMA: &str =
+pub(crate) const INDEX_SCHEMA: &str =
     include_str!("../../../packages/game-schema/schema/assets-index-v1.schema.json");
 /// The pinned manifest schema.
-const MANIFEST_SCHEMA: &str =
+pub(crate) const MANIFEST_SCHEMA: &str =
     include_str!("../../../packages/game-schema/schema/asset-bundle-v1.schema.json");
 /// Required logical bundles produced from the MVP roots.
 const REQUIRED: &[&str] = &[
@@ -154,7 +154,7 @@ fn default_version() -> Result<String, String> {
 }
 
 /// Produces a safe relative path, rejecting URL escapes and platform-specific separators.
-fn relative(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn relative(path: &str) -> Result<PathBuf, String> {
     if path.is_empty()
         || path.contains(['\\', ':', '?', '#', '%'])
         || path
@@ -171,7 +171,7 @@ fn relative(path: &str) -> Result<PathBuf, String> {
 }
 
 /// Reads a file only within a root, including after symlink resolution.
-fn read_under(root: &Path, path: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn read_under(root: &Path, path: &Path) -> Result<Vec<u8>, String> {
     let root = root
         .canonicalize()
         .map_err(|e| format!("{}: {e}", root.display()))?;
@@ -186,7 +186,7 @@ fn read_under(root: &Path, path: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Validates JSON before its fields are read.
-fn validate(value: &Value, schema: &str) -> Result<(), String> {
+pub(crate) fn validate(value: &Value, schema: &str) -> Result<(), String> {
     let schema: Value = serde_json::from_str(schema).map_err(|e| e.to_string())?;
     let validator = jsonschema::validator_for(&schema).map_err(|e| e.to_string())?;
     validator.validate(value).map_err(|e| e.to_string())
@@ -361,7 +361,7 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 }
 
 /// Lists version directories in descending order.
-fn versions(base: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn versions(base: &Path) -> Result<Vec<String>, String> {
     let mut result = Vec::new();
     for entry in fs::read_dir(base).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -381,7 +381,7 @@ fn versions(base: &Path) -> Result<Vec<String>, String> {
 }
 
 /// Resolves a local manifest URL, allowing exactly one parent version folder.
-fn manifest_path(version: &str, url: &str) -> Result<PathBuf, String> {
+pub(crate) fn manifest_path(version: &str, url: &str) -> Result<PathBuf, String> {
     if let Some(rest) = url.strip_prefix("../") {
         let (older, path) = rest.split_once('/').ok_or("bad older version URL")?;
         if version == "dev" || older == "dev" {

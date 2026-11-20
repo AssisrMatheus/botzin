@@ -285,10 +285,9 @@ the asset pipeline reads; `src/atlases.ts` types it.
   `0, 0, 0, 0`), packs by shelf (tallest first, then name, 1 px transparent gutter, power-of-two width) and writes
   `client/ui/atlas/<name>.webp` (lossless, INV-ASSETS-001) and `<name>.json` under `work/converted/`, never
   committed (INV-ORIGINALS-005). Same inputs give the same bytes. The step decodes each atlas and compares every
-  cell with its crop; a member with no source image, or a crop outside its image, fails by name. The dev server
-  serves the folder under `/__dev/ui/atlas/` (`apps/game/astro.config.mjs`, T-413) and the match HUD reads it there
-  (`shell/match-hud/atlases.ts`); release builds put it in the `ui/atlases` bundle, which a build reads
-  (`shell/match-hud/ui-bundle.ts`, T-424)
+  cell with its crop; a member with no source image, or a crop outside its image, fails by name. Release
+  builds put it in the `ui/atlases` bundle, which the match HUD reads through the app's assets base in development and
+  in a build (`shell/match-hud/atlases.ts`, `ui-bundle.ts`, T-424; `asset-pack push` fills `public/assets/`, T-427)
   ([`../game/engine/asset-bundles.md`](../game/engine/asset-bundles.md), `tooling/asset-pack/src/bundles.rs`). The weapon
   field question (T-409 Questions) changes only `keyOut` in `atlases.json`.
 

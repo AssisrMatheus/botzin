@@ -95,7 +95,7 @@ rendering of live text, not label art baked into an image. The manifest's value 
 control's profile), `GlyphText` in `packages/ui` draws it (`docs/specs/ui/components.md#glyph-text`), the containers
 load it from the dev server's `/__dev/gui-font/` route, and the string stays in the DOM for assistive technology.
 Labels and any message-localized string (the clock's unit `s`) stay vector text; a build has no route and draws the
-vector role; committed stories stay vector and reach the fonts only through the parity runner's `--original-glyphs`
+vector role; stories reach the fonts from Storybook's git-ignored `public/assets/`, by default since ADR 0043 (T-427; before it, only through the parity runner's `--original-glyphs`)
 (`docs/specs/ui/storybook.md#original-glyphs`). Why: it restores the mechanism the legacy shell had before the refactor
 (T-115 `apps/game/src/shell/hud/gui-text.tsx`, under which Score scored 100 and RoundTimer 91 to 96 against the
 original, `work/t-415-compare/report.md`), and the vector Ozone faces cannot rasterise the cache's dots (T-422 lab:

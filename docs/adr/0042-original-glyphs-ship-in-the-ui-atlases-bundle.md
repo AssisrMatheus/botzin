@@ -1,7 +1,13 @@
 # 0042. The original's HUD glyphs ship as an atlas in the `ui/atlases` bundle
 
-- **Status:** Proposed
+- **Status:** Proposed; Decisions 2 and 3 amended by [ADR 0043](0043-apps-serve-released-assets-from-public.md)
 - **Date:** 2026-11-20
+
+> **Amended by ADR 0043 (T-427, 2026-11-20).** Development reads the bundle too: the game's dev server and every
+> build read `ui/atlases` through the app's assets base, from the git-ignored `public/assets/` `asset-pack push` fills,
+> and the `/__dev/ui/atlas/` route is gone. Stories draw the original's glyphs by default from Storybook's own
+> `public/assets/`, which the built Storybook carries in its `dist/` (git-ignored); the parity runner's
+> `/assets/release/` mount and `--assets` are gone. The text below is the decision as first taken.
 
 ## Context
 

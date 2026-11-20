@@ -3,6 +3,10 @@
 // ADR 0042
 import { describe, expect, test } from 'bun:test';
 
+import {
+  assetsBaseOf,
+  assetsFolderUrl
+} from '../../engine/versions/build-versions.ts';
 import { loadUiBundle, UI_BUNDLE } from './ui-bundle.ts';
 
 const VERSION = '2026-11-20-8.17.45';
@@ -33,14 +37,16 @@ const GLYPHS = JSON.stringify({
  * A release folder served from memory: the index, the bundle's manifest and its files.
  * @param files the bundle's JSON files by name under `client/ui/atlas/`, each with a `.webp` beside it
  * @param change edits the manifest before it is served
- * @returns the fetch and the URLs it was asked for
+ * @param base the assets base folder URL the release sits under
+ * @returns the fetch, the URLs it was asked for and the files it serves
  */
 const release = (
   files: Readonly<Record<string, string>>,
   change: (manifest: { files: Record<string, unknown> }) => void = () =>
-    undefined
+    undefined,
+  base = BASE
 ) => {
-  const folder = `${BASE}${VERSION}/`;
+  const folder = `${base}${VERSION}/`;
   const listed: Record<string, unknown> = {};
   const served = new Map<string, string>();
   for (const [name, text] of Object.entries(files)) {
@@ -76,7 +82,7 @@ const release = (
   return {
     asked,
     io: {
-      base: BASE,
+      base,
       /** Answers from memory, 404 for anything else. */
       fetch: (url: string) => {
         asked.push(url);
@@ -88,7 +94,8 @@ const release = (
         );
       },
       version: VERSION
-    }
+    },
+    served
   };
 };
 
@@ -152,5 +159,68 @@ describe('loadUiBundle', () => {
     expect(await loadUiBundle({ ...io, fetch: fetchOther })).toBeInstanceOf(
       Error
     );
+  });
+});
+
+// spec: docs/specs/game/engine/asset-bundles.md#apps-public-assets-folder
+// T-427: the one seam that builds the assets URLs: the env's base, resolved against the page.
+describe('the assets base seam', () => {
+  const LAN_PAGE = 'http://192.168.18.27:4321/en/';
+
+  test('defaults to the app public folder on the page origin, so a page opened by LAN address reads that address', () => {
+    expect(assetsFolderUrl(assetsBaseOf({}), LAN_PAGE)).toBe(
+      'http://192.168.18.27:4321/assets/'
+    );
+    expect(
+      assetsFolderUrl(
+        assetsBaseOf({ PUBLIC_BOTZIN_ASSETS_BASE: '' }),
+        'http://127.0.0.1:4321/client/2026-11-20-8.30.1/'
+      )
+    ).toBe('http://127.0.0.1:4321/assets/');
+  });
+
+  test('another origin in the env makes every request of the bundle go there', async () => {
+    const base = assetsFolderUrl(
+      assetsBaseOf({
+        PUBLIC_BOTZIN_ASSETS_BASE: 'https://cdn.example.test/botzin'
+      }),
+      LAN_PAGE
+    );
+    expect(base).toBe('https://cdn.example.test/botzin/');
+    const { asked, io } = release(
+      { general: ATLAS, glyphs: GLYPHS, weapons: ATLAS },
+      () => undefined,
+      base
+    );
+    const bundle = await loadUiBundle(io);
+    if (bundle instanceof Error) throw bundle;
+    expect(bundle.glyphs.get('Ozone_24')?.sheets[0]?.url).toStartWith(base);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(
+      asked.every((url) => url.startsWith('https://cdn.example.test/botzin/'))
+    ).toBe(true);
+  });
+
+  test('a development page reads the dev pointer `asset-pack push` writes, through to the pushed version', async () => {
+    const base = assetsFolderUrl(assetsBaseOf({}), LAN_PAGE);
+    const { asked, io, served } = release(
+      { general: ATLAS, glyphs: GLYPHS, weapons: ATLAS },
+      () => undefined,
+      base
+    );
+    served.set(
+      `${base}dev/index.json`,
+      JSON.stringify({
+        assets: 'dev',
+        bundles: { [UI_BUNDLE]: `../${VERSION}/ui/atlases/manifest.json` }
+      })
+    );
+    const bundle = await loadUiBundle({ ...io, version: 'dev' });
+    if (bundle instanceof Error) throw bundle;
+    expect(asked[0]).toBe('http://192.168.18.27:4321/assets/dev/index.json');
+    expect(bundle.general?.url).toBe(
+      `http://192.168.18.27:4321/assets/${VERSION}/ui/atlases/client/ui/atlas/general.webp`
+    );
+    expect(bundle.glyphs.has('Ozone_24')).toBe(true);
   });
 });

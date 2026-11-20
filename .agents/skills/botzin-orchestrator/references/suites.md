@@ -23,6 +23,8 @@ From `apps/game` unless noted. Run on the real GPU; add `--swiftshader` only whe
 | waiting camera              | `bun run e2e/waiting-camera.ts`                                  | PASS                                  |
 | server-rendered island      | `pnpm --filter @botzin/game test:ssr` (builds, no browser)       | PASS on `/en/` and `/br/` (T-418)     |
 | production UI atlases       | `pnpm --filter @botzin/game test:prod-atlases` (release build, real GPU; needs `asset-pack atlas` + `bundle`) | `PASS prod-atlases`, no `/__dev/` (T-424) |
+| dev UI atlases              | `pnpm --filter @botzin/game test:dev-atlases` (dev server, a match, real GPU; needs `asset-pack push`) | `PASS dev-atlases`: `ui/atlases` through `/assets/dev/index.json`, glyph digits, no `/__dev/ui/atlas/` (T-427) |
+| Storybook glyphs (root)     | `pnpm --filter @botzin/storybook build`, then `... test:glyphs` (also `--url <origin>` for a running one) | `PASS storybook glyphs: 3/3` (T-427) |
 | map modes                   | `bun run e2e/run.ts --mode map-<stem>`, one per playable map     | each plays 2x2 to a verdict           |
 | original-data tests (root)  | `cargo test --workspace -- --ignored`                            | PASS                                  |
 | completion line (root)      | `pnpm lint && pnpm format:check && pnpm typecheck && pnpm test`  | PASS                                  |

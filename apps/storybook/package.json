@@ -44,6 +44,7 @@
     "snapshots:bless": "bun src/snapshots/cli.ts bless",
     "snapshots:parity": "bun src/snapshots/cli.ts parity",
     "test": "bun test src",
+    "test:glyphs": "bun src/snapshots/glyph-check.ts",
     "typecheck": "tsc --noEmit"
   },
   "type": "module",

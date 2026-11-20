@@ -29,6 +29,8 @@ pub mod paths;
 pub mod plan;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod produce;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod push;
 pub mod refs;
 pub mod report;
 pub mod script;
