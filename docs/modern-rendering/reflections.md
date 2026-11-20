@@ -330,7 +330,7 @@ weapon, station, plate, bridge and ship textures). Each class has a lever for it
 | `painted-metal`     | the bots (`player`, `BOT_G202`), weapons, drones, pickups, `dirigible`                 | 0.25   | 0.35      | clean painted metal panels with bare trim                               |
 | `plated-metal`      | `metalplate1/3/4/5`, `station`, `METWALL*`, `MRC_METWALL*`, `WALL_METAL_GREY`, `RIVETBOX`, `GROUND_METAL_01`, `GROUND_GRID`, `METAL_PLATEDARK`, `METAL_STITCH`, `METSUP01`, `M_BARRELSIDE` | 0.30   | 0.25      | smooth plates and panels                                                |
 | `painted-structure` | `pipe1`, `platform`, `chimney`, `CONTAINER_BROWN`                                      | 0.12   | 0.55      | dull scuffed paint over metal                                           |
-| `worn-metal`        | `ironbridge`, `steelship`, `metalplate2`, `metalrods`, `RUSTY_PLATES`, `CRUSTDOOR2`, `OLDPAINT1`, weapon `debris` | 0.04   | 0.85      | rust and weathering: nearly matte                                       |
+| `worn-metal`        | `ironbridge`, `steelship`, `metalplate2`, `metalrods`, `RUSTY_PLATES`, `CRUSTDOOR2`, `OLDPAINT1`, weapon `debris` | 0.02   | 0.95      | rust and weathering: matte but for a faint, rough sky tint (the owner's brief: worn or rusted metal matte or nearly so) |
 | `glass`             | `WIND-OWA`, `WIND-OWB`, `WINDOWS_METAL_GREEN`                                          | 0.60   | 0.05      | window panes; transparency untouched (the term only adds light)         |
 | `env-mapped`        | DTS materials without `NeverEnvMap` and no row (`wale`, `skins\base.lmale`)             | 0.20   | 0.30      | the original's own hint: a wet or painted sheen                         |
 | `matte`             | rock, wood, bones, foliage, brick, concrete, terrain, effects                          | 0      | —         | hand-painted diffuse                                                    |
@@ -359,12 +359,21 @@ normal target's alpha; the pass marches them from their own point and normal. Co
 `roughness`) and `ReflectiveSurface`. `createWater` keeps its Classic colour node and exposes `reflection.setReflection`:
 no hook puts that very node back; a hook adds `F x radiance` (Schlick at the hook's F0, the flat surface's up normal) in
 the linear domain, times the coverage, the Classic haze's `1 - haze` (0 haze under the Modern fog, which fogs the whole
-output) and the eye-above flag. Water and acid reflect; lava does not (`liquidReflects`, a Modern look choice).
+output) and the eye-above flag. Water and acid reflect; lava does not (`liquidReflects`, a Modern look choice): its
+surface is emissive molten rock under an opaque crust (world_4's `Magma_1` draws `lavapool` with `envMapUnderTexture
+lavapool` and no over-surface environment map, `docs/research/all-maps.md`), so a Fresnel sky term on it would read as
+water; its glow is the emissive phase's.
 
 **The feature.** `features/reflections.ts`, owned by the pipeline (`pipeline.setReflections`, the graphics settings'
 `reflections` step after `frame`; a scene attaches its surfaces and sky with `pipeline.reflections.attach`):
 
-- **Sky source.** `createSkyCube( size, far )`: a half-float `CubeRenderTarget` with mips and a `CubeCamera` that sees
+- **Sky source.** While Clouds quality is above `classic` (`clouds.kind` set, so `skySource` is `modern`), the
+  reflections sample the Modern sky and clouds' `skyCube` frame input (T-460: the sky and the clouds, linear
+  half float with box-filtered mips, the clouds' own cube, refreshed one face a frame) through `publishedSkyCube`. The
+  reflection step runs after the clouds step, and a Clouds quality change rebuilds the reflections over the new source.
+  The cube is scene-referred like the scene pass, and the reflection is added before the output transform (ADR 0051's
+  curve), so the reflected sky takes the same curve as the sky seen directly; the water then fogs its whole colour,
+  reflection included, as before. Otherwise `createSkyCube( size, far )`: a half-float `CubeRenderTarget` with mips and a `CubeCamera` that sees
   only layer 29, which the attached sky objects join (the map's Classic `sky.group`; the feature scene's dome). It
   renders on the level's first frame and every `skyRefreshFrames` frames. The sky phase hands its own cube through the same
   `SkyCubeSource` shape.
@@ -406,7 +415,15 @@ one page (`work/t-459/run2/feature-reflect/perf.<level>.json`), GPU frame p50 ag
 | `low`    | 0.377 ms  | +0.02 ms         | the sky cube's refresh (every 30 frames)                                        | 0              |
 | `medium` | 0.523 ms  | +0.17 ms         | march 0.085 ms (12 steps, 0.5 scale), pre-pass 0.021 ms                         | 0.2 ms         |
 | `high`   | 0.742 ms  | +0.38 ms         | march 0.179 ms (64 iterations, 0.5), pyramid about 0.09 ms, pre-pass 0.021 ms   | 0.4 ms         |
-| `ultra`  | 1.335 ms  | +0.98 ms         | march with materials 0.606 ms (128, full scale), planar 0.019 ms, pyramid and pre-pass at full scale | 1.0 ms |
+| `ultra`  | 1.335 ms  | +0.98 ms         | (first values: march with materials 0.606 ms at 128 and full scale, planar 0.019 ms); now 0.59 ms per pass sum, below | 1.0 ms |
+
+**Ultra re-measured (T-459 attempt 2).** Whole-frame deltas under vsync over-read `ultra` (+1.26 ms on the first final
+tree). From the Inspector's per-pass timestamps (p50, `work/t-459/run5` to `run8`, Clouds quality `high`): at the first
+values (scale 1, 128 iterations, planar 0.5) the march with the materials took 0.75 to 0.81 ms, the pyramid about
+0.25 to 0.39 ms, the pre-pass 0.07 to 0.10 ms and the planar pass 0.05 ms, 1.13 to 1.35 ms in all. Halving the
+iterations alone changed nothing (0.81 ms at 64): the march's cost is per pixel, not per iteration. `ultra` is now
+scale 0.75, 96 iterations, planar 0.25: march 0.33 ms, pyramid 0.20 ms, pre-pass 0.045 ms, planar 0.021 ms, **0.59 ms**
+(`run8`; an earlier run at scale 0.75 and 128 iterations read 1.01 ms on busier clocks).
 
 Every level is inside the page's budget. At `ultra` the march runs at full scale for the water and the marked
 reflective pixels together, so the material reflections cost no extra pass; the frame's largest share is the full-scale

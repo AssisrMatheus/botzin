@@ -4,8 +4,12 @@ import { createRegistry } from '@botzin/levers/registry';
 import { describe, expect, test } from 'bun:test';
 
 import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
+import { cameraTaste } from '../../renderer/camera-taste.ts';
 import { bindGraphicsLevers, graphicsLevers } from './graphics-levers.ts';
-import { createGraphicsSettings, readDeviceFacts } from './graphics-settings.ts';
+import {
+  createGraphicsSettings,
+  readDeviceFacts
+} from './graphics-settings.ts';
 
 /** A pipeline stand-in that records each feature switch. */
 const fakeTarget = () => {
@@ -53,15 +57,63 @@ describe('the graphics settings of a render stack', () => {
     const target = fakeTarget();
     const settings = createGraphicsSettings({ target });
 
-    // Clouds quality is not built yet (Shadow quality is, since T-454).
-    expect(settings.set('cloudsQuality', 'ultra')).toEqual([
-      { kind: 'not-built', setting: 'cloudsQuality', value: 'ultra' }
+    // Texture filtering is not built yet (Shadow quality is since T-454, Clouds quality since T-460).
+    expect(settings.set('textureFiltering', 'ultra')).toEqual([
+      { kind: 'not-built', setting: 'textureFiltering', value: 'ultra' }
     ]);
-    expect(settings.get('cloudsQuality')).toBe('ultra');
-    expect(settings.set('cloudsQuality', 'epic')).toBeInstanceOf(Error);
+    expect(settings.get('textureFiltering')).toBe('ultra');
+    expect(settings.set('textureFiltering', 'epic')).toBeInstanceOf(Error);
     expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
     expect(settings.get('bloomIntensity')).toBe(0);
-    expect(settings.get('cloudsQuality')).toBe('ultra');
+    expect(settings.get('textureFiltering')).toBe('ultra');
+  });
+
+  // spec: docs/modern-rendering/clouds.md#the-ladder
+  test('clouds quality reaches the target as the level technique; classic as none (T-460)', () => {
+    const clouds: unknown[] = [];
+    const settings = createGraphicsSettings({
+      target: {
+        ...fakeTarget(),
+        /** Records the clouds the settings ask for. */
+        setClouds: (next: unknown) => {
+          clouds.push(next);
+
+          return undefined;
+        }
+      }
+    });
+
+    settings.set('cloudsQuality', 'low');
+    settings.set('cloudsQuality', 'medium');
+    settings.set('cloudsQuality', 'high');
+    settings.set('cloudsQuality', 'classic');
+    expect(clouds).toEqual([
+      {
+        cubeSize: 64,
+        kind: 'layer',
+        mapSize: 1024,
+        marchSteps: 0,
+        temporal: false,
+        volumeSize: 0
+      },
+      {
+        cubeSize: 128,
+        kind: 'layer-march',
+        mapSize: 1024,
+        marchSteps: 0,
+        temporal: false,
+        volumeSize: 0
+      },
+      {
+        cubeSize: 128,
+        kind: 'slab-map',
+        mapSize: 1024,
+        marchSteps: 48,
+        temporal: false,
+        volumeSize: 512
+      },
+      undefined
+    ]);
   });
 
   test('the device facts come from the backend; a missing backend has no compute', () => {
@@ -70,7 +122,10 @@ describe('the graphics settings of a render stack', () => {
         backend: { compatibilityMode: false, isWebGPUBackend: true }
       })
     ).toEqual({ compatibility: false, compute: true });
-    expect(readDeviceFacts({})).toEqual({ compatibility: false, compute: false });
+    expect(readDeviceFacts({})).toEqual({
+      compatibility: false,
+      compute: false
+    });
   });
 });
 
@@ -131,5 +186,59 @@ describe('the graphics lever group and console commands', () => {
     expect(commands.list()).toHaveLength(SETTINGS.length);
     expect(commands.applyToAll('high')).not.toHaveProperty('error');
     expect(commands.report().length).toBeGreaterThan(0);
+  });
+});
+
+// spec: docs/modern-rendering/lens-effects.md
+describe('the output and lens settings (T-457)', () => {
+  test('they reach the lens after the frame, write the camera taste, and a refused lens puts everything back', () => {
+    const order: string[] = [];
+    let refuse = false;
+    const target = {
+      /** Records the switch. */
+      setFeatures: () => {
+        order.push('features');
+
+        return undefined;
+      },
+      /** Records the frame. */
+      setFrame: () => {
+        order.push('frame');
+
+        return undefined;
+      },
+      /** Records the lens; refuses it on demand. */
+      setLens: (lens: unknown) => {
+        order.push(`lens ${JSON.stringify(lens)}`);
+
+        return refuse ? new Error('refused') : undefined;
+      }
+    };
+    const settings = createGraphicsSettings({ target });
+
+    expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
+    expect(
+      settings.setMany({
+        cameraFov: 100,
+        cameraShake: 0.5,
+        depthEffects: 'high'
+      })
+    ).toEqual([]);
+    expect(order.slice(0, 2)).toEqual(['features', 'frame']);
+    expect(order[2]).toContain('"kind":"bokeh"');
+    expect(cameraTaste).toEqual({ horizontalFov: 100, shakeScale: 0.5 });
+    expect(settings.lens().dof).toEqual({ kind: 'bokeh', scale: 0.5 });
+
+    refuse = true;
+    order.length = 0;
+    expect(settings.set('cameraFov', 70)).toBeInstanceOf(Error);
+    // The frame and the features go back to the kept choice; the camera keeps its applied value.
+    expect(order.slice(-2)).toEqual(['frame', 'features']);
+    expect(cameraTaste.horizontalFov).toBe(100);
+    expect(settings.get('cameraFov')).toBe(100);
+
+    refuse = false;
+    expect(settings.applyToAll('classic')).toEqual([]);
+    expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
   });
 });

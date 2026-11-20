@@ -152,6 +152,27 @@ export const createSkyCube = (size: number, far: number): SkyCubeSource => {
   };
 };
 
+/**
+ * The Modern sky and clouds' cube (the `skyCube` frame input, T-460) as a source: it is the clouds feature's, which
+ * renders and disposes it (one face a frame, box-filtered mips, linear scene-referred half float, the same space as the
+ * scene pass, before the output curve of ADR 0051); this source only reads it.
+ */
+// spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
+export const publishedSkyCube = (texture: Texture): SkyCubeSource => {
+  const size = Math.max(1, texture.width);
+
+  return {
+    /** The published face size. */
+    describe: () => ({ size }),
+    /** Nothing to free: the clouds own the cube. */
+    dispose: () => undefined,
+    levels: Math.floor(Math.log2(size)) + 1,
+    /** Nothing to render: the clouds keep it current. */
+    refresh: () => undefined,
+    texture
+  };
+};
+
 /** Puts the sky objects on (or off) the sky cube's layer; the main camera still sees them on layer 0. */
 const tagSky = (objects: readonly Object3D[], on: boolean) => {
   for (const root of objects) {
@@ -683,7 +704,19 @@ const createInstance = (
 
   const far =
     'far' in camera && typeof camera.far === 'number' ? camera.far : 6000;
-  const cube = createSkyCube(setup.skyCubeSize ?? 64, far);
+  // The sky: the Modern sky and clouds' published cube (T-460) while Clouds quality is above `classic`, else a cube of
+  // the map's painted sky rendered here.
+  let cube: SkyCubeSource;
+
+  if (setup.skySource === 'modern') {
+    const published = inputs.require('skyCube');
+
+    if (published instanceof Error) return published;
+    cube = publishedSkyCube((published as TextureNode).value);
+  } else {
+    cube = createSkyCube(setup.skyCubeSize ?? 64, far);
+  }
+
   const f0 = uniform(reflectionTuning.fresnelF0).setGroup(renderGroup);
   const roughness = uniform(reflectionTuning.roughness).setGroup(renderGroup);
   const debugView = uniform(reflectionTuning.debugView).setGroup(renderGroup);
@@ -707,6 +740,9 @@ const createInstance = (
       : new NodeMaterial();
   const quad =
     marchMaterial === undefined ? undefined : new QuadMesh(marchMaterial);
+
+  // Named for the Inspector's per-pass timestamps (`perf.snapshot().gpu.passes`).
+  if (quad !== undefined) quad.name = `reflections: march ${String(plan.march)}`;
 
   if (marchMaterial !== undefined && plan.march !== null) {
     marchMaterial.name = `reflections.march.${plan.march}`;
@@ -853,7 +889,7 @@ const createInstance = (
     screen: plan.materialsMarch
   };
 
-  tagSky(sky, true);
+  if (setup.skySource === 'classic') tagSky(sky, true);
 
   return {
     /** The built pieces and their sizes. */
@@ -866,14 +902,14 @@ const createInstance = (
       maxSteps: u.maxSteps.value,
       planar: planar === undefined ? null : { scale: setup.planarScale },
       planeY: planeY.value,
-      skyCube: cube.describe(),
+      skyCube: { ...cube.describe(), source: setup.skySource },
       skyObjects: sky.length,
       skyRefreshes: refreshes,
       technique: setup.technique
     }),
     /** Frees the cube, the march target and material, the planar targets and the driver. */
     dispose: () => {
-      tagSky(sky, false);
+      if (setup.skySource === 'classic') tagSky(sky, false);
       cube.dispose();
       marchTarget?.dispose();
       marchMaterial?.dispose();

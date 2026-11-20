@@ -65,16 +65,22 @@ type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
 /** Every feature scene, by its `?feature=` name: its code is fetched only when a page asks for it. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const featureModules = {
+  /** A crease, an overhang and close props on a terrain block under an overcast sky (the ambient phase, T-458). */
+  ambient: () => import('./ambient.ts'),
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
   caster: () => import('./caster.ts'),
   /** A sightline over a height drop and a water body, with probe panels (the Modern fog phase, T-455). */
   fog: () => import('./fog.ts'),
+  /** Checker boards at three depths, glowing spheres and a circling block (the output and lens phase, T-457). */
+  lens: () => import('./lens.ts'),
   /** Still water under a bright sky, a pole, a bot and metal and glass on the shore (the Modern reflection phase, T-459). */
   reflect: () => import('./reflect.ts'),
   /** Thin high-contrast geometry and alpha-tested grilles against the sky, with a camera pan lever (T-456, anti-aliasing). */
   resolve: () => import('./resolve.ts'),
   /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
-  shadows: () => import('./shadows.ts')
+  shadows: () => import('./shadows.ts'),
+  /** Open sky over a flat ground and a tall column under the map's sun (the Modern sky and clouds phase, T-460). */
+  sky: () => import('./sky.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */

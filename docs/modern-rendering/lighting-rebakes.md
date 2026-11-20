@@ -1,6 +1,7 @@
 # Lighting rebakes
 
-> **Status:** Planned
+> **Status:** Scheduler and entries 8 and 11 built (T-458, "Ambient as built"); the other entries arrive with their
+> phases
 
 How the Modern preset keeps its baked lighting current when the lighting changes during a match: what is static,
 what changes and how a change arrives, which bakes each change invalidates, how a rebake is debounced, spread over
@@ -214,6 +215,24 @@ stays RGBA16F.
 7. **No simulation coupling.** A replay's state hashes are identical with Modern on and off, with ten `SetSky`
    changes in the debug log (the existing determinism check).
 
+## Ambient as built (T-458)
+
+ADR 0028 as reviewed (conditions D1-D5). `features/lighting-rebake.ts` is the scheduler and `LIGHTING_DEPENDENTS` (the
+whole table as data, with the task that built each row); `features/ambient.ts` registers entries 8 (sky ambient, CPU:
+projects the sky source, anchors it, interpolates the 27 coefficients in place during the blend) and 11 (static sun
+shadow, GPU: 4,096-texel chunks into the target buffer, `previous = display` at the blend's start, then
+`display = mix( previous, target, t )` per frame by one compute pass).
+
+- **Events.** Until the simulation's sky block exists (M-19), the ambient compares the sun's direction and colour and
+  the mission ambient with the last frame's (six compares) and raises `Sun` or `AmbientLook`; the `sky` levers move
+  exactly those. An `ambient` lever that changes a bake raises its bit from its write (`TUNING_EFFECT`); no `rebake`
+  apply value was added to `packages/levers` (D1).
+- **Scheduler.** As specified, plus D4: a start forced by `maxWaitMs` is not cancelled. The budget's chunk estimate is
+  calibrated from the load bake's wall time to `onSubmittedWorkDone`. The load bake and a level change run every chunk
+  at once (`runNow`) and show the result with no blend.
+- **Not built:** entries 1-7, 9, 10, 12-16 (their phases); the sky block source; production builds carry no levers,
+  and the scheduler runs on the source defaults there.
+
 ## Owner answers (2026-11-14)
 
 1. **Latency in competitive play: accepted.** Each peer draws a lighting change when its own bake finishes, within
@@ -224,3 +243,9 @@ stays RGBA16F.
    changing any of the inputs (sun, moon, extra lights, sky look), with no code change outside the new event's own
    sim field and its input bits. Each event still becomes a hashed field of the simulation's sky block when it is
    designed; the `Lights` and `SkyLook` bits stay reserved for them.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/lighting-rebake.ts` the scheduler, `LIGHTING_DEPENDENTS` and the `rebake`
+  levers
+- `apps/game/src/render-kit/stack/features/ambient.ts` entries 8 and 11 and the change events

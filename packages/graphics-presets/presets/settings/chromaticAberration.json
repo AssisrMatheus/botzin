@@ -1,12 +1,12 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": false,
+  "built": true,
   "cite": {
     "classic": "The original has no lens effects: docs/adr/0015-renderer-pipeline-seams.md Decision 4 (identity output)",
-    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal"
+    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); off; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): on, the lens stage (copy plus one quad) about 0.5 to 1.0 ms",
+    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); off; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): on, the lens stage (copy plus one quad) about 0.5 to 1.0 ms",
+    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); off; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): on, the lens stage (copy plus one quad) about 0.5 to 1.0 ms",
+    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); off; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): on, the lens stage (copy plus one quad) about 0.5 to 1.0 ms"
   },
   "control": "toggle",
   "id": "chromaticAberration",

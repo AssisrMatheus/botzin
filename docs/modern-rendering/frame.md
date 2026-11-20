@@ -61,10 +61,12 @@ So the Modern frame is: **shadow maps, pre-pass, screen-space inputs, one forwar
                                    bolt, additive, after them
   7b water reflection screen-space march over the water area, sky or planar fallback full-screen quad
   8  light shafts      medium only: shadow-map march, blur, depth-aware add         full-screen quads
-  9  resolve           temporal AA or temporal upscale to output size               full-screen quad
+  9  resolve           T-456's one stage: TRAA/TAAU, or FSR 1 then FXAA/SMAA, then  full-screen quads
+                       RCAS, to output size; then depth of field · motion blur (T-457) quads, half-size blurs
  10  bloom             on the emissive attachment                                   mip chain
  11  output            tone curve (exposure, saturation, curve) + sRGB encode        full-screen quad
- 12  display           colour grade (3D LUT) · FXAA (spatial AA) · sharpen           full-screen quad
+ 12  display           debug colour grade (3D LUT) · lens (T-457) · debug frame view full-screen quad
+     canvas HUD        the overlay layers (radar, wind compass), after `display`     same quad
      HUD               DOM, above the canvas (ADR 0018 Decision 4): never in this pipeline
 ```
 
@@ -77,20 +79,21 @@ frame is step 7, 11 and nothing else, which is the Classic frame.
 
 ### Where each step comes from
 
-| Step             | Reference frame does                                                                                                              | three.js r186 piece                                            | Feature page                                             |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| 1 probe GI       | Probes baked against the static BVH at load and per lighting change (ADR 0027, 0028); per frame only the gather in the scene pass | TSL compute with `three-mesh-bvh/webgpu`                       | [`global-illumination.md`](global-illumination.md)       |
-| light buffer     | Point lights as screen rectangles, additive, before the forward pass                                                              | an instanced `NodeMaterial` draw                               | [`lighting-shadows.md`](lighting-shadows.md)             |
-| 2 shadow maps    | Four cascades in one depth array                                                                                                  | `CSMShadowNode` or `SunLight` (`three-csm`, `three-sun-light`) | [`lighting-shadows.md`](lighting-shadows.md)             |
-| 3 fog volume     | All fog and shafts: 320x144x192 cubic-sliced volume over 5 km, 4 dispatches, full-screen apply                                    | `Storage3DTexture` + TSL compute; no ready node                | [`volumetrics.md`](volumetrics.md)                       |
-| 4 pre-pass       | Depth + normals, 316 draws, before anything else                                                                                  | `pass()` with `setMRT( mrt( { output: normalView } ) )`        | this page                                                |
-| 5 AO             | Deinterleaved half-resolution AO with edge-aware blur                                                                             | `ssao()`, `ao()`, `ssgi()`                                     | [`ambient-occlusion.md`](ambient-occlusion.md)           |
-| 6, 7b reflection | Screen-space rays over a min/max depth pyramid, sky-cube fallback; no planar pass                                                 | a TSL march; `reflector()` on `ultra`                          | [`reflections.md`](reflections.md)                       |
-| 7 scene pass     | One forward pass, half-float colour                                                                                               | `pass()` + `contextNode`                                       | every page                                               |
-| 8 light shafts   | None separate: shafts come from the volume; a radial-blur mask is built and unused                                                | `godrays()` + `bilateralBlur()` + `depthAwareBlend()`          | [`volumetrics.md`](volumetrics.md)                       |
-| 9 resolve        | Spatial upscale and sharpen; no temporal accumulation                                                                             | `traa()`, `taau()`, `fsr1()`                                   | [`temporal-aa.md`](temporal-aa.md)                       |
-| 10 bloom         | Six-level down and up chain in a packed float format                                                                              | `bloom()` (built, T-132)                                       | (built)                                                  |
-| 11 output        | One tone-curve pass                                                                                                               | `renderOutput()`                                               | [`roadmap.md`](roadmap.md), "Decisions that need an ADR" |
+| Step             | Reference frame does                                                                                                              | three.js r186 piece                                            | Feature page                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------- |
+| 1 probe GI       | Probes baked against the static BVH at load and per lighting change (ADR 0027, 0028); per frame only the gather in the scene pass | TSL compute with `three-mesh-bvh/webgpu`                       | [`global-illumination.md`](global-illumination.md) |
+| light buffer     | Point lights as screen rectangles, additive, before the forward pass                                                              | an instanced `NodeMaterial` draw                               | [`lighting-shadows.md`](lighting-shadows.md)       |
+| 2 shadow maps    | Four cascades in one depth array                                                                                                  | `CSMShadowNode` or `SunLight` (`three-csm`, `three-sun-light`) | [`lighting-shadows.md`](lighting-shadows.md)       |
+| 3 fog volume     | All fog and shafts: 320x144x192 cubic-sliced volume over 5 km, 4 dispatches, full-screen apply                                    | `Storage3DTexture` + TSL compute; no ready node                | [`volumetrics.md`](volumetrics.md)                 |
+| 4 pre-pass       | Depth + normals, 316 draws, before anything else                                                                                  | `pass()` with `setMRT( mrt( { output: normalView } ) )`        | this page                                          |
+| 5 AO             | Deinterleaved half-resolution AO with edge-aware blur                                                                             | `ssao()`, `ao()`, `ssgi()`                                     | [`ambient-occlusion.md`](ambient-occlusion.md)     |
+| 6, 7b reflection | Screen-space rays over a min/max depth pyramid, sky-cube fallback; no planar pass                                                 | a TSL march; `reflector()` on `ultra`                          | [`reflections.md`](reflections.md)                 |
+| 7 scene pass     | One forward pass, half-float colour                                                                                               | `pass()` + `contextNode`                                       | every page                                         |
+| 8 light shafts   | None separate: shafts come from the volume; a radial-blur mask is built and unused                                                | `godrays()` + `bilateralBlur()` + `depthAwareBlend()`          | [`volumetrics.md`](volumetrics.md)                 |
+| 9 resolve        | Spatial upscale and sharpen; no temporal accumulation                                                                             | `traa()`, `taau()`, `fsr1()`                                   | [`temporal-aa.md`](temporal-aa.md)                 |
+| 10 bloom         | Six-level down and up chain in a packed float format                                                                              | `bloom()` (built, T-132)                                       | (built)                                            |
+| 11 output        | One tone-curve pass                                                                                                               | `renderOutput()` after the ADR 0051 curve                      | [`lens-effects.md`](lens-effects.md)               |
+| 9, 12 lens       | None (no depth of field, motion blur or lens effects in the captures)                                                             | `dof()`, `gaussianBlur()`, own TSL stages                      | [`lens-effects.md`](lens-effects.md)               |
 
 ## Buffers
 
@@ -229,8 +232,19 @@ Decision 5).
 
 **The scene pass.** It is the HDR half-float pass it was (r187 `PassNode` default type), now named `scene` for the
 Inspector, with one MRT node per attachment set (`output` alone, `+ emissive`, `+ velocity`, both), each made once and
-kept, so a switch never leaves a render context behind. The output transform is unchanged (`renderOutput`, identity
-tone curve; the tone curve is T-457).
+kept, so a switch never leaves a render context behind. The output transform is `renderOutput` with the identity
+operator; a real-time frame runs the ADR 0051 curve before it (T-457, [`lens-effects.md`](lens-effects.md)).
+
+**Order inside a slot and the canvas HUD (T-457).** A stage may carry an `order` (default 0; `pipeline-stages.ts`):
+inside a slot stages run by order, then by insertion, so the resolve (0), depth of field (1) and motion blur (2) share
+`resolve`, and the lens (10) and the debug frame view (20) come after anything else in `display`. The merged order
+(T-454 to T-457): `scene` (shadows, fog and the lighting context inside it) → `resolve`: T-456's resolve stage (TRAA or
+TAAU; or FSR 1, FXAA or SMAA; then RCAS, all in linear HDR) → depth of field → motion blur → `bloom` → `output`
+(the ADR 0051 curve, then the sRGB encode) → `display`: the debug grade → the lens → the debug frame view → the canvas
+HUD overlay layers → the canvas. The spatial AA stays in `resolve`, before bloom, as T-456 built it, so the HUD is
+never anti-aliased, graded or lensed. The overlay layers
+of the canvas HUD are composited over the result of the last slot, no longer inside the `output` stage, so a `display`
+effect never bends the HUD; with no `display` stage the graph is the one it was.
 
 **The pre-pass and the pyramid run only while read.** three.js renders a pass node from the graph that holds it, so the
 pre-pass draws when a reader of its textures is in the frame's graph, and the pyramid node runs its kernels in its
@@ -448,13 +462,13 @@ Taken from ADR 0018 Decisions 3, 5 and 6, so a feature page lists only what it a
 ## Covers
 
 - `apps/game/src/render-kit/stack/frame-setup.ts` which backbone pieces a resolved mix builds, and the frame inputs
-- `apps/game/src/render-kit/stack/pipeline.ts` `setFrame`, `frameInputs`, `setFrameView`
+- `apps/game/src/render-kit/stack/pipeline.ts` `setFrame`, `frameInputs`, `setFrameView`, the overlay layers after `display`
 - `apps/game/src/render-kit/stack/features/pre-pass.ts` the pre-pass
 - `apps/game/src/render-kit/stack/features/depth-pyramid.ts` the min/max depth pyramid
 - `apps/game/src/render-kit/stack/features/frame-view.ts` the debug views of the frame inputs
 - `apps/game/src/render-kit/stack/features/render-objects.ts` releasing a dropped MRT context's render objects
 - `apps/game/src/render-kit/stack/features/scene-pass.ts` the scene pass's attachment sets
 - `apps/game/src/render-kit/stack/realtime-lambert.ts` the real-time lighting model
-- `apps/game/src/render-kit/stack/pipeline-stages.ts` the slots, `resolve` among them
+- `apps/game/src/render-kit/stack/pipeline-stages.ts` the slots, `resolve` among them, and the order inside a slot
 - `apps/game/src/render-kit/stack/lighting-contributions.ts` the `lighting` seam's contribution list and merge order
 - `apps/game/src/render-kit/stack/features/feature.ts` the feature contract and `LightingFeatureInstance`

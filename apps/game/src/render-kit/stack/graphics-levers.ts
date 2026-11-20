@@ -15,7 +15,13 @@ import { defineLevers } from '@botzin/levers/schema';
 import type { EngineLevers } from '../../engine/engine.ts';
 import type { GraphicsSettings } from './graphics-settings.ts';
 
+import {
+  ambientLevers,
+  type AmbientTuning
+} from './features/ambient-params.ts';
+import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
+import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
 import {
   reflectionLevers,
   type ReflectionTuning,
@@ -299,11 +305,79 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof reflectionLevers.spec>>[1]
   );
 
+  // The `ambient` and `rebake` groups (T-458): the Modern ambient's look and bake values and the scheduler's.
+  const ambient = settings.ambient();
+  const unbindAmbient =
+    ambient === undefined
+      ? undefined
+      : binder.bind(
+          ambientLevers,
+          Object.fromEntries(
+            Object.keys(ambientLevers.spec).map((key) => [
+              key,
+              {
+                /** The value now. */
+                read: () => ambient.tuning()[key as keyof AmbientTuning],
+                /** Writes the value; the controller applies it (a uniform, a rebake or a BVH rebuild). */
+                write: (value: unknown) => {
+                  ambient.setTuning({
+                    [key]: key === 'cutouts' ? String(value) : Number(value)
+                  });
+                }
+              }
+            ])
+          ) as Parameters<typeof binder.bind<typeof ambientLevers.spec>>[1]
+        );
+  const unbindRebake =
+    ambient === undefined
+      ? undefined
+      : binder.bind(
+          rebakeLevers,
+          Object.fromEntries(
+            Object.keys(rebakeLevers.spec).map((key) => [
+              key,
+              {
+                /** The value now. */
+                read: () => ambient.rebakeTuning()[key as keyof RebakeTuning],
+                /** Writes the scheduler's live value. */
+                write: (value: unknown) => {
+                  ambient.setRebakeTuning({
+                    [key]: key === 'trace' ? value === true : Number(value)
+                  });
+                }
+              }
+            ])
+          ) as Parameters<typeof binder.bind<typeof rebakeLevers.spec>>[1]
+        );
+
+  // The `clouds` group (T-460): the Modern clouds' look values, read each frame by the built clouds; reset on unbind.
+  Object.assign(cloudsTuning, cloudsLevers.defaults);
+  const unbindClouds = binder.bind(
+    cloudsLevers,
+    Object.fromEntries(
+      Object.keys(cloudsLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => cloudsTuning[key as keyof typeof cloudsTuning],
+          /** Writes the value; the clouds read it on the next frame (a shape lever re-bakes). */
+          write: (value: unknown) => {
+            cloudsTuning[key as keyof typeof cloudsTuning] = Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof cloudsLevers.spec>>[1]
+  );
+
   return () => {
     unbindReflections();
+    unbindAmbient?.();
+    unbindRebake?.();
     unbindResolve();
     unbindGraphics();
     unbindFrame();
     unbindShadows?.();
+    unbindClouds();
+    Object.assign(cloudsTuning, cloudsLevers.defaults);
   };
 };

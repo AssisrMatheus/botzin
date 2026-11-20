@@ -54,6 +54,11 @@ const GI_PROBE_PARAMS = [
   'gi.raysPerProbe',
   'gi.storage'
 ] as const;
+const SKY_VISIBILITY_PARAMS = [
+  'skyVisibility.bend',
+  'skyVisibility.rays',
+  'skyVisibility.resolution'
+] as const;
 const FOG_VOLUME_PARAMS = [
   'fog.volumeGrid',
   'fog.volumeHistory',
@@ -131,6 +136,40 @@ export const RULES: readonly Rule[] = [
       }
     },
     writes: GI_PROBE_PARAMS
+  },
+  {
+    id: 'ambient-needs-realtime-lighting',
+    reason:
+      'The sky ambient, sky visibility and screen-space AO scale the real-time ambient term; Classic baked lighting has none (T-458)',
+    /** Applies the rule (see `reason`). */
+    run: (params, set) => {
+      if (params.get('lighting.model') === 'realtime') return;
+
+      if (params.get('ambient.model') !== 'classic') {
+        set('ambient.model', 'classic');
+      }
+
+      if (params.get('skyVisibility.enabled') === true) {
+        set('skyVisibility.enabled', false);
+        for (const param of SKY_VISIBILITY_PARAMS) set(param, null);
+      }
+
+      if (params.get('ao.kind') !== null) {
+        set('ao.kind', null);
+        set('ao.samples', null);
+        set('ao.scale', null);
+        set('ao.multiBounce', false);
+      }
+    },
+    writes: [
+      'ambient.model',
+      'skyVisibility.enabled',
+      ...SKY_VISIBILITY_PARAMS,
+      'ao.kind',
+      'ao.samples',
+      'ao.scale',
+      'ao.multiBounce'
+    ]
   },
   {
     id: 'compute-unusable',

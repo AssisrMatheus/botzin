@@ -81,3 +81,25 @@ test('required stages stay on, unknown and duplicate ids are errors', () => {
     { enabled: true, id: 'output', required: true, slot: 'output' }
   ]);
 });
+
+// spec: docs/modern-rendering/lens-effects.md#reasoning
+test('inside a slot, stages run by order and then by insertion (T-457)', () => {
+  const stages = createStageList<string, null>();
+
+  for (const stage of [
+    mark('scene', 'scene'),
+    { ...mark('motion-blur', 'resolve'), order: 2 },
+    { ...mark('dof', 'resolve'), order: 1 },
+    mark('taau', 'resolve'),
+    { ...mark('lens', 'display'), order: 10 },
+    mark('fxaa', 'display'),
+    mark('grade', 'display'),
+    mark('output', 'output')
+  ]) {
+    expect(stages.add(stage)).toBeUndefined();
+  }
+
+  expect(stages.compose('', null)).toBe(
+    '>scene>taau>dof>motion-blur>output>fxaa>grade>lens'
+  );
+});

@@ -54,8 +54,11 @@ describe('the frame backbone a mix builds', () => {
 
   test('the pre-pass takes its largest consumer scale; the pyramid only for the pyramid reflection march', () => {
     expect(frameOf({ aoQuality: 'low' }).prePassScale).toBeNull();
-    expect(frameOf({ aoQuality: 'medium' })).toEqual({
+    // AO needs the real-time lighting model (T-458, `ambient-needs-realtime-lighting`).
+    expect(frameOf({ aoQuality: 'medium' }).prePassScale).toBeNull();
+    expect(frameOf({ aoQuality: 'medium', shadowQuality: 'low' })).toEqual({
       ...CLASSIC_FRAME,
+      lightingModel: 'realtime',
       prePassScale: 0.5
     });
     expect(frameOf({ reflectionQuality: 'low' }).prePassScale).toBeNull();
@@ -68,14 +71,15 @@ describe('the frame backbone a mix builds', () => {
       depthPyramid: true,
       prePassScale: 0.5
     });
+    // T-459 attempt 2: Reflection quality ultra marches at 0.75 (its per-pass budget).
     expect(frameOf({ reflectionQuality: 'ultra' })).toEqual({
       ...CLASSIC_FRAME,
       depthPyramid: true,
-      prePassScale: 1
+      prePassScale: 0.75
     });
     expect(
       frameOf({ aoQuality: 'medium', reflectionQuality: 'ultra' }).prePassScale
-    ).toBe(1);
+    ).toBe(0.75);
   });
 
   test('velocity follows a temporal anti-aliasing or a motion blur above 0', () => {

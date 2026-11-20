@@ -29,6 +29,11 @@ export type ReflectionSetup = {
   readonly scale: null | number;
   /** The sky cube's face size in texels; `null` in Classic. */
   readonly skyCubeSize: null | number;
+  /**
+   * Where the sky the reflection falls back to comes from: `modern`, the Modern sky and clouds' `skyCube` frame input
+   * (T-460) while Clouds quality is above `classic`; `classic`, a cube of the map's painted sky this feature renders.
+   */
+  readonly skySource: 'classic' | 'modern';
   readonly technique: ReflectionTechnique;
 };
 
@@ -41,6 +46,7 @@ export const CLASSIC_REFLECTIONS: ReflectionSetup = {
   planarScale: null,
   scale: null,
   skyCubeSize: null,
+  skySource: 'classic',
   technique: 'classic'
 };
 
@@ -80,6 +86,10 @@ export const reflectionSetupOf = (
       ? Math.min(1, positive(params['reflections.scale']) ?? 0.5)
       : null,
     skyCubeSize: Math.floor(positive(params['reflections.skyCubeSize']) ?? 64),
+    skySource:
+      typeof params['clouds.kind'] === 'string' && params['clouds.kind'] !== 'classic'
+        ? 'modern'
+        : 'classic',
     technique
   };
 };
@@ -118,7 +128,8 @@ export const sameReflections = (
   left.scale === right.scale &&
   left.maxSteps === right.maxSteps &&
   left.planarScale === right.planarScale &&
-  left.skyCubeSize === right.skyCubeSize;
+  left.skyCubeSize === right.skyCubeSize &&
+  left.skySource === right.skySource;
 
 /**
  * Whether a change rebuilds the feature (reflections.md, "Parameters": the technique, the scales and the cube size are
@@ -131,7 +142,8 @@ export const reflectionsNeedRebuild = (
   previous.technique !== next.technique ||
   previous.scale !== next.scale ||
   previous.planarScale !== next.planarScale ||
-  previous.skyCubeSize !== next.skyCubeSize;
+  previous.skyCubeSize !== next.skyCubeSize ||
+  previous.skySource !== next.skySource;
 
 /** Schlick's Fresnel at `cosTheta` (the cosine between the view direction and the normal) for `f0`. */
 // spec: docs/modern-rendering/reflections.md#what-the-water-shader-gets

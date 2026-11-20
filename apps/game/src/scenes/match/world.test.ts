@@ -123,7 +123,8 @@ const rig = (events: Events, failing?: Failing) => {
     },
     objects: [new Object3D()],
     /** Fake: the reflection parts (T-459). */
-    reflections: { sky: [], surfaces: [] }
+    reflections: { sky: [], surfaces: [] },
+    tuning: { sky: { layers: { box: true, clouds: true } } }
   };
   /** Fake: group. */
   const group = (name: string) => {
@@ -198,6 +199,8 @@ const rig = (events: Events, failing?: Failing) => {
 
       return {
         fog: {
+          /** Fake: the fog colour, linear (T-458: the ambient's horizon). */
+          colorLinear: { b: 0.5, g: 0.5, r: 0.5 },
           /** Fake: hazeInto. */
           hazeInto: () => undefined,
           modern: {
@@ -224,7 +227,11 @@ const rig = (events: Events, failing?: Failing) => {
             features.push(next);
 
             return refuse.setFeatures;
-          }
+          },
+          /** Fake: setSkyHost (T-460). */
+          setSkyHost: () => undefined,
+          /** Fake: setStaticWorld (T-458). */
+          setStaticWorld: () => undefined
         }
       };
     },

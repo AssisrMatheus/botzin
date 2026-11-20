@@ -42,6 +42,22 @@ export const scenePassFeature = {
     // Classic uses the same four samples as the renderer used before the preset.
     const scenePass = pass(scene, camera, { samples: params.msaaSamples });
     scenePass.updateBeforeType = NodeUpdateType.RENDER;
+    // One scene draw per pipeline render (T-457). With `RENDER`, three.js draws the pass again for every
+    // `renderer.render` whose material reads one of its textures, and an effect that renders its own quads over the pass
+    // (bloom's mip chain over `emissive`, depth of field's CoC over the view Z) drew the whole scene again: two draws
+    // per frame with bloom on, five with the bokeh depth of field (measured, `work/t-457/`). The pipeline marks the pass
+    // fresh before each of its renders (`markFresh`), so a readback's render in the same animation frame still draws
+    // the scene anew, and every other render in that pipeline render reuses the drawn targets.
+    let fresh = true;
+    const drawScene = scenePass.updateBefore.bind(scenePass);
+
+    /** Draws the scene once after each `markFresh`. */
+    scenePass.updateBefore = (frame: Parameters<typeof drawScene>[0]) => {
+      if (!fresh) return undefined;
+      fresh = false;
+
+      return drawScene(frame);
+    };
     // The Inspector's Performance tab labels the pass's row with this (`PassNode.js` `updateBefore`, r187; frame.md
     // "Measuring"). A label only: the graph and the frame are the same.
     scenePass.name = 'scene';
@@ -170,6 +186,10 @@ export const scenePassFeature = {
       dispose: () => {
         if (!disposed) scenePass.dispose();
         disposed = true;
+      },
+      /** Lets the next render draw the scene (once); the pipeline calls it before each of its renders. */
+      markFresh: () => {
+        fresh = true;
       },
       /** The pass owns one render target until it is disposed. */
       ownedResources: () => (disposed ? 0 : 1),

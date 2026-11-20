@@ -52,8 +52,12 @@ describe('the settings resolver', () => {
   });
 
   test('a setting whose feature is not built is accepted, resolved and reported as not built', () => {
-    // Shadow quality is built since T-454; clouds quality is not yet.
-    const result = resolved({ bloomIntensity: 0.5, cloudsQuality: 'high', shadowQuality: 'high' });
+    // Shadow quality is built since T-454, clouds quality since T-460; texture filtering is not yet (wave C).
+    const result = resolved({
+      bloomIntensity: 0.5,
+      shadowQuality: 'high',
+      textureFiltering: 'high'
+    });
 
     expect(result.params['shadows.cascades']).toBe(3);
     expect(result.preset.lighting).toEqual({
@@ -61,7 +65,7 @@ describe('the settings resolver', () => {
       shadows: { cascades: 3, mapSize: 2048 }
     });
     expect(result.report).toEqual([
-      { kind: 'not-built', setting: 'cloudsQuality', value: 'high' }
+      { kind: 'not-built', setting: 'textureFiltering', value: 'high' }
     ]);
   });
 
@@ -137,12 +141,21 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
   });
 
   test('GTAO without a temporal anti-aliasing becomes SSAO', () => {
-    const result = resolved({ antiAliasing: 'medium', aoQuality: 'high' });
+    // On the real-time lighting model (Shadow quality above `classic`): AO needs it (`ambient-needs-realtime-lighting`).
+    const result = resolved({
+      antiAliasing: 'medium',
+      aoQuality: 'high',
+      shadowQuality: 'medium'
+    });
 
     expect(result.params['ao.kind']).toBe('ssao');
     expect(byRule(result.report, 'gtao-needs-temporal')).toHaveLength(1);
     expect(
-      resolved({ antiAliasing: 'high', aoQuality: 'high' }).params['ao.kind']
+      resolved({
+        antiAliasing: 'high',
+        aoQuality: 'high',
+        shadowQuality: 'medium'
+      }).params['ao.kind']
     ).toBe('gtao');
   });
 
@@ -151,10 +164,44 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
 
     expect(result.params['gi.kind']).toBeNull();
     expect(result.params['gi.probeSpacing']).toBeNull();
-    expect(result.params['skyVisibility.enabled']).toBe(true);
+    // T-458: the sky ambient and sky visibility go with it (`ambient-needs-realtime-lighting`, below).
+    expect(result.params['skyVisibility.enabled']).toBe(false);
     expect(byRule(result.report, 'gi-probes-need-realtime-sun')).toHaveLength(
       6
     );
+  });
+
+  // T-458: the ambient phase draws only on the real-time lighting model.
+  test('the sky ambient, sky visibility and AO over Classic baked lighting turn off', () => {
+    const result = resolved({
+      antiAliasing: 'high',
+      aoQuality: 'high',
+      giQuality: 'medium',
+      shadowQuality: 'classic'
+    });
+
+    expect(result.params['ambient.model']).toBe('classic');
+    expect(result.params['skyVisibility.enabled']).toBe(false);
+    expect(result.params['skyVisibility.rays']).toBeNull();
+    expect(result.params['ao.kind']).toBeNull();
+    expect(result.params['ao.multiBounce']).toBe(false);
+    expect(result.params['prePass.scale']).toBeNull();
+    expect(
+      byRule(result.report, 'ambient-needs-realtime-lighting').length
+    ).toBeGreaterThan(0);
+
+    const realtime = resolved({
+      antiAliasing: 'high',
+      aoQuality: 'high',
+      giQuality: 'medium',
+      shadowQuality: 'medium'
+    });
+
+    expect(realtime.params['ambient.model']).toBe('sh');
+    expect(realtime.params['ao.kind']).toBe('gtao');
+    expect(
+      byRule(realtime.report, 'ambient-needs-realtime-lighting')
+    ).toHaveLength(0);
   });
 
   test('no usable compute: probes off, the fog volume becomes the march, rain streaks become the composite', () => {
@@ -245,6 +292,7 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
       'traa-with-render-scale',
       'gtao-needs-temporal',
       'gi-probes-need-realtime-sun',
+      'ambient-needs-realtime-lighting',
       'compute-unusable',
       'shafts-need-shadows',
       'flash-lights-need-light-buffer',
@@ -257,7 +305,11 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
 
   test('the derived inputs follow their consumers', () => {
     expect(resolved({}).params['prePass.scale']).toBeNull();
-    expect(resolved({ aoQuality: 'medium' }).params['prePass.scale']).toBe(0.5);
+    expect(
+      resolved({ aoQuality: 'medium', shadowQuality: 'low' }).params[
+        'prePass.scale'
+      ]
+    ).toBe(0.5);
     expect(resolved({ shadowQuality: 'high' }).params['prePass.scale']).toBe(1);
     expect(resolved({ reflectionQuality: 'high' }).params.depthPyramid).toBe(
       true

@@ -75,10 +75,10 @@ export const REFLECTIVE_TABLE: Readonly<
     roughness: 0.25
   },
   'worn-metal': {
-    amount: 0.04,
+    amount: 0.02,
     reason:
-      'rusted or weathered metal (ironbridge, steelship, RUSTY_PLATES, CRUSTDOOR2, metal rods): nearly matte',
-    roughness: 0.85
+      'rusted or weathered metal (ironbridge, steelship, RUSTY_PLATES, CRUSTDOOR2, metal rods): matte but for a faint, rough sky tint (owner: worn metal matte or nearly so)',
+    roughness: 0.95
   }
 };
 

@@ -12,6 +12,10 @@ import {
   bloomParams
 } from '../../render-kit/stack/features/bloom-params.ts';
 import {
+  lensLevers,
+  lensParams
+} from '../../render-kit/stack/features/lens-params.ts';
+import {
   gradeLevers,
   gradeParams,
   toneLevers,
@@ -56,8 +60,39 @@ export const MATCH_LEVER_GROUPS: readonly string[] = [
   bloomLevers.name,
   toneLevers.name,
   gradeLevers.name,
+  lensLevers.name,
   radarLevers.name
 ];
+
+/** T-457: the lens look values; the lens stages read `lensParams` each frame (also bound by the feature scenes). */
+// spec: docs/modern-rendering/lens-effects.md
+export const bindLensLevers = (binder: EngineLevers) =>
+  binder.bind(lensLevers, {
+    aberration: cell(lensParams, 'aberration'),
+    distortion: cell(lensParams, 'distortion'),
+    dofBokehScale: cell(lensParams, 'dofBokehScale'),
+    dofFarRamp: cell(lensParams, 'dofFarRamp'),
+    dofFarShare: cell(lensParams, 'dofFarShare'),
+    dofNearLimit: cell(lensParams, 'dofNearLimit'),
+    dofNearRamp: cell(lensParams, 'dofNearRamp'),
+    dofRadius: cell(lensParams, 'dofRadius'),
+    motionMaxLength: cell(lensParams, 'motionMaxLength'),
+    motionSamples: cell(lensParams, 'motionSamples')
+  });
+
+/** The `tone` levers alone (the Modern output's exposure and shape, ADR 0051), for the feature scenes. */
+// spec: docs/adr/0051-modern-output-transform.md
+export const bindToneLevers = (binder: EngineLevers) =>
+  binder.bind(toneLevers, {
+    contrast: cell(toneParams, 'contrast'),
+    curve: cell(toneParams, 'curve'),
+    enabled: cell(toneParams, 'enabled'),
+    exposure: cell(toneParams, 'exposure'),
+    midOut: cell(toneParams, 'midOut'),
+    saturation: cell(toneParams, 'saturation'),
+    shoulder: cell(toneParams, 'shoulder'),
+    whitePoint: cell(toneParams, 'whitePoint')
+  });
 
 /** Binds every group of `MATCH_LEVER_GROUPS` on the engine's registry; returns one unbinder per group. */
 // spec: docs/specs/game/engine/scene-levers.md#rules
@@ -132,22 +167,14 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     strength: cell(bloomParams, 'strength'),
     threshold: cell(bloomParams, 'threshold')
   }),
-  // Modern look development: the tone curve and the colour grade read these each frame (`features/tone-grade.ts`).
-  binder.bind(toneLevers, {
-    contrast: cell(toneParams, 'contrast'),
-    curve: cell(toneParams, 'curve'),
-    enabled: cell(toneParams, 'enabled'),
-    exposure: cell(toneParams, 'exposure'),
-    midOut: cell(toneParams, 'midOut'),
-    saturation: cell(toneParams, 'saturation'),
-    shoulder: cell(toneParams, 'shoulder'),
-    whitePoint: cell(toneParams, 'whitePoint')
-  }),
+  // The Modern output (ADR 0051) and its look development: the curve and the colour grade read these each frame.
+  bindToneLevers(binder),
   binder.bind(gradeLevers, {
     enabled: cell(gradeParams, 'enabled'),
     lut: cell(gradeParams, 'lut'),
     strength: cell(gradeParams, 'strength')
   }),
+  bindLensLevers(binder),
   // T-160: the radar; it reads `radarParams` each frame.
   binder.bind(radarLevers, {
     botPointSize: cell(radarParams, 'botPointSize'),

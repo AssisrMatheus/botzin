@@ -1,7 +1,7 @@
 # 0028. Event-driven lighting rebakes: static geometry, lighting changed only by discrete events, one debounced and amortised rebake path shared with the levers
 
-- **Status:** Proposed (re-architect, 2026-11-14, Modern rendering design revision); needs the independent review
-  (T-317). Supersedes in part [ADR 0025](0025-modern-sky.md) (Context "every sky table bakes once at load";
+- **Status:** Accepted with conditions D1-D5 (2026-11-20, T-317, reviewer: re-architect, independent review in T-458;
+  see "Review"). Proposed by re-architect, 2026-11-14, Modern rendering design revision. Supersedes in part [ADR 0025](0025-modern-sky.md) (Context "every sky table bakes once at load";
   Decision 1, first bullet "sun set once per match"; R6's "only at load and on a `sky` lever change").
 - **Date:** 2026-11-14
 
@@ -142,3 +142,42 @@
   (`lighting-rebakes.md`, "Owner answers").
 - Lever `apply` gains a `rebake` value beside ADR 0019's `live`, `rebuild` and `restart` (ADR 0019 is Proposed): the
   registry calls the lever's write, then the scheduler with the lever's input bits. The lever panel needs no change.
+
+## Review
+
+**Verdict: Accepted with conditions D1-D5** (2026-11-20, T-317, carried out in T-458 by a re-architect that did not
+write the ADR). The scheduler was built from this ADR (`apps/game/src/render-kit/stack/features/lighting-rebake.ts`)
+and tested against `lighting-rebakes.md` oracles 1 and 2 with a fake clock; on the real GPU it drives the static sun
+shadow and the sky ambient (T-458).
+
+**Sources read.** ADRs 0025, 0019, 0017, 0015 and 0002; `lighting-rebakes.md`; three r187 as installed
+(`renderers/common/Renderer.js` `compute`, `renderers/webgpu/WebGPUBackend.js` `beginCompute`/`finishCompute`: one
+command encoder submitted per `compute` call, so a uniform written between two dispatches is seen by the second);
+INV-LEVERS-001 and 002, INV-PLATFORM-001 and 007, INV-STRUCTURE-005.
+
+**Points the task asked about.**
+
+- _INV-PLATFORM-007._ The blend is a presentation-only effect advanced by the frame's own time (the scheduler's
+  `frame()` reads the page clock's delta), which is what the invariant asks of one. The light direction is not
+  interpolated by the T-458 build (D3). No conflict.
+- _Memory rules._ Copies are created when a level builds the bake, never per event; a change allocates nothing.
+- _`rebake` as a lever `apply`._ See D1.
+
+**Conditions:**
+
+- **D1. No `rebake` apply value.** The `ambient` and `rebake` levers are `live` levers (ADR 0019 unchanged, no
+  `packages/levers` schema change); a lever whose value changes a bake calls the scheduler from its write
+  (`TUNING_EFFECT` in `ambient-params.ts`). The scheduler is the one path either way.
+- **D2. Until the simulation's sky block exists (M-19, deferred by T-450's scope rules), the change source is the
+  lighting itself:** once a frame the controller compares the sun's direction and colour and the mission ambient with
+  the last values (six compares) and raises `Sun` or `AmbientLook`. The `sky` levers move exactly those, so a lever
+  sweep exercises the path a `skyRevision` event will take.
+- **D3. Built entries:** 8 (sky ambient, from the Classic source until T-460 publishes its cube) and 11 (static sun
+  shadow). The light direction is moved by the `sky` levers directly, not blended (entry 1 is not built).
+- **D4. A start forced by `maxWaitMs` is never cancelled.** Decision 8's half-way rule alone lets a burst that never
+  goes quiet cancel every bake after its first frame (the fake-clock test shows it); a forced start therefore runs to
+  its end and the burst waits in the pending slot.
+- **D5. Copies are allocated when the level builds the bake, at that level's size** (not at load for the largest
+  level, Decision 11): a level change is a frame-boundary rebuild that already allocates (ADR 0050), while lighting
+  events allocate nothing. A geometry-only bake whose size changes (sky visibility) bakes again over the next frames
+  and is drawn once done.

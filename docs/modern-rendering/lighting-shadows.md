@@ -152,11 +152,11 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
 
 ### 3. Filtering
 
-| `shadows.filter` | What it is                                                                                                                                                                                        | Cost per shaded fragment        | Needs                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------ |
+| `shadows.filter` | What it is                                                                                                                                                                                         | Cost per shaded fragment        | Needs                                            |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------ |
 | `pcf`            | r187's `PCFShadowMap`: 5 comparison taps on a Vogel disc, rotated per pixel by interleaved gradient noise, each tap a hardware 2x2 comparison (`three-shadow-filter` `ShadowFilterNode.js:72-108`) | 5 taps                          | Nothing                                          |
-| `pcf-wide`       | A 9-tap bilinear comparison kernel covering 6x6 texels with Gaussian-like weights (`castano-witness`), through `shadow.filterNode`                                                                | 9 taps                          | The port writes the filter node                  |
-| `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size                                                | 8 to 12 search + 16 filter taps | The temporal family, to average the rotated taps |
+| `pcf-wide`       | A 9-tap bilinear comparison kernel covering 6x6 texels with Gaussian-like weights (`castano-witness`), through `shadow.filterNode`                                                                 | 9 taps                          | The port writes the filter node                  |
+| `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size                                                 | 8 to 12 search + 16 filter taps | The temporal family, to average the rotated taps |
 
 - `shadows.softness` is the disc radius in **world units**, converted per cascade to texels, so the penumbra has
   the same width on both sides of a cascade split (`mjp-shadows`: match kernel width in world space).
@@ -439,8 +439,25 @@ between 60 % and 100 % of `contactFade` metres from the eye.
 `softness`, `normalBias`, `depthBias`, `lightMargin`, `sunAngularSize`, `contactDistance`, `contactThickness`,
 `contactBias`, `contactFade`; defaults and citations in `sun-shadow-params.ts`.
 
-**Not built here.** The static sun shadow (section 2, T-458; the hook is `STATIC_SUN_SHADOW_BUILT` and
-`terrainCastsInCascades`), cascade caching (section 1, "Caching"), the screen-space shadow mask (roadmap ADR E), local
+**Static sun shadow (built by T-458).** Section 2 against the static BVH: two texels per terrain square, 8 rays by
+default (`ambient.staticSunRays`) toward a Vogel spiral on a 1 degree sun disc (`ambient.staticSunDisc`), a ground
+facing away from the sun 0, one `f32` per texel in display, target and previous storage buffers, rebaked through the
+scheduler on each `Sun` change and blended (entry 11 of [`lighting-rebakes.md`](lighting-rebakes.md#ambient-as-built-t-458)).
+It enters the sun's shadow through the `lighting` seam's `getShadow` as `min( cascade x contact, colour x static )`,
+faded out over `ambient.staticSunFade` metres above the ground; `getShadow` now chains (`lighting-contributions.ts`),
+so the contact shadows and the static term compose in slot then add order. It is built with the sky ambient
+([`global-illumination.md`](global-illumination.md#ambient-as-built-t-458)): Shadow quality's `shadows.terrainHorizon`
+with GI quality above `classic`. Beyond the last cascade r187's `CSMShadowNode` leaves a receiver lit (`CSMShadowNode.js:473-488`: 1 unless a cascade covers it), so there the
+static term is the only sun shadow: far terrain, interiors and statics shadow the ground from the bake already.
+`STATIC_SUN_SHADOW_BUILT` stays `false`; in the code it only feeds `describe()` (`terrainCastsInCascades` switches no
+caster), and flipping it to take the terrain out of the cascades must wait for three things: (1) the terrain's caster
+role following the static term's readiness (the BVH is packed some 0.2 s after the level applies, and with GI quality
+`classic` there is no static term at all, so a fixed role would leave hills without shadow), which means a role
+change in `scene-lighting.ts` and T-454's caster registration; (2) the near field: the static term's texels are 1 m
+(2 per terrain square) against a cascade's centimetres, so a hill's own shadow edge near the camera coarsens; (3) the
+cascade time it saves, measured on world_1 at each level. T-466 decides with those numbers.
+
+**Not built here.** Cascade caching (section 1, "Caching"), the screen-space shadow mask (roadmap ADR E), local
 lights and their pool (section 5, T-463: `lights.*` of the level files stay unread). The Classic projected bot shadow
 is untouched at `classic`; in the real-time model it is not drawn on the terrain (the lit terrain material has no
 projected term, T-453) but is still drawn on interiors with a lightmap atlas, so a bot over such an interior has both
@@ -453,13 +470,13 @@ Narrow real-GPU smoke, `feature:shadows` on world_1's sun lowered 10 degrees (`s
 (`work/t-454/perf-summary.log`; logs `work/t-454/<level>.log`). The frame means are vsync-capped at 60 fps with the GPU
 mostly idle, so whole-frame on-minus-off differences are noise-level; the shadow-specific rows are the cost:
 
-| Level     | Shadow maps (GPU ms, sum) | Contact (GPU ms) | Frame mean, on minus `classic` | `near` probe in/out | `overview` probe in/out |
-| --------- | ------------------------- | ---------------- | ------------------------------ | ------------------- | ----------------------- |
-| `classic` | none                      | none             | 0 (1.230 ms)                   | 55.2 / 55.2 = 1.000 | 55.1 / 55.1 = 1.000     |
-| `low`     | 1 x 1024: 0.032           | none             | +0.40                          | 75.9 / 97.6 = 0.777 | 96.7 / 96.7 = 1.000 (beyond 40 m) |
-| `medium`  | 2 x 1024: 0.051           | none             | +0.25                          | 0.777               | 75.9 / 96.7 = 0.785     |
-| `high`    | 3 x 2048: 0.104           | 0.125 (scale 0.5); pre-pass 0.158 | +0.29             | 0.777               | 0.785                   |
-| `ultra`   | 4 x 2048: 0.135           | 0.446 (scale 1); pre-pass 0.145   | +0.75             | 0.777               | 0.785                   |
+| Level     | Shadow maps (GPU ms, sum) | Contact (GPU ms)                  | Frame mean, on minus `classic` | `near` probe in/out | `overview` probe in/out           |
+| --------- | ------------------------- | --------------------------------- | ------------------------------ | ------------------- | --------------------------------- |
+| `classic` | none                      | none                              | 0 (1.230 ms)                   | 55.2 / 55.2 = 1.000 | 55.1 / 55.1 = 1.000               |
+| `low`     | 1 x 1024: 0.032           | none                              | +0.40                          | 75.9 / 97.6 = 0.777 | 96.7 / 96.7 = 1.000 (beyond 40 m) |
+| `medium`  | 2 x 1024: 0.051           | none                              | +0.25                          | 0.777               | 75.9 / 96.7 = 0.785               |
+| `high`    | 3 x 2048: 0.104           | 0.125 (scale 0.5); pre-pass 0.158 | +0.29                          | 0.777               | 0.785                             |
+| `ultra`   | 4 x 2048: 0.135           | 0.446 (scale 1); pre-pass 0.145   | +0.75                          | 0.777               | 0.785                             |
 
 The contact term, isolated (`ultra` against `ultra` with `shadows.contactFade` 5, `contact` pose): 99.95 % of pixels
 within 2 LSB; the differing ones are at the bot's feet, its arm and torso creases and the column's base
@@ -550,3 +567,5 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 - `apps/game/src/render-kit/stack/graphics-settings.ts` applying the sun shadow after the frame
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the feature scene
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
+- `apps/game/src/render-kit/stack/features/ambient-bakes.ts` the static sun shadow bake and its blend (T-458)
+- `apps/game/src/render-kit/stack/lighting-contributions.ts` chaining `getShadow` (T-458)

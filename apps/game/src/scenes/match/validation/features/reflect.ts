@@ -370,7 +370,7 @@ export const feature: FeatureDefinition = {
         let runEnd = -1;
 
         for (let y = Math.ceil(waterline) + 2; y < height - 1; y += 1) {
-          if (redness(mx, y) - beside > 15) runEnd = y;
+          if (redness(mx, y) > 20) runEnd = y;
         }
 
         const mirror = {
@@ -378,10 +378,12 @@ export const feature: FeatureDefinition = {
           beside,
           mirrorPixel: [Math.round(mx), Math.round(my)],
           ok: marches
-            ? atMirror - beside >= 30 &&
+            ? // Red over the larger of green and blue: the pole's colour, against a sky or cloud reflection beside it.
+              atMirror >= 25 &&
+              beside <= 5 &&
               runEnd >= 0 &&
               Math.abs(runEnd - topRow) <= 8
-            : Math.abs(atMirror - beside) < 10,
+            : atMirror <= 5,
           predictedTopRow: Math.round(topRow),
           runEnd
         };
@@ -475,6 +477,9 @@ export const feature: FeatureDefinition = {
         clock.seconds = seconds;
         water.update(clock);
         water.setEye(camera.position);
+        // The stage's dome stands in for the map's painted sky; the Modern sky (Clouds quality above classic, which
+        // publishes `skyCube`) draws its own, so the dome steps aside for it.
+        dome.visible = stack.pipeline.frameInputs.get('skyCube') === undefined;
         dome.position.copy(camera.position);
         dome.scale.setScalar(camera.far * 0.9);
       }

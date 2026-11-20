@@ -22,7 +22,7 @@
      pixel and no row step above 6 levels at the water's bottom and side edges; the metal sphere and the glass pane
      brighter with their reflections than without at every level above `classic`, unchanged at `classic`) and the
      frames are drawn with a complete perf snapshot.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-453
 
 ## Objective
@@ -106,3 +106,22 @@ water and shapes exactly.
   levels in one page); the allocation profile (the once-a-frame update allocates nothing by construction); temporal AA
   with the march (the reprojection uses the jittered projection); a map with liquids at two heights.
 - **Next:** the validator.
+
+### Attempt 2 (re-architect, 2026-11-20)
+
+- **Did:** resolved the merge of `modern/ambient` into `modern/reflect` (10 hunks in `graphics-levers.ts`,
+  `graphics-settings.ts`, `pipeline.ts`, `validation/features/registry.ts`, `world.test.ts`, `T-450`), keeping both
+  sides; the `reflections` step now runs after `clouds` and `ambient` (features, frame, shadows, clouds, ambient,
+  reflections, fog, resolve, lens). The reflections sample T-460's `skyCube` while Clouds quality is above `classic`
+  (`skySource: 'modern'`, `publishedSkyCube`), the painted-sky cube otherwise; a Clouds change rebuilds them. Review
+  points: `worn-metal` down to a faint rough sky tint (amount 0.02, roughness 0.95); lava's exclusion reasoned in
+  reflections.md; `ultra` re-measured from per-pass timestamps and cut to scale 0.75, 96 iterations, planar 0.25
+  (0.59 ms, from 1.13 to 1.35 ms); `frame-view.ts`'s pyramid view fixed for the r187 `PassTextureNode.clone` bug (the
+  only other `.load().level()` reader; the rest read plain `texture()` nodes). The feature scene's dome steps aside for
+  the Modern sky, and the mirror check reads red over green and blue (clouds beside the pole fooled the old measure).
+- **Result:** tsc clean but for paraglide; Bun `src/render-kit src/scenes/match` 0 fail, `packages/graphics-presets` 0
+  fail; doc-links PASS; smoke `work/t-459/run8.log` `PASS modern summary: 4/4` (ultra with Clouds high, and Clouds high
+  alone), frame viewed: the clouds mirrored in the water, the pole and objects mirrored, the sphere showing the sky's
+  horizon band (clouds too blurred at its size and roughness to read on it).
+- **Unverified:** the five-level run on the merged tree (only `ultra` and the Clouds-high base ran), the sinks, the
+  Classic suite.

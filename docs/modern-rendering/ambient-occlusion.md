@@ -1,6 +1,7 @@
 # Screen-space ambient occlusion
 
-> **Status:** Planned
+> **Status:** Built for AO quality `medium`, `high` and `ultra` (T-458, "As built"); the bitmask bounce (`ssgi`) is
+> T-464's
 
 The contact-scale darkening of ambient light where surfaces meet: under foliage, at the base of walls and rocks,
 between a bot's legs. Large-scale sky occlusion by the terrain is a separate, world-space term on
@@ -224,6 +225,30 @@ Two details the sketch depends on and the first task must confirm: `diffuseColor
 is evaluated (it is a material property node, set before lighting), and `getTextureNode()` exists on `SSAONode` as
 it does on `GTAONode`. If the first does not hold, the tint takes a constant mid albedo.
 
+## As built (T-458)
+
+Built by T-458 for AO quality `medium` (`ssao`, 8 samples), `high` (`gtao`, 16) and `ultra` (`gtao`, 32), all at half
+resolution, multi-bounce on. It exists only with the Modern sky ambient (`ambientSetupOf`, real-time lighting and GI
+quality above `classic`, [`global-illumination.md`](global-illumination.md#ambient-as-built-t-458)): the baked
+materials have no indirect term to scale. The resolver's `gtao-needs-temporal` rule keeps `gtao` only with a temporal
+resolve (TAAU, TRAA) and sets `ssao` otherwise.
+
+- **Nodes.** r187 `ssao()` (`SSAONode.js`, `intensity`, built-in depth-aware blur) and `ao()` (`GTAONode.js`, `scale`
+  as `pow( ao, scale )` at `:582`, `useTemporalFiltering` on), over the pre-pass depth and view normal (frame inputs
+  `prePassDepth`, `prePassNormal`; the resolver puts the pre-pass at the AO scale), `resolutionScale` the level's.
+  `getTextureNode()` exists on both in r187 (`SSAONode.js:244`).
+- **Applied** through the `lighting` seam's `getAO` (slot `ao`), multiplied with sky visibility; three.js r187 multiplies
+  the indirect diffuse only (`PhongLightingModel.indirect`, `PhysicalLightingModel.ambientOcclusion`), and the hook
+  leaves transparent materials alone, as `builtinAOContext` does.
+- **Multi-bounce, r187 correction.** The AO property three.js multiplies is a `float` (`PropertyNode.js:435`
+  `ambientOcclusion`), so a per-channel tint cannot pass through `getAO`; the correction uses the albedo's luminance
+  (Rec. 709 weights) as `rho`, which keeps a bright surface's crease from going grey-black but does not shift hue.
+  Oracle addition 4 (hue) therefore does not apply as written; a hue-preserving tint needs a `getGI`-side term (T-464).
+- **Levers** (`ambient` group): `aoRadius` 1 m, `aoIntensity` 1, `aoThickness` 1 m (`gtao`), all live. The node
+  defaults (0.5 and 0.25 world units) were raised to 1 m: at this game's camera distances a 0.25 m radius covers about a
+  pixel (the pitfall above), and the contact measure of the frame check needed the close `props` pose to show it.
+- **Measured** in [`T-458`](../tasks/open/T-458-modern-ambient-and-ao.md) and the level file's cites.
+
 ## Cost
 
 | Item                                          | Value                                                          | Source                                     |
@@ -277,3 +302,8 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    outside the bot's mask is zero.
 4. **Tint.** On a saturated test surface in a crease, hue with the multi-bounce tint is within a stated angle of
    the unoccluded hue; without it the test fails, which shows the check bites.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/ambient.ts` the screen-space AO nodes and the `getAO` contribution
+- `apps/game/src/render-kit/stack/features/ambient-params.ts` what an AO quality level asks for and the AO levers

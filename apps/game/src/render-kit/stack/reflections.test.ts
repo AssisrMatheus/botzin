@@ -63,6 +63,7 @@ describe('the Reflection quality levels (quality-tiers.md, "Reflections")', () =
       planarScale: null,
       scale: null,
       skyCubeSize: 32,
+      skySource: 'classic',
       technique: 'sky'
     });
     expect(reflectionSetupOf(paramsAt('medium'))).toEqual({
@@ -70,6 +71,7 @@ describe('the Reflection quality levels (quality-tiers.md, "Reflections")', () =
       planarScale: null,
       scale: 0.5,
       skyCubeSize: 64,
+      skySource: 'classic',
       technique: 'screen'
     });
     expect(reflectionSetupOf(paramsAt('high'))).toEqual({
@@ -77,13 +79,15 @@ describe('the Reflection quality levels (quality-tiers.md, "Reflections")', () =
       planarScale: null,
       scale: 0.5,
       skyCubeSize: 128,
+      skySource: 'classic',
       technique: 'screen-hiz'
     });
     expect(reflectionSetupOf(paramsAt('ultra'))).toEqual({
-      maxSteps: 128,
-      planarScale: 0.5,
-      scale: 1,
+      maxSteps: 96,
+      planarScale: 0.25,
+      scale: 0.75,
       skyCubeSize: 128,
+      skySource: 'classic',
       technique: 'screen+planar'
     });
   });
@@ -112,7 +116,18 @@ describe('the Reflection quality levels (quality-tiers.md, "Reflections")', () =
     expect(paramsAt('medium')['prePass.scale']).toBe(0.5);
     expect(paramsAt('medium').depthPyramid).toBe(false);
     expect(paramsAt('high').depthPyramid).toBe(true);
-    expect(paramsAt('ultra')['prePass.scale']).toBe(1);
+    expect(paramsAt('ultra')['prePass.scale']).toBe(0.75);
+  });
+
+  test('the sky source follows Clouds quality: the Modern sky cube above classic, the painted sky otherwise', () => {
+    const resolved = resolveSettings({ cloudsQuality: 'high', reflectionQuality: 'ultra' });
+
+    if (resolved instanceof SettingsError) throw resolved;
+
+    const modern = reflectionSetupOf(resolved.params);
+
+    expect(modern.skySource).toBe('modern');
+    expect(reflectionsNeedRebuild(reflectionSetupOf(paramsAt('ultra')), modern)).toBe(true);
   });
 
   test('only the step cap is live', () => {

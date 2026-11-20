@@ -590,3 +590,24 @@ export const tuneFogLook = (
     density: layer.density * tuning.underwaterDensityScale
   }))
 });
+
+/**
+ * The sky-to-fog hook (T-460, time-of-day-weather.md 1.5): every above-water layer's base colour (`ambient`) times the
+ * sky's horizon tint, so the fog follows a lever-moved sun's sky. A tint of exactly 1 returns the look unchanged (the
+ * mission's own elevation, every default frame); the underwater medium never follows the sky.
+ */
+// spec: docs/modern-rendering/time-of-day-weather.md#15-fog-follows-the-sky-anchored-to-the-mission
+export const tintFogLook = (look: FogLook, tint: Rgb): FogLook =>
+  tint[0] === 1 && tint[1] === 1 && tint[2] === 1
+    ? look
+    : {
+        ...look,
+        layers: look.layers.map((layer) => ({
+          ...layer,
+          ambient: [
+            layer.ambient[0] * tint[0],
+            layer.ambient[1] * tint[1],
+            layer.ambient[2] * tint[2]
+          ] as const
+        }))
+      };
