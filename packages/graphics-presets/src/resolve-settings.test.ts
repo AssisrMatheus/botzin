@@ -311,6 +311,18 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
       ]
     ).toBe(0.5);
     expect(resolved({ shadowQuality: 'high' }).params['prePass.scale']).toBe(1);
+    // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+    expect(
+      resolved({ liquidQuality: 'low' }).params['prePass.scale']
+    ).toBeNull();
+    expect(resolved({ liquidQuality: 'medium' }).params['prePass.scale']).toBe(
+      0.5
+    );
+    expect(
+      resolved({ liquidQuality: 'ultra', shadowQuality: 'high' }).params[
+        'prePass.scale'
+      ]
+    ).toBe(1);
     expect(resolved({ reflectionQuality: 'high' }).params.depthPyramid).toBe(
       true
     );
