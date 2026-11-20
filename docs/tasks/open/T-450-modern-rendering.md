@@ -173,3 +173,12 @@ shadows as a fixed-step march on the `lighting` seam's `getShadow`, the `shadows
 and foliage registered as casters, `?feature=shadows` with frame probes. Narrow real-GPU smoke on that scene per level;
 the batch run covers the sinks. READY FOR VALIDATION; details and the unverified list in
 [`T-454`](T-454-modern-sun-shadows.md).
+
+### T-460 (re-architect, 2026-11-20)
+
+Sky and clouds built at Clouds quality `low` and `medium`: `@pmndrs/sky` 0.6.0 works on r187 (live mesh, anchored to
+each map's fog colour, re-baked on a sky-lever change), the baked cloud map, the layer and the layer march drifting with
+the frame's gameplay wind, cloud shadows on the real-time sun through the `lighting` seam (`getSunTerm`), the `skyCube`
+frame input, `?feature=sky` and `e2e/modern-sky-check.ts`. High and Ultra not built (reported `not-built`). Narrow
+real-GPU smoke PASS; the batch run covers the rest. READY FOR VALIDATION; details and the unverified list in
+[`T-460`](T-460-modern-sky-and-clouds.md).

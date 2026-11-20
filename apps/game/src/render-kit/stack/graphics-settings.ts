@@ -21,6 +21,10 @@ import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
 
 import {
+  type CloudsParams,
+  cloudsParamsOf
+} from './features/clouds/clouds-params.ts';
+import {
   type ShadowTuning,
   type SunShadowParams,
   sunShadowParamsOf
@@ -38,13 +42,17 @@ export type FrameViewChoice = {
  * frame backbone (T-453: the lighting model, MRT velocity, the pre-pass and the depth pyramid).
  */
 export type GraphicsTarget = {
+  /** The Modern sky and clouds of the resolved Clouds quality (T-460); `undefined` keeps the Classic sky. */
+  readonly setClouds?: (clouds: CloudsParams | undefined) => Error | undefined;
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
   /** The sun's real-time shadow of the resolved Shadow quality (T-454); `undefined` builds none. */
-  readonly setShadows?: (shadows: SunShadowParams | undefined) => Error | undefined;
+  readonly setShadows?: (
+    shadows: SunShadowParams | undefined
+  ) => Error | undefined;
   /** Writes the sun shadow's tuning (the `shadows` levers, T-454). */
   readonly setShadowTuning?: (values: Partial<ShadowTuning>) => void;
   /** The sun shadow's tuning now. */
@@ -124,6 +132,19 @@ export const createGraphicsSettings = ({
       target.setFeatures(kept === undefined ? {} : { bloom: kept });
 
       return shadowFailure;
+    }
+
+    // The Modern sky and clouds (T-460), one self-contained step: a refusal puts back what the steps above applied.
+    const cloudsFailure = target.setClouds?.(cloudsParamsOf(next.params));
+
+    if (cloudsFailure !== undefined) {
+      const kept = current.preset.features.bloom;
+
+      target.setShadows?.(sunShadowParamsOf(current.params));
+      target.setFrame?.(frameSetupOf(current.params));
+      target.setFeatures(kept === undefined ? {} : { bloom: kept });
+
+      return cloudsFailure;
     }
 
     current = next;

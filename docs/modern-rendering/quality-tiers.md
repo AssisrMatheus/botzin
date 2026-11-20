@@ -67,7 +67,7 @@ quality, Render scale into Target resolution and Dynamic resolution.
 | Dropdown | AO quality (`aoQuality`)                     | `ao.kind`, scale, samples, multi-bounce                                                                            | off                                                          | off; SSAO 8; GTAO 16; GTAO 32 (SSAO when AA is not temporal)                                                            | `classic`       | T-458               |
 | Dropdown | GI quality (`giQuality`)                     | ambient model, terrain sky visibility, probe GI                                                                    | the mission Sun's flat ambient and the baked lightmap        | hemisphere; SH + sky visibility; + probes 8 m; + probes 4 m                                                             | `classic`       | T-458, T-464        |
 | Dropdown | Volumetrics quality (`volumetricsQuality`)   | fog model and evaluator, layers, fog volume, light shafts, volumetric shadow                                       | the original's fog and bans                                  | closed-form layers; march + shafts; fog volume; larger volume with lamps and noise                                      | `classic`       | T-455, T-462        |
-| Dropdown | Clouds quality (`cloudsQuality`)             | the cloud technique (owner, 2026-11-20: its own setting)                                                           | the map's painted skybox and the original's cloud layers     | baked cloud layer; layer march; slab map; per-pixel cloud march                                                         | `classic`       | T-460               |
+| Dropdown | Clouds quality (`cloudsQuality`)             | the cloud technique (owner, 2026-11-20: its own setting)                                                           | the map's painted skybox and the original's cloud layers     | baked cloud layer; layer march; slab map; per-pixel cloud march                                                         | `classic`, `low`, `medium` | T-460    |
 | Dropdown | Particle quality (`particleQuality`)         | extra GPU particles, rain technique and counts, splashes, ripple stamps, puddles, lightning flash                  | the original's emitters and precipitation                    | the "Particles and weather" table                                                                                       | `classic`       | T-465               |
 
 Weather is the map's own (iceland's rain, swamp's and deadcolony's lightning): Particle quality only chooses how well
@@ -209,6 +209,11 @@ The volume's range is the map's view range, a look value of the map, not a level
 
 The cloud kinds are [`clouds.md`](clouds.md)'s Low to Ultra rows; `classic` is the map's painted skybox and the
 original cloud layers. Clouds are their own setting (owner, 2026-11-20), apart from Volumetrics quality.
+
+As built (T-460): `low` and `medium` draw the `@pmndrs/sky` sky under the baked layer or the layer march, with cloud
+shadows on the real-time sun and the `skyCube` frame input; `high` and `ultra` are not built yet
+(`BUILT_CLOUD_KINDS`) and resolve to the Classic sky, reported `not-built`. Their tuning is the `clouds` lever group
+([`clouds.md`](clouds.md#sky-and-clouds-as-built)).
 
 ### Liquids ([`water.md`](water.md)), Liquid quality
 

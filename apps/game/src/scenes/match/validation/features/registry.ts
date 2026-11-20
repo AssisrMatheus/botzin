@@ -17,7 +17,9 @@ import type { FeaturePose } from '../poses.ts';
 /** One feature scene's definition. */
 export type FeatureDefinition = Readonly<{
   /** Builds the feature's objects into the stage; registers their releases on `stage.disposer`. */
-  build: (stage: FeatureStage) => Error | FeatureInstance | Promise<Error | FeatureInstance>;
+  build: (
+    stage: FeatureStage
+  ) => Error | FeatureInstance | Promise<Error | FeatureInstance>;
   /** One line: what the scene shows and which phase validates with it. */
   description: string;
 }>;
@@ -61,12 +63,15 @@ export const featureModules = {
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
   caster: () => import('./caster.ts'),
   /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
-  shadows: () => import('./shadows.ts')
+  shadows: () => import('./shadows.ts'),
+  /** Open sky over a flat ground and a tall column under the map's sun (the Modern sky and clouds phase, T-460). */
+  sky: () => import('./sky.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */
-export const isFeatureName = (name: string): name is keyof typeof featureModules =>
-  Object.hasOwn(featureModules, name);
+export const isFeatureName = (
+  name: string
+): name is keyof typeof featureModules => Object.hasOwn(featureModules, name);
 
 /** Loads a feature's definition by name, or the error naming the registered ones. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes

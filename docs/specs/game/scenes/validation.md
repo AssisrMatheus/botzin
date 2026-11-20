@@ -94,6 +94,12 @@ map's sun and a 5 m mound on a 120 m ground, all casters and receivers, poses `o
 and one 4 m beside it (`features/shadows-layout.ts`), `null` when off screen; the stage hands the engine's GPU content
 cache as `gpu` for the bot's lease ([`lighting-shadows.md`](../../../modern-rendering/lighting-shadows.md#sun-shadows-as-built)).
 
+`sky` (T-460) is the sky and clouds phase's: a 3 km flat ground and a 60 m column, both lit by the real-time Lambert
+model the game's materials use, poses `overview`, `zenith` (straight up), `ground` (straight down from 250 m) and
+`horizon` (east, the column out of view). The feature stage tells the pipeline the map's sky facts (`setSkyHost`) and
+writes its clock and the `weather` levers' wind into `pipeline.skyFrame` each frame (calm without the override);
+`e2e/modern-sky-check.ts` scores its frames ([`clouds.md`](../../../modern-rendering/clouds.md#sky-and-clouds-as-built)).
+
 ## Render levers
 
 `render-kit/stack/sky-look.ts` declares three groups, bound while a validation scene is active (unbound with it, which
@@ -109,6 +115,7 @@ T-465 the weather). Nothing reads or writes the simulation.
 | `sky.groundShare`                                        | real-time lighting only (T-453): the hemisphere ambient's ground colour as a share of its sky |
 | `sky.cloudCover`                                         | the cloud layers' alpha scale (0 hides them)                                                  |
 | `sky.cloudSpeed`                                         | the cloud layers' scroll speed scale                                                          |
+| `sky.turbidity`                                          | Modern sky only (T-460): the `@pmndrs/sky` Mie scale; a write re-bakes the sky                |
 | `fog.distanceScale`, `fog.visibleScale`, `fog.colour`    | the fog model's start, end and colour (`setFog`)                                              |
 | `weather.windOverride`, `weather.windAzimuth`, `windSpeed` | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow) |
 
@@ -146,7 +153,10 @@ snapshot over `--perf-frames` frames (default 300) and checks it complete. `--co
 the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
 Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on
 every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>/<pose>.png`, `<scene>/perf.json`,
-`summary.json`, and the line `PASS|FAIL modern summary: ...`. A feature scene whose `describe()` has `probes` gets one
+`summary.json`, and the line `PASS|FAIL modern summary: ...`. `e2e/modern-sky-check.ts --on DIR --off DIR` (T-460)
+scores two `feature:sky` runs, clouds on and `clouds.coverage` 0: the cover share of the `overview` sky, the ground's
+cloud-shadow ratio, the horizon band against the mission's fog colour, and (with `--dusk`, `--noon`) the clouds' R/B at
+a dusk and a high sun; one `CHECK` line each and `PASS|FAIL modern-sky summary`. A feature scene whose `describe()` has `probes` gets one
 `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
 
@@ -162,6 +172,8 @@ a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the de
 - `apps/game/src/scenes/match/validation/features/caster.ts` the example feature
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
+- `apps/game/src/scenes/match/validation/features/sky.ts` the sky and clouds phase's feature
+- `apps/game/e2e/modern-sky-check.ts` the sky scene's frame checks
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers

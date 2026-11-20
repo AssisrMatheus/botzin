@@ -1,0 +1,405 @@
+// The Low and Medium cloud draws (T-460; clouds.md "Low", "Medium", sections 4, 6 to 8): one camera-centred upper
+// hemisphere drawn after every opaque draw (so terrain and shapes cover it by depth and only sky pixels pay), lit by the
+// baked cloud map, fogged by the fog bans' profile, blended over the Modern sky. Low reads the map once where the view
+// ray meets the layer's curved shell (two two-phase taps at an explicit mip from the pixel's footprint); Medium marches
+// `clouds.steps` steps through the slab with rounded bases and tops and a live three-tap sun march. The cloud shadow on
+// the ground reads the same map (section 8) and is the node the `lighting` seam multiplies into the sun term. Every
+// uniform is written by `clouds.ts` once per frame or on a lever change; nothing here allocates per frame.
+// spec: docs/modern-rendering/clouds.md#low
+import {
+  Break,
+  cameraPosition,
+  float,
+  Fn,
+  If,
+  int,
+  interleavedGradientNoise,
+  log2,
+  Loop,
+  max,
+  mix,
+  positionWorld,
+  screenCoordinate,
+  select,
+  smoothstep,
+  sqrt,
+  texture,
+  uniform,
+  vec3,
+  vec4
+} from 'three/tsl';
+import {
+  BackSide,
+  Mesh,
+  MeshBasicNodeMaterial,
+  type Node,
+  SphereGeometry,
+  type StorageTexture,
+  Vector2,
+  Vector3
+} from 'three/webgpu';
+
+import { EARTH_RADIUS } from './clouds-math.ts';
+
+/** The clouds' render order: after the opaque list (the sky at -1000, the bans at -990), before water and particles. */
+export const CLOUDS_RENDER_ORDER = -900;
+
+/** The dome's radius: under the match camera's far plane (6,000 m) and beyond the 2 km map. */
+export const DOME_RADIUS = 5000;
+
+/** Creates the uniforms every cloud node reads; `clouds.ts` writes them. */
+// spec: docs/modern-rendering/clouds.md#1-the-cloud-description
+export const createCloudUniforms = () => ({
+  alphaLower: uniform(0),
+  alphaUpper: uniform(0),
+  ambDown: uniform(new Vector3()),
+  ambientGain: uniform(0.9),
+  ambSide: uniform(new Vector3()),
+  ambUp: uniform(new Vector3()),
+  banLower: uniform(0),
+  banUpper: uniform(0),
+  base: uniform(1500),
+  boxHalf: uniform(1),
+  flash: uniform(0),
+  fogColour: uniform(new Vector3(0.6, 0.6, 0.6)),
+  g0: uniform(0.7),
+  g1: uniform(-0.2),
+  jumpA: uniform(new Vector2()),
+  jumpB: uniform(new Vector2()),
+  phaseMix: uniform(0.5),
+  pixelAngle: uniform(0.001),
+  shadowFade: uniform(1),
+  shadowStrength: uniform(0.75),
+  sigma: uniform(0.01),
+  skyAffect: uniform(1),
+  sphereHeight: uniform(1),
+  steps: uniform(12),
+  sunBase: uniform(new Vector3(1, 1, 1)),
+  sunGain: uniform(1.4),
+  sunTop: uniform(new Vector3(1, 1, 1)),
+  texelMetres: uniform(8),
+  thickness: uniform(600),
+  tile: uniform(8192),
+  toSun: uniform(new Vector3(0, 1, 0)),
+  weightA: uniform(1),
+  wind: uniform(new Vector2())
+});
+
+/** The cloud uniforms. */
+export type CloudUniforms = ReturnType<typeof createCloudUniforms>;
+
+/** Henyey-Greenstein normalised to 1 for isotropy, its base clamped for half precision (clouds-math.ts). */
+const hg = (mu: Node<'float'>, g: Node<'float'>) =>
+  float(1)
+    .sub(g.mul(g))
+    .div(float(1).add(g.mul(g)).sub(g.mul(mu).mul(2)).max(1e-4).pow(1.5));
+
+/** The two-lobe phase (clouds-math.ts `dualLobe`). */
+const dualLobe = (
+  mu: Node<'float'>,
+  g0: Node<'float'>,
+  g1: Node<'float'>,
+  w: Node<'float'>
+) => hg(mu, g0).mul(float(1).sub(w)).add(hg(mu, g1).mul(w));
+
+/** Two octaves of sun scattering, a = b = c = 1/2 (clouds-math.ts `sunScatter`). */
+const sunScatter = (
+  depth: Node<'float'>,
+  mu: Node<'float'>,
+  u: CloudUniforms
+) =>
+  dualLobe(mu, u.g0, u.g1, u.phaseMix)
+    .mul(depth.min(64).negate().exp())
+    .add(
+      dualLobe(mu, u.g0.mul(0.5), u.g1.mul(0.5), u.phaseMix)
+        .mul(depth.mul(-0.5).max(-32).exp())
+        .mul(0.5)
+    );
+
+/** Distance along unit ray `d` from the camera to the shell at `height` (clouds-math.ts `rayShell`, factored). */
+const shellDistance = (d: Node<'vec3'>, height: Node<'float'>) => {
+  const r0 = cameraPosition.y.add(EARTH_RADIUS);
+  const r1 = height.add(EARTH_RADIUS);
+  const b = r0.mul(d.y);
+
+  return b
+    .negate()
+    .add(
+      sqrt(
+        b
+          .mul(b)
+          .sub(r0.sub(r1).mul(r0.add(r1)))
+          .max(0)
+      )
+    )
+    .max(0);
+};
+
+/** The two-phase tap of the cloud map at a scene XZ point, at an explicit mip level. */
+const twoPhaseTap = (
+  map: StorageTexture,
+  xz: Node<'vec2'>,
+  lod: Node<'float'>,
+  u: CloudUniforms
+) => {
+  const at = xz.div(u.tile).add(u.wind);
+
+  return texture(map, at.add(u.jumpA))
+    .level(lod)
+    .mul(u.weightA)
+    .add(texture(map, at.add(u.jumpB)).level(lod).mul(float(1).sub(u.weightA)));
+};
+
+/** The fog bans' alpha at a view direction (clouds-math.ts `banFog` at `h = d.y x half / max( |d.x|, |d.z| )`). */
+const banFog = (d: Node<'vec3'>, u: CloudUniforms) => {
+  const h = d.y.mul(u.boxHalf).div(max(d.x.abs(), d.z.abs()).max(1e-4));
+  const lowerToUpper = h
+    .sub(u.banLower)
+    .div(u.banUpper.sub(u.banLower).max(1e-6))
+    .saturate();
+  const upperToTop = h
+    .sub(u.banUpper)
+    .div(u.sphereHeight.sub(u.banUpper).max(1e-6))
+    .saturate();
+
+  return select(
+    h.lessThanEqual(u.banUpper),
+    mix(float(1), u.alphaLower, lowerToUpper),
+    mix(u.alphaLower, u.alphaUpper, upperToTop)
+  );
+};
+
+/** Lights one cloud sample (section 4): anchored sun by height, two scattering octaves, powder, ambient, flash. */
+const light = (
+  sunDepth: Node<'float'>,
+  viewDepth: Node<'float'>,
+  f: Node<'float'>,
+  ambientT: Node<'float'>,
+  mu: Node<'float'>,
+  u: CloudUniforms
+) => {
+  const powder = mix(
+    float(1).sub(viewDepth.mul(-1.3).exp().mul(0.36)),
+    float(1),
+    mu.max(0)
+  );
+  const ambient = mix(
+    u.ambSide.add(u.ambDown).mul(0.5),
+    u.ambUp,
+    smoothstep(0, 1, f)
+  );
+
+  return mix(u.sunBase, u.sunTop, f)
+    .mul(u.sunGain)
+    .mul(sunScatter(sunDepth, mu, u))
+    .mul(powder)
+    .add(ambient.mul(u.ambientGain).mul(ambientT))
+    .add(vec3(0.8, 0.85, 1).mul(u.flash).mul(ambientT));
+};
+
+/** Low's colour and alpha along view direction `d` (clouds.md "Low", steps 2 to 8). */
+// spec: docs/modern-rendering/clouds.md#low
+const layerColour = (
+  map: StorageTexture,
+  d: Node<'vec3'>,
+  u: CloudUniforms
+) => {
+  const t = shellDistance(d, u.base);
+  const hit = cameraPosition.xz.add(d.xz.mul(t));
+  const lod = log2(
+    t.mul(u.pixelAngle).div(max(d.y, 0.05)).div(u.texelMetres).max(1e-4)
+  ).max(0);
+  const tap = twoPhaseTap(map, hit, lod, u);
+  const density = smoothstep(0.05, 0.6, tap.r);
+  const dv = u.sigma
+    .mul(density)
+    .mul(tap.g)
+    .mul(u.thickness)
+    .div(max(d.y, 0.08))
+    .min(64);
+  const alpha = float(1)
+    .sub(dv.negate().exp())
+    .mul(smoothstep(0, 0.03, d.y));
+  const mu = d.dot(u.toSun);
+  // f_low stands in for the height fraction (time-of-day-weather.md 2.1); B is scaled by it (2.2).
+  const f = float(1).sub(tap.g).mul(float(1).sub(d.y).pow(2));
+  const sunDepth = tap.b
+    .mul(select(u.toSun.y.greaterThanEqual(0), float(1).sub(f), f))
+    .mul(2);
+
+  return vec4(light(sunDepth, dv, f, tap.a, mu, u), alpha);
+};
+
+/** Medium's colour and alpha: a jittered march through the slab (clouds.md "Medium", steps 1 to 5). */
+// spec: docs/modern-rendering/clouds.md#medium
+const marchColour = (
+  map: StorageTexture,
+  d: Node<'vec3'>,
+  u: CloudUniforms
+) => {
+  const t0 = shellDistance(d, u.base).toConst();
+  const t1 = shellDistance(d, u.base.add(u.thickness)).min(20_000).toConst();
+  const ds = t1.sub(t0).max(1).div(u.steps).toConst();
+  const jitter = interleavedGradientNoise(screenCoordinate).toConst();
+  const mu = d.dot(u.toSun).toConst();
+  const lod = log2(
+    t0.mul(u.pixelAngle).div(max(d.y, 0.05)).div(u.texelMetres).max(1e-4)
+  )
+    .max(0)
+    .toConst();
+  const lit = vec3(0).toVar();
+  const transmittance = float(1).toVar();
+
+  Loop({ end: int(u.steps), start: int(0), type: 'int' }, ({ i }) => {
+    const t = t0.add(ds.mul(float(i).add(jitter)));
+    const p = cameraPosition.add(d.mul(t));
+    const tap = twoPhaseTap(map, p.xz, lod, u);
+    const hf = p.y.sub(u.base).div(u.thickness);
+    const profile = smoothstep(0, 0.08, hf).mul(
+      float(1).sub(smoothstep(tap.g.mul(0.75), tap.g.max(1e-4), hf))
+    );
+    const rho = smoothstep(0.05, 0.6, tap.r).mul(profile);
+    const sigmaS = u.sigma.mul(rho).max(1e-6);
+    // The live sun march: three taps at 25, 75 and 175 m toward the sun, then the baked depth for the rest.
+    const near = float(0).toVar();
+
+    // Midpoint rule over 0-50, 50-100 and 100-250 m along the sun ray.
+    for (const [metres, length] of [
+      [25, 50],
+      [75, 50],
+      [175, 150]
+    ] as const) {
+      const q = p.add(u.toSun.mul(metres));
+      const column = twoPhaseTap(map, q.xz, lod, u);
+      const inside = column.g
+        .mul(u.thickness)
+        .add(u.base)
+        .sub(q.y)
+        .div(u.thickness.mul(0.05))
+        .saturate();
+      const below = q.y.greaterThanEqual(u.base).select(1, 0);
+
+      near.addAssign(
+        u.sigma
+          .mul(smoothstep(0.05, 0.6, column.r))
+          .mul(inside)
+          .mul(below)
+          .mul(length)
+      );
+    }
+
+    const sunDepth = near.add(tap.b.mul(float(1).sub(hf.saturate())));
+    const source = light(
+      sunDepth,
+      u.sigma.mul(rho).mul(u.thickness),
+      hf.saturate(),
+      tap.a,
+      mu,
+      u
+    );
+    const stepT = sigmaS.mul(ds).negate().exp();
+
+    lit.addAssign(
+      transmittance
+        .mul(source.mul(float(1).sub(stepT)))
+        .mul(rho.greaterThan(1e-4).select(1, 0))
+    );
+    transmittance.mulAssign(select(rho.greaterThan(1e-4), stepT, float(1)));
+
+    If(transmittance.lessThan(0.02), () => {
+      Break();
+    });
+  });
+
+  const alpha = float(1)
+    .sub(transmittance)
+    .mul(smoothstep(0, 0.03, d.y));
+
+  // Straight alpha: the accumulated light is premultiplied by the coverage, so divide it back out.
+  return vec4(lit.div(float(1).sub(transmittance).max(1e-4)), alpha);
+};
+
+/** Builds the dome for a technique over the baked map; the caller adds it to the scene and moves it to the camera. */
+// spec: docs/modern-rendering/clouds.md#7-the-draw-the-cloud-dome
+export const createCloudDome = (
+  map: StorageTexture,
+  kind: 'layer' | 'layer-march',
+  u: CloudUniforms
+) => {
+  const colour = Fn(() => {
+    const d = positionWorld.sub(cameraPosition).normalize().toConst();
+    const out = vec4(0).toVar();
+
+    If(d.y.greaterThan(0), () => {
+      const cloud =
+        kind === 'layer' ? layerColour(map, d, u) : marchColour(map, d, u);
+      const fog = banFog(d, u).mul(u.skyAffect);
+
+      out.assign(vec4(mix(cloud.rgb, u.fogColour, fog), cloud.a));
+    });
+
+    return out;
+  })();
+  const material = new MeshBasicNodeMaterial({
+    depthTest: true,
+    depthWrite: false,
+    fog: false,
+    side: BackSide,
+    transparent: true
+  });
+
+  material.colorNode = colour.rgb;
+  material.opacityNode = colour.a;
+  material.name = `clouds: ${kind}`;
+
+  const geometry = new SphereGeometry(
+    DOME_RADIUS,
+    32,
+    16,
+    0,
+    Math.PI * 2,
+    0,
+    Math.PI / 2
+  );
+  const mesh = new Mesh(geometry, material);
+
+  mesh.name = `clouds: ${kind}`;
+  mesh.renderOrder = CLOUDS_RENDER_ORDER;
+  mesh.frustumCulled = false;
+
+  return {
+    /** Frees the geometry and the material. */
+    dispose: () => {
+      geometry.dispose();
+      material.dispose();
+    },
+    mesh
+  };
+};
+
+/**
+ * The cloud shadow at a world point on the ground (section 8): the column the sun ray crosses at mid-layer, read at a
+ * coarse mip (about 32 m of blur), `mix( 1, exp( -sigma R G thickness / l.y ), strength )`, faded out with a low sun.
+ */
+// spec: docs/modern-rendering/clouds.md#8-cloud-shadows
+export const cloudShadowNode = (
+  map: StorageTexture,
+  u: CloudUniforms,
+  point: Node<'vec3'>
+) => {
+  const ly = u.toSun.y.max(0.05);
+  const mid = u.base.add(u.thickness.mul(0.5));
+  const at = point.xz.add(u.toSun.xz.mul(mid.sub(point.y).div(ly)));
+  const tap = twoPhaseTap(map, at, float(2), u);
+  const density = smoothstep(0.05, 0.6, tap.r);
+  const transmittance = u.sigma
+    .mul(density)
+    .mul(tap.g)
+    .mul(u.thickness)
+    .div(ly)
+    .min(64)
+    .negate()
+    .exp();
+
+  return mix(float(1), transmittance, u.shadowStrength.mul(u.shadowFade));
+};

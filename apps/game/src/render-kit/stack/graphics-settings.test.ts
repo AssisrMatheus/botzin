@@ -64,6 +64,33 @@ describe('the graphics settings of a render stack', () => {
     expect(settings.get('cloudsQuality')).toBe('ultra');
   });
 
+  // spec: docs/modern-rendering/clouds.md#the-ladder
+  test('clouds quality reaches the target as the level technique; classic and the unbuilt levels as none (T-460)', () => {
+    const clouds: unknown[] = [];
+    const settings = createGraphicsSettings({
+      target: {
+        ...fakeTarget(),
+        /** Records the clouds the settings ask for. */
+        setClouds: (next: unknown) => {
+          clouds.push(next);
+
+          return undefined;
+        }
+      }
+    });
+
+    settings.set('cloudsQuality', 'low');
+    settings.set('cloudsQuality', 'medium');
+    settings.set('cloudsQuality', 'high');
+    settings.set('cloudsQuality', 'classic');
+    expect(clouds).toEqual([
+      { cubeSize: 64, kind: 'layer', mapSize: 1024, volumeSize: 0 },
+      { cubeSize: 128, kind: 'layer-march', mapSize: 1024, volumeSize: 0 },
+      undefined,
+      undefined
+    ]);
+  });
+
   test('the device facts come from the backend; a missing backend has no compute', () => {
     expect(
       readDeviceFacts({

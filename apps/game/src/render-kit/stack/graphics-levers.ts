@@ -15,8 +15,12 @@ import { defineLevers } from '@botzin/levers/schema';
 import type { EngineLevers } from '../../engine/engine.ts';
 import type { GraphicsSettings } from './graphics-settings.ts';
 
+import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
-import { shadowLevers, type ShadowTuning } from './features/sun-shadow-params.ts';
+import {
+  shadowLevers,
+  type ShadowTuning
+} from './features/sun-shadow-params.ts';
 
 /** One setting's lever declaration. */
 const leverOf = (setting: (typeof SETTINGS)[number]): LeverSpec => {
@@ -99,7 +103,8 @@ export const bindGraphicsLevers = (
       read: () => settings.view().view,
       /** Shows a view; a refused one throws. */
       write: (value: unknown) => {
-        if (!isFrameView(value)) throw new Error(`${String(value)} is not a frame view`);
+        if (!isFrameView(value))
+          throw new Error(`${String(value)} is not a frame view`);
 
         const failure = settings.setView({ ...settings.view(), view: value });
 
@@ -150,7 +155,8 @@ export const bindGraphicsLevers = (
               key,
               {
                 /** The value now. */
-                read: () => settings.shadowTuning()?.[key as keyof ShadowTuning],
+                read: () =>
+                  settings.shadowTuning()?.[key as keyof ShadowTuning],
                 /** Writes the value; the built cascades take it at once. */
                 write: (value: unknown) => {
                   settings.setShadowTuning({ [key]: Number(value) });
@@ -160,9 +166,30 @@ export const bindGraphicsLevers = (
           ) as Parameters<typeof binder.bind<typeof shadowLevers.spec>>[1]
         );
 
+  // The `clouds` group (T-460): the Modern clouds' look values, read each frame by the built clouds; reset on unbind.
+  Object.assign(cloudsTuning, cloudsLevers.defaults);
+  const unbindClouds = binder.bind(
+    cloudsLevers,
+    Object.fromEntries(
+      Object.keys(cloudsLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => cloudsTuning[key as keyof typeof cloudsTuning],
+          /** Writes the value; the clouds read it on the next frame (a shape lever re-bakes). */
+          write: (value: unknown) => {
+            cloudsTuning[key as keyof typeof cloudsTuning] = Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof cloudsLevers.spec>>[1]
+  );
+
   return () => {
     unbindGraphics();
     unbindFrame();
     unbindShadows?.();
+    unbindClouds();
+    Object.assign(cloudsTuning, cloudsLevers.defaults);
   };
 };

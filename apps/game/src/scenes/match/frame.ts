@@ -42,6 +42,13 @@ export type FrameDeps = Readonly<{
   pipeline: {
     render: () => void;
     setAdditiveActive: (active: boolean) => void;
+    /** The sky's per-frame clock and wind (T-460). */
+    readonly skyFrame: {
+      seconds: number;
+      windSpeed: number;
+      windX: number;
+      windY: number;
+    };
   };
   /** The profile marks and the GPU timing, present only with `?debug&performance` (dev). */
   profile: FrameProfile | undefined;
@@ -194,6 +201,11 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
     deps.sound.drain();
     // The GUI goes over the encoded frame, as the original draws its GUI after the 3D view (T-115).
     hud.render(snapshot);
+    // The sky's clock and the gameplay wind, as the wind arrow reads them (T-460; read only, field stores).
+    pipeline.skyFrame.seconds = cells.clock.seconds;
+    pipeline.skyFrame.windX = windDirection[0];
+    pipeline.skyFrame.windY = windDirection[1];
+    pipeline.skyFrame.windSpeed = windSpeed;
     pipeline.render();
   };
 

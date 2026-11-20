@@ -57,6 +57,10 @@ export const skyLookLevers = defineLevers(
     sunIntensity: {
       cite: "scales the mission's `Sun.color` (1 = the mission's; T-452)",
       number: [1, 0, 4, 0.05]
+    },
+    turbidity: {
+      cite: 'Modern sky only (T-460): the @pmndrs/sky Mie scale (1 = Earth default, ADR 0025); a change re-bakes the sky, Classic never reads it',
+      number: [1, 0, 10, 0.05]
     }
   },
   {

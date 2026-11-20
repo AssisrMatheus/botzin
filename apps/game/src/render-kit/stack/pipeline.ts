@@ -4,6 +4,7 @@
 // edits no other stage. Nothing outside this file calls `renderer.render(scene, camera)` for the match frame.
 import {
   context as contextNode,
+  cubeTexture,
   type pass,
   renderOutput,
   vec4
@@ -25,6 +26,17 @@ import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
 import { createAdditivePass } from './features/additive-pass.ts';
+import {
+  cloudsNeedRebuild,
+  type CloudsParams
+} from './features/clouds/clouds-params.ts';
+import {
+  type Clouds,
+  createClouds,
+  createSkyFrame,
+  DEFAULT_SKY_HOST,
+  type SkyHost
+} from './features/clouds/clouds.ts';
 import { depthPyramidFeature } from './features/depth-pyramid.ts';
 import {
   type FrameView,
@@ -157,6 +169,10 @@ export const createPipeline = ({
   let sunShadows: SunShadows | undefined;
   let shadowParams: SunShadowParams | undefined;
   const shadowTuning: ShadowTuning = { ...shadowLevers.defaults };
+  // The Modern sky and clouds (T-460): none in Classic. The scene writes `skyFrame` each frame and `setSkyHost` once.
+  let clouds: Clouds | undefined;
+  let skyHost: SkyHost = DEFAULT_SKY_HOST;
+  const skyFrame = createSkyFrame();
   /** The debug view of a frame input (`frame.view`; development and debug builds only). */
   const view = { level: 0, stretch: 20, view: 'off' as FrameView };
   const pipeline = new RenderPipeline(renderer);
@@ -226,8 +242,7 @@ export const createPipeline = ({
     const merged = contributions.merge();
     const scenePass = chain.feature.scenePass;
 
-    scenePass.contextNode =
-      merged === undefined ? null : contextNode(merged);
+    scenePass.contextNode = merged === undefined ? null : contextNode(merged);
     // `PassNode._getContextNode` keys its cache on the pass's version (r187 `PassNode.js:973`).
     scenePass.needsUpdate = true;
   };
@@ -292,9 +307,7 @@ export const createPipeline = ({
             frame: {
               inputs: inputs.list(),
               lightingModel: frame.lightingModel,
-              ...(prePass === undefined
-                ? {}
-                : { prePass: prePass.describe() }),
+              ...(prePass === undefined ? {} : { prePass: prePass.describe() }),
               ...(pyramid === undefined
                 ? {}
                 : { depthPyramid: pyramid.describe() }),
@@ -304,6 +317,8 @@ export const createPipeline = ({
           }),
       // Only listed while built, so the Classic description is unchanged (T-454).
       ...(sunShadows === undefined ? {} : { shadows: sunShadows.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-460).
+      ...(clouds === undefined ? {} : { clouds: clouds.describe() }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
       ...(contributions.list().length > 0
         ? { lightingContributions: contributions.list() }
@@ -317,6 +332,7 @@ export const createPipeline = ({
       bloom?.dispose();
       sunShadows?.detach();
       sunShadows?.dispose();
+      clouds?.dispose();
       pyramid?.dispose();
       prePass?.dispose();
       chain.additive.dispose();
@@ -345,7 +361,8 @@ export const createPipeline = ({
         : { 'depth-pyramid': pyramid.ownedResources() }),
       ...(sunShadows === undefined
         ? {}
-        : { 'sun-shadows': sunShadows.ownedResources() })
+        : { 'sun-shadows': sunShadows.ownedResources() }),
+      ...(clouds === undefined ? {} : { clouds: clouds.ownedResources() })
     }),
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -370,6 +387,8 @@ export const createPipeline = ({
     },
     /** Renders the frame through the stages (the overlay layers included). */
     render: () => {
+      // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
+      clouds?.frame(skyFrame);
       pipeline.render();
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -611,7 +630,8 @@ export const createPipeline = ({
       if (sunShadows !== undefined) {
         const old = sunShadows;
 
-        if (old.contribution !== undefined) contributions.remove(old.contribution.id);
+        if (old.contribution !== undefined)
+          contributions.remove(old.contribution.id);
         old.detach();
         retired.push(old);
         sunShadows = undefined;
@@ -629,7 +649,8 @@ export const createPipeline = ({
         );
         // The renderer's shadow map, the sun and every registered caster and receiver (`scene-lighting.ts`).
         lighting.setShadows(true);
-        if (sunShadows.contribution !== undefined) contributions.add(sunShadows.contribution);
+        if (sunShadows.contribution !== undefined)
+          contributions.add(sunShadows.contribution);
       }
 
       applyLighting();
@@ -637,6 +658,52 @@ export const createPipeline = ({
 
       return undefined;
     },
+    /**
+     * Builds, keeps or drops the Modern sky and clouds (T-460) for a resolved Clouds quality level, at a frame boundary.
+     * The same technique is live; another one replaces them, the replaced ones (and their `lighting` contribution) leave
+     * now and are disposed after the next frame (ADR 0018 Decision 5). `undefined` (Classic) puts the painted sky back.
+     */
+    // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+    setClouds: (next: CloudsParams | undefined) => {
+      if (next === undefined && clouds === undefined) return undefined;
+
+      if (
+        next !== undefined &&
+        clouds !== undefined &&
+        !cloudsNeedRebuild(clouds.params(), next)
+      ) {
+        return clouds.update(next);
+      }
+
+      if (clouds !== undefined) {
+        const old = clouds;
+
+        contributions.remove(old.contribution.id);
+        inputs.delete('skyCube');
+        retired.push(old);
+        clouds = undefined;
+      }
+
+      if (next !== undefined) {
+        clouds = createClouds(
+          { camera, host: skyHost, renderer, scene, sun: lighting.sun },
+          next
+        );
+        contributions.add(clouds.contribution);
+        inputs.set('skyCube', cubeTexture(clouds.cubeTexture));
+      }
+
+      applyLighting();
+      rebuild();
+
+      return undefined;
+    },
+    /** Tells the sky about the scene's map once (its mission's horizon, sun and sky box); a built sky keeps its own. */
+    setSkyHost: (host: SkyHost) => {
+      skyHost = host;
+    },
+    /** The record the scene writes each frame before `render`: the render clock and the gameplay wind (T-460). */
+    skyFrame,
     /** Writes tuning values (the `shadows` levers) and applies them to the built cascades, if any. */
     setShadowTuning: (values: Partial<ShadowTuning>) => {
       Object.assign(shadowTuning, values);

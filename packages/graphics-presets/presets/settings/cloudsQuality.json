@@ -1,11 +1,11 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": ["classic", "low", "medium"],
   "cite": {
     "classic": "The map's painted skybox and the original's cloud layers: docs/research/sky-water.md; bin:0x5cd630,0x5df840",
     "high": "docs/modern-rendering/clouds.md; docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/clouds.md; docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/clouds.md; docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/clouds.md#sky-and-clouds-as-built; T-460 on feature:sky at 2560x1440, RTX 3070: one-time bakes 'clouds: bake shape' 0.14 ms, 'clouds: bake sun' 0.36 ms, sky tables 0.63 ms; per frame the dome in the scene pass (scene p50 0.38 ms vs classic 1.77 ms: vsync-capped, idle clocks, noise-level) and a 64 cube face 0.02 ms when the drift moved a texel",
+    "medium": "docs/modern-rendering/clouds.md#sky-and-clouds-as-built; T-460 on feature:sky at 2560x1440, RTX 3070: bakes as low; per frame the 12-step march in the scene pass (scene p50 0.59 ms, mean 1.54 ms vs classic 1.77 / 1.15 ms: vsync-capped, idle clocks, noise-level) and a 128 cube face",
     "ultra": "docs/modern-rendering/clouds.md; docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
   },
   "control": "dropdown",

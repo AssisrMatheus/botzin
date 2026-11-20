@@ -64,7 +64,9 @@ export const FRAME_INPUTS = [
   'prePassNormal',
   'depthPyramid',
   'velocity',
-  'emissive'
+  'emissive',
+  // The sky and clouds as a cube, one face refreshed a frame (T-460, clouds.md section 9): reflections and ambient read it.
+  'skyCube'
 ] as const;
 
 /** One frame input's name. */

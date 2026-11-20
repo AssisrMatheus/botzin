@@ -128,6 +128,13 @@ tuning that no Shadow quality level sets: `softness` (metres), `normalBias` (cas
 `contactBias` and `contactFade`; a write applies to the built cascades at once
 ([`modern-rendering/lighting-shadows.md`](../modern-rendering/lighting-shadows.md#sun-shadows-as-built)).
 
+The group `clouds` (T-460, bound with `graphics`) holds the Modern clouds' look values no Clouds quality level sets:
+`coverage` (-1 = the map's own), `density` and `thickness` (these three re-bake the cloud map), `base`, `speed` (drift
+per unit of gameplay wind), `windEase`, `evolvePeriod`, `sunGain`, `ambientGain`, `phaseG0`, `phaseG1`, `phaseMix`,
+`skyAffect`, `shadowStrength`, `steps` (Medium) and `flash` (the storm hook for T-465); the built clouds read them each
+frame. The `sky` group gains `turbidity` (the Modern sky's Mie scale; a write re-bakes the sky)
+([`modern-rendering/clouds.md`](../modern-rendering/clouds.md#sky-and-clouds-as-built)).
+
 ## Simulation debug commands (T-183)
 
 `window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185

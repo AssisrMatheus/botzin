@@ -20,7 +20,12 @@ import {
   readDeviceFacts
 } from '../../../render-kit/stack/graphics-settings.ts';
 import { createRenderStack } from '../../../render-kit/stack/render-stack.ts';
-import { bindSkyLookLevers } from '../../../render-kit/stack/sky-look.ts';
+import {
+  bindSkyLookLevers,
+  weatherLookParams,
+  windInto
+} from '../../../render-kit/stack/sky-look.ts';
+import { fogColor } from '../../../render-kit/stack/sky.ts';
 import {
   applyMatchFarPlane,
   applyMatchFov,
@@ -74,16 +79,36 @@ export const composeFeature = async (
   applyMatchFov(camera);
   applyMatchFarPlane(camera, environment.sky.visibleDistance);
 
-  const stack = createRenderStack({ camera, disposer: owned, renderer, scene }, preset, {
-    sky: environment.sky,
-    sun: environment.sun
-  });
+  const stack = createRenderStack(
+    { camera, disposer: owned, renderer, scene },
+    preset,
+    {
+      sky: environment.sky,
+      sun: environment.sun
+    }
+  );
 
   if (stack instanceof Error) {
     owned.dispose();
 
     return stack;
   }
+
+  // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+  // The Modern sky's facts of this map (T-460): its horizon, its sun and its sky box; the stage is flat at z = 0.
+  const horizon = fogColor(environment.sky.fogColor);
+
+  stack.pipeline.setSkyHost({
+    groundHeight: 0,
+    horizon: [horizon.r, horizon.g, horizon.b],
+    map: data.params.map,
+    missionSun: environment.sun,
+    sky: {
+      fogVolumes: environment.sky.fogVolumes,
+      visibleDistance:
+        environment.sky.visibleDistance * environment.sky.visibleDistanceMod
+    }
+  });
 
   const graphics = createGraphicsSettings({
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
@@ -145,12 +170,15 @@ export const composeFeature = async (
     setPose: (next: string) => {
       const text = built.poses[next];
 
-      if (text === undefined) return `no pose ${next}; poses: ${poseNames.join(', ')}`;
+      if (text === undefined)
+        return `no pose ${next}; poses: ${poseNames.join(', ')}`;
       pose = next;
 
       applyPose(camera, text);
     }
   };
+  /** The drawn wind's direction, written by `windInto` each frame (Torque axes). */
+  const windDirection: [number, number, number] = [0, 1, 0];
   /** Stops following the viewport; set at `activate`. */
   let stopFollowing: () => void = () => undefined;
   // The match's debug-only parts (its `loadDebugParts`, behind the build gate): the three.js Inspector under
@@ -197,10 +225,16 @@ export const composeFeature = async (
         }
 
         // The match's render-scale cap (`preset.render.maxRenderDpr`): it also sizes the renderer to the viewport now.
-        disposer.add(context.viewport.setRenderScaleCap(preset.render.maxRenderDpr));
+        disposer.add(
+          context.viewport.setRenderScaleCap(preset.render.maxRenderDpr)
+        );
         stopFollowing = context.viewport.subscribe(fit);
         fit();
-        bus.dispatch({ backend: 'webgpu', sceneTerrain: false, type: 'renderer/ready' });
+        bus.dispatch({
+          backend: 'webgpu',
+          sceneTerrain: false,
+          type: 'renderer/ready'
+        });
       },
       /** Stops following the viewport; the scope's disposer releases the stage. */
       dispose: () => {
@@ -208,7 +242,16 @@ export const composeFeature = async (
       },
       /** The feature's update at the frame clock, then the render. */
       frame: (info) => {
-        built.update?.(info.time[FRAME_ELAPSED_S] ?? 0);
+        const seconds = info.time[FRAME_ELAPSED_S] ?? 0;
+        // The sky's clock and the drawn wind (the `weather` levers' override; none = calm): the stage has no simulation.
+        const sky = stack.pipeline.skyFrame;
+        const speed = windInto(weatherLookParams, windDirection);
+
+        sky.seconds = seconds;
+        sky.windX = windDirection[0];
+        sky.windY = windDirection[1];
+        sky.windSpeed = speed ?? 0;
+        built.update?.(seconds);
         stack.render();
       }
     },

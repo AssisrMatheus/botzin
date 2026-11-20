@@ -259,6 +259,9 @@ importers:
       '@botzin/ui-behaviours':
         specifier: workspace:*
         version: link:../../packages/ui-behaviours
+      '@pmndrs/sky':
+        specifier: 0.6.0
+        version: 0.6.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
       '@solidjs/web':
         specifier: 2.0.3
         version: 2.0.3(solid-js@2.0.3)
@@ -2777,6 +2780,21 @@ packages:
   '@pkgr/core@0.3.6':
     resolution: {integrity: sha512-SEeaJLb3qBNF/OaXnaR1NmmBbFYk1zC0ZH/52fATcRPLFg/p791YrcyFFy44Bo9sLaGuSuLp5Q6axbb/O+v/RA==}
     engines: {node: ^14.18.0 || >=16.0.0}
+
+  '@pmndrs/sky@0.6.0':
+    resolution: {integrity: sha512-6zT0ghyShxThMwI+6EQB58/Y5Q22/p0PB55H3Fs92YtuS/p6swQcWz1lKDBSEOdAtgUttxt8cwOkiFGsqL5AKA==}
+    peerDependencies:
+      '@react-three/fiber': '>=10.0.0-0'
+      react: '>=18'
+      react-dom: '>=18'
+      three: '>=0.186.0'
+    peerDependenciesMeta:
+      '@react-three/fiber':
+        optional: true
+      react:
+        optional: true
+      react-dom:
+        optional: true
 
   '@rolldown/binding-android-arm-eabi@1.2.16':
     resolution: {integrity: sha512-ia3DwAs0OsMGS7+IConptSiyk9pEXkOx/AbJ2n/lAGxH3QkWQus1t8d7gnAT38FCU2sQu8lUbeR6AiZFv4JxaA==}
@@ -7949,6 +7967,13 @@ snapshots:
     optional: true
 
   '@pkgr/core@0.3.6': {}
+
+  '@pmndrs/sky@0.6.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)':
+    dependencies:
+      three: 0.187.0
+    optionalDependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   '@rolldown/binding-android-arm-eabi@1.2.16':
     optional: true
