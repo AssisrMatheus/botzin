@@ -68,7 +68,10 @@ export const FRAME_INPUTS = [
   // The sky and clouds as a cube, one face refreshed a frame (T-460, clouds.md section 9): reflections and ambient read it.
   'skyCube',
   // The sky's nine SH coefficients over that cube, a storage buffer of `vec4` (T-460; time-of-day-weather.md 1.4).
-  'skySH'
+  'skySH',
+  // The local light buffer (T-463, lighting-shadows.md "Local lights as built"): diffuse irradiance of the frame's local
+  // lights at the pre-pass surfaces, RGB half float. Probe GI and the fog volume (T-464, T-462) may read it.
+  'localLights'
 ] as const;
 
 /** One frame input's name. */

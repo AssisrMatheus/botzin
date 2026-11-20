@@ -100,7 +100,8 @@ describe('the sun shadow in the pipeline', () => {
       expect(caster.castShadow).toBe(true);
       expect(caster.receiveShadow).toBe(true);
       expect(pipeline.ownedResources()['sun-shadows']).toBe(values.cascades + (values.contact === null ? 0 : 1));
-      expect(described.lightingContributions ?? []).toEqual(
+      // The `shadow` slot only: the level's local lights add their own `gi` contribution (T-463).
+      expect((described.lightingContributions ?? []).filter((entry) => entry.slot === 'shadow')).toEqual(
         values.contact === null ? [] : [{ id: CONTACT_SHADOW_ID, slot: 'shadow' }]
       );
       pipeline.dispose();

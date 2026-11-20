@@ -18,10 +18,12 @@ import {
   type Scene,
   type ToneMapping,
   UnsignedByteType,
+  Vector2,
   type WebGPURenderer
 } from 'three/webgpu';
 
 import type { BloomParams } from './features/bloom.ts';
+import type { LocalLightParams } from './features/local-lights/params.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
@@ -55,6 +57,7 @@ import {
   createMotionBlurStage,
   type LensStage
 } from './features/lens.ts';
+import { createLocalLights } from './features/local-lights/local-lights.ts';
 import { createModernOutput } from './features/output-transform.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import { FEATURES } from './features/registry.ts';
@@ -247,6 +250,45 @@ export const createPipeline = ({
     renderer
   });
 
+  // The Modern local lights (T-463, lighting-shadows.md "Local lights as built"): the pool at Shadow quality `low`, the
+  // light buffer above it, nothing at `classic`. They read the scene lighting's submission sink each frame.
+  const localLights = createLocalLights({
+    /** Adds the light buffer's contribution and rebuilds the graph. */
+    addLighting: (contribution) => {
+      const failure = contributions.add(contribution);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
+    camera,
+    /** The drawing buffer's size, for the light buffer's first target. */
+    drawingSize: (out) => {
+      const size = renderer.getDrawingBufferSize?.(new Vector2());
+
+      out.width = size?.width ?? 1;
+      out.height = size?.height ?? 1;
+    },
+    /** A frame input the light buffer reads. */
+    input: (name) => inputs.require(name),
+    /** Drops the contribution and rebuilds the graph. */
+    removeLighting: (id) => {
+      const failure = contributions.remove(id);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
+    scene,
+    sink: lighting.localLights
+  });
+
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
   // `output` stage, so a stage in the `display` slot sees display-referred values.
   pipeline.outputColorTransform = false;
@@ -265,6 +307,12 @@ export const createPipeline = ({
 
   /** The inputs a debug view reads, from the built pieces. */
   const viewInputs = (): FrameViewInputs => ({
+    ...(inputs.get('emissive') === undefined
+      ? {}
+      : { emissive: inputs.get('emissive') as FrameViewInputs['emissive'] }),
+    ...(localLights.input() === undefined
+      ? {}
+      : { localLights: localLights.input() }),
     ...(prePass === undefined
       ? {}
       : {
@@ -484,6 +532,10 @@ export const createPipeline = ({
         : { ambient: ambient.describe() }),
       // Only listed while built, so the Classic description is unchanged (T-460).
       ...(clouds === undefined ? {} : { clouds: clouds.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-463).
+      ...(localLights.params() === undefined
+        ? {}
+        : { localLights: localLights.describe() }),
       // Only listed away from the Classic output and lens, so the Classic description is unchanged (T-457).
       ...(sameLens(lens, CLASSIC_LENS) ? {} : { lens: { ...lens } }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
@@ -501,6 +553,7 @@ export const createPipeline = ({
       sunShadows?.detach();
       sunShadows?.dispose();
       clouds?.dispose();
+      localLights.dispose();
       resolve?.dispose();
       for (const stage of lensStages.values()) stage.dispose();
       pyramid?.dispose();
@@ -514,6 +567,8 @@ export const createPipeline = ({
     frameInputs: inputs,
     /** The frame setup built now. */
     frameSetup: () => frame,
+    /** The Modern local lights (T-463): their statics, description and frame check read it. */
+    localLights,
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
     /** The overlay layers the output stage composites (`overlay-layers.ts`). */
     overlays,
@@ -537,6 +592,10 @@ export const createPipeline = ({
         ? {}
         : { ambient: ambient.ownedResources() }),
       ...(clouds === undefined ? {} : { clouds: clouds.ownedResources() }),
+      // Listed only while built, so the Classic record is unchanged (T-463).
+      ...(localLights.params() === undefined
+        ? {}
+        : { 'local-lights': localLights.ownedResources() }),
       // Listed only while built, so the Classic record is unchanged (T-457).
       ...Object.fromEntries(
         [...lensStages.values()].map((stage) => [
@@ -578,6 +637,8 @@ export const createPipeline = ({
       clouds?.frame(skyFrame);
       // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
       ambient.frame();
+      // The local lights' frame (T-463): the steal rule over this frame's submissions; Classic only clears the sink.
+      localLights.frame();
       pipeline.render();
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -884,6 +945,25 @@ export const createPipeline = ({
       }
 
       rebuild();
+
+      return undefined;
+    },
+    /**
+     * Builds, keeps or drops the Modern local lights (T-463) for a resolved Shadow quality level, at a frame boundary
+     * after `setFrame` (the light buffer reads its pre-pass). A replaced path is freed after the next frame (ADR 0018
+     * Decision 5); `undefined` (Classic) builds none.
+     */
+    // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+    setLocalLights: (next: LocalLightParams | undefined) => {
+      const result = localLights.set(next);
+
+      if (result instanceof Error) return result;
+      retired.push(...result);
+
+      const buffer = localLights.input();
+
+      if (buffer === undefined) inputs.delete('localLights');
+      else inputs.set('localLights', buffer);
 
       return undefined;
     },

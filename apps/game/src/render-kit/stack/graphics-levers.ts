@@ -22,6 +22,10 @@ import {
 import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
 import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
+import {
+  localLightLevers,
+  localLightTuning
+} from './features/local-lights/params.ts';
 import { DEFAULT_TUNABLES } from './features/resolve.ts';
 import {
   shadowLevers,
@@ -346,7 +350,29 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof cloudsLevers.spec>>[1]
   );
 
+  // The `localLights` group (T-463): the local lights' look values, read each frame by the built lights; reset on unbind.
+  Object.assign(localLightTuning, localLightLevers.defaults);
+  const unbindLocalLights = binder.bind(
+    localLightLevers,
+    Object.fromEntries(
+      Object.keys(localLightLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => localLightTuning[key as keyof typeof localLightTuning],
+          /** Writes the value; the lights read it on the next frame (`staticShare` at `low` on the next level change). */
+          write: (value: unknown) => {
+            localLightTuning[key as keyof typeof localLightTuning] =
+              Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof localLightLevers.spec>>[1]
+  );
+
   return () => {
+    unbindLocalLights();
+    Object.assign(localLightTuning, localLightLevers.defaults);
     unbindAmbient?.();
     unbindRebake?.();
     unbindResolve();

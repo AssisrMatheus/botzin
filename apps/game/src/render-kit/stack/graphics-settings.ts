@@ -33,6 +33,10 @@ import {
   cloudsParamsOf
 } from './features/clouds/clouds-params.ts';
 import {
+  type LocalLightParams,
+  localLightParamsOf
+} from './features/local-lights/params.ts';
+import {
   type ShadowTuning,
   type SunShadowParams,
   sunShadowParamsOf
@@ -70,6 +74,10 @@ export type GraphicsTarget = {
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
   /** The output transform and the lens stages (T-457, lens-effects.md), applied after the frame they read. */
   readonly setLens?: (lens: LensSetup) => Error | undefined;
+  /** The Modern local lights of the resolved Shadow quality (T-463); `undefined` keeps the Classic lights. */
+  readonly setLocalLights?: (
+    lights: LocalLightParams | undefined
+  ) => Error | undefined;
   /** The resolve and render scale (T-456), where the target has them. */
   readonly setResolve?: (
     setup: ResolveSetup,
@@ -171,6 +179,12 @@ export const createGraphicsSettings = ({
       /** The Modern ambient (T-458): after the shadows (its static sun term chains with their contact term) and the clouds (whose `skySH` it reads); the pre-pass AO reads is the frame's. */
       apply: ({ params }) => target.setAmbient?.(ambientSetupOf(params)),
       id: 'ambient'
+    },
+    {
+      /** The Modern local lights (T-463): after the frame, whose pre-pass the light buffer reads, and the ambient's `getGI`. */
+      apply: ({ params }) =>
+        target.setLocalLights?.(localLightParamsOf(params)),
+      id: 'lights'
     },
     {
       /** The Modern fog. */

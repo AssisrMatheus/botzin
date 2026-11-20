@@ -1,6 +1,8 @@
 # Emissives
 
-> **Status:** Planned (an inventory and a pass to run; nothing here exists in code)
+> **Status:** Partly built (T-463, 2026-11-20): the scan, the decisions, the fogged and self-lit `emissive` attachment, the
+> local lights' sink and static emitters. Not built: particles in bloom, the hot rock mask and lava on `world_4`, the
+> level-limited sources, the probe GI and fog consumers. See "Emissive pass as built (T-463)".
 
 Which things in the game glow, and how a glowing surface feeds the rest of the Modern frame: bloom, indirect light,
 local lights, fog and reflections. Owner request, 2026-11-11, verbatim: "Emissives. Lava, lights, projectiles,
@@ -36,12 +38,12 @@ One definition: an **emissive surface** has a radiance of its own, added to the 
 the `emissive` attachment, and optionally offered to the consumers below. Each consumer is separate and has its own
 quality setting, so a surface can bloom without lighting anything.
 
-### How three.js r186 carries it (read from the installed source)
+### How three.js r187 carries it (read from the installed source)
 
 - **The property.** `emissive` is a `vec3` property node (`PropertyNode.js:188`). `NodeMaterial.setupLighting` assigns
   it from the material's `emissiveNode`, or `materialEmissive` (`emissive x emissiveIntensity x emissiveMap`,
   `MaterialNode.js:218-229`) when the material has an `emissive` colour, and **adds it to the outgoing light after the
-  lighting model** (`NodeMaterial.js:1115-1119`). It never goes through the lights, so by itself it lights nothing.
+  lighting model** (r187 `NodeMaterial.js:1128-1135`; r186 cited 1115-1119). It never goes through the lights, so by itself it lights nothing.
 - **The attachment.** `scenePass.setMRT( mrt( { emissive, output } ) )` writes that property as a second colour
   attachment ([`frame.md`](frame.md), "A sketch of the whole graph"; `features/scene-pass.ts`). It is the value
   **before fog** (fog replaces `output` in `setupFog`, `NodeMaterial.js:1131-1141`; the property is not touched).
@@ -207,6 +209,61 @@ PASS when all of the following hold. None edits an existing oracle.
    near a static emitter is brighter on than off; a distant emissive field blooms less through thick fog than near
    (pitfall 1).
 5. **`test:perf`** records each consumer's on-minus-off GPU time per tier, inside the tier's budget.
+
+## Emissive pass as built (T-463)
+
+**Step 1, the scan** (`features/emissive/emissive-scan.ts`, run by its Bun test, never by the app): it reads the
+decompiled server scripts (datablocks, parents merged), the ten missions (objects, nested in groups) and the converted
+shapes' DTS flags (`extras.dts.dtsFlagNames`), and the `.ter` headers, and lists 209 rows of eleven classes: 19 shape
+materials flagged `selfIlluminating` or `additive`, 24 projectile lights (`hasLight 1`), 49 explosion lights, 3 item
+lights, 87 additive particles (`useInvAlpha 0`), 4 liquids (every `WaterBlock` by type and texture, so the acid's
+`water_green` is a row), 1 lightning, the `fxSunLight` flare, 1 `sgUniversalStaticLight`, 7 interiors and 16 terrain
+materials. The inventory's "30 lightColor lines against 28 datablocks" is reconciled: 24 projectile datablocks have
+`hasLight 1`.
+
+**Step 2, the decisions** (`features/emissive/emissive-decisions.json`, content, one entry per row): `emits`, the
+consumers, the colour's source, the levels when limited, the cited evidence, a `hypothesis` where the data is not read
+(interior lights, the item light in the binary, the `wall` weapon, `WeaponG2FlameParticle` by its name). Particles: the
+`explosion`, `spark`, `flame01`, `flame02`, `fire`, `fire1`, `burst`, `lenz`, `lenz1` textures emit (owner answer 4),
+smoke, splash, bubble and `waterblast` do not, and `MagmaSmoke` and `VolcanoSmoke` do (owner answer 1). Lights copy the
+datablock values (colour, radius, ramps, pulse time).
+
+**Step 3, derived not painted.** The attachment's self-lit value is the material's own colour (its texture); the lava's
+static emitters take the mean linear colour of the `lavapool` texels over a luminance mask of 0.35 (the `lights` scene
+reads it at load: 1,704 of 65,536 texels, colour `(0.874, 0.346, 0.008)`); the item, projectile and explosion lights
+come from the decisions, which the test re-reads from the scripts. The look values are levers: `emissive.gain` (1),
+`emissive.lavaGain` (4).
+
+**Step 4, the inputs wired.**
+
+- **The attachment** (`features/emissive/emissive-output.ts`, the scene pass's MRT `emissive` entry, built per
+  material): a lit material's `emissive` property as before; a self-lit material (a converted shape material with the
+  `selfIlluminating` or `additive` flag, or one marked by `markSelfLit`, the lava) writes its own colour times its mark
+  and `emissive.gain` (pitfall 2); under the Modern layer fog the value is times the fog's transmittance at the fragment
+  (`world-fog-layers-node.ts` `layerFogTransmittance`, pitfall 1). It exists only while Bloom intensity is above 0, so
+  Classic draws nothing new.
+- **The static emitters** (`pipeline.localLights.setStatics`, read every frame): fixed lights in the local lights' own
+  budget ([`lighting-shadows.md`](lighting-shadows.md#local-lights-as-built-t-463)); a map's lava would place a grid over
+  each `liquid:Lava` block. Published for probe GI and the fog volume as `pipeline.localLights.statics()`, with the
+  light buffer as the frame input `localLights`.
+- **Local lights** from the effects (projectile, every live explosion) and the field items (`sharedItemLight`: the three
+  `item-light` rows agree, so the frame needs no datablock name; stock `Item::registerLights` pulse).
+
+**Not built** (each needs its owner or a decision):
+
+- Particles in bloom: the additive particles draw in their own pass outside the scene pass's MRT (pitfall 3, ADR 0022);
+  the decisions say which emit. The pass needs an `emissive` attachment of its own added to bloom's input.
+- `world_4`: the lava surface is T-461's (liquids); the `hotrock` mask (luminance over a threshold on its texels, the
+  same rule as the lava's) needs the terrain material to carry a per-layer emissive term; the map's static emitters need
+  the lava blocks' visible area (the block is 2048 m square at z 90, mostly under the terrain).
+- Level-limited sources (`advertise`, the acid): owner answer 3 ties them to High and Ultra, but no setting carries
+  those levels for them (Bloom intensity is a slider), so they do not emit yet. Question for T-466.
+- Probe GI (T-464) and the fog in-scatter (T-462): their inputs are published, nothing consumes them.
+- Oracle 3 (Classic readback, memory three times) and oracle 5 (`test:perf`) are left to the batch run; oracle 4 is
+  covered for the attachment (lava above the floor, smoke and ground below) by the `lights` scene's check, not for GI,
+  fog or the far-field fog falloff.
+- T-457's question (an HDR `emissiveNode` on a `MeshStandardNodeMaterial` draws light blue in the real-time model) was
+  not reproduced or fixed here.
 
 ## Parameters
 
