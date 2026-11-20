@@ -104,6 +104,9 @@ export const composeFeature = async (
     environment,
     gpu: context.gpu,
     ktx,
+    ...(context.debug?.levers === undefined
+      ? {}
+      : { levers: context.debug.levers }),
     map: data.params.map,
     renderer,
     scene,

@@ -9,10 +9,16 @@
 //   bun run e2e/modern.ts [--scenes sink:world_1,sink:swamp,sink:world_4,sink:metalworld_2,feature:caster]
 //     [--size 2560x1440] [--settings classic|low|medium|high|ultra|<json>] [--levers <json>] [--perf-frames 300]
 //     [--poses bot,sky] [--no-triggers] [--compare-classic] [--out DIR] [--port N] [--timeout 900] [--swiftshader]
+//     [--mixes '<name>=<json>|<name>=<json>'] [--mix-settle 64]
 //
 // A feature scene whose `describe()` gives `probes` (screen fractions, `{ inside, outside }`) has each frame's luma
 // measured there: one `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<inside/outside>` line per frame and
 // `<out>/<scene>/probes.json` (T-454, the `shadows` scene).
+//
+// `--mixes` (T-456) runs several settings mixes in one page instead of the pose and trigger flow: for each mix it sets
+// the settings on all-classic (a `"levers"` key in the JSON is set through `window.botzin.levers.setMany`), draws
+// `--mix-settle` frames (a temporal resolve converges), takes `<pose>.<mix>.png` per pose with the edge-gradient measure
+// (`edgeStats`), then `perf.<mix>.json` over `--perf-frames` frames.
 //
 // Output: <out>/<scene>/<pose>.png, <out>/<scene>/perf.json, <out>/summary.json and one summary line,
 // `PASS|FAIL modern summary: ...`. The default <out> is work/runs/<key>/modern/ (`tooling/run-record key`), else
@@ -28,7 +34,13 @@ import { adapterName, createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { decodePng, type Image } from './map-capture.ts';
-import { agreement, frameStats, isDrawn, probeLuma } from './modern-frames.ts';
+import {
+  agreement,
+  edgeStats,
+  frameStats,
+  isDrawn,
+  probeLuma
+} from './modern-frames.ts';
 import { gamePageUrl } from './page-url.ts';
 import { assertNoProfile } from './srgb-capture.ts';
 
@@ -64,6 +76,18 @@ const compareClassic = process.argv.includes('--compare-classic');
 const onlyPoses = arg('poses')?.split(',');
 /** `--no-triggers`: skip the explosion and strike frames. */
 const triggers = !process.argv.includes('--no-triggers');
+/** `--mixes name=json|name=json`: named settings mixes run in one page (T-456). */
+const mixes = arg('mixes')
+  ?.split('|')
+  .map((entry) => {
+    const at = entry.indexOf('=');
+
+    if (at <= 0) throw new Error(`--mixes: ${entry} is not <name>=<json>`);
+
+    return { json: entry.slice(at + 1), name: entry.slice(0, at) };
+  });
+/** Frames drawn after a mix is applied, before its frames (a temporal history converges in about 32). */
+const mixSettle = Number(arg('mix-settle') ?? 64);
 const scenes = (arg('scenes') ?? DEFAULT_SCENES).split(',').map((entry) => {
   const [kind = '', name = ''] = entry.split(':');
 
@@ -278,6 +302,125 @@ const perfComplete = (perf: Record<string, unknown>) => {
   return missing;
 };
 
+/** What the harness reads of `pipeline.describe().resolve` (T-456). */
+type ResolveRecord = {
+  readonly kind: string;
+  readonly renderScale: number;
+  readonly resolution: {
+    readonly trace: {
+      readonly reason: readonly string[];
+      readonly scale: readonly number[];
+    };
+  };
+  readonly scenePassSize: { readonly height: number; readonly width: number };
+};
+
+/** The `--mixes` flow (T-456): per mix, frames per pose with the edge measure, then its perf snapshot. */
+const runMixes = async (
+  browser: Browser,
+  seam: string,
+  dir: string,
+  label: string,
+  poseNames: readonly string[]
+) => {
+  const results: Result[] = [];
+
+  for (const mix of mixes ?? []) {
+    const parsed = JSON.parse(mix.json) as Record<string, unknown> & {
+      levers?: Record<string, unknown>;
+    };
+    const { levers: mixLevers, ...mixSettings } = parsed;
+    const report = await browser.evaluate<unknown>(
+      `(() => { window.botzin.graphics.applyToAll('classic'); return window.botzin.graphics.setMany(${JSON.stringify(mixSettings)}); })()`
+    );
+
+    if (typeof report === 'object' && report !== null && 'error' in report) {
+      results.push({
+        detail: JSON.stringify(report),
+        item: `${label} ${mix.name}: settings`,
+        ok: false
+      });
+      continue;
+    }
+
+    if (mixLevers !== undefined) {
+      const set = await browser.evaluate<unknown>(
+        `window.botzin.levers.setMany(${JSON.stringify(mixLevers)})`
+      );
+
+      if (typeof set === 'object' && set !== null && 'error' in set) {
+        results.push({
+          detail: JSON.stringify(set),
+          item: `${label} ${mix.name}: levers`,
+          ok: false
+        });
+        continue;
+      }
+    }
+
+    const shots: string[] = [];
+    let drawn = true;
+
+    for (const pose of poseNames) {
+      await browser.evaluate(
+        `window.botzin.${seam}.setPose(${JSON.stringify(pose)})`
+      );
+      await drawFrames(browser, mixSettle);
+
+      const shot = await shoot(browser, join(dir, `${pose}.${mix.name}.png`));
+      const edges = edgeStats(shot.image);
+
+      drawn &&= isDrawn(shot.stats);
+      shots.push(
+        `${pose} hard ${String(edges.hardEdges)} (${(edges.hardShare * 100).toFixed(3)}%) meanStep ${edges.meanStep.toFixed(3)} luma ${shot.stats.meanLuma.toFixed(1)}`
+      );
+    }
+
+    await drawFrames(browser, perfFrames, 180_000);
+
+    const perf =
+      (await browser.evaluate<Record<string, unknown>>(
+        `JSON.parse(JSON.stringify(window.botzin.perf.snapshot(${String(perfFrames)})))`
+      )) ?? {};
+
+    writeFileSync(
+      join(dir, `perf.${mix.name}.json`),
+      `${JSON.stringify(perf, undefined, 1)}\n`
+    );
+
+    const gpu = perf.gpu as
+      undefined | { frameMs?: { mean?: number; p90?: number } };
+    const fps = perf.fps as undefined | { mean?: number };
+    const resolve = (
+      perf.pipeline as null | undefined | { resolve?: ResolveRecord }
+    )?.resolve;
+    const trace = resolve?.resolution.trace;
+    const capped = mixSettings.limitFps === true;
+    const cap =
+      typeof mixSettings.targetFps === 'number' ? mixSettings.targetFps : 60;
+    // A capped mix is judged by its rate: the Inspector resolves no timestamps on the skipped callbacks.
+    const measured = capped
+      ? Math.abs((fps?.mean ?? 0) - cap) <= 0.05 * cap
+      : perfComplete(perf).length === 0;
+    const resolved =
+      resolve === undefined
+        ? ''
+        : `; resolve ${resolve.kind} scale ${String(resolve.renderScale)} scene ${String(resolve.scenePassSize.width)}x${String(resolve.scenePassSize.height)}`;
+    const traced =
+      trace === undefined || trace.scale.length === 0
+        ? ''
+        : `; trace ${String(trace.scale.length)} frames, scale ${String(trace.scale[0])} to ${String(trace.scale.at(-1))}, moves ${trace.reason.filter((reason) => reason !== 'hold').join(',')}`;
+
+    results.push({
+      detail: `${shots.join('; ')}; gpu ${String(gpu?.frameMs?.mean?.toFixed(3))} ms, fps ${String(fps?.mean?.toFixed(1))}${resolved}${traced}`,
+      item: `${label} ${mix.name}: frames drawn, edge measure and ${capped ? `fps within 5% of ${String(cap)}` : 'perf'}`,
+      ok: drawn && shots.length === poseNames.length && measured
+    });
+  }
+
+  return results;
+};
+
 /** Runs one scene: frames per pose, the triggers, the perf snapshot. Returns its verdicts and the sky frame (world_1). */
 const runScene = async (
   server: { url: string },
@@ -323,8 +466,27 @@ const runScene = async (
       (await browser.evaluate<Record<string, string>>(
         `window.botzin.${seam}.poses()`
       )) ?? {};
+
+    if (mixes !== undefined) {
+      results.push(
+        ...(await runMixes(
+          browser,
+          seam,
+          dir,
+          label,
+          Object.keys(poses).filter(
+            (name) => onlyPoses === undefined || onlyPoses.includes(name)
+          )
+        ))
+      );
+
+      return { results, sky, skyPose };
+    }
     const frames: { name: string; stats: ReturnType<typeof frameStats> }[] = [];
-    const probes: Record<string, { inside: number; outside: number; ratio: number }> = {};
+    const probes: Record<
+      string,
+      { inside: number; outside: number; ratio: number }
+    > = {};
 
     for (const pose of Object.keys(poses).filter(
       (name) => onlyPoses === undefined || onlyPoses.includes(name)
@@ -342,16 +504,29 @@ const runScene = async (
       frames.push({ name: pose, stats: shot.stats });
       if (scene.kind === 'feature') {
         const described = await browser.evaluate<{
-          feature?: { probes?: null | { inside?: null | number[]; outside?: null | number[] } };
+          feature?: {
+            probes?: null | {
+              inside?: null | number[];
+              outside?: null | number[];
+            };
+          };
         }>('JSON.parse(JSON.stringify(window.botzin.feature.describe()))');
         const inside = described?.feature?.probes?.inside;
         const outside = described?.feature?.probes?.outside;
 
         if (Array.isArray(inside) && Array.isArray(outside)) {
           const lumaIn = probeLuma(shot.image, inside[0] ?? 0, inside[1] ?? 0);
-          const lumaOut = probeLuma(shot.image, outside[0] ?? 0, outside[1] ?? 0);
+          const lumaOut = probeLuma(
+            shot.image,
+            outside[0] ?? 0,
+            outside[1] ?? 0
+          );
 
-          probes[pose] = { inside: lumaIn, outside: lumaOut, ratio: lumaIn / lumaOut };
+          probes[pose] = {
+            inside: lumaIn,
+            outside: lumaOut,
+            ratio: lumaIn / lumaOut
+          };
           console.log(
             `PROBE ${label}/${pose} inside=${lumaIn.toFixed(1)} outside=${lumaOut.toFixed(1)} ratio=${(lumaIn / lumaOut).toFixed(3)} at ${JSON.stringify({ inside, outside })}`
           );
@@ -445,9 +620,15 @@ const runScene = async (
         `JSON.parse(JSON.stringify(window.botzin.perf.snapshot(${String(perfFrames)})))`
       )) ?? {};
 
-    writeFileSync(join(dir, 'perf.json'), `${JSON.stringify(perf, undefined, 1)}\n`);
+    writeFileSync(
+      join(dir, 'perf.json'),
+      `${JSON.stringify(perf, undefined, 1)}\n`
+    );
     if (Object.keys(probes).length > 0) {
-      writeFileSync(join(dir, 'probes.json'), `${JSON.stringify(probes, undefined, 1)}\n`);
+      writeFileSync(
+        join(dir, 'probes.json'),
+        `${JSON.stringify(probes, undefined, 1)}\n`
+      );
     }
 
     const missing = perfComplete(perf);

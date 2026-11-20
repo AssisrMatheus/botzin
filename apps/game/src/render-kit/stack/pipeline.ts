@@ -13,6 +13,7 @@ import {
   type ColorSpace,
   HalfFloatType,
   type Node,
+  NodeUpdateType,
   RenderPipeline,
   type Scene,
   type ToneMapping,
@@ -24,6 +25,10 @@ import type { BloomParams } from './features/bloom.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
+import {
+  createDynamicResolution,
+  inspectorGpuSample
+} from './dynamic-resolution.ts';
 import { createAdditivePass } from './features/additive-pass.ts';
 import { depthPyramidFeature } from './features/depth-pyramid.ts';
 import {
@@ -34,6 +39,12 @@ import {
 } from './features/frame-view.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import { FEATURES } from './features/registry.ts';
+import {
+  createResolve,
+  DEFAULT_TUNABLES,
+  type Resolve,
+  type ResolveTunables
+} from './features/resolve.ts';
 import {
   shadowLevers,
   shadowNeedsRebuild,
@@ -50,6 +61,12 @@ import {
 import { createLightingContributions } from './lighting-contributions.ts';
 import { createOverlayLayers } from './overlay-layers.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
+import {
+  CLASSIC_RESOLVE,
+  graphKeyOf,
+  hasResolveStage,
+  type ResolveSetup
+} from './resolve-setup.ts';
 
 /** A stage over TSL colour nodes. */
 export type PipelineStage = Stage<Node, StageContext>;
@@ -159,6 +176,20 @@ export const createPipeline = ({
   const shadowTuning: ShadowTuning = { ...shadowLevers.defaults };
   /** The debug view of a frame input (`frame.view`; development and debug builds only). */
   const view = { level: 0, stretch: 20, view: 'off' as FrameView };
+  // The resolve and the render scale (T-456, temporal-aa.md and dynamic-resolution.md "As built"): no stage, four
+  // samples and scale 1 in Classic, so the Classic graph and frame are unchanged.
+  let resolveSetup: ResolveSetup = {
+    ...CLASSIC_RESOLVE,
+    msaaSamples: preset.render.msaaSamples
+  };
+  let resolve: Resolve | undefined;
+  let resolveTunables: ResolveTunables = DEFAULT_TUNABLES;
+  let renderScale = 1;
+  const resolution = createDynamicResolution({
+    gpuMs: inspectorGpuSample(renderer),
+    /** The page's monotonic clock. */
+    now: () => performance.now()
+  });
   const pipeline = new RenderPipeline(renderer);
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
@@ -215,6 +246,45 @@ export const createPipeline = ({
     slot: 'display'
   };
 
+  /**
+   * Applies a render scale at a frame boundary (dynamic-resolution.md, "As built"): the scene pass and the additive pass
+   * that shares its depth, the pre-pass at its own scale of it, and the stage's scaled targets. Each distinct scale
+   * reallocates those targets (r187 `PassNode.setSize`), so it changes only between steps.
+   */
+  // spec: docs/modern-rendering/dynamic-resolution.md#as-built-t-456
+  const applyScale = (next: number) => {
+    renderScale = next;
+    chain.feature.scenePass.setResolutionScale(next);
+    chain.additive.setScaleAndSamples(next, resolveSetup.msaaSamples);
+    if (prePass !== undefined && frame.prePassScale !== null) {
+      prePass.update({ scale: frame.prePassScale * next });
+    }
+    resolve?.setScale(next);
+  };
+
+  /** Replaces the resolve stage for the current setup (or removes it); the old one is freed after a frame. */
+  const buildResolve = () => {
+    if (resolve !== undefined) {
+      stages.remove(resolve.stage.id);
+      retired.push(resolve);
+      resolve = undefined;
+    }
+
+    if (hasResolveStage(resolveSetup)) {
+      resolve = createResolve(
+        {
+          camera,
+          /** The current scene pass. */
+          scenePass: () => chain.feature.scenePass
+        },
+        resolveSetup,
+        resolveTunables
+      );
+      resolve.setScale(renderScale);
+      stages.add(resolve.stage);
+    }
+  };
+
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
   const rebuild = () => {
     pipeline.outputNode = stages.compose(chain.feature.scenePass, context);
@@ -226,8 +296,7 @@ export const createPipeline = ({
     const merged = contributions.merge();
     const scenePass = chain.feature.scenePass;
 
-    scenePass.contextNode =
-      merged === undefined ? null : contextNode(merged);
+    scenePass.contextNode = merged === undefined ? null : contextNode(merged);
     // `PassNode._getContextNode` keys its cache on the pass's version (r187 `PassNode.js:973`).
     scenePass.needsUpdate = true;
   };
@@ -292,14 +361,32 @@ export const createPipeline = ({
             frame: {
               inputs: inputs.list(),
               lightingModel: frame.lightingModel,
-              ...(prePass === undefined
-                ? {}
-                : { prePass: prePass.describe() }),
+              ...(prePass === undefined ? {} : { prePass: prePass.describe() }),
               ...(pyramid === undefined
                 ? {}
                 : { depthPyramid: pyramid.describe() }),
               velocity: frame.velocity,
               view: view.view
+            }
+          }),
+      // Only listed away from the Classic resolve and scale, so the Classic description is unchanged (T-456).
+      ...(graphKeyOf(resolveSetup) === graphKeyOf(CLASSIC_RESOLVE) &&
+      resolveSetup.scaleMode === 'off' &&
+      renderScale === 1
+        ? {}
+        : {
+            resolve: {
+              ...(resolve === undefined
+                ? { stage: false }
+                : { stage: true, ...resolve.describe() }),
+              kind: resolveSetup.kind,
+              renderScale,
+              resolution: resolution.describe(),
+              scenePassSize: {
+                height: chain.feature.scenePass.renderTarget.height,
+                width: chain.feature.scenePass.renderTarget.width
+              },
+              tunables: resolveTunables
             }
           }),
       // Only listed while built, so the Classic description is unchanged (T-454).
@@ -317,6 +404,7 @@ export const createPipeline = ({
       bloom?.dispose();
       sunShadows?.detach();
       sunShadows?.dispose();
+      resolve?.dispose();
       pyramid?.dispose();
       prePass?.dispose();
       chain.additive.dispose();
@@ -343,6 +431,7 @@ export const createPipeline = ({
       ...(pyramid === undefined
         ? {}
         : { 'depth-pyramid': pyramid.ownedResources() }),
+      ...(resolve === undefined ? {} : { resolve: resolve.ownedResources() }),
       ...(sunShadows === undefined
         ? {}
         : { 'sun-shadows': sunShadows.ownedResources() })
@@ -370,6 +459,10 @@ export const createPipeline = ({
     },
     /** Renders the frame through the stages (the overlay layers included). */
     render: () => {
+      // The render scale for this frame, from the last frames' samples (Off and Classic: always 1, nothing read).
+      const nextScale = resolution.frame();
+
+      if (nextScale !== renderScale) applyScale(nextScale);
       pipeline.render();
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -377,6 +470,8 @@ export const createPipeline = ({
         retired = [];
       }
     },
+    /** The run-time render scale (modes, controller, trace); the `dynamicResolution` levers drive its debug values. */
+    resolution,
     /** Whether any additive particle is alive this frame; the accumulation pass is skipped while none is (ADR 0022). */
     setAdditiveActive: (alive: boolean) => {
       additiveActive = alive;
@@ -508,11 +603,11 @@ export const createPipeline = ({
         inputs.delete('prePassDepth');
         inputs.delete('prePassNormal');
       } else if (prePass !== undefined && next.prePassScale !== null) {
-        prePass.update({ scale: next.prePassScale });
+        prePass.update({ scale: next.prePassScale * renderScale });
       } else if (next.prePassScale !== null) {
         prePass = prePassFeature.create(
           { camera, scene },
-          { scale: next.prePassScale }
+          { scale: next.prePassScale * renderScale }
         );
         inputs.set('prePassDepth', prePass.inputs.depth);
         inputs.set('prePassNormal', prePass.inputs.normal);
@@ -578,6 +673,68 @@ export const createPipeline = ({
       rebuild();
     },
     /**
+     * Applies a resolved setup's resolve and render scale (T-456) at a frame boundary: the scene pass's samples (in place,
+     * with the additive pass that shares its depth), the `resolve` stage when its graph changes (the old one freed after
+     * a frame), the RCAS amount live, and the render-scale mode. The same setup changes nothing, so all-classic builds
+     * nothing. Velocity is the frame backbone's (`setFrame`), which the resolver derives for the temporal family.
+     */
+    // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+    setResolve: (
+      next: ResolveSetup,
+      tunables: ResolveTunables = resolveTunables
+    ) => {
+      if (
+        (next.kind === 'traa' || next.kind === 'taau') &&
+        next.msaaSamples > 0
+      ) {
+        return new Error(
+          `${next.kind} with MSAA draws the raw jittered frame (temporal-aa.md, "Pitfalls")`
+        );
+      }
+
+      if (next.kind === 'traa' && next.scaleMode !== 'off') {
+        return new Error(
+          'traa cannot draw below output size: use taau (temporal-aa.md, "Modes")'
+        );
+      }
+
+      const graphChanged =
+        graphKeyOf(next) !== graphKeyOf(resolveSetup) ||
+        tunables.currentWeight !== resolveTunables.currentWeight ||
+        tunables.maxVelocityPixels !== resolveTunables.maxVelocityPixels;
+      const samplesChanged = next.msaaSamples !== resolveSetup.msaaSamples;
+
+      resolveSetup = next;
+      resolveTunables = tunables;
+
+      if (samplesChanged) {
+        chain.feature.setSamples(next.msaaSamples);
+        chain.additive.setScaleAndSamples(renderScale, next.msaaSamples);
+      }
+
+      if (graphChanged) {
+        // A temporal node builds the scene pass's textures into every material that reads its result (r187
+        // `TRAANode.js:420-424` `setup`), so with the pass's per-render update (`RENDER`, for a same-frame readback; specs
+        // game/shell.md) the scene drew once more for each such pass, and its velocity read previous = current on the
+        // second draw (`VelocityNode` keeps the previous matrix per render). The temporal family draws it once per frame.
+        const once = next.kind === 'traa' || next.kind === 'taau';
+
+        chain.feature.scenePass.updateBeforeType = once
+          ? NodeUpdateType.FRAME
+          : NodeUpdateType.RENDER;
+        chain.additive.setOncePerFrame(once);
+        buildResolve();
+        rebuild();
+      }
+
+      resolve?.setSharpness(next.sharpness);
+      resolution.configure(next);
+
+      if (resolution.scale() !== renderScale) applyScale(resolution.scale());
+
+      return undefined;
+    },
+    /**
      * Builds, updates or drops the sun's real-time shadow (T-454) for a resolved Shadow quality level, at a frame
      * boundary and after `setFrame` (contact shadows read the pre-pass depth it builds). The same level with a new
      * distance or contact scale is live; any other change replaces the cascades, and the replaced ones (and the contact
@@ -611,7 +768,8 @@ export const createPipeline = ({
       if (sunShadows !== undefined) {
         const old = sunShadows;
 
-        if (old.contribution !== undefined) contributions.remove(old.contribution.id);
+        if (old.contribution !== undefined)
+          contributions.remove(old.contribution.id);
         old.detach();
         retired.push(old);
         sunShadows = undefined;
@@ -629,7 +787,8 @@ export const createPipeline = ({
         );
         // The renderer's shadow map, the sun and every registered caster and receiver (`scene-lighting.ts`).
         lighting.setShadows(true);
-        if (sunShadows.contribution !== undefined) contributions.add(sunShadows.contribution);
+        if (sunShadows.contribution !== undefined)
+          contributions.add(sunShadows.contribution);
       }
 
       applyLighting();

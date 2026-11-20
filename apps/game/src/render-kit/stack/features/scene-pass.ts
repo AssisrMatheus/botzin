@@ -115,6 +115,22 @@ export const scenePassFeature = {
     const setEmissive = (on: boolean) => {
       setAttachments({ ...current, emissive: on });
     };
+    let samples = params.msaaSamples;
+    /**
+     * Sets the MSAA sample count in place (T-456: the temporal family draws without MSAA, temporal-aa.md "Modes"). The
+     * pass keeps its MRT nodes; its target's attachments are rebuilt at the next draw (r187 `Textures.js`
+     * `updateRenderTarget` compares the sample count; `PassNode.js:841` reads `options.samples` in `setup`).
+     */
+    // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+    const setSamples = (next: number) => {
+      if (next === samples) return;
+
+      samples = next;
+      (scenePass.options as { samples?: number }).samples = next;
+      scenePass.renderTarget.samples = next;
+      // The additive pass listens for this event and rebuilds its own attachments.
+      scenePass.renderTarget.dispose();
+    };
     /** Turns the velocity attachment on or off (a temporal resolve or motion blur; T-453). */
     const setVelocity = (on: boolean) => {
       setAttachments({ ...current, velocity: on });
@@ -142,13 +158,13 @@ export const scenePassFeature = {
       /** Reports the samples owned by this pass. */
       describe: () =>
         keyOf(current) === ''
-          ? { samples: params.msaaSamples }
+          ? { samples }
           : {
               mrt: [
                 'output',
                 ...ATTACHMENT_NAMES.filter((name) => current[name])
               ],
-              samples: params.msaaSamples
+              samples
             },
       /** Releases the target owned by this feature. */
       dispose: () => {
@@ -163,6 +179,7 @@ export const scenePassFeature = {
       scenePass,
       setAttachments,
       setEmissive,
+      setSamples,
       setVelocity,
       stage: {
         /** The scene stage starts the chain with its owned pass. */
@@ -174,7 +191,7 @@ export const scenePassFeature = {
       },
       /** A sample change requires replacing this pass at a frame boundary. */
       update: (next: ScenePassParams) =>
-        next.msaaSamples === params.msaaSamples
+        next.msaaSamples === samples
           ? undefined
           : new Error('scene pass requires rebuild')
     };

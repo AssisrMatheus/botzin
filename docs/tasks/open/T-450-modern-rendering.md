@@ -182,3 +182,12 @@ particles, trails, skybox), the Classic haze held at 0 through its uniforms whil
 place of the water filter, 8 Modern `fog` levers, `high`/`ultra` falling back to the march, and `?feature=fog` with a
 probe-panel frame check. Narrow real-GPU smoke PASS (scene pass +0.002 ms low, +0.156 ms medium at 2560x1440).
 READY FOR VALIDATION; details, shared files and the unverified list in [`T-455`](T-455-modern-analytic-fog.md).
+
+### T-456 (re-architect, 2026-11-20)
+
+Resolve and resolution built: the Anti-aliasing levels (MSAA 4 + FSR 1, + SMAA, TAAU, TRAA) in the `resolve` slot before
+bloom and the HUD overlay composite, RCAS from Resample sharpness, the render scale (Off, Fixed, Auto) with the
+dynamic-resolution controller and its trace, the frame cap in the engine loop, `?feature=resolve` and `e2e/modern.ts
+--mixes`. Narrow real-GPU smoke 8/8 PASS; the temporal family now draws the scene once per frame (it drew twice).
+READY FOR VALIDATION; details, questions and the unverified list in
+[`T-456`](T-456-modern-resolve-and-resolution.md).

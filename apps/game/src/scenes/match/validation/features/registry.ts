@@ -10,6 +10,7 @@ import type { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 
 import type { GpuContentCache } from '../../../../engine/assets/gpu-cache.ts';
 import type { Disposer } from '../../../../engine/disposer.ts';
+import type { EngineLevers } from '../../../../engine/engine.ts';
 import type { createRenderStack } from '../../../../render-kit/stack/render-stack.ts';
 import type { MapEnvironment } from '../../../../render-kit/world/map-environment.ts';
 import type { FeaturePose } from '../poses.ts';
@@ -46,6 +47,8 @@ export type FeatureStage = Readonly<{
   /** The engine's GPU content cache, for a feature that leases a shape (the bot of `shadows`, T-454). */
   gpu: GpuContentCache;
   ktx: KTX2Loader;
+  /** The lever binder of a debug session, for a feature's own group (T-456); absent without one. */
+  levers?: EngineLevers;
   /** The map whose `Sun` and `Sky` light the stage (`?map=`, world_1 by default). */
   map: string;
   renderer: WebGPURenderer;
@@ -64,10 +67,12 @@ type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
 export const featureModules = {
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
   caster: () => import('./caster.ts'),
-  /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
-  shadows: () => import('./shadows.ts'),
   /** A sightline over a height drop and a water body, with probe panels (the Modern fog phase, T-455). */
-  fog: () => import('./fog.ts')
+  fog: () => import('./fog.ts'),
+  /** Thin high-contrast geometry and alpha-tested grilles against the sky, with a camera pan lever (T-456, anti-aliasing). */
+  resolve: () => import('./resolve.ts'),
+  /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
+  shadows: () => import('./shadows.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */

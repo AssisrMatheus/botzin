@@ -125,6 +125,23 @@ export const createAdditivePass = ({
     /** Whether any additive particle is alive this frame; the pass is skipped while none is. */
     setActive: (alive: boolean) => {
       active = alive;
+    },
+    /** Renders once per animation frame (`FRAME`) instead of once per render call, as the scene pass does (T-456). */
+    // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+    setOncePerFrame: (on: boolean) => {
+      particlePass.updateBeforeType = on
+        ? NodeUpdateType.FRAME
+        : NodeUpdateType.RENDER;
+    },
+    /**
+     * Follows the scene pass's render scale and sample count (T-456): the two targets share one depth texture, so they
+     * must have one size and one sample count. The scene target's dispose event rebuilds this target's attachments.
+     */
+    // spec: docs/modern-rendering/dynamic-resolution.md#as-built-t-456
+    setScaleAndSamples: (scale: number, samples: number) => {
+      particlePass.setResolutionScale(scale);
+      (particlePass.options as { samples?: number }).samples = samples;
+      particlePass.renderTarget.samples = samples;
     }
   };
 };

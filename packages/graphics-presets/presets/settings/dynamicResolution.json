@@ -1,11 +1,11 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": false,
+  "built": true,
   "cite": {
     "classic": "Classic renders at the canvas size, no controller: docs/adr/0018-graphics-presets.md Decision 3 (Resolution)",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "high": "docs/modern-rendering/dynamic-resolution.md#as-built-t-456; controller traced in work/t-456/smoke2 (T-456, feature:resolve front pose, 2560x1440, RTX 3070; a light scene keeps the GPU at low clocks, so indicative): an injected 16 ms load at 75 fps stepped 1 to 0.87 to 0.77 to 0.67 (three windows)",
+    "low": "docs/modern-rendering/dynamic-resolution.md#as-built-t-456; controller traced in work/t-456/smoke2 (T-456, feature:resolve front pose, 2560x1440, RTX 3070; a light scene keeps the GPU at low clocks, so indicative): an injected 16 ms load at 75 fps stepped 1 to 0.87 to 0.77 to 0.67 (three windows)",
+    "medium": "docs/modern-rendering/dynamic-resolution.md#as-built-t-456; controller traced in work/t-456/smoke2 (T-456, feature:resolve front pose, 2560x1440, RTX 3070; a light scene keeps the GPU at low clocks, so indicative): an injected 16 ms load at 75 fps stepped 1 to 0.87 to 0.77 to 0.67 (three windows)",
     "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
   },
   "control": "toggle",

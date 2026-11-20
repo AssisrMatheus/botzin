@@ -82,7 +82,8 @@ Inspector under `?inspector` (through the match's own `loadDebugParts`, handed i
 only the match scene imports the Inspector module), and the seam `window.botzin.feature` (`poses()`, `setPose(name)`, `describe()`). `build` adds the
 feature's objects, registers their release on `stage.disposer` and returns its named poses (eye and target, Torque axes,
 `FeaturePose`; the stage places the camera itself, so only the debug seam parses dev-camera text) and an optional
-`update(seconds)`. The shell needs `match`, `net` and `resources` to build `window.botzin`, so the feature scene
+`update(seconds)`. In a debug session the stage also hands `levers`, the binder, for a feature's own lever
+group (unbound on the stage's disposer). The shell needs `match`, `net` and `resources` to build `window.botzin`, so the feature scene
 hands placeholders for the first two and `renderer.info.memory` as `resources()`.
 
 The example is `caster`: a box and a sphere on a 40 m plane, registered with the scene lighting as casters and a
@@ -100,6 +101,12 @@ valley with a water body, and two rows of black probe panels at 120 to 420 m, at
 panel's centre from a 960-pixel-wide frame and compares it with the CPU evaluator of the level drawn (within 4 levels
 per channel), and checks the fog grows with distance and, under a height term, thins on the high row. Poses
 `sightline` and `valley`.
+
+`resolve` (T-456): the anti-aliasing worst cases against the sky, unlit so every lighting level draws them alike:
+two poles and twelve wires 1 to 6 cm thick (sub-pixel at the `far` pose), eight bars 2 to 30 degrees off the
+horizontal, a lattice of light bars, and two alpha-tested grilles of round holes (one turned 45 degrees). Poses
+`front`, `far` and `grille`. Its group `resolveScene` holds `panDegreesPerSecond` (default 0, a still frame): the camera
+turns about the vertical at that rate, for the temporal resolve's motion.
 
 ## Render levers
 
@@ -158,6 +165,13 @@ every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>
 `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
 
+`--mixes 'name=<json>|name=<json>'` (T-456) runs several settings mixes in one page instead of the pose and trigger
+flow: each mix is set over all-classic (a `"levers"` key goes to `levers.setMany`), `--mix-settle` frames are drawn
+(default 64, so a temporal history converges), each pose is taken as `<pose>.<mix>.png` with the edge measure
+(`edgeStats`: pixels whose luma step to the right or lower neighbour is above 150 of 255, a full jump an anti-aliased
+edge spreads over two or more pixels), then `perf.<mix>.json`; a mix with `limitFps` is judged by its fps (within 5 %
+of its target) instead of the GPU record. `--port N` pins the dev server's port.
+
 ## Covers
 
 - `apps/game/src/scenes/match/validation/route.ts` the routing of a `devScene` request
@@ -171,6 +185,7 @@ a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the de
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
 - `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature and its frame check
+- `apps/game/src/scenes/match/validation/features/resolve.ts` the anti-aliasing feature (T-456)
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers

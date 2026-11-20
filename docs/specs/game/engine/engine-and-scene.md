@@ -127,6 +127,11 @@ One loop per page, on the renderer's animation loop (`renderer.setAnimationLoop`
 - **The scene renders.** Its `frame` ends with its render stack's render call. Before a scene activates, the loop
   renders nothing.
 - `start()` re-seeds the clock so the first frame after a pause reports a near-zero delta, not the whole gap.
+- **Frame cap** (T-456, Limit fps at Target fps): `setFrameCap(fps | null)` skips animation-loop callbacks that come
+  before the next deadline (`engine/frame-limiter.ts`). A skipped callback delivers nothing and leaves the clock alone,
+  so the next delivered frame's delta covers the whole gap: a scene's fixed-step simulation runs the same ticks per
+  second and its interpolation is unchanged. The manual clock is never capped. The match definition attaches its
+  graphics settings to it ([`modern-rendering/dynamic-resolution.md`](../../../modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456)).
 - The loop is built from injected `schedule` (the engine passes `renderer.setAnimationLoop`) and `now`, so tests drive
   it without a renderer. `setActive(frame | null)` sets the one function; `stop()` unschedules; `dispose()` stops and
   drops the frame and every metrics subscriber (`apps/game/src/engine/loop.ts`).
