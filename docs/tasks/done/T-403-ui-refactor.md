@@ -287,3 +287,34 @@ Orchestrator readings of the brief (2026-11-19; a phase that finds one wrong wri
 ## Attempt log
 
 Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/agent-loop.md#attempt-log-entry)).
+
+### Validation (2026-11-20, Opus re-architect, milestone T-404 to T-417, HEAD 0b0104a) - PASS WITH FOLLOW-UPS
+
+- **Citations.** `doc-links check`: `PASS doc-links check: 4675 citations in 1149 files, 216 Covers entries, 0 broken`. The new
+  code cites its spec or ADR. hud.md `## Covers` lists the containers, hud-events.ts and tween.ts. One false spec claim:
+  `docs/specs/game/i18n.md` says Game.tsx and PureClassicHud.tsx use `port_aria_*`, but both hard-code their labels.
+- **Oracle.** The records under `work/runs/be417bd-c2481ae1ca1d70db/` are valid: e2e `PASS game e2e`, classic 10/10, mvp 7/7,
+  storybook-snapshots FAIL on the two unblessed inventory-slot stories only, alloc 1/3 (the cluster is filed as T-419). Every log
+  shows nvidia/ampere and `high=false`. The DYNAMIC-RANGE lines prove the runs used the browser.ts that 0b0104a later committed;
+  the rest of be417bd..0b0104a is Storybook snapshot code and docs, which no game suite reads.
+- **Frames.** Viewed the port, original and diff side by side for 10 blessed HUD stories, every residual one included. No blessing
+  needs undoing as a regression baseline. The rows below 95% stay parity gaps that no task owns.
+- **Diff.** No invariant broken. The phases and Rules hold; full table in `work/t-415/validator.md`. PARTIAL: the shell's status
+  overlays, debug panel and aria labels are not localized, although their keys exist (shell/PureHud.tsx:44-55,
+  Game.tsx:341, PureClassicHud.tsx:216,224). AimDirection re-renders at tick rate while the bot turns (the ADR 0040
+  exception; AimDirectionContainer.tsx:21-22). The eslint `sort-named-exports` change (37e5e40) restates Prettier's
+  order with the rule still at `error`, which is legitimate.
+- **Verdict.** PASS WITH FOLLOW-UPS. MEDIUM: localize the shell strings and fix the i18n.md row; a parity task for Score,
+  RoundTimer, MOTD broadcast, Inventory and InventorySlot mounted below 95%; the owner decides the aim exception (or an
+  `aim/turn-*` event pair). LOW: a quarter-time linearity bound in PowerBar.test.tsx; solid-js as a peer of ui-behaviours;
+  ADR 0035 D5 marked pending T-420; ADR 0037 6(b) wording. ADRs 0033 to 0040: recommend Accept, notes in the review note.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- Every phase (T-404 to T-417) passed its own oracle and moved to `done/`; the closing phase's oracle passed on the final
+  tree (`work/runs/be417bd-c2481ae1ca1d70db/`, `work/runs/0b0104a-10f7c9561ec2768b/`), and the milestone validation is
+  PASS WITH FOLLOW-UPS (`work/t-415/validator.md`). Each follow-up is done or filed: shell strings localized and
+  `i18n.md` corrected, the PowerBar quarter-time bound, the ADR 0033, 0035 and 0037 notes and the `hud.md` status line
+  (done in this pass); `solid-js` already an optional peer of `ui-behaviours`; AimDirection events T-421; parity rows
+  below 95% T-422; already tracked T-418 (SSR), T-419 (allocation cluster), T-420 (canvas UI scale). Owner items: the
+  list above and `docs/handoff/2026-11-20-ui-refactor-2.md`.

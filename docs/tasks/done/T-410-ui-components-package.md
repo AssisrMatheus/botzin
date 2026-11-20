@@ -109,3 +109,7 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
 - **Next:** independent review of ADR 0037; the owner answers the two style questions; T-411 writes the stories
   (`GameRoot` plus a `MessagesContext` from the locale files); T-413 builds the HUD elements on these blocks and
   removes the `legacy-shell` layer with the old shell.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (tests, typecheck, lint, doc-links; attempt log above); ADR 0037 Decision 6(b) restated (the `legacy-shell` layer stays with the legacy shell); milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

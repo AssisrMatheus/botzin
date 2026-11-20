@@ -133,3 +133,7 @@ check`; `pnpm lint:root` → PASS
   or 7 and linear ramps; the gauge's shading is a multiplier on the team colour, so overridden colours keep the
   relief; the weapon tray images are whole slots with no alpha; 238 of 238 language images carry text.
 - **Next:** independent review of ADR 0036; the owner answers Questions; T-410 builds on the map; file the atlas task.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (tests, lint, doc-links; attempt log above); parity rows below 95% are T-422; milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

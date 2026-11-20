@@ -4,8 +4,9 @@
 > (`packages/ui/src/hud/`), their containers in `apps/game/src/shell/match-hud/`, the HUD events the sim glue derives
 > (`apps/game/src/scenes/match/hud-events.ts`), and the Classic scale layer they anchor in. Checked by the colocated
 > rendering and server-rendering tests, the containers' DOM tests on the tween clock, the stories as Bun tests, lint,
-> typecheck and both apps' builds. Story snapshots against the original's crops are planned
-> ([Parity snapshots](#parity-snapshots)) and run in T-415. Decision record for the events:
+> typecheck and both apps' builds. Story snapshots run (T-415): all 75 stories match their blessed baselines, and the
+> [parity snapshots](#parity-snapshots) against the original's crops pass at 95% except the rows T-422 owns (Score,
+> RoundTimer, MOTD broadcast, Inventory, InventorySlot). Decision record for the events:
 > [ADR 0040](../../adr/0040-hud-events-between-sim-glue-and-ui.md).
 
 The in-match HUD of the original's `playGui` (`script:base/client/ui/playGui.gui`, 800x600), rebuilt as real DOM

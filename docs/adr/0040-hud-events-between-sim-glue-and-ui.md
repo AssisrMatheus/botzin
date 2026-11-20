@@ -1,6 +1,6 @@
 # 0040. HUD events between the sim glue and the DOM UI
 
-- **Status:** Proposed (re-architect, T-413, 2026-11-19); needs the independent review
+- **Status:** Proposed (re-architect, T-413, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner
 - **Date:** 2026-11-19
 
 ## Context

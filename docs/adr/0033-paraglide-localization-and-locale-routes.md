@@ -1,7 +1,8 @@
 # 0033. Localization: Paraglide JS messages compiled by each app, static `/en/` and `/br/` pages, a browser redirect at `/`
 
-- **Status:** Proposed (re-architect, T-405, 2026-11-19); needs the independent review. Decision 3's `before-hydration`
-  script amended in part by 0034 (T-406): the shell's mount module imports `_page-locale.ts` first
+- **Status:** Proposed (re-architect, T-405, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner. Decision 3's `before-hydration`
+  script amended in part by [0034](0034-solid-2-through-vite.md) (T-406): the shell's mount module imports
+  `_page-locale.ts` first.
 - **Date:** 2026-11-19
 
 ## Context
@@ -37,7 +38,9 @@
    (Paraglide's "shared UI packages" advice); they do not compile messages.
 3. **Strategy `globalVariable`, `baseLocale`.** The runtime reads no URL, cookie or storage. The page sets the locale:
    at build time in the game page's frontmatter, and in the browser in an Astro `before-hydration` script that reads
-   the page's own `<html lang>` and runs before any island.
+   the page's own `<html lang>` and runs before any island. _Amended by [0034](0034-solid-2-through-vite.md)
+   (T-406):_ the page has no islands, so the browser half runs as `_page-locale.ts`, the first import of the shell's
+   mount module, instead of a `before-hydration` script.
 4. **Static pages per locale.** `src/pages/[locale]/index.astro` with `getStaticPaths` builds `/en/` and `/br/`; one
    table (`_locale.ts` `LOCALE_SEGMENTS`) maps `en` and `pt-BR` to their segments. Astro's `i18n` config names the same
    locales with `prefixDefaultLocale: true` and `redirectToDefaultLocale: false`. The game page sets

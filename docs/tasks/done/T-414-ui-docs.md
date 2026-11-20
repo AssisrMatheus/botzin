@@ -25,8 +25,8 @@ Solid UI that T-404 to T-413 built.
       `botzin-orchestrator` (`references/suites.md`, `references/briefs.md`); `skills-lock.json` has `ui-sdk`
 - [x] Memory: `progress.md`, glossary, architecture and specs indexes; follow-up T-418 filed
 - [x] Orchestrator decisions and the still-open owner questions recorded in T-403 "Questions" and in ADRs 0035 to 0039
-- [ ] Oracle passes: lint, grep and index parts pass (Attempt 1); `doc-links check` waits on the T-415 task file
-      (4 broken `T-415` citations from a concurrent worker, none from this task)
+- [x] Oracle passes: lint, grep and index parts pass (Attempt 1); `doc-links check` 0 broken once the T-415 task file
+      landed (the 4 broken `T-415` citations were a concurrent worker's)
 
 ## Notes / evidence
 
@@ -73,3 +73,7 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
   `specs/ui/index.md`; `best-practices/ui.md` is in `best-practices/index.md`.
 - **Learned:** the `skills` CLI changed its folder hash between 1.7.6 and 1.9.0.
 - **Next:** the orchestrator re-runs `doc-links check` once T-415's file is filed, reviews and commits.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS: lint, grep and index parts (attempt 1), and `doc-links check` 0 broken since T-415's file landed (follow-up pass); milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

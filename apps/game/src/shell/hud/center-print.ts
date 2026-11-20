@@ -6,6 +6,7 @@ import type { Rect } from './classic-layout.ts';
 // (`docs/research/play-gui.md`, "Center and bottom print").
 import type { GuiFontMetrics } from './gui-font-metrics.ts';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
 import { glyphLayout, glyphOf } from './gui-font-metrics.ts';
 
 /** One message on screen: the text (`\n` breaks a line), the sim time it clears at, and its `%size`. */
@@ -32,15 +33,11 @@ export const TURN_START_MS = 2000;
 /** `$Game::EndDelay = 10.0 * 1000.0` (`script:base/server/game.cs:5`). */
 export const END_MS = 10_000;
 
-/** `MsgGameGetReadyMsg=Get Ready\n` (`lang/en-us.lng:251`; `\n` read as a line break, `HYPOTHESIS`). */
-const GET_READY = 'Get Ready\n';
-
-/** `MsgGameRoundMsg=Row` and `MsgGameRoundOfMsg= of` (`lang/en-us.lng:249-250`). */
-const ROUND = 'Row';
-const ROUND_OF = ' of';
-
-/** The literal of `script:base/server/game.cs:1309`. */
-const GAME_OVER = 'Fim de jogo';
+// spec: docs/specs/game/i18n.md#messages
+// The printed wording is the `@botzin/i18n` message of the original's key, read when a line is made so it follows the
+// page's locale: `MsgGameGetReadyMsg=Get Ready\n` (`lang/en-us.lng:251`; `\n` read as a line break, `HYPOTHESIS`),
+// `MsgGameRoundMsg=Row` and `MsgGameRoundOfMsg= of` (`lang/en-us.lng:249-250`), and `literal_game_over`, the literal
+// `Fim de jogo` of `script:base/server/game.cs:1309`.
 
 /** The dialog's authored width (`script:base/client/ui/playGui.gui:66`, `:94`). */
 const WIDTH = 550;
@@ -111,10 +108,11 @@ export const printRect = (
 
 /** The text of the turn-start round line: `bottomPrintAll(Row SPC RoundNum of limit)` (`game.cs:220`). */
 export const roundText = (roundNum: number, roundLimit: number) =>
-  `${ROUND} ${String(roundNum)}${ROUND_OF} ${String(roundLimit)}`;
+  `${m.MsgGameRoundMsg()} ${String(roundNum)}${m.MsgGameRoundOfMsg()} ${String(roundLimit)}`;
 
 /** The text of the get-ready line (`game.cs:224`): `$Str::MsgGameGetReadyMsg SPC name @ "!"`. */
-export const getReadyText = (name: string) => `${GET_READY} ${name}!`;
+export const getReadyText = (name: string) =>
+  `${m.MsgGameGetReadyMsg()} ${name}!`;
 
 /** The inputs of one tick, all copied from the sim's snapshot and events. */
 export type PrintInput = {
@@ -163,7 +161,11 @@ export const nextPrints = (previous: Prints, input: PrintInput) => {
     input.gameOver &&
     hud.clients.filter(({ order }) => order >= 0).length <= 1
   ) {
-    center = { lines: 1, text: GAME_OVER, untilMs: hud.simMs + END_MS };
+    center = {
+      lines: 1,
+      text: m.literal_game_over(),
+      untilMs: hud.simMs + END_MS
+    };
   }
 
   return bottom === previous.bottom && center === previous.center

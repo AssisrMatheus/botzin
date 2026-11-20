@@ -66,3 +66,7 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
 - **Not run:** e2e, Classic, MVP (deferred by the owner to T-412/T-415). Dev-server start with the new CLI is
   covered there.
 - **Status:** READY FOR VALIDATION.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (`astro` 7.4.13 = npm `latest`, build and typecheck exit 0, attempt log above); the validator re-read the installed version; milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

@@ -48,3 +48,7 @@ None.
 - Learned: the original's `exec` with calls works only for scripts it compiled (T-020), so `-prefs` and loose files do nothing; Con::evaluate at the first match tick (T-229's route) does. The in-game `screenShot()` stamps the frame. Mouse fire needs an equipped weapon (T-169's equip step).
 - Checks: oracle by viewing (no command): `frames/*.png` listed above, `python3 -I` size and stamp check printed 800x600 and 0 stamp pixels for all five.
 - Open: the design system's manifest update (owner of `packages/design-system`); a research note in `docs/research/` about the exec and screenShot findings (outside this task's write scope).
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (the reference frames captured and in the manifest; attempt log above); the frames feed T-422; milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

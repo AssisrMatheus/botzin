@@ -139,3 +139,7 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
 - **Status:** NEEDS OWNER (3/3 attempts): a copy that holds the Portuguese text (an official Portuguese install or
   updater download, or permission to install `innoextract` to open `botzin_en-us.exe`), or a decision on the
   `pt-BR` wording.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (build, typecheck, `_locale.test.ts`, `packages/i18n` tests, doc-links; attempt logs above); the shell strings the validator found hard-coded are messages since the follow-up pass (`shell/PureHud.tsx` overlays, `Game.tsx`, `PureClassicHud.tsx`, `ChatContainer.tsx`, `center-print.ts`, `chat-rules.ts`; `PureHud.test.tsx`). **Not resolved, moved to the owner list:** the Portuguese wording of the original's messages (T-403 "Still open for the owner" item 1, handoff `docs/handoff/2026-11-20-ui-refactor-2.md` "Needs the owner"); `pt-BR` carries the English until a source or the owner's wording arrives; milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

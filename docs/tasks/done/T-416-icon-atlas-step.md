@@ -38,3 +38,7 @@ None new. Weapon field question stays with T-409.
 - Result: PASS. 9 atlas tests, clippy clean, real run writes both atlases, byte-identical on rerun.
 - Evidence: `work/t-416/run1.txt`, `work/t-416/out/client/ui/atlas/`.
 - Next: app-side route and the release bundle.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (`PASS asset-pack atlas: 2 atlases, 82 icons`, 9 atlas tests, clippy clean; above); milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

@@ -1,6 +1,6 @@
 # 0039. UI tests on Bun with Testing Library for Solid, jsdom, a test tween clock, and stories as Bun tests
 
-- **Status:** Proposed (re-architect, T-412, 2026-11-19); needs the independent review. Moves the Bun preload of ADR
+- **Status:** Proposed (re-architect, T-412, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner. Moves the Bun preload of ADR
   0034 Decision 5 into a shared package (its rule is unchanged).
 - **Date:** 2026-11-19
 

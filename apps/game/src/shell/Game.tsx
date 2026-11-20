@@ -13,6 +13,7 @@ import type { SimCommands, SimDebugSeam } from '../debug/sim-commands.ts';
 import type { GpuSeam } from '../engine/engine.ts';
 import type { Engine } from '../renderer/engine.ts';
 
+import { m } from '../../__generated__/paraglide/messages.js';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
 import { readPageParams } from '../pages/_page-params.ts';
@@ -338,7 +339,7 @@ export const Game = () => {
       }}
     >
       <canvas
-        aria-label="Game view"
+        aria-label={m.port_aria_game_view()}
         class="canvas"
         ref={(element) => {
           canvas = element;

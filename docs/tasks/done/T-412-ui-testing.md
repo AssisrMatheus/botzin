@@ -104,3 +104,7 @@ total`. `PASS doc-links check: 4428 citations in 1050 files, 200 Covers entries,
 - **Learned:** the `test` scripts run the pinned Bun 1.4.5, not the global 1.4.3; a reading taken with a bare `bun test`
   outside the script can pass where the script fails.
 - **Next:** the orchestrator reviews and commits; ADR 0039 goes to the independent review.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (tests, typecheck, lint, doc-links; attempt log above); the PowerBar linearity test now bounds the quarter and three-quarter times (follow-up pass); milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

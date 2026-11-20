@@ -12,6 +12,7 @@ import { createMemo, Show } from 'solid-js';
 
 import type { MatchHud } from '../game-bus.ts';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
 import { printShown } from './center-print.ts';
 import { CenterPrint } from './CenterPrint.tsx';
 import {
@@ -213,7 +214,7 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
           the element stays so the HUD and the tests know where it is and whether it shows. */}
         <Show when={wind() > 0}>
           <div
-            aria-label="Wind direction"
+            aria-label={m.port_aria_wind_direction()}
             class="classic-wind"
             data-testid="hud-wind-arrow"
             style={placeStyle(at(CONTROLS.windArrow))}
@@ -221,7 +222,7 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
         </Show>
         {/* The radar is drawn into the canvas at this rectangle (T-160, `scenes/match/hud/radar.ts`); the element marks where. */}
         <div
-          aria-label="Radar"
+          aria-label={m.port_aria_radar()}
           class="classic-image"
           data-testid="hud-radar"
           style={placeStyle(at(RADAR_RECT))}

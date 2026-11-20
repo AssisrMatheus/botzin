@@ -2,11 +2,11 @@
 
 > **Status:** Session note, final: paused by the owner mid-milestone. Follows
 > [`2026-11-19-engine-refactor-9.md`](2026-11-19-engine-refactor-9.md). Orchestrator loop on the UI refactor milestone:
-> parent [`T-403`](../tasks/open/T-403-ui-refactor.md), one Opus agent per phase, in order.
+> parent [`T-403`](../tasks/done/T-403-ui-refactor.md), one Opus agent per phase, in order.
 
 ## Read first
 
-`docs/tasks/open/T-403-ui-refactor.md`: the owner's brief, and every owner decision of this session under
+`docs/tasks/done/T-403-ui-refactor.md`: the owner's brief, and every owner decision of this session under
 "Questions" (they outrank the brief where they differ). Then `docs/best-practices/solidjs.md` and `docs/specs/ui/`.
 
 ## Where the milestone stands

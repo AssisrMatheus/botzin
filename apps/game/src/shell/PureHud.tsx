@@ -15,6 +15,7 @@ import {
 import type { GameStatus, MatchHud, NetHud } from './game-bus.ts';
 import type { LiveKey, LiveText } from './live-text.ts';
 
+import { m } from '../../__generated__/paraglide/messages.js';
 import { clockText, powerText, TICK_DIGITS, writeDigits } from './live-text.ts';
 
 /** Everything the HUD shows. */
@@ -40,19 +41,20 @@ export type PureHudProps = {
   readonly terrain: boolean;
 };
 
-/** Copy for the full-viewport status overlays; `ready` and `booting` show none. */
+// spec: docs/specs/game/i18n.md#messages
+/**
+ * The full-viewport status overlays and the message each shows; `ready` shows none. The text is a message, called at
+ * render time, so it follows the page's locale (`port_status_*`).
+ */
 const OVERLAYS = {
-  booting: { role: 'status', text: 'Starting' },
-  error: { role: 'alert', text: 'The game could not start.' },
-  loading: { role: 'status', text: 'Loading' },
+  booting: { role: 'status', text: m.port_status_booting },
+  error: { role: 'alert', text: m.port_status_error },
+  loading: { role: 'status', text: m.port_status_loading },
   ready: undefined,
-  unsupported: {
-    role: 'alert',
-    text: 'This browser does not support WebGPU, which Botzin needs. Try a current Chrome, Edge or Safari.'
-  }
+  unsupported: { role: 'alert', text: m.port_status_unsupported }
 } as const satisfies Record<
   GameStatus,
-  undefined | { readonly role: 'alert' | 'status'; readonly text: string }
+  undefined | { readonly role: 'alert' | 'status'; readonly text: () => string }
 >;
 
 /**
@@ -418,8 +420,8 @@ export const PureHud = (props: PureHudProps) => {
           <div class="overlay" data-testid="hud-overlay" role={shown().role}>
             <p>
               {props.status === 'error'
-                ? `${shown().text} ${props.message}`
-                : shown().text}
+                ? `${shown().text()} ${props.message}`
+                : shown().text()}
             </p>
           </div>
         )}

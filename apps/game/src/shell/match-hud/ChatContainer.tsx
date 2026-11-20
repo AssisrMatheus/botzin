@@ -3,7 +3,8 @@
 // Container of `ChatWindow` and `ChatInput`, each anchored at its own site: the chat store's log and message line (`hud/chat-store.ts`, T-176), the
 // keys that open the line (`u` everyone, `y` the team: `moveMap.bind(keyboard, u, toggleMessageHud)` and `y`,
 // `teamMessageHud`, `script:base/client/default.bind.cs:605-606`) and the match's first lines (`PlayGui::onWake` pushes
-// the chat at every match start; the server's welcome and start messages are its first lines).
+// the chat at every match start; the server's welcome and start messages are its first lines). Before the match names the
+// local client, its name is the original's default `MsgPlayerName` (spec: docs/specs/game/i18n.md#messages).
 import { ChatInput } from '@botzin/ui/hud/chat-input';
 import { ChatWindow } from '@botzin/ui/hud/chat-window';
 import {
@@ -16,6 +17,7 @@ import {
 
 import type { GameBus } from '../game-bus.ts';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
 import { createBusSignal } from '../bus-signals.ts';
 import { chat } from '../hud/chat-store.ts';
 import { Anchored } from './Anchored.tsx';
@@ -54,7 +56,7 @@ export const ChatContainer = (props: { readonly bus: GameBus }) => {
   const log = createChatLog();
   const names = createBusSignal(bus, (state) => state.match?.clients ?? []);
   const localName = createMemo(
-    () => names().find(({ id }) => id === client())?.name ?? 'Player'
+    () => names().find(({ id }) => id === client())?.name ?? m.MsgPlayerName()
   );
   const channel = createMemo((): 'all' | 'team' | null => {
     const open = log().open;

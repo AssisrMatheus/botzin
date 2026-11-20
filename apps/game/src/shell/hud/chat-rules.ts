@@ -1,7 +1,10 @@
 // The in-match chat's rules (T-176): the message log and the message line, as `script:base/client/chatHud.cs`,
 // `messageHud.cs`, `ui/chatHud.gui` and the server's `message.cs` define them. Pure, so a Bun test states the numbers.
 // `script:` paths are under `work/scripts/decompiled/`; `lang:` is `work/t-005/game/lang/en-us.lng`. The log and the
-// line are drawn by `@botzin/ui`'s `ChatWindow` and `ChatInput` (T-413, `shell/match-hud/ChatContainer.tsx`).
+// line are drawn by `@botzin/ui`'s `ChatWindow` and `ChatInput` (T-413, `shell/match-hud/ChatContainer.tsx`). The server's
+// lines read their wording from the `@botzin/i18n` message of the same `.lng` key, so they follow the page's locale
+// (spec: docs/specs/game/i18n.md#messages).
+import { m } from '../../../__generated__/paraglide/messages.js';
 
 /** `GuiTextEditCtrl(MessageHud_Edit)` `maxLength = "120"` (`chatHud.gui:46-48`). */
 export const CHAT_MAX_LENGTH = 120;
@@ -70,15 +73,15 @@ const colourCode = (entry: number) => String.fromCodePoint(entry + 1);
 
 /** `Server_Welcome` (`lang:339`, `\c2Welcome %1.`), sent to the joining client (`script:base/server/clientConnection.cs:178`). */
 export const welcomeMessage = (name: string) =>
-  `${colourCode(2)}Welcome ${name}.`;
+  `${colourCode(2)}${m.Server_Welcome({ name })}`;
 
 /** `Server_PlayerJoin` (`lang:340`, `\c1%1 has joined the room`), sent to the others (`clientConnection.cs:181`). */
 export const joinMessage = (name: string) =>
-  `${colourCode(1)}${name} has joined the room`;
+  `${colourCode(1)}${m.Server_PlayerJoin({ name })}`;
 
 /** `Server_GameStarted` (`lang:344`, `\c2%1 Started The Game!`), `serverMessageAll` at the lobby's start (`gamelobby.cs:369`). */
 export const startedMessage = (name: string) =>
-  `${colourCode(2)}${name} Started The Game!`;
+  `${colourCode(2)}${m.Server_GameStarted({ name })}`;
 
 /**
  * A chat message as the server sends it: all-chat is `'\x05%1: %2'` (colour entry 4), team chat `'\x04%1: %2'` (entry 3)

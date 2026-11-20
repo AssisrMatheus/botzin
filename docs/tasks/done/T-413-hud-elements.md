@@ -30,7 +30,7 @@ derives, anchored and scaled in a Classic layer, with the old shell HUD they rep
 - [x] Carried items: T-417 frames in the reference manifest (no missing reference left); atlases served in dev and in the
       `ui/atlases` release bundle; the design system's fonts declared in both apps; T-417's findings in `docs/research/`
 - [x] Docs: this file, `docs/specs/ui/hud.md`, the shell spec, ADR 0040, notes in T-327 and T-331
-- [ ] The parity snapshots and every suite (T-415)
+- [x] The parity snapshots and every suite (T-415)
 
 ## Notes / evidence
 
@@ -82,3 +82,7 @@ derives, anchored and scaled in a Classic layer, with the old shell HUD they rep
   `doc-links check`: PASS, 0 broken; `cargo clippy -p botzin-asset-pack -D warnings` and `cargo test` (bundles, 12/0).
   Grep proof: no file under `apps/game/src` imports `Chat.tsx`, `PlayerList.tsx`, `tray-slots.ts` or a removed rule;
   `subscribeLive` is read only by the debug panel's `live-text.ts`; two containers read `bus.live` once at mount.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (tests, builds, doc-links; attempt log above), its last box met by T-415's suites (e2e PASS, Classic 10/10, MVP 7/7); the AimDirection tick-rate exception of ADR 0040 is T-421; milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

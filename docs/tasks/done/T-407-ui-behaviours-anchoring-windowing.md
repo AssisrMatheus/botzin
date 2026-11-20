@@ -153,3 +153,7 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
   file; the i18n ESLint config should ignore `project.inlang/cache/`.
 - **Next:** T-408 adds scaling as `src/scale/` and a `./scale` entry, feeding `createWindowDrag`'s `scale` option;
   T-412 tests `bindDrag` and the binding in a browser; T-413 wires the HUD.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (tests, typecheck, lint, doc-links; attempt log above); `solid-js` was already an optional peer of `@botzin/ui-behaviours` (the validator's nit), left as is because the core needs no Solid; milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

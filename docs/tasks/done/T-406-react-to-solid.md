@@ -102,3 +102,7 @@ src/pages e2e/allocation-profile.test.ts`, doc-links check → PASS
   function first argument as a derived signal, so the bus signal boxes its value; a command line containing `${...}`
   is rewritten by the shell hook (write such files with the editor, not a heredoc).
 - **Next:** validator pass; T-415 runs e2e and Classic against the Solid shell.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (build, typecheck, tests, doc-links; attempt log above); the validator found no `react` dependency or import left; milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

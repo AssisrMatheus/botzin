@@ -63,13 +63,21 @@ describe('PowerBar', () => {
     flush();
     expect(fraction()).toBe(0);
     advanceTweens(1);
-    advanceTweens(1500);
+    // Linear is the original's timing: the fill is at a quarter, a half and three quarters at those times. A symmetric
+    // ease (in-out-*) passes the midpoint too, but sits below 0.15 and above 0.85 at the quarters, so these bounds fail it.
+    advanceTweens(750);
+    const quarter = fraction();
+    expect(quarter).toBeGreaterThan(0.2);
+    expect(quarter).toBeLessThan(0.3);
+    advanceTweens(750);
     const middle = fraction();
     expect(middle).toBeGreaterThan(0.45);
     expect(middle).toBeLessThan(0.55);
     advanceTweens(750);
-    expect(fraction()).toBeGreaterThan(middle);
-    expect(fraction()).toBeLessThanOrEqual(1);
+    const threeQuarters = fraction();
+    expect(threeQuarters).toBeGreaterThan(0.7);
+    expect(threeQuarters).toBeLessThan(0.8);
+    expect(threeQuarters).toBeLessThanOrEqual(1);
     settleTweens();
     expect(fraction()).toBe(1);
     // The shot: the sim empties the charge (`image.rs`, entering any state but Power).

@@ -1,6 +1,6 @@
 # 0037. UI components package: ui-sdk parts and cva surfaces, messages through a context, styles scoped to a game root
 
-- **Status:** Proposed (re-architect, T-410, 2026-11-19); needs the independent review
+- **Status:** Proposed (re-architect, T-410, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner
 - **Date:** 2026-11-19
 
 ## Context
@@ -55,9 +55,14 @@
 6. **Styles scoped to a game root.** The app's global stylesheet starts with ui-sdk's three lines verbatim, then the
    package stylesheet, the design system and the behaviours CSS; `@tailwindcss/forms` uses the `class` strategy.
    (a) Inside `[data-game-ui]`, `@botzin/ui/styles.css` rolls ui-sdk parts and the tags `web.css` styles back past the
-   `components` layer (`all: revert-layer`), so the game look comes only from the tokens. (b) Until T-413, a last
-   layer `legacy-shell` sets `all: revert` on `html`, `body`, `#game` and its subtree outside a game root, so no layered
-   rule (preflight, `web.css`, utilities) changes the legacy shell or the canvas; unlayered `shell.css` wins as before.
+   `components` layer (`all: revert-layer`), so the game look comes only from the tokens. (b) While the legacy shell
+   exists, a last layer `legacy-shell` sets `all: revert` on `html`, `body`, `#game` and its subtree outside a game
+   root, so no layered rule (preflight, `web.css`, utilities) changes the legacy shell or the canvas; unlayered
+   `shell.css` wins as before. _Status 2026-11-20 (T-415 review):_ the layer is still in
+   `apps/game/src/styles/global.css`. T-413 moved the match HUD into game roots but kept the debug panels and status
+   overlays (`shell/PureHud.tsx`) and the Classic overlays (`shell/hud/`), all styled by `shell.css`. The layer goes in
+   the change that moves the last of them into a game root or removes it; no task schedules that yet, and the owner's
+   answer on keeping preflight and `web.css` (T-403 "Questions", item 9) may make the layer unnecessary first.
 7. **Versions pinned to what the release-age policy admits:** ui-sdk 0.1.0-beta.10, `cva` 1.0.0-beta.12,
    `tailwind-merge` 3.7.0, `animejs` 4.5.0, Tailwind 4.3.5 with typography 0.5.20 and forms 0.5.11. No entry is added to
    `minimumReleaseAgeExclude`.
@@ -96,7 +101,7 @@
 - ui-sdk is a beta that moves daily; upgrades go through the release-age policy and re-read the shipped docs. ui-sdk
   0.1.0-beta.13 gets no `minimumReleaseAgeExclude` entry: the package stays on the newest version the policy admits
   (orchestrator decision 2026-11-19, T-414, owner may reverse; T-403 "Questions").
-- T-413 removes the `legacy-shell` layer together with the legacy shell; until then any new UI must sit inside a
-  `GameRoot` to receive Tailwind and the tokens' styles.
+- The `legacy-shell` layer goes with the last of the legacy shell (Decision 6(b)); until then any new UI must sit inside
+  a `GameRoot` to receive Tailwind and the tokens' styles.
 - Tailwind's automatic source detection also scans the app (as it must once containers use utilities), so the built CSS
   holds a few utilities matched from words in the legacy code; the `legacy-shell` layer keeps them off the legacy shell.

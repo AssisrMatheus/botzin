@@ -122,3 +122,7 @@ start check`; `pnpm lint:root` → PASS
 - **Next:** the owner answers ADR 0035 Decision 4 (A, B or C); then an independent review accepts ADR 0035; T-412
   tests `watchStage`, `createUiScale` and whether Safari lets a page cancel Cmd + and -; T-413 wires the layers and
   retires `hud-scale.ts`'s fit and `frameStyle`'s transform.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (tests, typecheck, lint, doc-links; attempt log above); ADR 0035 Decision 5's canvas reading is T-420; milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).

@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-19_
+_Last updated: 2026-11-20_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -18,9 +18,9 @@ _Last updated: 2026-11-19_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 84    |
+| Open    | 74    |
 | Blocked | 0     |
-| Done    | 317   |
+| Done    | 332   |
 
 ## Queued
 
@@ -267,3 +267,10 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   T-403 "Questions") built, uncommitted. Every phase T-404 to T-414 and side task T-416, T-417 is built and none
   validated: validation, suites and the review of ADRs 0033 to 0040 wait for T-415, the closing phase.
   Filed T-418: `@astrojs/solid-js` 8 when published (ADR 0034 Decision 7).
+- 2026-11-20: **UI refactor milestone T-403 done.** T-415 closed it (`be417bd`, `0b0104a`; `37e5e40` eslint-config):
+  e2e PASS, Classic 10/10, MVP 7/7, all 75 story baselines blessed, allocation gate 1 of 3 standalone runs (cluster
+  T-419). Milestone validation PASS WITH FOLLOW-UPS (`work/t-415/validator.md`); follow-ups done in the closing pass
+  (shell strings localized, PowerBar quarter-time bound, ADR notes) or filed: T-421 (AimDirection on turn events, or the
+  owner keeps ADR 0040's exception), T-422 (HUD parity rows below 95%). T-403 to T-417 moved to `done/`. Open from the
+  milestone: T-418 (SSR islands), T-419, T-420 (canvas HUD and UI scale), T-421, T-422. ADRs 0033 to 0040 reviewed,
+  awaiting the owner. Handoff: `handoff/2026-11-20-ui-refactor-2.md`.

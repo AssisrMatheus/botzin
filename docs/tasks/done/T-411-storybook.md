@@ -121,3 +121,7 @@ entries, 0 broken`. Also: `packages/ui` `38 pass`, lint and `tsc` clean; `apps/g
 - **Next:** independent review of ADR 0038; the owner answers the questions above (Playwright inside Storybook's
   addon, committed baselines); T-412 builds the rendering tests on these stories; T-413 adds the HUD elements' stories
   (`HUD/<Name>`) and blesses their baselines; T-417's reference crops feed `snapshots:parity`.
+
+### Closed (orchestrator follow-up pass, 2026-11-20)
+
+- oracle PASS (`storybook-snapshots` 43/43 twice at `e8e4a8e`; attempt log above); at the milestone's end 75 stories, all blessed (T-415); milestone validation PASS WITH FOLLOW-UPS (Opus re-architect, `work/t-415/validator.md`; run records `work/runs/be417bd-c2481ae1ca1d70db/` and `work/runs/0b0104a-10f7c9561ec2768b/`).
