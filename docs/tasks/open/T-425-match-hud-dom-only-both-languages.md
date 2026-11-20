@@ -11,7 +11,7 @@
   1 px and exact on colour; `pnpm --filter @botzin/ui test`, `@botzin/game test`, `@botzin/storybook test`, Classic and
   MVP PASS (Classic goldens that change because the bars are now CSS are listed for the owner, never re-blessed by
   the worker)
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-423 (done), T-424 (done), T-427 (shares `apps/game` and `apps/storybook`; implementation after it)
 
 ## Objective
@@ -22,15 +22,15 @@ spacing, in English and in the PT-BR build's Portuguese.
 
 ## Done when
 
-- [ ] Inventory: every HUD element a match draws, what draws it today (a `@botzin/ui` component, the Classic HUD of
+- [x] Inventory: every HUD element a match draws, what draws it today (a `@botzin/ui` component, the Classic HUD of
       `apps/game/src/shell/hud/`, a baked bitmap), and which original bitmap it corresponds to in each language
-- [ ] Measured from the original's bitmaps and scripts in both languages (cited: file, rect, script line): each
+- [x] Measured from the original's bitmaps and scripts in both languages (cited: file, rect, script line): each
       label's text, font, size, colour, shadow, anchor (centred, or anchored to which corner or element), position
       and spacing; the bar and panel shapes, colours, gradients and borders
-- [ ] The bars and panels are CSS in the existing `@botzin/ui` components (design-system tokens, no new one-off
+- [x] The bars and panels are CSS in the existing `@botzin/ui` components (design-system tokens, no new one-off
       values in components); no baked bar or panel bitmap is packed for or requested by the HUD; the bitmap Classic
       HUD path is removed or reduced to what is not a UI panel
-- [ ] Labels are HTML text from `@botzin/i18n` messages, placed as the original places them in that language (the
+- [x] Labels are HTML text from `@botzin/i18n` messages, placed as the original places them in that language (the
       PT-BR bars are 800x70 against 800x72 and their labels sit elsewhere: follow each language's own bitmap)
 - [ ] Oracle passes
 
@@ -137,3 +137,30 @@ Append one entry per attempt ([`../architecture/agent-loop.md`](../architecture/
 - **Output:** `docs/research/hud-bars-both-languages.md`; `work/t-425/labels.md`, `shadows.md`, `surfaces.md`.
 - **Learned:** see Notes (phase 1); `CHAT` is Ozone 12 exact; PT-BR bottom extent `800 70` (PT-BR `playGui.gui:171`).
 - **Next:** phase 2 plan in Notes, after T-427 and the owner's answer to Q1.
+
+### Attempt 1: 2026-11-20, re-architect (Opus), phase 2
+
+- **Tried:** ADR 0044 (`docs/adr/0044-hud-bars-follow-each-language-build.md`). Look: nine edge colours clear in
+  English, `-pt-br` semantic tokens for the PT-BR bevels, sunk-display wells, black dividers and flat trough, switched
+  under `:lang(pt-BR)` by `packages/design-system/src/tokens/editions.css`; `Bar` draws `--gui-bar-bevel`, the tray a
+  `well` part, the clock SVG a well ring. Places: `GAME_COMPONENTS[*].locales['pt-BR']` (labels, aim icons, 52-unit
+  bottom sections), `componentGeometry(name, locale)` + `useGeometry` reading `@botzin/ui/locale` `LocaleContext`
+  (game: `getLocale`; Storybook: toolbar locale). `CHAT` role Ozone 12. `hud.rs` packs only radar and compass, kept
+  tests `no_hud_image_is_a_bar_or_panel_bitmap` (Rust) and `apps/game/.../no-panel-bitmaps.test.ts`. Ten PT-BR stories
+  and parity rows (`locale: 'pt-BR'`, icon masks at PT-BR places; English rows, thresholds and masks untouched), PT-BR
+  references in `work/t-409/reference/*/*-pt-br.png` by `work/t-425/scripts/crop_pt_br.py`. Measured table as
+  `packages/design-system/src/hud-labels.test.ts` (both languages; the `t` noted as the one known difference).
+- **Oracle:** not run. Owner, 2026-11-20 (through the coordinator): "do not run any validation as this is ui only".
+  Not run: the parity plan (English or Portuguese rows), story snapshots, Classic, MVP, e2e. Run: design-system tests
+  64/64, `@botzin/ui` 220/220, `@botzin/storybook` 200/200, `@botzin/game` 2209 + 22 pass, `cargo test -p
+botzin-asset-pack` 69 pass, tsc clean in the four workspaces, lint of the edited files clean, doc-links PASS (4989
+  citations, 0 broken).
+- **Output:** the PT-BR and English stories drawn once on the running Storybook (`work/t-425/look/`, contact sheet
+  `sheet.png`): labels at the PT-BR places, bevels and black dividers on `/br/` stories. Seen, not measured: `CHAT` in
+  Ozone 12 renders lighter than the bars' ink (anti-aliasing), worth a parity look.
+- **Learned:** the Storybook dev server caches package `exports`; a new `@botzin/ui/locale` entry needed a restart
+  (restarted on 4321 as briefed, log `work/t-425/storybook-dev.log`).
+- **Next:** a validator run of the parity plan in both languages, story snapshots, Classic and MVP when the owner allows;
+  baselines that will differ: every ChatInput story (CHAT font), the ten new PT-BR stories (no baseline yet), and the
+  Inventory stories (new `well` element, clear in English: expected unchanged). Classic goldens: none expected (row 1 is
+  a canvas readback).

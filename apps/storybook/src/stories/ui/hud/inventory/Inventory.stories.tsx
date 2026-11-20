@@ -51,3 +51,15 @@ export const WeaponName = meta.story({
   },
   tags: ['no-snapshot']
 });
+
+/** Slot 1 with SingleCannon on the PT-BR bar (parity `inventory-frame-pt-br`). */
+export const MatchStartPtBr = meta.story({
+  args: { items: [{ ammo: 100, item: 'singlecannon', mounted: false }] },
+  globals: { locale: 'pt-BR' }
+});
+
+/** Ten empty slots on the PT-BR bar (parity `inventory-bitmap-pt-br`). */
+export const HiddenPtBr = meta.story({
+  args: { shown: false },
+  globals: { locale: 'pt-BR' }
+});

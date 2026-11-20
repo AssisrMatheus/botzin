@@ -12,7 +12,7 @@ import { AtlasesContext } from '../../lib/atlases.ts';
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
 import { GlyphText } from '../../text/GlyphText.tsx';
 import { Text } from '../../text/Text.tsx';
-import { componentGeometry } from '../geometry.ts';
+import { componentGeometry, useGeometry } from '../geometry.ts';
 import { scoreParts, scoreRecipe } from './score.recipe.ts';
 
 /** Props of `Score`. */
@@ -46,6 +46,8 @@ const TEAM_2 = GEOMETRY.valueSpec('team-2');
  */
 export function Score(props: ScoreProps) {
   const messages = useContext(MessagesContext);
+  // ADR 0044: the parts, labels and icons sit where this locale's bars put them.
+  const geometry = useGeometry('Score');
   const atlases = useContext(AtlasesContext);
   const rest = omit(
     props,
@@ -75,28 +77,28 @@ export function Score(props: ScoreProps) {
       <Bar
         aria-hidden="true"
         class={scoreParts.bar}
-        style={GEOMETRY.part('bar')}
+        style={geometry().part('bar')}
       />
       <Display
         aria-hidden="true"
         class={scoreParts.display}
-        style={GEOMETRY.part('display-team-1')}
+        style={geometry().part('display-team-1')}
       />
       <Display
         aria-hidden="true"
         class={scoreParts.display}
-        style={GEOMETRY.part('display-team-2')}
+        style={geometry().part('display-team-2')}
       />
       <span
         aria-hidden="true"
         class={scoreParts.divider}
-        style={GEOMETRY.part('divider')}
+        style={geometry().part('divider')}
       />
       <Show when={atlases.general}>
         {(general) => (
           <span
             class={scoreParts.icon}
-            style={GEOMETRY.icon('score-separator')}
+            style={geometry().icon('score-separator')}
           >
             <AtlasIcon
               manifest={general().manifest}
@@ -109,7 +111,7 @@ export function Score(props: ScoreProps) {
       <Text
         class={scoreParts.label1}
         role="hud-label"
-        style={GEOMETRY.label('team-1')}
+        style={geometry().label('team-1')}
         trim
       >
         {resolveText(messages, 'hud_red_team', {}, props.team1Label)}
@@ -117,7 +119,7 @@ export function Score(props: ScoreProps) {
       <Text
         class={scoreParts.label2}
         role="hud-label"
-        style={GEOMETRY.label('team-2')}
+        style={geometry().label('team-2')}
         trim
       >
         {resolveText(messages, 'hud_white_team', {}, props.team2Label)}

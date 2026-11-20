@@ -39,3 +39,9 @@ export const Totals = meta.story({ args: { team1: 12, team2: 34 } });
 export const LabelOverride = meta.story({
   args: { team1: 3, team1Label: 'Red', team2: 5, team2Label: 'White' }
 });
+
+/** Match start on the PT-BR bar (`/br/`, ADR 0044): the Portuguese labels where that build bakes them (parity `score-frame-pt-br`). */
+export const MatchStartPtBr = meta.story({
+  args: { team1: 0, team2: 0 },
+  globals: { locale: 'pt-BR' }
+});

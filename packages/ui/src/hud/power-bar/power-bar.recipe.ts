@@ -15,7 +15,7 @@ export const powerBarRecipe = cva({
 
 /** The classes of each part. */
 export const powerBarParts = {
-  bar: 'absolute [--gui-bar-bg:var(--game-power-bar-bg)]',
+  bar: 'absolute [--gui-bar-bg:var(--game-power-bar-bg)] [--gui-bar-bevel:var(--game-power-bar-bevel)]',
   display:
     'absolute [--gui-display-face:var(--game-color-display-face-meter)] [--gui-display-shadow:var(--game-power-bar-display-shadow)]',
   divider: 'absolute bg-(--game-power-bar-rule)',

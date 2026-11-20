@@ -30,3 +30,15 @@ export const Aiming = meta.story({ args: { angle: 12.5, direction: 53.9 } });
 
 /** The bot is not controlled (from the shot to the next turn): both boxes blank (parity `aim-bitmap`). */
 export const Blank = meta.story({ args: { shown: false } });
+
+/** Match start on the PT-BR bar: `angulo`, `direcao`, the icons 4 units right, a 52-unit section (parity `aim-frame-pt-br`). */
+export const MatchStartPtBr = meta.story({
+  args: { angle: 0, direction: 180 },
+  globals: { locale: 'pt-BR' }
+});
+
+/** No values, the PT-BR bar alone (parity `aim-bitmap-pt-br`). */
+export const BlankPtBr = meta.story({
+  args: { shown: false },
+  globals: { locale: 'pt-BR' }
+});

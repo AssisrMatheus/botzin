@@ -13,6 +13,7 @@ import {
 } from '@botzin/ui-behaviours/scale';
 import { createUiScale } from '@botzin/ui-behaviours/solid';
 import { AtlasesContext } from '@botzin/ui/atlases';
+import { LocaleContext } from '@botzin/ui/locale';
 import { MessagesContext } from '@botzin/ui/messages';
 import { GameRoot } from '@botzin/ui/root';
 import { createMemo, Show, untrack } from 'solid-js';
@@ -20,6 +21,7 @@ import { createMemo, Show, untrack } from 'solid-js';
 import type { GameBus } from '../game-bus.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { getLocale } from '../../../__generated__/paraglide/runtime.js';
 import { createBusSignal } from '../bus-signals.ts';
 import { AimDirectionContainer } from './AimDirectionContainer.tsx';
 import { Anchored } from './Anchored.tsx';
@@ -131,38 +133,41 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
         <Show when={inMatch()}>
           <MessagesContext value={m}>
             <AtlasesContext value={atlases}>
-              <GameRoot
-                class="h-full w-full overflow-hidden"
-                data-anchor-layer=""
-                preset="classic"
-                theme="original"
-              >
-                <Anchored name="Score">
-                  <ScoreContainer bus={bus} />
-                </Anchored>
-                <Anchored name="TeamBalance">
-                  <TeamBalanceContainer bus={bus} />
-                </Anchored>
-                <Anchored name="MOTDArea">
-                  <MotdContainer bus={bus} />
-                </Anchored>
-                <Anchored name="RoundTimer">
-                  <RoundTimerContainer bus={bus} />
-                </Anchored>
-                <Anchored name="GameLeaderboard">
-                  <LeaderboardContainer bus={bus} />
-                </Anchored>
-                <ChatContainer bus={bus} />
-                <Anchored name="AimDirection">
-                  <AimDirectionContainer bus={bus} />
-                </Anchored>
-                <Anchored name="PowerBar">
-                  <PowerBarContainer bus={bus} />
-                </Anchored>
-                <Anchored name="Inventory">
-                  <InventoryContainer bus={bus} />
-                </Anchored>
-              </GameRoot>
+              {/* ADR 0044: the elements follow the page locale's bars; the bars' look follows `<html lang>`. */}
+              <LocaleContext value={getLocale}>
+                <GameRoot
+                  class="h-full w-full overflow-hidden"
+                  data-anchor-layer=""
+                  preset="classic"
+                  theme="original"
+                >
+                  <Anchored name="Score">
+                    <ScoreContainer bus={bus} />
+                  </Anchored>
+                  <Anchored name="TeamBalance">
+                    <TeamBalanceContainer bus={bus} />
+                  </Anchored>
+                  <Anchored name="MOTDArea">
+                    <MotdContainer bus={bus} />
+                  </Anchored>
+                  <Anchored name="RoundTimer">
+                    <RoundTimerContainer bus={bus} />
+                  </Anchored>
+                  <Anchored name="GameLeaderboard">
+                    <LeaderboardContainer bus={bus} />
+                  </Anchored>
+                  <ChatContainer bus={bus} />
+                  <Anchored name="AimDirection">
+                    <AimDirectionContainer bus={bus} />
+                  </Anchored>
+                  <Anchored name="PowerBar">
+                    <PowerBarContainer bus={bus} />
+                  </Anchored>
+                  <Anchored name="Inventory">
+                    <InventoryContainer bus={bus} />
+                  </Anchored>
+                </GameRoot>
+              </LocaleContext>
             </AtlasesContext>
           </MessagesContext>
         </Show>

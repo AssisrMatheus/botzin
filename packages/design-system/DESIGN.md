@@ -82,9 +82,9 @@ typography:
     fontWeight: 400
     lineHeight: 1
   hud-label-strong:
-    fontFamily: Pixel Ex New
-    fontSize: 10px
-    fontWeight: 700
+    fontFamily: Ozone
+    fontSize: 12px
+    fontWeight: 400
     lineHeight: 1
   hud-weapon-name:
     fontFamily: FFF Galaxy

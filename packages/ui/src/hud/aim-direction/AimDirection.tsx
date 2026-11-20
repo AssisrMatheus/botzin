@@ -10,7 +10,7 @@ import { AtlasIcon } from '../../icon/AtlasIcon.tsx';
 import { AtlasesContext } from '../../lib/atlases.ts';
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
 import { Text } from '../../text/Text.tsx';
-import { componentGeometry } from '../geometry.ts';
+import { componentGeometry, useGeometry } from '../geometry.ts';
 import {
   aimDirectionParts,
   aimDirectionRecipe,
@@ -48,6 +48,8 @@ const GEOMETRY = componentGeometry('AimDirection');
  */
 export function AimDirection(props: AimDirectionProps) {
   const messages = useContext(MessagesContext);
+  // ADR 0044: the parts, labels and icons sit where this locale's bars put them.
+  const geometry = useGeometry('AimDirection');
   const atlases = useContext(AtlasesContext);
   const rest = omit(
     props,
@@ -79,37 +81,40 @@ export function AimDirection(props: AimDirectionProps) {
       <Bar
         aria-hidden="true"
         class={aimDirectionParts.bar}
-        style={GEOMETRY.part('bar')}
+        style={geometry().part('bar')}
       />
       <Display
         aria-hidden="true"
         class={aimDirectionParts.display}
-        style={GEOMETRY.part('display-angle')}
+        style={geometry().part('display-angle')}
       />
       <Display
         aria-hidden="true"
         class={aimDirectionParts.display}
-        style={GEOMETRY.part('display-direction')}
+        style={geometry().part('display-direction')}
       />
       <span
         aria-hidden="true"
         class={aimDirectionParts.degree}
-        style={GEOMETRY.part('degree-angle')}
+        style={geometry().part('degree-angle')}
       />
       <span
         aria-hidden="true"
         class={aimDirectionParts.degree}
-        style={GEOMETRY.part('degree-direction')}
+        style={geometry().part('degree-direction')}
       />
       <span
         aria-hidden="true"
         class={aimDirectionParts.divider}
-        style={GEOMETRY.part('divider')}
+        style={geometry().part('divider')}
       />
       <Show when={atlases.general}>
         {(general) => (
           <>
-            <span class={aimDirectionParts.icon} style={GEOMETRY.icon('angle')}>
+            <span
+              class={aimDirectionParts.icon}
+              style={geometry().icon('angle')}
+            >
               <AtlasIcon
                 manifest={general().manifest}
                 name="angle"
@@ -118,7 +123,7 @@ export function AimDirection(props: AimDirectionProps) {
             </span>
             <span
               class={aimDirectionParts.icon}
-              style={GEOMETRY.icon('direction')}
+              style={geometry().icon('direction')}
             >
               <AtlasIcon
                 manifest={general().manifest}
@@ -133,7 +138,7 @@ export function AimDirection(props: AimDirectionProps) {
         class={aimDirectionParts.label}
         effect="emboss"
         role="hud-label"
-        style={GEOMETRY.label('angle')}
+        style={geometry().label('angle')}
         trim
       >
         {resolveText(messages, 'hud_angle', {}, props.angleLabel)}
@@ -142,7 +147,7 @@ export function AimDirection(props: AimDirectionProps) {
         class={aimDirectionParts.label}
         effect="emboss"
         role="hud-label"
-        style={GEOMETRY.label('direction')}
+        style={geometry().label('direction')}
         trim
       >
         {resolveText(messages, 'hud_direction', {}, props.directionLabel)}

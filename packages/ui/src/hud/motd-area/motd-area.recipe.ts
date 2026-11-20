@@ -14,7 +14,7 @@ export const motdAreaRecipe = cva({
 
 /** The classes of each part. */
 export const motdAreaParts = {
-  bar: 'absolute [--gui-bar-bg:var(--game-motd-bg)]',
+  bar: 'absolute [--gui-bar-bg:var(--game-motd-bg)] [--gui-bar-bevel:var(--game-motd-bevel)]',
   display:
     'absolute [--gui-display-face:var(--game-motd-display-bg)] [--gui-display-shadow:var(--game-motd-display-shadow)]',
   divider: 'absolute bg-game-motd-divider',

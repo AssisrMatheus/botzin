@@ -25,3 +25,9 @@ export const Broadcast = meta.story({
 export const Overflow = meta.story({
   args: { lines: ['First line', 'Second line', 'Third line'] }
 });
+
+/** No broadcast, on the PT-BR bar (parity `motd-frame-pt-br`). */
+export const EmptyPtBr = meta.story({
+  args: { lines: [] },
+  globals: { locale: 'pt-BR' }
+});

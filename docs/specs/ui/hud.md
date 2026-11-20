@@ -26,6 +26,12 @@ per-context atlases; no baked text, every string a message; the match HUD anchor
 wording after a colour override; weapon pictures keep their slot field as packed in the atlas; Classic zoom keys step the
 UI scale (ADR 0035 Decision 4, option B).
 
+From T-425 (owner, 2026-11-20): the match UI looks just like the original in each language, its bars re-created in CSS
+and its baked labels live HTML text at the original's place, font, colour, shadow, size and spacing; `/br/` follows the
+PT-BR build's bars (ADR 0044). No bar, panel, gauge or slot bitmap is packed for the HUD or requested by it: kept by
+`tooling/asset-pack/src/hud.rs` `no_hud_image_is_a_bar_or_panel_bitmap` and
+`apps/game/src/shell/match-hud/no-panel-bitmaps.test.ts`.
+
 ## Elements
 
 Left to right, top to bottom. Every rectangle is the design system's map (`GAME_COMPONENTS`, frame units); every element
@@ -131,7 +137,8 @@ A polite `log` named by `port_aria_chat_log`; its element keeps `data-testid="hu
 
 ### ChatInput
 
-`bottom.png` 0..799 x 0..17: the `CHAT` header (`hud_chat`, Pixel Ex New 10) and the recessed trough. While open, the
+`bottom.png` 0..799 x 0..17: the `CHAT` header (`hud_chat`, Ozone 12, pixel for pixel in both builds' bars, T-425) and
+the recessed trough. While open, the
 message line (`MessageHud`, `chatHud.gui:1-50`, frame at 103,529): the prompt `ALL:` or `TEAM:` (`MsgGameMsgAll`,
 `MsgGameMsgTeam`) 14 units in, the field 6 after it (`messageHud.cs:11`, `:36-39`), its text 3 units into the field as
 stock `GuiTextEditCtrl` draws it (`drawRect.point.x + 3`, T-415 fix), 120 characters at most (`chatHud.gui:46-48`).
@@ -225,6 +232,14 @@ and the map stays the one source of every rectangle (`hud.test.ts` checks every 
 Labels are placed by their measured ink box with `Text trim`; values by their control's text box, centred vertically as
 stock `GuiTextCtrl` does.
 
+**Per language (ADR 0044).** `componentGeometry(name, locale)` takes the locale's own rectangles where its bars place a
+part, label or icon elsewhere (`GAME_COMPONENTS[name].locales['pt-BR']`), else the English ones; the elements read the
+locale from `@botzin/ui/locale` `LocaleContext` (`useGeometry`), which the game sets to the page locale and Storybook to
+its toolbar locale. On the PT-BR bars: the team labels at 7 and 101, `equilibrio dos times` at 195, `angulo` and
+`direcao` at 20 with their icons at 9, and the bottom bar's sections 52 units tall (the PT-BR `bottom` control is
+800x70, PT-BR `playGui.gui:171`), so the frame's last row shows the world. Boxes are the same in both languages. The
+bars' look per language is the design system's [bar editions](design-system.md#bar-editions).
+
 ## Digit glyphs
 
 The Score totals and the RoundTimer seconds are drawn from the original's cached bitmap fonts, as the
@@ -309,7 +324,9 @@ a larger multiplier keeps each element's size in units and its site. While the l
 (the design system's `references`: `top.png`, `bottom.png`, `work/t-175/a800-turn.png` and the T-417 frames
 `work/t-417/frames/`), with masks for every icon (stories draw placeholder art), for the world the manifest masks, and
 for the part of the box a partial bitmap does not cover (Inventory's bar: the crop script pads it to the box, T-415).
-ChatWindow and GameLeaderboard, whose scrim lets the world show, pose on their reference as backdrop with the scrim
+Portuguese rows (T-425, ADR 0044, `locale: 'pt-BR'`) pose a `...PtBr` story on a PT-BR reference: the PT-BR bar with
+the live text of the English frame laid over it (`liveFrom`, `work/t-425/scripts/crop_pt_br.py`), masking icons where
+the PT-BR bars put them. ChatWindow and GameLeaderboard, whose scrim lets the world show, pose on their reference as backdrop with the scrim
 cleared (`backdrop`), so their text and frame are compared rather than a one-unit ring (T-415). `parityArgs(entry)` is
 the `snapshots:parity` call; the entries whose element draws [digit glyphs](#digit-glyphs) add `--original-glyphs`
 (`glyphs`, T-422). T-415 runs them all on the real GPU by the 95% rule
@@ -327,7 +344,10 @@ the `snapshots:parity` call; the entries whose element draws [digit glyphs](#dig
 
 ## Covers
 
-- `packages/ui/src/hud/` the eleven elements, their recipes, geometry, tests and cases
+- `packages/ui/src/hud/` the eleven elements, their recipes, geometry (per locale), tests and cases
+- `packages/ui/src/lib/locale.ts` the locale context the elements place themselves by
+- `tooling/asset-pack/src/hud.rs` the HUD images packed (radar and compass only) and the panel-bitmap guard
+- `packages/ui/src/bar/bar.recipe.ts` the bar block's bevel property
 - `packages/ui/src/lib/atlases.ts` the atlases context
 - `packages/ui/src/motion/motion-value.ts` motion values
 - `packages/ui/src/motion/tween.ts` `tweenValue`

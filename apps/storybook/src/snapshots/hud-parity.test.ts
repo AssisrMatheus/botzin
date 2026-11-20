@@ -88,7 +88,14 @@ describe('HUD parity plan', () => {
       HUD_PARITY.filter((entry) => entry.glyphs === true).map(
         (entry) => entry.component
       )
-    ).toEqual(['Score', 'Score', 'RoundTimer', 'RoundTimer']);
+    ).toEqual([
+      'Score',
+      'Score',
+      'RoundTimer',
+      'RoundTimer',
+      'Score',
+      'RoundTimer'
+    ]);
     expect(parityArgs(score).slice(0, 3)).toEqual([
       'parity',
       'hud-score--match-start',
@@ -113,6 +120,26 @@ describe('HUD parity plan', () => {
     );
     if (hidden === undefined) throw new Error('no inventory-bitmap entry');
     expect(parityMasks(hidden)).toContain('outside-0=0,0,352,34');
+  });
+
+  // T-425, ADR 0044: the PT-BR bottom bar is 70 rows, so its sections leave the frame's last row (599) uncovered, and
+  // a Portuguese row masks the icons where the PT-BR bar puts them.
+  test('Portuguese rows: the uncovered last row and the PT-BR icon places', () => {
+    const aim = HUD_PARITY.find(
+      (entry) => entry.reference === 'aim-frame-pt-br'
+    );
+    if (aim === undefined) throw new Error('no aim-frame-pt-br entry');
+    expect(aim.locale).toBe('pt-BR');
+    expect(aim.story).toBe('hud-aimdirection--match-start-pt-br');
+    expect(parityMasks(aim)).toEqual([
+      'outside-0=0,52,106,1',
+      'icon-0=9,12,7,7',
+      'icon-1=9,34,7,7'
+    ]);
+    const english = HUD_PARITY.filter((entry) => entry.locale === undefined);
+    const portuguese = HUD_PARITY.filter((entry) => entry.locale === 'pt-BR');
+    expect(english.length).toBe(25);
+    expect(portuguese.length).toBe(10);
   });
 
   // T-415: the tray's slot pictures are placeholder art in stories, left out like every icon.

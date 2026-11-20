@@ -13,12 +13,22 @@ export type ComponentSpec = {
   readonly box: Rect;
   readonly icons: readonly Icon[];
   readonly labels: readonly Label[];
+  /** The places a language other than English measures differently on its own bars (ADR 0044). */
+  readonly locales?: Readonly<
+    Partial<Record<Exclude<HudLocale, 'en'>, LocaleGeometry>>
+  >;
   /** The crop it was measured from. */
   readonly measuredFrom: SourceCrop;
   readonly parts: readonly Part[];
   readonly references: readonly Reference[];
   readonly values: readonly Value[];
 };
+
+/**
+ * The HUD languages whose bars the original draws differently (ADR 0044): English is the default edition (v1.17,
+ * `lang/en-us/`), Portuguese the PT-BR build's own (v1.16, `originals/game-pt-br/lang/pt-br/`).
+ */
+export type HudLocale = 'en' | 'pt-BR';
 
 /** An icon from an atlas, placed on a real element. */
 export type Icon = {
@@ -43,6 +53,18 @@ export type Label = {
   readonly text: string;
 };
 
+/**
+ * Where a language's bitmap places a part, label or icon differently from English (ADR 0044): the rectangles measured
+ * on that language's own bars, by name; anything not listed sits where English has it.
+ */
+export type LocaleGeometry = {
+  readonly icons?: Readonly<Record<string, Rect>>;
+  readonly labels?: Readonly<
+    Record<string, { readonly rect: Rect; readonly text: string }>
+  >;
+  readonly parts?: Readonly<Record<string, Rect>>;
+};
+
 /** A surface drawn in DOM: its box and the CSS each property takes from a synthetic token. */
 export type Part = {
   readonly name: string;
@@ -55,6 +77,14 @@ export type Part = {
 /** One reference image for a visual snapshot. */
 export type Reference = {
   readonly id: string;
+  /** The English reference whose live text (pixels that differ from the English bar) the composite takes. */
+  readonly liveFrom?: string;
+  /**
+   * The language the reference shows (ADR 0044): absent for English. A Portuguese reference is the PT-BR build's bar
+   * with the live text of the English frame named by `liveFrom` laid over it (the live controls are the same in both
+   * builds: PT-BR `playGui.gui`, docs/research/hud-bars-both-languages.md).
+   */
+  readonly locale?: Exclude<HudLocale, 'en'>;
   /** Regions to leave out of the comparison (frame units): dynamic content or the world showing through. */
   readonly masks: readonly { readonly reason: string; readonly rect: Rect }[];
   readonly source: SourceCrop;
@@ -95,6 +125,11 @@ const FRAME = 'work/t-175/a800-turn.png';
 /** The native 800x600 frames of the states `a800-turn.png` lacks (T-417, `work/t-417/frames/provenance.md`). */
 const T417 = 'work/t-417/frames/';
 const BOTTOM_Y = 529;
+/** The PT-BR build's bars (800x40 at 0,0; 800x70 at 0,529, PT-BR `playGui.gui:170-171`). */
+const TOP_PT_BR =
+  'originals/game-pt-br/lang/pt-br/base/client/ui/menu/hud/top.png';
+const BOTTOM_PT_BR =
+  'originals/game-pt-br/lang/pt-br/base/client/ui/menu/hud/bottom.png';
 
 /** A crop of `top.png` (the bitmap sits at 0,0, so frame units equal its pixels). */
 const top = (rect: Rect): SourceCrop => ({ path: TOP, rect, scale: 1 });
@@ -103,6 +138,41 @@ const bottom = ([x, y, w, h]: Rect): SourceCrop => ({
   path: BOTTOM,
   rect: [x, y - BOTTOM_Y, w, h],
   scale: 1
+});
+/** A crop of the PT-BR build's top bar. */
+const topPtBr = (rect: Rect): SourceCrop => ({
+  path: TOP_PT_BR,
+  rect,
+  scale: 1
+});
+/** A crop of the PT-BR build's bottom bar given in frame units (the bitmap sits at 0,529 and is 70 rows tall). */
+const bottomPtBr = ([x, y, w, h]: Rect): SourceCrop => ({
+  path: BOTTOM_PT_BR,
+  rect: [x, y - BOTTOM_Y, w, Math.min(h, 599 - y)],
+  scale: 1
+});
+/**
+ * A Portuguese reference: the PT-BR bar with the live text of an English reference laid over it (ADR 0044).
+ * @param id the reference's id
+ * @param source the PT-BR bar crop
+ * @param liveFrom the English reference whose live text is laid over
+ * @param state the state shown
+ * @param masks regions left out, as the English reference leaves them out
+ * @returns the reference
+ */
+const ptBr = (
+  id: string,
+  source: SourceCrop,
+  liveFrom: string | undefined,
+  state: string,
+  masks: Reference['masks'] = []
+): Reference => ({
+  id,
+  locale: 'pt-BR',
+  masks,
+  source,
+  state,
+  ...(liveFrom === undefined ? {} : { liveFrom })
 });
 /** A crop of the native 800x600 capture of the original. */
 const frame = (rect: Rect): SourceCrop => ({ path: FRAME, rect, scale: 1 });
@@ -121,6 +191,7 @@ const surface = (
   extra: Readonly<Record<string, string>> = {}
 ): Readonly<Record<string, string>> => ({
   background: `var(--game-${component}-bg)`,
+  'box-shadow': `var(--game-${component}-bevel)`,
   ...extra
 });
 /** The recipe of a display box: its face and its rings and glow. */
@@ -185,6 +256,16 @@ export const GAME_COMPONENTS = {
         '--game-aim-label-shadow'
       )
     ],
+    locales: {
+      'pt-BR': {
+        icons: { angle: [9, 559, 7, 7], direction: [9, 581, 7, 7] },
+        labels: {
+          angle: { rect: [20, 560, 26, 7], text: 'angulo' },
+          direction: { rect: [20, 582, 29, 5], text: 'direcao' }
+        },
+        parts: { bar: [0, 547, 105, 52], divider: [105, 547, 1, 52] }
+      }
+    },
     measuredFrom: bottom([0, 547, 106, 53]),
     parts: [
       { name: 'bar', recipe: surface('aim'), rect: [0, 547, 105, 53] },
@@ -239,7 +320,19 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: t417('hud-dressed.png', [0, 547, 106, 53]),
         state: 'angle 0.0, direction 180.0 (hud-dressed)'
-      }
+      },
+      ptBr(
+        'aim-bitmap-pt-br',
+        bottomPtBr([0, 547, 106, 53]),
+        undefined,
+        'no values (the PT-BR bitmap alone)'
+      ),
+      ptBr(
+        'aim-frame-pt-br',
+        bottomPtBr([0, 547, 106, 53]),
+        'aim-frame',
+        'angle 0.0, direction 180.0, on the PT-BR bar'
+      )
     ],
     values: [
       {
@@ -277,7 +370,10 @@ export const GAME_COMPONENTS = {
     parts: [
       {
         name: 'header',
-        recipe: { background: 'var(--game-chat-input-label-bg)' },
+        recipe: {
+          background: 'var(--game-chat-input-label-bg)',
+          'box-shadow': 'var(--game-chat-input-header-bevel)'
+        },
         rect: [0, 529, 105, 17]
       },
       {
@@ -317,7 +413,13 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: t417('chat-input-open.png', [0, 529, 800, 18]),
         state: 'open to everyone: "ALL:" and the typed "hello team"'
-      }
+      },
+      ptBr(
+        'chat-input-frame-pt-br',
+        bottomPtBr([0, 529, 800, 18]),
+        'chat-input-frame',
+        'closed, on the PT-BR bar'
+      )
     ],
     values: [
       {
@@ -462,9 +564,20 @@ export const GAME_COMPONENTS = {
     box: [448, 513, 352, 87],
     icons: [],
     labels: [],
+    locales: {
+      'pt-BR': {
+        parts: { bar: [448, 547, 352, 52] }
+      }
+    },
     measuredFrom: bottom([448, 547, 352, 53]),
     parts: [
-      { name: 'bar', recipe: surface('inventory'), rect: [448, 547, 352, 53] }
+      { name: 'bar', recipe: surface('inventory'), rect: [448, 547, 352, 53] },
+      {
+        name: 'well',
+        note: 'The tray sunk into the bar: a ring one unit outside it, dark above and left, light below and right (PT-BR bottom.png rows 23 and 64, columns 454 and 794); none in English.',
+        recipe: { 'box-shadow': 'var(--game-inventory-well-shadow)' },
+        rect: [455, 553, 339, 40]
+      }
     ],
     references: [
       {
@@ -497,7 +610,26 @@ export const GAME_COMPONENTS = {
         ],
         source: t417('turn-running-mounted-slot.png', [448, 513, 352, 87]),
         state: 'slot 1 SingleCannon 100 idle, slot 2 SingleCannon 5 mounted'
-      }
+      },
+      ptBr(
+        'inventory-bitmap-pt-br',
+        bottomPtBr([448, 547, 352, 53]),
+        undefined,
+        'ten empty slots (the PT-BR bitmap alone)'
+      ),
+      ptBr(
+        'inventory-frame-pt-br',
+        bottomPtBr([448, 547, 352, 53]),
+        'inventory-frame',
+        'slot 1 holds SingleCannon with 100 rounds, not mounted, on the PT-BR bar',
+        [
+          {
+            reason:
+              'the world shows above the bar, where the weapon name appears',
+            rect: [448, 513, 352, 16]
+          }
+        ]
+      )
     ],
     values: [
       {
@@ -652,7 +784,13 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: t417('hud-dressed.png', [319, 0, 367, 40]),
         state: 'one broadcast line: "Welcome to Botzin - good luck"'
-      }
+      },
+      ptBr(
+        'motd-frame-pt-br',
+        topPtBr([319, 0, 367, 40]),
+        'motd-frame',
+        'match start, no broadcast line, on the PT-BR bar'
+      )
     ],
     values: [
       {
@@ -676,6 +814,11 @@ export const GAME_COMPONENTS = {
         '--game-power-bar-scale-fg'
       )
     ),
+    locales: {
+      'pt-BR': {
+        parts: { bar: [106, 547, 341, 52], divider: [447, 547, 1, 52] }
+      }
+    },
     measuredFrom: bottom([106, 547, 342, 53]),
     parts: [
       { name: 'bar', recipe: surface('power-bar'), rect: [106, 547, 341, 53] },
@@ -743,7 +886,13 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: t417('power-full-1.0.png', [106, 547, 342, 53]),
         state: 'charged to 1'
-      }
+      },
+      ptBr(
+        'power-bar-frame-pt-br',
+        bottomPtBr([106, 547, 342, 53]),
+        'power-bar-frame',
+        'power 0, on the PT-BR bar'
+      )
     ],
     values: []
   },
@@ -797,7 +946,13 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: t417('hud-dressed.png', [686, 0, 114, 40]),
         state: 'clock set to 15 s (`clientCmdSetTurnClock(15000)`)'
-      }
+      },
+      ptBr(
+        'round-timer-frame-pt-br',
+        topPtBr([686, 0, 114, 40]),
+        'round-timer-frame',
+        'turn not running: "00", on the PT-BR bar'
+      )
     ],
     values: [
       {
@@ -833,6 +988,14 @@ export const GAME_COMPONENTS = {
         '--game-score-label-2-halo'
       )
     ],
+    locales: {
+      'pt-BR': {
+        labels: {
+          'team-1': { rect: [7, 3, 56, 5], text: 'time vermelho' },
+          'team-2': { rect: [101, 3, 47, 5], text: 'time branco' }
+        }
+      }
+    },
     measuredFrom: top([0, 0, 161, 40]),
     parts: [
       { name: 'bar', recipe: surface('score'), rect: [0, 0, 160, 40] },
@@ -886,7 +1049,22 @@ export const GAME_COMPONENTS = {
         ],
         source: t417('hud-dressed.png', [0, 0, 161, 40]),
         state: 'scores 12 and 34'
-      }
+      },
+      ptBr(
+        'score-frame-pt-br',
+        topPtBr([0, 0, 161, 40]),
+        'score-frame',
+        'match start, scores 0 and 0, on the PT-BR bar',
+        [
+          {
+            reason:
+              "GameLeaderboard's box (0, 39, 160, 190) overlaps the Score box by this row: the leaderboard's top border " +
+              'covers it in the native frames (204, 204, 204 in a800-turn.png and hud-dressed.png; top.png draws ' +
+              '107, 108, 113 there). T-422, Q1',
+            rect: [0, 39, 160, 1]
+          }
+        ]
+      )
     ],
     values: [
       {
@@ -923,6 +1101,13 @@ export const GAME_COMPONENTS = {
         '--game-team-balance-label-shadow'
       )
     ],
+    locales: {
+      'pt-BR': {
+        labels: {
+          title: { rect: [195, 3, 80, 7], text: 'equilibrio dos times' }
+        }
+      }
+    },
     measuredFrom: top([161, 0, 158, 40]),
     parts: [
       { name: 'bar', recipe: surface('team-balance'), rect: [161, 0, 157, 40] },
@@ -975,7 +1160,13 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: t417('hud-dressed.png', [161, 0, 158, 40]),
         state: 'balance 0.26 (12 of 46)'
-      }
+      },
+      ptBr(
+        'team-balance-frame-pt-br',
+        topPtBr([161, 0, 158, 40]),
+        'team-balance-frame',
+        'match start, no score: fill at 0.5, on the PT-BR bar'
+      )
     ],
     values: []
   }

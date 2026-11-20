@@ -11,8 +11,12 @@ import {
   type ComponentSpec,
   GAME_COMPONENTS,
   type GameComponentName,
+  type HudLocale,
   type Value
 } from '@botzin/design-system/components';
+import { useContext } from 'solid-js';
+
+import { hudLocale, LocaleContext } from '../lib/locale.ts';
 
 /**
  * A length of `count` frame units.
@@ -78,39 +82,73 @@ export type ComponentGeometry = {
   readonly valueSpec: (name: string) => Value;
 };
 
+/** Geometries already built, per locale and component: an element looks its map up once per locale. */
+const CACHE = new Map<string, ComponentGeometry>();
+
 /**
- * The geometry of one HUD element, from the design system's map.
+ * The rectangle of one named entry for a locale: the locale's own measurement when its bars place it elsewhere
+ * (ADR 0044), else the English one.
+ * @param list the parts, labels or icons
+ * @param overrides the locale's rectangles by name, if any
+ * @param name the entry's name
+ * @returns its rectangle
+ */
+const localRect = (
+  list: readonly Named[],
+  overrides: Readonly<Record<string, Rect>> | undefined,
+  name: string
+): Rect => overrides?.[name] ?? rectOf(list, name);
+
+/**
+ * The geometry of one HUD element, from the design system's map, as the bars of `locale` place it (ADR 0044).
  * @param name the component's name in `GAME_COMPONENTS`
+ * @param locale the bar edition: English (the default) or Portuguese
  * @returns its box and the places of its parts, labels, values and icons
  */
 export const componentGeometry = (
-  name: GameComponentName
+  name: GameComponentName,
+  locale: HudLocale = 'en'
 ): ComponentGeometry => {
+  const key = `${locale} ${name}`;
+  const cached = CACHE.get(key);
+  if (cached !== undefined) return cached;
   const spec: ComponentSpec = GAME_COMPONENTS[name];
+  const local = locale === 'en' ? undefined : spec.locales?.[locale];
+  const labels =
+    local?.labels === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(local.labels).map(([entry, label]) => [
+            entry,
+            label.rect
+          ])
+        );
   const origin = [spec.box[0], spec.box[1]] as const;
-  return {
+  const geometry: ComponentGeometry = {
     box: boxSize(spec.box),
     /**
      * An icon's place in the box.
      * @param entry its name in the map
      * @returns its inline position and size
      */
-    icon: (entry) => placeIn(rectOf(spec.icons, entry), origin),
+    icon: (entry) =>
+      placeIn(localRect(spec.icons, local?.icons, entry), origin),
     /**
      * A label's place in the box.
      * @param entry its name in the map
      * @returns its inline position and size
      */
-    label: (entry) => placeIn(rectOf(spec.labels, entry), origin),
+    label: (entry) => placeIn(localRect(spec.labels, labels, entry), origin),
     /**
      * A part's place in the box.
      * @param entry its name in the map
      * @returns its inline position and size
      */
-    part: (entry) => placeIn(rectOf(spec.parts, entry), origin),
+    part: (entry) =>
+      placeIn(localRect(spec.parts, local?.parts, entry), origin),
     spec,
     /**
-     * A value's place in the box.
+     * A value's place in the box (the live controls are the same in every build).
      * @param entry its name in the map
      * @returns its inline position and size
      */
@@ -130,4 +168,19 @@ export const componentGeometry = (
         role: ''
       }
   };
+  CACHE.set(key, geometry);
+  return geometry;
+};
+
+/**
+ * The geometry of one HUD element for the locale its context provides; read it in JSX or an accessor, so a story
+ * whose toolbar switches the locale re-places the element.
+ * @param name the component's name in `GAME_COMPONENTS`
+ * @returns a reader of the element's geometry
+ */
+export const useGeometry = (
+  name: GameComponentName
+): (() => ComponentGeometry) => {
+  const locale = useContext(LocaleContext);
+  return () => componentGeometry(name, hudLocale(locale()));
 };

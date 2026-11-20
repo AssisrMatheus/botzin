@@ -50,6 +50,31 @@
   --color-game-metal-streak: var(--game-color-metal-streak);
   --color-game-metal-edge: var(--game-color-metal-edge);
   --color-game-divider: var(--game-color-divider);
+  --color-game-bevel-top: var(--game-color-bevel-top);
+  --color-game-bevel-left: var(--game-color-bevel-left);
+  --color-game-bevel-right: var(--game-color-bevel-right);
+  --color-game-bevel-bottom: var(--game-color-bevel-bottom);
+  --color-game-bevel-foot: var(--game-color-bevel-foot);
+  --color-game-display-well-top: var(--game-color-display-well-top);
+  --color-game-display-well-left: var(--game-color-display-well-left);
+  --color-game-display-well-right: var(--game-color-display-well-right);
+  --color-game-display-well-bottom: var(--game-color-display-well-bottom);
+  --color-game-bevel-top-pt-br: var(--game-color-bevel-top-pt-br);
+  --color-game-bevel-left-pt-br: var(--game-color-bevel-left-pt-br);
+  --color-game-bevel-right-pt-br: var(--game-color-bevel-right-pt-br);
+  --color-game-bevel-bottom-pt-br: var(--game-color-bevel-bottom-pt-br);
+  --color-game-bevel-foot-pt-br: var(--game-color-bevel-foot-pt-br);
+  --color-game-display-well-top-pt-br: var(--game-color-display-well-top-pt-br);
+  --color-game-display-well-left-pt-br: var(
+    --game-color-display-well-left-pt-br
+  );
+  --color-game-display-well-right-pt-br: var(
+    --game-color-display-well-right-pt-br
+  );
+  --color-game-display-well-bottom-pt-br: var(
+    --game-color-display-well-bottom-pt-br
+  );
+  --color-game-divider-pt-br: var(--game-color-divider-pt-br);
   --color-game-rule: var(--game-color-rule);
   --color-game-trough: var(--game-color-trough);
   --color-game-trough-shadow-1: var(--game-color-trough-shadow-1);

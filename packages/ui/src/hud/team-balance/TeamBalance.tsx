@@ -10,7 +10,7 @@ import { Display } from '../../display/Display.tsx';
 import { Gauge, GaugeFill, GaugeTrack } from '../../gauge/Gauge.tsx';
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
 import { Text } from '../../text/Text.tsx';
-import { componentGeometry } from '../geometry.ts';
+import { componentGeometry, useGeometry } from '../geometry.ts';
 import { teamBalanceParts, teamBalanceRecipe } from './team-balance.recipe.ts';
 
 /** Props of `TeamBalance`. */
@@ -38,6 +38,8 @@ const GEOMETRY = componentGeometry('TeamBalance');
  */
 export function TeamBalance(props: TeamBalanceProps) {
   const messages = useContext(MessagesContext);
+  // ADR 0044: the parts, labels and icons sit where this locale's bars put them.
+  const geometry = useGeometry('TeamBalance');
   const rest = omit(
     props,
     'balance',
@@ -66,24 +68,24 @@ export function TeamBalance(props: TeamBalanceProps) {
       <Bar
         aria-hidden="true"
         class={teamBalanceParts.bar}
-        style={GEOMETRY.part('bar')}
+        style={geometry().part('bar')}
       />
       <Display
         aria-hidden="true"
         class={teamBalanceParts.display}
-        style={GEOMETRY.part('display')}
+        style={geometry().part('display')}
       />
       <span
         aria-hidden="true"
         class={teamBalanceParts.divider}
-        style={GEOMETRY.part('divider')}
+        style={geometry().part('divider')}
       />
       <Text
         aria-hidden="true"
         class={teamBalanceParts.label}
         effect="emboss"
         role="hud-label"
-        style={GEOMETRY.label('title')}
+        style={geometry().label('title')}
         trim
       >
         {title()}
@@ -93,7 +95,7 @@ export function TeamBalance(props: TeamBalanceProps) {
         class={teamBalanceParts.gauge}
         max={1}
         min={0}
-        style={GEOMETRY.part('track')}
+        style={geometry().part('track')}
         value={props.balance}
       >
         <GaugeTrack class={teamBalanceParts.track}>

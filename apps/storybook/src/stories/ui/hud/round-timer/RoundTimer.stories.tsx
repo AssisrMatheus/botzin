@@ -41,3 +41,9 @@ export const Running = meta.story({
   args: { clock: { remainingMs: 30_000, running: true } },
   tags: ['no-snapshot']
 });
+
+/** The turn not running, on the PT-BR bar (parity `round-timer-frame-pt-br`). */
+export const IdlePtBr = meta.story({
+  args: { clock: { remainingMs: 0, running: false } },
+  globals: { locale: 'pt-BR' }
+});

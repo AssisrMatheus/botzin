@@ -6,8 +6,9 @@
  *
  * spec: docs/specs/ui/design-system.md#layout-of-the-package
  */
-@layer game.primitive, game.semantic, game.synthetic;
+@layer game.primitive, game.semantic, game.synthetic, game.edition;
 
 @import './tokens/primitive.css';
 @import './tokens/semantic.css';
 @import './tokens/synthetic.css';
+@import './tokens/editions.css';

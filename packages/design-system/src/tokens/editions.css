@@ -1,0 +1,26 @@
+/*
+ * Bar editions: the HUD bars each language's build draws (ADR 0044). The base tiers describe the English build's flat
+ * bars (v1.17, `lang/en-us/`); under a Portuguese page or story (`:lang(pt-BR)`, the `<html lang>` the game sets per
+ * locale and the `lang` Storybook's frame sets) the edges point at the PT-BR build's bevelled bars (v1.16,
+ * `originals/game-pt-br/lang/pt-br/`). Only semantic tokens are redeclared here, and only to other semantic tokens
+ * (`editions.test.ts`): the measured values stay in the tiers.
+ *
+ * spec: docs/specs/ui/design-system.md#bar-editions
+ */
+@layer game.edition {
+  :where(:root, [data-game-theme], [data-game-preset]):lang(pt-BR) {
+    --game-color-bevel-top: var(--game-color-bevel-top-pt-br);
+    --game-color-bevel-left: var(--game-color-bevel-left-pt-br);
+    --game-color-bevel-right: var(--game-color-bevel-right-pt-br);
+    --game-color-bevel-bottom: var(--game-color-bevel-bottom-pt-br);
+    --game-color-bevel-foot: var(--game-color-bevel-foot-pt-br);
+    --game-color-display-well-top: var(--game-color-display-well-top-pt-br);
+    --game-color-display-well-left: var(--game-color-display-well-left-pt-br);
+    --game-color-display-well-right: var(--game-color-display-well-right-pt-br);
+    --game-color-display-well-bottom: var(
+      --game-color-display-well-bottom-pt-br
+    );
+    --game-color-divider: var(--game-color-divider-pt-br);
+    --game-shadow-trough: var(--game-shadow-trough-pt-br);
+  }
+}

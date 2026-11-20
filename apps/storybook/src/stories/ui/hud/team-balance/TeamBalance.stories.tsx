@@ -24,3 +24,9 @@ export const Uneven = meta.story({ args: { balance: 0.26 } });
 
 /** Team 1 has every point. */
 export const Team1Only = meta.story({ args: { balance: 1 } });
+
+/** No score, on the PT-BR bar (parity `team-balance-frame-pt-br`). */
+export const EvenPtBr = meta.story({
+  args: { balance: 0.5 },
+  globals: { locale: 'pt-BR' }
+});

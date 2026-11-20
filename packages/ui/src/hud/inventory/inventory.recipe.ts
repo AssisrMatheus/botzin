@@ -15,10 +15,12 @@ export const inventoryRecipe = cva({
 
 /** The classes of each part. */
 export const inventoryParts = {
-  bar: 'absolute [--gui-bar-bg:var(--game-inventory-bg)]',
+  bar: 'absolute [--gui-bar-bg:var(--game-inventory-bg)] [--gui-bar-bevel:var(--game-inventory-bevel)]',
   name: 'absolute flex items-center justify-end whitespace-nowrap text-game-inventory-weapon-name-fg',
   slot: 'absolute',
-  slots: 'absolute inset-0'
+  slots: 'absolute inset-0',
+  /** The tray sunk into the bar (ADR 0044): a ring outside it in the PT-BR bars, none in the English ones. */
+  well: 'absolute pointer-events-none [box-shadow:var(--game-inventory-well-shadow)]'
 } as const;
 
 /** The tray's slot count: the bar draws ten (`bottom.png`), and the number labels run 1 to 9, then 0. */

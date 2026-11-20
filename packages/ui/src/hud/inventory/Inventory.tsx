@@ -8,7 +8,7 @@ import { Bar } from '../../bar/Bar.tsx';
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
 import { createTweens } from '../../motion/tween.ts';
 import { Text } from '../../text/Text.tsx';
-import { componentGeometry, placeIn } from '../geometry.ts';
+import { componentGeometry, placeIn, useGeometry } from '../geometry.ts';
 import { InventorySlot } from '../inventory-slot/InventorySlot.tsx';
 import {
   INVENTORY_SLOT_Y,
@@ -73,6 +73,8 @@ const slotPlace = (index: number, held: boolean) =>
  */
 export function Inventory(props: InventoryProps) {
   const messages = useContext(MessagesContext);
+  // ADR 0044: the parts, labels and icons sit where this locale's bars put them.
+  const geometry = useGeometry('Inventory');
   const rest = omit(
     props,
     'class',
@@ -104,7 +106,12 @@ export function Inventory(props: InventoryProps) {
       <Bar
         aria-hidden="true"
         class={inventoryParts.bar}
-        style={GEOMETRY.part('bar')}
+        style={geometry().part('bar')}
+      />
+      <span
+        aria-hidden="true"
+        class={inventoryParts.well}
+        style={geometry().part('well')}
       />
       <ul
         aria-label={resolveText(messages, 'port_aria_inventory', {})}

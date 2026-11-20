@@ -314,3 +314,7 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   Validator: `work/t-427/validator.md`, PASS on the second pass.
 - 2026-11-20: **T-425 rewritten by the owner** (the match HUD is DOM components and CSS only, like the original in
   both languages); phase 1 measured both builds' bars (`research/hud-bars-both-languages.md`); phase 2 running.
+- 2026-11-20: **T-425 implemented, not validated** (owner: "do not run any validation as this is ui only"). `/br/`
+  draws the PT-BR build's bar look and its 70-unit bottom bar in CSS with the Portuguese labels at that build's
+  positions (ADR 0044, Proposed); `CHAT` is Ozone 12; `hud.rs` packs only the radar and compass. Unit tests, lint
+  and typecheck pass; the parity plan, snapshots, Classic, MVP and e2e were not run, so the task stays open.

@@ -16,7 +16,7 @@ export const roundTimerRecipe = cva({
 
 /** The classes of each part. */
 export const roundTimerParts = {
-  bar: 'absolute [--gui-bar-bg:var(--game-round-timer-bg)]',
+  bar: 'absolute [--gui-bar-bg:var(--game-round-timer-bg)] [--gui-bar-bevel:var(--game-round-timer-bevel)]',
   /** The notched display: its face, three rings per side and the glow are drawn by the SVG (`ROUND_TIMER_RINGS`). */
   display: 'absolute overflow-visible',
   icon: 'absolute',
@@ -89,15 +89,25 @@ const edges = (inset: number) => {
  * and 33..35, columns 692..694 and 791..793, T-415 fix): each ring a 1-unit stroke along the edges that face its side,
  * lit from the top left.
  */
-export const ROUND_TIMER_RINGS: readonly RoundTimerRing[] = [0, 1, 2].flatMap(
-  (depth) => {
+export const ROUND_TIMER_RINGS: readonly RoundTimerRing[] = [
+  ...[0, 1, 2].flatMap((depth) => {
     const paths = edges(depth + 0.5);
     return (['bottom', 'right', 'left', 'top'] as const).map((side) => ({
       color: RING_COLORS[side][depth] ?? RING_COLORS[side][0],
       path: paths[side]
     }));
-  }
-);
+  }),
+  // ADR 0044: the well ring one unit outside the display, clear on the English bar; the PT-BR bar sinks the display
+  // (dark above and left, light below and right: pt-br top.png row 2 and 36, column 794).
+  ...(
+    [
+      ['bottom', 'var(--game-color-display-well-bottom)'],
+      ['right', 'var(--game-color-display-well-right)'],
+      ['left', 'var(--game-color-display-well-left)'],
+      ['top', 'var(--game-color-display-well-top)']
+    ] as const
+  ).map(([side, color]) => ({ color, path: edges(-0.5)[side] }))
+];
 
 /**
  * The clock's text: whole seconds left, rounded up, two digits (`GuiClockHud` `format = "SS"`, `playGui.gui:200`;

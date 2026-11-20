@@ -23,3 +23,9 @@ export const OpenAll = meta.story({ args: { open: 'all' } });
 
 /** Open to the team. */
 export const OpenTeam = meta.story({ args: { open: 'team' } });
+
+/** Closed, on the PT-BR bar (parity `chat-input-frame-pt-br`). */
+export const ClosedPtBr = meta.story({
+  args: { open: null },
+  globals: { locale: 'pt-BR' }
+});

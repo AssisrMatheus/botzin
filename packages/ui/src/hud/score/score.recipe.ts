@@ -15,7 +15,7 @@ export const scoreRecipe = cva({
 
 /** The classes of each part, on the shared blocks. */
 export const scoreParts = {
-  bar: 'absolute [--gui-bar-bg:var(--game-score-bg)]',
+  bar: 'absolute [--gui-bar-bg:var(--game-score-bg)] [--gui-bar-bevel:var(--game-score-bevel)]',
   display:
     'absolute [--gui-display-face:var(--game-score-display-bg)] [--gui-display-shadow:var(--game-score-display-shadow)]',
   divider: 'absolute bg-game-score-divider',

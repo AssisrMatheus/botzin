@@ -13,7 +13,7 @@ export const teamBalanceRecipe = cva({
 
 /** The classes of each part. */
 export const teamBalanceParts = {
-  bar: 'absolute [--gui-bar-bg:var(--game-team-balance-bg)]',
+  bar: 'absolute [--gui-bar-bg:var(--game-team-balance-bg)] [--gui-bar-bevel:var(--game-team-balance-bevel)]',
   display:
     'absolute [--gui-display-face:var(--game-team-balance-display-bg)] [--gui-display-shadow:var(--game-team-balance-display-shadow)]',
   divider: 'absolute bg-game-team-balance-divider',

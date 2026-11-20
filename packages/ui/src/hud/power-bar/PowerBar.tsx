@@ -14,7 +14,7 @@ import {
   restingValue
 } from '../../motion/motion-value.ts';
 import { Text } from '../../text/Text.tsx';
-import { componentGeometry } from '../geometry.ts';
+import { componentGeometry, useGeometry } from '../geometry.ts';
 import { powerBarParts, powerBarRecipe } from './power-bar.recipe.ts';
 
 /** Props of `PowerBar`. */
@@ -38,6 +38,8 @@ const GEOMETRY = componentGeometry('PowerBar');
  */
 export function PowerBar(props: PowerBarProps) {
   const messages = useContext(MessagesContext);
+  // ADR 0044: the parts, labels and icons sit where this locale's bars put them.
+  const geometry = useGeometry('PowerBar');
   const rest = omit(props, 'class', 'power', 'preset', 'theme');
   return (
     <div
@@ -54,14 +56,14 @@ export function PowerBar(props: PowerBarProps) {
       <Bar
         aria-hidden="true"
         class={powerBarParts.bar}
-        style={GEOMETRY.part('bar')}
+        style={geometry().part('bar')}
       />
       <span
         aria-hidden="true"
         class={powerBarParts.divider}
-        style={GEOMETRY.part('divider')}
+        style={geometry().part('divider')}
       />
-      <Display class={powerBarParts.display} style={GEOMETRY.part('display')}>
+      <Display class={powerBarParts.display} style={geometry().part('display')}>
         <Gauge
           aria-label={resolveText(messages, 'port_aria_power', {})}
           class={powerBarParts.gauge}
@@ -85,7 +87,7 @@ export function PowerBar(props: PowerBarProps) {
             aria-hidden="true"
             class={powerBarParts.scale}
             role="hud-label"
-            style={GEOMETRY.label(label.name)}
+            style={geometry().label(label.name)}
             trim
           >
             {resolveText(messages, 'hud_power_scale', { value: label.text })}

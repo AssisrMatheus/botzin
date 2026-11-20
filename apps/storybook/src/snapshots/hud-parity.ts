@@ -7,6 +7,7 @@
 // is 0,0): the manifest's masks (the world behind a scrim), and every icon, since stories draw placeholder atlases,
 // never the original's art.
 import {
+  type ComponentSpec,
   GAME_COMPONENTS,
   type GameComponentName
 } from '@botzin/design-system/components';
@@ -26,6 +27,11 @@ export type HudParity = {
    * `--original-glyphs`, so the story draws them as the game's dev server does.
    */
   readonly glyphs?: true;
+  /**
+   * The language the story renders in (ADR 0044): a Portuguese row poses a `...PtBr` story (its `locale` global) on a
+   * PT-BR reference, and its icon masks sit where the PT-BR bars put the icons. Absent: English.
+   */
+  readonly locale?: 'pt-BR';
   /** The reference's id in the component's `references`. */
   readonly reference: string;
   /** The story's id (`hud-<component>--<story>`). */
@@ -167,6 +173,68 @@ export const HUD_PARITY: readonly HudParity[] = [
     component: 'InventorySlot',
     reference: 'inventory-slot-mounted-hud',
     story: 'hud-inventoryslot--mounted'
+  },
+  {
+    component: 'Score',
+    glyphs: true,
+    locale: 'pt-BR',
+    reference: 'score-frame-pt-br',
+    story: 'hud-score--match-start-pt-br'
+  },
+  {
+    component: 'TeamBalance',
+    locale: 'pt-BR',
+    reference: 'team-balance-frame-pt-br',
+    story: 'hud-teambalance--even-pt-br'
+  },
+  {
+    component: 'MOTDArea',
+    locale: 'pt-BR',
+    reference: 'motd-frame-pt-br',
+    story: 'hud-motdarea--empty-pt-br'
+  },
+  {
+    component: 'RoundTimer',
+    glyphs: true,
+    locale: 'pt-BR',
+    reference: 'round-timer-frame-pt-br',
+    story: 'hud-roundtimer--idle-pt-br'
+  },
+  {
+    component: 'ChatInput',
+    locale: 'pt-BR',
+    reference: 'chat-input-frame-pt-br',
+    story: 'hud-chatinput--closed-pt-br'
+  },
+  {
+    component: 'AimDirection',
+    locale: 'pt-BR',
+    reference: 'aim-frame-pt-br',
+    story: 'hud-aimdirection--match-start-pt-br'
+  },
+  {
+    component: 'AimDirection',
+    locale: 'pt-BR',
+    reference: 'aim-bitmap-pt-br',
+    story: 'hud-aimdirection--blank-pt-br'
+  },
+  {
+    component: 'PowerBar',
+    locale: 'pt-BR',
+    reference: 'power-bar-frame-pt-br',
+    story: 'hud-powerbar--empty-pt-br'
+  },
+  {
+    component: 'Inventory',
+    locale: 'pt-BR',
+    reference: 'inventory-frame-pt-br',
+    story: 'hud-inventory--match-start-pt-br'
+  },
+  {
+    component: 'Inventory',
+    locale: 'pt-BR',
+    reference: 'inventory-bitmap-pt-br',
+    story: 'hud-inventory--hidden-pt-br'
   }
 ];
 
@@ -279,7 +347,7 @@ const slotPictures = (): readonly {
  * @returns `name=x,y,w,h` values for `--mask`
  */
 export const parityMasks = (entry: HudParity): readonly string[] => {
-  const spec = GAME_COMPONENTS[entry.component];
+  const spec: ComponentSpec = GAME_COMPONENTS[entry.component];
   const box: Rect = spec.box;
   const reference = spec.references.find(({ id }) => id === entry.reference);
   const worldMasks =
@@ -299,7 +367,11 @@ export const parityMasks = (entry: HudParity): readonly string[] => {
     })),
     ...spec.icons.map((icon, index) => ({
       name: `icon-${String(index)}`,
-      rect: icon.rect
+      // ADR 0044: a Portuguese row masks each icon where the PT-BR bars put it.
+      rect:
+        (entry.locale === undefined
+          ? undefined
+          : spec.locales?.[entry.locale]?.icons?.[icon.name]) ?? icon.rect
     })),
     ...(entry.component === 'Inventory' ? slotPictures() : [])
   ];

@@ -25,6 +25,7 @@
     --game-score-label-1-halo: var(--game-text-shadow-emboss);
     --game-score-label-2-halo: var(--game-text-shadow-halo-dark);
     --game-score-divider: var(--game-color-divider);
+    --game-score-bevel: var(--game-shadow-bar-bevel);
 
     /* TeamBalance: top bar 161..317 */
     --game-team-balance-bg:
@@ -44,6 +45,7 @@
     --game-team-balance-label-fg: var(--game-color-fg-default);
     --game-team-balance-label-shadow: var(--game-text-shadow-emboss);
     --game-team-balance-divider: var(--game-color-divider);
+    --game-team-balance-bevel: var(--game-shadow-bar-bevel);
 
     /* MOTDArea: top bar 319..684 */
     --game-motd-bg:
@@ -57,6 +59,7 @@
     --game-motd-display-shadow: var(--game-shadow-display);
     --game-motd-fg: var(--game-color-fg-default);
     --game-motd-divider: var(--game-color-divider);
+    --game-motd-bevel: var(--game-shadow-bar-bevel);
 
     /* RoundTimer: top bar 686..799; the display has a notch at its top left for the stopwatch icon */
     --game-round-timer-bg:
@@ -71,6 +74,7 @@
     --game-round-timer-fg: var(--game-color-fg-display);
     --game-round-timer-unit-fg: var(--game-color-fg-display-dim);
     --game-round-timer-edge: var(--game-color-metal-edge);
+    --game-round-timer-bevel: var(--game-shadow-bar-bevel);
 
     /* GameLeaderboard: the player list at 0,39 160x190 */
     --game-leaderboard-bg: var(--game-color-bg-scrim);
@@ -100,6 +104,7 @@
     --game-chat-input-fg: var(--game-color-fg-chat);
     --game-chat-input-caret: var(--game-color-fg-default);
     --game-chat-input-rule: var(--game-color-rule);
+    --game-chat-input-header-bevel: var(--game-shadow-bar-bevel-header);
 
     /* AimDirection: bottom bar 0..104 */
     --game-aim-bg:
@@ -113,6 +118,7 @@
     --game-aim-degree: var(--game-color-fg-display);
     --game-aim-degree-radius: var(--game-radius-round);
     --game-aim-rule: var(--game-color-rule);
+    --game-aim-bevel: var(--game-shadow-bar-bevel-low);
 
     /* PowerBar: bottom bar 106..446 */
     --game-power-bar-bg:
@@ -129,6 +135,7 @@
     --game-power-bar-fill-mask: var(--game-mask-meter-stripes);
     --game-power-bar-scale-fg: var(--game-color-fg-inverse);
     --game-power-bar-rule: var(--game-color-rule);
+    --game-power-bar-bevel: var(--game-shadow-bar-bevel-low);
 
     /* Inventory: bottom bar 448..799, and the mounted weapon's name above it */
     --game-inventory-bg:
@@ -139,6 +146,8 @@
       );
     --game-inventory-weapon-name-fg: var(--game-color-fg-accent);
     --game-inventory-rule: var(--game-color-rule);
+    --game-inventory-bevel: var(--game-shadow-bar-bevel-low);
+    --game-inventory-well-shadow: var(--game-shadow-display-well);
 
     /* InventorySlot: one tray cell (34 units pitch): a tab and a field, blue and black, or lime when mounted */
     --game-inventory-slot-pitch: var(--game-size-slot-pitch);

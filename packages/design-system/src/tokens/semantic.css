@@ -280,10 +280,77 @@
     /* The bottom bar's displays glow a deeper indigo (bottom.png; hud-dressed.png 50..52,565) */
     --game-shadow-display-glow-low: 0 0 calc(4 * var(--game-primitive-unit))
       calc(1 * var(--game-primitive-unit)) var(--game-primitive-color-indigo-3);
+    /* Bar editions (ADR 0044): the English bars are flat, so every bevel and well colour is clear; the PT-BR build's
+       bars are bevelled (a lit top and left edge, a dark right and bottom edge, a black foot under the top bar) and
+       sink their displays (a one-unit ring outside each, dark above and left, light below and right). The `-pt-br`
+       tokens hold the PT-BR values; tokens/editions.css points the edges at them under `:lang(pt-BR)`. */
+    --game-color-bevel-top: var(--game-primitive-color-clear);
+    --game-color-bevel-left: var(--game-primitive-color-clear);
+    --game-color-bevel-right: var(--game-primitive-color-clear);
+    --game-color-bevel-bottom: var(--game-primitive-color-clear);
+    --game-color-bevel-foot: var(--game-primitive-color-clear);
+    --game-color-display-well-top: var(--game-primitive-color-clear);
+    --game-color-display-well-left: var(--game-primitive-color-clear);
+    --game-color-display-well-right: var(--game-primitive-color-clear);
+    --game-color-display-well-bottom: var(--game-primitive-color-clear);
+    --game-color-bevel-top-pt-br: var(--game-primitive-color-sheen-42);
+    --game-color-bevel-left-pt-br: var(--game-primitive-color-sheen-19);
+    --game-color-bevel-right-pt-br: var(--game-primitive-color-shade-37);
+    --game-color-bevel-bottom-pt-br: var(--game-primitive-color-shade-58);
+    --game-color-bevel-foot-pt-br: var(--game-primitive-color-black);
+    --game-color-display-well-top-pt-br: var(--game-primitive-color-shade-56);
+    --game-color-display-well-left-pt-br: var(--game-primitive-color-shade-34);
+    --game-color-display-well-right-pt-br: var(--game-primitive-color-sheen-15);
+    --game-color-display-well-bottom-pt-br: var(
+      --game-primitive-color-sheen-40
+    );
+    --game-color-divider-pt-br: var(
+      --game-primitive-color-black
+    ); /* pt-br top.png columns 160, 318, 685 */
+    /* A top-bar section: top, left, right, then the black foot row over the dark bottom row (top.png rows 38, 39) */
+    --game-shadow-bar-bevel:
+      inset 0 calc(1 * var(--game-primitive-unit)) 0 var(--game-color-bevel-top),
+      inset calc(1 * var(--game-primitive-unit)) 0 0
+        var(--game-color-bevel-left),
+      inset calc(-1 * var(--game-primitive-unit)) 0 0
+        var(--game-color-bevel-right),
+      inset 0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-color-bevel-foot),
+      inset 0 calc(-2 * var(--game-primitive-unit)) 0
+        var(--game-color-bevel-bottom);
+    /* A bottom-bar section: its last row is the bar's own (pt-br bottom.png row 69) */
+    --game-shadow-bar-bevel-low:
+      inset 0 calc(1 * var(--game-primitive-unit)) 0 var(--game-color-bevel-top),
+      inset calc(1 * var(--game-primitive-unit)) 0 0
+        var(--game-color-bevel-left),
+      inset calc(-1 * var(--game-primitive-unit)) 0 0
+        var(--game-color-bevel-right),
+      inset 0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-color-bevel-bottom);
+    /* The CHAT header: no lit top edge (pt-br bottom.png rows 0..15 equal the English) */
+    --game-shadow-bar-bevel-header:
+      inset calc(1 * var(--game-primitive-unit)) 0 0
+        var(--game-color-bevel-left),
+      inset calc(-1 * var(--game-primitive-unit)) 0 0
+        var(--game-color-bevel-right),
+      inset 0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-color-bevel-bottom);
+    /* The ring one unit outside a sunk display: each side is the box moved one unit out, so only that edge shows */
+    --game-shadow-display-well:
+      0 calc(-1 * var(--game-primitive-unit)) 0
+        var(--game-color-display-well-top),
+      calc(-1 * var(--game-primitive-unit)) 0 0
+        var(--game-color-display-well-left),
+      calc(1 * var(--game-primitive-unit)) 0 0
+        var(--game-color-display-well-right),
+      0 calc(1 * var(--game-primitive-unit)) 0
+        var(--game-color-display-well-bottom);
     --game-shadow-display:
-      var(--game-shadow-display-rings), var(--game-shadow-display-glow);
+      var(--game-shadow-display-rings), var(--game-shadow-display-well),
+      var(--game-shadow-display-glow);
     --game-shadow-display-low:
-      var(--game-shadow-display-rings), var(--game-shadow-display-glow-low);
+      var(--game-shadow-display-rings), var(--game-shadow-display-well),
+      var(--game-shadow-display-glow-low);
     --game-shadow-display-active:
       inset 0 calc(1 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-lime-face-4),
@@ -352,6 +419,9 @@
       inset calc(3 * var(--game-primitive-unit))
         calc(-3 * var(--game-primitive-unit)) 0
         var(--game-primitive-color-steel-11);
+    /* The PT-BR chat trough: a flat face with one darker bottom row, no left shadow (pt-br bottom.png 106..799, 0..16) */
+    --game-shadow-trough-pt-br: inset 0 calc(-1 * var(--game-primitive-unit)) 0
+      var(--game-primitive-color-steel-trough-edge);
     --game-shadow-bevel-raised:
       inset calc(1 * var(--game-primitive-unit))
         calc(1 * var(--game-primitive-unit)) 0
@@ -429,9 +499,12 @@
     --game-typo-hud-label-leading: var(--game-primitive-leading-cell);
     --game-typo-hud-label-tracking: var(--game-primitive-tracking-0);
 
-    --game-typo-hud-label-strong-family: var(--game-primitive-font-pixel-ex);
-    --game-typo-hud-label-strong-size: var(--game-primitive-font-size-10);
-    --game-typo-hud-label-strong-weight: var(--game-primitive-font-weight-bold);
+    /* `CHAT` on the bottom bar: Ozone 12, pixel for pixel in both builds' bottom.png 68,4 27x8 (T-425) */
+    --game-typo-hud-label-strong-family: var(--game-primitive-font-ozone);
+    --game-typo-hud-label-strong-size: var(--game-primitive-font-size-12);
+    --game-typo-hud-label-strong-weight: var(
+      --game-primitive-font-weight-regular
+    );
     --game-typo-hud-label-strong-style: var(--game-primitive-font-style-normal);
     --game-typo-hud-label-strong-leading: var(--game-primitive-leading-cell);
     --game-typo-hud-label-strong-tracking: var(--game-primitive-tracking-0);

@@ -19,6 +19,7 @@
       "import": "./src/components.ts",
       "types": "./src/components.ts"
     },
+    "./editions.css": "./src/tokens/editions.css",
     "./fonts": {
       "import": "./src/fonts.ts",
       "types": "./src/fonts.ts"

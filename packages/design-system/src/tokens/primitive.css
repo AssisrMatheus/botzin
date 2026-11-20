@@ -155,6 +155,37 @@
     --game-primitive-color-shade-80: rgb(
       0 0 0 / 0.8
     ); /* the white team label's dark halo (T-415 fix) */
+    /* The PT-BR build's bevelled bars (ADR 0044; originals/game-pt-br/lang/pt-br/base/client/ui/menu/hud/, "pt-br"
+       below): each value is the blend that turns the English bar's pixel into the PT-BR one there, averaged over the
+       edge (work/t-425/edges.md, docs/research/hud-bars-both-languages.md). */
+    --game-primitive-color-clear: rgb(
+      0 0 0 / 0
+    ); /* no paint: an edge the English bars do not draw */
+    --game-primitive-color-sheen-42: rgb(
+      255 255 255 / 0.42
+    ); /* pt-br top.png row 0, bottom.png row 18: a section's lit top edge (0.41 to 0.42) */
+    --game-primitive-color-sheen-19: rgb(
+      255 255 255 / 0.19
+    ); /* pt-br top.png columns 0, 161, 319, 686, bottom.png 0, 106, 448: lit left edge (0.16 to 0.21) */
+    --game-primitive-color-sheen-40: rgb(
+      255 255 255 / 0.4
+    ); /* pt-br top.png row 36, bottom.png row 64: the light lip under a sunk display (0.39 to 0.41) */
+    --game-primitive-color-sheen-15: rgb(
+      255 255 255 / 0.15
+    ); /* pt-br top.png columns 64, 154, 312, 679, 794, bottom.png 98, 440, 794: right of a sunk display (0.12 to 0.20) */
+    --game-primitive-color-shade-37: rgb(
+      0 0 0 / 0.37
+    ); /* pt-br top.png columns 159, 317, 684, 799, bottom.png 104, 446, 799: dark right edge (0.36 to 0.40) */
+    --game-primitive-color-shade-58: rgb(
+      0 0 0 / 0.58
+    ); /* pt-br top.png row 38, bottom.png rows 16 (CHAT header) and 69: dark bottom edge (0.58) */
+    --game-primitive-color-shade-56: rgb(
+      0 0 0 / 0.56
+    ); /* pt-br top.png rows 2 and 12, bottom.png row 23: the shadow over a sunk display (0.52 to 0.57) */
+    --game-primitive-color-shade-34: rgb(
+      0 0 0 / 0.34
+    ); /* pt-br top.png columns 5, 95, 166, 324, bottom.png 52, 112, 454: left of a sunk display (0.32 to 0.36) */
+    --game-primitive-color-steel-trough-edge: #747475; /* pt-br bottom.png 200,16: the chat trough's one bottom row */
     --game-primitive-color-shade-11: rgb(0 0 0 / 0.11); /* 0xe3 / 0xff = 0.89 */
     --game-primitive-color-shade-7: rgb(
       0 0 0 / 0.067

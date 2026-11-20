@@ -30,3 +30,9 @@ export const Charging = meta.story({
   args: { power: { duration: 2968, from: 0.0107, to: 1 } },
   tags: ['no-snapshot']
 });
+
+/** Power 0 on the PT-BR bar (parity `power-bar-frame-pt-br`). */
+export const EmptyPtBr = meta.story({
+  args: { power: 0 },
+  globals: { locale: 'pt-BR' }
+});

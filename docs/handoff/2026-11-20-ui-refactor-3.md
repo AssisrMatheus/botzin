@@ -21,6 +21,28 @@
 - Still open from session 2: story baselines in git, the `storybook-solidjs-vite` upstream fix, Tailwind preflight
   and `web.css`, REA and Ghidra 12.2 (REA worked with 12.2 in T-423), the version-check notices in English.
 
+## Later the same day: T-427 and T-425
+
+- **T-427 done** (`1ac58c6`): apps serve the released assets from their own git-ignored `public/assets/` behind
+  `PUBLIC_BOTZIN_ASSETS_BASE` (ADR 0043, Proposed); `asset-pack push` fills the folders; Storybook draws the real icon
+  atlases and the original's glyphs by default. Kept checks `test:dev-atlases` and `test:glyphs`. Validator
+  `work/t-427/validator.md`, PASS on the second pass. A CDN origin will need CORS headers (measured).
+- **T-425 implemented, not validated** (owner: "do not run any validation as this is ui only"): the match HUD is DOM
+  components and CSS only in both languages; `/br/` follows the PT-BR build's bar art, 70-unit bottom bar and label
+  positions (ADR 0044, Proposed; measurements `research/hud-bars-both-languages.md`). Not run: the parity plan in
+  either language, story snapshots, Classic, MVP, e2e. The task stays open with "Oracle passes" unticked.
+- **Needs the owner:** re-bless 19 story baselines changed by T-427 (real icons, original digits; list in the T-427
+  Attempt log), every ChatInput story (new `CHAT` font) and the 10 new Portuguese stories. Confirm three T-425
+  decisions the orchestrator took: PT-BR bar art on `/br/`, the 1 px narrower `t` accepted, icons and glyph-atlas
+  digits staying as they are under "no bitmaps". `CHAT` looks lighter than the original's ink (seen, not measured).
+- **No closing suites ran on the final tree** (owner's instruction); the last full run is the one at `77cc2af` below.
+  The T-427 commit waived four spec-coverage warnings with one general reason; check them with
+  `pnpm --filter @botzin/doc-links start refs <path>` when T-425 is validated.
+- **Storybook for the owner** runs on port 4321 bound to 0.0.0.0 (the firewall allows 4321), started by an agent's
+  background job; it ends with that session.
+- Next: validate T-425 (parity plan with the Portuguese rows, snapshots, Classic, MVP), the PT-BR nameplates task,
+  then T-402.
+
 ## What landed
 
 | Commit    | Work                                                                                               |

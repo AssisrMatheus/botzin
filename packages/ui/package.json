@@ -105,6 +105,10 @@
       "import": "./src/icon/index.ts",
       "types": "./src/icon/index.ts"
     },
+    "./locale": {
+      "import": "./src/lib/locale.ts",
+      "types": "./src/lib/locale.ts"
+    },
     "./messages": {
       "import": "./src/lib/messages.ts",
       "types": "./src/lib/messages.ts"

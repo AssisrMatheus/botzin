@@ -156,6 +156,24 @@ specificity on the document and on any themed root. A new value adds a block tha
 The bridge exposes `game-theme-original:`, `game-preset-classic:` and the reserved `game-preset-modern:` variants for
 structural differences that are not a value. Components read tokens and never test the attribute for a value.
 
+## Bar editions
+
+Each language draws its own build's HUD bars (ADR 0044, T-425; measured in
+[`../../research/hud-bars-both-languages.md`](../../research/hud-bars-both-languages.md)). The tiers describe the
+English (v1.17) bars, which leave nine edge colours clear: `--game-color-bevel-top`, `-left`, `-right`, `-bottom`,
+`-foot` (a section's lit and dark edges and the top bar's black foot row) and `--game-color-display-well-top`, `-left`,
+`-right`, `-bottom` (the ring one unit outside a sunk display or tray). Their PT-BR (v1.16) values are semantic tokens
+of their own (`--game-color-bevel-top-pt-br`, …, `--game-color-divider-pt-br`, `--game-shadow-trough-pt-br`), each a
+blend measured over the English pixel. `src/tokens/editions.css` (layer `game.edition`, imported last by `index.css`)
+points the edges, the section divider and the chat trough at them under `:lang(pt-BR)`: the game's `<html lang>`, the
+`lang` of Storybook's frame. An edition redeclares semantic tokens only, each to one other semantic token.
+
+The edges reach the elements through `--game-shadow-bar-bevel` (a top-bar section), `-bevel-low` (a bottom-bar
+section), `-bevel-header` (the `CHAT` header) and `--game-shadow-display-well` (inside `--game-shadow-display` and
+`-low`, and the tray's `--game-inventory-well-shadow`); each component names them in its synthetic
+`--game-<name>-bevel`. Where a language's bars place parts, labels or icons differently, the component map lists them
+in `locales` ([Components](#components)).
+
 ## The Tailwind bridge
 
 `theme.css` maps theme variables to the semantic and synthetic tiers with `@theme inline`, so a utility reads the token
@@ -255,6 +273,21 @@ places text by its ink, not its line box. The message keys are `hud_*` in `packa
 | AimDirection | `direction`        | `15, 582, 34, 5`                       | `hud-label`        | `--game-aim-label-fg`          | emboss              |
 | PowerBar     | `0`, `10`, … `100` | y 553, h 5; x and w in `components.ts` | `hud-label`        | `--game-power-bar-scale-fg`    | none                |
 
+`hud-label` is 04B_03 at 8, `hud-label-strong` Ozone 12 (`CHAT`, pixel for pixel in both builds, T-425), `hud-clock-unit`
+Ozone 18; letter and word spacing are the font's own (1 and 5 units). The PT-BR bars put their labels elsewhere
+(`locales['pt-BR']` in `components.ts`, ADR 0044):
+
+| Component    | Text (pt-BR)           | Ink box (`x, y, w, h`) |
+| ------------ | ---------------------- | ---------------------- |
+| Score        | `time vermelho`        | `7, 3, 56, 5`          |
+| Score        | `time branco`          | `101, 3, 47, 5`        |
+| TeamBalance  | `equilibrio dos times` | `195, 3, 80, 7`        |
+| AimDirection | `angulo`               | `20, 560, 26, 7`       |
+| AimDirection | `direcao`              | `20, 582, 29, 5`       |
+
+`s`, `CHAT` and the power scale are the same pixels in both builds. The one known difference from the bars: their `t`
+has a 2-unit crossbar where `04B_03__.TTF` draws 3, so a label with a `t` is up to 1 unit wider after it (T-425 Q2).
+
 The menus' baked labels (all 238 images under `lang/<l>/base/client/ui/menu/`, [`../../research/languages.md`](../../research/languages.md))
 follow the same rule when their screens are ported. No icon in the atlases carries text.
 
@@ -343,6 +376,10 @@ The oracle of T-409: the colocated tests (`bun test` in the package), `lint` (ES
   synthetic tokens; roles exist; icons are atlas members; references line up 1:1 and masks lie inside.
 - `src/atlases.test.ts`: atlas member names, crops, key-out colours, `atlasIconStyle`, and the font files.
 - `src/design-md.test.ts`: DESIGN.md equals the CSS.
+- `src/tokens/editions.test.ts`: the PT-BR edition redeclares semantic tokens only, to semantic tokens, and covers
+  every edge the English bars leave clear.
+- `src/hud-labels.test.ts`: the measured label table of both builds (ink box, text, font, size, colour, halo, no
+  tracking) against the map and the tokens (T-425).
 
 ## Covers
 

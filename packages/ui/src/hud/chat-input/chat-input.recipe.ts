@@ -22,7 +22,8 @@ export const chatInputParts = {
    */
   field:
     'typo-body min-w-0 flex-1 appearance-none border-0 bg-transparent py-0 pr-0 pl-3 text-game-chat-input-fg caret-(--game-chat-input-caret) outline-none',
-  header: 'absolute bg-(image:--game-chat-input-label-bg)',
+  header:
+    'absolute bg-(image:--game-chat-input-label-bg) [box-shadow:var(--game-chat-input-header-bevel)]',
   label: 'absolute whitespace-nowrap text-game-chat-input-label-fg',
   /**
    * The open line: the prompt 14 units into `MessageHud_Frame` (103,529, `chatHud.gui:12-25`), the field 6 units after

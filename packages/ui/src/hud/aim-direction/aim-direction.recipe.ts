@@ -14,7 +14,7 @@ export const aimDirectionRecipe = cva({
 
 /** The classes of each part. */
 export const aimDirectionParts = {
-  bar: 'absolute [--gui-bar-bg:var(--game-aim-bg)]',
+  bar: 'absolute [--gui-bar-bg:var(--game-aim-bg)] [--gui-bar-bevel:var(--game-aim-bevel)]',
   /** The degree mark: a 4-unit ring, 1-unit stroke (a CSS circle, not text). */
   degree:
     'absolute box-border rounded-(--game-aim-degree-radius) border-(length:--game-border-width-hairline) border-solid border-(--game-aim-degree)',

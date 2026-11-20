@@ -227,7 +227,8 @@ describe('the reference manifest', () => {
     expect(masks).toEqual([
       ['score-bitmap', []],
       ['score-frame', [shared]],
-      ['score-dressed', [shared]]
+      ['score-dressed', [shared]],
+      ['score-frame-pt-br', [shared]]
     ]);
   });
 

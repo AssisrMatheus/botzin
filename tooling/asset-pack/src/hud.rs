@@ -1,4 +1,5 @@
-//! The in-match HUD's images (T-141 copied them by hand; T-142 makes them repeatable, INV-ASSETS-001).
+//! The in-match HUD's images (T-141 copied them by hand; T-142 makes them repeatable, INV-ASSETS-001). Since T-425
+//! only the canvas radar and compass: the bars and panels are DOM and CSS.
 //!
 //! The HUD draws original bitmaps that no datablock names: `playGui.gui` and the GUI profiles name them. Each image is
 //! listed here with the script file and the text that names it, and the tool checks that the text really is in that
@@ -30,32 +31,11 @@ pub struct HudImage {
     pub token: &'static str,
 }
 
-/// Every image the MVP HUD draws (`docs/research/play-gui.md`, "Controls and images").
-pub const HUD_IMAGES: [HudImage; 10] = [
-    HudImage {
-        output: "top.png",
-        install: "base/client/ui/menu/hud/top.png",
-        script: "base/client/ui/playGui.gui",
-        token: "./menu/hud/top",
-    },
-    HudImage {
-        output: "bottom.png",
-        install: "base/client/ui/menu/hud/bottom.png",
-        script: "base/client/ui/playGui.gui",
-        token: "./menu/hud/bottom",
-    },
-    HudImage {
-        output: "powerbar.png",
-        install: "base/client/ui/powerbar.png",
-        script: "base/client/ui/customProfiles.cs",
-        token: "./powerbar.png",
-    },
-    HudImage {
-        output: "equilibrioprogress.png",
-        install: "base/client/ui/equilibrioprogress.png",
-        script: "base/client/ui/customProfiles.cs",
-        token: "./equilibrioprogress.png",
-    },
+/// Every image the match HUD still draws from the original: the canvas radar and wind compass
+/// (`docs/research/play-gui.md`, "Controls and images"). The bars, panels, gauges and slot pictures are DOM and CSS in
+/// `@botzin/ui` (owner, T-403; T-425): none of them is packed, and [`HUD_PANEL_BITMAPS`] lists what must never return.
+// spec: docs/specs/ui/hud.md#owner-rules-this-page-applies
+pub const HUD_IMAGES: [HudImage; 2] = [
     HudImage {
         output: "radar_base.png",
         install: "base/client/ui/radar_base.png",
@@ -68,35 +48,33 @@ pub const HUD_IMAGES: [HudImage; 10] = [
         script: "base/client/ui/playGui.gui",
         token: "./compass.png",
     },
-    // `PlayGui::updateInv` sets `"base/client/ui/weapons/" @ strlwr(className)` on a `ToggleButton`, which draws the
-    // `_n` image normally and the `_d` image while it is pressed (the mounted tray gets `setValue(1)`, T-213). One
-    // pair for each weapon the content can put in a tray (`packages/game-schema/fixtures/content.mvp.json`
-    // `weapons`: `AssaultRifle`, `SingleCannon`).
-    HudImage {
-        output: "weapons/assaultrifle_n.png",
-        install: "base/client/ui/weapons/assaultrifle_n.png",
-        script: "base/client/playGui.cs",
-        token: "base/client/ui/weapons/",
-    },
-    HudImage {
-        output: "weapons/assaultrifle_d.png",
-        install: "base/client/ui/weapons/assaultrifle_d.png",
-        script: "base/client/playGui.cs",
-        token: "base/client/ui/weapons/",
-    },
-    HudImage {
-        output: "weapons/singlecannon_n.png",
-        install: "base/client/ui/weapons/singlecannon_n.png",
-        script: "base/client/playGui.cs",
-        token: "base/client/ui/weapons/",
-    },
-    HudImage {
-        output: "weapons/singlecannon_d.png",
-        install: "base/client/ui/weapons/singlecannon_d.png",
-        script: "base/client/playGui.cs",
-        token: "base/client/ui/weapons/",
-    },
 ];
+
+/// The original's HUD bar, panel, gauge and slot bitmaps the port re-creates in CSS (T-413, T-425): packing or
+/// serving one for the HUD is a regression (the kept test below and `apps/game`'s dev-route test check it). File
+/// stems, matched case-insensitively against an image's output and install paths.
+pub const HUD_PANEL_BITMAPS: [&str; 7] = [
+    "menu/hud/top",
+    "menu/hud/bottom",
+    "powerbar",
+    "equilibrioprogress",
+    "hudfill",
+    "playerlisthudborderarray",
+    "weapons/",
+];
+
+/// Whether a path names one of [`HUD_PANEL_BITMAPS`] (a slot picture is any `weapons/<item>_n|_d` image).
+#[must_use]
+pub fn is_panel_bitmap(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    HUD_PANEL_BITMAPS.iter().any(|stem| {
+        if *stem == "weapons/" {
+            lower.contains("weapons/") && (lower.ends_with("_n.png") || lower.ends_with("_d.png"))
+        } else {
+            lower.contains(stem)
+        }
+    })
+}
 
 /// One produced HUD image.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,4 +195,48 @@ pub fn produce_hud(layout: &Layout) -> Result<Vec<HudEntry>, PackError> {
 /// The first image that cannot be produced or checked.
 pub fn produce_images(layout: &Layout, images: &[HudImage]) -> Result<Vec<HudEntry>, PackError> {
     images.iter().map(|image| one(layout, image)).collect()
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::{HUD_IMAGES, is_panel_bitmap};
+
+    // T-425 kept test: the HUD packs no bar or panel bitmap (owner, 2026-11-20: "we will not use bitmaps").
+    #[test]
+    fn no_hud_image_is_a_bar_or_panel_bitmap() {
+        for image in HUD_IMAGES {
+            assert!(
+                !is_panel_bitmap(image.output),
+                "{} is a HUD panel bitmap",
+                image.output
+            );
+            assert!(
+                !is_panel_bitmap(image.install),
+                "{} is a HUD panel bitmap",
+                image.install
+            );
+        }
+    }
+
+    #[test]
+    fn the_panel_list_catches_the_bars_gauges_and_slot_pictures() {
+        for path in [
+            "base/client/ui/menu/hud/top.png",
+            "lang/pt-br/base/client/ui/menu/hud/bottom.png",
+            "base/client/ui/powerbar.png",
+            "base/client/ui/equilibrioprogress.png",
+            "base/client/ui/hudfill.png",
+            "base/client/ui/playerlistHudBorderArray.png",
+            "base/client/ui/weapons/singlecannon_n.png",
+            "base/client/ui/weapons/AssaultRifle_d.png",
+        ] {
+            assert!(is_panel_bitmap(path), "{path}");
+        }
+        for path in [
+            "base/client/ui/radar_base.png",
+            "base/client/ui/weapons/singlecannon_ch.png",
+        ] {
+            assert!(!is_panel_bitmap(path), "{path}");
+        }
+    }
 }
