@@ -32,7 +32,14 @@
 - **The canvas HUD follows the UI scale now** (T-420). One change at multiplier 1: it takes the DOM layer's 0.5 to 3
   limit, so below a 400x300 stage it is larger than before and above 2400x1800 CSS pixels smaller (zoom 0.83 at
   3840x2160, DPR 1). The 800x600 Classic look is unchanged.
-- **T-418 waits on npm:** `@astrojs/solid-js` is still 7.1.6 (Solid 1 only); nothing can be done here until 8 ships.
+- **T-418 waits on npm, and is the one milestone task still open.** `@astrojs/solid-js` 8 (Solid 2) was merged
+  upstream on 2026-11-18 (withastro/astro pull request 17891) and is not released; `latest` is 7.1.6. Installing it from
+  git would go around the release-age policy, so nothing was done. Say if you want it installed from the branch anyway.
+- **Why three questions here have no answer from me:** the strings still in English in `pt-BR.json` are the original
+  game's own (`hud_*`, `Msg*`, `Server_*`), so their Portuguese is the original's wording, which only you can supply;
+  the debug panel holds the only HUD-scale control a player has, so hiding it in production needs a place for that
+  control first; and invariants and ADR acceptance are yours by the repository's rules.
+- **Story baselines stay git-ignored** (decided): they are per-adapter images like the Classic goldens under `work/`.
 - **Story baselines:** may we commit them? They stay git-ignored under `work/storybook/` until you say so.
 - **Upstream fix** for `storybook-solidjs-vite`'s `exports` resolver needs your account; the local patch stays.
 - **Original fonts in production builds**, or only the open alternatives until the licence check

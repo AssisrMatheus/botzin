@@ -35,6 +35,11 @@ of `@botzin/ui` render on the server ([ADR 0034](../../adr/0034-solid-2-through-
 
 - 2026-11-20, orchestrator: `npm view @astrojs/solid-js dist-tags` still gives `latest` 7.1.6 and no 8.x tag or
   prerelease, so the dependency is unmet and no attempt was made. The task waits on the publication, not on work here.
+  Upstream: the change is merged on Astro's `main` (withastro/astro pull request 17891, "Solid 2.0 support,
+  @astrojs/solid-js v8", merged 2026-11-18) and not released; a maintainer's last comment says the team has yet to
+  decide between a beta and a stable release. Installing it from the git branch or a preview build would go around the
+  release-age policy this task's dependency names, so it was not done. Check again: `npm view @astrojs/solid-js
+dist-tags`.
 
 ## Questions
 
