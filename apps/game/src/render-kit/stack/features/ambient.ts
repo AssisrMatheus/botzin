@@ -40,6 +40,8 @@ import {
   Box3,
   type Camera,
   type Node,
+  type NodeFrame,
+  NodeUpdateType,
   type Object3D,
   type PerspectiveCamera,
   Vector3,
@@ -122,6 +124,8 @@ export type AmbientContext = {
   ) => void;
   readonly removeLighting: (id: string) => Error | undefined;
   readonly renderer: WebGPURenderer;
+  /** The scene pass's colour; read before the scene draws, it is last frame's (the bounce's input, T-463). */
+  readonly sceneColour?: () => Node;
   /**
    * The scene pass's previous-frame lit colour (r187 `PassNode.getPreviousTextureNode( 'output' )`), made on first
    * call: the screen-space bounce reads last frame's light, because this frame's is not shaded yet (T-464).
@@ -930,34 +934,18 @@ export const createAmbient = (context: AmbientContext) => {
   };
 
   /**
-   * r187's scene pass puts its context (this controller's `getGI` and `getAO` among the lighting contributions) on the
-   * renderer for the length of its render (`PassNode.js:929-954`), and the bounce renders its quad from inside that
-   * render (its `updateBefore` runs when a lit material reads it). The quad was therefore built under `getAO`, which
-   * samples the bounce's own AO target: WebGPU refused every frame of it (T-464, measured: `GPUValidationError`
-   * "[Texture "SSGI.AO"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the same
-   * synchronization scope"; AO and GI read back all zero, the indirect term black, the frame rate halved). The quad
-   * reads only its own inputs, so it renders under the renderer's own context, the one it had before any pass.
+   * The bounce draws at the top level, once a frame before the pipeline renders (`beforeFrame`), never from inside the
+   * scene pass. Drawn from there (its `updateBefore` ran when a lit material read it), its quad was built under the
+   * scene pass's context and sampled its own AO target (T-464: `GPUValidationError` "[Texture "SSGI.AO"] usage
+   * (TextureBinding|RenderAttachment) includes writable usage..."); T-464 swapped the renderer context for the draw, but
+   * the nested draw still pulled the pre-pass into the scene pass, the fault that blanked `world_4` for the light buffer
+   * (T-463, lighting-shadows.md "Local lights as built"). Materials read its textures, which no longer draw it.
    */
   // spec: docs/modern-rendering/global-illumination.md#screen-space-bounce-as-built-t-464
-  const rendererContext = renderer.contextNode;
-  /** Wraps the bounce's `updateBefore` so its quad renders under `rendererContext`. */
+  const drawBounce = { frames: 0 };
+  /** Stops the bounce drawing from its readers; `beforeFrame` draws it. */
   const isolateBounceRender = (node: ReturnType<typeof ssgi>) => {
-    const inner = node as unknown as {
-      updateBefore: (frame: unknown) => unknown;
-    };
-    const updateOf = inner.updateBefore.bind(node);
-
-    /** Renders the bounce under the renderer's own context, then puts the pass's back. */
-    inner.updateBefore = (frame: unknown) => {
-      const passContext = renderer.contextNode;
-
-      renderer.contextNode = rendererContext;
-      try {
-        return updateOf(frame);
-      } finally {
-        renderer.contextNode = passContext;
-      }
-    };
+    node.updateBeforeType = NodeUpdateType.NONE;
   };
 
   /**
@@ -992,8 +980,9 @@ export const createAmbient = (context: AmbientContext) => {
     } else if (context.sceneHistory === undefined) {
       bounceRefused = 'needs the scene history';
     } else {
+      // Drawn before the scene pass this frame, so the scene's current colour is last frame's (`beforeFrame`).
       bounceNode = ssgi(
-        context.sceneHistory(),
+        context.sceneColour?.() ?? context.sceneHistory(),
         depth,
         normal,
         camera as PerspectiveCamera
@@ -1053,6 +1042,24 @@ export const createAmbient = (context: AmbientContext) => {
   };
 
   return {
+    /**
+     * Draws the screen-space bounce for this frame, when built: at the top level, before the pipeline renders and
+     * before the scene pass draws (T-463).
+     */
+    // spec: docs/modern-rendering/global-illumination.md#screen-space-bounce-as-built-t-464
+    beforeFrame: () => {
+      if (bounceNode === undefined) return;
+      // r187 `SSGINode` fills its quad's material in `setup` (`SSGINode.js:658-661`), which runs when a material
+      // reading the bounce is built; drawn before that, the quad has one output for the target's two and WebGPU refuses
+      // the pipeline (measured, T-463). The first frame after a build reads the empty target instead.
+      if ((bounceNode as unknown as { _material: { outputNode: unknown } })._material.outputNode === null) return;
+
+      drawBounce.frames += 1;
+      bounceNode.updateBefore({
+        frameId: drawBounce.frames,
+        renderer
+      } as unknown as NodeFrame);
+    },
     /** What a test reads: the setup, the built pieces, the BVH, the scheduler and the measured times. */
     describe: () => ({
       ao: aoBuilt,

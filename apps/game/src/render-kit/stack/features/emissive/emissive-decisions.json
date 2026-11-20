@@ -1,0 +1,2650 @@
+{
+  "$comment": "T-463 emissive decisions (emissives.md \"The emissive pass\" step 2): one decision per row of emissive-scan.ts; emissive-decisions.test.ts fails on an undecided row and recomputes every light from the scripts",
+  "rows": {
+    "explosion-light:AssaultPistolWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultpistol.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:AssaultRifleExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultrifle.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:AssaultRifleWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultrifle.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:BoobyTrapExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/item.cs:138",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:BotG1Explosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/player.cs:556",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:BotG2Explosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/player.cs:791",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:CyclonePistolExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/cyclonepistol.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:CyclonePistolWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/cyclonepistol.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:DualCannonExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:DualCannonG2WaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannong2.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:DualCannonWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannon.cs:52",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:FlakCannonExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/flakcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:FlakCannonWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/flakcannon.cs:50",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:GluePistolExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/gluepistol.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:GluePistolWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/gluepistol.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:GrenadeLauncherExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/grenadelauncher.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:GrenadeLauncherWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/grenadelauncher.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:GuidedMissileExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/guidedmissile.cs:21",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:GuidedMissileWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/guidedmissile.cs:52",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightDualCannonExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightDualCannonG2WaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannong2.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightDualCannonWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannon.cs:52",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightFlakCannonExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightflakcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightFlakCannonWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightflakcannon.cs:50",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightRocketLauncherExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrocketlauncher.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightRocketLauncherWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrocketlauncher.cs:46",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightRollingGrenadeExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrollinggrenade.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightRollingGrenadeWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrollinggrenade.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightSniperRifleExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsniperrifle.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightSniperRifleWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsniperrifle.cs:38",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightSubFlakCannonWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsubflakcannon.cs:27",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:LightVulcanGunWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightvulcangun.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:MachineGunExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/machinegun.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:MachineGunWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/machinegun.cs:33",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:NovaGunExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/novagun.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:NovaGunWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/novagun.cs:38",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:RocketLauncherExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rocketlauncher.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:RocketLauncherWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rocketlauncher.cs:46",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:RollingGrenadeExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rollinggrenade.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:RollingGrenadeWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rollinggrenade.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:SingleCannonExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/singlecannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:SingleCannonWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/singlecannon.cs:54",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:SniperRifleExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/sniperrifle.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:SniperRifleWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/sniperrifle.cs:38",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:SubFlakCannonWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/subflakcannon.cs:27",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:TeleportGunWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/teleportgun.cs:11",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:VulcanGunWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/vulcangun.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:WallPistolExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/wallpistol.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      }
+    },
+    "explosion-light:WallPistolWaterExplosion": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/wallpistol.cs:37",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      }
+    },
+    "interior:bda.dif": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/deadcolony.mis:429",
+      "hypothesis": "the .dif light and material data are unread",
+      "note": "interior lights are baked (owner answer 2)"
+    },
+    "interior:bdb.dif": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/deadcolony.mis:471",
+      "hypothesis": "the .dif light and material data are unread",
+      "note": "interior lights are baked (owner answer 2)"
+    },
+    "interior:bdc.dif": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/deadcolony.mis:443",
+      "hypothesis": "the .dif light and material data are unread",
+      "note": "interior lights are baked (owner answer 2)"
+    },
+    "interior:bdd.dif": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/deadcolony.mis:436",
+      "hypothesis": "the .dif light and material data are unread",
+      "note": "interior lights are baked (owner answer 2)"
+    },
+    "interior:pier.dif": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/metalworld_2.mis:570",
+      "hypothesis": "the .dif light and material data are unread",
+      "note": "interior lights are baked (owner answer 2)"
+    },
+    "interior:platform.dif": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/metalworld_2.mis:563",
+      "hypothesis": "the .dif light and material data are unread",
+      "note": "interior lights are baked (owner answer 2)"
+    },
+    "interior:spacemap.dif": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/world_2.mis:886",
+      "hypothesis": "the .dif light and material data are unread",
+      "note": "interior lights are baked (owner answer 2)"
+    },
+    "item-light:BoobyTrap": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/item.cs:175",
+      "hypothesis": "stock Item::registerLights pulses it (item.cc:255-273); whether the binary draws it is T-222",
+      "light": {
+        "colour": [
+          1,
+          0,
+          0
+        ],
+        "lightTime": 500,
+        "radius": 3,
+        "type": "PulsingLight"
+      }
+    },
+    "item-light:DoubleDamage": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/item.cs:244",
+      "hypothesis": "stock Item::registerLights pulses it (item.cc:255-273); whether the binary draws it is T-222",
+      "light": {
+        "colour": [
+          1,
+          0,
+          0
+        ],
+        "lightTime": 500,
+        "radius": 3,
+        "type": "PulsingLight"
+      }
+    },
+    "item-light:HealthPack": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/item.cs:278",
+      "hypothesis": "stock Item::registerLights pulses it (item.cc:255-273); whether the binary draws it is T-222",
+      "light": {
+        "colour": [
+          1,
+          0,
+          0
+        ],
+        "lightTime": 500,
+        "radius": 3,
+        "type": "PulsingLight"
+      }
+    },
+    "lightning:LightBoltz": {
+      "colour": "mission color and fadeColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:data/missions/deadcolony.mis:535",
+      "note": "the bolt blooms; strike flashes take the two reserved light slots (T-465 builds both)"
+    },
+    "liquid:Lava:~/data/textures/lavapool": {
+      "colour": "texture lavapool: mean of the texels over the mask threshold",
+      "consumers": [
+        "bloom",
+        "local-light",
+        "gi",
+        "fog"
+      ],
+      "emits": true,
+      "evidence": "script:data/missions/world_4.mis:515",
+      "note": "liquidType Lava (owner answer 1); a static emitter: fixed lights placed over the surface at load",
+      "glow": {
+        "colour": [
+          0.874159,
+          0.346416,
+          0.007917
+        ],
+        "mask": 0.35,
+        "share": 0.026001
+      }
+    },
+    "liquid:OceanWater:~/data/textures/water2": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/Islands.mis:311",
+      "note": "water (water2): no glow evidence"
+    },
+    "liquid:OceanWater:~/data/textures/water_brown": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/swamp.mis:1156",
+      "note": "water (water_brown): no glow evidence"
+    },
+    "liquid:OceanWater:~/data/textures/water_green": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:data/missions/metalworld_2.mis:297",
+      "levels": [
+        "high",
+        "ultra"
+      ],
+      "note": "the acid pools: glow at High and Ultra, additive green with no emission below (owner answer 3)"
+    },
+    "particle:AcidSmoke": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/chimneyfire.cs:68",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:Bubbles": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/chimneyfire.cs:135",
+      "note": "texture bubble: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:BulletMetalFlare": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_metal.cs:55",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:BulletMetalSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_metal.cs:1",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:BulletMetalSparks2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_metal.cs:27",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:ChimneyFire1": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/chimneyfire.cs:234",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:ChimneyFire2": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/chimneyfire.cs:254",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:ChimneySmoke": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/chimneyfire.cs:202",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:DirigibleParticle": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:34",
+      "note": "texture smoke2: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:ExaustSmoke": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/chimneyfire.cs:169",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:FenceSparkParticle": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1",
+      "note": "flame, spark, explosion or fire texture burst (owner answer 4)"
+    },
+    "particle:FlakSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_flak.cs:63",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:FragFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:160",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:FragSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:97",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:FragSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:31",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:FragSubSmoke": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fx/explosion_frag.cs:64",
+      "note": "texture smoke01: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:GenericLargeFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:129",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GenericLargeSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:64",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:GenericLargeSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:1",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GenericMediumFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:130",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GenericMediumSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:67",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:GenericMediumSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:1",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GenericSmallFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:130",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GenericSmallSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:67",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:GenericSmallSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:1",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GroundMajorFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:141",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GroundMajorPoint": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:236",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GroundMinorPoint": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:233",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:GroundMinorSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:138",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:GroundMinorSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:105",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:MagmaSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/chimneyfire.cs:34",
+      "note": "red additive plume over the lava (owner answer 1); texture smoke"
+    },
+    "particle:MolotovDebrisBurst": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:31",
+      "note": "flame, spark, explosion or fire texture flame02 (owner answer 4)"
+    },
+    "particle:MolotovDebrisTrail": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:1",
+      "note": "flame, spark, explosion or fire texture flame02 (owner answer 4)"
+    },
+    "particle:MolotovFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:123",
+      "note": "flame, spark, explosion or fire texture flame01 (owner answer 4)"
+    },
+    "particle:MolotovPoint": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:179",
+      "note": "flame, spark, explosion or fire texture flame02 (owner answer 4)"
+    },
+    "particle:MolotovSmoke": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fx/explosion_molotov.cs:92",
+      "note": "texture smoke01: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:MolotovSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:61",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:MolotovVolume": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:152",
+      "note": "flame, spark, explosion or fire texture flame01 (owner answer 4)"
+    },
+    "particle:PlayerBubbleParticle": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/player.cs:330",
+      "note": "texture splash: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:PlayerFoamParticle": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/player.cs:362",
+      "note": "texture splash: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:PlayerSplashMist": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/player.cs:295",
+      "note": "texture splash: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:RealFireBigParticle": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/sgLights.cs:88",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:RealFireParticle": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/sgLights.cs:30",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:RealFireSmallParticle": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/sgLights.cs:59",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:SparkParticle": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/sgLights.cs:120",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:TargetDebrisFire": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/debris_target.cs:1",
+      "note": "flame, spark, explosion or fire texture flame02 (owner answer 4)"
+    },
+    "particle:TargetMajorPoint": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:191",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:TargetMajorSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:126",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:TargetMajorSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:37",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:TargetMinorFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:168",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:TargetMinorSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:103",
+      "note": "flame, spark, explosion or fire texture spark (owner answer 4)"
+    },
+    "particle:TargetMinorSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:37",
+      "note": "flame, spark, explosion or fire texture explosion (owner answer 4)"
+    },
+    "particle:TriggeredFireParticle": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/sgLights.cs:152",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:VolcanoSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/chimneyfire.cs:1",
+      "note": "red additive plume over the lava (owner answer 1); texture smoke"
+    },
+    "particle:WaterMajorBlast2": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fx/explosion_watermajor.cs:37",
+      "note": "texture waterblast: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WaterMinorBlast2": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fx/explosion_waterminor.cs:37",
+      "note": "texture waterblast: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle1": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:182",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:268",
+      "note": "flame, spark, explosion or fire texture lenz1 (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle2Fast": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:212",
+      "note": "flame, spark, explosion or fire texture lenz1 (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle3": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:301",
+      "note": "texture smoke3: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle4": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:334",
+      "note": "texture smoke2: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle5": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:366",
+      "note": "texture smoke4: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle6": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:399",
+      "note": "texture smoke5: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle7": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:432",
+      "note": "texture smoke4: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle8": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:465",
+      "note": "texture smoke6: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticle9": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:507",
+      "note": "texture smoke4: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponBoltParticleFastBlack": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:255",
+      "note": "flame, spark, explosion or fire texture lenz1 (owner answer 4)"
+    },
+    "particle:WeaponBoltParticleFastBlue": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:246",
+      "note": "flame, spark, explosion or fire texture lenz1 (owner answer 4)"
+    },
+    "particle:WeaponBubbleParticle1": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:573",
+      "note": "texture bubble: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponDebrisSpark1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:609",
+      "note": "flame, spark, explosion or fire texture fire (owner answer 4)"
+    },
+    "particle:WeaponDebrisSpark2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:646",
+      "note": "flame, spark, explosion or fire texture fire1 (owner answer 4)"
+    },
+    "particle:WeaponDebrisSpark3": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:683",
+      "note": "flame, spark, explosion or fire texture fire (owner answer 4)"
+    },
+    "particle:WeaponExplosionBubble1": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:1739",
+      "note": "texture bubble: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponExplosionFire1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:960",
+      "note": "flame, spark, explosion or fire texture lenz (owner answer 4)"
+    },
+    "particle:WeaponExplosionFire2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:996",
+      "note": "flame, spark, explosion or fire texture fire1 (owner answer 4)"
+    },
+    "particle:WeaponExplosionFire3": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1030",
+      "note": "flame, spark, explosion or fire texture fire (owner answer 4)"
+    },
+    "particle:WeaponExplosionFire4": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1061",
+      "note": "flame, spark, explosion or fire texture fire (owner answer 4)"
+    },
+    "particle:WeaponExplosionFire5": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1097",
+      "note": "flame, spark, explosion or fire texture fire (owner answer 4)"
+    },
+    "particle:WeaponExplosionFire6": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1131",
+      "note": "flame, spark, explosion or fire texture lenz (owner answer 4)"
+    },
+    "particle:WeaponExplosionSmoke1": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:1201",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponExplosionSmoke10": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:1529",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponExplosionSmoke3": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:1275",
+      "note": "texture smoke4: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponExplosionSmoke8": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:1455",
+      "note": "texture smoke4: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponExplosionSmoke9": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:1492",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:WeaponG2FlameParticle": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:498",
+      "hypothesis": "a flame by its name, drawn with smoke6",
+      "note": "flame particle (owner answer 4)"
+    },
+    "particle:WeaponSplashMist1": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/fxdata.cs:93",
+      "note": "texture splash: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "particle:swampSmoke": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:server/chimneyfire.cs:101",
+      "note": "texture smoke: smoke, splash or bubble; it receives light, it does not emit (owner answer 4)"
+    },
+    "projectile-light:AssaultPistolProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultpistol.cs:49",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:AssaultRifleProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultrifle.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:CyclonePistolProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/cyclonepistol.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:DualCannonG2Projectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannong2.cs:49",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 10,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:DualCannonProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannon.cs:82",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 10,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:FlakCannonProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/flakcannon.cs:80",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:GluePistolProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/gluepistol.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:GrenadeLauncherProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/grenadelauncher.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:LightDualCannonG2Projectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannong2.cs:49",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 10,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:LightDualCannonProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannon.cs:82",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 10,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:LightFlakCannonProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightflakcannon.cs:80",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:LightRocketLauncherProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrocketlauncher.cs:76",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:LightRollingGrenadeProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrollinggrenade.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:LightSniperRifleProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsniperrifle.cs:57",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:LightVulcanGunProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightvulcangun.cs:42",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:MachineGunProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/machinegun.cs:57",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:NovaGunProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/novagun.cs:68",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:RocketLauncherProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rocketlauncher.cs:76",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:RollingGrenadeProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rollinggrenade.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:SingleCannonProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/singlecannon.cs:84",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:SniperRifleProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/sniperrifle.cs:68",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:TeleportGunProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/teleportgun.cs:40",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:VulcanGunProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/vulcangun.cs:42",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "projectile-light:WallPistolProjectile": {
+      "consumers": [
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/wallpistol.cs:54",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    "shape-material:particles/shockwave.glb#shockwave": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:particles/shockwave.glb#shockwave",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:particles/shockwave2.glb#shockwave": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:particles/shockwave2.glb#shockwave",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:particles/shockwave_mix.glb#shockwave": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:particles/shockwave_mix.glb#shockwave",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:particles/shockwave_mix.glb#sphere": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:particles/shockwave_mix.glb#sphere",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:particles/sphere.glb#sphere": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:particles/sphere.glb#sphere",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:scene/outdoor.glb#advertise": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:scene/outdoor.glb#advertise",
+      "levels": [
+        "high",
+        "ultra"
+      ],
+      "note": "additive, not self-illuminated: glows at High and Ultra only (owner answer 3)"
+    },
+    "shape-material:scene/outdoor.glb#fx_base": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:scene/outdoor.glb#fx_base",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:scene/outdoor.glb#fxscan": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:scene/outdoor.glb#fxscan",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:scene/outdoor.glb#ray_01": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:scene/outdoor.glb#ray_01",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:weapons/assaultrifle/projectile.glb#lenz": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/assaultrifle/projectile.glb#lenz",
+      "note": "additive flare quad (lenz): bloom only"
+    },
+    "shape-material:weapons/grenadelauncher/projectile.glb#lenz": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/grenadelauncher/projectile.glb#lenz",
+      "note": "additive flare quad (lenz): bloom only"
+    },
+    "shape-material:weapons/grenadelauncher/projectile.glb#purple": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/grenadelauncher/projectile.glb#purple",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:weapons/lightrocketlauncher/projectile.glb#lenz": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/lightrocketlauncher/projectile.glb#lenz",
+      "note": "additive flare quad (lenz): bloom only"
+    },
+    "shape-material:weapons/machinegun/projectile.glb#lenz": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/machinegun/projectile.glb#lenz",
+      "note": "additive flare quad (lenz): bloom only"
+    },
+    "shape-material:weapons/machinegun/projectile.glb#yellow": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/machinegun/projectile.glb#yellow",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:weapons/rocketlauncher/projectile.glb#lenz": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/rocketlauncher/projectile.glb#lenz",
+      "note": "additive flare quad (lenz): bloom only"
+    },
+    "shape-material:weapons/singlecannon/projectile.glb#blue": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/singlecannon/projectile.glb#blue",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "shape-material:weapons/singlecannon/projectile.glb#lenz": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/singlecannon/projectile.glb#lenz",
+      "note": "additive flare quad (lenz): bloom only"
+    },
+    "shape-material:weapons/wall/wall.glb#wall": {
+      "colour": "texture",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "shapes:weapons/wall/wall.glb#wall",
+      "hypothesis": "the wall weapon is not in the MVP; decided from its flags only",
+      "note": "self-illuminated material: its albedo texture is its emission (step 3)"
+    },
+    "static-light:world_2:light": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "script:data/missions/world_2.mis:893",
+      "note": "baked into the static lighting, no per-frame light (owner answer 2); no colour or radius in the mission"
+    },
+    "sun-flare:fxSunLight": {
+      "colour": "texture corona",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:data/missions/Islands.mis:779",
+      "note": "a lens flare, not a light (emissives.md); the Modern sky draws its own sun disc"
+    },
+    "terrain-material:dirty": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/metalworld_2.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:hotrock": {
+      "colour": "texture hotrock under its luminance mask",
+      "consumers": [
+        "bloom",
+        "gi",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "assets:data/missions/world_4.ter",
+      "note": "the hot rock veins (owner answer 1): a mask from the layer texels at load; static lights over the cells the layer covers, weighted by its opacity and its glowing share over the lava's (T-463)",
+      "glow": {
+        "colour": [
+          0.929508,
+          0.305706,
+          0.015483
+        ],
+        "mask": 0.35,
+        "share": 0.009918
+      }
+    },
+    "terrain-material:icecrack": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/iceland.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:metalplates2": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/metalworld_2.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:rock": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/world_4.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:sand": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/Islands.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:sand2": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/world_4.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:snow": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/iceland.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:snow_rock": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/iceland.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:stone": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/Islands.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:stones": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/Islands.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:warzone1": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/deadcolony.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:warzone2": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/deadcolony.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:warzone3": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/deadcolony.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:warzone4": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/deadcolony.ter",
+      "note": "terrain texture: no glow evidence"
+    },
+    "terrain-material:warzone5": {
+      "consumers": [],
+      "emits": false,
+      "evidence": "assets:data/missions/deadcolony.ter",
+      "note": "terrain texture: no glow evidence"
+    }
+  }
+}

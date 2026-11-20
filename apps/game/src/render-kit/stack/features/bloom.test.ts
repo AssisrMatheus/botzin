@@ -15,7 +15,10 @@ describe('bloom feature lifecycle (ADR 0018 Decision 7 e, item 1, without a GPU)
         { camera: new PerspectiveCamera(), scene: new Scene() },
         { emissive: true, msaaSamples: 4 }
       );
-      const feature = bloomFeature.create(pass, values);
+      const feature = bloomFeature.create(
+        { emissive: pass.scenePass.getTextureNode('emissive') },
+        values
+      );
       expect(pass.describe()).toEqual({
         mrt: ['output', 'emissive'],
         samples: 4
@@ -34,7 +37,10 @@ describe('bloom feature lifecycle (ADR 0018 Decision 7 e, item 1, without a GPU)
       { camera: new PerspectiveCamera(), scene: new Scene() },
       { emissive: true, msaaSamples: 4 }
     );
-    const feature = bloomFeature.create(pass, values);
+    const feature = bloomFeature.create(
+        { emissive: pass.scenePass.getTextureNode('emissive') },
+        values
+      );
     expect(feature.update({ radius: 0.2, strength: 2, threshold: 0.1 })).toBe(
       undefined
     );
@@ -48,7 +54,10 @@ describe('bloom feature lifecycle (ADR 0018 Decision 7 e, item 1, without a GPU)
       { camera: new PerspectiveCamera(), scene: new Scene() },
       { emissive: true, msaaSamples: 4 }
     );
-    const feature = bloomFeature.create(pass, values);
+    const feature = bloomFeature.create(
+        { emissive: pass.scenePass.getTextureNode('emissive') },
+        values
+      );
     const stages = createStageList<unknown, unknown>();
     /** Passes the previous value through. */
     const passThrough = (previous: unknown) => previous;

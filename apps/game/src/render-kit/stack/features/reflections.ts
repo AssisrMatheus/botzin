@@ -195,6 +195,8 @@ export type ReflectionContext = {
 
 /** One built level: its hook, its once-a-frame update, its resources. */
 type ReflectionInstance = {
+  /** The once-a-frame work (sky cube, march), run by the pipeline before it renders (T-463). */
+  readonly beforeFrame: () => void;
   readonly describe: () => Record<string, unknown>;
   readonly dispose: () => void;
   readonly hook: LiquidReflection;
@@ -224,7 +226,9 @@ class ReflectionDriverNode extends Node {
     super('float');
     this.work = update;
     this.ready = ready;
-    this.updateBeforeType = NodeUpdateType.RENDER;
+    // T-463: no longer run from the scene pass; the pipeline runs the work once a frame before it renders
+    // (`beforeFrame`), so the march and the sky cube never draw nested in the scene pass.
+    this.updateBeforeType = NodeUpdateType.NONE;
   }
 
   /** The value: 0 (the node is in the graph only for its update). */
@@ -892,6 +896,7 @@ const createInstance = (
   if (setup.skySource === 'classic') tagSky(sky, true);
 
   return {
+    beforeFrame: update,
     /** The built pieces and their sizes. */
     describe: () => ({
       march: plan.march,
@@ -999,6 +1004,15 @@ export const createReflections = (
           sky = [];
         }
       };
+    },
+    /**
+     * The built level's once-a-frame work (the sky cube when due, the march pass), at the top level before the pipeline
+     * renders and before the scene pass draws, so the march reads last frame's scene colour and never draws nested in
+     * the scene pass (T-463, the nested-draw fault of the light buffer: lighting-shadows.md "Local lights as built").
+     */
+    // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+    beforeFrame: () => {
+      instance?.beforeFrame();
     },
     /** The level built now and its pieces. */
     describe: () => ({

@@ -32,11 +32,13 @@ import {
   loadBotModel
 } from '../../render-kit/shapes/shape-template.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../../render-kit/shapes/static-detail.ts';
+import { mapEmittersOf } from '../../render-kit/stack/features/local-lights/static-emitters.ts';
 import {
   createGraphicsSettings,
   type GraphicsSettings,
   readDeviceFacts
 } from '../../render-kit/stack/graphics-settings.ts';
+import { terrainHeightAt } from '../../render-kit/stack/interior-ambient.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
 import { fogColor } from '../../render-kit/stack/sky.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
@@ -619,6 +621,35 @@ export const createMatchWorld = async (
   });
   scope.add(() => {
     pipeline.setStaticWorld(undefined);
+  });
+  // T-463: the map's static emitters (lava blocks, hot rock), placed once from the emissive decisions; read every frame
+  // by the Modern local lights from Shadow quality `low` up, never in Classic (lighting-shadows.md "Local lights as built").
+  // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+  pipeline.localLights.setStatics(
+    mapEmittersOf({
+      /** The terrain height under a Torque (x, y). */
+      heightAt: (x, y) =>
+        terrainHeightAt(
+          terrainData.heights,
+          mapEnvironment.terrain.squareSize,
+          mapEnvironment.terrain.position,
+          x,
+          y
+        ),
+      liquids: mapEnvironment.waters,
+      terrain: {
+        alphaMaps: terrainData.alphaMaps,
+        materials: terrainData.materials,
+        origin: [
+          mapEnvironment.terrain.position[0],
+          mapEnvironment.terrain.position[1]
+        ],
+        squareSize: mapEnvironment.terrain.squareSize
+      }
+    })
+  );
+  scope.add(() => {
+    pipeline.localLights.setStatics([]);
   });
 
   /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */

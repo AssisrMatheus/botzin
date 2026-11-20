@@ -23,7 +23,12 @@ export const FRAME_VIEWS = [
   'normal',
   'depth',
   'pyramid',
-  'velocity'
+  'velocity',
+  // T-463: the MRT emissive attachment and the local light buffer, divided by `stretch`.
+  'emissive',
+  'localLights',
+  // T-463: the additive particle pass's MRT emissive attachment (bloom's second input), divided by `stretch`.
+  'particleEmissive'
 ] as const;
 
 /** One view. */
@@ -35,8 +40,14 @@ export const isFrameView = (value: unknown): value is FrameView =>
 
 /** What a view reads (each optional: only the built inputs are there). */
 export type FrameViewInputs = {
+  /** The scene pass's MRT `emissive` attachment (T-463). */
+  readonly emissive?: TextureNode;
   /** The pre-pass's linear depth, 0 at the near plane and 1 at the far one (`PassNode.getLinearDepthNode`). */
   readonly linearDepth?: Node<'float'>;
+  /** The local light buffer (T-463). */
+  readonly localLights?: TextureNode;
+  /** The additive particle pass's MRT `emissive` attachment (T-463). */
+  readonly particleEmissive?: TextureNode;
   readonly prePassNormal?: TextureNode;
   readonly pyramid?: TextureNode;
   readonly velocity?: TextureNode;
@@ -47,7 +58,10 @@ export const VIEW_INPUT: Readonly<
   Record<Exclude<FrameView, 'off'>, keyof FrameViewInputs>
 > = {
   depth: 'linearDepth',
+  emissive: 'emissive',
+  localLights: 'localLights',
   normal: 'prePassNormal',
+  particleEmissive: 'particleEmissive',
   pyramid: 'pyramid',
   velocity: 'velocity'
 };
@@ -70,6 +84,14 @@ export const frameViewNode = (
       const depth = input as Node<'float'>;
 
       return vec4(vec3(depth.oneMinus()), 1);
+    }
+    case 'emissive':
+    case 'localLights':
+    case 'particleEmissive': {
+      // Linear HDR divided by `stretch`: a readback scales the byte back by it (the lights frame check, T-463).
+      const value = (input as TextureNode).sample(screenUV).rgb;
+
+      return vec4(value.div(stretch).clamp(0, 1), 1);
     }
     case 'normal': {
       const normal = (input as TextureNode).sample(screenUV).xyz;

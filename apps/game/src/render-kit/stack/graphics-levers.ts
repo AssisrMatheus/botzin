@@ -20,6 +20,10 @@ import {
   type AmbientTuning
 } from './features/ambient-params.ts';
 import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
+import {
+  emissiveLevers,
+  emissiveTuning
+} from './features/emissive/emissive-output.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
 import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
 import {
@@ -28,11 +32,15 @@ import {
   liquidTuning
 } from './features/liquids/liquid-params.ts';
 import {
+  localLightLevers,
+  localLightTuning
+} from './features/local-lights/params.ts';
+import { giLevers, type GiTuning } from './features/probe-gi-params.ts';
+import {
   reflectionLevers,
   type ReflectionTuning,
   reflectionTuning
 } from './features/reflection-params.ts';
-import { giLevers, type GiTuning } from './features/probe-gi-params.ts';
 import { DEFAULT_TUNABLES } from './features/resolve.ts';
 import {
   shadowLevers,
@@ -422,7 +430,51 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof cloudsLevers.spec>>[1]
   );
 
+  // The `localLights` group (T-463): the local lights' look values, read each frame by the built lights; reset on unbind.
+  Object.assign(localLightTuning, localLightLevers.defaults);
+  const unbindLocalLights = binder.bind(
+    localLightLevers,
+    Object.fromEntries(
+      Object.keys(localLightLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => localLightTuning[key as keyof typeof localLightTuning],
+          /** Writes the value; the lights read it on the next frame (`staticShare` at `low` on the next level change). */
+          write: (value: unknown) => {
+            localLightTuning[key as keyof typeof localLightTuning] =
+              Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof localLightLevers.spec>>[1]
+  );
+
+  // The `emissive` group (T-463): the HDR scale of a self-lit texel and the lava's mark, read each frame by the
+  // emissive attachment's uniforms (emissives.md "Parameters"); reset on unbind.
+  Object.assign(emissiveTuning, emissiveLevers.defaults);
+  const unbindEmissive = binder.bind(
+    emissiveLevers,
+    Object.fromEntries(
+      Object.keys(emissiveLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => emissiveTuning[key as keyof typeof emissiveTuning],
+          /** Writes the value; the attachment reads it on the next frame. */
+          write: (value: unknown) => {
+            emissiveTuning[key as keyof typeof emissiveTuning] = Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof emissiveLevers.spec>>[1]
+  );
+
   return () => {
+    unbindEmissive();
+    Object.assign(emissiveTuning, emissiveLevers.defaults);
+    unbindLocalLights();
+    Object.assign(localLightTuning, localLightLevers.defaults);
     unbindReflections();
     unbindLiquids();
     unbindAmbient?.();

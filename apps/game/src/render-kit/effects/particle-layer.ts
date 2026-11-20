@@ -56,6 +56,7 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
+import { markEmittedColour } from '../stack/features/emissive/emissive-output.ts';
 import { markModernFog } from '../stack/world-fog-layers-node.ts';
 
 /**
@@ -121,6 +122,7 @@ export const whiteTexture = () => {
 /** Creates the layer: `capacity` instances of one quad, the storage buffer and the mesh. */
 export const createParticleLayer = ({
   capacity,
+  emits = false,
   lazy = false,
   map,
   name,
@@ -131,6 +133,11 @@ export const createParticleLayer = ({
   useInverseAlpha
 }: {
   readonly capacity: number;
+  /**
+   * Whether the particle datablock emits (T-463, emissives.md "Emissive pass as built": `particleFeedsBloom`): its linear
+   * colour then reaches the MRT `emissive` attachment, bloom's input, while bloom is on. Nothing changes in Classic.
+   */
+  readonly emits?: boolean;
   /** A layer that is rarely used sleeps while it holds no particle: no advance, no record copy, until something emits (T-184). */
   readonly lazy?: boolean;
   readonly map: Texture;
@@ -235,6 +242,8 @@ export const createParticleLayer = ({
     useInverseAlpha ? linear : mix(linear, modulated, encodedAdditive),
     sample.a.mul(tint.a)
   );
+  // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+  if (emits) markEmittedColour(material, linear);
   material.transparent = true;
   material.depthWrite = false;
   material.depthTest = true;

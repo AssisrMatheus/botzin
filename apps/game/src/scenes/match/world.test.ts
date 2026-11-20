@@ -87,7 +87,7 @@ const filesOf = (map: string) => {
   return {
     content: CONTENT,
     mapEnvironment,
-    terrainData: { heights: new Uint16Array(4) }
+    terrainData: { alphaMaps: [], heights: new Uint16Array(4), materials: [] }
   } as never as SimFiles;
 };
 
@@ -121,9 +121,9 @@ const rig = (events: Events, failing?: Failing) => {
 
       return 'none' as const;
     },
-    objects: [new Object3D()],
     /** Fake: the liquid blocks (T-461). */
     liquids: [],
+    objects: [new Object3D()],
     /** Fake: the reflection parts (T-459). */
     reflections: { sky: [], surfaces: [] },
     tuning: { sky: { layers: { box: true, clouds: true } } }
@@ -223,6 +223,11 @@ const rig = (events: Events, failing?: Failing) => {
           liquids: {
             /** Fake: attach, returning its detach. */
             attach: () => () => undefined
+          },
+          /** Fake: the local lights' static emitters (T-463). */
+          localLights: {
+            /** Fake: setStatics. */
+            setStatics: () => undefined
           },
           /** Fake: the reflection feature (T-459); attaching returns its detach. */
           reflections: {

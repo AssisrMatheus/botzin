@@ -1,0 +1,294 @@
+// The emissive pass's scan (T-463, emissives.md "The emissive pass", step 1): every candidate glowing source in the
+// original's data, enumerated by machine, as rows `{ id, class, evidence, maps }`. It reads the decompiled scripts and
+// missions (`work/scripts/decompiled/base/`) and the converted shapes' DTS material flags (`work/converted/data/shapes`,
+// `extras.dts.dtsFlagNames`, copied by the converter from the DTS material flags), so it runs only where `work/` is
+// present: in the Bun test beside it (`emissive-decisions.test.ts`), never in the app. A row the decisions file
+// (`emissive-decisions.json`) does not decide fails that test.
+// spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+/** The candidate classes of emissives.md step 1. */
+export const SCAN_CLASSES = [
+  'shape-material',
+  'projectile-light',
+  'explosion-light',
+  'item-light',
+  'liquid',
+  'particle',
+  'lightning',
+  'sun-flare',
+  'static-light',
+  'interior',
+  'terrain-material'
+] as const;
+
+/** One scan class. */
+export type ScanClass = (typeof SCAN_CLASSES)[number];
+
+/** One candidate source. */
+export type ScanRow = Readonly<{
+  class: ScanClass;
+  /** `path:line` of the evidence (scripts relative to the decompiled base, shapes to the converted shapes). */
+  evidence: string;
+  /** Raw fields the decisions are derived from (datablock fields, material flags, mission fields). */
+  fields: Readonly<Record<string, string>>;
+  /** The row's id: `<class>:<name>`, stable across runs. */
+  id: string;
+  /** The maps that place it (missions), or `[]` for a datablock or shape any map may use. */
+  maps: readonly string[];
+}>;
+
+/** One parsed `datablock Kind(Name : Parent) { ... };`, with its fields (parent fields merged in). */
+type Datablock = {
+  readonly evidence: string;
+  readonly fields: Record<string, string>;
+  readonly kind: string;
+  readonly name: string;
+};
+
+/** Lists files under `dir` with `extension`, recursively, sorted. */
+const filesUnder = (dir: string, extension: string): string[] => {
+  if (!existsSync(dir)) return [];
+
+  const out: string[] = [];
+
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+
+    if (entry.isDirectory()) out.push(...filesUnder(path, extension));
+    else if (entry.name.endsWith(extension)) out.push(path);
+  }
+
+  return out.sort();
+};
+
+/** The `key = "value";` fields of a block body (keys lower-cased: TorqueScript field names ignore case). */
+const fieldsOf = (body: string) => {
+  const fields: Record<string, string> = {};
+
+  for (const match of body.matchAll(/^\s*([A-Za-z_][\w[\]]*)\s*=\s*"?([^";]*)"?\s*;/gmu)) {
+    const [, key, value] = match;
+
+    if (key !== undefined && value !== undefined) fields[key.toLowerCase()] = value.trim();
+  }
+
+  return fields;
+};
+
+/** The 1-based line of `offset` in `text`. */
+const lineOf = (text: string, offset: number) => text.slice(0, offset).split('\n').length;
+
+/** Every datablock of the server scripts, parents merged (a parent declared later is merged when found). */
+const readDatablocks = (base: string) => {
+  const server = join(base, 'server');
+  const blocks = new Map<string, Datablock & { parent?: string }>();
+
+  for (const file of filesUnder(server, '.cs')) {
+    const text = readFileSync(file, 'utf8');
+
+    for (const match of text.matchAll(
+      /datablock\s+(\w+)\s*\(\s*(\w+)\s*(?::\s*(\w+))?\s*\)\s*\{([\s\S]*?)\n\s*\};/gu
+    )) {
+      const [, kind, name, parent, body] = match;
+
+      if (kind === undefined || name === undefined || body === undefined) continue;
+
+      blocks.set(name.toLowerCase(), {
+        evidence: `script:${relative(base, file)}:${String(lineOf(text, match.index))}`,
+        fields: fieldsOf(body),
+        kind,
+        name,
+        ...(parent === undefined ? {} : { parent: parent.toLowerCase() })
+      });
+    }
+  }
+
+  /** A block's fields with its parents' under them. */
+  const resolved = (key: string, depth = 0): Record<string, string> => {
+    const block = blocks.get(key);
+
+    if (block === undefined || depth > 8) return {};
+
+    return {
+      ...(block.parent === undefined ? {} : resolved(block.parent, depth + 1)),
+      ...block.fields
+    };
+  };
+
+  return [...blocks.entries()].map(([key, block]) => ({
+    evidence: block.evidence,
+    fields: resolved(key),
+    kind: block.kind,
+    name: block.name
+  }));
+};
+
+/** The `new Kind(Name) { ... };` objects of a mission, with their fields and line. */
+const missionObjects = (text: string) => {
+  // Objects nest (a `SimGroup` holds the rest), so an object's own fields are the lines between its header and the next
+  // header or the next `};`, whichever comes first.
+  const headers = [...text.matchAll(/new\s+(\w+)\s*\(\s*(\w*)\s*\)\s*\{/gu)];
+
+  return headers.map((match, index) => {
+    const start = match.index + match[0].length;
+    const nextHeader = headers[index + 1]?.index ?? text.length;
+    const close = text.indexOf('};', start);
+    const end = Math.min(nextHeader, close === -1 ? text.length : close);
+
+    return {
+      fields: fieldsOf(text.slice(start, end)),
+      kind: match[1] ?? '',
+      line: lineOf(text, match.index),
+      name: match[2] ?? ''
+    };
+  });
+};
+
+/** The JSON chunk of a binary glTF. */
+const glbJson = (path: string) => {
+  const bytes = readFileSync(path);
+  const length = bytes.readUInt32LE(12);
+
+  return JSON.parse(bytes.subarray(20, 20 + length).toString('utf8')) as {
+    readonly materials?: readonly {
+      readonly extras?: { readonly dts?: { readonly dtsFlagNames?: readonly string[]; readonly texture?: string } };
+      readonly name?: string;
+    }[];
+  };
+};
+
+/** The terrain material names a `.ter` file's header lists (`base/data/terrains/hotrock`, ...). */
+const terrainMaterials = (path: string) => {
+  if (!existsSync(path)) return [];
+
+  const text = readFileSync(path).toString('latin1');
+
+  return [
+    ...new Set(
+      [...text.matchAll(/base\/data\/(?:terrains|textures)\/(\w+)/gu)].map((match) => match[1] ?? '')
+    )
+  ].filter((name) => name !== '');
+};
+
+/** Where the scan reads. */
+export type ScanRoots = Readonly<{
+  /** `work/assets/data/missions` (the `.ter` files). */
+  assetsMissions: string;
+  /** `work/scripts/decompiled/base`. */
+  scripts: string;
+  /** `work/converted/data/shapes`. */
+  shapes: string;
+}>;
+
+/** The roots under a repository root. */
+export const scanRootsOf = (root: string): ScanRoots => ({
+  assetsMissions: join(root, 'work/assets/data/missions'),
+  scripts: join(root, 'work/scripts/decompiled/base'),
+  shapes: join(root, 'work/converted/data/shapes')
+});
+
+/** Whether the data the scan reads is present (it is git-ignored). */
+export const scanDataPresent = (roots: ScanRoots) =>
+  existsSync(join(roots.scripts, 'server/item.cs')) &&
+  existsSync(join(roots.scripts, 'data/missions/world_4.mis')) &&
+  existsSync(roots.shapes);
+
+/** A number field, 0 when absent. */
+const num = (fields: Readonly<Record<string, string>>, key: string) => Number(fields[key] ?? 0) || 0;
+
+/** Runs the scan: every candidate row, sorted by id. */
+// spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
+  const rows: ScanRow[] = [];
+
+  // 1. Shape materials flagged self-illuminated or additive (the DTS flags the converter keeps).
+  for (const file of filesUnder(roots.shapes, '.glb')) {
+    if (file.endsWith('.ktx2.glb')) continue;
+
+    const path = relative(roots.shapes, file);
+
+    for (const material of glbJson(file).materials ?? []) {
+      const flags = material.extras?.dts?.dtsFlagNames ?? [];
+
+      if (!flags.includes('selfIlluminating') && !flags.includes('additive')) continue;
+
+      rows.push({
+        class: 'shape-material',
+        evidence: `shapes:${path}#${material.name ?? ''}`,
+        fields: { flags: flags.join(' '), texture: material.extras?.dts?.texture ?? '' },
+        id: `shape-material:${path}#${material.name ?? ''}`,
+        maps: []
+      });
+    }
+  }
+
+  // 2. Datablocks: projectile and explosion lights, item lights, additive particles.
+  for (const block of readDatablocks(roots.scripts)) {
+    const { fields } = block;
+    const kind = block.kind.toLowerCase();
+
+    if (kind === 'projectiledata' && (fields.haslight === '1' || fields.haslight === 'true')) {
+      rows.push({ class: 'projectile-light', evidence: block.evidence, fields, id: `projectile-light:${block.name}`, maps: [] });
+    } else if (
+      kind === 'explosiondata' &&
+      (num(fields, 'lightstartradius') > 0 || num(fields, 'lightendradius') > 0)
+    ) {
+      rows.push({ class: 'explosion-light', evidence: block.evidence, fields, id: `explosion-light:${block.name}`, maps: [] });
+    } else if (kind === 'itemdata' && fields.lighttype !== undefined && fields.lighttype !== 'NoLight') {
+      rows.push({ class: 'item-light', evidence: block.evidence, fields, id: `item-light:${block.name}`, maps: [] });
+    } else if (kind === 'particledata' && fields.useinvalpha === '0') {
+      rows.push({ class: 'particle', evidence: block.evidence, fields, id: `particle:${block.name}`, maps: [] });
+    }
+  }
+
+  // 3. Mission objects: liquids other than water, lightning, sun flares, static lights, interiors; terrain materials.
+  const missionsDir = join(roots.scripts, 'data/missions');
+  const byId = new Map<string, { evidence: string; fields: Record<string, string>; kind: ScanClass; maps: Set<string> }>();
+  /** Adds a mission row, merging the maps of one id. */
+  const add = (id: string, kind: ScanClass, evidence: string, fields: Record<string, string>, map: string) => {
+    const known = byId.get(id);
+
+    if (known === undefined) byId.set(id, { evidence, fields, kind, maps: new Set([map]) });
+    else known.maps.add(map);
+  };
+
+  for (const file of filesUnder(missionsDir, '.mis')) {
+    const map = relative(missionsDir, file).replace(/\.mis$/u, '');
+    const text = readFileSync(file, 'utf8');
+    /** The evidence of a mission line. */
+    const at = (line: number) => `script:${relative(roots.scripts, file)}:${String(line)}`;
+
+    for (const object of missionObjects(text)) {
+      const kind = object.kind.toLowerCase();
+
+      if (kind === 'waterblock') {
+        add(`liquid:${object.fields.liquidtype ?? ''}:${object.fields.surfacetexture ?? ''}`, 'liquid', at(object.line), object.fields, map);
+      } else if (kind === 'lightning') {
+        add(`lightning:${object.name}`, 'lightning', at(object.line), object.fields, map);
+      } else if (kind === 'fxsunlight') {
+        add('sun-flare:fxSunLight', 'sun-flare', at(object.line), object.fields, map);
+      } else if (kind === 'sguniversalstaticlight') {
+        add(`static-light:${map}:${object.name}`, 'static-light', at(object.line), object.fields, map);
+      } else if (kind === 'interiorinstance') {
+        const file = (object.fields.interiorfile ?? '').split('/').pop() ?? '';
+
+        add(`interior:${file}`, 'interior', at(object.line), object.fields, map);
+      }
+    }
+
+    for (const material of terrainMaterials(join(roots.assetsMissions, `${map}.ter`))) {
+      add(`terrain-material:${material}`, 'terrain-material', `assets:data/missions/${map}.ter`, {}, map);
+    }
+  }
+
+  for (const [id, row] of byId) {
+    rows.push({ class: row.kind, evidence: row.evidence, fields: row.fields, id, maps: [...row.maps].sort() });
+  }
+
+  return rows.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+};
+
+/** The ids of rows the decisions do not decide (the completeness check; a planted row must appear here). */
+export const undecided = (rows: readonly ScanRow[], decided: Readonly<Record<string, unknown>>) =>
+  rows.filter((row) => !Object.hasOwn(decided, row.id)).map((row) => row.id);
