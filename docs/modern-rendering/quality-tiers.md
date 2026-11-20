@@ -175,6 +175,11 @@ Local lights belong to Shadow quality: both are direct light, and a shadowed loc
 The `ao.*` rows are AO quality, the others GI quality. The screen-space bounce (`probes+ssgi`) is a T-464 lever, not a
 level, until it is measured inside the all-max budget.
 
+Built by T-458: AO quality at every level and GI quality `low` and `medium` (the sky ambient, sky visibility and, with
+Shadow quality's `shadows.terrainHorizon`, the static sun shadow), only under the real-time lighting model
+([`global-illumination.md`](global-illumination.md#ambient-as-built-t-458)). On `high` and `ultra` the sky ambient and
+sky visibility at their resolution draw; `gi.*` (probes) waits for T-464.
+
 ### Reflections ([`reflections.md`](reflections.md)), Reflection quality
 
 | Parameter                 | `classic` | `low` | `medium` | `high`       | `ultra`         |

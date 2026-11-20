@@ -18,10 +18,15 @@ import {
 } from '@botzin/graphics-presets/settings';
 
 import type { DynamicResolution } from './dynamic-resolution.ts';
+import type { Ambient } from './features/ambient.ts';
 import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
 import type { ResolveTunables } from './features/resolve.ts';
 
+import {
+  type AmbientSetup,
+  ambientSetupOf
+} from './features/ambient-params.ts';
 import {
   type ShadowTuning,
   type SunShadowParams,
@@ -42,8 +47,12 @@ export type FrameViewChoice = {
  * frame backbone (T-453: the lighting model, MRT velocity, the pre-pass and the depth pyramid).
  */
 export type GraphicsTarget = {
+  /** The Modern ambient controller (T-458), where the target has one: its levers and checks read it. */
+  readonly ambient?: Ambient;
   /** The run-time render scale the `dynamicResolution` levers drive (T-456), where the target has one. */
   readonly resolution?: DynamicResolution;
+  /** The Modern ambient a resolved mix asks for (T-458); `undefined` builds none. */
+  readonly setAmbient?: (setup: AmbientSetup | undefined) => Error | undefined;
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
@@ -141,6 +150,11 @@ export const createGraphicsSettings = ({
       id: 'shadows'
     },
     {
+      /** The Modern ambient (T-458): after the shadows, whose contact term it chains with, and the pre-pass AO reads. */
+      apply: ({ params }) => target.setAmbient?.(ambientSetupOf(params)),
+      id: 'ambient'
+    },
+    {
       /** The Modern fog. */
       apply: ({ params }) => target.setFog?.(fogSetupOf(params)),
       id: 'fog'
@@ -181,6 +195,8 @@ export const createGraphicsSettings = ({
   };
 
   return {
+    /** The Modern ambient controller of the target, if any (T-458). */
+    ambient: () => target.ambient,
     /** Sets every setting to one level ("apply to all"); returns the report, or why it was refused. */
     applyToAll: (level: string) =>
       isLevel(level)

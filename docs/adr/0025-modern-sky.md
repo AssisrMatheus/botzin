@@ -1,8 +1,8 @@
 # 0025. Modern sky: `@pmndrs/sky` 0.6.0, baked once per match at a fixed view height; a custom TSL Hillaire sky is the fallback
 
 - **Status:** Accepted with conditions R1-R9 (2026-11-10, reviewer: re-architect, independent review; see "Review");
-  superseded in part by [0028](0028-event-driven-lighting-rebakes.md) once accepted (sun and sky bakes per lighting change
-  event, not once per match).
+  superseded in part by [0028](0028-event-driven-lighting-rebakes.md) (sun and sky bakes per lighting change event, not
+  once per match).
   Proposed by the orchestrator, 2026-11-10, deciding at the owner's delegation: "I don't know which is best, you
   decide which one based on the requirements: parallelism, webgpu, performant, no or little allocation".
 - **Date:** 2026-11-10

@@ -89,6 +89,12 @@ hands placeholders for the first two and `renderer.info.memory` as `resources()`
 The example is `caster`: a box and a sphere on a 40 m plane, registered with the scene lighting as casters and a
 receiver (Classic draws no shadows), poses `front`, `side` and `top`.
 
+`ambient` (T-458, [`global-illumination.md`](../../../modern-rendering/global-illumination.md#ambient-as-built-t-458))
+is a 512 m terrain block of 2 m squares with a 6 m crease, a 12 m slab overhang on a column and close props,
+registered as the pipeline's static world (`pipeline.setStaticWorld`) so the BVH and the bakes trace them; poses
+`overview`, `props`, `under`, `crease`. Its check reads the sky-visibility and static-sun buffers back against the CPU
+references and measures the crease, the overhang and a prop's base against open ground, AO on and off.
+
 `shadows` (T-454) is the sun shadow phase's: the match's bot, an 8 m column, an alpha-tested checker screen turned to the
 map's sun and a 5 m mound on a 120 m ground, all casters and receivers, poses `overview`, `near` and `contact`. Its
 `describe()` gives `probes`: screen fractions of a ground point inside the column's shadow predicted from the live sun
@@ -186,6 +192,7 @@ of its target) instead of the GPU record. `--port N` pins the dev server's port.
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
 - `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature and its frame check
 - `apps/game/src/scenes/match/validation/features/resolve.ts` the anti-aliasing feature (T-456)
+- `apps/game/src/scenes/match/validation/features/ambient.ts` the ambient feature and its frame check (T-458)
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers

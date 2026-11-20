@@ -139,6 +139,10 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
   seam a scene exposes at `create` is missing on the first load. T-451 re-exposes `graphics` on the match's first frame;
   spreading every exposed seam into the handle (one line in the shell, outside this milestone's scope) would remove the
   workaround.
+- 2026-11-20 (T-458): GI and AO quality above `classic` with Shadow quality `classic` (the baked lighting model) draw
+  nothing of the ambient (the baked materials have no ambient or indirect term), but the resolver reports them built.
+  A rule `ambient-needs-realtime-lighting` in `packages/graphics-presets/src/rules.ts` (outside the phase's write paths)
+  would report it; the pre-pass the AO level derives is then built for nothing.
 
 ## Attempt log
 
@@ -191,3 +195,13 @@ dynamic-resolution controller and its trace, the frame cap in the engine loop, `
 --mixes`. Narrow real-GPU smoke 8/8 PASS; the temporal family now draws the scene once per frame (it drew twice).
 READY FOR VALIDATION; details, questions and the unverified list in
 [`T-456`](T-456-modern-resolve-and-resolution.md).
+
+### T-458 (re-architect, 2026-11-20)
+
+Ambient and AO built: ADRs 0027 and 0028 reviewed and accepted with conditions (T-317), the static BVH (terrain at full
+resolution from its heights, statics, interiors; own build thread; dynamic import), the rebake scheduler and
+`LIGHTING_DEPENDENTS` with entries 8 and 11, terrain sky visibility and the static sun shadow as BVH bakes in storage
+buffers, the sky ambient (hemisphere, SH9 anchored to the mission, a `SkyRadianceSource` the sky phase replaces), r187
+SSAO/GTAO on the `lighting` seam, `getShadow` chaining, `?feature=ambient`. Narrow real-GPU smoke PASS at two mixes;
+the batch run covers the rest. READY FOR VALIDATION; details, questions and the unverified list in
+[`T-458`](T-458-modern-ambient-and-ao.md).

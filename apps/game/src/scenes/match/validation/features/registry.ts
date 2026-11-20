@@ -65,6 +65,8 @@ type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
 /** Every feature scene, by its `?feature=` name: its code is fetched only when a page asks for it. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const featureModules = {
+  /** A crease, an overhang and close props on a terrain block under an overcast sky (the ambient phase, T-458). */
+  ambient: () => import('./ambient.ts'),
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
   caster: () => import('./caster.ts'),
   /** A sightline over a height drop and a water body, with probe panels (the Modern fog phase, T-455). */

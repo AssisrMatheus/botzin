@@ -571,7 +571,26 @@ export const createMatchWorld = async (
   // billboards cast (r187 carries `alphaTest` and the map's alpha into the shadow pass) and, unlit, receive nothing.
   lighting.register(interiors.group, { cast: true, receive: true });
   lighting.register(sceneObjects.group, { cast: true, receive: true });
-  if (foliage !== undefined) lighting.register(foliage.mesh, { cast: true, receive: false });
+  if (foliage !== undefined)
+    lighting.register(foliage.mesh, { cast: true, receive: false });
+  // T-458: the static world the Modern ambient's BVH and bakes trace: the terrain block, the statics and the interiors
+  // (never the scene objects, which move, nor the foliage cut-outs). Nothing is built until a mix asks for it.
+  pipeline.setStaticWorld({
+    horizon: [
+      stack.fog.colorLinear.r,
+      stack.fog.colorLinear.g,
+      stack.fog.colorLinear.b
+    ],
+    roots: [statics.group, interiors.group],
+    terrain: {
+      heights: terrainData.heights,
+      origin: mapEnvironment.terrain.position,
+      squareSize: mapEnvironment.terrain.squareSize
+    }
+  });
+  scope.add(() => {
+    pipeline.setStaticWorld(undefined);
+  });
 
   /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */
   // Under the Modern fog, water's flat filter becomes the fog's underwater layer list (T-455, fog.md "Underwater").

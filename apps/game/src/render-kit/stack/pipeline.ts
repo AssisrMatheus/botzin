@@ -30,6 +30,7 @@ import {
   inspectorGpuSample
 } from './dynamic-resolution.ts';
 import { createAdditivePass } from './features/additive-pass.ts';
+import { createAmbient } from './features/ambient.ts';
 import { depthPyramidFeature } from './features/depth-pyramid.ts';
 import {
   type FrameView,
@@ -191,6 +192,37 @@ export const createPipeline = ({
     now: () => performance.now()
   });
   const pipeline = new RenderPipeline(renderer);
+  // The Modern ambient (T-458): sky ambient, static BVH, sky visibility, static sun shadow, screen-space AO and the
+  // lighting rebake scheduler, all on the `lighting` seam. Builds nothing until a resolved mix asks (`setAmbient`).
+  const ambient = createAmbient({
+    /** Adds a contribution and rebuilds the graph. */
+    addLighting: (contribution) => {
+      const failure = contributions.add(contribution);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
+    camera,
+    /** A frame input the ambient reads. */
+    input: (name) => inputs.require(name),
+    lighting,
+    /** Drops a contribution and rebuilds the graph. */
+    removeLighting: (id) => {
+      const failure = contributions.remove(id);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
+    renderer
+  });
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
   // `output` stage, so a stage in the `display` slot sees display-referred values.
@@ -329,6 +361,8 @@ export const createPipeline = ({
 
       return failure;
     },
+    /** The Modern ambient (T-458): its levers, frame check and description read it. */
+    ambient,
     /** What a test reads: the stages and slots, the scene target, the output settings, the fog and the lighting. */
     describe: () => ({
       features: {
@@ -391,6 +425,10 @@ export const createPipeline = ({
           }),
       // Only listed while built, so the Classic description is unchanged (T-454).
       ...(sunShadows === undefined ? {} : { shadows: sunShadows.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-458).
+      ...(ambient.describe().model === null
+        ? {}
+        : { ambient: ambient.describe() }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
       ...(contributions.list().length > 0
         ? { lightingContributions: contributions.list() }
@@ -399,6 +437,7 @@ export const createPipeline = ({
     /** Frees the pass target, the pipeline quad and the stage nodes. */
     dispose: () => {
       pipeline.dispose();
+      ambient.dispose();
       for (const old of retired) old.dispose();
       retired = [];
       bloom?.dispose();
@@ -434,7 +473,10 @@ export const createPipeline = ({
       ...(resolve === undefined ? {} : { resolve: resolve.ownedResources() }),
       ...(sunShadows === undefined
         ? {}
-        : { 'sun-shadows': sunShadows.ownedResources() })
+        : { 'sun-shadows': sunShadows.ownedResources() }),
+      ...(ambient.ownedResources() === 0
+        ? {}
+        : { ambient: ambient.ownedResources() })
     }),
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -463,6 +505,8 @@ export const createPipeline = ({
       const nextScale = resolution.frame();
 
       if (nextScale !== renderScale) applyScale(nextScale);
+      // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
+      ambient.frame();
       pipeline.render();
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -477,6 +521,8 @@ export const createPipeline = ({
       additiveActive = alive;
       chain.additive.setActive(alive);
     },
+    /** Applies the Modern ambient a resolved mix asks for (T-458, `ambientSetupOf`); `undefined` builds none. */
+    setAmbient: ambient.set,
     /** Turns the additive particles' exact accumulation on or off (ADR 0022) and rebuilds the graph. */
     setExactAdditive: (enabled: boolean) => {
       if (enabled !== exactAdditive) {
@@ -811,6 +857,8 @@ export const createPipeline = ({
 
       return failure;
     },
+    /** Registers the match's static world for the ambient's BVH and bakes (T-458); `undefined` forgets it. */
+    setStaticWorld: ambient.setStaticWorld,
     /**
      * Debug look development only (`features/tone-grade.ts`): runs a transform on the linear colour inside the
      * `output` stage, before the encode, or removes it, and rebuilds the graph. ADR 0015 Decision 4 keeps the shipped

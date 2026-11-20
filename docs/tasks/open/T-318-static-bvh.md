@@ -49,3 +49,14 @@ oracles and no effect on what is drawn.
 ## Questions
 
 ## Attempt log
+
+### T-458 (re-architect, 2026-11-20)
+
+Built in T-458 (`bake-geometry.ts`, `static-bvh.ts`, `static-bvh.worker.ts`), with the conditions of ADR 0027's
+review: the port's own build thread (C1), one merged world-space geometry with `position` only (C2, C3). Verified: the
+sky-visibility and static-sun kernels' `bvh_RaycastAnyHit` agree with the CPU tree at fixed texels on the real GPU
+(`work/t-458/final-*/feature-ambient/check.json`); the bake copy keeps a box's 12 triangles, leaves cut-outs out and
+does not reorder a drawn index (`bake-geometry.test.ts`); build plus packing about 0.2 s for 132k triangles. Left:
+oracle items 1 (10,000 random first-hit rays on world_1; T-458 uses only the any-hit query), 3 (Classic readback),
+4 (restart memory, 600-frame allocation profile), 6 (bundle check) and the world_1 throughput: they move to T-466's
+batch.
