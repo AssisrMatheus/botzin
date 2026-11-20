@@ -342,7 +342,8 @@ export const createMatchWorld = async (
   // pipeline through `setFeatures`, the rest is reported "not built".
   const graphics = createGraphicsSettings({
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
-    target: pipeline
+    // The fog is the stack's (T-455): a Volumetrics level above `classic` draws the Modern layers.
+    target: { ...pipeline, setFog: stack.setFog }
   });
   // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
   const projectedShadows = parts.createProjectedShadows({
@@ -568,7 +569,15 @@ export const createMatchWorld = async (
   lighting.register(statics.group, { cast: true, receive: true });
 
   /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */
-  const underwaterFilter = createUnderwaterSync(pipeline);
+  // Under the Modern fog, water's flat filter becomes the fog's underwater layer list (T-455, fog.md "Underwater").
+  const underwaterFilter = createUnderwaterSync(pipeline, {
+    /** Whether the Modern layers draw the fog now (no allocation: read every frame). */
+    active: () => stack.fogModel() === 'layers',
+    /** Switches the fog's layer list to the underwater medium, or back. */
+    setSubmerged: (submerged) => {
+      stack.fog.modern.setSubmerged(submerged);
+    }
+  });
   /** The sky's wind velocity this frame, Torque axes (one array for the match). */
   const skyWind: [number, number, number] = [0, 0, 0];
   /** The map world's view cells (`WORLD_*`), refilled each frame. */

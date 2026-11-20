@@ -197,8 +197,14 @@ const rig = (events: Events, failing?: Failing) => {
       return {
         fog: {
           /** Fake: hazeInto. */
-          hazeInto: () => undefined
+          hazeInto: () => undefined,
+          modern: {
+            /** Fake: setSubmerged. */
+            setSubmerged: () => undefined
+          }
         },
+        /** Fake: fogModel (Classic). */
+        fogModel: () => 'original',
         lighting: {
           objects: [group('light')],
           /** Fake: register. */

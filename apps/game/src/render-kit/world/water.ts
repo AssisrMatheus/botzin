@@ -58,6 +58,7 @@ import {
 
 import type { FogModel } from '../stack/world-fog.ts';
 
+import { markModernFog } from '../stack/world-fog-layers-node.ts';
 import { waterBlockHazeNode } from '../stack/world-fog-water.ts';
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
 import { createEyeTest, WARP_MARGIN } from './water-eye.ts';
@@ -423,6 +424,8 @@ export const createWater = ({
   material.transparent = true;
   material.depthWrite = false;
   material.fog = false;
+  // T-455: under the Modern fog the surface is fogged per fragment by the layers (its pass-6 haze then reads 0).
+  markModernFog(material, 'fog');
   material.toneMapped = false;
   // Waves: `Z = surfaceZ + (sin(0.05 X + t) + sin(0.05 Y + t)) * waveMagnitude / 4` (`fluidQuadTree.cc:840`).
   const vertexX = positionLocal.x.add(FLUID_SPACE_OFFSET);

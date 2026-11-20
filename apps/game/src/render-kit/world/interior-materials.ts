@@ -37,6 +37,7 @@ import type { FogModel } from '../stack/world-fog.ts';
 
 import { RealtimeLambertModel } from '../stack/realtime-lambert.ts';
 import { SHAPE_TEXENV_RGB_SCALE } from '../stack/shape-light.ts';
+import { markModernFog } from '../stack/world-fog-layers-node.ts';
 import { createInteriorFog, interiorBox } from './interior-fog.ts';
 
 /**
@@ -285,6 +286,8 @@ export const convertLightmappedMaterials = (
       if (fog && interiorFog) {
         node.fogging = fog;
         node.fog = false;
+        // T-455: under the Modern fog the interior is fogged per fragment by the layers (its per-vertex haze reads 0).
+        markModernFog(node, 'fog');
         node.addEventListener('dispose', interiorFog.dispose);
       }
 

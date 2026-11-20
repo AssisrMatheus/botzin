@@ -164,3 +164,13 @@ per level), MRT `velocity`, the typed `pipeline.frameInputs`, the real-time ligh
 interiors (sun from the `sky` levers, hemisphere ambient, baked terms off), and `frame.view` debug views. Narrow
 real-GPU smoke on the world_1 sink; the batch run covers the rest. READY FOR VALIDATION; details and the unverified list
 in [`T-453`](T-453-modern-frame-backbone.md).
+
+### T-455 (re-architect, 2026-11-20)
+
+Analytic fog built: the layer model seeded per map from its mission (`world-fog-layers.ts`), the closed form (`low`) and
+march (`medium`) in one scene fog node over the lighting's sun, every material kind (marks for water, interiors,
+particles, trails, skybox), the Classic haze held at 0 through its uniforms while Modern draws, the underwater medium in
+place of the water filter, 8 Modern `fog` levers, `high`/`ultra` falling back to the march, and `?feature=fog` with a
+probe-panel frame check. Narrow real-GPU smoke PASS (scene pass +0.002 ms low, +0.156 ms medium at 2560x1440).
+READY FOR VALIDATION; details, shared files and the unverified list in [`T-455`](T-455-modern-analytic-fog.md).
+

@@ -763,9 +763,10 @@ more foggy vibe etc." The mood comes from **the original's data, enhanced, not i
   Stock Torque never uses it: the server sends only the red, green and blue (`unpackUpdate`, `sky.cc:364-366`), and
   the band list replaces the alpha with distance times factor (`sceneState.cc:853-861`). The port reads the RGB only
   and ignores the alpha. An RGB outside 0 to 1 (world_1's and iceland's `128`) is not a colour; the port then uses
-  `fogColor` (proposal; those volumes are storm volumes at percentage 0 and draw nothing anyway). Whether the
-  original's renderer tints the scene with a volume's RGB, rather than `fogColor` alone, is `HYPOTHESIS`; M-20 checks
-  it in the binary before the deadcolony haze takes the volume's colour.
+  `fogColor` (proposal; those volumes are storm volumes at percentage 0 and draw nothing anyway). Answered
+  (T-455): the original never reads a volume's RGB for drawing (`world-fog-volumes.ts` `FOG_VOLUME_COLOUR_USED`,
+  `bin:0x5e00f0`, `bin:0x5df920`, `bin:0x5cd890`), so the seeded volume layers take `fogColor`
+  ([`fog.md`](fog.md#the-modern-fog-as-built)).
 - **Volumetrics add the richness** (High, Ultra, the fog volume; `volumetrics.md`): the swamp's mist layer carries
   the volume's drifting 3D noise (`layers[k].noise`), drifting with the eased gameplay wind (section 6); light shafts
   through it come from the volumetric shadow map as on every map. Low and Medium draw the same layers without noise.

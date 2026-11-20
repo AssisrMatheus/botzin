@@ -21,6 +21,7 @@ import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
 
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
+import { type FogSetup, fogSetupOf } from './world-fog-layers.ts';
 
 /** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
 export type FrameViewChoice = {
@@ -36,6 +37,8 @@ export type GraphicsTarget = {
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
+  /** Where the target owns a fog (T-455): Classic's, or the Modern layers a Volumetrics level asks for. */
+  readonly setFog?: (fog: FogSetup) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
 };
@@ -101,6 +104,17 @@ export const createGraphicsSettings = ({
       target.setFeatures(kept === undefined ? {} : { bloom: kept });
 
       return frameFailure;
+    }
+
+    const fogFailure = target.setFog?.(fogSetupOf(next.params));
+
+    if (fogFailure !== undefined) {
+      const kept = current.preset.features.bloom;
+
+      target.setFeatures(kept === undefined ? {} : { bloom: kept });
+      target.setFrame?.(frameSetupOf(current.params));
+
+      return fogFailure;
     }
 
     current = next;
