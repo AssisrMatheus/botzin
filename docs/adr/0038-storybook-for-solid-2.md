@@ -1,6 +1,6 @@
 # 0038. Storybook 10 with `storybook-solidjs-vite` for the UI stories, CSF Next, a patched manifest resolver, and agent-browser story snapshots
 
-- **Status:** Proposed (re-architect, T-411, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner. Amends ADR 0037 Decision 6(a)
+- **Status:** Accepted (owner, 2026-11-20: "Move to solid instead of react"); proposed (re-architect, T-411, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept). Amends ADR 0037 Decision 6(a)
   in its mechanism only (where the rule that reverts ui-sdk's look sits).
 - **Date:** 2026-11-19
 

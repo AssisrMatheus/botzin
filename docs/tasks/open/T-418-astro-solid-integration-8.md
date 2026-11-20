@@ -41,6 +41,12 @@ of `@botzin/ui` render on the server ([ADR 0034](../../adr/0034-solid-2-through-
   release-age policy this task's dependency names, so it was not done. Check again: `npm view @astrojs/solid-js
 dist-tags`.
 
+- 2026-11-20, owner: install `@astrojs/solid-js` from Astro's `main` branch (git), going around the release-age policy
+  for this one package, and do the task now (new ADR, island mount, full suites). The "published on npm" dependency
+  and the first Done-when line's "newest version the release-age policy admits" are replaced by: the integration
+  installed from withastro/astro `main`, pinned to one revision, the exemption recorded in the new ADR and scoped to
+  this one package, and a note to move to the npm release once it exists.
+
 ## Questions
 
 ## Attempt log

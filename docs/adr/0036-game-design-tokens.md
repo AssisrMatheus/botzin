@@ -1,6 +1,6 @@
 # 0036. The design system: three tiers of `game` CSS custom properties in cascade layers, data-attribute variants, DOM-drawn surfaces and context icon atlases
 
-- **Status:** Proposed (re-architect, T-409, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner
+- **Status:** Accepted (owner, 2026-11-20: "Move to solid instead of react"); proposed (re-architect, T-409, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept)
 - **Date:** 2026-11-19
 
 ## Context

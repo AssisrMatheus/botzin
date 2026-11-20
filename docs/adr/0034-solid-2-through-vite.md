@@ -1,6 +1,6 @@
 # 0034. Solid 2 through `@solidjs/vite-plugin` in Astro's Vite config, mounted by a page script, until `@astrojs/solid-js` 8 ships
 
-- **Status:** Proposed (re-architect, T-406, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner. Amends in part ADR 0033
+- **Status:** Accepted (owner, 2026-11-20: "Move to solid instead of react"); proposed (re-architect, T-406, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept). Amends in part ADR 0033
   Decision 3 (how the page locale is set before the shell runs).
 - **Date:** 2026-11-19
 

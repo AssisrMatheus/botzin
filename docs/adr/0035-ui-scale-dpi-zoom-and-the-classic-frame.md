@@ -1,7 +1,7 @@
 # 0035. One UI scale for the DOM UI: CSS pixels for DPI, native zoom, a user multiplier, and the Classic 4:3 frame as a base
 
-- **Status:** Proposed (re-architect, T-408, 2026-11-19); Decision 4's zoom handling set to option B by the
-  orchestrator in the owner's absence (2026-11-19, T-414; the owner may reverse it); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner. Decision 5's canvas reading is built through the bus multiplier times the Classic base (T-420: `apps/game/src/scenes/match/hud/ui-zoom.ts`). Amends in part [0023](0023-classic-hud-scales-with-the-frame.md)
+- **Status:** Accepted (owner, 2026-11-20: "Move to solid instead of react"); proposed (re-architect, T-408, 2026-11-19); Decision 4's zoom handling set to option B by the
+  orchestrator in the owner's absence (2026-11-19, T-414; the owner may reverse it); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept). Decision 5's canvas reading is built through the bus multiplier times the Classic base (T-420: `apps/game/src/scenes/match/hud/ui-zoom.ts`). Amends in part [0023](0023-classic-hud-scales-with-the-frame.md)
   Decision 1 (the mechanism only: `zoom` on a layer instead of `transform: scale` on the frame) once accepted.
 - **Date:** 2026-11-19
 

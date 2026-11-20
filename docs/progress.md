@@ -18,7 +18,7 @@ _Last updated: 2026-11-20_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 74    |
+| Open    | 76    |
 | Blocked | 0     |
 | Done    | 332   |
 
@@ -284,3 +284,7 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   at 12.6, one Score mask row, and Score and RoundTimer digits from the original's `.gft` font in development
   (`GlyphText`); the last two decided by the orchestrator in the owner's absence. Validator:
   `work/t-422/validator.md`. Open from the milestone: T-418 (waits on `@astrojs/solid-js` 8).
+- 2026-11-20 (owner answers): INV-STRUCTURE-002 and 005 name Solid in place of React; ADRs 0033 to 0040 accepted;
+  `@astrojs/solid-js` 8 is installed from Astro's `main` for T-418 (running). Filed T-423 (the original's Portuguese
+  from the PT-BR build, running) and T-424 (the original's glyphs and HUD icons as atlases in production builds,
+  after T-418). The debug panels stay in production builds for now (pre-production).

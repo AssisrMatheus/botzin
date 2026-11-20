@@ -11,9 +11,10 @@ Any piece may call, bind, reference or import another, with one exception: an ap
 
 ## INV-STRUCTURE-002: Ported code uses the language that best serves its goal
 
-> **Status:** Active · **Decided:** 2026-10-30, owner rule in the tooling-rule session
+> **Status:** Active · **Decided:** 2026-10-30, owner rule in the tooling-rule session; 2026-11-20, owner: the UI
+> library named is Solid, not React
 
-Each ported piece is written in the language that best fits its job (Rust, TypeScript, React, Python, or another),
+Each ported piece is written in the language that best fits its job (Rust, TypeScript, Solid, Python, or another),
 not in the original's language by default. For code that runs in the shipped app, INV-STRUCTURE-005 narrows
 this rule. The platform invariants still decide where code runs: engine and game
 logic end up as WebAssembly (INV-PLATFORM-002), and rendering is three.js (INV-PLATFORM-001).
@@ -35,9 +36,10 @@ does it go in `binaries/`, which is git-ignored. Original and dumped game binari
 
 ## INV-STRUCTURE-005: In the running app, TypeScript is only the shell; new game code is Rust
 
-> **Status:** Active · **Decided:** 2026-10-30, owner rule
+> **Status:** Active · **Decided:** 2026-10-30, owner rule; 2026-11-20, owner: the UI library named is Solid, not
+> React
 
-- In the running app, TypeScript (and React) is only a shell: the three.js renderer, the DOM UI, and the I/O layer
+- In the running app, TypeScript (and Solid) is only a shell: the three.js renderer, the DOM UI, and the I/O layer
   (network transport, input devices, audio, storage, asset fetching, and the bridge to WebAssembly).
 - Everything else that runs in the app, including simulation, game rules, physics and game-message encoding, comes
   from WebAssembly.

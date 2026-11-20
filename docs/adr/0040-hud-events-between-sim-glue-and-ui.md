@@ -1,6 +1,6 @@
 # 0040. HUD events between the sim glue and the DOM UI
 
-- **Status:** Proposed (re-architect, T-413, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); amended by T-421 (2026-11-20: the aim moves from bus state to `aim/set`); awaits the owner
+- **Status:** Accepted (owner, 2026-11-20: "Move to solid instead of react"); proposed (re-architect, T-413, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); amended by T-421 (2026-11-20: the aim moves from bus state to `aim/set`)
 - **Date:** 2026-11-19
 
 ## Context

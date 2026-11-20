@@ -1,6 +1,6 @@
 # 0033. Localization: Paraglide JS messages compiled by each app, static `/en/` and `/br/` pages, a browser redirect at `/`
 
-- **Status:** Proposed (re-architect, T-405, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner. Decision 3's `before-hydration`
+- **Status:** Accepted (owner, 2026-11-20: "Move to solid instead of react"); proposed (re-architect, T-405, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept). Decision 3's `before-hydration`
   script amended in part by [0034](0034-solid-2-through-vite.md) (T-406): the shell's mount module imports
   `_page-locale.ts` first.
 - **Date:** 2026-11-19

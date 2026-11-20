@@ -1,6 +1,6 @@
 # 0037. UI components package: ui-sdk parts and cva surfaces, messages through a context, styles scoped to a game root
 
-- **Status:** Proposed (re-architect, T-410, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner
+- **Status:** Accepted (owner, 2026-11-20: "Move to solid instead of react"); proposed (re-architect, T-410, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept)
 - **Date:** 2026-11-19
 
 ## Context
