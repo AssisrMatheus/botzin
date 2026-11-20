@@ -175,3 +175,43 @@ returned double (T-327 attempt 3, `packed-vector.ts get` 217 B/frame).
   goes (spawned entities, pooled items), is an instance of one class with every field set at construction, never a
   literal per kind or a literal that gains fields later; and what a per-frame function calls on such an object is made
   once (a pooled handle or a prototype method), never a closure per spawn.
+
+## The gate at 60 Hz (T-426)
+
+The default e2e failed only in `ALLOCATION [real-clock]` once the display (`HDMI-A-1`, 2560x1440@59.95) dropped to 60 Hz,
+with the same site set in every 60 Hz record (`work/runs/7180a91-13fb19eba7b4a2d8/e2e.log`,
+`work/runs/7180a91-3dd6917d7555758f/e2e.log`, `work/t-418/e2e-alloc-head.log`). The settle already counted frames
+(3000) and shot events (10); at 120 Hz the 10 shot events took about 48 s and 5776 frames, at 60 Hz about 50 s and
+3008 frames, so the window sits at the same match time with half the frames behind it. Three causes, measured with a tier
+probe (`work/t-426/tier.ts`, diagnostic only: `%GetOptimizationStatus` every 20 ms, `work/t-426/out/hz60-a.json`,
+`hz60-long.json`; 25 = TurboFan, 41 = Maglev, 16385 = Sparkplug):
+
+- **A three.js entry point the key misses when V8 does not inline it.** At 60 Hz the projected-shadow atlas pass shows
+  as `projected-shadow-view.ts update => vite-deps/three.tsl.js render` with the leaf in `customCacheKey`/`getCacheKey`
+  (about 1.3 KB/frame, engine work). `three.tsl-CL7j8nOa.js:19584` is `QuadMesh.render`, which the
+  `vite-deps/three_webgpu.js render` entry of `ENGINE_ENTRYPOINTS` already names in its reason; at 120 Hz V8 inlined it and
+  the same allocation printed as `update => three_webgpu.js _renderScene`, an engine entry
+  (`work/runs/58affbb-d616870d46ae2d85/closing-e2e.log`). The dev server bundles `QuadMesh` into the `three.tsl` chunk,
+  as T-400 group B found for `PassNode.updateBefore`. A check fix, not a port allocation: an entry
+  `vite-deps/three.tsl.js render` with `requiresBelow: '_renderScene'`.
+- **Warm-up that scales with frames per event.** `lightExplosion`, `spawn` and `orientFromDirection` run only while an
+  explosion or projectile lives; at 60 Hz they end the window in Sparkplug (16385) and `entityAt` drops to Maglev (41) in
+  it (`hz60-a.json`), so the explosion-time sites (`entityAt`, `singlecannon-effects.ts place` and `lightExplosion`,
+  `explosion-director.ts spawn` and `orientFromDirection`) box doubles. A settle of 5776 frames (the 120 Hz count; 21
+  shot events, 96 s) removed those sites (`work/runs/457cb3e-d6a46c20d477c38c/t426-settle5776-1.log`) but moved the
+  window past the first kill (about 68 s): `thirdPersonPose` deoptimised at 80.6 s and stayed in Sparkplug for the
+  1550 frames to the window's end, and its TurboFan callees (`terrainHeightAt`, `hypot3`, `skyBansInto`,
+  `setCameraHeight`) then box the doubles they return to it (`hz60-long.json`). Each later match phase brings its own
+  deopt, and re-tiering takes frames, so a longer settle trades one warm-up set for another. A settle that only
+  lengthens does not make the verdict refresh-rate independent.
+- **Steady allocation that exists only at 60 Hz.** `player-water.ts update` allocates in 25 to 38 frames spread over every
+  60 Hz window, in TurboFan (25) for the whole window, and never appears at 120 Hz. The froth rate is
+  `Math.trunc(speed * splashFreqMod * dt)` with `dt = ms / 1000`; at 60 Hz a slow bot in water reaches a rate of 1 where
+  120 Hz truncates to 0, and the emit hook (`singlecannon-effects.ts`, `layer.wake()` and `rule.emit`) then runs
+  (`HYPOTHESIS`: which double the inlined emit path boxes is not named). This is port code allocating per frame, which no
+  check change may hide; it needs a fix in `apps/game/src/` or the owner's acceptance.
+
+Rejected: uncapping the frame rate (`--disable-frame-rate-limit`, 310 to 580 fps) fails other sites
+(`work/runs/457cb3e-d6a46c20d477c38c/t426-uncapped-1.log`) and would stop measuring what a 60 Hz player runs; counting the
+window in frames (1200 frames is 20 s at 60 Hz) doubles the shots and turns in it, so per-event `maxFrames` bounds set on
+a 10 s window would be exceeded by the window, not by the code.
