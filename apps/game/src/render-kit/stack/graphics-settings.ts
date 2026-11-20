@@ -22,12 +22,14 @@ import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
 import type { ResolveTunables } from './features/resolve.ts';
 
+import { setCameraTaste } from '../../renderer/camera-taste.ts';
 import {
   type ShadowTuning,
   type SunShadowParams,
   sunShadowParamsOf
 } from './features/sun-shadow-params.ts';
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
+import { cameraTasteOf, type LensSetup, lensSetupOf } from './lens-setup.ts';
 import { type ResolveSetup, resolveSetupOf } from './resolve-setup.ts';
 import { type FogSetup, fogSetupOf } from './world-fog-layers.ts';
 
@@ -51,6 +53,8 @@ export type GraphicsTarget = {
   readonly setFog?: (fog: FogSetup) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
+  /** The output transform and the lens stages (T-457, lens-effects.md), applied after the frame they read. */
+  readonly setLens?: (lens: LensSetup) => Error | undefined;
   /** The resolve and render scale (T-456), where the target has them. */
   readonly setResolve?: (
     setup: ResolveSetup,
@@ -102,6 +106,9 @@ export const createGraphicsSettings = ({
   readonly target: GraphicsTarget;
 }) => {
   let current: ResolvedSettings = resolveValid(applyToAll('classic'), device);
+
+  // A new scene starts at the original's camera (the taste values are module state the camera reads).
+  setCameraTaste(cameraTasteOf(current.params));
   let view: FrameViewChoice = { level: 0, view: 'off' };
   // The frame cap the engine loop applies (Limit fps at Target fps, T-456); attached by the scene that owns the loop.
   let frameCap: ((fps: null | number) => void) | undefined;
@@ -115,7 +122,7 @@ export const createGraphicsSettings = ({
   /**
    * The parts a resolved choice applies to the target, in order: the features (bloom), the frame backbone
    * (`frameSetupOf`, T-453), the sun shadow after it (its contact shadows read the pre-pass the frame built, T-454), the
-   * Modern fog (T-455), the resolve and render scale (T-456).
+   * Modern fog (T-455), the resolve and render scale (T-456), the output transform and lens stages (T-457).
    */
   const steps: readonly {
     readonly apply: (settings: ResolvedSettings) => Error | undefined;
@@ -149,6 +156,11 @@ export const createGraphicsSettings = ({
       /** The resolve and the render scale. */
       apply: ({ params }) => target.setResolve?.(resolveSetupOf(params)),
       id: 'resolve'
+    },
+    {
+      /** The output transform and the lens stages (T-457): after the frame, whose velocity motion blur reads. */
+      apply: ({ params }) => target.setLens?.(lensSetupOf(params)),
+      id: 'lens'
     }
   ];
 
@@ -175,7 +187,10 @@ export const createGraphicsSettings = ({
     }
 
     applyFrameCap(resolveSetupOf(next.params));
+
     current = next;
+    // spec: docs/modern-rendering/lens-effects.md#camera-fov-and-camera-shake
+    setCameraTaste(cameraTasteOf(next.params));
 
     return next.report;
   };
@@ -205,6 +220,8 @@ export const createGraphicsSettings = ({
     frame: () => frameSetupOf(current.params),
     /** One setting's value. */
     get: (id: string): SettingValue | undefined => current.settings[id],
+    /** The output transform and lens stages the current choice builds (T-457). */
+    lens: () => lensSetupOf(current.params),
     /** The report of the current choice: the rules' adaptations and the settings that are not built. */
     report: () => current.report,
     /** The run-time render scale of the target, where it has one (T-456). */

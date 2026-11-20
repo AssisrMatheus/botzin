@@ -13,7 +13,6 @@ import {
   type ColorSpace,
   HalfFloatType,
   type Node,
-  NodeUpdateType,
   RenderPipeline,
   type Scene,
   type ToneMapping,
@@ -37,6 +36,13 @@ import {
   frameViewNode,
   VIEW_INPUT
 } from './features/frame-view.ts';
+import {
+  createDofStage,
+  createLensStage,
+  createMotionBlurStage,
+  type LensStage
+} from './features/lens.ts';
+import { createModernOutput } from './features/output-transform.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import { FEATURES } from './features/registry.ts';
 import {
@@ -58,6 +64,7 @@ import {
   type FrameSetup,
   sameFrame
 } from './frame-setup.ts';
+import { CLASSIC_LENS, type LensSetup, sameLens } from './lens-setup.ts';
 import { createLightingContributions } from './lighting-contributions.ts';
 import { createOverlayLayers } from './overlay-layers.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
@@ -204,11 +211,9 @@ export const createPipeline = ({
       return exactAdditive ? chain.additive.composite(color) : color;
     }
   });
-  stages.add({
-    ...outputFeature.stage,
-    /** The encode, then the overlay layers over the encoded frame (premultiplied, display values). */
-    build: (color: Node) => overlays.composite(outputFeature.stage.build(color))
-  });
+  // The overlay layers are composited over the frame after the `display` slot (T-457), so no display effect (grade,
+  // spatial AA, lens) bends the canvas HUD; with no display stage this is the graph it was.
+  stages.add(outputFeature.stage);
 
   /** The inputs a debug view reads, from the built pieces. */
   const viewInputs = (): FrameViewInputs => ({
@@ -243,7 +248,37 @@ export const createPipeline = ({
     },
     enabled: true,
     id: 'frame-view',
+    // Last of the display slot (lens-effects.md, "Reasoning").
+    order: 20,
     slot: 'display'
+  };
+  // The output and lens part of the frame (T-457, lens-effects.md): what `setLens` built, none in Classic.
+  let lens: LensSetup = CLASSIC_LENS;
+  let modernOutput: ReturnType<typeof createModernOutput> | undefined;
+  const lensStages = new Map<string, LensStage>();
+  /** The motion blur amount and the lens flags the built stages read live. */
+  const motionAmount = { value: 0 };
+  const lensFlags = { aberration: false, distortion: false };
+  /** The camera's aspect for the lens's round radius. */
+  const aspect = {
+    /** The camera's width over height (a perspective camera's `aspect`). */
+    get value() {
+      return (camera as Camera & { readonly aspect?: number }).aspect ?? 1;
+    }
+  };
+  /** Takes a lens stage out of the list and frees it after the next frame. */
+  const dropLensStage = (id: 'dof' | 'lens' | 'motion-blur') => {
+    const old = lensStages.get(id);
+
+    if (old === undefined) return;
+    stages.remove(id);
+    retired.push(old);
+    lensStages.delete(id);
+  };
+  /** Adds a lens stage to its slot. */
+  const addLensStage = (stage: LensStage) => {
+    stages.add({ ...stage, enabled: true });
+    lensStages.set(stage.id, stage);
   };
 
   /**
@@ -287,7 +322,9 @@ export const createPipeline = ({
 
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
   const rebuild = () => {
-    pipeline.outputNode = stages.compose(chain.feature.scenePass, context);
+    pipeline.outputNode = overlays.composite(
+      stages.compose(chain.feature.scenePass, context) as Node<'vec4'>
+    );
     pipeline.needsUpdate = true;
   };
 
@@ -391,6 +428,8 @@ export const createPipeline = ({
           }),
       // Only listed while built, so the Classic description is unchanged (T-454).
       ...(sunShadows === undefined ? {} : { shadows: sunShadows.describe() }),
+      // Only listed away from the Classic output and lens, so the Classic description is unchanged (T-457).
+      ...(sameLens(lens, CLASSIC_LENS) ? {} : { lens: { ...lens } }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
       ...(contributions.list().length > 0
         ? { lightingContributions: contributions.list() }
@@ -405,6 +444,7 @@ export const createPipeline = ({
       sunShadows?.detach();
       sunShadows?.dispose();
       resolve?.dispose();
+      for (const stage of lensStages.values()) stage.dispose();
       pyramid?.dispose();
       prePass?.dispose();
       chain.additive.dispose();
@@ -434,7 +474,14 @@ export const createPipeline = ({
       ...(resolve === undefined ? {} : { resolve: resolve.ownedResources() }),
       ...(sunShadows === undefined
         ? {}
-        : { 'sun-shadows': sunShadows.ownedResources() })
+        : { 'sun-shadows': sunShadows.ownedResources() }),
+      // Listed only while built, so the Classic record is unchanged (T-457).
+      ...Object.fromEntries(
+        [...lensStages.values()].map((stage) => [
+          stage.id,
+          stage.ownedResources()
+        ])
+      )
     }),
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -463,6 +510,8 @@ export const createPipeline = ({
       const nextScale = resolution.frame();
 
       if (nextScale !== renderScale) applyScale(nextScale);
+      // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
+      chain.feature.markFresh();
       pipeline.render();
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -661,6 +710,74 @@ export const createPipeline = ({
       return undefined;
     },
     /**
+     * Builds the output transform and the lens stages a resolved mix asks for (T-457, lens-effects.md), at a frame
+     * boundary after `setFrame`: the Modern curve in the `output` stage, depth of field and motion blur in the
+     * `resolve` slot, the lens in `display`. A changed technique replaces its stage (the old one is freed after the next
+     * frame); a live value (the motion blur amount, the lens flags) only writes its uniform. The same setup changes
+     * nothing, so all-classic builds nothing. Motion blur needs the frame's `velocity` input.
+     */
+    // spec: docs/modern-rendering/lens-effects.md
+    setLens: (next: LensSetup) => {
+      if (next.motionBlur > 0 && inputs.get('velocity') === undefined) {
+        return new Error(
+          'motion blur needs the velocity frame input, which the frame setup has not built'
+        );
+      }
+
+      if (sameLens(next, lens)) return undefined;
+
+      const previous = lens;
+
+      lens = next;
+
+      if (next.output !== previous.output) {
+        if (next.output === 'modern') modernOutput ??= createModernOutput();
+        output.modern = next.output === 'modern' ? modernOutput : undefined;
+      }
+
+      if (
+        next.dof?.kind !== previous.dof?.kind ||
+        next.dof?.scale !== previous.dof?.scale
+      ) {
+        dropLensStage('dof');
+        if (next.dof !== null) {
+          addLensStage(
+            createDofStage(
+              {
+                camera: camera as Camera & { readonly far: number },
+                /** The current scene pass's view Z. */
+                viewZ: () => chain.feature.scenePass.getViewZNode()
+              },
+              next.dof
+            )
+          );
+        }
+      }
+
+      motionAmount.value = next.motionBlur;
+      if (next.motionBlur > 0 && !lensStages.has('motion-blur')) {
+        const velocity = inputs.get('velocity');
+
+        if (velocity !== undefined) {
+          addLensStage(createMotionBlurStage(velocity, motionAmount));
+        }
+      } else if (next.motionBlur === 0) {
+        dropLensStage('motion-blur');
+      }
+
+      lensFlags.aberration = next.aberration;
+      lensFlags.distortion = next.distortion;
+      if ((next.aberration || next.distortion) && !lensStages.has('lens')) {
+        addLensStage(createLensStage(lensFlags, aspect));
+      } else if (!next.aberration && !next.distortion) {
+        dropLensStage('lens');
+      }
+
+      rebuild();
+
+      return undefined;
+    },
+    /**
      * Dev inspector only: changes the `output` stage's tone mapping and output colour space, and rebuilds the graph.
      * ADR 0015 fixes the shipped values (identity, sRGB); this is how a look change is tried before its own ADR.
      */
@@ -716,12 +833,11 @@ export const createPipeline = ({
         // A temporal node builds the scene pass's textures into every material that reads its result (r187
         // `TRAANode.js:420-424` `setup`), so with the pass's per-render update (`RENDER`, for a same-frame readback; specs
         // game/shell.md) the scene drew once more for each such pass, and its velocity read previous = current on the
-        // second draw (`VelocityNode` keeps the previous matrix per render). The temporal family draws it once per frame.
+        // second draw (`VelocityNode` keeps the previous matrix per render). The scene pass now draws once per pipeline
+        // render for every reader (`scene-pass.ts` `markFresh`, T-457, which replaced T-456's switch to `FRAME` here);
+        // the additive particle pass keeps the temporal family's once-per-frame switch.
         const once = next.kind === 'traa' || next.kind === 'taau';
 
-        chain.feature.scenePass.updateBeforeType = once
-          ? NodeUpdateType.FRAME
-          : NodeUpdateType.RENDER;
         chain.additive.setOncePerFrame(once);
         buildResolve();
         rebuild();

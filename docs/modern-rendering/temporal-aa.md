@@ -267,7 +267,9 @@ transaction as the features and the frame backbone).
   `specs/game/shell.md`). A temporal node builds the scene pass's textures into every material that reads its result
   (r187 `TRAANode.js:420-424`), so the first smoke drew the scene twice per frame (Inspector: `scene` 1.95 to 2.00
   calls per frame) and the second draw saw `VelocityNode`'s previous matrices equal to the current ones. With the
-  temporal family the scene pass and the additive pass update once per frame (`FRAME`); Classic keeps `RENDER`.
+  temporal family the additive pass updates once per frame (`FRAME`); Classic keeps `RENDER`. The scene pass draws
+  once per pipeline render for every reader (`scene-pass.ts` `markFresh`, T-457 at the merge; it replaced the switch of
+  the scene pass to `FRAME` here, and keeps the same-frame readback).
 - **History survives a graph rebuild** that keeps the stage's input (the nodes are cached on it), so toggling bloom
   does not restart TAA; a new input (another stage before the slot) builds new nodes.
 - **Velocity** is the frame backbone's MRT `velocity` (T-453), derived by the resolver for the temporal family. Per

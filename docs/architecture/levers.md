@@ -71,14 +71,15 @@ for levers.
 
 ## Modern look development: tone and grade (2026-11-10)
 
-Two lever groups try a tone curve and a colour grade on the **Modern** preset before ADR B decides the Modern output
-(ADR 0015 Decision 4 keeps the shipped output at identity). Both are off by default; Classic never builds them, even
-with the levers on. Schema: `apps/game/src/render-kit/stack/features/tone-params.ts`; the nodes:
+Two lever groups try a tone curve and a colour grade on the **Modern** output. Since ADR 0051 (T-457) the `tone`
+group's exposure, saturation and shape are also the values of the shipped Modern curve, which runs whenever the frame is
+lit by the real-time model; `tone.enabled` and `tone.curve` replace it with a comparison curve, and the `grade` group
+adds a LUT, both off by default. Classic (the baked lighting model) never builds them, even with the levers on. Schema: `apps/game/src/render-kit/stack/features/tone-params.ts`; the nodes:
 `apps/game/src/render-kit/stack/features/tone-grade.ts`, loaded by `await import()` behind `DEBUG_BUILD` in the match scene (`scenes/match/`).
 
 | Lever                                                              | Values                                                                | What it does                                                                                      |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `tone.enabled`                                                     | boolean                                                               | Adds the curve inside the `output` stage, before the encode (a graph rebuild)                     |
+| `tone.enabled`                                                     | boolean                                                               | Replaces the Modern curve with `tone.curve`, inside the `output` stage (a graph rebuild)          |
 | `tone.curve`                                                       | `painterly`, `agx`, `aces`, `neutral`, `reinhard`, `none`             | `painterly` is the Lottes curve shaped like the reference's; the others are three.js r187's; live |
 | `tone.exposure`                                                    | 0.05 to 8                                                             | Scene multiplier before the curve                                                                 |
 | `tone.saturation`                                                  | 0 to 2                                                                | Mix against luminance before the curve                                                            |
@@ -108,6 +109,21 @@ await window.botzin.match.loadLut('/luts/my-grade.cube'); // any .cube URL; sele
 
 Checked on 2026-11-10 in agent-browser (SwiftShader): every curve draws, `none` and both groups off reproduce the
 untouched Modern frame exactly, Classic drops both stages with the levers on, and a loaded `.cube` grades the image.
+
+## The lens group (T-457)
+
+The look values of the Modern lens effects that the graphics settings switch on (Depth effects, Motion blur amount,
+Chromatic aberration, Lens distortion), all read live by uniforms; schema
+`apps/game/src/render-kit/stack/features/lens-params.ts`, bound by the match and the feature scenes
+([`modern-rendering/lens-effects.md`](../modern-rendering/lens-effects.md)).
+
+| Lever                                     | Default   | What it does                                                                         |
+| ----------------------------------------- | --------- | ------------------------------------------------------------------------------------ |
+| `lens.dofNearLimit`, `lens.dofNearRamp`   | 2.5, 1.5  | metres in front of the camera that stay sharp, and the ramp to full near blur         |
+| `lens.dofFarShare`, `lens.dofFarRamp`     | 0.6, 0.25 | the far limit as a share of the camera far plane, and the ramp past it               |
+| `lens.dofBokehScale`, `lens.dofRadius`    | 1, 1.5    | the bokeh's size (`high`, `ultra`); the Gaussian tap spacing (`medium`)              |
+| `lens.motionSamples`, `lens.motionMaxLength` | 8, 0.05 | taps along the motion; the longest blur as a share of the screen                    |
+| `lens.aberration`, `lens.distortion`      | 0.002, 0.06 | the channel pull toward the centre at the corners; the barrel's `k`                |
 
 ## Graphics settings (T-451, ADR 0050)
 

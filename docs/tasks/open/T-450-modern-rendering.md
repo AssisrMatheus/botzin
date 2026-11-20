@@ -140,6 +140,13 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
   spreading every exposed seam into the handle (one line in the shell, outside this milestone's scope) would remove the
   workaround.
 
+- 2026-11-20 (T-457): in the real-time lighting model a `MeshStandardNodeMaterial` with an HDR `emissiveNode` (the
+  `lens` feature's glowing spheres) draws light blue instead of its emission, with the curve or without it; the baked
+  model draws it. Left to T-463 (emissives) or a T-453 follow-up: the port's own glowing materials may not use
+  `emissiveNode`, so the match may not show it.
+- 2026-11-20 (T-457): the dev server in a `work/wt/*` worktree does not reload edited modules (Vite's watcher appears
+  to ignore paths under `work/`); restart it after an edit. The harnesses start their own server and are unaffected.
+
 ## Attempt log
 
 ### T-451 (re-architect, 2026-11-20)
@@ -191,3 +198,11 @@ dynamic-resolution controller and its trace, the frame cap in the engine loop, `
 --mixes`. Narrow real-GPU smoke 8/8 PASS; the temporal family now draws the scene once per frame (it drew twice).
 READY FOR VALIDATION; details, questions and the unverified list in
 [`T-456`](T-456-modern-resolve-and-resolution.md).
+
+### T-457 (re-architect, 2026-11-20)
+
+Output and lens built: ADR 0051 (the reference-fitted Lottes curve on the real-time model, exposure 0.7, no grade
+shipped), `lens-effects.md`, depth of field (gaussian half, bokeh half and full), motion blur, the `lens` display stage,
+Camera FOV and shake through `renderer/camera-taste.ts`, the `lens` lever group, `feature=lens`, `modern.ts --variants`,
+in-slot stage `order`, the canvas HUD composited after `display`, and one scene draw per pipeline render (bloom drew
+the scene twice). READY FOR VALIDATION; details in [`T-457`](T-457-modern-output-and-lens.md).

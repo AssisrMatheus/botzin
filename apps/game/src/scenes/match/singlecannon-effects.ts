@@ -82,6 +82,7 @@ import {
   type WaterPlacement
 } from '../../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
+import { cameraTaste } from '../../renderer/camera-taste.ts';
 import {
   DEBRIS,
   DEBRIS_SHAPE_DIRS,
@@ -413,8 +414,11 @@ export const loadSingleCannonEffects = async ({
         const distance = lengthCell[0] ?? 0;
 
         for (let axis = 0; axis < scaledShake.amp.length; axis += 1) {
+          // The developer lever, then the player's Camera shake (T-457; lens-effects.md).
           scaledShake.amp[axis] =
-            (block.amp[axis] ?? 0) * effectsParams.shakeScale;
+            (block.amp[axis] ?? 0) *
+            effectsParams.shakeScale *
+            cameraTaste.shakeScale;
         }
         scaledShake.duration = block.duration;
         scaledShake.falloff = block.falloff;
