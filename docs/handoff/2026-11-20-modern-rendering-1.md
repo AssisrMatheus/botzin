@@ -69,7 +69,11 @@ weather), T-466 closing (all-max frame at 1440p against 70 to 80 fps, allocation
 
 ## Known issues to carry
 
-- The harness "frame drawn" check passes a flat one-colour frame; it needs a variance floor (`e2e/modern-frames.ts`).
+- ~~The harness "frame drawn" check passes a flat one-colour frame~~ Done 2026-11-20 (T-454/T-455 attempt 3 phase):
+  `e2e/modern-frames.ts` `MIN_LUMA_STDEV` 1 (a flat canvas has stdev 0), test `a frame of one flat colour is not drawn,
+however bright`; `specs/game/scenes/validation.md` "The harness" updated.
+- The harness's `"levers"` variant key changed nothing in the frame where a live `levers.set` did (T-455 attempt 3,
+  `feature:fog`, `fog.distanceScale` 0.3); `levers.setMany` returns a Promise, a likely cause in `e2e/modern.ts` `runMixes`.
 - T-460's sky rebake is not a scheduler entry yet; a sky change reaches the ambient at once, without a blend (T-466).
 - `STATIC_SUN_SHADOW_BUILT` stays false: terrain still casts into the cascades (T-458, three conditions for T-466).
 - T-460's Ultra cloud march has bimodal per-pass timings (median 0.01 ms, p95 2.9 ms): confirm under load.

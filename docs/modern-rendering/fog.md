@@ -202,8 +202,9 @@ plan above, this section is the record.
 - **Materials that fog themselves.** A material marks itself with `markModernFog( material, mark )` (in `userData`, which
   three's material cache key ignores): `fog` (water, interiors, particles, smoke trails: `fog` turned on while the
   layers draw), `sky` (the skybox and the sky's fog bans: the fog of their ray to the range `R`, all of it at and below the
-  horizon, easing to `skyAffect` at a ray height of `fog.horizonBlend`, `skyFogWeight`), `classic-only` (hidden while
-  the layers draw; unused). The feature traverses the scene once per level change; a material created later waits for the next change.
+  horizon, easing to `skyAffect` at a ray height of `fog.horizonBlend`, `skyFogWeight`), `sky-backdrop` (the sky's backdrop: hidden in
+  Classic, drawn and fogged as `sky` while the layers draw), `classic-only` (hidden while the layers draw; unused). The
+  Modern sky of T-460 (`@pmndrs/sky`'s live mesh) is marked `sky` too. The feature traverses the scene once per level change; a material created later waits for the next change.
 - **Layers.** `world-fog-layers.ts` `FogLayer`, as "One layer" with two differences: the start is a hard step (the ramp
   length is 0, so the closed form and the march agree on it), and the growth is linear. A falloff of 0 switches its side
   off. The seed (`seedFogLook`): the distance layer in the mission's `fogColor` from its fog distance with the density
@@ -233,6 +234,14 @@ plan above, this section is the record.
   map whatever the painted sky (`world-fog-layers.test.ts`, every seeded map, two suns), and the painted sky stays above
   the blend. The fog's colour itself is the mission's: a multiplier from the sky state (T-460) scales `ambient` and the
   lobe in `world-fog-modern.ts` `apply` without touching the join.
+- **Below the box (attempt 3).** The validator found a hard line at world_4's horizon at every level: the sky just
+  above (169, 92, 31) against (166, 86, 0) below. The original clears to the fog colour and draws a five-face box
+  clipped at the bans' lower limit (`sky.ts`; the clear `Sky::renderObject`, `sky.cc:619`), so below the bans the frame
+  is the clear colour, which three draws from `scene.background` and no fog node reaches. The sky now has a backdrop, a
+  sphere of the box's half size drawn first in the fog colour, hidden in Classic (`sky-backdrop`), so under the layers
+  that clear colour takes the same `c x T + L` of its ray as the bans above it and the far ground beside it. With
+  Clouds above `classic`, `@pmndrs/sky`'s ground half (73, 27, 0) drew under the horizon instead; marked `sky`, it takes
+  the same fog. Measured: `work/gaps/before` against `work/gaps/after`.
 - **Blending.** Opaque, normal and source-alpha custom blending `c x T + L`; premultiplied (`ONE, ONE_MINUS_SRC_ALPHA`, the water) `c x T + L x alpha`; additive `c x T`; multiplicative `( c - 1 ) x T + 1`,
   read from the material when three builds its shader.
 - **Uniform group.** The layer uniforms are in three's render group. r187's `NodeMaterialObserver.needsRefresh` skips

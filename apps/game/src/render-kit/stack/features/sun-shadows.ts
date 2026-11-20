@@ -1,7 +1,7 @@
 // The sun's real-time shadow (T-454; lighting-shadows.md, "Sun shadows as built"): cascaded shadow maps on the scene's one
 // `DirectionalLight` (r187 `CSMShadowNode`, practical splits, stabilised by the node), the level's filter (`pcf` is
-// three.js's own 5-tap Vogel PCF; `pcf-wide` a 9-tap Gaussian-weighted comparison kernel; `pcss` a blocker search
-// then a penumbra-sized 16-tap PCF), biases and filter radii set per cascade in metres from the `shadows` levers, and
+// 16 hardware comparisons on a fixed disc; `pcf-wide` 32 on a fixed disc; `pcss` a 24-load blocker search then a
+// penumbra-sized 32-tap fixed disc: no per-pixel noise, T-454 attempt 3), biases and filter radii set per cascade in metres from the `shadows` levers, and
 // contact shadows (`contact-shadows.ts`, a fixed-step march over the pre-pass depth on r187 `SSSNode`'s pass) multiplied into the sun's shadow only, through the
 // `lighting` seam's `getShadow` hook. The cascades follow the sun the `sky` levers move. The static sun shadow (wave B)
 // is not built: the terrain casts into the cascades meanwhile (`terrainCastsInCascades`).
@@ -9,17 +9,14 @@
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import {
   float,
-  interleavedGradientNoise,
   ivec2,
   positionView,
   reference,
-  screenCoordinate,
   screenUV,
   smoothstep,
   texture,
   uniform,
-  vec2,
-  vogelDiskSample
+  vec2
 } from 'three/tsl';
 import {
   type Camera,
@@ -73,100 +70,147 @@ type FloatUniform = UniformNode<'float'>;
 const compareAt = (map: DepthTexture, uv: Node<'vec2'>, depth: Node<'float'>) =>
   texture(map, uv).compare(depth) as unknown as Node<'float'>;
 
-/** The 3x3 kernel's weights, 1-2-1 by 1-2-1 over 16 (`castano-witness`: a Gaussian-like bilinear comparison kernel). */
-const WIDE_WEIGHTS = [1, 2, 1] as const;
-
 /**
- * `pcf-wide` (lighting-shadows.md, "3. Filtering"): nine hardware 2x2 comparisons on a 3x3 grid spaced by the cascade's
- * radius in texels, weighted 1-2-1, so the kernel covers about six texels at a radius of two.
+ * The fixed disc every filter samples (T-454 attempt 3): Vogel's spiral, `sqrt( ( i + 0.5 ) / n )` out at `i` golden
+ * angles, with one rotation for every pixel and every frame. The first two attempts rotated it per pixel by
+ * interleaved gradient noise (r187 `PCFShadowFilter`'s way), so each pixel of a penumbra saw a different sixteenth of
+ * the edge and the shadow drew a static dither that no temporal resolve averages (the noise does not change between
+ * frames); `pcf-wide` spaced a 3x3 grid by the radius, up to 17 texels on `high`'s first cascade, and drew the edge as
+ * three stair steps. A fixed disc has no noise: each tap adds a copy of the edge smoothed over one texel by the
+ * hardware 2x2 comparison, and with taps about one texel apart along any direction (`n >= 2 x radius`) the copies
+ * merge into one ramp (simulated: at most 1.1 % of the shadow's depth off a smooth ramp for 32 taps at 17 to 24
+ * texels, 2.5 % for 16 taps at 2 to 6 texels, `docs/modern-rendering/lighting-shadows.md` "Sun shadows as built").
  */
-// spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
-const pcfWide: FilterFn = ({ depthTexture, shadow, shadowCoord }) => {
-  const size = Number(depthTexture.image.width);
-  const step = reference('radius', 'float', shadow).mul(1 / size);
-  let sum: Node<'float'> = float(0);
+const DISC_GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
-  for (const [i, wx] of WIDE_WEIGHTS.entries()) {
-    for (const [j, wy] of WIDE_WEIGHTS.entries()) {
-      const uv = (shadowCoord.xy).add(vec2(i - 1, j - 1).mul(step));
+/** Tap `index` of an `taps`-tap fixed disc of radius 1. */
+const discTap = (index: number, taps: number): readonly [number, number] => {
+  const radius = Math.sqrt((index + 0.5) / taps);
+  const angle = index * DISC_GOLDEN_ANGLE;
 
-      sum = sum.add(compareAt(depthTexture, uv, shadowCoord.z).mul(wx * wy / 16));
-    }
-  }
-
-  return sum;
+  return [radius * Math.cos(angle), radius * Math.sin(angle)];
 };
 
-/** Blocker-search and filter tap counts of `pcss` (lighting-shadows.md, "3. Filtering": 8 to 12 search, 16 filter). */
-const PCSS_SEARCH = 8;
-const PCSS_FILTER = 16;
-/** The tallest blocker the search looks for, metres above the receiver: it sizes the search disc. */
-const PCSS_SEARCH_DEPTH = 8;
-/** The largest penumbra, in texels: a cap on the filter disc. */
+/** Taps of `pcf` (`low`, `medium`: radii of about 2 to 6 texels) and of `pcf-wide` and `pcss` (up to 24 texels). */
+const PCF_TAPS = 16;
+const WIDE_TAPS = 32;
+
+/**
+ * `pcf` and `pcf-wide` (lighting-shadows.md, "3. Filtering"): `taps` hardware 2x2 comparisons on the fixed disc of the
+ * cascade's radius in texels, averaged. The radius keeps the softness in metres across cascades (`cascadeValues`).
+ */
+// spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
+const discPcf =
+  (taps: number): FilterFn =>
+  ({ depthTexture, shadow, shadowCoord }) => {
+    const size = Number(depthTexture.image.width);
+    const step = reference('radius', 'float', shadow).mul(1 / size);
+    let sum: Node<'float'> = float(0);
+
+    for (let index = 0; index < taps; index += 1) {
+      const [x, y] = discTap(index, taps);
+
+      sum = sum.add(
+        compareAt(
+          depthTexture,
+          shadowCoord.xy.add(vec2(x, y).mul(step)),
+          shadowCoord.z
+        )
+      );
+    }
+
+    return sum.mul(1 / taps);
+  };
+
+/** Blocker-search and filter tap counts of `pcss` (lighting-shadows.md, "3. Filtering"). */
+const PCSS_SEARCH = 24;
+const PCSS_FILTER = WIDE_TAPS;
+/**
+ * The largest penumbra, in texels: a cap on the filter disc, and the search disc's radius. The search must cover every
+ * texel the filter can reach: with a smaller search (it was `tan( sunAngularSize ) x 8 m`), a point whose search found
+ * no blocker returned lit while a wider filter disc next to it still saw the caster, and the edge of the search drew a
+ * hard saw-toothed line along the penumbra once the per-pixel noise no longer hid it (T-454 attempt 3,
+ * `work/gaps/after`, `ultra`).
+ */
 const PCSS_MAX_TEXELS = 24;
 
 /**
- * `pcss` (`fernando-pcss`, lighting-shadows.md "3. Filtering"): eight raw depth loads on a rotated Vogel disc find the
+ * `pcss` (`fernando-pcss`, lighting-shadows.md "3. Filtering"): 24 raw depth loads on the fixed disc of the largest
+ * penumbra find the
  * blockers nearer the sun than the receiver; their mean depth gives the penumbra `( receiver - blocker ) x range x
- * tan( sunAngularSize )` in metres, turned into texels by the cascade's texel size, and sixteen hardware comparisons on a
- * disc of that radius filter it. With no blocker the point is lit and the filter is skipped by the select.
+ * tan( sunAngularSize )` in metres, turned into texels by the cascade's texel size, and 32 hardware comparisons on the
+ * fixed disc of that radius filter it. With no blocker the point is lit and the filter is skipped by the select. The
+ * disc is the same for every pixel (see {@link discTap}): neighbours see the same blockers, so the penumbra's width
+ * changes smoothly along an edge instead of per pixel.
  */
 // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
 const pcssFilter =
-  (cascade: CascadeUniforms, tanSun: FloatUniform, reversed: boolean): FilterFn =>
+  (
+    cascade: CascadeUniforms,
+    tanSun: FloatUniform,
+    reversed: boolean
+  ): FilterFn =>
   ({ depthTexture, shadowCoord }) => {
     const size = Number(depthTexture.image.width);
     const texelUv = 1 / size;
-    const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718);
     const receiver = shadowCoord.z;
     const raw = texture(depthTexture);
-    const searchTexels = tanSun
-      .mul(PCSS_SEARCH_DEPTH)
-      .div(cascade.texel)
-      .clamp(1, PCSS_MAX_TEXELS);
+    const searchTexels = float(PCSS_MAX_TEXELS);
+    const centre = shadowCoord.xy.mul(size);
     let blockerSum: Node<'float'> = float(0);
     let blockers: Node<'float'> = float(0);
 
     for (let index = 0; index < PCSS_SEARCH; index += 1) {
-      const offset = vogelDiskSample(float(index), float(PCSS_SEARCH), phi).mul(searchTexels);
+      const [x, y] = discTap(index, PCSS_SEARCH);
       const texel = ivec2(
-        (shadowCoord.xy).mul(size).add(offset).floor().clamp(0, size - 1)
+        centre
+          .add(vec2(x, y).mul(searchTexels))
+          .floor()
+          .clamp(0, size - 1)
       );
       const depth = raw.load(texel).x;
-      const blocked = reversed ? depth.greaterThan(receiver) : depth.lessThan(receiver);
+      const blocked = reversed
+        ? depth.greaterThan(receiver)
+        : depth.lessThan(receiver);
 
       blockerSum = blockerSum.add(blocked.select(depth, float(0)));
       blockers = blockers.add(blocked.select(float(1), float(0)));
     }
 
     const blocker = blockerSum.div(blockers.max(1));
-    const penumbraTexels = receiver
+    const penumbraUv = receiver
       .sub(blocker)
       .abs()
       .mul(cascade.range)
       .mul(tanSun)
       .div(cascade.texel)
-      .clamp(1, PCSS_MAX_TEXELS);
-    const taps: Node<'float'>[] = [];
+      .clamp(1, PCSS_MAX_TEXELS)
+      .mul(texelUv);
+    let sum: Node<'float'> = float(0);
 
     for (let index = 0; index < PCSS_FILTER; index += 1) {
-      const offset = vogelDiskSample(float(index), float(PCSS_FILTER), phi).mul(penumbraTexels).mul(texelUv);
+      const [x, y] = discTap(index, PCSS_FILTER);
 
-      taps.push(
-        compareAt(depthTexture, (shadowCoord.xy).add(offset), receiver)
+      sum = sum.add(
+        compareAt(
+          depthTexture,
+          shadowCoord.xy.add(vec2(x, y).mul(penumbraUv)),
+          receiver
+        )
       );
     }
 
-    const filtered = taps
-      .reduce<Node<'float'>>((sum, tap) => sum.add(tap), float(0))
-      .mul(1 / PCSS_FILTER);
-
-    return blockers.greaterThan(0).select<'float'>(filtered, float(1));
+    return blockers
+      .greaterThan(0)
+      .select<'float'>(sum.mul(1 / PCSS_FILTER), float(1));
   };
 
 /** The private parts of r187 `CSMShadowNode` this file extends (not in the type definitions). */
 type CsmInternals = {
-  _init(this: CSMShadowNode, builder: { camera: Camera; renderer: WebGPURenderer }): void;
+  _init(
+    this: CSMShadowNode,
+    builder: { camera: Camera; renderer: WebGPURenderer }
+  ): void;
   updateBefore(this: CSMShadowNode, frame: NodeFrame): void;
 };
 
@@ -237,15 +281,20 @@ class SunCascades extends CSMShadowNode {
       this.cascadeUniforms.push({ range: uniform(1), texel: uniform(1) });
     }
 
-    csmProto._init.call(this, { camera: this.viewCamera, renderer: builder.renderer });
+    csmProto._init.call(this, {
+      camera: this.viewCamera,
+      renderer: builder.renderer
+    });
 
     for (const [index, light] of this.lights.entries()) {
       const shadow = light.shadow as FilterableShadow | undefined;
       const cascade = this.cascadeUniforms[index];
 
       if (shadow === undefined || cascade === undefined) continue;
-      if (this.filter === 'pcf-wide') shadow.filterNode = pcfWide;
-      if (this.filter === 'pcss') shadow.filterNode = pcssFilter(cascade, this.tanSun, this.reversed);
+      if (this.filter === 'pcf') shadow.filterNode = discPcf(PCF_TAPS);
+      if (this.filter === 'pcf-wide') shadow.filterNode = discPcf(WIDE_TAPS);
+      if (this.filter === 'pcss')
+        shadow.filterNode = pcssFilter(cascade, this.tanSun, this.reversed);
     }
   }
 
@@ -257,7 +306,11 @@ class SunCascades extends CSMShadowNode {
       if (shadow === undefined) continue;
 
       const camera = shadow.camera;
-      const values = cascadeValues(camera.right - camera.left, this.mapSize, this.tuning);
+      const values = cascadeValues(
+        camera.right - camera.left,
+        this.mapSize,
+        this.tuning
+      );
 
       camera.near = SHADOW_NEAR;
       camera.far = values.far;
@@ -348,16 +401,24 @@ export const createSunShadows = (
 
   if (params.contactScale !== null) {
     if (context.prePassDepth === undefined) {
-      throw new Error('contact shadows need the pre-pass depth (frame input prePassDepth)');
+      throw new Error(
+        'contact shadows need the pre-pass depth (frame input prePassDepth)'
+      );
     }
 
-    const sssNode = new ContactShadowNode(context.prePassDepth as TextureNode, camera, sun);
+    const sssNode = new ContactShadowNode(
+      context.prePassDepth as TextureNode,
+      camera,
+      sun
+    );
     // A plain texture of the pass's target: no `updateBefore`, so drawing a material never draws the pass (contact-shadows.ts).
     const contactTexture = texture(sssNode.output);
     // The contact term, faded to 1 between 60 % and 100 % of `contactFade` metres from the eye.
     const contactTerm = contactTexture
       .sample(screenUV)
-      .r.max(smoothstep(contactFade.mul(0.6), contactFade, positionView.z.negate()));
+      .r.max(
+        smoothstep(contactFade.mul(0.6), contactFade, positionView.z.negate())
+      );
 
     sssNode.resolutionScale = params.contactScale;
     sssNode.maxDistance.value = tuning.contactDistance;
@@ -377,9 +438,7 @@ export const createSunShadows = (
           readonly light: unknown;
           readonly shadowColorNode: Node<'vec3'>;
         }) =>
-          light === sun
-            ? shadowColorNode.mul(contactTerm)
-            : shadowColorNode
+          light === sun ? shadowColorNode.mul(contactTerm) : shadowColorNode
       },
       id: CONTACT_SHADOW_ID,
       slot: 'shadow'
@@ -406,7 +465,9 @@ export const createSunShadows = (
       filter: current.filter,
       mapSize: current.mapSize,
       sides: node.lights.map((light) =>
-        light.shadow === undefined ? 0 : light.shadow.camera.right - light.shadow.camera.left
+        light.shadow === undefined
+          ? 0
+          : light.shadow.camera.right - light.shadow.camera.left
       ),
       staticSunShadow: 'not-built',
       terrainCasts: terrainCastsInCascades(current, STATIC_SUN_SHADOW_BUILT)
@@ -419,7 +480,8 @@ export const createSunShadows = (
     detach: () => {
       if (detached) return;
       detached = true;
-      if ((sun.shadow.shadowNode as unknown) === node) sun.shadow.shadowNode = undefined;
+      if ((sun.shadow.shadowNode as unknown) === node)
+        sun.shadow.shadowNode = undefined;
       sun.dispatchEvent({ type: 'dispose' });
     },
     /** Frees the cascades' shadow maps and the contact target (after a frame has drawn without them). */
@@ -431,13 +493,15 @@ export const createSunShadows = (
     },
     node,
     /** One render target per cascade, plus the contact shadows' target. */
-    ownedResources: () => (disposed ? 0 : current.cascades + (contact === undefined ? 0 : 1)),
+    ownedResources: () =>
+      disposed ? 0 : current.cascades + (contact === undefined ? 0 : 1),
     /** Applies the live values of the same level (distance, contact scale); the caller rebuilt on any other change. */
     update: (next: SunShadowParams) => {
       current = next;
       node.maxFar = next.distance;
       node.updateFrustums();
-      if (contact !== undefined && next.contactScale !== null) contact.resolutionScale = next.contactScale;
+      if (contact !== undefined && next.contactScale !== null)
+        contact.resolutionScale = next.contactScale;
     },
     /** Applies a changed tuning (the `shadows` levers): margins, biases, radii, the sun's size and the contact march. */
     updateTuning: () => {
