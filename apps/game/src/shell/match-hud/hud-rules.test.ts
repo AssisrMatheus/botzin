@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   aimAngle,
   aimDirection,
+  aimTurn,
   BROADCAST_LINES,
   inventoryItems,
   leaderboardRows,
@@ -24,6 +25,13 @@ describe("the containers' rules", () => {
     expect(aimDirection(0.94).toFixed(1)).toBe('126.1');
     expect(aimDirection(2.2 + 2 * Math.PI).toFixed(1)).toBe('53.9');
     expect(aimDirection(0)).toBe(180);
+  });
+
+  test('aim turn: the heading change the short way round, across the wrap and whole turns (T-421)', () => {
+    expect(aimTurn(1, 1.5)).toBeCloseTo(0.5, 12);
+    expect(aimTurn(Math.PI - 0.05, -Math.PI + 0.05)).toBeCloseTo(0.1, 12);
+    expect(aimTurn(-Math.PI + 0.05, Math.PI - 0.05)).toBeCloseTo(-0.1, 12);
+    expect(aimTurn(0.2, 0.2 + 2 * Math.PI)).toBeCloseTo(0, 12);
   });
 
   test('leaderboard rows: connected clients in order, admin marked, team 1 flagged', () => {

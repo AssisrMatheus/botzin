@@ -156,8 +156,10 @@ game (`MessageHud::onWake` deactivates the game's keys). Container: `ChatContain
 | `shown`                        | False blanks both values: the bot is not controlled (shot to next turn) |
 | `angleLabel`, `directionLabel` | Override the labels                                                     |
 
-A new aim swaps the text, as the original redraws it. Container: `AimDirectionContainer`: the pitch in degrees, the
-direction `180 - degrees(wrapped yaw)` (`hud-rules.ts`, T-296), `botHudShown`.
+A new aim swaps the text, as the original redraws it. Container: `AimDirectionContainer` (T-421): the live aim at mount,
+then `aim/set` only, moved linearly from the shown aim to the event's over `durationMs` (the tick the change took; the
+heading the short way round, `aimTurn`), the last write the event's exact value; the pitch in degrees, the direction
+`180 - degrees(wrapped yaw)` (`hud-rules.ts`, T-296), `botHudShown`.
 
 ### PowerBar
 
@@ -241,16 +243,20 @@ between two known states). `tweenValue` tweens a number the element shows as tex
 The sim never updates an element per frame. `scenes/match/hud-events.ts` (`createHudEvents`, ADR 0040) watches the
 match feed's tick values and emits on the shell bus only on a change the HUD cannot follow by itself:
 
-| Event                | Payload                        | When                                                              | Listener              |
-| -------------------- | ------------------------------ | ----------------------------------------------------------------- | --------------------- |
-| `power/charge-start` | `from`, `to` (1), `durationMs` | the charge starts rising or its rate changes                      | `PowerBarContainer`   |
-| `power/charge-end`   | `power`                        | the charge stops rising, or moves without rising; the first tick  | `PowerBarContainer`   |
-| `clock/set`          | `remainingMs` or `null`        | the clock is not the countdown of the tick before; the first tick | `RoundTimerContainer` |
-| `weapon/name-shown`  | `weapon`, `holdMs`             | `weaponNameUntilMs` moved (`match-hud.ts` `mountedNameUntil`)     | `InventoryContainer`  |
-| `motd/broadcast`     | `text`                         | a broadcast arrives (no emitter yet: offline has none)            | `MotdContainer`       |
+| Event                | Payload                        | When                                                                                                                               | Listener                |
+| -------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `power/charge-start` | `from`, `to` (1), `durationMs` | the charge starts rising or its rate changes                                                                                       | `PowerBarContainer`     |
+| `power/charge-end`   | `power`                        | the charge stops rising, or moves without rising; the first tick                                                                   | `PowerBarContainer`     |
+| `clock/set`          | `remainingMs` or `null`        | the clock is not the countdown of the tick before; the first tick                                                                  | `RoundTimerContainer`   |
+| `weapon/name-shown`  | `weapon`, `holdMs`             | `weaponNameUntilMs` moved (`match-hud.ts` `mountedNameUntil`)                                                                      | `InventoryContainer`    |
+| `motd/broadcast`     | `text`                         | a broadcast arrives (no emitter yet: offline has none)                                                                             | `MotdContainer`         |
+| `aim/set`            | `pitch`, `yaw`, `durationMs`   | the shown tenth of either axis changes (over the tick), the aim rests inside a tenth (exact, at once), another bot, the first tick | `AimDirectionContainer` |
 
 Each event object is reused by its sender; a listener copies what it keeps. Values that change rarely (scores, tray,
-clients, phase, aim text) stay bus state ([`../game/shell.md`](../game/shell.md#one-bus)).
+clients, phase) stay bus state ([`../game/shell.md`](../game/shell.md#one-bus)). The aim is neither state nor a timed
+course (T-421): the player's mouse turns the bot by any amount on any tick and the sim clamps only the pitch
+(`packages/sim/src/player_physics.rs` `look`), so the glue reports each shown change with the two ticks' values and no
+rate, and nothing while the aim is still.
 
 ## Containers
 

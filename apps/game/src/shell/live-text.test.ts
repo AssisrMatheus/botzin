@@ -32,7 +32,6 @@ describe('live text', () => {
         health: [],
         lastEvent: null,
         phase: 'active',
-        pitch: 0,
         playerList: true,
         power: 0.25,
         roundNum: 1,
@@ -44,8 +43,7 @@ describe('live text', () => {
         turnNum: 1,
         weapon: null,
         windDirection: [0, 0, 0],
-        windSpeed: 0,
-        yaw: 0
+        windSpeed: 0
       },
       type: 'match/update'
     });

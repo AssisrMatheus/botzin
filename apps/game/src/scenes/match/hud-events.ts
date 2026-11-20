@@ -5,9 +5,11 @@
 // watches the tick's HUD values and emits an event only when one changes in a way the HUD cannot follow on its own: the
 // charge starts rising (with its rate, so the power bar tweens to the clamp on its own clock), the charge rests, the
 // turn clock is set (it then counts down on its own, as the original's `GuiClockHud` does), the mounted weapon's name is
-// due. Nothing here changes a sim rule or value: it compares a tick with the one before. No object is made per tick:
-// each event is one object reused, so a listener copies what it keeps (`GameEvent`).
-import type { HudEvent, MatchHud } from '../../shell/game-bus.ts';
+// due, the aim the HUD shows changes (T-421). Nothing here changes a sim rule or value: it compares a tick with the one
+// before. No object is made per tick: each event is one object reused, so a listener copies what it keeps (`GameEvent`).
+import type { AimValues, HudEvent, MatchHud } from '../../shell/game-bus.ts';
+
+import { aimAngle, aimDirection } from '../../shell/match-hud/hud-rules.ts';
 
 /** A writable copy of one event's type, for the reused event objects. */
 type Scratch<Type extends HudEvent['type']> = {
@@ -29,12 +31,32 @@ const CLOCK_SLACK_MS = 1;
 /** A relative change of the charge rate that counts as a new rate (a rollback correction, another weapon). */
 const RATE_SLACK = 1e-3;
 
+/** The active bot's aim and whose it is, as the match feed writes it (`match-hud.ts` `AimTick`). */
+export type AimInput = AimValues & { readonly botId: number };
+
+/**
+ * The tenth of a degree the HUD shows a value at (`"%4.1f"`, `bin:0x4e2ea0`): two values in one tenth show one text.
+ * @param degrees the value in degrees
+ * @returns the value in whole tenths
+ */
+const tenths = (degrees: number) => Math.round(degrees * 10);
+
 /** The values of the last tick seen. */
 type Last = {
+  /** The aim's bot, pitch and yaw on the last tick, and whether it moved on that tick. */
+  aimBot: number;
+  aimMoved: boolean;
+  aimPitch: number;
+  aimYaw: number;
   charging: boolean;
   clock: null | number;
   power: number;
   ratePerMs: number;
+  /** The last aim sent, in radians and in the tenths the HUD shows. */
+  sentAngle: number;
+  sentDirection: number;
+  sentPitch: number;
+  sentYaw: number;
   simMs: number;
   started: boolean;
   weaponNameUntilMs: number | undefined;
@@ -48,13 +70,27 @@ type Last = {
  */
 export const createHudEvents = (emit: (event: HudEvent) => void) => {
   const last: Last = {
+    aimBot: -1,
+    aimMoved: false,
+    aimPitch: 0,
+    aimYaw: 0,
     charging: false,
     clock: null,
     power: 0,
     ratePerMs: 0,
+    sentAngle: 0,
+    sentDirection: 0,
+    sentPitch: 0,
+    sentYaw: 0,
     simMs: 0,
     started: false,
     weaponNameUntilMs: undefined
+  };
+  const aimSet: Scratch<'aim/set'> = {
+    durationMs: 0,
+    pitch: 0,
+    type: 'aim/set',
+    yaw: 0
   };
   const chargeStart: Scratch<'power/charge-start'> = {
     durationMs: 0,
@@ -126,12 +162,64 @@ export const createHudEvents = (emit: (event: HudEvent) => void) => {
     emit(clockSet);
   };
 
+  /**
+   * Sends the aim: the HUD moves from what it shows to it over `durationMs`.
+   * @param aim the aim
+   * @param durationMs the tick the change took, or 0 to set it at once
+   */
+  const sendAim = (aim: AimInput, durationMs: number) => {
+    last.sentPitch = aim.pitch;
+    last.sentYaw = aim.yaw;
+    last.sentAngle = tenths(aimAngle(aim.pitch));
+    last.sentDirection = tenths(aimDirection(aim.yaw));
+    aimSet.durationMs = durationMs;
+    aimSet.pitch = aim.pitch;
+    aimSet.yaw = aim.yaw;
+    emit(aimSet);
+  };
+
+  /**
+   * Emits `aim/set` (T-421) when the aim the HUD shows changes: on a tick whose pitch or direction leaves the shown
+   * tenth, over that tick; at once for another bot; and once with the exact value when the aim comes to rest inside a
+   * tenth. The player's mouse turns the bot by any amount on any tick (`controls.ts` `mouseMove`; the sim adds the
+   * `Move`'s angles and clamps only the pitch, `packages/sim/src/player_physics.rs` `look`), so there is no rate to
+   * tween ahead with: each event names two known states, the shown value and this tick's (INV-UI-001).
+   * @param aim this tick's aim
+   * @param elapsed sim milliseconds since the tick before
+   */
+  const aimChange = (aim: AimInput, elapsed: number) => {
+    const moved = aim.pitch !== last.aimPitch || aim.yaw !== last.aimYaw;
+
+    if (aim.botId !== last.aimBot) {
+      sendAim(aim, 0);
+    } else if (moved) {
+      // Degrees only on a tick the aim moved: a still aim costs two comparisons.
+      if (
+        tenths(aimAngle(aim.pitch)) !== last.sentAngle ||
+        tenths(aimDirection(aim.yaw)) !== last.sentDirection
+      ) {
+        sendAim(aim, elapsed);
+      }
+    } else if (
+      last.aimMoved &&
+      (aim.pitch !== last.sentPitch || aim.yaw !== last.sentYaw)
+    ) {
+      sendAim(aim, 0);
+    }
+
+    last.aimBot = aim.botId;
+    last.aimMoved = moved;
+    last.aimPitch = aim.pitch;
+    last.aimYaw = aim.yaw;
+  };
+
   return {
     /**
      * Reads one tick's HUD values and emits what changed.
      * @param match the tick's HUD values
+     * @param aim the tick's aim (the match feed's `AimTick`)
      */
-    tick: (match: MatchHud) => {
+    tick: (match: MatchHud, aim: AimInput) => {
       if (!last.started) {
         // The first tick: the HUD starts from these values.
         last.started = true;
@@ -139,11 +227,16 @@ export const createHudEvents = (emit: (event: HudEvent) => void) => {
         emit(chargeEnd);
         clockSet.remainingMs = match.clockRemainingMs;
         emit(clockSet);
+        sendAim(aim, 0);
+        last.aimBot = aim.botId;
+        last.aimPitch = aim.pitch;
+        last.aimYaw = aim.yaw;
       } else {
         const elapsed = match.simMs - last.simMs;
 
         charge(match.power, elapsed);
         turnClock(match.clockRemainingMs, elapsed);
+        aimChange(aim, elapsed);
       }
 
       const until = match.weaponNameUntilMs;

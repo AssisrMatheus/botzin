@@ -10,8 +10,22 @@ import type { Prints } from './hud/center-print.ts';
 import { matchSame } from './hud-same.ts';
 import { hudScale } from './hud-scale.ts';
 
+/** The active bot's aim in radians, as the sim reports it each tick (the `GuiAngleHud` values, T-141). */
+export type AimValues = {
+  /** The pitch, up-positive. */
+  readonly pitch: number;
+  /** The heading, counter-clockwise. */
+  readonly yaw: number;
+};
+
 /** Every way the state changes. */
 export type GameAction =
+  /** A tick's HUD values; `aim` (the match feed's) goes to `live` with the other per-tick values (T-421). */
+  | {
+      readonly aim?: AimValues;
+      readonly match: MatchHud;
+      readonly type: 'match/update';
+    }
   | {
       readonly backend: string;
       readonly sceneTerrain: boolean;
@@ -24,7 +38,6 @@ export type GameAction =
       readonly total: number;
       readonly type: 'assets/progress';
     }
-  | { readonly match: MatchHud; readonly type: 'match/update' }
   | {
       readonly message: string;
       readonly status: 'error' | 'unsupported';
@@ -39,10 +52,10 @@ export type GameAction =
 
 /**
  * One-shot happenings; they never change state by themselves. The renderer, the scenes and the HUD containers emit and
- * listen on the same bus. The HUD events (`clock/set`, `power/charge-start`, `power/charge-end`, `weapon/name-shown`,
- * `motd/broadcast`) are the sim glue's report of a change, never a per-frame value: an element tweens between the
- * states they name on its own clock (INV-UI-001, `docs/specs/ui/hud.md#events`, ADR 0040). A sender may reuse one event
- * object, so a listener copies what it keeps.
+ * listen on the same bus. The HUD events (`aim/set`, `clock/set`, `power/charge-start`, `power/charge-end`,
+ * `weapon/name-shown`, `motd/broadcast`) are the sim glue's report of a change, never a per-frame value: an element
+ * tweens between the states they name on its own clock (INV-UI-001, `docs/specs/ui/hud.md#events`, ADR 0040). A sender
+ * may reuse one event object, so a listener copies what it keeps.
  */
 export type GameEvent =
   | HudEvent
@@ -92,38 +105,53 @@ export type GameStatus =
 // spec: docs/specs/ui/hud.md#events
 /** The events the sim glue emits for the match HUD, and the HUD's own (`docs/specs/ui/hud.md#events`). */
 export type HudEvent =
-  /** The turn clock was set (`clientCmdSetTurnClock`): it counts down from `remainingMs`, or shows 0 when null. */
+  /** The charge started rising: from `from` to `to` (the clamp, 1) in `durationMs` at the sim's rate. */
   | {
       readonly durationMs: number;
       readonly from: number;
       readonly to: number;
       readonly type: 'power/charge-start';
     }
-  /** A server broadcast line (`infoInGameBroadCastList.addText`); none is sent offline. */
+  /**
+   * The aim the HUD shows changed (T-421): it moves from the value it shows to `pitch` and `yaw` (radians) over
+   * `durationMs`, the tick the change took; 0 sets it at once (another bot, the first tick, the exact resting value).
+   */
+  | {
+      readonly durationMs: number;
+      readonly pitch: number;
+      readonly type: 'aim/set';
+      readonly yaw: number;
+    }
+  /** The mounted weapon changed (`PlayGui::updateInv`): its name shows for `holdMs`. */
   | {
       readonly holdMs: number;
       readonly type: 'weapon/name-shown';
       readonly weapon: string;
     }
-  /** The charge started rising: from `from` to `to` (the clamp, 1) in `durationMs` at the sim's rate. */
-  | { readonly power: number; readonly type: 'power/charge-end' }
   /** The charge rests at `power` (held at the clamp, released, emptied or never started). */
+  | { readonly power: number; readonly type: 'power/charge-end' }
+  /** The turn clock was set (`clientCmdSetTurnClock`): it counts down from `remainingMs`, or shows 0 when null. */
   | { readonly remainingMs: null | number; readonly type: 'clock/set' }
-  /** The mounted weapon changed (`PlayGui::updateInv`): its name shows for `holdMs`. */
+  /** A server broadcast line (`infoInGameBroadCastList.addText`); none is sent offline. */
   | { readonly text: string; readonly type: 'motd/broadcast' };
 
 /**
- * The match values that change on every simulation tick: the turn clock, the charge, the tick and the sim time. They
- * are not bus state (a state replaced per tick would render the HUD per tick): the match feed writes them in place,
- * and the text that shows them subscribes with `subscribeLive` and writes its own DOM (T-331).
+ * The match values that change on every simulation tick: the turn clock, the charge, the aim, the tick and the sim
+ * time. They are not bus state (a state replaced per tick would render the HUD per tick): the match feed writes them in
+ * place, the debug panel's text subscribes with `subscribeLive` and writes its own DOM (T-331), and a HUD container
+ * reads them once at mount, then follows the HUD events (ADR 0040).
  */
 export type LiveMatch = {
   clockMs: number;
   clockRunning: boolean;
   inMatch: boolean;
+  /** The active bot's pitch in radians; held while a shot is followed (T-421: no longer in `MatchHud`). */
+  pitch: number;
   power: number;
   simMs: number;
   tick: number;
+  /** The active bot's heading in radians; held while a shot is followed. */
+  yaw: number;
 };
 
 /**
@@ -168,8 +196,6 @@ export type MatchHud = {
   /** The `kind` of the latest game event the simulation reported, if any. */
   readonly lastEvent: null | string;
   readonly phase: TurnPhase;
-  /** The active bot's pitch and yaw in radians (the `GuiAngleHud` values, T-141); held while a shot is followed. */
-  readonly pitch: number;
   /** `togglePlayerList` state (`F2`): whether the player list is pushed (T-161). */
   readonly playerList: boolean;
   readonly power: number;
@@ -190,7 +216,6 @@ export type MatchHud = {
   readonly weaponNameUntilMs?: number | undefined;
   readonly windDirection: readonly [number, number, number];
   readonly windSpeed: number;
-  readonly yaw: number;
 };
 
 /**
@@ -325,9 +350,11 @@ export const createGameBus = (initial: GameState = INITIAL_STATE) => {
     clockMs: 0,
     clockRunning: false,
     inMatch: false,
+    pitch: 0,
     power: 0,
     simMs: 0,
-    tick: 0
+    tick: 0,
+    yaw: 0
   };
   const liveListeners = new Set<() => void>();
   let liveOrder: (() => void)[] | undefined;
@@ -349,6 +376,11 @@ export const createGameBus = (initial: GameState = INITIAL_STATE) => {
       live.power = match.power;
       live.simMs = match.simMs;
       live.tick = match.tick;
+
+      if (action.aim !== undefined) {
+        live.pitch = action.aim.pitch;
+        live.yaw = action.aim.yaw;
+      }
       liveOrder ??= [...liveListeners];
 
       // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per tick (T-331)

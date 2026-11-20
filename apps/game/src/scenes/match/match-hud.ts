@@ -163,7 +163,6 @@ export const emptyMatchHud = (): MutableMatchHud => ({
   lagging: undefined,
   lastEvent: null,
   phase: 'pending',
-  pitch: 0,
   playerList: true,
   power: 0,
   prints: undefined,
@@ -177,8 +176,7 @@ export const emptyMatchHud = (): MutableMatchHud => ({
   weapon: null,
   weaponNameUntilMs: undefined,
   windDirection: [0, 0, 0],
-  windSpeed: 0,
-  yaw: 0
+  windSpeed: 0
 });
 
 /** The crosshair and lag feed `createHudWiring().onTick` returns. */
@@ -190,17 +188,34 @@ export type MutableMatchHud = {
 };
 
 /**
+ * The active bot's aim of the latest tick (`GuiAngleHud` axes 0 and 2, T-141), which the match feed writes in place and
+ * the HUD events read (T-421). A class, not a `{ pitch, yaw }` literal: a literal shares its hidden class with every
+ * literal of the same keys any loaded code makes, and one that stores a non-number there tags the fields, after which
+ * each double written is a new heap number (T-415). Held while no bot is followed (a shot in flight).
+ */
+export class AimTick {
+  /** The active bot's id; -1 before the first. */
+  botId = -1;
+  /** The pitch in radians, up-positive. */
+  pitch = 0;
+  /** The heading in radians, counter-clockwise. */
+  yaw = 0;
+}
+
+/**
  * Writes the match HUD of a tick report into `target` (and returns it): the same values as {@link toMatchHud}, with no
  * object made per tick (T-331). `previous` is the last match the bus committed, which holds what changed (the per-tick
- * values live in `LiveMatch`), so it supplies the last event, aim and weapon when this tick has none. `feed`, when
- * given, supplies `crosshair` and `lagging`.
+ * values live in `LiveMatch`), so it supplies the last event and weapon when this tick has none. `feed`, when given,
+ * supplies `crosshair` and `lagging`. `aim`, when given, gets the active bot's aim; it keeps the last one while no bot
+ * is followed (T-421).
  */
 export const fillMatchHud = (
   target: MutableMatchHud,
   { events, snapshot }: TickReport,
   previous: MatchHud | null,
   playerList = true,
-  feed?: HudFeed
+  feed?: HudFeed,
+  aim?: AimTick
 ) => {
   // `camera.follow` is the active bot unless a shot is followed (`packages/sim/src/render.rs` `camera`).
   let active: EntityView | undefined;
@@ -229,16 +244,11 @@ export const fillMatchHud = (
   target.health = healthRows(snapshot.entities, previous);
   target.lastEvent = last ?? previous?.lastEvent ?? null;
   target.phase = snapshot.hud.phase;
-  // Branches, not `??`: a chain of `?.` and `??` makes a tagged value, which boxes the double it holds (T-331).
-  if (active !== undefined) {
-    target.pitch = active.curr.pitch;
-    target.yaw = active.curr.yaw;
-  } else if (previous !== null) {
-    target.pitch = previous.pitch;
-    target.yaw = previous.yaw;
-  } else {
-    target.pitch = 0;
-    target.yaw = 0;
+  // Branches, not `?.`: a chain of `?.` and `??` makes a tagged value, which boxes the double it holds (T-331).
+  if (aim !== undefined && active !== undefined) {
+    aim.botId = active.id;
+    aim.pitch = active.curr.pitch;
+    aim.yaw = active.curr.yaw;
   }
 
   target.playerList = playerList;

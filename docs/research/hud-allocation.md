@@ -133,3 +133,45 @@ returned double (T-327 attempt 3, `packed-vector.ts get` 217 B/frame).
   the vector's field (decals clock, water seconds), or write the value only when it changed (`sky.ts` `lower`).
 - **A field that ever held `undefined` is tagged for good.** `CloudScroll.lastMs: number | undefined` boxed every store: keep a
   `drawn` flag and a number (`sky-cloud-rules.ts`). A function that returns a whole number as a double boxes it: `| 0` returns a small integer.
+
+## Map churn on the frame path (T-419)
+
+- **An object the frame path reads that comes in several shapes deoptimises the readers when a new shape appears.** The
+  driver's entity objects were literals of three shapes (bot, projectile, item) with fields added later (`seen`, `plate`,
+  `mixer`); a projectile's map lived only as long as a projectile. Every shot that met a map the optimised code had not
+  seen deoptimised `holderOf` and the camera rig's `frame` (which inlines it) at bytecode 16, `place` at 158 and
+  `stepEntity` at 0, all "wrong map", and a full collection between shots could clear the map so the next shot met a new
+  one (`work/t-415/rend2/`: "embedded weak objects cleared" for the four together, then "wrong map").
+- **`frame` then stays in Sparkplug for about a thousand frames.** Tier readings (`%GetOptimizationStatus` every 20 ms with
+  `%DebugPrint` markers in the `--trace-deopt` output; `work/t-419/tier.ts`, `work/t-419/out/d1.json`,
+  `work/t-419/rend/`): after the first projectile's wrong-map deopt at frame 2215, `frame` ran in Sparkplug (status 16385)
+  until frame 3318. Sparkplug boxes every double it loads or computes (`snapshot.alpha`, the `cells[...] ?? 0` reads, the
+  heading sum): about 100 B/frame, 12 B samples, the gate's `camera-rig.ts frame` site (a window opened over that phase,
+  old driver, reproduces it: 127 B/frame from the deopt to the tier-up, `work/t-419/out/early-old.json`). `place` and `stepEntity` re-tier
+  sooner, hence their decaying sites. A deopt just before or inside the window is what failed the gate; when it landed
+  depended on shot and collection timing, so the cluster came and went.
+- **The same with a closure.** The effects gave each shot a new `{ place, release }` object with new closures
+  (`singlecannon-effects.ts` `acquireProjectile`), and `place` calls `shape.place` every frame. In two real gates with
+  `--trace-deopt` (`work/t-419/tg1.log`, `tg2.log`; the shared renderer output was overwritten) a collection after
+  shots threw `place`'s Maglev and TurboFan code away four times ("embedded weak objects cleared"), and the next shot
+  then ran `place` in Sparkplug for the rest of the window (`Math.cos`/`Math.sin` samples, 160 to 200 B/frame from the
+  shot on, `work/t-419/gate-1.out`, `tg2.log`). The trace does not name the freed object (`HYPOTHESIS`: the per-shot
+  closure the optimised code inlined). Fix: one handle per pooled visual, made with the pool (`projectileHandles`);
+  after it `place` stays at its accepted steady rate (`tg3.log`, `wu1.log`, `wu2.log`).
+- **Fix:** one class whose constructor sets every field in one order (`EntityObject` in `scenes/match/driver.ts`): every
+  kind shares one map the bots keep alive. After it, the same diagnostic shows no wrong-map deopt of the four
+  (`work/t-419/out/fix1.json`, `work/t-419/rend/`), and `place` no longer allocates in the gate's window.
+- **A bursty WebAssembly caller (T-419).** `terrain-wasm.ts updateBlock`, the terrain level-of-detail update, runs only
+  in the frames the camera moves; its site (32 B to 2 KB objects, not heap numbers, 1 to 9 samples a window since
+  2026-11-17, before T-413 too) shows under its own key when V8 does not inline it, and the T-400 acceptance holds only
+  the inlined key (`map-world.ts update => terrain-factory.ts update`). With `--no-wasm-dynamic-tiering` it fell to one
+  sample (`work/t-419/nt1.log`, `nt2.log`): the terrain module was still tiering up in the frames of a camera move.
+  Not memory growth (`work/t-419/node/growth.mjs`) and not code flushing (`--trace-flush-code`). Two load-time
+  warm-ups were tried (128 updates at load, 4096 empty calls of the two per-update exports) and removed: a gate still
+  failed on this site with both in place (`work/runs/69ea0e5-ca78e558d7f0e462/val419-alloc-3.log`, 9 samples in 2
+  frames), and the first cost about 46 ms a block (`work/t-419/validator.md`). The site is accepted under its own key
+  with the T-400 group E bound (`apps/game/e2e/allocation-sites.ts`, `maxFrames` 6), since it is the same allocation.
+- **Checklist addition:** an object a per-frame function reads by field, and that exists in several kinds or comes and
+  goes (spawned entities, pooled items), is an instance of one class with every field set at construction, never a
+  literal per kind or a literal that gains fields later; and what a per-frame function calls on such an object is made
+  once (a pooled handle or a prototype method), never a closure per spawn.

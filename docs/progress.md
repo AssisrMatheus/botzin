@@ -274,3 +274,8 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   owner keeps ADR 0040's exception), T-422 (HUD parity rows below 95%). T-403 to T-417 moved to `done/`. Open from the
   milestone: T-418 (SSR islands), T-419, T-420 (canvas HUD and UI scale), T-421, T-422. ADRs 0033 to 0040 reviewed,
   awaiting the owner. Handoff: `handoff/2026-11-20-ui-refactor-2.md`.
+- 2026-11-20: **T-419 and T-421 done.** T-419: the match's entities are one class and each projectile visual keeps one
+  handle, so V8 no longer discards the frame functions' optimised code (`docs/research/hud-allocation.md`); the
+  `terrain-wasm.ts updateBlock` site is accepted under its own key with T-400 group E's bound, by the orchestrator in
+  the owner's absence. T-421: the aim readout follows `aim/set` events on a change, no per-tick state (ADR 0040
+  amended, still Proposed). Validator: `work/t-419/validator.md`. Open from the milestone: T-418, T-420, T-422.

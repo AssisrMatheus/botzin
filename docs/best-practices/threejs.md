@@ -132,6 +132,14 @@ the same to every `{ x, y }` literal. The cause, the seed that fixes `Vector3`, 
 numbers in `Float64Array` cells, `Vector2`/`Vector4` fields, `matrixWorld.elements` read directly) and a five-step
 checklist per site: [`docs/research/hud-allocation.md`](../research/hud-allocation.md).
 
+**One shape for objects the frame path reads (T-419).** An object a per-frame function reads by field, and that comes in
+several kinds or comes and goes (a spawned projectile, a field item), is an instance of one class whose constructor sets
+every field in one order, never a literal per kind or a literal that gains fields later; and what a per-frame function
+calls on it is made once (a pooled handle, a prototype method), never a closure per spawn. A new shape, or a per-spawn
+object a collection frees, throws away every optimised reader, and a large function such as the camera rig's `frame` then runs in
+Sparkplug for about a thousand frames, a heap number per double it reads
+([`docs/research/hud-allocation.md`](../research/hud-allocation.md#map-churn-on-the-frame-path-t-419)).
+
 **Checking it:** every task adding pooled or GPU objects names their cleanup path and adds a check that pool sizes and
 `renderer.info.memory` counts return to baseline after a match restart. A leak test runs N match start/stop cycles and asserts that `renderer.info.memory` returns to its
 baseline: the counts (`geometries`, `textures`, `renderTargets`, `programs`) and the byte sizes (`texturesSize`,

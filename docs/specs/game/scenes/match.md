@@ -278,6 +278,11 @@ is passed boxed. The match reads no window size: the body sets the render-scale 
   visibility (alive or, for a bot, dead; a bot only while bots are shown; an item once its fade has begun) and write the
   bot's plate input into the plate sink (`bot-<id>`, refilled in place, once per frame). Then every entity the snapshot no
   longer holds is dropped.
+- **Entity objects** (T-419). Every entity's object is an `EntityObject`, one class whose constructor sets every field in
+  one order (the parts a kind lacks stay `undefined`), so a bot, a projectile and a field item share one V8 map that the
+  bots keep alive. Object literals of three shapes, with fields added later, gave each kind its own maps; a projectile's
+  map died with it, and a new one at a later shot deoptimised `place`, `stepEntity`, `holderOf` and the camera rig's
+  `frame` ("wrong map"), which then boxed every double for up to a thousand frames.
 - **Appeared and disappeared** ([render-kit.md](../engine/render-kit.md#appeared-and-disappeared)). `lists` holds two
   preallocated `Int32Array` lists with their counts: the ids built on first sight and the ids dropped, since the lists were
   last emptied. They empty when `place` sees another `snapshot.tick` (and on `clear`), so every `place` of one tick adds to

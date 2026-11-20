@@ -60,29 +60,13 @@ export type EntityLists = {
   disappearedCount: number;
 };
 
-/** An entity's object: its holder in the scene and everything that is released with it. */
-export type EntityObject = {
-  animator?: EntityAnimator;
-  /** A pooled view's handle in `pool` (a projectile or an item), given back when the entity is dropped. */
-  handle?: number;
-  holder: Group;
-  /** A field item's `ambient` thread through the clip sampler (T-330) and its clock in seconds (cell 0), set with the model. */
-  itemSampler?: ClipSampler;
-  itemTime?: Float64Array;
-  /** A field item's `ambient` thread (T-145), set once its shape has loaded. */
-  mixer?: AnimationMixer;
-  /** A bot's plate id and the input its fields are written into each frame (T-158: no object per bot per frame). */
-  plate?: { readonly id: string; readonly input: Mutable<PlateInput> };
-  /** The pool the entity's holder came from; a bot's holder comes from the bot model. */
-  pool?: Pool<PooledView>;
-  /** The `place` pass that last saw this entity (an integer epoch; `Set.clear` allocates a new table, T-330). */
-  seen?: number;
-  /** A bot's projected shadow slot (T-216), released with the entity. */
-  shadow?: ShadowSlot;
-  /** A projectile's shape from the effects (T-150), released with the entity. */
-  shape?: ProjectileShape;
-  /** The holder's write methods: where the entity is and whether it is drawn (render-kit.md, "Shape templates and views"). */
-  view: ShapeView;
+/** What an entity object starts with besides its holder and view; a part not given stays `undefined`. */
+export type EntityParts = {
+  readonly animator?: EntityAnimator | undefined;
+  readonly handle?: number | undefined;
+  readonly pool?: Pool<PooledView> | undefined;
+  readonly shadow?: ShadowSlot | undefined;
+  readonly shape?: ProjectileShape | undefined;
 };
 
 /** The field-item shape template once loaded (T-145). */
@@ -192,6 +176,60 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /** A projectile's pooled view: its holder, the plain ball it wears when the effects give it no shape, and the view. */
 type ProjectileView = PooledView & { ball: Mesh | undefined };
+
+/**
+ * An entity's object: its holder in the scene and everything that is released with it. One class whose instances get
+ * every field at construction, in one order, so a bot, a projectile and a field item share one V8 map for the page's
+ * life (the bots keep it alive). Literals of three shapes, with fields added later by `place` and `dressItem`, gave each
+ * kind maps of its own, and a projectile's died with it: a new map at a later shot threw away the optimised code of
+ * `place`, `stepEntity` and `holderOf` and of the camera rig's `frame`, which inlines `holderOf` ("wrong map"), and
+ * `frame` then ran in Sparkplug for about a thousand frames, a new heap number per double it read (T-419).
+ */
+// spec: docs/specs/game/scenes/match.md#the-driver
+export class EntityObject {
+  /** A bot's animator. */
+  animator: EntityAnimator | undefined;
+  /** A pooled view's handle in `pool` (a projectile or an item), given back when the entity is dropped. */
+  handle: number | undefined;
+  /** The entity's holder in the scene. */
+  holder: Group;
+  /** A field item's `ambient` thread through the clip sampler (T-330), set with the model. */
+  itemSampler: ClipSampler | undefined = undefined;
+  /** A field item's clock in seconds (cell 0), set with the model. */
+  itemTime: Float64Array | undefined = undefined;
+  /** A field item's `ambient` thread (T-145), set once its shape has loaded. */
+  mixer: AnimationMixer | undefined = undefined;
+  /** A bot's plate id and the input its fields are written into each frame (T-158: no object per bot per frame). */
+  plate:
+    undefined | { readonly id: string; readonly input: Mutable<PlateInput> } =
+    undefined;
+  /** The pool the entity's holder came from; a bot's holder comes from the bot model. */
+  pool: Pool<PooledView> | undefined;
+  /** The `place` pass that last saw this entity (an integer epoch; `Set.clear` allocates a new table, T-330). */
+  seen = 0;
+  /** A bot's projected shadow slot (T-216), released with the entity. */
+  shadow: ShadowSlot | undefined;
+  /** A projectile's shape from the effects (T-150), released with the entity. */
+  shape: ProjectileShape | undefined;
+  /** The holder's write methods: where the entity is and whether it is drawn (render-kit.md, "Shape templates and views"). */
+  view: ShapeView;
+
+  /**
+   * Makes an entity's object.
+   * @param holder the holder in the scene
+   * @param view the holder's write methods
+   * @param parts what else it starts with
+   */
+  constructor(holder: Group, view: ShapeView, parts: EntityParts) {
+    this.animator = parts.animator;
+    this.handle = parts.handle;
+    this.holder = holder;
+    this.pool = parts.pool;
+    this.shadow = parts.shadow;
+    this.shape = parts.shape;
+    this.view = view;
+  }
+}
 
 const LIST_CAPACITY = 64;
 
@@ -497,7 +535,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     if (entity.kind === 'item') {
       const handle = itemPool.acquire();
       const { holder, view } = viewOf(itemPool, handle);
-      const object: EntityObject = { handle, holder, pool: itemPool, view };
+      const object = new EntityObject(holder, view, { handle, pool: itemPool });
 
       scene.add(holder);
       lighting.register(holder, { cast: true, receive: true });
@@ -521,9 +559,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
       scene.add(holder);
       lighting.register(holder, { cast: true, receive: false });
 
-      const pooled = { handle, holder, pool, view };
-
-      return shape === undefined ? pooled : { ...pooled, shape };
+      return new EntityObject(holder, view, { handle, pool, shape });
     }
 
     const bot = bots.create();
@@ -555,12 +591,10 @@ export const createMatchDriver = <Bot extends DriverBot>(
       );
     }
 
-    return {
+    return new EntityObject(holder, bot.view, {
       animator: bots.animate(bot),
-      holder,
-      ...(shadow === undefined ? {} : { shadow }),
-      view: bot.view
-    };
+      shadow
+    });
   };
 
   /** Starts the load of a weapon shape: the answer lands in `weaponModels` (a failed load leaves `null`). */

@@ -7,7 +7,12 @@ import { createGameRender } from '@botzin/ui-testing/game';
 import { MessagesContext } from '@botzin/ui/messages';
 import { GameRoot } from '@botzin/ui/root';
 
-import { createGameBus, type GameBus, type MatchHud } from '../game-bus.ts';
+import {
+  type AimValues,
+  createGameBus,
+  type GameBus,
+  type MatchHud
+} from '../game-bus.ts';
 
 /** `render(ui, options)` inside the game frame, as the HUD layer gives its elements. */
 export const renderHud = createGameRender({
@@ -45,7 +50,6 @@ export const matchAt = (changes: Partial<MatchHud> = {}): MatchHud => ({
   health: [],
   lastEvent: null,
   phase: 'active',
-  pitch: 0,
   playerList: true,
   power: 0,
   roundNum: 1,
@@ -58,19 +62,22 @@ export const matchAt = (changes: Partial<MatchHud> = {}): MatchHud => ({
   weapon: 'SingleCannon',
   windDirection: [0, 0, 0],
   windSpeed: 0,
-  yaw: Math.PI,
   ...changes
 });
 
 /**
  * A bus with a match on it, as after the feed's first tick.
  * @param changes the match's fields that differ from {@link matchAt}
+ * @param aim the active bot's aim the feed reported (level, heading pi)
  * @returns the bus
  */
-export const busInMatch = (changes: Partial<MatchHud> = {}): GameBus => {
+export const busInMatch = (
+  changes: Partial<MatchHud> = {},
+  aim: AimValues = { pitch: 0, yaw: Math.PI }
+): GameBus => {
   const bus = createGameBus();
 
-  bus.dispatch({ match: matchAt(changes), type: 'match/update' });
+  bus.dispatch({ aim, match: matchAt(changes), type: 'match/update' });
 
   return bus;
 };

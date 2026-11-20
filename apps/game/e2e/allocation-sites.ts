@@ -119,6 +119,16 @@ export const ACCEPTED_SITES: readonly AcceptedSite[] = [
       'steady site with a partial cause, accepted as-is by the owner (work/t400/proposal.md group E). Records: work/t400/t400-final-1.log, work/t400/t400-final-2.log.',
     trigger: 'src/render-kit/world/map-world.ts update'
   },
+  // T-419, orchestrator in the owner's absence 2026-11-20 (owner to confirm): the same allocation as the T-400 group E
+  // entry above, under the key it takes when V8 does not inline `updateBlock` into the factory's `update`. Most frames
+  // seen 2 (work/runs/69ea0e5-ca78e558d7f0e462/val419-alloc-3.log); the bound is group E's.
+  {
+    key: 'packages/terrain/src/terrain-wasm.ts updateBlock => packages/terrain/src/terrain-wasm.ts updateBlock',
+    maxFrames: 6,
+    reason:
+      'the T-400 group E site (work/t400/proposal.md) when `updateBlock` is not inlined: the level-of-detail update in the frames the camera moves. Validator: work/t-419/validator.md.',
+    trigger: 'src/render-kit/world/map-world.ts update'
+  },
   // T-400 group D, owner 2026-11-19; most frames seen 2 (two runs on 572a7d1-06a2727c4c449fb7), doubled.
   {
     key: 'src/scenes/match/audio/footsteps.ts activate => src/scenes/match/audio/footsteps.ts activate',

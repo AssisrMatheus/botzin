@@ -4,7 +4,7 @@
 // (`bus-signals.ts` `createBusSignalWhere`).
 import type { MatchHud } from './game-bus.ts';
 
-import { botControlled, degrees } from './hud/classic-text.ts';
+import { botControlled } from './hud/classic-text.ts';
 import { playerListSame } from './hud/player-list.ts';
 
 /**
@@ -60,8 +60,8 @@ const trayDrawn = (previous: MatchHud, next: MatchHud) =>
 
 /**
  * True when neither match changes what the Classic HUD draws from the bus state: the overlays (`PureClassicHud`) and the
- * match HUD's containers (`shell/match-hud/`, T-413). The turn clock and the charge are not compared: they reach the HUD
- * as events (`clock/set`, `power/charge-start`, `power/charge-end`, ADR 0040), never as state.
+ * match HUD's containers (`shell/match-hud/`, T-413). The turn clock, the charge and the aim are not compared: they reach
+ * the HUD as events (`clock/set`, `power/charge-start`, `power/charge-end`, `aim/set`, ADR 0040), never as state.
  */
 export const classicSame = (
   previous: MatchHud | null,
@@ -76,11 +76,6 @@ export const classicSame = (
     previous.teamScores[1] === next.teamScores[1] &&
     botControlled(previous.phase) === botControlled(next.phase) &&
     previous.turnClient === next.turnClient &&
-    // The equal-radians test first: `degrees` makes a string, and the aim rarely moves (T-331).
-    (previous.pitch === next.pitch ||
-      degrees(previous.pitch) === degrees(next.pitch)) &&
-    (previous.yaw === next.yaw ||
-      degrees(previous.yaw) === degrees(next.yaw)) &&
     previous.windSpeed === next.windSpeed &&
     previous.windDirection[0] === next.windDirection[0] &&
     previous.windDirection[1] === next.windDirection[1] &&

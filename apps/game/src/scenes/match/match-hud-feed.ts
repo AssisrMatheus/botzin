@@ -7,7 +7,7 @@ import type { HudFeed } from './match-hud.ts';
 import type { TickReport } from './sim/tick-driver.ts';
 
 import { createHudEvents } from './hud-events.ts';
-import { emptyMatchHud, fillMatchHud } from './match-hud.ts';
+import { AimTick, emptyMatchHud, fillMatchHud } from './match-hud.ts';
 
 /** Creates the feed for one bus; `hudFeed` is `createHudWiring().onTick` (the crosshair and lag icon). */
 export const createMatchHudFeed = ({
@@ -19,8 +19,10 @@ export const createMatchHudFeed = ({
 }) => {
   // WHY: a full literal keeps the number fields double fields (docs/research/hud-allocation.md).
   const scratch = emptyMatchHud();
+  /** The active bot's aim, written in place each tick (T-421); the bus keeps it in `live`, the events read it. */
+  const aim = new AimTick();
   /** The dispatched action, reused: its `match` is the scratch, which the bus copies on a change. */
-  const action = { match: scratch, type: 'match/update' } as const;
+  const action = { aim, match: scratch, type: 'match/update' } as const;
   // spec: docs/specs/ui/hud.md#events
   // The HUD's events, derived here from tick to tick (ADR 0040): the HUD never follows a per-tick value.
   const events = createHudEvents(bus.emit);
@@ -33,10 +35,11 @@ export const createMatchHudFeed = ({
         report,
         bus.getState().match,
         playerList,
-        hudFeed(report)
+        hudFeed(report),
+        aim
       );
       bus.dispatch(action);
-      events.tick(scratch);
+      events.tick(scratch, aim);
     }
   };
 };

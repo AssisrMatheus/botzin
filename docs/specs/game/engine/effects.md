@@ -37,6 +37,9 @@ how an effect looks and moves once started; the scene decides when one starts.
 - The decals' per-frame clock (`decals.ts` `age`, `decal-queue.ts` `pace`) is an `MsClock` instance, not a `{ ms: 0 }`
   literal: V8 shares one hidden class among all one-key `ms` literals, and the UI's tailwind-merge makes
   `{ ms: scaleMargin() }`, which tags the field so each double written to it is a new heap number (T-415).
+- A projectile's shape handle (`acquireProjectile`'s `{ place, release }`) is made once per pooled projectile visual with
+  the pool (`projectileHandles`), not per shot: the driver's `place` calls `place` every frame, and with a new object
+  per shot a collection threw `place`'s optimised code away, so the next shot ran it in Sparkplug (T-419).
 
 ## The trigger queue, drained once per frame
 

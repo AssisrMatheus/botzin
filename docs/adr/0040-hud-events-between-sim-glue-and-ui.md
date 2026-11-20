@@ -1,6 +1,6 @@
 # 0040. HUD events between the sim glue and the DOM UI
 
-- **Status:** Proposed (re-architect, T-413, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); awaits the owner
+- **Status:** Proposed (re-architect, T-413, 2026-11-19); independent review done (T-415 validator, 2026-11-20, `work/t-415/validator.md`: recommends Accept); amended by T-421 (2026-11-20: the aim moves from bus state to `aim/set`); awaits the owner
 - **Date:** 2026-11-19
 
 ## Context
@@ -44,16 +44,23 @@ What exists:
    | `clock/set`          | `remainingMs` (`null`: no turn clock)     | the clock is not the countdown of the tick before (turn start, the shot's 1 s) |
    | `weapon/name-shown`  | `weapon`, `holdMs`                        | the mounted weapon's name is due (`weaponNameUntilMs` moved)                   |
    | `motd/broadcast`     | `text`                                    | a server broadcast line arrives (none offline; the transport will emit it)     |
+   | `aim/set`            | `pitch`, `yaw` (radians), `durationMs`    | the shown aim (one decimal) changes or comes to rest; another bot; first tick  |
 
    A sender reuses one object per event type (no allocation per tick); a listener copies what it keeps.
 
-3. **State that changes rarely stays bus state.** Scores, the tray, the client lines, the phase, the aim (whose bus
-   state changes only when its one-decimal text would, `hud-same.ts`) reach their containers through
-   `createBusSignal`/`createBusSignalWhere`. Only values with a known timed course travel as events.
+3. **State that changes rarely stays bus state.** Scores, the tray, the client lines and the phase reach their
+   containers through `createBusSignal`/`createBusSignalWhere`. Values with a known timed course travel as events. The
+   aim (T-421) is neither: the player's mouse turns it by any amount on any tick, so it has no timed course, and as
+   state it was replaced at tick rate while the bot turned. It travels as `aim/set`, emitted only when the text the HUD
+   shows (one decimal per axis) changes, once more with the exact value when it comes to rest, and at once
+   (`durationMs` 0) for a new active bot and on the first tick. Pitch and yaw left `MatchHud`; the last tick's aim is
+   `bus.live.pitch` and `bus.live.yaw` for a container mounted mid-match.
 4. **The element tweens between the two states an event names, on its own clock**, through `@botzin/ui/motion`
    (anime.js): the power bar from `from` to `to` over `durationMs`, linear, then holds; the clock from `remainingMs` to
-   0, linear, then holds; the weapon name held for `holdMs` then hidden (`--game-ease-state`). The next event sets the
-   exact resting value, so drift between the UI's clock and the sim's never accumulates past one event.
+   0, linear, then holds; the weapon name held for `holdMs` then hidden (`--game-ease-state`); the aim from the value it
+   shows to the event's over `durationMs` (the one tick the change took), linear, the heading the short way round. The
+   next event sets the exact resting value, so drift between the UI's clock and the sim's never accumulates past one
+   event.
 5. **Containers subscribe with `onBusEvent`** (`shell/bus-signals.ts`), which removes the listener with the owner. A
    container mounted mid-match starts from one read of `bus.live` (the last tick's values), never from a subscription
    to it.
@@ -69,13 +76,21 @@ What exists:
   same per-tick subscription in another place.
 - **A ping-pong charge** (the owner's example said "ping-pong style") lost to the original: the charge clamps at 1 and
   holds (`image.rs`, `bin:0x432bc0`); the tween module keeps `alternate` for a weapon whose rule needs it.
-- **Events for the aim** lost for now: its rotation has no known end (holding a key turns until released, and the limits
-  are not in the HUD values), so a tween would extrapolate (INV-UI-001); its bus state already changes only when its
-  text does.
+- **The aim as bus state (T-413)** lost (T-421): a turning bot replaced the bus match at tick rate, the per-tick update
+  the owner ruled out. **A turn-start event with a rate, tweened toward the pitch limit** (the T-421 draft) lost: the
+  sim's look rule has no rate and no yaw limit. `Player::updateMove` adds each `Move`'s pitch and yaw and clamps the
+  pitch only, to the datablock's `minLookAngle`/`maxLookAngle` (`packages/sim/src/player_physics.rs` `look`,
+  `bin:0x4ac670`); the yaw wraps. The `Move` angles are mouse motion summed per tick (`scenes/match/controls.ts`
+  `mouseMove`, `sample`; the original's `getMouseAdjustAmount`), so a turn's rate changes from tick to tick, and a tween
+  toward a limit would run past where the bot stops (INV-UI-001). `aim/set` tweens between two ticks' values, both
+  known.
 
 ## Consequences
 
-- The HUD never subscribes to a per-tick value; `bus.live` and `subscribeLive` remain for the debug panel only.
+- The HUD never subscribes to a per-tick value; `bus.live` and `subscribeLive` remain for the debug panel and the one
+  read a container makes at mount.
+- While the player turns the bot, `aim/set` arrives on each tick whose shown tenth changes: the player's own input,
+  echoed. Nothing is emitted while the aim is still.
 - Charge and clock start events carry durations computed from the sim's rate; a sim stall (pause, a long rollback)
   leaves the UI ahead until the next event. The shell's dev pause holds the clock in its container.
 - A new HUD value with a timed course needs a new `HudEvent` member, its detector in `hud-events.ts` with a test, and a

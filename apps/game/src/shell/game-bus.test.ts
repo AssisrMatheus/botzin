@@ -207,7 +207,6 @@ describe('PureHud', () => {
         ],
         lastEvent: 'turnStarted',
         phase: 'active',
-        pitch: 0,
         playerList: true,
         power: 0.25,
         roundNum: 1,
@@ -219,8 +218,7 @@ describe('PureHud', () => {
         turnNum: 1,
         weapon: null,
         windDirection: [0, 0, 0],
-        windSpeed: 0,
-        yaw: 0
+        windSpeed: 0
       },
       type: 'match/update'
     });
@@ -261,7 +259,6 @@ describe('PureHud', () => {
       health: [],
       lastEvent: null,
       phase: 'pending',
-      pitch: 0,
       playerList: true,
       power: 0,
       roundNum: 0,
@@ -273,8 +270,7 @@ describe('PureHud', () => {
       turnNum: 0,
       weapon: null,
       windDirection: [0, 0, 0],
-      windSpeed: 0,
-      yaw: 0
+      windSpeed: 0
     } as const;
 
     bus.dispatch({ match, type: 'match/update' });

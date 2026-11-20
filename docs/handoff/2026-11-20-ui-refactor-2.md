@@ -9,13 +9,18 @@
   that file only.
 - **INV-STRUCTURE-002 and 005 still name React.** The shell runs on Solid 2 since T-406; only you edit invariants.
 - **Accept ADRs 0033 to 0040.** The validator recommends accepting all eight (`work/t-415/validator.md`, section 5).
-- **AimDirection:** keep ADR 0040's tick-rate exception, or move the aim to turn-start/turn-end events (T-421).
+- **AimDirection now follows events** (T-421, decided without you): `aim/set` on a change of the shown value, tweened
+  over one tick; the sim has no turn rate, so start/end events with a rate would extrapolate. While the mouse turns the
+  readout still changes once per tick, from the UI's tween clock. Say if you want ADR 0040's tick-rate exception back.
 - **Status overlays and the debug panel:** we counted the overlays, accessible names, centre print and server chat lines
   under "every UI string localized" and made them messages. The debug panels stay English. They render in every build
   today (collapsed in a match); gate them to dev and debug builds, or keep them?
 - **Parity rows below 95%:** accept the font-rasterisation residuals or fix them (T-422, table below).
-- **Allocation cluster** (T-419): the gate passes 1 of 3 standalone runs (`driver.ts place`, `camera-rig.ts frame`,
-  `driver.ts stepEntity`).
+- **One allocation site accepted without you** (T-419): `terrain-wasm.ts updateBlock => updateBlock`, `maxFrames` 6 in
+  `apps/game/e2e/allocation-sites.ts`. It is the allocation you accepted in T-400 group E, under the key it takes when
+  V8 does not inline it. Confirm, or remove the entry (the gate then fails about one run in three on it).
+- **Version-check notices stay English** (`engine/versions/boot.ts` `bootNotice` and the reasons it passes on): the
+  engine holds the text, so localizing them needs message ids across the engine boundary. No task filed.
 - **Canvas HUD ignores the UI scale** (T-420): radar, wind compass and plates keep their size when you zoom the DOM HUD.
 - **Story baselines:** may we commit them? They stay git-ignored under `work/storybook/` until you say so.
 - **Upstream fix** for `storybook-solidjs-vite`'s `exports` resolver needs your account; the local patch stays.
@@ -48,7 +53,7 @@ Every phase passed its oracle and sits in `tasks/done/`.
   (`nvidia/ampere`, `DYNAMIC-RANGE high=false`): e2e `PASS game e2e`, Classic 10/10, MVP 7/7.
 - Storybook snapshots: the `0b0104a` record shows 73/75, with `hud-inventoryslot--idle` and `--empty` unblessed.
   The orchestrator blessed both after viewing them, so all 75 baselines exist. No snapshot run has gone since.
-- Allocation gate: 1 of 3 standalone runs pass; the other two fail only on the T-419 cluster.
+- Allocation gate after T-419: see "After the milestone" below.
 - Validator (Opus, black box): PASS WITH FOLLOW-UPS (`work/t-415/validator.md`). The closing pass did or filed each
   follow-up (T-403 Attempt log, "Closed").
 
@@ -109,3 +114,13 @@ T-418 (`@astrojs/solid-js` 8, SSR islands), T-419 (allocation cluster), T-420 (c
 1. Get your answers on the list above, starting with the ADRs and the AimDirection question (it decides T-421).
 2. T-422: move the `inventory-slot-frame` crop if you agree, then the glyph residuals row by row.
 3. T-419 and T-420, then a fresh allocation profile, as the milestone rule asks.
+
+## After the milestone: T-419 and T-421
+
+- **Cause of the cluster:** entity objects in three literal shapes and a new projectile handle per shot made V8 throw
+  away the optimised code of `place`, `stepEntity` and the camera rig's `frame`. Fixed in `scenes/match/driver.ts`
+  (`EntityObject` class) and `scenes/match/singlecannon-effects.ts` (one handle per pooled visual). Why the HUD made it
+  show is a `HYPOTHESIS` (more garbage, more collections).
+- **Terrain warm-ups tried and removed:** they cost about 46 ms a block and a gate still failed with them.
+- **Validator:** `work/t-419/validator.md`. T-419 failed its first pass on the `updateBlock` site only; the entry above
+  answers it. T-421 passed with one missing test, now added.

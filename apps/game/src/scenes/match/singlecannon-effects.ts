@@ -1090,9 +1090,46 @@ export const loadSingleCannonEffects = async ({
     }
   };
 
+  /**
+   * Each projectile visual's handle, made once with the pool: a shot gets its visual's handle, never a new object. The
+   * driver's `place` calls `place` every frame; a new object with new closures per shot gave that call a new target at
+   * every shot, and a collection that cleared the last one let the next shot deoptimise `place` (T-419).
+   */
+  const projectileHandles = projectileVisuals.map((visual) => ({
+    /**
+     * Puts the shape at `position` turned to fly along `forward` (Torque axes): `createOrientFromDir` of
+     * `Projectile::interpolateTick` (`projectile.cc:900`).
+     */
+    place: (position: Vec3, forward: Vec3) => {
+      direction[0] = forward[0];
+      direction[1] = forward[1];
+      direction[2] = forward[2];
+      orientFromDirection(direction, basisI, basisK);
+      setTorqueBasis(
+        visual.holder.matrix,
+        basisI,
+        direction,
+        basisK,
+        unit,
+        position
+      );
+      visual.holder.matrixWorldNeedsUpdate = true;
+      visual.holder.visible = effectsParams.shapes;
+      // `toScene` without its array (T-158): Torque `(x, y, z)` is scene `(x, z, -y)`.
+      visual.light.set(position[0], position[2], -position[1]);
+    },
+    /** Gives the shape back to the pool. */
+    release: () => {
+      visual.busy = false;
+      visual.holder.visible = false;
+      visual.holder.removeFromParent();
+    }
+  }));
+
   /** A projectile's shape, or `undefined` when all are taken; the shape is a child of the effects' group. */
   const acquireProjectile = () => {
-    const visual = projectileVisuals.find((candidate) => !candidate.busy);
+    const at = projectileVisuals.findIndex((candidate) => !candidate.busy);
+    const visual = projectileVisuals[at];
 
     if (visual === undefined) {
       return undefined;
@@ -1107,36 +1144,7 @@ export const loadSingleCannonEffects = async ({
       visual.player.apply(visual.activateIndex, clipClock, true);
     }
 
-    return {
-      /**
-       * Puts the shape at `position` turned to fly along `forward` (Torque axes): `createOrientFromDir` of
-       * `Projectile::interpolateTick` (`projectile.cc:900`).
-       */
-      place: (position: Vec3, forward: Vec3) => {
-        direction[0] = forward[0];
-        direction[1] = forward[1];
-        direction[2] = forward[2];
-        orientFromDirection(direction, basisI, basisK);
-        setTorqueBasis(
-          visual.holder.matrix,
-          basisI,
-          direction,
-          basisK,
-          unit,
-          position
-        );
-        visual.holder.matrixWorldNeedsUpdate = true;
-        visual.holder.visible = effectsParams.shapes;
-        // `toScene` without its array (T-158): Torque `(x, y, z)` is scene `(x, z, -y)`.
-        visual.light.set(position[0], position[2], -position[1]);
-      },
-      /** Gives the shape back to the pool. */
-      release: () => {
-        visual.busy = false;
-        visual.holder.visible = false;
-        visual.holder.removeFromParent();
-      }
-    };
+    return projectileHandles[at];
   };
 
   /**

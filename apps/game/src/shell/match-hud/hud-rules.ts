@@ -41,6 +41,19 @@ export const aimDirection = (yaw: number): number =>
   180 - (Math.atan2(Math.sin(yaw), Math.cos(yaw)) * 180) / Math.PI;
 
 /**
+ * The heading change from `from` to `to` the short way round, in (-pi, pi]: a tween between two headings turns this
+ * way, so the direction box never sweeps the long way across its wrap (T-421).
+ * @param from the heading shown, radians
+ * @param to the new heading, radians
+ * @returns the signed change, radians
+ */
+export const aimTurn = (from: number, to: number): number => {
+  const change = to - from;
+
+  return Math.atan2(Math.sin(change), Math.cos(change));
+};
+
+/**
  * The leaderboard's rows from the snapshot's client lines (`PlayerListGui::update`, `playerList.gui:105-117`, through
  * `player-list.ts` `playerListRows`): team 1's rows in its colour.
  * @param clients the client lines
