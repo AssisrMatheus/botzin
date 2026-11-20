@@ -191,3 +191,13 @@ dynamic-resolution controller and its trace, the frame cap in the engine loop, `
 --mixes`. Narrow real-GPU smoke 8/8 PASS; the temporal family now draws the scene once per frame (it drew twice).
 READY FOR VALIDATION; details, questions and the unverified list in
 [`T-456`](T-456-modern-resolve-and-resolution.md).
+
+### T-459 (re-architect, 2026-11-20)
+
+Reflections built: the reflection hook on every liquid surface (lava excluded), the sky cube source over the map's
+Classic sky, the linear and depth-pyramid marches in one reduced-scale pass, the planar fallback at `ultra`, and (owner
+addition) reflective shape and interior materials by an authored class table with sky cube at `low` to `high` and the
+shared march at `ultra`; `reflections` levers, `?feature=reflect` with its frame check. Narrow real-GPU smoke 10/10 PASS
+(frame on minus classic: +0.02, +0.17, +0.38, +0.98 ms). READY FOR VALIDATION; details, shared files and the
+unverified list in [`T-459`](T-459-modern-reflections.md).
+

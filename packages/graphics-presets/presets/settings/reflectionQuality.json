@@ -1,12 +1,18 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": [
+    "classic",
+    "low",
+    "medium",
+    "high",
+    "ultra"
+  ],
   "cite": {
     "classic": "The original's water reflection: docs/research/sky-water.md",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+    "high": "T-459 measured (feature:reflect, 2560x1440, RTX 3070, docs/modern-rendering/reflections.md#reflections-as-built-t-459): pyramid march 64 at 0.5 (QuadMesh 0.18 ms, pyramid about 0.09 ms); frame +0.38 ms",
+    "low": "T-459 measured (feature:reflect, 2560x1440, RTX 3070, docs/modern-rendering/reflections.md#reflections-as-built-t-459): sky cube 32 only; frame GPU p50 on-minus-classic +0.02 ms",
+    "medium": "T-459 measured (feature:reflect, 2560x1440, RTX 3070, docs/modern-rendering/reflections.md#reflections-as-built-t-459): linear march 12 steps at 0.5 (QuadMesh 0.085 ms, pre-pass 0.021 ms); frame +0.17 ms",
+    "ultra": "T-459 measured (feature:reflect, 2560x1440, RTX 3070, docs/modern-rendering/reflections.md#reflections-as-built-t-459): pyramid march 128 at 1 with the reflective materials (QuadMesh 0.61 ms), planar at 0.5 (0.02 ms), pyramid at full scale; frame +0.98 ms"
   },
   "control": "dropdown",
   "id": "reflectionQuality",

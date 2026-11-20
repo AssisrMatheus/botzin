@@ -121,7 +121,9 @@ const rig = (events: Events, failing?: Failing) => {
 
       return 'none' as const;
     },
-    objects: [new Object3D()]
+    objects: [new Object3D()],
+    /** Fake: the reflection parts (T-459). */
+    reflections: { sky: [], surfaces: [] }
   };
   /** Fake: group. */
   const group = (name: string) => {
@@ -212,6 +214,11 @@ const rig = (events: Events, failing?: Failing) => {
           sunDirection: [0, 0, 1]
         },
         pipeline: {
+          /** Fake: the reflection feature (T-459); attaching returns its detach. */
+          reflections: {
+            /** Fake: attach, returning its detach. */
+            attach: () => () => undefined
+          },
           /** Fake: setFeatures. */
           setFeatures: (next: unknown) => {
             features.push(next);

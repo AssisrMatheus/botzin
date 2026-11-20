@@ -1,6 +1,7 @@
 # Reflections
 
-> **Status:** Planned
+> **Status:** Built (T-459): every Reflection quality level, the water hook and the reflective materials. Measured values
+> in [Reflections as built](#reflections-as-built-t-459).
 
 What the water reflects, and how, on each tier; and whether anything other than water reflects. The water's own
 shading (its colour, transparency and the original's environment map) is Classic's, ported in T-087
@@ -47,7 +48,7 @@ one thing screen space cannot show: hills above the top of the screen reflected 
 | Screen-space march in the water shading, linear steps                   | **`medium`**                      | 12 to 16 steps per water pixel at reduced resolution; the published water example is 2 ms at 1080p on a 2012 laptop GPU with 25 steps (`mcguire-2014-ssrt`)                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Screen-space march over a min/max depth pyramid                         | **`high`, `ultra`**               | The reference's method. Cell-sized steps make long rays cheap and exact at pixel level (`stachowiak-2015-sssr`, `cap-*`)                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Direction-indexed reflection cube cache                                 | Deferred                          | The reference's way to make the result stable and pre-filtered without temporal AA. It adds a cube, a mip chain and a scatter-write compute pass; worth it only if the per-pixel march is noisy on the spatial tiers. Measured first, then decided                                                                                                                                                                                                                                                                                                                      |
-| Planar reflection (`reflector()`)                                       | **`ultra`, as the miss fallback** | A full extra scene render per frame (`three-reflector` `ReflectorNode.js:486-537`); UE reports 1.7 ms in a small mobile map and 23 ms in an open world (`ue-planar-docs`). The MVP map is small and low-poly, so it is affordable at half resolution with reduced content on the top tier                                                                                                                                                                                                                                                                               |
+| Planar reflection (`reflector()`)                                       | **`ultra`, as the miss fallback** | A full extra scene render per frame (`three-reflector` `ReflectorNode.js:458-612` in r187, was `:486-537`); UE reports 1.7 ms in a small mobile map and 23 ms in an open world (`ue-planar-docs`). The MVP map is small and low-poly, so it is affordable at half resolution with reduced content on the top tier                                                                                                                                                                                                                                                                               |
 | `ssr()` post pass (`SSRNode`)                                           | Not for water                     | It works on an opaque G-buffer, skips non-metals unless told otherwise, and needs metalness and roughness attachments the materials do not have (`three-ssr`). Water is drawn transparent, after the opaque pass                                                                                                                                                                                                                                                                                                                                                        |
 | World-space mirror ray per pixel, shaded from probes (`heckel-gi-2026`) | Not chosen                        | One reflected ray per pixel against the scene, lit at the hit by the sun and the GI probes, the sky on a miss, weighted by Schlick Fresnel and `( 1 - roughness )^2`. It shows what is off screen, but it is per-frame ray tracing for a reflection, which the owner's rule excludes (screen space first; rays only for GI, low ray counts and bakes, 2026-11-17, [`index.md`](index.md)). The published form also has one bounce and no roughness blur (its author: "NOT GGX roughness blur or a full rough BRDF"). Off-screen content stays the planar fallback's job |
 | `ssr()` for other surfaces                                              | Not now                           | Nothing in the maps is glossy. Revisit if a map adds ice or wet stone, as an `ultra` option                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -130,7 +131,7 @@ job ([`compute-and-threads.md`](compute-and-threads.md)), one dispatch per level
 0.1 ms (`cap-*`, frame3532 pass 8, drawn there as 12 full-screen draws).
 
 **The planar fallback (`ultra`).** `reflector( { resolutionScale, bounces: false } )` on the water's plane
-(`three-reflector` `ReflectorNode.js:59-71`). Its render is reduced: terrain and static props only, through a
+(`three-reflector` `ReflectorNode.js:59-71`; r187: the options at `:64-72`, the render at `:595`). Its render is reduced: terrain and static props only, through a
 dedicated camera layer; no bots, particles or water; shadows not re-sampled (its materials read the same shadow
 maps, rendered once). Because it serves misses only, its resolution can be low: 0.5 is the starting point.
 
@@ -159,9 +160,11 @@ in the reference frames.
 
 ### Code sketch
 
-The linear `screen` march as a TSL function the reflection pass evaluates per pixel. Written against the installed
-r186 API; not run. `getViewPosition` and `getScreenPosition` are r186's (`three-pp-utils`
-`PostProcessingUtils.js:18-117`).
+The linear `screen` march as a TSL function the reflection pass evaluates per pixel. Written against r186 and not run;
+the built pass is `features/reflections.ts` (below). r187 correction (T-459): `getViewPosition` and `getScreenPosition`
+are at `PostProcessingUtils.js:33` and `:64` in r187, and both take the screen position in texture axes (`v` down);
+inside a compute or quad pass the camera nodes (`cameraProjectionMatrix`) are not the scene camera's, so the built
+pass reads its own render-group matrices.
 
 ```ts
 import {
@@ -304,3 +307,123 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 3. **Pyramid equals linear.** On a static frame, `screen-hiz` with a high iteration cap and `screen` with 128 steps
    agree on hit or miss for at least a stated fraction of water pixels.
 4. **Classic.** The water's Classic readback is within 1 LSB with the feature module loaded and the preset Classic.
+
+## Reflective materials
+
+Owner addition (2026-11-20, with the correction the same day): metal, glass and other glossy surfaces reflect too, and
+the original's lack of reflection data must not leave them matte.
+
+**What the original says.** Almost nothing. Of the 138 DTS materials in the converted shapes, 136 set `NeverEnvMap`
+(flag bit 64, `extras.dts.dtsFlags` of each `work/converted/data/shapes/**/*.glb`, T-459 scan); the two that do not are
+the whale (`wale`) and one bot debris skin (`skins\base.lmale`). The converter drops the reflectance and reflection-amount
+arrays (`tooling/dts-to-gltf/src/shape.ts`, "not converted"), and the interiors carry no environment-map field. The
+port's Classic shapes draw no environment map today, so Classic draws none, exactly as before.
+
+**The rule.** The flag is a hint, not the gate. Each material is classed by its name (the texture it shows) through an
+authored table; an unnamed DTS material the original leaves env-mapped falls in `env-mapped`; translucent, additive,
+subtractive and self-illuminated materials (effects, glows) never reflect; everything else is matte. These are **this
+port's Modern look values, not facts about the original**, chosen by viewing the textures (T-459 contact sheet of the bot,
+weapon, station, plate, bridge and ship textures). Each class has a lever for its amount and its blur.
+
+| Class               | Materials                                                                              | Amount | Roughness | Why                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------- | ------ | --------- | ----------------------------------------------------------------------- |
+| `painted-metal`     | the bots (`player`, `BOT_G202`), weapons, drones, pickups, `dirigible`                 | 0.25   | 0.35      | clean painted metal panels with bare trim                               |
+| `plated-metal`      | `metalplate1/3/4/5`, `station`, `METWALL*`, `MRC_METWALL*`, `WALL_METAL_GREY`, `RIVETBOX`, `GROUND_METAL_01`, `GROUND_GRID`, `METAL_PLATEDARK`, `METAL_STITCH`, `METSUP01`, `M_BARRELSIDE` | 0.30   | 0.25      | smooth plates and panels                                                |
+| `painted-structure` | `pipe1`, `platform`, `chimney`, `CONTAINER_BROWN`                                      | 0.12   | 0.55      | dull scuffed paint over metal                                           |
+| `worn-metal`        | `ironbridge`, `steelship`, `metalplate2`, `metalrods`, `RUSTY_PLATES`, `CRUSTDOOR2`, `OLDPAINT1`, weapon `debris` | 0.04   | 0.85      | rust and weathering: nearly matte                                       |
+| `glass`             | `WIND-OWA`, `WIND-OWB`, `WINDOWS_METAL_GREEN`                                          | 0.60   | 0.05      | window panes; transparency untouched (the term only adds light)         |
+| `env-mapped`        | DTS materials without `NeverEnvMap` and no row (`wale`, `skins\base.lmale`)             | 0.20   | 0.30      | the original's own hint: a wet or painted sheen                         |
+| `matte`             | rock, wood, bones, foliage, brick, concrete, terrain, effects                          | 0      | —         | hand-painted diffuse                                                    |
+
+The term is `F x amount x reflection( R, roughness )` added to the lit colour before the fog, with Schlick `F0 = 0.04`
+(paint and glass): head-on a `painted-metal` surface adds 1 % of what it reflects and at grazing angles 25 %, so nothing
+reads as chrome. A self-fogging interior fades the term by its per-vertex haze like its lit colour.
+
+**Per level.**
+
+| Level     | Water                                   | Reflective materials                                                    |
+| --------- | --------------------------------------- | ----------------------------------------------------------------------- |
+| `classic` | T-205's original                        | none (the original's look)                                              |
+| `low`     | sky cube                                | sky cube                                                                |
+| `medium`  | linear march, sky fallback              | sky cube                                                                |
+| `high`    | pyramid march, sky fallback             | sky cube                                                                |
+| `ultra`   | pyramid march, planar fallback          | pyramid march (the water's pass), sky fallback                          |
+
+Screen space on materials only at `ultra`: the options table above keeps `ssr()` for other surfaces as an `ultra`
+option, and it reuses the water's pass rather than adding one. The pre-pass marks the opaque pixels to march in its
+normal target's alpha; the pass marches them from their own point and normal. Cost: see the measured table below.
+
+## Reflections as built (T-459)
+
+**The hook.** `world/liquid-reflection.ts` defines `LiquidReflection` (`radiance( R, roughness )`, `fresnelF0`,
+`roughness`) and `ReflectiveSurface`. `createWater` keeps its Classic colour node and exposes `reflection.setReflection`:
+no hook puts that very node back; a hook adds `F x radiance` (Schlick at the hook's F0, the flat surface's up normal) in
+the linear domain, times the coverage, the Classic haze's `1 - haze` (0 haze under the Modern fog, which fogs the whole
+output) and the eye-above flag. Water and acid reflect; lava does not (`liquidReflects`, a Modern look choice).
+
+**The feature.** `features/reflections.ts`, owned by the pipeline (`pipeline.setReflections`, the graphics settings'
+`reflections` step after `frame`; a scene attaches its surfaces and sky with `pipeline.reflections.attach`):
+
+- **Sky source.** `createSkyCube( size, far )`: a half-float `CubeRenderTarget` with mips and a `CubeCamera` that sees
+  only layer 29, which the attached sky objects join (the map's Classic `sky.group`; the feature scene's dome). It
+  renders on the level's first frame and every `skyRefreshFrames` frames. The sky phase hands its own cube through the same
+  `SkyCubeSource` shape.
+- **The march pass.** A `QuadMesh` into a half-float target at `reflections.scale` of the scene pass. Per pixel it
+  intersects the view ray with the plane of the first reflecting surface (view space, render-group uniforms written
+  once a frame from the camera), rejects it behind the opaque depth, reflects it, cuts it at the near plane, projects
+  start and end, and marches: `screen` takes `maxSteps` jittered steps with one bisection; `screen-hiz` walks the
+  `depthPyramid` input cell by cell (one level finer on an overlap, one coarser on a miss; the hit thickness grows with
+  distance, `thickness` metres at 10 m). A hit reads the scene pass's own colour texture, which still holds last frame's
+  image while the water draws, at the hit reprojected through last frame's view-projection. It writes the colour and a
+  weight (top/bottom `edgeFade`, sides `edgeFadeX`, the ray's last fifth); alpha -1 marks no visible water. The CPU twins
+  are `reflection-march.ts`.
+- **When it runs.** A driver node in the water's and the reflective materials' graphs runs the cube and the pass once a
+  frame, only while the scene pass is the render target (the pre-pass builds the same materials and must not trigger
+  it). Like r187's reflector, it renders nested inside the scene pass; the pre-pass and pyramid it reads draw first.
+- **The water's read.** An occlusion-aware bilinear fetch of the pass at the fragment (texels without water left out),
+  mixed over the fallback by the hit weight: the sky cube along `R` at `roughness x (levels - 1)`, or at `ultra` the
+  planar `reflector( { bounces: false, resolutionScale: planarScale } )` on the water plane.
+- **Materials.** `stack/material-reflection.ts`: the shape (`ShapeMaterial`) and interior (`LightmappedMaterial`)
+  materials register by class; while a level is built their `setupLighting` result gains the term and their program key
+  a suffix (empty in Classic, so the Classic programs are unchanged). The class uniforms follow the levers once a frame.
+
+**Levers (`reflections` group).** `edgeFade` 0.1, `edgeFadeX` 0.03, `maxDistance` 150, `thickness` 0.4, `fresnelF0`
+0.02, `roughness` 0, `skyRefreshFrames` 30, `materialAmount` 1, and an amount and a roughness per material class (the
+table's values).
+
+**Not built.** The direction-indexed cube cache (deferred by the options table); velocity-based reprojection (the
+camera reprojection is exact for static geometry, moving objects lag one frame); a per-surface plane (the march uses the
+first reflecting surface's height: a map with water at two heights reflects correctly only on that one, the other falls
+back to its fetch); the planar pass's reduced content (it renders the whole scene but the water); fog on the march hit
+beyond what the scene colour holds; puddles (rain maps, `time-of-day-weather.md`).
+
+**Measured (T-459).** `?feature=reflect`, pose `low`, 2560x1440, RTX 3070 (`nvidia/ampere`), 240 frames per level in
+one page (`work/t-459/run2/feature-reflect/perf.<level>.json`), GPU frame p50 against `classic` (0.358 ms); copied into
+`reflectionQuality.json`'s cites:
+
+| Level    | Frame p50 | On minus classic | Main passes (p50)                                                              | Budget (above) |
+| -------- | --------- | ---------------- | ------------------------------------------------------------------------------ | -------------- |
+| `low`    | 0.377 ms  | +0.02 ms         | the sky cube's refresh (every 30 frames)                                        | 0              |
+| `medium` | 0.523 ms  | +0.17 ms         | march 0.085 ms (12 steps, 0.5 scale), pre-pass 0.021 ms                         | 0.2 ms         |
+| `high`   | 0.742 ms  | +0.38 ms         | march 0.179 ms (64 iterations, 0.5), pyramid about 0.09 ms, pre-pass 0.021 ms   | 0.4 ms         |
+| `ultra`  | 1.335 ms  | +0.98 ms         | march with materials 0.606 ms (128, full scale), planar 0.019 ms, pyramid and pre-pass at full scale | 1.0 ms |
+
+Every level is inside the page's budget. At `ultra` the march runs at full scale for the water and the marked
+reflective pixels together, so the material reflections cost no extra pass; the frame's largest share is the full-scale
+march itself. The planar pass is cheap here (a small scene) and grows with the map's content.
+
+The frame checks (`check.<level>.json`): the pole's mirror run ends at row 286 (`medium`), 291 (`high`, `ultra`) against
+the predicted 292 of 540; no black pixel in the bottom and side bands (darkest 59 to 70); the reflective sphere gains
+1.4 to 2.1 levels and the glass pane 9.3 to 14.0 levels of luma against the same frame with `materialAmount` 0, none in
+Classic. Frames viewed: the mirror images sit under their objects, the sky fallback has no edge band, `medium` shows the
+12-step march's dither along the shore line.
+
+## Covers
+
+- `apps/game/src/render-kit/world/liquid-reflection.ts` the reflection hook of a liquid surface
+- `apps/game/src/render-kit/stack/features/reflection-params.ts` the setup per level, the plan, the levers, the class tuning
+- `apps/game/src/render-kit/stack/features/reflection-march.ts` the CPU marches, the pyramid and the mirror arithmetic
+- `apps/game/src/render-kit/stack/features/reflections.ts` the sky cube, the march pass, the hooks and the feature
+- `apps/game/src/render-kit/stack/features/reflective-materials.ts` the authored reflective-material table
+- `apps/game/src/render-kit/stack/material-reflection.ts` the reflective materials' term and the pre-pass marker
+- `apps/game/src/scenes/match/validation/features/reflect.ts` the reflection feature scene and its frame check

@@ -23,6 +23,10 @@ import type { FrameView } from './features/frame-view.ts';
 import type { ResolveTunables } from './features/resolve.ts';
 
 import {
+  type ReflectionSetup,
+  reflectionSetupOf
+} from './features/reflection-params.ts';
+import {
   type ShadowTuning,
   type SunShadowParams,
   sunShadowParamsOf
@@ -51,6 +55,8 @@ export type GraphicsTarget = {
   readonly setFog?: (fog: FogSetup) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
+  /** The water and material reflections of the resolved Reflection quality (T-459), where the target has them. */
+  readonly setReflections?: (setup: ReflectionSetup) => Error | undefined;
   /** The resolve and render scale (T-456), where the target has them. */
   readonly setResolve?: (
     setup: ResolveSetup,
@@ -114,7 +120,7 @@ export const createGraphicsSettings = ({
 
   /**
    * The parts a resolved choice applies to the target, in order: the features (bloom), the frame backbone
-   * (`frameSetupOf`, T-453), the sun shadow after it (its contact shadows read the pre-pass the frame built, T-454), the
+   * (`frameSetupOf`, T-453), the reflections over it (T-459), the sun shadow after it (its contact shadows read the pre-pass the frame built, T-454), the
    * Modern fog (T-455), the resolve and render scale (T-456).
    */
   const steps: readonly {
@@ -134,6 +140,11 @@ export const createGraphicsSettings = ({
       /** The frame backbone. */
       apply: ({ params }) => target.setFrame?.(frameSetupOf(params)),
       id: 'frame'
+    },
+    {
+      /** The water and material reflections (T-459), after the frame whose pre-pass and pyramid they read. */
+      apply: ({ params }) => target.setReflections?.(reflectionSetupOf(params)),
+      id: 'reflections'
     },
     {
       /** The sun's real-time shadow. */

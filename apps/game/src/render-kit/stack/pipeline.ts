@@ -38,6 +38,11 @@ import {
   VIEW_INPUT
 } from './features/frame-view.ts';
 import { prePassFeature } from './features/pre-pass.ts';
+import {
+  type ReflectionSetup,
+  reflectionTuning
+} from './features/reflection-params.ts';
+import { createReflections } from './features/reflections.ts';
 import { FEATURES } from './features/registry.ts';
 import {
   createResolve,
@@ -191,6 +196,20 @@ export const createPipeline = ({
     now: () => performance.now()
   });
   const pipeline = new RenderPipeline(renderer);
+  // The water and material reflections (T-459): nothing in Classic; a level's instance is retired like any feature.
+  const reflections = createReflections(
+    {
+      camera,
+      inputs,
+      renderer,
+      scene,
+      /** The current scene pass. */
+      scenePass: () => chain.feature.scenePass
+    },
+    (old) => {
+      retired.push(old);
+    }
+  );
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
   // `output` stage, so a stage in the `display` slot sees display-referred values.
@@ -391,6 +410,8 @@ export const createPipeline = ({
           }),
       // Only listed while built, so the Classic description is unchanged (T-454).
       ...(sunShadows === undefined ? {} : { shadows: sunShadows.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-459).
+      ...(reflections.active() ? { reflections: reflections.describe() } : {}),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
       ...(contributions.list().length > 0
         ? { lightingContributions: contributions.list() }
@@ -398,6 +419,7 @@ export const createPipeline = ({
     }),
     /** Frees the pass target, the pipeline quad and the stage nodes. */
     dispose: () => {
+      reflections.dispose();
       pipeline.dispose();
       for (const old of retired) old.dispose();
       retired = [];
@@ -434,8 +456,21 @@ export const createPipeline = ({
       ...(resolve === undefined ? {} : { resolve: resolve.ownedResources() }),
       ...(sunShadows === undefined
         ? {}
-        : { 'sun-shadows': sunShadows.ownedResources() })
+        : { 'sun-shadows': sunShadows.ownedResources() }),
+      ...(reflections.active()
+        ? { reflections: reflections.ownedResources() }
+        : {})
     }),
+    /**
+     * The reflection feature (T-459): a scene attaches its liquid surfaces and sky objects (`attach`, returns the
+     * detach); `describe` reads the level built now.
+     */
+    reflections: {
+      attach: reflections.attach,
+      describe: reflections.describe,
+      /** The live `reflections` tuning the built level reads (the levers write the same record). */
+      tuning: () => reflectionTuning
+    },
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
       const failure = contributions.remove(id);
@@ -672,6 +707,13 @@ export const createPipeline = ({
       output.toneMapping = settings.toneMapping;
       rebuild();
     },
+    /**
+     * Builds the water and material reflections of a resolved Reflection quality level (T-459) at a frame boundary,
+     * after `setFrame` (the march reads the pre-pass and the pyramid it builds): Classic sets no hook, the step cap is
+     * live, any other change builds the new level and retires the old after a frame.
+     */
+    // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
+    setReflections: (next: ReflectionSetup) => reflections.set(next),
     /**
      * Applies a resolved setup's resolve and render scale (T-456) at a frame boundary: the scene pass's samples (in place,
      * with the additive pass that shares its depth), the `resolve` stage when its graph changes (the old one freed after

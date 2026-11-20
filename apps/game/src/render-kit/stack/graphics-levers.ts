@@ -16,6 +16,11 @@ import type { EngineLevers } from '../../engine/engine.ts';
 import type { GraphicsSettings } from './graphics-settings.ts';
 
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
+import {
+  reflectionLevers,
+  type ReflectionTuning,
+  reflectionTuning
+} from './features/reflection-params.ts';
 import { DEFAULT_TUNABLES } from './features/resolve.ts';
 import {
   shadowLevers,
@@ -276,8 +281,26 @@ export const bindGraphicsLevers = (
           ) as Parameters<typeof binder.bind<typeof shadowLevers.spec>>[1]
         );
   const unbindResolve = bindResolveLevers(binder, settings);
+  // The `reflections` group (T-459): the water and material reflections' look values, read once a frame by the built level.
+  const unbindReflections = binder.bind(
+    reflectionLevers,
+    Object.fromEntries(
+      Object.keys(reflectionLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => reflectionTuning[key as keyof ReflectionTuning],
+          /** Writes the value; the next frame reads it. */
+          write: (value: unknown) => {
+            reflectionTuning[key as keyof ReflectionTuning] = Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof reflectionLevers.spec>>[1]
+  );
 
   return () => {
+    unbindReflections();
     unbindResolve();
     unbindGraphics();
     unbindFrame();

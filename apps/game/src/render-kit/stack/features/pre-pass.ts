@@ -6,10 +6,11 @@
 // spec: docs/modern-rendering/frame.md#the-pre-pass
 import type { Camera, Renderer, Scene } from 'three/webgpu';
 
-import { mrt, normalView, pass } from 'three/tsl';
+import { mrt, normalView, pass, vec4 } from 'three/tsl';
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
+import { reflectiveMarker } from '../material-reflection.ts';
 import { releaseRenderObjectsOf } from './render-objects.ts';
 
 /** What the pre-pass is built with. */
@@ -29,8 +30,9 @@ export const prePassFeature = {
   ) => {
     let scale = params.scale;
     const prePass = pass(scene, camera, { samples: 0 });
-    // MRT `output` is the view normal: the wiring the AO node documents (r187 `GTAONode.js` header).
-    const normals = mrt({ output: normalView });
+    // MRT `output` is the view normal: the wiring the AO node documents (r187 `GTAONode.js` header). Its alpha marks
+    // the opaque pixels the `ultra` reflection march marches (T-459, `material-reflection.ts`; 0 everywhere else).
+    const normals = mrt({ output: vec4(normalView, reflectiveMarker) });
 
     prePass.name = 'pre-pass';
     // The opaque list only (r187 `PassNode.js:305` `transparent`, applied at `:922`).
@@ -63,7 +65,9 @@ export const prePassFeature = {
       /** A new scale resizes the target at the next draw (`PassNode.setResolutionScale`); nothing else changes. */
       update: (next: PrePassParams) => {
         if (!(next.scale > 0 && next.scale <= 1)) {
-          return new Error(`pre-pass scale ${String(next.scale)} is not in (0, 1]`);
+          return new Error(
+            `pre-pass scale ${String(next.scale)} is not in (0, 1]`
+          );
         }
 
         scale = next.scale;

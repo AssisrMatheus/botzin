@@ -102,6 +102,15 @@ panel's centre from a 960-pixel-wide frame and compares it with the CPU evaluato
 per channel), and checks the fog grows with distance and, under a height term, thins on the high row. Poses
 `sightline` and `valley`.
 
+`reflect` (T-459, [`reflections.md`](../../../modern-rendering/reflections.md#reflections-as-built-t-459)): a still water
+body (the Classic water material, single-texture path, no waves) under a bright camera-centred gradient dome, a lakebed,
+and a shore shelf with a red 8 m pole, a yellow box, the match's bot, a `metalplate4` sphere and a tilted `WIND-OWA` pane
+(classed by name like map materials). It attaches the water and the dome to `pipeline.reflections`. Poses `low` (eye
+2.5 m over the water) and `edges`. Its check reads a 960-pixel-wide frame: the pole's red in the water at the analytic
+mirror pixel and the end of its red run within 8 rows of the mirrored top (at the levels that march; none elsewhere), no
+black pixel and no row step above 6 levels in the bottom 6 % and the side columns of the water, and each reflective
+material's luminance against the same frame with `materialAmount` 0 (sphere at least 1 level, pane 3; none in Classic).
+
 `resolve` (T-456): the anti-aliasing worst cases against the sky, unlit so every lighting level draws them alike:
 two poles and twelve wires 1 to 6 cm thick (sub-pixel at the `far` pose), eight bars 2 to 30 degrees off the
 horizontal, a lattice of light bars, and two alpha-tested grilles of round holes (one turned 45 degrees). Poses
@@ -185,6 +194,7 @@ of its target) instead of the GPU record. `--port N` pins the dev server's port.
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
 - `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature and its frame check
+- `apps/game/src/scenes/match/validation/features/reflect.ts` the reflection feature scene
 - `apps/game/src/scenes/match/validation/features/resolve.ts` the anti-aliasing feature (T-456)
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe

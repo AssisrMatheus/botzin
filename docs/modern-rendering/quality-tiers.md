@@ -187,6 +187,12 @@ level, until it is measured inside the all-max budget.
 
 `maxSteps` is the linear march's step count at `medium` and the pyramid march's iteration cap above.
 
+Built by T-459 ([`reflections.md`](reflections.md#reflections-as-built-t-459)): every level, through the reflection hook on
+every liquid surface (lava keeps its own look) and the reflective materials of the shapes and interiors
+([`reflections.md`](reflections.md#reflective-materials)): the sky cube at `low` to `high`, and the water's pyramid march at
+`ultra`, by an authored class table (Modern look values, levers in the `reflections` group). `classic` sets no hook and
+no material term: the Classic water and shapes draw as before.
+
 ### Volumetrics ([`fog.md`](fog.md), [`volumetrics.md`](volumetrics.md)), Volumetrics quality
 
 | Parameter                            | `classic`  | `low`         | `medium` | `high`           | `ultra`           |

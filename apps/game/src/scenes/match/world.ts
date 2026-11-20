@@ -564,6 +564,8 @@ export const createMatchWorld = async (
     ...environment.objects,
     ...precipitation.map((drops) => drops.mesh)
   );
+  // T-459: the water blocks' reflection hooks and the sky the reflection cube renders (no hook while Classic).
+  scope.add(pipeline.reflections.attach(environment.reflections));
   // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
   lighting.register(terrain.mesh, { cast: true, receive: true });
   lighting.register(statics.group, { cast: true, receive: true });
