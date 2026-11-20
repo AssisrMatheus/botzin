@@ -16,6 +16,7 @@ import type { EngineLevers } from '../../engine/engine.ts';
 import type { GraphicsSettings } from './graphics-settings.ts';
 
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
+import { DEFAULT_TUNABLES } from './features/resolve.ts';
 
 /** One setting's lever declaration. */
 const leverOf = (setting: (typeof SETTINGS)[number]): LeverSpec => {
@@ -84,6 +85,116 @@ export const frameLevers = defineLevers(
 );
 
 /**
+ * The `dynamicResolution` group (T-456, dynamic-resolution.md "As built"): the controller's debug values. Not settings:
+ * the mode, the fixed scale and the target are `graphics.dynamicResolution`, `graphics.targetResolution` and
+ * `graphics.targetFps`.
+ */
+// spec: docs/modern-rendering/dynamic-resolution.md#as-built-t-456
+export const dynamicResolutionLevers = defineLevers(
+  'dynamicResolution',
+  {
+    forceStep: {
+      apply: 'live',
+      cite: 'dynamic-resolution.md oracle addition 2: renders at one step (0 = 0.5 to 5 = 1) whatever the mode; -1 hands back to the mode',
+      number: [-1, -1, 5, 1]
+    },
+    loadMs: {
+      apply: 'live',
+      cite: 'synthetic GPU milliseconds at scale 1, added to the controller sample in proportion to the pixel count (the controller trace, T-456)',
+      number: [0, 0, 40, 0.5]
+    },
+    maxStep: {
+      apply: 'live',
+      cite: 'dynamic-resolution.md "Parameters" dynamicResolution.max, as a step index',
+      number: [5, 0, 5, 1]
+    },
+    minStep: {
+      apply: 'live',
+      cite: 'dynamic-resolution.md "Parameters" dynamicResolution.min, as a step index',
+      number: [0, 0, 5, 1]
+    }
+  },
+  {
+    scope: 'presentation',
+    source: 'apps/game/src/render-kit/stack/graphics-levers.ts'
+  }
+);
+
+/** The `resolve` group (T-456, temporal-aa.md "Parameters"): the temporal nodes' baked values; a change rebuilds the stage. */
+// spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+export const resolveLevers = defineLevers(
+  'resolve',
+  {
+    currentWeight: {
+      apply: 'rebuild',
+      cite: 'temporal-aa.md aa.currentWeight: TAAU currentFrameWeight (r187 TAAUNode.js:133 default 0.025)',
+      number: [0.025, 0.025, 0.2, 0.005]
+    },
+    maxVelocityPixels: {
+      apply: 'rebuild',
+      cite: 'temporal-aa.md aa.maxVelocityPixels: maxVelocityLength (r187 TRAANode.js:112, TAAUNode.js:122 default 128)',
+      number: [128, 32, 256, 1]
+    }
+  },
+  {
+    scope: 'presentation',
+    source: 'apps/game/src/render-kit/stack/graphics-levers.ts'
+  }
+);
+
+/** Binds the `dynamicResolution` and `resolve` groups over a target that has them; returns the unbind. */
+// spec: docs/modern-rendering/dynamic-resolution.md#as-built-t-456
+const bindResolveLevers = (
+  binder: EngineLevers,
+  settings: GraphicsSettings
+) => {
+  const resolution = settings.resolution();
+
+  if (resolution === undefined) return () => undefined;
+
+  /** One controller lever. */
+  const controllerLever = (
+    key: 'forceStep' | 'loadMs' | 'maxStep' | 'minStep'
+  ) => ({
+    /** The value now. */
+    read: () => resolution.levers()[key],
+    /** Sets the value. */
+    write: (value: unknown) => {
+      resolution.setLevers({ [key]: Number(value) });
+    }
+  });
+  let tunables = { ...DEFAULT_TUNABLES };
+  /** One temporal tunable; a refused rebuild throws. */
+  const tunableLever = (key: 'currentWeight' | 'maxVelocityPixels') => ({
+    /** The value now. */
+    read: () => tunables[key],
+    /** Rebuilds the stage with the value. */
+    write: (value: unknown) => {
+      const next = { ...tunables, [key]: Number(value) };
+      const failure = settings.setResolveTunables(next);
+
+      if (failure !== undefined) throw failure;
+      tunables = next;
+    }
+  });
+  const unbindController = binder.bind(dynamicResolutionLevers, {
+    forceStep: controllerLever('forceStep'),
+    loadMs: controllerLever('loadMs'),
+    maxStep: controllerLever('maxStep'),
+    minStep: controllerLever('minStep')
+  });
+  const unbindResolve = binder.bind(resolveLevers, {
+    currentWeight: tunableLever('currentWeight'),
+    maxVelocityPixels: tunableLever('maxVelocityPixels')
+  });
+
+  return () => {
+    unbindResolve();
+    unbindController();
+  };
+};
+
+/**
  * Binds the `graphics` group over a scene's settings, and the `frame` view group over the same settings' target; a
  * value the settings refuse throws, so the registry rolls the write back.
  */
@@ -98,7 +209,8 @@ export const bindGraphicsLevers = (
       read: () => settings.view().view,
       /** Shows a view; a refused one throws. */
       write: (value: unknown) => {
-        if (!isFrameView(value)) throw new Error(`${String(value)} is not a frame view`);
+        if (!isFrameView(value))
+          throw new Error(`${String(value)} is not a frame view`);
 
         const failure = settings.setView({ ...settings.view(), view: value });
 
@@ -138,7 +250,10 @@ export const bindGraphicsLevers = (
     )
   );
 
+  const unbindResolve = bindResolveLevers(binder, settings);
+
   return () => {
+    unbindResolve();
     unbindGraphics();
     unbindFrame();
   };

@@ -84,6 +84,25 @@ export const RULES: readonly Rule[] = [
     writes: ['aa.kind']
   },
   {
+    id: 'traa-with-render-scale',
+    reason:
+      'TRAA cannot draw below output size; TAAU upscales from a fixed Target resolution below 1 (temporal-aa.md, "Modes")',
+    /** Applies the rule (see `reason`). */
+    run: (params, set) => {
+      const scale = params.get('render.scale');
+
+      if (
+        params.get('aa.kind') === 'traa' &&
+        params.get('dynamicResolution.enabled') !== true &&
+        typeof scale === 'number' &&
+        scale < 1
+      ) {
+        set('aa.kind', 'taau');
+      }
+    },
+    writes: ['aa.kind']
+  },
+  {
     id: 'gtao-needs-temporal',
     reason:
       'GTAO needs temporal accumulation; without a temporal anti-aliasing the multisample-friendly SSAO runs',

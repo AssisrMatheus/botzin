@@ -37,6 +37,9 @@ returns the scene the manager drives:
   feeds its fixed loop through the seam's `advance`, as before.
 - `activate()`: attaches the bus bindings (reset, labels, pause), the viewport subscription, the key listeners and the
   chat's gesture commands, then publishes `renderer/ready`. Nothing of the match listens or draws before it.
+- Limit fps at Target fps (T-456): `create` attaches the body's graphics settings to the engine loop's frame cap
+  (`loop.setFrameCap`) and detaches it with the scene, so the cap never outlives the match; all-classic leaves the
+  loop uncapped ([`modern-rendering/dynamic-resolution.md`](../../../modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456)).
 - `dispose()`: detaches them and releases everything the body created. The renderer, the KTX2 loader, the loop and the
   `pagehide` handling are the engine's.
 

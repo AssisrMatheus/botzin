@@ -17,10 +17,13 @@ import {
   type SettingValue
 } from '@botzin/graphics-presets/settings';
 
+import type { DynamicResolution } from './dynamic-resolution.ts';
 import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
+import type { ResolveTunables } from './features/resolve.ts';
 
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
+import { type ResolveSetup, resolveSetupOf } from './resolve-setup.ts';
 
 /** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
 export type FrameViewChoice = {
@@ -33,11 +36,18 @@ export type FrameViewChoice = {
  * frame backbone (T-453: the lighting model, MRT velocity, the pre-pass and the depth pyramid).
  */
 export type GraphicsTarget = {
+  /** The run-time render scale the `dynamicResolution` levers drive (T-456), where the target has one. */
+  readonly resolution?: DynamicResolution;
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
+  /** The resolve and render scale (T-456), where the target has them. */
+  readonly setResolve?: (
+    setup: ResolveSetup,
+    tunables?: ResolveTunables
+  ) => Error | undefined;
 };
 
 /** The renderer facts the resolver needs (three.js r187 `WebGPUBackend.js:258`; a WebGL 2 backend has no compute). */
@@ -77,6 +87,14 @@ export const createGraphicsSettings = ({
 }) => {
   let current: ResolvedSettings = resolveValid(applyToAll('classic'), device);
   let view: FrameViewChoice = { level: 0, view: 'off' };
+  // The frame cap the engine loop applies (Limit fps at Target fps, T-456); attached by the scene that owns the loop.
+  let frameCap: ((fps: null | number) => void) | undefined;
+
+  /** Applies Limit fps and Target fps to the attached loop. */
+  // spec: docs/modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456
+  const applyFrameCap = (setup: ResolveSetup) => {
+    frameCap?.(setup.limitFps ? setup.targetFps : null);
+  };
 
   /**
    * Resolves the whole next choice first, then applies its built part: the features, then the frame backbone the
@@ -103,6 +121,19 @@ export const createGraphicsSettings = ({
       return frameFailure;
     }
 
+    const resolve = resolveSetupOf(next.params);
+    const resolveFailure = target.setResolve?.(resolve);
+
+    if (resolveFailure !== undefined) {
+      const kept = current.preset.features.bloom;
+
+      target.setFeatures(kept === undefined ? {} : { bloom: kept });
+      target.setFrame?.(frameSetupOf(current.params));
+
+      return resolveFailure;
+    }
+
+    applyFrameCap(resolve);
     current = next;
 
     return next.report;
@@ -114,6 +145,19 @@ export const createGraphicsSettings = ({
       isLevel(level)
         ? commit(applyToAll(level))
         : new SettingsError(`${level} is not a level`),
+    /**
+     * Hands the settings the engine loop's frame cap (`loop.setFrameCap`); returns the detach, which removes the cap. The
+     * scene that owns the loop attaches it (T-456).
+     */
+    attachFrameCap: (setCap: (fps: null | number) => void) => {
+      frameCap = setCap;
+      applyFrameCap(resolveSetupOf(current.params));
+
+      return () => {
+        if (frameCap === setCap) frameCap = undefined;
+        setCap(null);
+      };
+    },
     /** The last resolved result (the preset, every parameter, the report). */
     current: () => current,
     /** The frame backbone the current choice builds (T-453). */
@@ -122,12 +166,21 @@ export const createGraphicsSettings = ({
     get: (id: string): SettingValue | undefined => current.settings[id],
     /** The report of the current choice: the rules' adaptations and the settings that are not built. */
     report: () => current.report,
+    /** The run-time render scale of the target, where it has one (T-456). */
+    resolution: () => target.resolution,
+    /** The resolve setup the current choice builds (T-456). */
+    resolve: () => resolveSetupOf(current.params),
     /** Sets one setting; returns the report, or why it was refused. */
     set: (id: string, value: unknown) =>
       commit({ ...current.settings, [id]: value }),
     /** Sets several settings in one transaction. */
     setMany: (values: Readonly<Record<string, unknown>>) =>
       commit({ ...current.settings, ...values }),
+    /** Debug builds (`resolve.*` levers): the temporal nodes' baked values, applied as a rebuild of the stage. */
+    setResolveTunables: (tunables: ResolveTunables) =>
+      target.setResolve === undefined
+        ? new Error('this scene has no resolve stage')
+        : target.setResolve(resolveSetupOf(current.params), tunables),
     /** Debug builds (`frame.view`): shows one frame input over the frame; refused when the target has no views. */
     setView: (next: FrameViewChoice) => {
       const failure =

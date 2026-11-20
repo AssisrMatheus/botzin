@@ -122,6 +122,13 @@ The group `frame` (T-453, bound with `graphics`) holds `frame.view` (`off`, `nor
 and `frame.viewLevel`: a debug view of one frame input over the whole frame, refused while no resolved setting builds
 that input ([`modern-rendering/frame.md`](../modern-rendering/frame.md#the-frame-backbone-as-built)).
 
+Also bound with `graphics` where the scene's pipeline has them (T-456): the group `dynamicResolution` (`forceStep`,
+`minStep`, `maxStep`, `loadMs`: the controller's debug values and an injected load,
+[`modern-rendering/dynamic-resolution.md`](../modern-rendering/dynamic-resolution.md#as-built-t-456)) and the group
+`resolve` (`maxVelocityPixels`, `currentWeight`: the temporal nodes' baked values, a change rebuilds the stage,
+[`modern-rendering/temporal-aa.md`](../modern-rendering/temporal-aa.md#as-built-t-456)). The `resolve` feature scene adds
+`resolveScene.panDegreesPerSecond`.
+
 ## Simulation debug commands (T-183)
 
 `window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185

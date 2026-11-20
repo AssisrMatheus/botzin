@@ -269,6 +269,11 @@ input over the frame: the pre-pass `normal`, its linear `depth`, a `pyramid` lev
 farthest green) or the `velocity`. A view whose input is not built is refused; it is also what makes an unread pre-pass
 or pyramid draw, so their Inspector rows can be timed before their consumers exist.
 
+The resolve and the render scale (T-456) apply through `pipeline.setResolve`, from the same settings transaction:
+the scene pass's sample count in place, the `resolve` stage, and the render scale of the scene pass, the additive pass,
+the pre-pass and the resolve's scaled targets ([`temporal-aa.md`](temporal-aa.md#as-built-t-456),
+[`dynamic-resolution.md`](dynamic-resolution.md#as-built-t-456)).
+
 ## A sketch of the whole graph
 
 The sketch shows the wiring only; each feature page has its own. It is written against the installed r186 API and

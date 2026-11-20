@@ -9,13 +9,16 @@ import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 
 import type { Disposer } from '../../../../engine/disposer.ts';
+import type { EngineLevers } from '../../../../engine/engine.ts';
 import type { createRenderStack } from '../../../../render-kit/stack/render-stack.ts';
 import type { MapEnvironment } from '../../../../render-kit/world/map-environment.ts';
 
 /** One feature scene's definition. */
 export type FeatureDefinition = Readonly<{
   /** Builds the feature's objects into the stage; registers their releases on `stage.disposer`. */
-  build: (stage: FeatureStage) => Error | FeatureInstance | Promise<Error | FeatureInstance>;
+  build: (
+    stage: FeatureStage
+  ) => Error | FeatureInstance | Promise<Error | FeatureInstance>;
   /** One line: what the scene shows and which phase validates with it. */
   description: string;
 }>;
@@ -38,6 +41,8 @@ export type FeatureStage = Readonly<{
   /** The map's environment (its `Sun`, `Sky`, liquids, ...), read from the content: what the stage is lit and fogged by. */
   environment: MapEnvironment;
   ktx: KTX2Loader;
+  /** The lever binder of a debug session, for a feature's own group (T-456); absent without one. */
+  levers?: EngineLevers;
   /** The map whose `Sun` and `Sky` light the stage (`?map=`, world_1 by default). */
   map: string;
   renderer: WebGPURenderer;
@@ -55,12 +60,15 @@ type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const featureModules = {
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
-  caster: () => import('./caster.ts')
+  caster: () => import('./caster.ts'),
+  /** Thin high-contrast geometry and alpha-tested grilles against the sky, with a camera pan lever (T-456, anti-aliasing). */
+  resolve: () => import('./resolve.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */
-export const isFeatureName = (name: string): name is keyof typeof featureModules =>
-  Object.hasOwn(featureModules, name);
+export const isFeatureName = (
+  name: string
+): name is keyof typeof featureModules => Object.hasOwn(featureModules, name);
 
 /** Loads a feature's definition by name, or the error naming the registered ones. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes

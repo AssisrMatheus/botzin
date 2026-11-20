@@ -1042,6 +1042,14 @@ export const matchSceneOf = (
     context.debug?.expose('net', body.net);
     context.debug?.expose('resources', body.resources);
 
+    // spec: docs/modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456
+    // Limit fps at Target fps (T-456) caps the engine loop while this scene lives; Classic leaves it uncapped.
+    if (body.graphicsSettings !== undefined) {
+      context.disposer.add(
+        body.graphicsSettings.attachFrameCap(context.loop.setFrameCap)
+      );
+    }
+
     const scene = withLevers(context, body.scene, body.graphicsSettings);
 
     if (named.length === 0 || context.debug === undefined) return scene;
@@ -1087,12 +1095,15 @@ const createBody: CreateMatchBody = async (context, data) => {
     data.params.debug.performance &&
     request !== undefined
   ) {
-    return (
-      await import('./validation/route.ts')
-    ).composeValidationScene(context, data, request, {
-      composeMatch,
-      matchModules
-    });
+    return (await import('./validation/route.ts')).composeValidationScene(
+      context,
+      data,
+      request,
+      {
+        composeMatch,
+        matchModules
+      }
+    );
   }
 
   return composeMatch(context, data);

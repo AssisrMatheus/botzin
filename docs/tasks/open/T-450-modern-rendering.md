@@ -164,3 +164,12 @@ per level), MRT `velocity`, the typed `pipeline.frameInputs`, the real-time ligh
 interiors (sun from the `sky` levers, hemisphere ambient, baked terms off), and `frame.view` debug views. Narrow
 real-GPU smoke on the world_1 sink; the batch run covers the rest. READY FOR VALIDATION; details and the unverified list
 in [`T-453`](T-453-modern-frame-backbone.md).
+
+### T-456 (re-architect, 2026-11-20)
+
+Resolve and resolution built: the Anti-aliasing levels (MSAA 4 + FSR 1, + SMAA, TAAU, TRAA) in the `resolve` slot before
+bloom and the HUD overlay composite, RCAS from Resample sharpness, the render scale (Off, Fixed, Auto) with the
+dynamic-resolution controller and its trace, the frame cap in the engine loop, `?feature=resolve` and `e2e/modern.ts
+--mixes`. Narrow real-GPU smoke 8/8 PASS; the temporal family now draws the scene once per frame (it drew twice).
+READY FOR VALIDATION; details, questions and the unverified list in
+[`T-456`](T-456-modern-resolve-and-resolution.md).

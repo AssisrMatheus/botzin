@@ -37,7 +37,12 @@ export const isDrawn = (stats: ReturnType<typeof frameStats>) =>
   stats.meanLuma >= MIN_MEAN_LUMA && stats.litFraction >= MIN_LIT_FRACTION;
 
 /** A rectangle of rows and columns, as fractions of the frame (0 to 1). */
-export type Region = Readonly<{ x0: number; x1: number; y0: number; y1: number }>;
+export type Region = Readonly<{
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}>;
 
 /** The whole frame. */
 export const WHOLE: Region = { x0: 0, x1: 1, y0: 0, y1: 1 };
@@ -71,7 +76,9 @@ export const agreement = (
       let worst = 0;
 
       for (let channel = 0; channel < 3; channel += 1) {
-        const delta = Math.abs((a.data[at + channel] ?? 0) - (b.data[at + channel] ?? 0));
+        const delta = Math.abs(
+          (a.data[at + channel] ?? 0) - (b.data[at + channel] ?? 0)
+        );
 
         difference += delta;
         if (delta > worst) worst = delta;
@@ -86,5 +93,62 @@ export const agreement = (
     meanDifference: total === 0 ? 0 : difference / (total * 3),
     pixels: total,
     share: total === 0 ? 0 : within / total
+  };
+};
+
+/**
+ * A luma step to a right or lower neighbour above this (0 to 255) counts as a full jump (T-456): about three quarters of
+ * the dark-wire-on-sky range of the `resolve` feature scene (luma 16 to 210), which an anti-aliased edge spreads over two
+ * or more pixels and an aliased one takes in one.
+ */
+export const EDGE_STEP = 150;
+
+/**
+ * The edge-gradient measure of an anti-aliasing level on a still frame (T-456, temporal-aa.md oracle addition 2): how
+ * many pixels have a luma step above `threshold` to their right or lower neighbour (an aliased edge is one full jump; an
+ * anti-aliased one spreads it over several smaller steps), that count as a share of the region, and the mean step size.
+ */
+// spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+export const edgeStats = (
+  { data, height, width }: Image,
+  threshold = EDGE_STEP,
+  region: Region = WHOLE
+) => {
+  const x0 = Math.floor(region.x0 * width);
+  const x1 = Math.min(width - 1, Math.ceil(region.x1 * width));
+  const y0 = Math.floor(region.y0 * height);
+  const y1 = Math.min(height - 1, Math.ceil(region.y1 * height));
+  /** Rec. 709 luma of one pixel. */
+  const luma = (x: number, y: number) => {
+    const at = (y * width + x) * 3;
+
+    return (
+      0.2126 * (data[at] ?? 0) +
+      0.7152 * (data[at + 1] ?? 0) +
+      0.0722 * (data[at + 2] ?? 0)
+    );
+  };
+  let hard = 0;
+  let total = 0;
+  let sum = 0;
+
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const here = luma(x, y);
+      const step = Math.max(
+        Math.abs(here - luma(x + 1, y)),
+        Math.abs(here - luma(x, y + 1))
+      );
+
+      sum += step;
+      if (step > threshold) hard += 1;
+      total += 1;
+    }
+  }
+
+  return {
+    hardEdges: hard,
+    hardShare: total === 0 ? 0 : hard / total,
+    meanStep: total === 0 ? 0 : sum / total
   };
 };

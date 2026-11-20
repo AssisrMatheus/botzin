@@ -81,10 +81,14 @@ export const composeFeature = async (
   applyMatchFov(camera);
   applyMatchFarPlane(camera, environment.sky.visibleDistance);
 
-  const stack = createRenderStack({ camera, disposer: owned, renderer, scene }, preset, {
-    sky: environment.sky,
-    sun: environment.sun
-  });
+  const stack = createRenderStack(
+    { camera, disposer: owned, renderer, scene },
+    preset,
+    {
+      sky: environment.sky,
+      sun: environment.sun
+    }
+  );
 
   if (stack instanceof Error) {
     owned.dispose();
@@ -106,6 +110,9 @@ export const composeFeature = async (
     disposer: owned,
     environment,
     ktx,
+    ...(context.debug?.levers === undefined
+      ? {}
+      : { levers: context.debug.levers }),
     map: data.params.map,
     renderer,
     scene,
@@ -143,7 +150,8 @@ export const composeFeature = async (
     setPose: (next: string) => {
       const text = built.poses[next];
 
-      if (text === undefined) return `no pose ${next}; poses: ${poseNames.join(', ')}`;
+      if (text === undefined)
+        return `no pose ${next}; poses: ${poseNames.join(', ')}`;
       pose = next;
 
       return applyPose(camera, text);
@@ -155,7 +163,9 @@ export const composeFeature = async (
   // per-pass GPU times. This module is already debug-only.
   const inspector =
     context.debug?.inspector === true
-      ? (await import('../../../debug/dev-inspector.ts')).attachInspector(renderer)
+      ? (await import('../../../debug/dev-inspector.ts')).attachInspector(
+          renderer
+        )
       : undefined;
 
   disposer.add(owned.dispose);
@@ -191,10 +201,16 @@ export const composeFeature = async (
         }
 
         // The match's render-scale cap (`preset.render.maxRenderDpr`): it also sizes the renderer to the viewport now.
-        disposer.add(context.viewport.setRenderScaleCap(preset.render.maxRenderDpr));
+        disposer.add(
+          context.viewport.setRenderScaleCap(preset.render.maxRenderDpr)
+        );
         stopFollowing = context.viewport.subscribe(fit);
         fit();
-        bus.dispatch({ backend: 'webgpu', sceneTerrain: false, type: 'renderer/ready' });
+        bus.dispatch({
+          backend: 'webgpu',
+          sceneTerrain: false,
+          type: 'renderer/ready'
+        });
       },
       /** Stops following the viewport; the scope's disposer releases the stage. */
       dispose: () => {

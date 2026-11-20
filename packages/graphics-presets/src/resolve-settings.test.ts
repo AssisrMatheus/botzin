@@ -112,6 +112,29 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
     ).toBe('traa');
   });
 
+  test('TRAA with a fixed Target resolution below 1 becomes TAAU (T-456)', () => {
+    const result = resolved({ antiAliasing: 'ultra', targetResolution: 0.77 });
+
+    expect(result.params['aa.kind']).toBe('taau');
+    expect(byRule(result.report, 'traa-with-render-scale')).toMatchObject([
+      { from: 'traa', param: 'aa.kind', setting: 'antiAliasing', to: 'taau' }
+    ]);
+    expect(
+      resolved({ antiAliasing: 'ultra', targetResolution: 1 }).params['aa.kind']
+    ).toBe('traa');
+    // Auto is the other rule's: one report entry, not two.
+    expect(
+      byRule(
+        resolved({
+          antiAliasing: 'ultra',
+          dynamicResolution: true,
+          targetResolution: 0.77
+        }).report,
+        'traa-with-render-scale'
+      )
+    ).toHaveLength(0);
+  });
+
   test('GTAO without a temporal anti-aliasing becomes SSAO', () => {
     const result = resolved({ antiAliasing: 'medium', aoQuality: 'high' });
 
@@ -218,6 +241,7 @@ describe('the dependency rules (oracle addition 1: each conflicting combination,
   test('every rule has a test above and fires on some combination', () => {
     expect(RULES.map((rule) => rule.id)).toEqual([
       'traa-with-dynamic-resolution',
+      'traa-with-render-scale',
       'gtao-needs-temporal',
       'gi-probes-need-realtime-sun',
       'compute-unusable',

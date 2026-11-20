@@ -1,10 +1,10 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": false,
+  "built": true,
   "cite": {
     "classic": "Classic draws once per display refresh (requestAnimationFrame), no cap: apps/game/src/engine/ loop",
     "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456; measured 30.0 fps capped at 30 in work/t-456/smoke2 (T-456, feature:resolve front pose, 2560x1440, RTX 3070; a light scene keeps the GPU at low clocks, so indicative)",
     "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
     "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
   },
