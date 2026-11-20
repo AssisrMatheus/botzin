@@ -107,3 +107,23 @@ None.
 - **Found, not fixed:** in the real-time model a `MeshStandardNodeMaterial` with an HDR `emissiveNode` draws light blue
   (T-450 Questions); the worktree dev server does not reload edits (T-450 Questions).
 - **Next:** the validator.
+
+### Validation (2026-11-20, Opus re-architect, wave A batch) - FAIL
+
+- **Citations.** `doc-links check` 0 broken; ADR 0051 Proposed (owner acceptance pending).
+- **Oracle.** Lens variants re-run (`work/runs/a5e707b-6c213380d4a427fa/modern-wave-a-lens.result`, `PASS 3/3`) and
+  `e2e/modern-lens-frames.ts`: dof near/focus/far 0.04/1.00/0.10, 0.10/1.00/0.16, 0.12/1.00/0.19; motion smear 0.30 (off
+  0.03); aberration 4 px; distortion 0.946 / 0.982; FOV 0.700; bloom halo +48; every variant's stages its own; scene once
+  per frame. Live stage order on the sinks matches frame.md. Sinks: `.../modern-batch-wave-a-max.result`,
+  `.../modern-wave-a-iso.result`.
+- **Frames.** `work/t-450/wave-a/sheets/lens.png`, `iso-world_1-bot.png`, `bot-crop2-world_1.png`, `max-*.png`.
+- **Diff.** Scope clean; camera taste is presentation only; no per-frame allocation found.
+- **Verdict.** FAIL. (1) The light-blue emissive is this task's: `features/output-transform.ts` applies the Lottes curve
+  to channels above `whitePoint` (hdrMax 1) without clamping them to it, and with contrast 1.08 and shoulder 1.48 the
+  curve falls above 1. The glow (1, 0.55, 0.2) x 6 x 0.7 gives (0.668, 0.849, 0.992), sRGB (212, 237, 254) by
+  arithmetic, (213, 237, 254) measured on `wave-a/lens/feature-lens/front.tone-modern.png`. Every highlight above white
+  darkens and inverts its hue (sun-side sky, explosions, lava). Fix it here, not in T-463; oracle: a Bun test that the
+  curve is monotonic and reaches 1 for inputs above hdrMax, and the glow spheres orange-white in `tone-modern`.
+  (2) Motion blur on a still sink frame turns the bot's name tag into an opaque light box and drops its health bar
+  (`wave-a/iso/sink-world_1/bot.motion.png` against `bot.shadows.png`). Ultra depth of field measured 2.3 ms on the sinks,
+  3.1 ms in the lens scene (cite 2.46).

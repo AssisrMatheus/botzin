@@ -117,3 +117,23 @@ None.
   contact march instead of r187's; contact faded out by 30 m; tuning values (softness 0.12 m, normal bias 1.5 texels,
   depth bias 0.05 m, contact 0.6 m / 0.3 m / 0.002 per m) are look values, not the reference's.
 - **Next:** the validator.
+
+### Validation (2026-11-20, Opus re-architect, wave A batch) - FAIL
+
+- **Citations.** `doc-links check` 0 broken; r187 `CSMShadowNode`/`SSSNode` use read in `sun-shadows.ts`,
+  `contact-shadows.ts`.
+- **Oracle.** Feature smoke re-run per level (`work/runs/a5e707b-6c213380d4a427fa/modern-wave-a-shadows-<level>.result`):
+  all PASS; `near` 1.000 / 0.779 at every level above classic; `overview` 1.000 at low (40 m), 0.779 above. Sinks:
+  `.../9d2d42c-6f6a8cb44b679662/modern-batch-wave-a-max.result`, isolation `.../modern-wave-a-iso.result`,
+  `.../modern-wave-a-w4iso.result` (its one FAIL is my out-of-range `contactFade` variant; the rest ran).
+- **Frames.** `work/t-450/wave-a/sheets/shadows.png` (all levels, 3 poses): every caster casts, holes lit, no acne;
+  `mw2-bot-shadow2.png`: one bot shadow on the interior, no doubling; `w4-shadows.png`; `mw2-grain.png`.
+- **Diff.** Scope clean; no per-frame allocation found; all-classic graph and memory equal to the base batch except
+  `lighting.registered`.
+- **Verdict.** FAIL. Shadow quality `high` or `ultra` on the world_4 sink at the `emitter` or `liquid` pose turns the
+  canvas into one flat colour rgb(16,20,24) (luma 19.4, stdev 0, HUD gone) and the page never recovers, all-classic
+  included (`work/t-450/wave-a/w4iso/sink-world_4/emitter.high.png`, `iso/sink-world_4/*.traa-classic.png`); `low` and
+  `medium` draw. The renderer keeps drawing and timing, so something persistent is poisoned (contact shadows are the
+  only difference between medium and high). Next attempt: find and fix it, then show `sink:world_4` at high and ultra
+  drawing all poses and a following all-classic variant drawing. Also check the dither grain on metalworld_2's shadowed
+  platform at wave-A-max (`mw2-grain.png`, not isolated). Camera-motion stability stays unmeasured.

@@ -119,3 +119,19 @@ frame and graph.
 - **Result:** `cd packages/graphics-presets && bun test src` and the resolve-setup test: see the reply. No GPU run
   (orchestrator): the smoke's edge counts and costs were taken at the old sharpness values (0.2 to 0.4), so the ultra
   and high frames would sharpen more now; unverified.
+
+### Validation (2026-11-20, Opus re-architect, wave A batch) - FAIL
+
+- **Citations.** `doc-links check` 0 broken.
+- **Oracle.** Mixes re-run (`work/runs/a5e707b-6c213380d4a427fa/modern-wave-a-resolve.result`): `PASS 8/8`; every level
+  fewer hard edges than classic on both poses (front 36895 -> 25895 / 17083 / 12325 / 29583); trace 1 -> 0.67, scene
+  1715x964 on 2560x1440; cap 30.0 fps; scene once per frame in every mix. Memory: ad-hoc on the world_1 sink
+  (`work/t-450/wave-a/cycle-max.out`, `cycle-bisect.out`).
+- **Frames.** `work/t-450/wave-a/sheets/resolve.png`, `resolve-pan.png` (no trail at 3 deg/s), `hud-radar.png` (HUD not
+  jittered, sharpened or lensed under TRAA and max).
+- **Diff.** Scope clean; frame cap leaves the clock (and so the tick count) alone; no per-frame allocation found.
+- **Verdict.** FAIL. TRAA leaks on every switch on and back to classic: +1 render target, +2 textures, +44.2 MB at
+  2560x1440 per round trip (`cycle-bisect.out` `traa` and `rtTraa`: +2, +4, +88473600 over two trips; every other wave A
+  setting returns to 0); three wave-A-max trips: textures 137 -> 182 -> 226 -> 270 MB. Next attempt: free what the
+  temporal stage builds when it is replaced or removed, oracle a Bun lifecycle test plus the round-trip memory read
+  returning to base. Minor: `ultrapan`'s perf carries the `trace` mix's stale trace.

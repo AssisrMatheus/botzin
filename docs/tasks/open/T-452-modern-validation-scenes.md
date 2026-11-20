@@ -143,3 +143,14 @@ snapshot and a harness that captures frames and timings per settings mix. No Mod
   world_1 sink `bot` pose on the real GPU for the widget: `work/t-452/fix-smoke.log`, frame
   `work/t-452/fix-smoke/sink-world_1/bot.png`.
 - **Unverified:** `feature:caster` on the GPU after the pose change (the batch run's).
+
+### Validation (2026-11-20, Opus re-architect, wave A batch) - PASS
+
+- **Citations.** `doc-links check`: `PASS ... 5447 citations in 1254 files, 301 Covers entries, 0 broken`.
+- **Oracle.** `bun test src/debug/dev-inspector.test.ts src/scenes/match/debug-seam.test.ts`: 0 fail. Batch run
+  `work/runs/9d2d42c-6f6a8cb44b679662/modern-batch-classic.result`: `PASS modern summary: 13/13`, adapter nvidia/ampere.
+- **Frames.** Top-right corner of the base batch (`work/t-450/batch/classic/`) against wave A
+  (`work/t-450/wave-a/sheets/inspector-corner.png`): the FPS widget is gone from every wave A frame.
+- **Diff.** `validation/feature.ts` no longer imports `dev-inspector.ts` or `parseDevCamera`; guard tests unchanged.
+- **Verdict.** PASS. Harness note for the orchestrator: the "drawn (not black)" check passed frames of one flat colour
+  (world_4, wave-A-max); it needs a variance floor. Details: `work/t-450/validator-wave-a.md`.

@@ -98,3 +98,20 @@ summary` (adapter `nvidia/ampere`), the frame check at `low` and `medium` PASS w
   paths unchanged except `setFog` bookkeeping and the target spread); the allocation profile (no per-frame work added:
   the underwater sync reads `fogModel()`, a string, each frame); lightning, breathing and rain fog (not built).
 - **Next:** the validator.
+
+### Validation (2026-11-20, Opus re-architect, wave A batch) - FAIL
+
+- **Citations.** `doc-links check` 0 broken. fog.md "Sky": `skyAffect` blends the far fog over the sky "so the horizon
+  matches the fog's colour".
+- **Oracle.** Feature smoke re-run (`work/runs/a5e707b-6c213380d4a427fa/modern-wave-a-fog-{classic,low,medium}.result`):
+  PASS, check.json every probe within 0 levels at low and medium. Swamp isolation
+  `.../modern-wave-a-swampiso.result` (classic, real-time, fog low, medium, high); wave-A-max sinks
+  `.../9d2d42c-6f6a8cb44b679662/modern-batch-wave-a-max.result`.
+- **Frames.** `work/t-450/wave-a/sheets/fog-feature.png` (correct), `swamp-fog.png`, `swamp-horizon.png`, `max-swamp.png`.
+- **Diff.** Scope clean; Classic fog path unchanged (all-classic describe and memory equal to the base batch).
+  `high` reports `not-built` and draws the march.
+- **Verdict.** FAIL. On the swamp sink at Volumetrics `low`, `medium` and `high`, the fogged terrain and water turn pale
+  lavender while the sky behind stays dark grey-blue: a hard seam along the horizon and around every island
+  (`swampiso/sink-swamp/bot.fog-medium.png` against `bot.classic.png`). Next attempt: the sky join on the seeded maps
+  (swamp first), oracle a horizon band check on the swamp sink (sky just above against fogged ground just below, within
+  the look tolerance), plus the existing feature check.
