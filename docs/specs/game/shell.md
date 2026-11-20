@@ -110,14 +110,19 @@ props and returns markup, so it renders from a literal props object.
 
 ## Solid
 
-The shell's components are Solid 2 (`solid-js` and `@solidjs/web` 2.0.3, T-406), wired through Vite as Solid's own
-setup guide does, because `@astrojs/solid-js` 7 supports Solid 1 only ([ADR 0034](../../adr/0034-solid-2-through-vite.md)):
+The shell's components are Solid 2 (`solid-js` and `@solidjs/web` 2.0.3, T-406), rendered through Astro's Solid
+integration, `@astrojs/solid-js` 8, installed from a tarball built from Astro's `main` until it is on npm
+([ADR 0041](../../adr/0041-astro-solid-integration-8-from-git.md), T-418):
 
-- `astro.config.mjs` adds `@solidjs/vite-plugin` to Vite's plugins without `ssr`, so the client's JSX compiles to
-  non-hydratable DOM code. TypeScript keeps JSX for Solid (`jsx: "preserve"`, `jsxImportSource: "@solidjs/web"`).
-- The game page renders `<div id="game">` and loads `src/pages/_game-mount.ts` with a `<script src>`. That module
-  imports `_page-locale.ts` first ([localization](i18n.md#the-page-locale-in-the-browser)), then calls
-  `render(() => createComponent(Game, {}), root)`. Nothing of the shell is rendered on the server.
+- `astro.config.mjs` registers `integrations: [solid(), pageLocale()]`; the integration compiles JSX with
+  `@solidjs/vite-plugin` in `ssr` mode (server code for the build, hydratable DOM code for the browser). TypeScript keeps
+  JSX for Solid (`jsx: "preserve"`, `jsxImportSource: "@solidjs/web"`).
+- The game page renders `<div id="game"><Game client:load /></div>`: the shell is one island, rendered at build time in
+  the page's locale and hydrated in the browser. `pageLocale()` injects `_page-locale.ts` as Astro's
+  `before-hydration` script, awaited before the island hydrates
+  ([localization](i18n.md#the-page-locale-in-the-browser)). Every module the shell imports runs on the server at build
+  time, so module scope and component bodies use no browser API, and what differs between server and browser is read
+  in `onSettled` or an effect ([SSR rules](../../best-practices/solidjs.md#ssr-hydration-and-islands)).
 - A component runs once. State reaches it as signals (`bus-signals.ts`, [One bus](#one-bus)); setup that needs the
   elements (the engine, the viewport tracker, window key listeners, focus) runs in `onSettled` and returns its cleanup;
   a subscription made in a primitive ends with `onCleanup`. Inline styles are objects keyed by CSS property names with
@@ -685,7 +690,8 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
 ## Covers
 
 - `apps/game/src/shell/` the shell: store, bus, Solid HUD, viewport
-- `apps/game/src/pages/_game-mount.ts` mounts the shell into the game page (T-406)
+- `apps/game/src/pages/[locale]/index.astro` the game page: the shell's island (T-418)
+- `apps/game/upstream/` the `@astrojs/solid-js` 8 and renderer tarballs built from Astro's `main` (ADR 0041)
 - `apps/game/bunfig.toml` Solid's compiler for `bun test`, through the shared server preload (T-406, T-412)
 - `apps/game/bunfig.dom.toml` the DOM preload for the match HUD containers' tests (T-413)
 - `apps/game/src/scenes/match/match-hud-feed.ts` the match feed, which emits the HUD events (T-413)

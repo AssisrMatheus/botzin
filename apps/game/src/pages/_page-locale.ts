@@ -1,6 +1,6 @@
-// The page's language in the browser (ADR 0033, ADR 0034). The shell's mount module imports this module first
-// (`_game-mount.ts`), so it runs before any module of the shell and every message the shell renders is already in the
-// page's language. It reads the locale from the `<html lang>` the static page rendered from its own route, never from the
+// The page's language in the browser (ADR 0033, ADR 0041). Astro runs this module as the page's `before-hydration`
+// script (`astro.config.mjs` `pageLocale`), awaited before the shell's island hydrates, so every message the shell
+// renders in the browser is already in the page's language, as the server rendered it. It reads the locale from the `<html lang>` the static page rendered from its own route, never from the
 // URL, and records it as the visitor's choice so `/` sends them back to it.
 
 import { setLocale } from '../../__generated__/paraglide/runtime.js';

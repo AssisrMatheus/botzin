@@ -22,8 +22,8 @@ atlases, no baked text.
 
 ## Layout of the package
 
-A "dumb" source-only package: no `dist`, no build. The app compiles it: Vite and `@solidjs/vite-plugin` compile the
-JSX, Tailwind scans `src/` (`@source` in the app's stylesheet) and builds the classes. Exports are named, one entry per
+A "dumb" source-only package: no `dist`, no build. The app compiles it: Vite and `@solidjs/vite-plugin` (through
+`@astrojs/solid-js` in the game, ADR 0041) compile the JSX, Tailwind scans `src/` (`@source` in the app's stylesheet) and builds the classes. Exports are named, one entry per
 block, `sideEffects: ["*.css"]`.
 
 | Entry          | Source                  | Holds                                                                   |
@@ -216,8 +216,9 @@ render their ARIA on the server, and the gauge's fill position is a `style` cust
 paint is final and nothing shifts. The only browser-bound code is the tween in `GaugeFill`, which runs in an effect's
 apply (effects do not run on the server), so no block needs `clientOnly`. A future leaf that reads a browser value
 starts from the server's placeholder and reads it in `onSettled` ([`solidjs.md`](../../best-practices/solidjs.md#ssr-hydration-and-islands));
-only that leaf may be wrapped in `clientOnly`. The game page still mounts the shell in the browser (ADR 0034) until
-`@astrojs/solid-js` 8.
+only that leaf may be wrapped in `clientOnly`. The game page renders the shell, and these blocks inside it, on the
+server as one island that the browser hydrates (`client:load`, ADR 0041); the match HUD's blocks sit behind the match,
+so the static page carries the HUD's layer and the blocks render on the server wherever a page gives them props.
 
 ## Styles
 

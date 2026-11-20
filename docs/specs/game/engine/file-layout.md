@@ -34,7 +34,7 @@ what the series needs.
 apps/game/src/
   pages/                  Astro routes, and beside them the only code that reads or writes the page URL:
                           _page-params.ts (the URL into params) and _page.ts (the page's capabilities);
-                          _game-mount.ts mounts the shell (T-406)
+                          [locale]/index.astro renders the shell's island (T-418)
   shell/                  Solid HUD, the shell bus, viewport tracking: the DOM side (exists)
   engine/                 one per page: no scene content, no game rules
     engine.ts             createEngine, the facade

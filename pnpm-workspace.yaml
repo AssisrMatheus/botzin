@@ -50,5 +50,12 @@ minimumReleaseAgeExclude:
   - '@solidjs/compiler-win32-x64-msvc@2.0.2'
   - '@solidjs/compiler@2.0.2'
 
+# ADR 0041 (T-418, owner 2026-11-20): `@astrojs/solid-js` 8 is installed from a tarball built from withastro/astro `main`
+# at c302892 (`apps/game/upstream/`), before its npm release. Its renderer, `@astrojs/solid-js-renderer` 0.2, is
+# unreleased too (npm's 0.1.x is Solid 1), so it resolves to the tarball built from the same commit. Remove this entry
+# and the app's tarball dependency when `@astrojs/solid-js` 8 is on npm.
+overrides:
+  '@astrojs/solid-js-renderer': file:apps/game/upstream/astrojs-solid-js-renderer-0.2.0-git.c302892.tgz
+
 patchedDependencies:
   storybook-solidjs-vite@10.7.4: patches/storybook-solidjs-vite@10.7.4.patch

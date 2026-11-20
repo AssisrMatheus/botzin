@@ -597,9 +597,9 @@ Both packages declare `"sideEffects": false` (their `package.json`), so unused e
 
 ## SSR, hydration and islands
 
-The shell renders only in the browser: `src/pages/_game-mount.ts` calls `render()` from `@solidjs/web`, and the Vite
-plugin runs without `ssr` ([shell spec](../specs/game/shell.md#solid)). The rules still matter, because a later page
-may server-render.
+The shell is one Astro island (`<Game client:load />`, `@astrojs/solid-js` 8, ADR 0041): its build renders it on
+the server and the browser hydrates it ([shell spec](../specs/game/shell.md#solid)), so these rules hold for every
+module the shell imports.
 
 **Rule.** Browser APIs run only in an effect's apply, an `onSettled` callback, or a subtree that renders only in the
 browser (`clientOnly(() => import('./X'))` from `@solidjs/web`, with a `fallback`). Module scope holds constants and
@@ -621,7 +621,7 @@ wrapped; fetch above the `clientOnly` boundary and pass the data in, because asy
 browser (`clientOnly` reference). Solid's word for islands is hydration control: `<NoHydration>` renders a subtree
 without hydration keys and `<Hydration>` re-enables it, paired with `hydrate(…, { renderId })`
 ([Rendering and SSR, "Controlling hydration"](https://docs.solidjs.com/concepts/rendering-and-ssr)). Astro's own
-islands (`client:*` directives) need `@astrojs/solid-js`, which supports Solid 1 only (ADR 0034). `Portal` throws on the
+islands (`client:*` directives) come from `@astrojs/solid-js` 8, which supports Solid 2 (ADR 0041). `Portal` throws on the
 server (CS).
 
 ## Integrating outside code
@@ -774,8 +774,8 @@ suppression carries a reason ([`typescript.md`](typescript.md)).
   still holds is deferred to a separate change" (CS, dated 2026-10-06).
 - **`@solidjs/testing-library` for 2.0** is a release candidate (`1.0.0-rc.2`), and Solid's docs say nothing about
   Bun's test runner.
-- **Astro.** Solid's docs do not mention Astro; the official Astro integration supports Solid 1 only, so islands with
-  `client:*` are out until it supports 2.0 (ADR 0034).
+- **Astro.** Solid's docs do not mention Astro; the official Astro integration supports Solid 2 from version 8,
+  installed here from Astro's `main` before its npm release (ADR 0041).
 - **`@solidjs/signals` from app code.** Its README presents it as standalone, Solid's docs never import it from apps;
   this page's rule (import from `solid-js`) is an inference from that and from the single-instance diagnostic.
 - **CSS-variable guidance** is this project's, built on the documented style-object behaviour, not a Solid rule.

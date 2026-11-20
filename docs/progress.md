@@ -18,9 +18,9 @@ _Last updated: 2026-11-20_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 77    |
+| Open    | 76    |
 | Blocked | 0     |
-| Done    | 333   |
+| Done    | 334   |
 
 ## Queued
 
@@ -293,3 +293,11 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
   (`research/languages.md`, "The PT-BR build"); the language pack is under `originals/game-pt-br/`. Validator:
   `work/t-423/validator.md` (PASS on the second pass). Filed T-425 (the PT-BR HUD bars on `/br/`) and T-426 (the
   allocation gate fails at 60 Hz on unchanged HEAD; found by T-418, running).
+- 2026-11-20: **T-418 done; the UI refactor milestone has no open task.** The game page mounts the shell as an Astro
+  island through `@astrojs/solid-js` 8, built from withastro/astro `c302892` and kept as two tarballs under
+  `apps/game/upstream/` (ADR 0041, supersedes ADR 0034 Decisions 2 to 4; move to the npm release once published).
+  `/en/` and `/br/` carry the island's server-rendered markup (`pnpm --filter @botzin/game test:ssr`). Classic 10/10,
+  MVP 7/7 (`work/runs/7180a91-13fb19eba7b4a2d8/`); validator `work/t-418/validator.md`, PASS on the second pass.
+- 2026-11-20: **T-426 parked by the owner.** The default e2e fails only in `[dev] allocation` at the display's 60 Hz,
+  on unchanged HEAD too; causes in `research/hud-allocation.md` ("The gate at 60 Hz"). Until it resumes, that one
+  FAIL line does not fail other tasks' oracles. T-424 running.

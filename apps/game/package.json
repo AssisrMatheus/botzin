@@ -22,12 +22,12 @@
   },
   "description": "Game app shell (T-057): Astro host, three.js WebGPU canvas, Solid 2 HUD (T-406), one store/event bus; localized pages /en/ and /br/ (T-405)",
   "devDependencies": {
+    "@astrojs/solid-js": "file:upstream/astrojs-solid-js-8.0.0-git.c302892.tgz",
     "@botzin/eslint-config": "workspace:*",
     "@botzin/sim": "workspace:*",
     "@botzin/ui-testing": "workspace:*",
     "@inlang/paraglide-js": "3.2.2",
     "@solidjs/compiler": "2.0.2",
-    "@solidjs/vite-plugin": "3.0.1",
     "@tailwindcss/forms": "0.5.11",
     "@tailwindcss/typography": "0.5.20",
     "@tailwindcss/vite": "4.3.5",
@@ -60,6 +60,7 @@
     "test:e2e:net": "bun run e2e/run.ts --mode net",
     "test:e2e:relay": "bun run e2e/run.ts --mode relay",
     "test:perf": "bun run e2e/perf.ts",
+    "test:ssr": "astro build && bun run e2e/ssr-island.ts",
     "typecheck": "tsc --noEmit"
   },
   "type": "module",

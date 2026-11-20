@@ -1,5 +1,5 @@
+import solid from '@astrojs/solid-js';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
-import solid from '@solidjs/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 import {
@@ -514,6 +514,26 @@ const releaseBase = () => {
     : `${clientBase}/${version}/`;
 };
 
+/**
+ * Sets the messages' locale in the browser before the shell's island hydrates: Astro imports `_page-locale.ts` ahead of
+ * every island's component, so the page's `<html lang>` is the locale of the first message the shell renders.
+ * @returns {import('astro').AstroIntegration} the integration
+ */
+// spec: docs/specs/game/i18n.md#the-page-locale-in-the-browser
+// ADR 0041: the `before-hydration` script of ADR 0033 Decision 3, back with the island.
+const pageLocale = () => ({
+  hooks: {
+    /**
+     * Injects the page-locale module as a `before-hydration` script.
+     * @param {{ injectScript: (stage: string, content: string) => void }} options Astro's setup options
+     */
+    'astro:config:setup': ({ injectScript }) => {
+      injectScript('before-hydration', "import '/src/pages/_page-locale.ts';");
+    }
+  },
+  name: 'botzin-page-locale'
+});
+
 export default defineConfig({
   base: releaseBase(),
   // spec: docs/specs/game/i18n.md#routes
@@ -524,19 +544,19 @@ export default defineConfig({
     locales: ['en', { codes: ['pt-BR'], path: 'br' }],
     routing: { prefixDefaultLocale: true, redirectToDefaultLocale: false }
   },
+  // spec: docs/specs/game/shell.md#solid
+  // Solid 2 through Astro's own integration (ADR 0041): `@astrojs/solid-js` 8 compiles with `@solidjs/vite-plugin` 3 in
+  // `ssr` mode, so the shell is an island the page renders on the server and the browser hydrates.
+  integrations: [solid(), pageLocale()],
   vite: {
     // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
     // ui-sdk's install step: the app and `@ui-sdk/solid` share one copy of `@ui-sdk/core` in development.
     optimizeDeps: { exclude: ['@ui-sdk/core'] },
     // spec: docs/specs/game/i18n.md#compiling-the-messages
-    // spec: docs/specs/game/shell.md#solid
-    // Solid 2 is wired through Vite as its own setup guide does (ADR 0034): `@astrojs/solid-js` 7 supports Solid 1 only.
-    // Without `ssr`, the plugin compiles the client's JSX to non-hydratable DOM code; the page mounts the shell itself.
     plugins: [
       devAssets(),
       basisAssets(),
       paraglideVitePlugin(paraglideOptions),
-      solid(),
       // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
       // Tailwind v4 through its Vite plugin builds `src/styles/global.css` and scans `@botzin/ui`'s source (T-410).
       tailwindcss()

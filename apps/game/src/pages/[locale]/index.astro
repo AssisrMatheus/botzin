@@ -2,9 +2,10 @@
 // spec: docs/specs/game/i18n.md#routes
 // The game page, once per locale (`/en/`, `/br/`). The route's segment is read here, at build time, and nowhere else:
 // it sets the messages' locale for this render and the page's `<html lang>`, which the browser half
-// (`_page-locale.ts`, imported first by `_game-mount.ts`) reads back before the shell mounts.
+// (`_page-locale.ts`, Astro's `before-hydration` script, ADR 0041) reads back before the shell hydrates.
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
+import { Game } from '../../shell/Game.tsx';
 import { LOCALE_ROUTES, localeOfSegment } from '../_locale.ts';
 // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
 // The global stylesheet comes first, so its `@layer ui-sdk` statement is the page's first layer (T-410).
@@ -46,8 +47,11 @@ void setLocale(locale, { reload: false });
   <body>
     <noscript>{m.port_page_noscript()}</noscript>
     <!-- spec: docs/specs/game/shell.md#solid -->
-    <!-- The shell mounts here in the browser (`_game-mount.ts`, ADR 0034); the page renders nothing of it. -->
-    <div id="game"></div>
-    <script src="../_game-mount.ts"></script>
+    <!--
+      The shell is one Solid island (ADR 0041): rendered here at build time in this page's locale, then hydrated in
+      the browser, where its `onSettled` starts the engine. Nothing browser-bound runs on the server. `#game` stays the
+      shell's container, which `styles/global.css` (the `legacy-shell` layer) selects.
+    -->
+    <div id="game"><Game client:load /></div>
   </body>
 </html>
