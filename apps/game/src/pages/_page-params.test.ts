@@ -118,6 +118,17 @@ describe('matchParamsFromUrl', () => {
     ).toEqual(DEBUG_OFF);
   });
 
+  // spec: docs/specs/game/scenes/validation.md#routing
+  test('?sink and ?feature=<name> ask for a validation scene; a blank feature or neither asks for none', () => {
+    expect(of('?match&sink').debug.devScene).toEqual({ kind: 'sink' });
+    expect(of('?match&feature=caster&sink').debug.devScene).toEqual({
+      kind: 'feature',
+      name: 'caster'
+    });
+    expect(of('?match&feature=').debug).toEqual(DEBUG_OFF);
+    expect(of('?match').debug).not.toHaveProperty('devScene');
+  });
+
   test('a flag without a value still counts, and ?leak without one is a leak of no kind', () => {
     const { debug } = of('?match&debug=&inspector=&labels=&leak=');
 

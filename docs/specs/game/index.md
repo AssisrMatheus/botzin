@@ -8,3 +8,4 @@
 | [`i18n.md`](i18n.md)                 | Localization: the messages package, compiling it, the `/en/` and `/br/` pages and the redirect of `/`      |
 | [`engine/`](engine/index.md)         | Planned: one engine per page, self-managing scenes, state, assets, the render kit, file layout             |
 | [`scenes/match.md`](scenes/match.md) | The match scene: its folders and, as T-370's children build it, its contract                               |
+| [`scenes/validation.md`](scenes/validation.md) | The Modern milestone's validation scenes (kitchen sink, feature scenes), render-side sky levers, `window.botzin.perf`, `e2e/modern.ts` |

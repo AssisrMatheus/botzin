@@ -213,6 +213,32 @@ describe('resolveMatch: valid input', () => {
     expect((refused as Error).message).toContain('setup.seed');
   });
 
+  // spec: docs/specs/game/scenes/validation.md#routing
+  test('a validation scene request is kept when well formed and refused otherwise', async () => {
+    const sink = await resolveMatch(
+      contextOf(),
+      withPart({ debug: { ...PARAMS.debug, devScene: { kind: 'sink' } } })
+    );
+    const feature = await resolveMatch(
+      contextOf(),
+      withPart({
+        debug: { ...PARAMS.debug, devScene: { kind: 'feature', name: 'caster' } }
+      })
+    );
+    const bad = await resolveMatch(
+      contextOf(),
+      withPart({ debug: { ...PARAMS.debug, devScene: { kind: 'menu' } } })
+    );
+
+    expect((sink as MatchData).params.debug.devScene).toEqual({ kind: 'sink' });
+    expect((feature as MatchData).params.debug.devScene).toEqual({
+      kind: 'feature',
+      name: 'caster'
+    });
+    expect(bad).toBeInstanceOf(MatchInputError);
+    expect((bad as Error).message).toContain('debug.devScene');
+  });
+
   test('input in the URL form is not params: resolve reads no URL', async () => {
     const refused = await resolveMatch(contextOf(), {
       url: { hash: '', search: '?match' },

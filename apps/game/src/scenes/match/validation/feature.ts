@@ -1,0 +1,211 @@
+// The feature scene (T-452): one registered feature (`features/registry.ts`) on a small stage, with no match and no
+// simulation: the Classic render stack lit and fogged by a map's own `Sun` and `Sky` (`?map=`, world_1 by default), the
+// per-setting graphics state over its pipeline (ADR 0050), the render-side `sky`, `fog` and `weather` levers, the
+// feature's named poses, and the debug seams a check reads (`feature`, `graphics`, the `perf` probe through the match's
+// definition). Debug builds behind `?debug` only: the match's definition imports it dynamically behind the build gate.
+// spec: docs/specs/game/scenes/validation.md#feature-scenes
+import { resolve } from '@botzin/graphics-presets/preset';
+import { PerspectiveCamera, Scene } from 'three/webgpu';
+
+import type { EngineContext } from '../../../engine/engine.ts';
+import type { SceneContext } from '../../../engine/scenes/scene-definition.ts';
+import type { MatchData } from '../resolve.ts';
+import type { CreateMatchBody } from '../scene.ts';
+
+import { createGraphicsCommands } from '../../../debug/graphics-commands.ts';
+import { createDisposer } from '../../../engine/disposer.ts';
+import { FRAME_ELAPSED_S } from '../../../engine/loop.ts';
+import {
+  createGraphicsSettings,
+  readDeviceFacts
+} from '../../../render-kit/stack/graphics-settings.ts';
+import { createRenderStack } from '../../../render-kit/stack/render-stack.ts';
+import { bindSkyLookLevers } from '../../../render-kit/stack/sky-look.ts';
+import {
+  applyMatchFarPlane,
+  applyMatchFov,
+  parseDevCamera,
+  torqueToScene,
+  verticalFov
+} from '../../../renderer/dev-camera.ts';
+import { loadSimFiles } from '../sim/sim-files.ts';
+import { loadFeature } from './features/registry.ts';
+
+/** Places `camera` at a pose's text (the dev camera's: Torque axes, the FOV on its axis); returns why it was refused. */
+// spec: docs/specs/game/scenes/validation.md#feature-scenes
+export const applyPose = (camera: PerspectiveCamera, text: string) => {
+  const pose = parseDevCamera(text);
+
+  if (pose instanceof Error) return pose.message;
+
+  const [x, y, z] = torqueToScene(pose.position);
+  const [tx, ty, tz] = torqueToScene(pose.target);
+
+  camera.position.set(x, y, z);
+  camera.lookAt(tx, ty, tz);
+  camera.fov =
+    pose.fovAxis === 'horizontal'
+      ? verticalFov(pose.fovDegrees, camera.aspect)
+      : pose.fovDegrees;
+  camera.updateProjectionMatrix();
+
+  return null;
+};
+
+/** Composes the feature scene the params name over the map's environment. */
+// spec: docs/specs/game/scenes/validation.md#feature-scenes
+export const composeFeature = async (
+  context: SceneContext<EngineContext>,
+  data: MatchData,
+  name: string
+): ReturnType<CreateMatchBody> => {
+  const { bus, disposer, ktx, renderer } = context;
+  const definition = await loadFeature(name);
+
+  if (definition instanceof Error) return definition;
+
+  const preset = resolve({ base: 'classic' }, {});
+
+  if (preset instanceof Error) return preset;
+
+  const files = await loadSimFiles(data.params.map, data.params.versions.sim);
+
+  if (files instanceof Error) return files;
+
+  const { mapEnvironment: environment } = files;
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 6000);
+  // Everything the stage and the feature create; released last created first when the scene is disposed.
+  const owned = createDisposer();
+
+  applyMatchFov(camera);
+  applyMatchFarPlane(camera, environment.sky.visibleDistance);
+
+  const stack = createRenderStack({ camera, disposer: owned, renderer, scene }, preset, {
+    sky: environment.sky,
+    sun: environment.sun
+  });
+
+  if (stack instanceof Error) {
+    owned.dispose();
+
+    return stack;
+  }
+
+  const graphics = createGraphicsSettings({
+    device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
+    target: stack.pipeline
+  });
+
+  // The original clears to the fog colour before it draws the sky box (`sky.cc:619`); the stage has no sky box.
+  scene.background = stack.fog.colorLinear;
+  scene.add(...stack.lighting.objects);
+
+  const built = await definition.build({
+    camera,
+    disposer: owned,
+    environment,
+    ktx,
+    map: data.params.map,
+    renderer,
+    scene,
+    stack
+  });
+
+  if (built instanceof Error) {
+    owned.dispose();
+
+    return built;
+  }
+
+  const poseNames = Object.keys(built.poses);
+  let pose = poseNames[0] ?? '';
+  /** Fits the camera to the viewport and re-applies the pose (its FOV depends on the aspect). */
+  const fit = () => {
+    const { deviceHeight, deviceWidth } = context.viewport.current();
+
+    if (deviceWidth === 0 || deviceHeight === 0) return;
+    camera.aspect = deviceWidth / deviceHeight;
+    applyPose(camera, built.poses[pose] ?? '');
+  };
+  const featureSeam = {
+    /** The feature's name, its description, its read-outs and the active pose. */
+    describe: () => ({
+      description: definition.description,
+      feature: built.describe?.() ?? null,
+      map: data.params.map,
+      name,
+      pose
+    }),
+    /** The named poses as dev-camera text. */
+    poses: () => ({ ...built.poses }),
+    /** Moves the camera to a named pose; returns why it was refused, or null. */
+    setPose: (next: string) => {
+      const text = built.poses[next];
+
+      if (text === undefined) return `no pose ${next}; poses: ${poseNames.join(', ')}`;
+      pose = next;
+
+      return applyPose(camera, text);
+    }
+  };
+  /** Stops following the viewport; set at `activate`. */
+  let stopFollowing: () => void = () => undefined;
+  // The three.js Inspector (`?debug&inspector`), as the match attaches it: its resolved frames are the perf probe's
+  // per-pass GPU times. This module is already debug-only.
+  const inspector =
+    context.debug?.inspector === true
+      ? (await import('../../../debug/dev-inspector.ts')).attachInspector(renderer)
+      : undefined;
+
+  disposer.add(owned.dispose);
+  if (inspector !== undefined) disposer.add(inspector.dispose);
+
+  return {
+    graphics: createGraphicsCommands(graphics),
+    graphicsSettings: graphics,
+    // The page builds `window.botzin` from these three keys (`shell/Game.tsx`), so a feature scene hands them too.
+    match: { featureScene: name },
+    net: { featureScene: name },
+    pipeline: stack.pipeline.describe,
+    /** The renderer memory, as the restart check reads `resources()`. */
+    resources: () => ({ ...renderer.info.memory }),
+    scene: {
+      /** Binds the render-side levers, follows the viewport, then tells the shell the renderer is ready. */
+      activate: () => {
+        const binder = context.debug?.levers;
+
+        if (binder !== undefined) {
+          disposer.add(
+            bindSkyLookLevers(binder, {
+              fog: stack.fog,
+              lighting: stack.lighting,
+              missionFog: {
+                color: environment.sky.fogColor,
+                distance: environment.sky.fogDistance,
+                visibleDistance: environment.sky.visibleDistance
+              },
+              missionSun: environment.sun
+            })
+          );
+        }
+
+        // The match's render-scale cap (`preset.render.maxRenderDpr`): it also sizes the renderer to the viewport now.
+        disposer.add(context.viewport.setRenderScaleCap(preset.render.maxRenderDpr));
+        stopFollowing = context.viewport.subscribe(fit);
+        fit();
+        bus.dispatch({ backend: 'webgpu', sceneTerrain: false, type: 'renderer/ready' });
+      },
+      /** Stops following the viewport; the scope's disposer releases the stage. */
+      dispose: () => {
+        stopFollowing();
+      },
+      /** The feature's update at the frame clock, then the render. */
+      frame: (info) => {
+        built.update?.(info.time[FRAME_ELAPSED_S] ?? 0);
+        stack.render();
+      }
+    },
+    seams: { feature: featureSeam }
+  };
+};

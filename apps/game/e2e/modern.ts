@@ -1,0 +1,467 @@
+// T-452: the Modern milestone's measurement harness. It opens validation scenes (the kitchen sink on a map, or a feature
+// scene) on the real GPU at a given size and settings mix, sets levers through the console, saves one frame per named
+// camera pose (plus the triggered strike and explosion), checks each frame is drawn, and writes the scene's
+// `window.botzin.perf.snapshot()` JSON; `--compare-classic` also captures a Classic match from the world_1 sink's `sky`
+// pose and scores the two frames (the 95 % look rule). Same lifecycle as the other harnesses (T-281): the slice, muted,
+// headed on the real GPU, a hard timeout, every server and browser stopped on every exit path. Console commands only
+// (INV-LEVERS-002). Dev server only (the world loads from work/, INV-ORIGINALS-002).
+//
+//   bun run e2e/modern.ts [--scenes sink:world_1,sink:swamp,sink:world_4,sink:metalworld_2,feature:caster]
+//     [--size 2560x1440] [--settings classic|low|medium|high|ultra|<json>] [--levers <json>] [--perf-frames 300]
+//     [--poses bot,sky] [--no-triggers] [--compare-classic] [--out DIR] [--timeout 900] [--swiftshader]
+//
+// Output: <out>/<scene>/<pose>.png, <out>/<scene>/perf.json, <out>/summary.json and one summary line,
+// `PASS|FAIL modern summary: ...`. The default <out> is work/runs/<key>/modern/ (`tooling/run-record key`), else
+// work/modern/<time>/ when the key cannot be computed.
+// spec: docs/specs/game/scenes/validation.md#the-harness
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import type { Browser } from './browser.ts';
+
+import { adapterName, createBrowser } from './browser.ts';
+import { devCache } from './dev-cache.ts';
+import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { decodePng, type Image } from './map-capture.ts';
+import { agreement, frameStats, isDrawn } from './modern-frames.ts';
+import { gamePageUrl } from './page-url.ts';
+import { assertNoProfile } from './srgb-capture.ts';
+
+await enterHarness('modern', 900);
+
+const APP = fileURLToPath(new URL('../', import.meta.url));
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const BOOT_TIMEOUT_MS = 120_000;
+const POLL_MS = 150;
+/** Frames drawn after a pose or lever change before the frame is taken. */
+const SETTLE_FRAMES = 20;
+/** The tolerance and the share of the `--compare-classic` look check (AGENTS.md: visual parity is 95 %). */
+const CLASSIC_TOLERANCE = 12;
+const CLASSIC_SHARE = 0.95;
+const DEFAULT_SCENES =
+  'sink:world_1,sink:swamp,sink:world_4,sink:metalworld_2,feature:caster';
+/** The thunderstorm sink: its frames add a lightning strike. */
+const STORM_MAPS = new Set(['deadcolony', 'swamp']);
+
+/** Reads `--name value` from argv. */
+const arg = (name: string) => {
+  const index = process.argv.indexOf(`--${name}`);
+
+  return index > 0 ? process.argv[index + 1] : undefined;
+};
+const sizeText = arg('size') ?? '2560x1440';
+const [width = 2560, height = 1440] = sizeText.split('x').map(Number);
+const settings = arg('settings') ?? 'classic';
+const levers = arg('levers');
+const perfFrames = Number(arg('perf-frames') ?? 300);
+const compareClassic = process.argv.includes('--compare-classic');
+/** `--poses a,b`: only these poses (a narrow smoke); every pose by default. */
+const onlyPoses = arg('poses')?.split(',');
+/** `--no-triggers`: skip the explosion and strike frames. */
+const triggers = !process.argv.includes('--no-triggers');
+const scenes = (arg('scenes') ?? DEFAULT_SCENES).split(',').map((entry) => {
+  const [kind = '', name = ''] = entry.split(':');
+
+  if ((kind !== 'sink' && kind !== 'feature') || name === '') {
+    throw new Error(`--scenes: ${entry} is not sink:<map> or feature:<name>`);
+  }
+
+  return { kind, name };
+});
+
+/** The run-record key of this tree, or undefined when it cannot be computed. */
+const runKey = () => {
+  const child = Bun.spawnSync(
+    ['pnpm', '--filter', '@botzin/run-record', 'start', 'key', '--adapter', adapterName()],
+    { cwd: ROOT, stderr: 'ignore', stdout: 'pipe' }
+  );
+  const match = /^key: (\S+)/mu.exec(child.stdout.toString());
+
+  return match?.[1];
+};
+const out =
+  arg('out') ??
+  (() => {
+    const key = runKey();
+
+    return key === undefined
+      ? join(ROOT, 'work', 'modern', new Date().toISOString().replaceAll(':', '-'))
+      : join(ROOT, 'work', 'runs', key, 'modern');
+  })();
+
+/** Reserves a free local port. */
+const freePort = () => {
+  const server = Bun.serve({
+    /** Answers nothing; the server only holds the port while it is read. */
+    fetch: () => new Response(),
+    port: 0
+  });
+  const { port } = server;
+
+  void server.stop(true);
+
+  return port;
+};
+
+/** Starts `astro dev` on a free port with the e2e config and waits until it answers. */
+const startServer = async () => {
+  const port = freePort();
+  const cache = devCache(port);
+  const child = trackProcess(
+    Bun.spawn(
+      [
+        'bun',
+        'run',
+        'dev',
+        '--host',
+        '127.0.0.1',
+        '--ignore-lock',
+        '--port',
+        String(port),
+        '--config',
+        'e2e/astro.e2e.config.mjs'
+      ],
+      {
+        cwd: APP,
+        env: { ...process.env, ...cache.env, ASTRO_TELEMETRY_DISABLED: '1' },
+        stderr: 'pipe',
+        stdout: 'pipe'
+      }
+    )
+  );
+  const url = gamePageUrl(port);
+  const deadline = Date.now() + BOOT_TIMEOUT_MS;
+
+  while (Date.now() < deadline) {
+    try {
+      if ((await fetch(url)).ok) {
+        return {
+          /** Stops the server process. */
+          stop: () => {
+            child.kill();
+            cache.remove();
+          },
+          url
+        };
+      }
+    } catch {
+      // Not listening yet.
+    }
+
+    await Bun.sleep(POLL_MS);
+  }
+
+  child.kill();
+  cache.remove();
+  throw new Error(`astro dev did not answer on ${url}`);
+};
+
+/** Polls a page expression until it is truthy, or throws. */
+const waitFor = async (
+  browser: Browser,
+  expression: string,
+  what: string,
+  timeout = BOOT_TIMEOUT_MS
+) => {
+  const deadline = Date.now() + timeout;
+
+  while (Date.now() < deadline) {
+    if (await browser.evaluate<unknown>(expression)) return;
+    await Bun.sleep(POLL_MS);
+  }
+
+  throw new Error(`timed out waiting for ${what}`);
+};
+
+/** Waits until the page has drawn `count` more frames (the perf probe's CPU window counts them). */
+const drawFrames = async (browser: Browser, count: number, timeout = 60_000) => {
+  await browser.evaluate('window.botzin.perf.reset()');
+  await waitFor(
+    browser,
+    `window.botzin.perf.samples().cpu >= ${String(count)}`,
+    `${String(count)} frames`,
+    timeout
+  );
+};
+
+/** Hides everything over the canvas (the DOM HUD, the Inspector), so a screenshot holds the frame alone. */
+const HIDE = `(() => { let s = document.getElementById('modern-harness-hide'); if (s === null) { s = document.createElement('style'); s.id = 'modern-harness-hide'; document.head.append(s); } s.textContent = 'body > *:not(#game) { visibility: hidden !important; } #game main > *:not(canvas) { visibility: hidden !important; }'; return true; })()`;
+
+/** Takes the page's frame into `path`, checks it carries no colour profile, decodes it and scores it. */
+const shoot = async (browser: Browser, path: string) => {
+  await browser.evaluate(HIDE);
+  await browser.run(['screenshot', path]);
+
+  const bytes = new Uint8Array(readFileSync(path));
+
+  assertNoProfile(bytes, path);
+
+  const image = decodePng(bytes);
+
+  return { image, stats: frameStats(image) };
+};
+
+/** One verdict line. */
+type Result = { detail: string; item: string; ok: boolean };
+
+/** The settings commands for `--settings`: a level applies to every setting; JSON is set on top of all-classic. */
+const applySettings = async (browser: Browser) => {
+  const level = /^(classic|low|medium|high|ultra)$/u.test(settings);
+  const report = await browser.evaluate<unknown>(
+    level
+      ? `window.botzin.graphics.applyToAll(${JSON.stringify(settings)})`
+      : `(() => { window.botzin.graphics.applyToAll('classic'); return window.botzin.graphics.setMany(${settings}); })()`
+  );
+
+  if (typeof report === 'object' && report !== null && 'error' in report) {
+    throw new Error(`--settings refused: ${JSON.stringify(report)}`);
+  }
+};
+
+/** What a complete perf snapshot holds (the oracle's "perf snapshot JSON complete"). */
+const perfComplete = (perf: Record<string, unknown>) => {
+  const gpu = perf.gpu as { frames?: number; passes?: unknown[]; source?: string };
+  const render = perf.render as { drawCalls?: number; triangles?: number };
+  const size = perf.renderSize as { height?: number; width?: number };
+  const fps = perf.fps as { mean?: number };
+  const cpu = perf.cpuFrameMs as { count?: number };
+  const adapter = perf.adapter as { architecture?: string; vendor?: string };
+  const graphics = perf.graphics as null | { id?: string; settings?: object };
+  const missing = [
+    gpu.source === 'inspector' ? '' : `gpu.source ${String(gpu.source)}`,
+    (gpu.frames ?? 0) > 0 ? '' : 'gpu.frames',
+    (gpu.passes?.length ?? 0) > 0 ? '' : 'gpu.passes',
+    (cpu.count ?? 0) > 0 ? '' : 'cpuFrameMs',
+    (fps.mean ?? 0) > 0 ? '' : 'fps',
+    (render.drawCalls ?? 0) > 0 ? '' : 'render.drawCalls',
+    (render.triangles ?? 0) > 0 ? '' : 'render.triangles',
+    size.width === width && size.height === height
+      ? ''
+      : `renderSize ${String(size.width)}x${String(size.height)}`,
+    (adapter.vendor ?? '') === '' && (adapter.architecture ?? '') === '' ? 'adapter' : '',
+    graphics?.settings === undefined ? 'graphics' : '',
+    typeof perf.memory === 'object' ? '' : 'memory'
+  ].filter(Boolean);
+
+  return missing;
+};
+
+/** Runs one scene: frames per pose, the triggers, the perf snapshot. Returns its verdicts and the sky frame (world_1). */
+const runScene = async (
+  server: { url: string },
+  scene: { kind: string; name: string }
+) => {
+  const results: Result[] = [];
+  const label = `${scene.kind}-${scene.name}`;
+  const dir = join(out, label);
+  const query =
+    scene.kind === 'sink'
+      ? `?match&debug&inspector&sink&map=${scene.name}`
+      : `?match&debug&inspector&feature=${scene.name}`;
+  const seam = scene.kind === 'sink' ? 'sink' : 'feature';
+  const browser = createBrowser();
+  let sky: Image | undefined;
+  let skyPose: string | undefined;
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser.run(['open', `${server.url}${query}`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(
+      browser,
+      `window.botzin?.perf !== undefined && window.botzin?.${seam} !== undefined && window.botzin?.levers !== undefined`,
+      `the ${label} scene`
+    );
+    await applySettings(browser);
+    if (levers !== undefined) {
+      const set = await browser.evaluate<unknown>(`window.botzin.levers.setMany(${levers})`);
+
+      if (typeof set === 'object' && set !== null && 'error' in set) {
+        throw new Error(`--levers refused: ${JSON.stringify(set)}`);
+      }
+    }
+
+    const poses = (await browser.evaluate<Record<string, string>>(`window.botzin.${seam}.poses()`)) ?? {};
+    const frames: { name: string; stats: ReturnType<typeof frameStats> }[] = [];
+
+    for (const pose of Object.keys(poses).filter(
+      (name) => onlyPoses === undefined || onlyPoses.includes(name)
+    )) {
+      const refused = await browser.evaluate<null | string>(
+        `window.botzin.${seam}.setPose(${JSON.stringify(pose)})`
+      );
+
+      if (refused !== null && refused !== undefined) throw new Error(`pose ${pose}: ${refused}`);
+      await drawFrames(browser, SETTLE_FRAMES);
+
+      const shot = await shoot(browser, join(dir, `${pose}.png`));
+
+      frames.push({ name: pose, stats: shot.stats });
+      if (pose === 'sky') {
+        sky = shot.image;
+        skyPose = poses[pose];
+      }
+    }
+
+    if (scene.kind === 'sink' && triggers) {
+      // The triggers, through the `sink` levers: an explosion seen from the bot pose; a strike on the storm map.
+      await browser.evaluate("window.botzin.sink.setPose('bot')");
+      await drawFrames(browser, SETTLE_FRAMES);
+      await browser.evaluate("window.botzin.levers.set('sink.explode', true)");
+      await drawFrames(browser, 15);
+      frames.push({ name: 'explosion', stats: (await shoot(browser, join(dir, 'explosion.png'))).stats });
+      if (STORM_MAPS.has(scene.name)) {
+        await browser.evaluate("window.botzin.sink.setPose('overview')");
+        await drawFrames(browser, SETTLE_FRAMES);
+        await browser.evaluate("window.botzin.levers.set('sink.strike', true)");
+        await drawFrames(browser, 4);
+        frames.push({ name: 'strike', stats: (await shoot(browser, join(dir, 'strike.png'))).stats });
+      }
+
+      const described = await browser.evaluate<{ explosions: number; strikes: number }>(
+        'window.botzin.sink.describe()'
+      );
+      const strikesWanted = STORM_MAPS.has(scene.name) ? 1 : 0;
+
+      results.push({
+        detail: `explosions ${String(described?.explosions)}, strikes ${String(described?.strikes)}`,
+        item: `${label}: the sink levers fired the explosion${strikesWanted === 1 ? ' and the strike' : ''}`,
+        ok: described?.explosions === 1 && described.strikes === strikesWanted
+      });
+    }
+
+    const dark = frames.filter((frame) => !isDrawn(frame.stats));
+
+    results.push({
+      detail: frames
+        .map(
+          (frame) =>
+            `${frame.name} luma ${frame.stats.meanLuma.toFixed(1)} lit ${(frame.stats.litFraction * 100).toFixed(1)}%`
+        )
+        .join('; '),
+      item: `${label}: ${String(frames.length)} frames at ${sizeText}, every frame drawn (not black)`,
+      ok: frames.length > 0 && dark.length === 0
+    });
+
+    // The measurement: the first pose, a fresh window of `perfFrames` frames, then the snapshot.
+    await browser.evaluate(`window.botzin.${seam}.setPose(${JSON.stringify(onlyPoses?.[0] ?? Object.keys(poses)[0] ?? '')})`);
+    await drawFrames(browser, perfFrames, 180_000);
+
+    const perf = (await browser.evaluate<Record<string, unknown>>(
+      `JSON.parse(JSON.stringify(window.botzin.perf.snapshot(${String(perfFrames)})))`
+    )) ?? {};
+
+    writeFileSync(join(dir, 'perf.json'), `${JSON.stringify(perf, undefined, 1)}\n`);
+
+    const missing = perfComplete(perf);
+    const fps = perf.fps as undefined | { mean?: number };
+    const gpu = perf.gpu as undefined | { frameMs?: { mean?: number } };
+
+    results.push({
+      detail:
+        missing.length === 0
+          ? `fps ${String(fps?.mean?.toFixed(1))}, gpu ${String(gpu?.frameMs?.mean?.toFixed(2))} ms`
+          : `missing ${missing.join(', ')}`,
+      item: `${label}: perf snapshot complete`,
+      ok: missing.length === 0
+    });
+  } catch (error) {
+    results.push({
+      detail: error instanceof Error ? error.message : String(error),
+      item: `${label}: harness`,
+      ok: false
+    });
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+
+  return { results, sky, skyPose };
+};
+
+/** The Classic match from the world_1 sink's `sky` pose, scored against the sink's frame. */
+const compareWithMatch = async (server: { url: string }, sinkSky: Image, pose: string) => {
+  const browser = createBrowser();
+  const dir = join(out, 'classic-match-world_1');
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser.run([
+      'open',
+      `${server.url}?match&debug&map=world_1&camera=${encodeURIComponent(pose)}`
+    ]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(
+      browser,
+      "window.botzin?.perf !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'",
+      'the Classic match'
+    );
+    await drawFrames(browser, SETTLE_FRAMES);
+
+    const { image } = await shoot(browser, join(dir, 'sky.png'));
+    const whole = agreement(sinkSky, image, CLASSIC_TOLERANCE);
+    // The upper half: the sky, the haze and the far terrain, where neither scene draws a bot or an effect.
+    const upper = agreement(sinkSky, image, CLASSIC_TOLERANCE, { x0: 0, x1: 1, y0: 0, y1: 0.5 });
+
+    return {
+      detail: `whole frame ${(whole.share * 100).toFixed(2)}% within ${String(CLASSIC_TOLERANCE)} (mean diff ${whole.meanDifference.toFixed(2)}); upper half ${(upper.share * 100).toFixed(2)}% (mean diff ${upper.meanDifference.toFixed(2)})`,
+      item: `classic: world_1 sink sky pose against a Classic match at the same ?camera=, >= ${String(CLASSIC_SHARE * 100)}% of pixels within ${String(CLASSIC_TOLERANCE)} LSB`,
+      ok: whole.share >= CLASSIC_SHARE
+    };
+  } catch (error) {
+    return {
+      detail: error instanceof Error ? error.message : String(error),
+      item: 'classic: harness',
+      ok: false
+    };
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+};
+
+/** Runs every scene and the optional Classic comparison; prints one line per verdict and the summary line. */
+const main = async () => {
+  mkdirSync(out, { recursive: true });
+
+  const server = await startServer();
+  const results: Result[] = [];
+
+  try {
+    for (const scene of scenes) {
+      const ran = await runScene(server, scene);
+
+      results.push(...ran.results);
+      if (compareClassic && scene.kind === 'sink' && scene.name === 'world_1') {
+        results.push(
+          ran.sky === undefined || ran.skyPose === undefined
+            ? { detail: 'the world_1 sink has no sky frame', item: 'classic: comparison', ok: false }
+            : await compareWithMatch(server, ran.sky, ran.skyPose)
+        );
+      }
+    }
+  } finally {
+    server.stop();
+  }
+
+  for (const result of results) {
+    console.log(`${result.ok ? 'PASS' : 'FAIL'} ${result.item}: ${result.detail}`);
+  }
+
+  const passed = results.every((result) => result.ok);
+
+  writeFileSync(
+    join(out, 'summary.json'),
+    `${JSON.stringify({ height, results, scenes, settings, width }, undefined, 1)}\n`
+  );
+  console.log(
+    `${passed ? 'PASS' : 'FAIL'} modern summary: ${String(results.filter((result) => result.ok).length)}/${String(results.length)} checks, ${String(scenes.length)} scenes at ${sizeText}, settings ${settings}, out ${out}`
+  );
+
+  return passed ? 0 : 1;
+};
+
+process.exit(await main());

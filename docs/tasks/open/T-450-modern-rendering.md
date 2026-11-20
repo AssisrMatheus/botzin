@@ -65,6 +65,11 @@ The settings phase (T-451) decides what each level drives and writes it into `qu
    the match would (a strike, a flash).
 3. A **match**, like the e2e run.
 
+**No full harness run inside a phase (owner, 2026-11-20, said twice).** A phase's oracle is one narrow real-GPU
+smoke (one scene, one pose, the settings it built) plus the Bun tests beside its pure code. Full runs (every sink,
+every pose, every settings mix, a match) happen in batches at wave boundaries and at the end, run by the
+orchestrator. A phase lists what it left unverified in its Attempt log.
+
 The Classic goldens and the default e2e compare Classic and are not this milestone's oracle; a phase must not change
 what Classic draws (every setting at `classic`). Validate in batches, with the Inspector, serialized timings and
 logs; Needle tools and Claude in Chrome are available for real-GPU timing.
@@ -143,3 +148,10 @@ Settings and seams built: ADR 0050, `quality-tiers.md` rewritten for the 22 sett
 resolver and rules in `packages/graphics-presets`, `graphics.<setting>` levers and `window.botzin.graphics`, the
 `lighting` contribution seam and the `resolve` slot. READY FOR VALIDATION; details in
 [`T-451`](T-451-modern-settings-and-seams.md).
+
+### T-452 (re-architect, 2026-11-20)
+
+Validation base built: kitchen sink (`?match&debug&inspector&sink&map=<map>`, no sim tick), feature-scene registry
+(`?feature=caster`), render-side `sky`/`fog`/`weather` levers and the `sink` group, `window.botzin.perf.snapshot()`,
+`e2e/modern.ts`. Narrow real-GPU smoke PASS; the batch run covers the rest. READY FOR VALIDATION; details and the
+unverified list in [`T-452`](T-452-modern-validation-scenes.md).

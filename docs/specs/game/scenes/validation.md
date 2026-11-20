@@ -1,0 +1,156 @@
+# Validation scenes
+
+> **Status:** Built (T-452). Debug builds behind `?debug` only. Part of the Modern milestone's validation base
+> ([T-450](../../../tasks/open/T-450-modern-rendering.md), "Validation"). Follows the engine series:
+> [scene-management.md](../engine/scene-management.md), [scene-levers.md](../engine/scene-levers.md),
+> [engine-and-scene.md](../engine/engine-and-scene.md); the frame's measuring rules are
+> [`modern-rendering/frame.md`](../../../modern-rendering/frame.md#measuring).
+
+The scenes every Modern phase validates with, and the numbers it reads from them: the **kitchen-sink scene** (one
+map's whole world, a bot, a looping emitter, an explosion and a strike on demand, named camera poses, no match
+simulation), the **feature scenes** (one rendering element on a small stage), the render-side **sky, fog and weather
+levers**, the **perf snapshot** and the **`e2e/modern.ts` harness**. No Modern rendering feature is built here; a
+later phase adds its feature and checks it in these scenes.
+
+## Routing
+
+The page loads one scene by name, the match (`shell/Game.tsx`, outside the milestone's scope). So a validation scene is
+asked for through the match's params: the page (`pages/_page-params.ts`) reads `?sink` or `?feature=<name>` into
+`MatchDebugParams.devScene` (`DevSceneRequest`, `scenes/params.ts`), and the match's definition hands its body to
+`scenes/match/validation/route.ts` when the request is present, the build is a debug build and the page is a `?debug`
+session. The match's `resolve`, assets, lever binding and seam exposure are shared. The route is a dynamic import behind
+the build gate, so a production build holds none of the validation code and always plays the match.
+
+| URL                                               | Draws                                    |
+| ------------------------------------------------- | ---------------------------------------- |
+| `?match&debug&inspector&sink&map=<map>`           | the kitchen sink of `<map>`              |
+| `?match&debug&inspector&feature=<name>[&map=<m>]` | feature scene `<name>`, lit by `<m>`'s sun |
+
+`&inspector` is needed for per-pass GPU times (below). When the page can load any registered scene, `sink` and
+`feature` become registry entries with params of their own and `devScene` goes (T-450, "Questions").
+
+The code sits inside the match's folder (`scenes/match/validation/`) because it runs the match's own composition and
+modules: a scene reaches another scene's code only through `scenes/params.ts` and `navigate` (the lint zone), and the
+match's definition passes its composition in (`MatchComposition`), so nothing there imports the scene module back.
+
+The match's definition (`matchSceneOf`) exposes, besides `match`, `net` and `resources`, every seam a body names
+(`graphics`, a validation scene's `sink` or `feature`) and the `perf` probe of a body that describes its pipeline, and
+exposes them again on the first frame, because the page builds `window.botzin` from its own key list after the load.
+
+## The kitchen-sink scene
+
+`scenes/match/validation/sink.ts` runs the match's own composition (`composeMatch`) over the match's modules with four
+captures and one change: the sim loop's driver is the **still driver** (`still-sim.ts`). It is the match's tick
+driver over a real session, so the bots stand where the simulation's tick-0 state puts them, but `advanceBlock` returns
+the tick-0 snapshot every frame: no tick runs, no turn starts, nothing the simulation owns changes. The frame still
+steps the animation, the effects, the world emitters, the lightning and the camera on the frame clock. So the sink draws
+exactly what the match's world boot builds for the map: terrain, interiors, statics and scene objects, liquids, sky,
+fog, precipitation, the map's world emitters and its `Lightning` (which only fires on demand: its schedule runs on sim
+ticks).
+
+The sink adds, once the tick-0 snapshot exists:
+
+- **The layout** (`poses.ts`, pure), from the map's own data: the first bot of the snapshot, the mission's
+  `Sun.azimuth`, the first liquid block and the ground under each point (a vertical ray over the session's terrain and
+  statics, raised to a liquid surface above it). Named poses `bot` (on the sun's side of the bot, looking at its chest),
+  `emitter`, `liquid` (from above the bot at the nearest point of the liquid block, at least 25 m out), `sky` (from the
+  bot's head towards the sun, over the horizon) and `overview` (60 m out and 45 m up). Each pose is the dev camera's
+  text (`x,y,z;tx,ty,tz;90h`, Torque axes, the original's 90 degrees horizontal), so a Classic match opened with
+  `?camera=<text>` draws from the same eye.
+- **One looping emitter** beside the bot: the map's first world-emitter datablock (on a map without one, swamp's
+  `swampSmokeEmitter`) as one more `ParticleEmitterNode`, loaded by the world emitters' kit and advanced and drawn by the
+  sink's frame before the match's.
+- **The triggers.** `explode()` hands the match's effects one tick's `explosion` event of the cannon's weapon at the
+  layout's point, as a real shot would; `strike()` calls the debug seam's `strike(x, y)` (the map's `Lightning`, the
+  stock one on a map without).
+- **The seam** `window.botzin.sink`: `poses()`, `setPose(name | 'match')`, `explode()`, `strike()`, `describe()`.
+
+The four variants are one scene on four maps: `world_1` (water), `swamp` (the thunderstorm: `Lightning(LightBoltz)`,
+water, smoke emitters; deadcolony has the storm too but no liquid), `world_4` (two `Lava` blocks, volcano and magma
+smoke) and `metalworld_2` (its liquid block and smoke). Every map's content is in the worktree's linked
+`work/sim/dev/<map>/` and `work/assets`. The bots are the match's tick-0 setup (two in a local setup).
+
+## Feature scenes
+
+`scenes/match/validation/features/registry.ts` maps a `?feature=` name to a dynamic import of a module exporting `feature`,
+a `FeatureDefinition` (`description`, `build(stage)`). Adding a feature scene is one file and one line there.
+`scenes/match/validation/feature.ts` builds the stage: the Classic render stack (`createRenderStack` on the Classic preset)
+lit and fogged by the map's own `Sun` and `Sky` (`?map=`, world_1 by default; read from the content through
+`loadSimFiles`, no session is created), the fog colour as the background, the per-setting graphics state (ADR 0050),
+the render-side levers, the match's render-scale cap (`maxRenderDpr`, which also sizes the renderer), the three.js
+Inspector under `?inspector` (as the match attaches it), and the seam `window.botzin.feature` (`poses()`, `setPose(name)`, `describe()`). `build` adds the
+feature's objects, registers their release on `stage.disposer` and returns its named poses (dev-camera text) and an
+optional `update(seconds)`. The shell needs `match`, `net` and `resources` to build `window.botzin`, so the feature scene
+hands placeholders for the first two and `renderer.info.memory` as `resources()`.
+
+The example is `caster`: a box and a sphere on a 40 m plane, registered with the scene lighting as casters and a
+receiver (Classic draws no shadows), poses `front`, `side` and `top`.
+
+## Render levers
+
+`render-kit/stack/sky-look.ts` declares three groups, bound while a validation scene is active (unbound with it, which
+restores the mission's look). Every value is relative to the map's own, so the defaults draw the mission exactly and a
+reset returns to it. They drive only what exists today; the Modern phases extend the same groups (T-460 the sky state,
+T-465 the weather). Nothing reads or writes the simulation.
+
+| Lever                                                    | Drives today                                                                                  |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `sky.azimuthOffset`, `sky.elevationOffset`               | the sun direction (`setSunLight`: DTS shading and the lights; the baked terrain light stays) |
+| `sky.sunColour`, `sky.sunIntensity`                      | the sun colour, multiplied and scaled                                                         |
+| `sky.ambientColour`, `sky.ambientIntensity`              | the ambient term                                                                              |
+| `sky.cloudCover`                                         | the cloud layers' alpha scale (0 hides them)                                                  |
+| `sky.cloudSpeed`                                         | the cloud layers' scroll speed scale                                                          |
+| `fog.distanceScale`, `fog.visibleScale`, `fog.colour`    | the fog model's start, end and colour (`setFog`)                                              |
+| `weather.windOverride`, `weather.windAzimuth`, `windSpeed` | the drawn wind of the sink's frozen snapshot (emitters, drops, cannon particles, wind arrow) |
+
+`sky.cloudCover` and `sky.cloudSpeed` are read by the sky in every scene; at their defaults (1) the match draws bit for
+bit as before. The scene's own group `sink` holds `sink.pose` (a pose name, or `match`), and the triggers
+`sink.explode` and `sink.strike`: flags that read `false`, and writing `true` fires once.
+
+## Measurement
+
+`window.botzin.perf` (`debug/perf-snapshot.ts`, `perf-stats.ts`) exists in every debug session whose body describes its
+pipeline (the match, the sink, the feature scenes). `snapshot(frames?)` returns one plain-data record:
+
+| Field                            | From                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `gpu.passes[]`, `gpu.frameMs`    | the three.js Inspector's resolved frames: per render or compute call, its name and GPU ms (`RendererInspector.js` `resolveTimestamp`), summed per name per frame; `source: 'none'` and `why` without `?inspector` |
+| `cpuFrameMs`, `frameIntervalMs`  | the engine loop's frame metrics (`loop.onMetrics`), a fixed ring of the last 600 frames                |
+| `fps`                            | from the intervals: `mean`, `p50`, `low5` (95th-percentile interval), `low1` (99th)                    |
+| `render`                         | the last frame's `renderer.info.render`: draw calls, triangles, points, lines, render calls            |
+| `memory`                         | `renderer.info.memory`                                                                                  |
+| `renderSize`, `adapter`          | the canvas and pixel ratio; `GPUDevice.adapterInfo`                                                     |
+| `graphics`, `pipeline`           | the resolved settings (`{ id, settings, report }`) and `pipeline.describe()`                            |
+
+Summaries are nearest-rank percentiles (`p50`, `p95`, `p99`), mean, min and max. `reset()` empties the windows;
+`samples()` counts them. The probe writes two numbers into fixed rings per frame and allocates nothing else there.
+
+## The harness
+
+`apps/game/e2e/modern.ts` opens each scene of `--scenes` (default the four
+sinks and `feature:caster`) at `--size` (default 2560x1440) with `--settings` (a level applied to all, or JSON set over
+all-classic) and `--levers` (JSON for `levers.setMany`), takes one frame per pose (`--poses a,b` for some; `--no-triggers` skips the
+trigger frames) (the sink adds `explosion`, and
+`strike` on a storm map) with the DOM over the canvas hidden, checks each is drawn (`modern-frames.ts`: mean luma at
+least 12 and at least half the pixels not dark), fires the triggers through the `sink` levers, then writes the perf
+snapshot over `--perf-frames` frames (default 300) and checks it complete. `--compare-classic` opens a Classic match at
+the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
+Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on
+every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>/<pose>.png`, `<scene>/perf.json`,
+`summary.json`, and the line `PASS|FAIL modern summary: ...`.
+
+## Covers
+
+- `apps/game/src/scenes/match/validation/route.ts` the routing of a `devScene` request
+- `apps/game/src/scenes/match/validation/sink.ts` the kitchen sink
+- `apps/game/src/scenes/match/validation/still-sim.ts` the still driver
+- `apps/game/src/scenes/match/validation/poses.ts` the sink's layout and poses
+- `apps/game/src/scenes/match/validation/levers.ts` the `sink` lever group
+- `apps/game/src/scenes/match/validation/feature.ts` the feature stage
+- `apps/game/src/scenes/match/validation/features/registry.ts` the feature registry
+- `apps/game/src/scenes/match/validation/features/caster.ts` the example feature
+- `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
+- `apps/game/src/debug/perf-snapshot.ts` the perf probe
+- `apps/game/src/debug/perf-stats.ts` its numbers
+- `apps/game/e2e/modern.ts` the harness
+- `apps/game/e2e/modern-frames.ts` the harness's frame numbers

@@ -88,7 +88,11 @@ export type CreateMatchBody = (
   | (MatchSeams & {
       /** The world's graphics settings, which the `graphics` lever group binds (ADR 0050). */
       readonly graphicsSettings?: GraphicsSettings;
+      /** The pipeline's description; a body that has one is measured by the `perf` probe in a debug session (T-452). */
+      readonly pipeline?: () => unknown;
       readonly scene: Scene;
+      /** More debug seams, exposed under their names like `graphics` (a validation scene's `sink`, `feature`; T-452). */
+      readonly seams?: Readonly<Record<string, unknown>>;
     })
 >;
 
@@ -212,6 +216,12 @@ export const matchModules = {
   readWorldEmitters,
   warmUpMatch
 };
+
+/** The match's composition, handed to a validation scene that runs it over its own modules (T-452). */
+export type MatchComposition = Readonly<{
+  composeMatch: typeof composeMatch;
+  matchModules: MatchModules;
+}>;
 
 /** The modules the match is composed of. */
 export type MatchModules = typeof matchModules;
@@ -908,6 +918,7 @@ export const composeMatch = async (
     graphicsSettings: matchWorld.graphics,
     match: debugSeam?.match,
     net: debugSeam?.net,
+    pipeline: pipeline.describe,
     resources: debugSeam?.resources,
     /** What the scene manager drives: `warmUp` between `create` and `activate`, `frame` once per loop frame after it, `dispose` once. */
     scene: {
@@ -997,32 +1008,57 @@ export const matchSceneOf = (
       return body;
     }
 
-    if (body.graphics !== undefined) {
-      context.debug?.expose('graphics', body.graphics);
+    // The seams exposed by name besides `match`, `net` and `resources`: `graphics`, a validation scene's own, and the
+    // `perf` probe of a body that describes its pipeline (debug sessions of a debug build only, T-452).
+    const named: [string, unknown][] = [
+      ...(body.graphics === undefined
+        ? []
+        : [['graphics', body.graphics] as [string, unknown]]),
+      ...Object.entries(body.seams ?? {})
+    ];
+    const perf =
+      import.meta.env.MODE !== 'production' &&
+      DEBUG_BUILD &&
+      context.debug !== undefined &&
+      body.pipeline !== undefined
+        ? (await import('../../debug/perf-snapshot.ts')).createPerfProbe({
+            loop: context.loop,
+            pipeline: body.pipeline,
+            renderer: context.renderer,
+            ...(body.graphicsSettings === undefined
+              ? {}
+              : { settings: body.graphicsSettings })
+          })
+        : undefined;
+
+    if (perf !== undefined) {
+      context.disposer.add(perf.dispose);
+      named.push(['perf', perf.commands]);
     }
+
+    for (const [name, seam] of named) context.debug?.expose(name, seam);
 
     context.debug?.expose('match', body.match);
     context.debug?.expose('net', body.net);
     context.debug?.expose('resources', body.resources);
 
     const scene = withLevers(context, body.scene, body.graphicsSettings);
-    const graphics = body.graphics;
 
-    if (graphics === undefined || context.debug === undefined) return scene;
+    if (named.length === 0 || context.debug === undefined) return scene;
 
     // The page builds `window.botzin` from its own key list once the load resolves, after `create` exposed the seams
-    // (`shell/Game.tsx`), so `graphics` is exposed again on the first frame, when the handle exists. Until the page
-    // passes every exposed seam through, this keeps `window.botzin.graphics` (ADR 0050 Decision 5) without editing the
-    // shell (T-450 scope rules; question in T-450).
+    // (`shell/Game.tsx`), so the named seams are exposed again on the first frame, when the handle exists. Until the page
+    // passes every exposed seam through, this keeps `window.botzin.graphics` (ADR 0050 Decision 5), `perf` and a
+    // validation scene's seam without editing the shell (T-450 scope rules; question in T-450).
     let late = true;
 
     return {
       ...scene,
-      /** Exposes `graphics` once more on the first frame, then draws the frame. */
+      /** Exposes the named seams once more on the first frame, then draws the frame. */
       frame: (info) => {
         if (late) {
           late = false;
-          context.debug?.expose('graphics', graphics);
+          for (const [name, seam] of named) context.debug?.expose(name, seam);
         }
 
         scene.frame(info);
@@ -1036,8 +1072,32 @@ export const matchSceneOf = (
     resolveMatch({ ...context, planTransport: planMatchTransport }, input)
 });
 
+/**
+ * The match's body, or, in a debug build behind `?debug`, the validation scene its params ask for (`?sink`,
+ * `?feature=<name>`; T-452). The validation module is a dynamic import behind the build gate: a production build holds
+ * none of it and always plays the match.
+ */
+// spec: docs/specs/game/scenes/validation.md#routing
+const createBody: CreateMatchBody = async (context, data) => {
+  const request = data.params.debug.devScene;
+
+  if (
+    import.meta.env.MODE !== 'production' &&
+    DEBUG_BUILD &&
+    data.params.debug.performance &&
+    request !== undefined
+  ) {
+    return (
+      await import('./validation/route.ts')
+    ).composeValidationScene(context, data, request, {
+      composeMatch,
+      matchModules
+    });
+  }
+
+  return composeMatch(context, data);
+};
+
 /** The match scene. */
 // spec: docs/specs/game/engine/scene-management.md#the-registry
-export const scene = matchSceneOf((context, data) =>
-  composeMatch(context, data)
-);
+export const scene = matchSceneOf(createBody);

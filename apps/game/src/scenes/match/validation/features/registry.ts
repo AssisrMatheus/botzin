@@ -1,0 +1,79 @@
+// The feature scenes (T-452): one small scene per rendering element, for a Modern phase to validate its feature alone
+// (a body of water, a shadow caster on a plane, ...). A feature is a module that exports `feature`, a
+// `FeatureDefinition`; adding one is a file beside this one and one line below. The scene around it
+// (`validation/feature.ts`) gives it a stage lit and fogged by a map's own `Sun` and `Sky` on the Classic render stack,
+// the graphics settings, the render-side levers and the measurement; the feature adds its objects and its named poses.
+// Debug builds only, like every validation scene.
+// spec: docs/specs/game/scenes/validation.md#feature-scenes
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import type { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
+
+import type { Disposer } from '../../../../engine/disposer.ts';
+import type { createRenderStack } from '../../../../render-kit/stack/render-stack.ts';
+import type { MapEnvironment } from '../../../../render-kit/world/map-environment.ts';
+
+/** One feature scene's definition. */
+export type FeatureDefinition = Readonly<{
+  /** Builds the feature's objects into the stage; registers their releases on `stage.disposer`. */
+  build: (stage: FeatureStage) => Error | FeatureInstance | Promise<Error | FeatureInstance>;
+  /** One line: what the scene shows and which phase validates with it. */
+  description: string;
+}>;
+
+/** What a built feature hands back. */
+export type FeatureInstance = Readonly<{
+  /** Read-outs for a check (counts, sizes); plain data. */
+  describe?: () => unknown;
+  /** Named camera poses as the dev camera's text (`x,y,z;tx,ty,tz;<fov>h`, Torque axes); the first is the start pose. */
+  poses: Readonly<Record<string, string>>;
+  /** Called once per frame before the render, with the frame clock in seconds. */
+  update?: (seconds: number) => void;
+}>;
+
+/** What a feature builds into: the stage's scene, camera, lights, pipeline and fog, and the map it borrows them from. */
+export type FeatureStage = Readonly<{
+  camera: PerspectiveCamera;
+  /** Registers a release; the scene runs them when it is disposed, last registered first. */
+  disposer: Disposer;
+  /** The map's environment (its `Sun`, `Sky`, liquids, ...), read from the content: what the stage is lit and fogged by. */
+  environment: MapEnvironment;
+  ktx: KTX2Loader;
+  /** The map whose `Sun` and `Sky` light the stage (`?map=`, world_1 by default). */
+  map: string;
+  renderer: WebGPURenderer;
+  scene: Scene;
+  stack: Stack;
+}>;
+
+/** A feature module: it exports one definition named `feature`. */
+type FeatureModule = { readonly feature: FeatureDefinition };
+
+/** The render stack the stage is built on. */
+type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
+
+/** Every feature scene, by its `?feature=` name: its code is fetched only when a page asks for it. */
+// spec: docs/specs/game/scenes/validation.md#feature-scenes
+export const featureModules = {
+  /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
+  caster: () => import('./caster.ts')
+} satisfies Record<string, () => Promise<FeatureModule>>;
+
+/** Whether `name` is a registered feature (a name read from a URL is untrusted). */
+export const isFeatureName = (name: string): name is keyof typeof featureModules =>
+  Object.hasOwn(featureModules, name);
+
+/** Loads a feature's definition by name, or the error naming the registered ones. */
+// spec: docs/specs/game/scenes/validation.md#feature-scenes
+export const loadFeature = async (
+  name: string
+): Promise<Error | FeatureDefinition> => {
+  if (!isFeatureName(name)) {
+    return new Error(
+      `no feature scene named ${JSON.stringify(name)}; features: ${Object.keys(featureModules).join(', ')}`
+    );
+  }
+
+  const load: () => Promise<FeatureModule> = featureModules[name];
+
+  return (await load()).feature;
+};

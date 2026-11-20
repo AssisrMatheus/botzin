@@ -46,6 +46,7 @@ import {
 import { skyCloudParams } from './sky-cloud-params.ts';
 import { cloudSpeed, windDirection } from './sky-cloud-rules.ts';
 import { createCloudLayer } from './sky-clouds.ts';
+import { skyLookParams } from './sky-look.ts';
 import { skyBansParams } from './sky-params.ts';
 import {
   BAN_VERTEX_CAPACITY,
@@ -517,7 +518,9 @@ export const createSky = ({
           skyCloudParams.enabled &&
           layers.clouds &&
           index < skyCloudParams.maxLayers
-            ? 1
+            ? // spec: docs/specs/game/scenes/validation.md#render-levers
+              // The `sky.cloudCover` lever scales the layer's alpha; its default 1 is the original's draw (T-452).
+              skyLookParams.cloudCover
             : 0;
       }
     }

@@ -61,6 +61,11 @@ scene binds them when it activates, before its body activates, through the binde
 registers every unbinder on the scope's disposer ([scene-levers](../engine/scene-levers.md#rules)). With no binder it
 binds nothing.
 
+In a debug build behind `?debug`, params carrying `debug.devScene` (`?sink`, `?feature=<name>`) make `create` build a
+validation scene instead of the match (`scenes/match/validation/`, a dynamic import behind the build gate; it runs the
+match's composition over its own modules): [`validation.md`](validation.md#routing). `resolve` narrows the request
+like every debug switch.
+
 ## World and boot
 
 `loadSimFiles(map)` (`scenes/match/sim/sim-files.ts`) fetches what a match boots from: the content document, the sim

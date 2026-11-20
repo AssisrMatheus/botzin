@@ -1,0 +1,90 @@
+// The numbers `e2e/modern.ts` reads from its frames (T-452): whether a frame is drawn (not black) and how far two frames
+// of one pose agree. Pure over decoded RGB images (`map-capture.ts` `decodePng`), so Bun tests run it.
+// spec: docs/specs/game/scenes/validation.md#the-harness
+import type { Image } from './map-capture.ts';
+
+/** A frame counts as drawn when its mean luma is at least this (0 to 255)... */
+export const MIN_MEAN_LUMA = 12;
+/** ...and at least this share of its pixels has a channel above {@link DARK_LEVEL}. */
+export const MIN_LIT_FRACTION = 0.5;
+/** A pixel whose every channel is at or below this is dark. */
+export const DARK_LEVEL = 16;
+
+/** Mean Rec. 709 luma and the share of pixels that are not dark. */
+// spec: docs/specs/game/scenes/validation.md#the-harness
+export const frameStats = ({ data, height, width }: Image) => {
+  const pixels = width * height;
+  let luma = 0;
+  let lit = 0;
+
+  for (let at = 0; at < pixels * 3; at += 3) {
+    const r = data[at] ?? 0;
+    const g = data[at + 1] ?? 0;
+    const b = data[at + 2] ?? 0;
+
+    luma += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if (r > DARK_LEVEL || g > DARK_LEVEL || b > DARK_LEVEL) lit += 1;
+  }
+
+  return {
+    litFraction: pixels === 0 ? 0 : lit / pixels,
+    meanLuma: pixels === 0 ? 0 : luma / pixels
+  };
+};
+
+/** Whether a frame is drawn: bright enough on average and mostly not dark. */
+export const isDrawn = (stats: ReturnType<typeof frameStats>) =>
+  stats.meanLuma >= MIN_MEAN_LUMA && stats.litFraction >= MIN_LIT_FRACTION;
+
+/** A rectangle of rows and columns, as fractions of the frame (0 to 1). */
+export type Region = Readonly<{ x0: number; x1: number; y0: number; y1: number }>;
+
+/** The whole frame. */
+export const WHOLE: Region = { x0: 0, x1: 1, y0: 0, y1: 1 };
+
+/**
+ * How far two frames of one size agree inside `region`: the share of pixels whose every channel differs by at most
+ * `tolerance`, and the mean absolute channel difference. Frames of different sizes agree nowhere.
+ */
+// spec: docs/specs/game/scenes/validation.md#the-harness
+export const agreement = (
+  a: Image,
+  b: Image,
+  tolerance: number,
+  region: Region = WHOLE
+) => {
+  if (a.width !== b.width || a.height !== b.height) {
+    return { meanDifference: 255, pixels: 0, share: 0 };
+  }
+
+  const x0 = Math.floor(region.x0 * a.width);
+  const x1 = Math.ceil(region.x1 * a.width);
+  const y0 = Math.floor(region.y0 * a.height);
+  const y1 = Math.ceil(region.y1 * a.height);
+  let within = 0;
+  let total = 0;
+  let difference = 0;
+
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const at = (y * a.width + x) * 3;
+      let worst = 0;
+
+      for (let channel = 0; channel < 3; channel += 1) {
+        const delta = Math.abs((a.data[at + channel] ?? 0) - (b.data[at + channel] ?? 0));
+
+        difference += delta;
+        if (delta > worst) worst = delta;
+      }
+
+      if (worst <= tolerance) within += 1;
+      total += 1;
+    }
+  }
+
+  return {
+    meanDifference: total === 0 ? 0 : difference / (total * 3),
+    pixels: total,
+    share: total === 0 ? 0 : within / total
+  };
+};

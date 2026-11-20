@@ -48,6 +48,14 @@ contract, the registry and the console commands are on the levers page.
   (`shell/Game.tsx`, out of the milestone's scope), so a seam exposed at `create` alone would be missing on the first
   load (T-450, "Questions").
 
+- **The validation scenes' groups (T-452).** The kitchen sink and the feature scenes
+  ([`scenes/validation.md`](../scenes/validation.md#render-levers)) bind, at their `activate`, the render-side `sky`,
+  `fog` and `weather` groups (`render-kit/stack/sky-look.ts`, `bindSkyLookLevers`) and the sink its own `sink` group,
+  on the scope's disposer like the match's; unbinding resets their values and applies the mission's look again. The
+  match binds none of them; it only reads `sky.cloudCover` and `sky.cloudSpeed`, whose defaults draw the original.
+  `matchSceneOf` also exposes the `perf` probe and every seam a body names (`seams`), and re-exposes them on the first
+  frame, as it does `graphics`.
+
 ## Covers
 
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds, and `bindMatchLevers`
