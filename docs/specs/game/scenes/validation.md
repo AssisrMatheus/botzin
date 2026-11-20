@@ -86,6 +86,12 @@ hands placeholders for the first two and `renderer.info.memory` as `resources()`
 The example is `caster`: a box and a sphere on a 40 m plane, registered with the scene lighting as casters and a
 receiver (Classic draws no shadows), poses `front`, `side` and `top`.
 
+`shadows` (T-454) is the sun shadow phase's: the match's bot, an 8 m column, an alpha-tested checker screen turned to the
+map's sun and a 5 m mound on a 120 m ground, all casters and receivers, poses `overview`, `near` and `contact`. Its
+`describe()` gives `probes`: screen fractions of a ground point inside the column's shadow predicted from the live sun
+and one 4 m beside it (`features/shadows-layout.ts`), `null` when off screen; the stage hands the engine's GPU content
+cache as `gpu` for the bot's lease ([`lighting-shadows.md`](../../../modern-rendering/lighting-shadows.md#sun-shadows-as-built)).
+
 ## Render levers
 
 `render-kit/stack/sky-look.ts` declares three groups, bound while a validation scene is active (unbound with it, which
@@ -138,7 +144,9 @@ snapshot over `--perf-frames` frames (default 300) and checks it complete. `--co
 the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
 Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on
 every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>/<pose>.png`, `<scene>/perf.json`,
-`summary.json`, and the line `PASS|FAIL modern summary: ...`.
+`summary.json`, and the line `PASS|FAIL modern summary: ...`. A feature scene whose `describe()` has `probes` gets one
+`PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
+a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
 
 ## Covers
 
@@ -150,6 +158,8 @@ every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>
 - `apps/game/src/scenes/match/validation/feature.ts` the feature stage
 - `apps/game/src/scenes/match/validation/features/registry.ts` the feature registry
 - `apps/game/src/scenes/match/validation/features/caster.ts` the example feature
+- `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
+- `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers

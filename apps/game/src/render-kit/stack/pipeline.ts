@@ -35,6 +35,13 @@ import {
 import { prePassFeature } from './features/pre-pass.ts';
 import { FEATURES } from './features/registry.ts';
 import {
+  shadowLevers,
+  shadowNeedsRebuild,
+  type ShadowTuning,
+  type SunShadowParams
+} from './features/sun-shadow-params.ts';
+import { createSunShadows, type SunShadows } from './features/sun-shadows.ts';
+import {
   CLASSIC_FRAME,
   createFrameInputs,
   type FrameSetup,
@@ -146,6 +153,10 @@ export const createPipeline = ({
   let frame: FrameSetup = CLASSIC_FRAME;
   let prePass: ReturnType<typeof prePassFeature.create> | undefined;
   let pyramid: ReturnType<typeof depthPyramidFeature.create> | undefined;
+  // The sun's real-time shadow (T-454): none in Classic. Its tuning is the `shadows` lever group's live record.
+  let sunShadows: SunShadows | undefined;
+  let shadowParams: SunShadowParams | undefined;
+  const shadowTuning: ShadowTuning = { ...shadowLevers.defaults };
   /** The debug view of a frame input (`frame.view`; development and debug builds only). */
   const view = { level: 0, stretch: 20, view: 'off' as FrameView };
   const pipeline = new RenderPipeline(renderer);
@@ -291,6 +302,8 @@ export const createPipeline = ({
               view: view.view
             }
           }),
+      // Only listed while built, so the Classic description is unchanged (T-454).
+      ...(sunShadows === undefined ? {} : { shadows: sunShadows.describe() }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
       ...(contributions.list().length > 0
         ? { lightingContributions: contributions.list() }
@@ -302,6 +315,8 @@ export const createPipeline = ({
       for (const old of retired) old.dispose();
       retired = [];
       bloom?.dispose();
+      sunShadows?.detach();
+      sunShadows?.dispose();
       pyramid?.dispose();
       prePass?.dispose();
       chain.additive.dispose();
@@ -327,7 +342,10 @@ export const createPipeline = ({
         : { 'pre-pass': prePass.ownedResources() }),
       ...(pyramid === undefined
         ? {}
-        : { 'depth-pyramid': pyramid.ownedResources() })
+        : { 'depth-pyramid': pyramid.ownedResources() }),
+      ...(sunShadows === undefined
+        ? {}
+        : { 'sun-shadows': sunShadows.ownedResources() })
     }),
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -559,6 +577,71 @@ export const createPipeline = ({
       output.toneMapping = settings.toneMapping;
       rebuild();
     },
+    /**
+     * Builds, updates or drops the sun's real-time shadow (T-454) for a resolved Shadow quality level, at a frame
+     * boundary and after `setFrame` (contact shadows read the pre-pass depth it builds). The same level with a new
+     * distance or contact scale is live; any other change replaces the cascades, and the replaced ones (and the contact
+     * contribution) leave now and are disposed after the next frame (ADR 0018 Decision 5). `undefined` (Classic) turns
+     * the renderer's shadow map and every caster off.
+     */
+    // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
+    setShadows: (next: SunShadowParams | undefined) => {
+      if (next === undefined && sunShadows === undefined) return undefined;
+
+      if (
+        next !== undefined &&
+        sunShadows !== undefined &&
+        shadowParams !== undefined &&
+        !shadowNeedsRebuild(shadowParams, next) &&
+        (shadowParams.contactScale === null) === (next.contactScale === null)
+      ) {
+        shadowParams = next;
+        sunShadows.update(next);
+
+        return undefined;
+      }
+
+      const depth =
+        next?.contactScale === null || next === undefined
+          ? undefined
+          : inputs.require('prePassDepth');
+
+      if (depth instanceof Error) return depth;
+
+      if (sunShadows !== undefined) {
+        const old = sunShadows;
+
+        if (old.contribution !== undefined) contributions.remove(old.contribution.id);
+        old.detach();
+        retired.push(old);
+        sunShadows = undefined;
+      }
+
+      shadowParams = next;
+
+      if (next === undefined) {
+        lighting.setShadows(false);
+      } else {
+        sunShadows = createSunShadows(
+          { camera, prePassDepth: depth, renderer, sun: lighting.sun },
+          next,
+          shadowTuning
+        );
+        // The renderer's shadow map, the sun and every registered caster and receiver (`scene-lighting.ts`).
+        lighting.setShadows(true);
+        if (sunShadows.contribution !== undefined) contributions.add(sunShadows.contribution);
+      }
+
+      applyLighting();
+      rebuild();
+
+      return undefined;
+    },
+    /** Writes tuning values (the `shadows` levers) and applies them to the built cascades, if any. */
+    setShadowTuning: (values: Partial<ShadowTuning>) => {
+      Object.assign(shadowTuning, values);
+      sunShadows?.updateTuning();
+    },
     /** Turns a stage on or off and rebuilds the output node; an unknown or required stage is an error. */
     setStage: (id: string, enabled: boolean) => {
       const failure = stages.setEnabled(id, enabled);
@@ -579,7 +662,9 @@ export const createPipeline = ({
         output.transform = transform;
         rebuild();
       }
-    }
+    },
+    /** Development and debug builds (`shadows` levers): the sun shadow's live tuning, applied by `setShadowTuning`. */
+    shadowTuning: (): Readonly<ShadowTuning> => shadowTuning
   };
 };
 

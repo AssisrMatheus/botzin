@@ -8,6 +8,7 @@
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
 
+import type { GpuContentCache } from '../../../../engine/assets/gpu-cache.ts';
 import type { Disposer } from '../../../../engine/disposer.ts';
 import type { createRenderStack } from '../../../../render-kit/stack/render-stack.ts';
 import type { MapEnvironment } from '../../../../render-kit/world/map-environment.ts';
@@ -37,6 +38,8 @@ export type FeatureStage = Readonly<{
   disposer: Disposer;
   /** The map's environment (its `Sun`, `Sky`, liquids, ...), read from the content: what the stage is lit and fogged by. */
   environment: MapEnvironment;
+  /** The engine's GPU content cache, for a feature that leases a shape (the bot of `shadows`, T-454). */
+  gpu: GpuContentCache;
   ktx: KTX2Loader;
   /** The map whose `Sun` and `Sky` light the stage (`?map=`, world_1 by default). */
   map: string;
@@ -55,7 +58,9 @@ type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const featureModules = {
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
-  caster: () => import('./caster.ts')
+  caster: () => import('./caster.ts'),
+  /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
+  shadows: () => import('./shadows.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */

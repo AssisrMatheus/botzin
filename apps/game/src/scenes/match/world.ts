@@ -566,6 +566,11 @@ export const createMatchWorld = async (
   // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
   lighting.register(terrain.mesh, { cast: true, receive: true });
   lighting.register(statics.group, { cast: true, receive: true });
+  // T-454: the interiors and the scene objects cast and receive the sun's cascades; the foliage's alpha-tested
+  // billboards cast (r187 carries `alphaTest` and the map's alpha into the shadow pass) and, unlit, receive nothing.
+  lighting.register(interiors.group, { cast: true, receive: true });
+  lighting.register(sceneObjects.group, { cast: true, receive: true });
+  if (foliage !== undefined) lighting.register(foliage.mesh, { cast: true, receive: false });
 
   /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */
   const underwaterFilter = createUnderwaterSync(pipeline);

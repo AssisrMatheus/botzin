@@ -20,6 +20,11 @@ import {
 import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
 
+import {
+  type ShadowTuning,
+  type SunShadowParams,
+  sunShadowParamsOf
+} from './features/sun-shadow-params.ts';
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
 
 /** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
@@ -38,6 +43,12 @@ export type GraphicsTarget = {
   }) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
+  /** The sun's real-time shadow of the resolved Shadow quality (T-454); `undefined` builds none. */
+  readonly setShadows?: (shadows: SunShadowParams | undefined) => Error | undefined;
+  /** Writes the sun shadow's tuning (the `shadows` levers, T-454). */
+  readonly setShadowTuning?: (values: Partial<ShadowTuning>) => void;
+  /** The sun shadow's tuning now. */
+  readonly shadowTuning?: () => Readonly<ShadowTuning>;
 };
 
 /** The renderer facts the resolver needs (three.js r187 `WebGPUBackend.js:258`; a WebGL 2 backend has no compute). */
@@ -103,6 +114,18 @@ export const createGraphicsSettings = ({
       return frameFailure;
     }
 
+    // The sun shadow after the frame: its contact shadows read the pre-pass the frame built (T-454).
+    const shadowFailure = target.setShadows?.(sunShadowParamsOf(next.params));
+
+    if (shadowFailure !== undefined) {
+      const kept = current.preset.features.bloom;
+
+      target.setFrame?.(frameSetupOf(current.params));
+      target.setFeatures(kept === undefined ? {} : { bloom: kept });
+
+      return shadowFailure;
+    }
+
     current = next;
 
     return next.report;
@@ -128,6 +151,10 @@ export const createGraphicsSettings = ({
     /** Sets several settings in one transaction. */
     setMany: (values: Readonly<Record<string, unknown>>) =>
       commit({ ...current.settings, ...values }),
+    /** Debug builds (`shadows` levers, T-454): writes the sun shadow's tuning; a target without shadows ignores it. */
+    setShadowTuning: (values: Partial<ShadowTuning>) => {
+      target.setShadowTuning?.(values);
+    },
     /** Debug builds (`frame.view`): shows one frame input over the frame; refused when the target has no views. */
     setView: (next: FrameViewChoice) => {
       const failure =
@@ -140,6 +167,8 @@ export const createGraphicsSettings = ({
 
       return failure;
     },
+    /** The sun shadow's tuning, or `undefined` when the target has no sun shadow. */
+    shadowTuning: () => target.shadowTuning?.(),
     /** The choice as JSON to copy into source or a settings file: `{ id, settings }`. */
     toJSON: () => ({ id: current.id, settings: current.settings }),
     /** The debug view now. */

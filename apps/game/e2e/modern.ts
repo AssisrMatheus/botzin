@@ -8,7 +8,11 @@
 //
 //   bun run e2e/modern.ts [--scenes sink:world_1,sink:swamp,sink:world_4,sink:metalworld_2,feature:caster]
 //     [--size 2560x1440] [--settings classic|low|medium|high|ultra|<json>] [--levers <json>] [--perf-frames 300]
-//     [--poses bot,sky] [--no-triggers] [--compare-classic] [--out DIR] [--timeout 900] [--swiftshader]
+//     [--poses bot,sky] [--no-triggers] [--compare-classic] [--out DIR] [--port N] [--timeout 900] [--swiftshader]
+//
+// A feature scene whose `describe()` gives `probes` (screen fractions, `{ inside, outside }`) has each frame's luma
+// measured there: one `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<inside/outside>` line per frame and
+// `<out>/<scene>/probes.json` (T-454, the `shadows` scene).
 //
 // Output: <out>/<scene>/<pose>.png, <out>/<scene>/perf.json, <out>/summary.json and one summary line,
 // `PASS|FAIL modern summary: ...`. The default <out> is work/runs/<key>/modern/ (`tooling/run-record key`), else
@@ -24,7 +28,7 @@ import { adapterName, createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { decodePng, type Image } from './map-capture.ts';
-import { agreement, frameStats, isDrawn } from './modern-frames.ts';
+import { agreement, frameStats, isDrawn, probeLuma } from './modern-frames.ts';
 import { gamePageUrl } from './page-url.ts';
 import { assertNoProfile } from './srgb-capture.ts';
 
@@ -106,7 +110,8 @@ const freePort = () => {
 
 /** Starts `astro dev` on a free port with the e2e config and waits until it answers. */
 const startServer = async () => {
-  const port = freePort();
+  // `--port N`: a fixed port, so parallel worktrees keep theirs apart; a free one otherwise.
+  const port = arg('port') === undefined ? freePort() : Number(arg('port'));
   const cache = devCache(port);
   const child = trackProcess(
     Bun.spawn(
@@ -286,6 +291,7 @@ const runScene = async (
 
     const poses = (await browser.evaluate<Record<string, string>>(`window.botzin.${seam}.poses()`)) ?? {};
     const frames: { name: string; stats: ReturnType<typeof frameStats> }[] = [];
+    const probes: Record<string, { inside: number; outside: number; ratio: number }> = {};
 
     for (const pose of Object.keys(poses).filter(
       (name) => onlyPoses === undefined || onlyPoses.includes(name)
@@ -300,6 +306,23 @@ const runScene = async (
       const shot = await shoot(browser, join(dir, `${pose}.png`));
 
       frames.push({ name: pose, stats: shot.stats });
+      if (scene.kind === 'feature') {
+        const described = await browser.evaluate<{
+          feature?: { probes?: null | { inside?: null | number[]; outside?: null | number[] } };
+        }>('JSON.parse(JSON.stringify(window.botzin.feature.describe()))');
+        const inside = described?.feature?.probes?.inside;
+        const outside = described?.feature?.probes?.outside;
+
+        if (Array.isArray(inside) && Array.isArray(outside)) {
+          const lumaIn = probeLuma(shot.image, inside[0] ?? 0, inside[1] ?? 0);
+          const lumaOut = probeLuma(shot.image, outside[0] ?? 0, outside[1] ?? 0);
+
+          probes[pose] = { inside: lumaIn, outside: lumaOut, ratio: lumaIn / lumaOut };
+          console.log(
+            `PROBE ${label}/${pose} inside=${lumaIn.toFixed(1)} outside=${lumaOut.toFixed(1)} ratio=${(lumaIn / lumaOut).toFixed(3)} at ${JSON.stringify({ inside, outside })}`
+          );
+        }
+      }
       if (pose === 'sky') {
         sky = shot.image;
         skyPose = poses[pose];
@@ -355,6 +378,9 @@ const runScene = async (
     )) ?? {};
 
     writeFileSync(join(dir, 'perf.json'), `${JSON.stringify(perf, undefined, 1)}\n`);
+    if (Object.keys(probes).length > 0) {
+      writeFileSync(join(dir, 'probes.json'), `${JSON.stringify(probes, undefined, 1)}\n`);
+    }
 
     const missing = perfComplete(perf);
     const fps = perf.fps as undefined | { mean?: number };

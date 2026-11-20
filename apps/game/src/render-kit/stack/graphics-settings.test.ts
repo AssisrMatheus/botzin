@@ -53,14 +53,15 @@ describe('the graphics settings of a render stack', () => {
     const target = fakeTarget();
     const settings = createGraphicsSettings({ target });
 
-    expect(settings.set('shadowQuality', 'ultra')).toEqual([
-      { kind: 'not-built', setting: 'shadowQuality', value: 'ultra' }
+    // Clouds quality is not built yet (Shadow quality is, since T-454).
+    expect(settings.set('cloudsQuality', 'ultra')).toEqual([
+      { kind: 'not-built', setting: 'cloudsQuality', value: 'ultra' }
     ]);
-    expect(settings.get('shadowQuality')).toBe('ultra');
-    expect(settings.set('shadowQuality', 'epic')).toBeInstanceOf(Error);
+    expect(settings.get('cloudsQuality')).toBe('ultra');
+    expect(settings.set('cloudsQuality', 'epic')).toBeInstanceOf(Error);
     expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
     expect(settings.get('bloomIntensity')).toBe(0);
-    expect(settings.get('shadowQuality')).toBe('ultra');
+    expect(settings.get('cloudsQuality')).toBe('ultra');
   });
 
   test('the device facts come from the backend; a missing backend has no compute', () => {

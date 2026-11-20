@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { Image } from './map-capture.ts';
 
-import { agreement, frameStats, isDrawn } from './modern-frames.ts';
+import { agreement, frameStats, isDrawn, probeLuma } from './modern-frames.ts';
 
 /** A frame of one colour. */
 const flat = (width: number, height: number, rgb: readonly number[]): Image => ({
@@ -38,5 +38,18 @@ describe('the modern harness frame numbers', () => {
     expect(agreement(a, b, 8, { x0: 0, x1: 1, y0: 0, y1: 0.5 }).share).toBe(1);
     expect(agreement(a, b, 8).meanDifference).toBe(10);
     expect(agreement(a, flat(5, 5, [100, 100, 100]), 8).share).toBe(0);
+  });
+
+  // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
+  test('a probe averages the luma of the square around its screen point, clamped to the frame', () => {
+    const image = flat(10, 10, [100, 100, 100]);
+
+    // The left half is black.
+    for (let y = 0; y < 10; y += 1) image.data.fill(0, y * 30, y * 30 + 15);
+    expect(probeLuma(image, 0.9, 0.5, 1)).toBeCloseTo(100, 6);
+    expect(probeLuma(image, 0, 0.5, 1)).toBeCloseTo(0, 6);
+    // Centre column 4 (black) and 5 (lit) with half 0: one pixel each.
+    expect(probeLuma(image, 5 / 9, 0, 0)).toBeCloseTo(100, 6);
+    expect(probeLuma(image, 4 / 9, 0, 0)).toBeCloseTo(0, 6);
   });
 });

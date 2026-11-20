@@ -164,3 +164,12 @@ per level), MRT `velocity`, the typed `pipeline.frameInputs`, the real-time ligh
 interiors (sun from the `sky` levers, hemisphere ambient, baked terms off), and `frame.view` debug views. Narrow
 real-GPU smoke on the world_1 sink; the batch run covers the rest. READY FOR VALIDATION; details and the unverified list
 in [`T-453`](T-453-modern-frame-backbone.md).
+
+### T-454 (re-architect, 2026-11-20)
+
+Sun shadows built: r187 `CSMShadowNode` subclassed (per-cascade biases, radius and depth range in metres, refit on
+projection change, detached from the sun's light node on a level change), filters `pcf`/`pcf-wide`/`pcss`, contact
+shadows as a fixed-step march on the `lighting` seam's `getShadow`, the `shadows` lever group, interiors, scene objects
+and foliage registered as casters, `?feature=shadows` with frame probes. Narrow real-GPU smoke on that scene per level;
+the batch run covers the sinks. READY FOR VALIDATION; details and the unverified list in
+[`T-454`](T-454-modern-sun-shadows.md).
