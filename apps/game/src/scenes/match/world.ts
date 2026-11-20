@@ -624,7 +624,11 @@ export const createMatchWorld = async (
     environment,
     /** The last step of the world in a frame: the tone grade, then the projected shadows at the frame clock. */
     finish: () => {
-      toneGrade?.sync(activePreset.id === 'modern');
+      // The look levers run on any Modern output: the debug preset, or a real-time frame (ADR 0051).
+      toneGrade?.sync(
+        activePreset.id === 'modern' ||
+          graphics.current().params['lighting.model'] === 'realtime'
+      );
       view[WORLD_CLOCK_MS] = clock.seconds * 1000;
       projectedShadows.update(camera, view);
     },

@@ -56,7 +56,9 @@ type Stack = Exclude<ReturnType<typeof createRenderStack>, Error>;
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 export const featureModules = {
   /** A box and a sphere standing on a plane under the map's sun (the shadow phases' caster). */
-  caster: () => import('./caster.ts')
+  caster: () => import('./caster.ts'),
+  /** Checker boards at three depths, glowing spheres and a circling block (the output and lens phase, T-457). */
+  lens: () => import('./lens.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */

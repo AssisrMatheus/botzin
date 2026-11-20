@@ -62,9 +62,11 @@ So the Modern frame is: **shadow maps, pre-pass, screen-space inputs, one forwar
   7b water reflection screen-space march over the water area, sky or planar fallback full-screen quad
   8  light shafts      medium only: shadow-map march, blur, depth-aware add         full-screen quads
   9  resolve           temporal AA or temporal upscale to output size               full-screen quad
+                       then depth of field · motion blur (T-457, lens-effects.md)   quads, half-size blurs
  10  bloom             on the emissive attachment                                   mip chain
  11  output            tone curve (exposure, saturation, curve) + sRGB encode        full-screen quad
- 12  display           colour grade (3D LUT) · FXAA (spatial AA) · sharpen           full-screen quad
+ 12  display           colour grade (3D LUT) · FXAA (spatial AA) · sharpen · lens    full-screen quad
+     canvas HUD        the overlay layers (radar, wind compass), after `display`     same quad
      HUD               DOM, above the canvas (ADR 0018 Decision 4): never in this pipeline
 ```
 
@@ -90,7 +92,8 @@ frame is step 7, 11 and nothing else, which is the Classic frame.
 | 8 light shafts   | None separate: shafts come from the volume; a radial-blur mask is built and unused                                                | `godrays()` + `bilateralBlur()` + `depthAwareBlend()`          | [`volumetrics.md`](volumetrics.md)                       |
 | 9 resolve        | Spatial upscale and sharpen; no temporal accumulation                                                                             | `traa()`, `taau()`, `fsr1()`                                   | [`temporal-aa.md`](temporal-aa.md)                       |
 | 10 bloom         | Six-level down and up chain in a packed float format                                                                              | `bloom()` (built, T-132)                                       | (built)                                                  |
-| 11 output        | One tone-curve pass                                                                                                               | `renderOutput()`                                               | [`roadmap.md`](roadmap.md), "Decisions that need an ADR" |
+| 11 output        | One tone-curve pass                                                                                                               | `renderOutput()` after the ADR 0051 curve                      | [`lens-effects.md`](lens-effects.md)                     |
+| 9, 12 lens       | None (no depth of field, motion blur or lens effects in the captures)                                                             | `dof()`, `gaussianBlur()`, own TSL stages                      | [`lens-effects.md`](lens-effects.md)                     |
 
 ## Buffers
 
@@ -229,8 +232,14 @@ Decision 5).
 
 **The scene pass.** It is the HDR half-float pass it was (r187 `PassNode` default type), now named `scene` for the
 Inspector, with one MRT node per attachment set (`output` alone, `+ emissive`, `+ velocity`, both), each made once and
-kept, so a switch never leaves a render context behind. The output transform is unchanged (`renderOutput`, identity
-tone curve; the tone curve is T-457).
+kept, so a switch never leaves a render context behind. The output transform is `renderOutput` with the identity
+operator; a real-time frame runs the ADR 0051 curve before it (T-457, [`lens-effects.md`](lens-effects.md)).
+
+**Order inside a slot and the canvas HUD (T-457).** A stage may carry an `order` (default 0; `pipeline-stages.ts`):
+inside a slot stages run by order, then by insertion, so the resolve (0), depth of field (1) and motion blur (2) share
+`resolve`, and the lens (10) and the debug frame view (20) come after anything else in `display`. The overlay layers
+of the canvas HUD are composited over the result of the last slot, no longer inside the `output` stage, so a `display`
+effect never bends the HUD; with no `display` stage the graph is the one it was.
 
 **The pre-pass and the pyramid run only while read.** three.js renders a pass node from the graph that holds it, so the
 pre-pass draws when a reader of its textures is in the frame's graph, and the pyramid node runs its kernels in its
@@ -443,13 +452,13 @@ Taken from ADR 0018 Decisions 3, 5 and 6, so a feature page lists only what it a
 ## Covers
 
 - `apps/game/src/render-kit/stack/frame-setup.ts` which backbone pieces a resolved mix builds, and the frame inputs
-- `apps/game/src/render-kit/stack/pipeline.ts` `setFrame`, `frameInputs`, `setFrameView`
+- `apps/game/src/render-kit/stack/pipeline.ts` `setFrame`, `frameInputs`, `setFrameView`, the overlay layers after `display`
 - `apps/game/src/render-kit/stack/features/pre-pass.ts` the pre-pass
 - `apps/game/src/render-kit/stack/features/depth-pyramid.ts` the min/max depth pyramid
 - `apps/game/src/render-kit/stack/features/frame-view.ts` the debug views of the frame inputs
 - `apps/game/src/render-kit/stack/features/render-objects.ts` releasing a dropped MRT context's render objects
 - `apps/game/src/render-kit/stack/features/scene-pass.ts` the scene pass's attachment sets
 - `apps/game/src/render-kit/stack/realtime-lambert.ts` the real-time lighting model
-- `apps/game/src/render-kit/stack/pipeline-stages.ts` the slots, `resolve` among them
+- `apps/game/src/render-kit/stack/pipeline-stages.ts` the slots, `resolve` among them, and the order inside a slot
 - `apps/game/src/render-kit/stack/lighting-contributions.ts` the `lighting` seam's contribution list and merge order
 - `apps/game/src/render-kit/stack/features/feature.ts` the feature contract and `LightingFeatureInstance`

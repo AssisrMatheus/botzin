@@ -84,6 +84,7 @@ budget and how it is measured, and the oracle a task should carry.
 | [`temporal-aa.md`](temporal-aa.md)                 | Temporal anti-aliasing, temporal and spatial upscaling, sharpening                                                             |
 | [`dynamic-resolution.md`](dynamic-resolution.md)   | The resolution controller and its signals                                                                                      |
 | [`compute-and-threads.md`](compute-and-threads.md) | Compute dispatch shapes (1D, 2D, 3D), storage resources, workers and WebAssembly threads                                       |
+| [`lens-effects.md`](lens-effects.md)               | The output transform (ADR 0051), bloom intensity, depth of field, motion blur, chromatic aberration, lens distortion, camera FOV and shake |
 | [`roadmap.md`](roadmap.md)                         | Build order, proposed tasks with oracles, decisions that need an ADR, open questions for the owner                             |
 | [`research/`](research/index.md)                   | The research notes behind these pages, with their own source registers                                                         |
 

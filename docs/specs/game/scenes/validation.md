@@ -88,6 +88,11 @@ hands placeholders for the first two and `renderer.info.memory` as `resources()`
 The example is `caster`: a box and a sphere on a 40 m plane, registered with the scene lighting as casters and a
 receiver (Classic draws no shadows), poses `front`, `side` and `top`.
 
+`lens` (T-457, [`lens-effects.md`](../../../modern-rendering/lens-effects.md#oracle)): checker boards at 1.5 m, 10 m
+and 60 to 120 m on a checker ground, three glowing spheres, and a block circling at 40 m/s against the sky; pose
+`front`. The feature stage binds the `lens` and `tone` lever groups (as the match does) and fits the camera to the
+player's Camera FOV (`renderer/camera-taste.ts`).
+
 ## Render levers
 
 `render-kit/stack/sky-look.ts` declares three groups, bound while a validation scene is active (unbound with it, which
@@ -142,6 +147,11 @@ Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900
 every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>/<pose>.png`, `<scene>/perf.json`,
 `summary.json`, and the line `PASS|FAIL modern summary: ...`.
 
+`--variants FILE` (T-457, `modern-variants.ts`) measures several settings mixes in the same boot: the file is a JSON list
+of `{ name, settings?, levers? }`; for each, after the scene's own frames and snapshot, the harness resets every lever,
+sets every setting to `classic`, applies the variant, takes `<pose>.<name>.png` per pose and `perf.<name>.json`, and
+writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) and one more verdict line.
+
 ## Covers
 
 - `apps/game/src/scenes/match/validation/route.ts` the routing of a `devScene` request
@@ -152,8 +162,10 @@ every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>
 - `apps/game/src/scenes/match/validation/feature.ts` the feature stage
 - `apps/game/src/scenes/match/validation/features/registry.ts` the feature registry
 - `apps/game/src/scenes/match/validation/features/caster.ts` the example feature
+- `apps/game/src/scenes/match/validation/features/lens.ts` the output and lens feature (T-457)
 - `apps/game/src/render-kit/stack/sky-look.ts` the `sky`, `fog` and `weather` groups
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers
 - `apps/game/e2e/modern.ts` the harness
 - `apps/game/e2e/modern-frames.ts` the harness's frame numbers
+- `apps/game/e2e/modern-variants.ts` the harness's variants (T-457)

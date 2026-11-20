@@ -16,6 +16,11 @@ export const outputFeature = {
   ) => {
     const output: {
       colorSpace: ColorSpace;
+      /**
+       * The Modern output transform (ADR 0051, `output-transform.ts`) while the frame is lit by the real-time model;
+       * unset in Classic. A debug `transform` takes its place.
+       */
+      modern: ((color: Node) => Node) | undefined;
       toneMapping: ToneMapping;
       /**
        * A look-development transform run on the linear colour just before the encode (the Modern tone levers,
@@ -24,6 +29,7 @@ export const outputFeature = {
       transform: ((color: Node) => Node) | undefined;
     } = {
       colorSpace: OUTPUT_SETTINGS.colorSpace,
+      modern: undefined,
       toneMapping: OUTPUT_SETTINGS.toneMapping,
       transform: undefined
     };
@@ -37,12 +43,15 @@ export const outputFeature = {
       ownedResources: () => 0,
       stage: {
         /** Encodes the prior stage with the selected output settings. */
-        build: (color: Node) =>
-          encode(
-            output.transform === undefined ? color : output.transform(color),
+        build: (color: Node) => {
+          const transform = output.transform ?? output.modern;
+
+          return encode(
+            transform === undefined ? color : transform(color),
             output.toneMapping,
             output.colorSpace
-          ),
+          );
+        },
         enabled: true,
         id: 'output',
         required: true,

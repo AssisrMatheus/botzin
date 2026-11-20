@@ -20,7 +20,9 @@ import {
 import type { BloomParams } from './features/bloom.ts';
 import type { FrameView } from './features/frame-view.ts';
 
+import { setCameraTaste } from '../../renderer/camera-taste.ts';
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
+import { cameraTasteOf, type LensSetup, lensSetupOf } from './lens-setup.ts';
 
 /** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
 export type FrameViewChoice = {
@@ -38,6 +40,8 @@ export type GraphicsTarget = {
   }) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
+  /** The output transform and the lens stages (T-457, lens-effects.md), applied after the frame they read. */
+  readonly setLens?: (lens: LensSetup) => Error | undefined;
 };
 
 /** The renderer facts the resolver needs (three.js r187 `WebGPUBackend.js:258`; a WebGL 2 backend has no compute). */
@@ -76,6 +80,9 @@ export const createGraphicsSettings = ({
   readonly target: GraphicsTarget;
 }) => {
   let current: ResolvedSettings = resolveValid(applyToAll('classic'), device);
+
+  // A new scene starts at the original's camera (the taste values are module state the camera reads).
+  setCameraTaste(cameraTasteOf(current.params));
   let view: FrameViewChoice = { level: 0, view: 'off' };
 
   /**
@@ -94,16 +101,32 @@ export const createGraphicsSettings = ({
     if (failure !== undefined) return failure;
 
     const frameFailure = target.setFrame?.(frameSetupOf(next.params));
-
-    if (frameFailure !== undefined) {
+    /** Puts the current choice's features back (a later step was refused). */
+    const restoreFeatures = () => {
       const kept = current.preset.features.bloom;
 
       target.setFeatures(kept === undefined ? {} : { bloom: kept });
+    };
+
+    if (frameFailure !== undefined) {
+      restoreFeatures();
 
       return frameFailure;
     }
 
+    // The lens reads the frame's inputs (motion blur, the velocity), so it comes after the frame (T-457).
+    const lensFailure = target.setLens?.(lensSetupOf(next.params));
+
+    if (lensFailure !== undefined) {
+      target.setFrame?.(frameSetupOf(current.params));
+      restoreFeatures();
+
+      return lensFailure;
+    }
+
     current = next;
+    // spec: docs/modern-rendering/lens-effects.md#camera-fov-and-camera-shake
+    setCameraTaste(cameraTasteOf(next.params));
 
     return next.report;
   };
@@ -120,6 +143,8 @@ export const createGraphicsSettings = ({
     frame: () => frameSetupOf(current.params),
     /** One setting's value. */
     get: (id: string): SettingValue | undefined => current.settings[id],
+    /** The output transform and lens stages the current choice builds (T-457). */
+    lens: () => lensSetupOf(current.params),
     /** The report of the current choice: the rules' adaptations and the settings that are not built. */
     report: () => current.report,
     /** Sets one setting; returns the report, or why it was refused. */
