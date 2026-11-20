@@ -6,20 +6,27 @@
 // Storybook visual testing is the paid Chromatic service, so this runner is the route (ADR 0038).
 //
 // Prints a `PASS` or `FAIL` summary line last; exits 0 on PASS, 1 on FAIL, 2 on a usage or I/O error, 124 on timeout.
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createSnapshotBrowser, type SnapshotBrowser } from './browser.ts';
 import {
   adapterKey,
   FRAME_SELECTOR,
-  GLYPH_ROUTE,
-  GLYPH_SOURCE,
+  GLYPH_ATLAS_FILE,
+  newestGlyphRelease,
   ORIGINAL_GLYPHS_GLOBALS,
   PARITY_ARGS,
   parseArgs,
   REGRESSION_ARGS,
+  RELEASE_ROUTE,
   type SnapshotCommand,
   snapshotPaths,
   storiesToShoot,
@@ -241,6 +248,28 @@ const run = async (
   return failures.length === 0 ? 0 : 1;
 };
 
+// spec: docs/specs/ui/storybook.md#original-glyphs
+/**
+ * The folder of the newest released assets version under `root` whose `ui/atlases` manifest lists the glyph atlas.
+ * @param root the released assets root
+ * @returns the version's folder, or an Error naming what to run
+ */
+const glyphRelease = (root: string): Error | string => {
+  const versions = existsSync(root) ? readdirSync(root) : [];
+  const version = newestGlyphRelease(versions, (candidate) => {
+    const manifest = join(root, candidate, 'ui', 'atlases', 'manifest.json');
+    return (
+      existsSync(manifest) &&
+      readFileSync(manifest, 'utf8').includes(`"${GLYPH_ATLAS_FILE}"`)
+    );
+  });
+  return version === undefined
+    ? new Error(
+        `no released assets version under ${root} holds ${GLYPH_ATLAS_FILE} (run asset-pack atlas, then asset-pack bundle)`
+      )
+    : join(root, version);
+};
+
 /**
  * Entry point: parses the arguments, enforces the time limit, and always stops the browser and the server.
  * @returns the exit code
@@ -257,17 +286,21 @@ const main = async (): Promise<number> => {
     );
     return 2;
   }
-  const glyphs = command.kind === 'parity' && command.glyphs;
-  // T-422: `--original-glyphs` needs this host's converted fonts (`gft-convert`, originals, never in `dist/`).
-  if (glyphs && !existsSync(`${ROOT}${GLYPH_SOURCE}`)) {
-    console.error(
-      `--original-glyphs: no converted fonts at ${GLYPH_SOURCE} (run tooling/gft-convert on the original's cache)`
-    );
+  // spec: docs/specs/ui/storybook.md#original-glyphs
+  // T-424: `--original-glyphs` serves a released assets version whose `ui/atlases` bundle holds the glyph atlas
+  // (`asset-pack atlas` then `bundle`; originals, never in `dist/`), the way a production page reads it.
+  const release =
+    command.kind === 'parity' && command.glyphs
+      ? glyphRelease(resolve(ROOT, command.assets))
+      : undefined;
+  if (release instanceof Error) {
+    console.error(`--original-glyphs: ${release.message}`);
     return 2;
   }
+  if (release !== undefined) console.log(`ASSETS ${release}`);
   const server = serveStatic(
     DIST,
-    glyphs ? [{ dir: `${ROOT}${GLYPH_SOURCE}`, prefix: GLYPH_ROUTE }] : []
+    release === undefined ? [] : [{ dir: release, prefix: RELEASE_ROUTE }]
   );
   const browser = createSnapshotBrowser(command.options.swiftshader);
   let timer: ReturnType<typeof setTimeout> | undefined;

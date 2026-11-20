@@ -32,9 +32,10 @@ const REQUIRED: &[&str] = &[
     "ui/atlases",
 ];
 
-/// The UI's icon atlases (`asset-pack atlas`, T-416; `docs/specs/ui/design-system.md#icon-atlases`), each an image and
-/// its manifest under [`UI_ATLAS_DIR`]: the `ui/atlases` bundle (T-413).
-const UI_ATLASES: &[&str] = &["general", "weapons"];
+/// The UI's atlases (`asset-pack atlas`), each an image and its manifest under [`UI_ATLAS_DIR`]: the `ui/atlases` bundle
+/// (T-413). `general` and `weapons` are the icon atlases (T-416; `docs/specs/ui/design-system.md#icon-atlases`),
+/// `glyphs` the original's HUD glyphs (T-424, ADR 0042; `docs/specs/ui/components.md#glyph-text`).
+const UI_ATLASES: &[&str] = &["general", "weapons", "glyphs"];
 
 /// Where the atlases are written, under the output root. Declared here, not in the native-only `atlas` module, so the
 /// bundle plan also compiles for `wasm32`.
@@ -289,7 +290,8 @@ fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
         );
     }
     // spec: docs/specs/game/engine/asset-bundles.md#ui-icon-atlases-t-416
-    // The HUD's icon atlases, image and manifest, one bundle for every screen that draws icons (T-413).
+    // spec: docs/specs/ui/components.md#glyph-text
+    // The HUD's icon and glyph atlases, image and manifest, one bundle for every screen that draws icons (T-413, T-424).
     let atlas_dir = UI_ATLAS_DIR.join("/");
     for atlas in UI_ATLASES {
         for extension in ["webp", "json"] {

@@ -3,6 +3,7 @@ export {
   glyphLayout,
   glyphOf,
   justifiedOrigin,
+  parseGlyphAtlas,
   parseGlyphFont,
   parseGuiFontMetrics,
   placeGlyphs,

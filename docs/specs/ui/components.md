@@ -162,13 +162,14 @@ Adding a key: add it to `packages/i18n` (both locales), then to `UiMessageInputs
 ## Glyph text
 
 `GlyphText` (`packages/ui/src/text/GlyphText.tsx`, T-422) is the one place a string is drawn from a bitmap font: the
-original's cached `.gft` fonts, for HUD digits in development only (ADR 0036 note of 2026-11-20). It takes the
+original's cached `.gft` fonts, for HUD digits (ADR 0036 note of 2026-11-20; shipped in production builds by ADR 0042,
+T-424). It takes the
 string, the control's text box and justification from the design system's value (`rect`, `justify`, and `glyphs`,
 the cached font's stem from the control's profile), and the loaded font as a prop (`GlyphFont`: the metrics
 `tooling/gft-convert` writes and each sheet's URL and size).
 
-- **Without a font it is `Text`:** the same element, the vector typography role. That is the production build and
-  every committed story.
+- **Without a font it is `Text`:** the same element, the vector typography role. That is a release without the glyph
+  atlas, a font still loading, and every committed story.
 - **With a font** each inked glyph is an `aria-hidden` span, placed as stock `dglDrawText` places it
   (`glyph-font.ts` `placeGlyphs`: the pen advances by `xIncrement`, the quad at `x + xOrigin`,
   `y + baseline - yOrigin`) from the origin `GuiTextCtrl` gives the string in its box (`justifiedOrigin`: left, right,
@@ -180,10 +181,18 @@ the cached font's stem from the control's profile), and the loaded font as a pro
 - **Digits only.** A string a message localizes (the clock's unit `s`, every label) stays `Text`: it is not a fixed
   glyph set and its translations need the vector face.
 - **No per-frame work:** the glyphs are a memo of the text and the font; the element changes when either does.
-- Loading the font is the caller's: the game's containers fetch it from the dev server's route
-  (`apps/game/src/shell/match-hud/glyph-fonts.ts`, [`hud.md`](hud.md#digit-glyphs)); stories get it only behind the
-  parity runner's switch ([`storybook.md`](storybook.md#original-glyphs)). The original's files never enter a build or
-  a committed story (INV-ORIGINALS-002, INV-ORIGINALS-005).
+- Loading the font is the caller's: the game's containers fetch it from the dev server's route in development and from
+  the glyph atlas of the released `ui/atlases` bundle in a build (`apps/game/src/shell/match-hud/glyph-fonts.ts`,
+  `ui-bundle.ts`, [`hud.md`](hud.md#digit-glyphs)); stories get it only behind the parity runner's switch
+  ([`storybook.md`](storybook.md#original-glyphs)). The original's glyphs never enter the client build, git or a
+  committed story; they ship only in a released assets version, under the owners' grant (INV-ORIGINALS-005, ADR 0042).
+- **The glyph atlas** (`tooling/asset-pack/src/glyph_atlas.rs`, `asset-pack atlas`): every inked glyph of the fonts the
+  HUD names (`HUD_GLYPH_FONTS`, the manifest's `glyphs` values: `Ozone_24`, `Ozone_38`; a test keeps them equal),
+  shelf-packed with the icon atlases' packer into `client/ui/atlas/glyphs.webp` (lossless; coverage as `(g, g, g, 255)`
+  texels on a transparent ground, which the luminance mask reads as the sheet's) and `glyphs.json`:
+  `{ version, size, fonts: { <stem>: <gft-convert's JSON with one sheet, glyphs.webp, and each inked glyph's x, y at
+its cell> } }`; a glyph that draws nothing keeps sheet `0` (or `-1`) at `0, 0`. The step decodes the image back and
+  compares every glyph with its sheet. `parseGlyphAtlas` (`glyph-font.ts`) reads it into one `GlyphFont` per stem.
 
 ## Animation
 
@@ -305,4 +314,5 @@ Stories and story snapshots: [`storybook.md`](storybook.md) (T-411); rendering a
   example and their tests
 - `apps/game/src/styles/global.css` the app's global stylesheet
 - `packages/ui/src/text/GlyphText.tsx`, `packages/ui/src/text/glyph-font.ts`, `packages/ui/src/text/glyph-text.recipe.ts`
+- `tooling/asset-pack/src/glyph_atlas.rs` the glyph atlas step (T-424)
   glyph text (T-422)

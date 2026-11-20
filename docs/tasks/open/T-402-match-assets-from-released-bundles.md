@@ -20,6 +20,9 @@ version names, so a production page plays a match from the CDN.
 - [ ] A production build plays a match from the local CDN (oracle); the Q17 boot stop remains for a host with no
       released assets
 - [ ] asset-loading.md, asset-bundles.md and the match scene spec say so, with `## Covers`
+- [ ] From T-424 (validator, 2026-11-20): on a production build's match, every HUD icon and the Score and RoundTimer
+      digits draw from the released `ui/atlases` bundle, with no `/__dev/` request (T-424 proved the bundle loads on a
+      production page and the glyph rows in stories; the HUD mounts only during a match, which needs this task)
 
 ## Notes / evidence
 

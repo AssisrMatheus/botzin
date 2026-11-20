@@ -1,11 +1,15 @@
 // spec: docs/specs/ui/hud.md#digit-glyphs
 // ADR 0036
-// The original's bitmap fonts the HUD draws its digits with in development (T-422, restoring T-115's mechanism): the
-// dev server serves the fonts `tooling/gft-convert` wrote under `work/converted/client/ui/cache` at
-// `/__dev/gui-font/<stem>.json` and its sheets (`astro.config.mjs` `GUI_FONT_URL`; original art, never in a build,
-// INV-ORIGINALS-002). A build has no route and loads nothing: the digits stay vector text, as every label does.
+// ADR 0042
+// The original's bitmap fonts the HUD draws its digits with (T-422, T-424). In development the dev server serves the
+// fonts `tooling/gft-convert` wrote under `work/converted/client/ui/cache` at `/__dev/gui-font/<stem>.json` and its
+// sheets (`astro.config.mjs` `GUI_FONT_URL`); a build reads them from the glyph atlas of the released `ui/atlases`
+// bundle of the assets version it pins (`ui-bundle.ts`), never the dev route. A font that does not arrive leaves the
+// digits vector text, as every label is.
 import { type GlyphFont, parseGlyphFont } from '@botzin/ui/text';
 import { type Accessor, createSignal, onSettled } from 'solid-js';
+
+import { releasedUiBundle } from './ui-bundle.ts';
 
 /** The dev server's GUI font route. */
 const DEV_ROUTE = '/__dev/gui-font/';
@@ -26,7 +30,8 @@ const loadDevFont = async (stem: string): Promise<GlyphFont | undefined> => {
 };
 
 /**
- * One cached font as a signal: undefined at first and always in a build, then the font once the dev route served it.
+ * One cached font as a signal: undefined at first, then the font once the dev route, or in a build the released glyph
+ * atlas, served it.
  * A load that lands after the owner was disposed is dropped.
  * @param stem the cached font's stem (`SCORE_DIGIT_FONT`, `ROUND_TIMER_DIGIT_FONT`)
  * @returns the font
@@ -36,11 +41,14 @@ export const createGlyphFont = (
 ): Accessor<GlyphFont | undefined> => {
   const [font, setFont] = createSignal<GlyphFont | undefined>();
 
-  if (import.meta.env.DEV && stem !== '') {
+  if (stem !== '') {
     onSettled(() => {
       let cancelled = false;
       const pending =
-        FONTS.get(stem) ?? loadDevFont(stem).catch(() => undefined);
+        FONTS.get(stem) ??
+        (import.meta.env.DEV
+          ? loadDevFont(stem).catch(() => undefined)
+          : releasedUiBundle().then((bundle) => bundle?.glyphs.get(stem)));
 
       FONTS.set(stem, pending);
       void pending.then((loaded) => {

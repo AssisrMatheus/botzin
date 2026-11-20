@@ -18,9 +18,9 @@ _Last updated: 2026-11-20_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 76    |
+| Open    | 75    |
 | Blocked | 0     |
-| Done    | 334   |
+| Done    | 335   |
 
 ## Queued
 
@@ -301,3 +301,8 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 - 2026-11-20: **T-426 parked by the owner.** The default e2e fails only in `[dev] allocation` at the display's 60 Hz,
   on unchanged HEAD too; causes in `research/hud-allocation.md` ("The gate at 60 Hz"). Until it resumes, that one
   FAIL line does not fail other tasks' oracles. T-424 running.
+- 2026-11-20: **T-424 done.** The `ui/atlases` bundle carries a `glyphs` atlas with every glyph of the HUD's two
+  original fonts beside the `general` and `weapons` icon atlases, and a production build reads all three from the
+  pinned assets version (ADR 0042; `pnpm --filter @botzin/game test:prod-atlases`). Score 97.29 and RoundTimer 96.77
+  from the released bundle. Left to T-402: the same on a production match (the HUD mounts only in a match).
+  Validator: `work/t-424/validator.md`, PASS on the second pass.

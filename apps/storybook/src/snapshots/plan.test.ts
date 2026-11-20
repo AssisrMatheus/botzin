@@ -4,7 +4,9 @@ import { describe, expect, test } from 'bun:test';
 import {
   adapterKey,
   DEFAULT_TIMEOUT,
+  newestGlyphRelease,
   parseArgs,
+  RELEASE_SOURCE,
   snapshotPaths,
   storiesToShoot,
   storyUrl
@@ -70,6 +72,27 @@ describe('parseArgs', () => {
     ).toMatchObject({ glyphs: true, kind: 'parity' });
   });
 
+  // spec: docs/specs/ui/storybook.md#original-glyphs
+  // T-424: the glyphs come from a released assets root, `work/cdn/assets` unless `--assets` names another.
+  test('--original-glyphs reads a released assets root, --assets overrides it', () => {
+    expect(
+      parseArgs(['parity', 'a', 'ref.png', '--original-glyphs'])
+    ).toMatchObject({ assets: RELEASE_SOURCE });
+    expect(
+      parseArgs([
+        'parity',
+        'a',
+        'ref.png',
+        '--original-glyphs',
+        '--assets',
+        'work/t-424/cdn/assets'
+      ])
+    ).toMatchObject({ assets: 'work/t-424/cdn/assets', glyphs: true });
+    expect(parseArgs(['parity', 'a', 'ref.png', '--assets'])).toHaveProperty(
+      'error'
+    );
+  });
+
   test('bad input is an error, never a run', () => {
     expect(parseArgs(['bless', 'extra'])).toHaveProperty('error');
     expect(parseArgs(['parity', 'one'])).toHaveProperty('error');
@@ -125,5 +148,23 @@ describe('paths and URLs', () => {
     ).toBe(
       'http://127.0.0.1:1/iframe.html?id=hud-score--totals&viewMode=story&globals=glyphs:original'
     );
+  });
+});
+
+// spec: docs/specs/ui/storybook.md#original-glyphs
+describe('newestGlyphRelease', () => {
+  test('takes the newest dated version by its numbers among those holding the glyph atlas', () => {
+    const versions = [
+      '2026-11-9-23.0.0',
+      '2026-11-20-8.17.45',
+      '2026-11-20-10.1.2',
+      'dev',
+      'notes'
+    ];
+    expect(newestGlyphRelease(versions, () => true)).toBe('2026-11-20-10.1.2');
+    expect(
+      newestGlyphRelease(versions, (version) => version !== '2026-11-20-10.1.2')
+    ).toBe('2026-11-20-8.17.45');
+    expect(newestGlyphRelease(['dev'], () => true)).toBeUndefined();
   });
 });

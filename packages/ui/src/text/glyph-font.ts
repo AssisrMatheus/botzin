@@ -6,7 +6,8 @@
 // glyph's whole-pixel `xIncrement`, and a glyph's quad sits at `x + xOrigin`, `y + baseline - yOrigin`, `width` x
 // `height` texels of its sheet. A text control places the string in its box as `GuiTextCtrl` does (left, centred
 // with the remainder dropped, or right; centred vertically, the remainder dropped). Pure: no fetch, no DOM; the caller
-// loads the files (a development route, never a production build: INV-ORIGINALS-002).
+// loads the files: the development route's per-font files, or the glyph atlas of a released `ui/atlases` bundle (T-424,
+// ADR 0042: the owner ships the original's glyphs).
 
 /** A loaded bitmap font: its metrics and its sheets, by sheet index. */
 export type GlyphFont = {
@@ -185,9 +186,15 @@ export const placeGlyphs = (
  * @param text the JSON
  * @returns the metrics, or an Error for anything else
  */
-export const parseGuiFontMetrics = (text: string): Error | GuiFontMetrics => {
-  const raw: unknown = JSON.parse(text);
+export const parseGuiFontMetrics = (text: string): Error | GuiFontMetrics =>
+  metricsOf(JSON.parse(text));
 
+/**
+ * Reads the metrics of one parsed font record (`gft-convert`'s JSON, or one font of the glyph atlas).
+ * @param raw the parsed record
+ * @returns the metrics, or an Error for anything else
+ */
+const metricsOf = (raw: unknown): Error | GuiFontMetrics => {
   if (
     typeof raw !== 'object' ||
     raw === null ||
@@ -230,13 +237,19 @@ export const parseGuiFontMetrics = (text: string): Error | GuiFontMetrics => {
  * @param base the folder's URL, ending in `/`
  * @returns the font, or an Error when the JSON is malformed
  */
-export const parseGlyphFont = (
-  text: string,
-  base: string
-): Error | GlyphFont => {
-  const metrics = parseGuiFontMetrics(text);
+export const parseGlyphFont = (text: string, base: string): Error | GlyphFont =>
+  glyphFontOf(JSON.parse(text), base);
+
+/**
+ * Reads one parsed font record with its sheets resolved against `base`.
+ * @param record the parsed record
+ * @param base the folder's URL, ending in `/`
+ * @returns the font, or an Error when the record is malformed
+ */
+const glyphFontOf = (record: unknown, base: string): Error | GlyphFont => {
+  const metrics = metricsOf(record);
   if (metrics instanceof Error) return metrics;
-  const raw = JSON.parse(text) as { readonly sheets?: unknown };
+  const raw = record as { readonly sheets?: unknown };
   if (!Array.isArray(raw.sheets)) {
     return new Error('the GUI font sheets are malformed');
   }
@@ -261,4 +274,36 @@ export const parseGlyphFont = (
     });
   }
   return { metrics, sheets };
+};
+
+// spec: docs/specs/ui/components.md#glyph-text
+// ADR 0042
+/**
+ * Reads the glyph atlas `asset-pack atlas` writes (`client/ui/atlas/glyphs.json`, T-424): one record per cached font,
+ * each shaped like `gft-convert`'s JSON with one sheet, the atlas image, and its glyphs at their cells.
+ * @param text the JSON
+ * @param base the URL of the folder holding the atlas image, ending in `/`
+ * @returns the fonts by stem (`Ozone_24`), or an Error when the JSON or a font in it is malformed
+ */
+export const parseGlyphAtlas = (
+  text: string,
+  base: string
+): Error | ReadonlyMap<string, GlyphFont> => {
+  const raw: unknown = JSON.parse(text);
+  if (
+    typeof raw !== 'object' ||
+    raw === null ||
+    !('fonts' in raw) ||
+    typeof raw.fonts !== 'object' ||
+    raw.fonts === null
+  ) {
+    return new Error('the glyph atlas is malformed');
+  }
+  const fonts = new Map<string, GlyphFont>();
+  for (const [stem, record] of Object.entries(raw.fonts)) {
+    const font = glyphFontOf(record, base);
+    if (font instanceof Error) return new Error(`${stem}: ${font.message}`);
+    fonts.set(stem, font);
+  }
+  return fonts;
 };

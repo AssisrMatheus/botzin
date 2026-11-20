@@ -114,3 +114,10 @@ stock `dglDrawText` and `GuiTextCtrl` place it, in layer units, painted with the
 luminance mask, with the string kept as visually hidden text. Without a font it is `Text`. The package loads nothing:
 the font comes from the app (the containers' dev-only loader) or a story loader behind a switch. `Score` and
 `RoundTimer` take it as `digitFont` for their digits only (ADR 0036 note of the same date).
+
+## Note: the original glyphs ship in production (T-424, 2026-11-20)
+
+The owner confirmed the glyph decision of the T-422 note and extended it to production builds: "Yes, we do ship the
+original glyphs, converted into an atlas with all the glyphs" (T-424 Notes). ADR 0042 records how: one glyph atlas
+beside the icon atlases in the released `ui/atlases` bundle, read by a build through its pinned assets version. The
+T-422 note's "in development" and "a build draws vector digits" no longer hold; the rest of it does.

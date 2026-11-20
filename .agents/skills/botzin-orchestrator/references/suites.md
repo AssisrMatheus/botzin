@@ -22,6 +22,7 @@ From `apps/game` unless noted. Run on the real GPU; add `--swiftshader` only whe
 | presets                     | `bun run e2e/presets.ts`                                         | PASS                                  |
 | waiting camera              | `bun run e2e/waiting-camera.ts`                                  | PASS                                  |
 | server-rendered island      | `pnpm --filter @botzin/game test:ssr` (builds, no browser)       | PASS on `/en/` and `/br/` (T-418)     |
+| production UI atlases       | `pnpm --filter @botzin/game test:prod-atlases` (release build, real GPU; needs `asset-pack atlas` + `bundle`) | `PASS prod-atlases`, no `/__dev/` (T-424) |
 | map modes                   | `bun run e2e/run.ts --mode map-<stem>`, one per playable map     | each plays 2x2 to a verdict           |
 | original-data tests (root)  | `cargo test --workspace -- --ignored`                            | PASS                                  |
 | completion line (root)      | `pnpm lint && pnpm format:check && pnpm typecheck && pnpm test`  | PASS                                  |

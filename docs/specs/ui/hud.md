@@ -227,15 +227,17 @@ stock `GuiTextCtrl` does.
 
 ## Digit glyphs
 
-In development the Score totals and the RoundTimer seconds are drawn from the original's cached bitmap fonts, as the
+The Score totals and the RoundTimer seconds are drawn from the original's cached bitmap fonts, as the
 legacy shell drew HUD text before the refactor (T-115's `gui-text.tsx`; restored by T-422, ADR 0036 note of
 2026-11-20): the manifest's value names the font its control's profile uses (`glyphs`: `Ozone_24` for
 `GuiGLHudPlayersTextRed`/`White`, `customProfiles.cs:234-247`; `Ozone_38` for `GuiGLHudTimerText`,
 `customProfiles.cs:202-207`), the element exports it (`SCORE_DIGIT_FONT`, `ROUND_TIMER_DIGIT_FONT`) and draws its
 digits through `GlyphText` ([`components.md`](components.md#glyph-text)) when given the font (`digitFont`). The
-containers load it (`apps/game/src/shell/match-hud/glyph-fonts.ts` `createGlyphFont`) from the dev server's
-`/__dev/gui-font/` route over `work/converted/client/ui/cache` (`astro.config.mjs` `GUI_FONT_URL`), only under
-`import.meta.env.DEV`; a build loads nothing and draws the vector role. The clock's unit and every label stay text.
+containers load it (`apps/game/src/shell/match-hud/glyph-fonts.ts` `createGlyphFont`): in development from the dev
+server's `/__dev/gui-font/` route over `work/converted/client/ui/cache` (`astro.config.mjs` `GUI_FONT_URL`); in a build
+from the glyph atlas of the released `ui/atlases` bundle (`ui-bundle.ts`, T-424, ADR 0042: the owner ships the
+original's glyphs), never the dev route. Until a font arrives, and with a release that has no glyph atlas, the digits
+are the vector role. The clock's unit and every label stay text.
 Measured reason (T-422): the vector Ozone faces cannot rasterise the cache's dots (best lab fits 230 of 612 ink pixels
 off for Ozone 38), while the cache's glyphs are the reference crops pixel for pixel.
 
@@ -244,7 +246,12 @@ off for Ozone 38), while the cache's glyphs are the reference crops pixel for pi
 `@botzin/ui/atlases` `AtlasesContext`: the app hands its per-context atlases down once (`general`, `weapons`; manifest
 and image URL), as it hands down its messages. In development the game serves them from `work/converted/client/ui/atlas/`
 under `/__dev/ui/atlas/` (`apps/game/astro.config.mjs`, `shell/match-hud/atlases.ts`); the release puts them in the
-`ui/atlases` bundle (`tooling/asset-pack/src/bundles.rs`). Without an atlas no icon is drawn and none takes space.
+`ui/atlases` bundle (`tooling/asset-pack/src/bundles.rs`), and a build reads that bundle (T-424, ADR 0042):
+`shell/match-hud/ui-bundle.ts` `releasedUiBundle` fetches, once per page, the index of the assets version the build
+pins (`<assets base>/<version>/index.json`), the bundle's manifest, then `general.json`, `weapons.json` and
+`glyphs.json` relative to it, each JSON checked against its schema's shape (`engine/assets/manifest.ts`) and its
+listed size; the images are the manifest-relative URLs. A missing or malformed piece leaves that atlas out. Without an
+atlas no icon is drawn and none takes space.
 Stories use the placeholder atlases. A provider's value is read once, untracked: atlases that arrive after the HUD
 mounts are getters over a signal (`createHudAtlases`), and the elements read them only in JSX or accessors, so the
 icons appear when the load lands (T-415; reading the signal at the provider froze the empty set and Solid reported

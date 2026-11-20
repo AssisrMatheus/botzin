@@ -87,11 +87,11 @@ const teamItems: readonly ToolbarItem[] = Object.keys(TEAM_COLOURS).map(
 
 /** The globals the toolbar shows. */
 export const GLOBAL_TYPES = {
-  // T-422: `original` draws HUD digits from the original's bitmap fonts where a story offers it, only when the server
-  // serves this host's converted fonts at `/__dev/gui-font/` (the parity runner's `--original-glyphs`); else vector.
+  // T-422, T-424: `original` draws HUD digits from the original's bitmap fonts where a story offers it, only when the
+  // server serves a released assets version at `/assets/release/` (the parity runner's `--original-glyphs`); else vector.
   glyphs: toolbar('Digit glyphs', 'eye', [
     { title: 'vector (committed stories)', value: 'vector' },
-    { title: "original's bitmap fonts (dev, local files)", value: 'original' }
+    { title: "original's bitmap fonts (local release)", value: 'original' }
   ]),
   locale: toolbar(
     'Locale',

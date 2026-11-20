@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use asset_pack::atlas::produce_atlases;
+use asset_pack::glyph_atlas::{HUD_GLYPH_FONTS, produce_glyph_atlas};
 use asset_pack::hud::produce_hud;
 use asset_pack::outcome::{Entry, Outcome};
 use asset_pack::paths::Kind;
@@ -36,7 +37,9 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|
                   (build runs it too when the language copy exists); reads --lang (default: work/lang/en-us, a copy of
                   the install's lang/en-us folder) before work/assets
 - atlas           pack the icon atlases (packages/design-system/src/atlases.json) into client/ui/atlas/<name>.webp
-                  (lossless) and <name>.json (size and cell rectangles) under --out; sources as for hud (T-416)
+                  (lossless) and <name>.json (size and cell rectangles) under --out; sources as for hud (T-416);
+                  then every glyph of the HUD's fonts (gft-convert output in client/ui/cache) into
+                  client/ui/atlas/glyphs.webp and glyphs.json (per font the metrics at the atlas cells, T-424)
 - lighting        decode a mission-lighting cache's 5-bit terrain PNG (mission chunk, terrain chunk, then any
                   interior chunks, skipped by size and not decoded; other layouts are refused); requires --input and --out
 - interior-lighting  rebuild each placed interior's lightmaps from the interior chunks of a mission-lighting cache
@@ -515,10 +518,13 @@ fn hud(out: &mut impl Write, layout: &Layout) -> io::Result<ExitCode> {
     }
 }
 
-/// Packs the icon atlases and prints one line per atlas and the verdict.
+/// Packs the icon atlases and the HUD's glyph atlas (T-424) and prints one line per atlas and the verdict.
+// spec: docs/specs/ui/components.md#glyph-text
 fn atlas(out: &mut impl Write, layout: &Layout) -> io::Result<ExitCode> {
-    match produce_atlases(layout) {
-        Ok(entries) => {
+    let produced = produce_atlases(layout)
+        .and_then(|icons| produce_glyph_atlas(layout).map(|glyphs| (icons, glyphs)));
+    match produced {
+        Ok((entries, glyphs)) => {
             for entry in &entries {
                 writeln!(
                     out,
@@ -528,9 +534,20 @@ fn atlas(out: &mut impl Write, layout: &Layout) -> io::Result<ExitCode> {
             }
             writeln!(
                 out,
-                "PASS asset-pack atlas: {} atlases, {} icons, every member decoded back identical",
+                "- {} {}x{} {} glyphs of {} {} bytes",
+                glyphs.output,
+                glyphs.width,
+                glyphs.height,
+                glyphs.members,
+                HUD_GLYPH_FONTS.join(", "),
+                glyphs.bytes
+            )?;
+            writeln!(
+                out,
+                "PASS asset-pack atlas: {} icon atlases, {} icons, 1 glyph atlas, {} glyphs, every member decoded back identical",
                 entries.len(),
-                entries.iter().map(|e| e.members).sum::<usize>()
+                entries.iter().map(|e| e.members).sum::<usize>(),
+                glyphs.members
             )?;
             Ok(ExitCode::SUCCESS)
         }

@@ -123,13 +123,16 @@ baseline draws HUD digits as vector text. The digits the game draws from the ori
 
 - **The `glyphs` global** (toolbar "Digit glyphs", default `vector`). At `original`, the stories that offer it (`Score`,
   `RoundTimer`) load their font in a loader (`src/preview/glyph-fonts.ts` `digitFontLoader`, the component's
-  `SCORE_DIGIT_FONT`/`ROUND_TIMER_DIGIT_FONT`) from `/__dev/gui-font/<stem>.json` and its sheets, decoding the sheets
-  before the story renders. A server without that route (a plain `storybook dev`, a host without the originals) answers
-  404 and the story draws vector text.
-- **The parity runner's `--original-glyphs`** serves this host's converted fonts (`work/converted/client/ui/cache`,
-  written by `tooling/gft-convert`, git-ignored) at that route beside `dist/`, and opens the story with
-  `globals=glyphs:original`. It fails (exit 2) when the folder is missing. `HUD_PARITY` sets it for the Score and
-  RoundTimer entries (`glyphs`), so their parity compares what the game's development build draws. `compare` and
+  `SCORE_DIGIT_FONT`/`ROUND_TIMER_DIGIT_FONT`) from the glyph atlas of a released assets version served at
+  `/assets/release/` (T-424, ADR 0042): its `index.json`, the `ui/atlases` manifest it names, then
+  `client/ui/atlas/glyphs.json` (`parseGlyphAtlas`), as a production page reads it, never a development route; the
+  atlas image is decoded before the story renders. A server without a release (a plain `storybook dev`, a host without
+  one) answers 404 and the story draws vector text.
+- **The parity runner's `--original-glyphs`** serves, at that route beside `dist/`, the newest dated version under
+  `work/cdn/assets` (or `--assets <dir>`) whose `ui/atlases` manifest lists the glyph atlas (`newestGlyphRelease`,
+  `plan.ts`; an `ASSETS <folder>` line names it), and opens the story with `globals=glyphs:original`. It fails (exit 2)
+  when no version holds the atlas: run `asset-pack atlas`, then `asset-pack bundle`. `HUD_PARITY` sets it for the Score
+  and RoundTimer entries (`glyphs`), so their parity compares what a production page draws. `compare` and
   `bless` never set it, so the baselines stay vector.
 - The `GlyphText` stories use a generated placeholder font (`src/fixtures/placeholder-glyph-font.ts`, a 3x5 dot
   pattern per digit), never original art.

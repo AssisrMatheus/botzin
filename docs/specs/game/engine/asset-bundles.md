@@ -40,11 +40,13 @@ WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is al
 
 ## UI icon atlases (T-416)
 
-`asset-pack atlas` writes the UI's icon atlases (`general`, `weapons`) to `client/ui/atlas/<name>.webp` and `<name>.json` under
+`asset-pack atlas` writes the UI's icon atlases (`general`, `weapons`) and the HUD's glyph atlas (`glyphs`, T-424,
+ADR 0042) to `client/ui/atlas/<name>.webp` and `<name>.json` under
 the pack output, deterministic and git-ignored. They are the `ui/atlases` bundle of a release: the bundle step lists
 each image and its manifest with the role `atlas` and requires the bundle (`tooling/asset-pack/src/bundles.rs`,
-T-413), so `asset-pack atlas` runs before it. The client reads them from the dev route in development; loading the
-bundle in a release is a follow-up. Format and rule: [design-system.md](../../ui/design-system.md#icon-atlases).
+T-413), so `asset-pack atlas` runs before it. The client reads them from the dev route in development and, in a
+build, from the bundle of the assets version it pins (`apps/game/src/shell/match-hud/ui-bundle.ts`, T-424; the shell
+reads this one bundle itself, the match's bundles are T-402's). Format and rule: [design-system.md](../../ui/design-system.md#icon-atlases).
 
 ## CDN layout
 
@@ -142,6 +144,8 @@ That change is its own task.
 - `tooling/asset-pack/src/bundles.rs` — bundle construction, immutable release writing and checks.
 - `tooling/asset-pack/src/cli.rs` — bundle command dispatch.
 - `tooling/asset-pack/src/atlas.rs` — the UI icon atlas build step.
+- `tooling/asset-pack/src/glyph_atlas.rs` — the HUD glyph atlas build step (T-424).
+- `apps/game/src/shell/match-hud/ui-bundle.ts` — the shell's read of the released `ui/atlases` bundle (T-424).
 - `packages/game-schema/schema/assets-index-v1.schema.json` — index schema.
 - `packages/game-schema/schema/asset-bundle-v1.schema.json` — manifest schema.
 - `apps/game/astro.config.mjs` serves the dev shape manifest (T-401)

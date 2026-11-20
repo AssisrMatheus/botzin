@@ -17,6 +17,8 @@ pub mod encode;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod encode_ktx2;
 pub mod error;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod glyph_atlas;
 pub mod hud;
 pub mod interior_lighting;
 #[cfg(not(target_arch = "wasm32"))]

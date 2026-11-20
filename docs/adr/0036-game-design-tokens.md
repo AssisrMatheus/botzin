@@ -102,3 +102,10 @@ original, `work/t-415-compare/report.md`), and the vector Ozone faces cannot ras
 best fit 230 of 612 ink pixels off for Ozone 38), while the cache's glyphs match the reference crops pixel for pixel.
 Rejected: a new atlas step for glyphs (the converter and the dev route exist); vector digits with an accepted residual
 (the owner asked for the HUD to match the original as it was before).
+
+## Note: the original glyphs ship in production (T-424, 2026-11-20)
+
+The owner confirmed the glyph decision of the T-422 note and extended it to production builds: "Yes, we do ship the
+original glyphs, converted into an atlas with all the glyphs" (T-424 Notes). ADR 0042 records how: one glyph atlas
+beside the icon atlases in the released `ui/atlases` bundle, read by a build through its pinned assets version. The
+T-422 note's "in development" and "a build draws vector digits" no longer hold; the rest of it does.

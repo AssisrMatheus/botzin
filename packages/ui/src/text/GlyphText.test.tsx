@@ -6,7 +6,12 @@ import { checkServerRendering } from '@botzin/ui-testing/server';
 import { describe, expect, test } from 'bun:test';
 
 import { renderGame } from '../test-support.tsx';
-import { justifiedOrigin, parseGlyphFont, placeGlyphs } from './glyph-font.ts';
+import {
+  justifiedOrigin,
+  parseGlyphAtlas,
+  parseGlyphFont,
+  placeGlyphs
+} from './glyph-font.ts';
 import { FONT } from './GlyphText.cases.tsx';
 import { GlyphText } from './GlyphText.tsx';
 import { Text } from './Text.tsx';
@@ -106,6 +111,41 @@ describe('GlyphText', () => {
       { height: 16, url: '/__dev/gui-font/Test_10.png', width: 32 }
     ]);
     expect(parseGlyphFont('{"height":1}', '/')).toBeInstanceOf(Error);
+  });
+
+  // spec: docs/specs/ui/components.md#glyph-text
+  // ADR 0042
+  test('the glyph atlas gives each font its metrics with the atlas as its one sheet', () => {
+    /**
+     * One font record of the atlas.
+     * @param height the cell height
+     * @returns the record
+     */
+    const record = (height: number) => ({
+      baseline: height - 2,
+      chars: [[0, 12, 0, 5, 8, 0, 8, 6]],
+      height,
+      remap: [0],
+      sheets: [{ file: 'glyphs.webp', height: 64, width: 128 }]
+    });
+    const json = JSON.stringify({
+      fonts: { Test_10: record(10), Test_20: record(20) },
+      size: [128, 64],
+      version: 1
+    });
+    const base = '/assets/2026-11-20-8.17.45/ui/atlases/client/ui/atlas/';
+    const fonts = parseGlyphAtlas(json, base);
+    if (fonts instanceof Error) throw fonts;
+    expect([...fonts.keys()]).toEqual(['Test_10', 'Test_20']);
+    expect(fonts.get('Test_20')?.metrics.height).toBe(20);
+    expect(fonts.get('Test_10')?.sheets).toEqual([
+      { height: 64, url: `${base}glyphs.webp`, width: 128 }
+    ]);
+    expect(fonts.get('Test_10')?.metrics.chars[0]?.x).toBe(12);
+    expect(parseGlyphAtlas('{"size":[1,1]}', base)).toBeInstanceOf(Error);
+    expect(
+      parseGlyphAtlas('{"fonts":{"Bad_1":{"height":1}}}', base)
+    ).toBeInstanceOf(Error);
   });
 
   test('renders on the server without a DOM and mounts to the same markup', async () => {
