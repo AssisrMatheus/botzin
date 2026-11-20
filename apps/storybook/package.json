@@ -11,6 +11,7 @@
   "description": "Storybook for the pure UI components of @botzin/ui (T-411): stories in CSF Next, docgen controls, the components manifest for agents, and the story snapshot runner",
   "devDependencies": {
     "@botzin/eslint-config": "workspace:*",
+    "@botzin/ui-testing": "workspace:*",
     "@inlang/paraglide-js": "3.2.2",
     "@solidjs/vite-plugin": "3.0.1",
     "@storybook/addon-a11y": "10.6.7",

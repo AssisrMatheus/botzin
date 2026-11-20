@@ -102,9 +102,10 @@ setup guide does, because `@astrojs/solid-js` 7 supports Solid 1 only ([ADR 0034
   a subscription made in a primitive ends with `onCleanup`. Inline styles are objects keyed by CSS property names with
   their units (`classic-layout.ts` `px`, `placeStyle`); `aria-pressed` and `aria-expanded` are written as `"true"` or
   `"false"`, because Solid writes a boolean attribute as presence.
-- `bun test` compiles `.tsx` with `@solidjs/compiler` in a preload (`apps/game/bunfig.toml`, `test/solid-preload.ts`).
-  Tests run under Bun's `node` export condition, which picks Solid's server builds, so the preload compiles for that
-  renderer (`generate: "ssr"`, no hydration markers) and a markup test calls `renderToString`.
+- `bun test` compiles `.tsx` with `@solidjs/compiler` in the shared server preload (`apps/game/bunfig.toml` names
+  `@botzin/ui-testing/preload-server`, T-412, [UI testing](../ui/testing.md#the-shared-setup)). Tests run under Bun's
+  `node` export condition, which picks Solid's server builds, so the preload compiles for that renderer (`ssr`, no
+  hydration markers) and a markup test calls `renderToString`.
 - Lint: `@botzin/eslint-config/solid`, `eslint-plugin-solid`'s `v2` preset over `*.tsx`.
 
 ## Canvas sizing
@@ -643,7 +644,7 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
 
 - `apps/game/src/shell/` the shell: store, bus, Solid HUD, viewport
 - `apps/game/src/pages/_game-mount.ts` mounts the shell into the game page (T-406)
-- `apps/game/bunfig.toml` and `apps/game/test/solid-preload.ts` Solid's compiler for `bun test` (T-406)
+- `apps/game/bunfig.toml` Solid's compiler for `bun test`, through the shared server preload (T-406, T-412)
 - `apps/game/src/pages/_page-params.ts` the one read of the page URL into params
 - `apps/game/src/pages/_page.ts` the page's capabilities: reload, share a room, write the scene, page hide
 - `apps/game/src/scenes/match/hud/world-labels.ts` world-anchored labels (moved by T-388)

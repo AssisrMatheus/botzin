@@ -180,3 +180,11 @@ lockfile, `AGENTS.md` or `CLAUDE.md`. These fail silently when nested. Workspace
   Turbo output); like `apps/game` it compiles `@botzin/i18n` in a `generate` task its `build`, `lint`, `typecheck` and
   `test` depend on (`turbo.json`). Its browser script (`src/snapshots/`) lives in the app rather than `tooling/`
   because it drives the app's own build. Spec: [`specs/ui/storybook.md`](../specs/ui/storybook.md).
+
+- **`packages/ui-testing`** (`@botzin/ui-testing`, T-412, ADR 0039): test-only. Its entries are Bun test preloads
+  and helpers that import `bun:test` and jsdom, so only test files, `bunfig.toml` preloads and other test helpers may
+  import it, and every consumer lists it under `devDependencies`. Its own test dependencies (jsdom, Testing Library,
+  jest-dom, user-event, axe-core, `@solidjs/compiler`) are its `dependencies`, so a consumer gets them without listing
+  them. Source-only like `@botzin/ui`, with no `build`. It must not import `@botzin/ui` or `@botzin/ui-behaviours`
+  (they import it for their tests; Turborepo refuses the cycle): the game wrapper takes their parts as arguments.
+  Spec: [`specs/ui/testing.md`](../specs/ui/testing.md).

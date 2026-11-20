@@ -1,0 +1,4 @@
+# spec: docs/specs/ui/testing.md#the-shared-setup
+# `bun test` runs on the shared DOM preload: happy-dom, Solid compiled for the browser, Testing Library (T-412).
+[test]
+preload = ["@botzin/ui-testing/preload-dom"]

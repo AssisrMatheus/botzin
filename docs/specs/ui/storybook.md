@@ -118,6 +118,12 @@ meta component or a subcomponent of its mirrored story file, imported from the e
 must have a `<Group>/<Component>` title, a meta `render` and at least one story, and no story file may mirror a source
 file that is gone.
 
+## Story tests
+
+`src/stories/stories.test.tsx` renders every story as a Bun test on the shared DOM preload, with no browser driver:
+each must mount inside the story frame, settle its tweens, pass axe and log no warning or error. The rules are in
+[UI testing](testing.md#story-tests); `bunfig.toml` names the preload.
+
 ## Visual snapshots
 
 The native route was checked first (ADR 0038): Storybook's own visual testing is `@chromatic-com/storybook`, the

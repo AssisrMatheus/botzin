@@ -1,0 +1,4 @@
+# spec: docs/specs/ui/testing.md#the-shared-setup
+# The package's own tests (the tween clock, the easing functions, the markup normaliser) run on the DOM preload they ship.
+[test]
+preload = ["./src/preload-dom.ts"]

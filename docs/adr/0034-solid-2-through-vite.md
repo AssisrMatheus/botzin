@@ -40,7 +40,9 @@
 4. **The page locale is the mount module's first import** (amends ADR 0033 Decision 3): `_game-mount.ts` imports
    `_page-locale.ts` before anything else, so ES module evaluation order sets the messages' locale before any shell
    module runs. The `before-hydration` integration is removed, because no island exists to trigger it.
-5. **Tests compile with Solid's compiler.** `apps/game/bunfig.toml` preloads `test/solid-preload.ts`, a Bun plugin that
+5. **Tests compile with Solid's compiler.** (Moved by [ADR 0039](0039-ui-tests-on-bun-with-testing-library.md): the
+   plugin now lives in the shared `@botzin/ui-testing` preloads; the rule below is unchanged for `apps/game`.)
+   `apps/game/bunfig.toml` preloads `test/solid-preload.ts`, a Bun plugin that
    runs `@solidjs/compiler` `transform()` on `.tsx`/`.jsx` with `generate: "ssr"` and `hydratable: false`: Bun resolves
    the `node` export condition, which is Solid's server build, so markup tests call `renderToString`.
 6. **Lint:** `@botzin/eslint-config/solid` applies `eslint-plugin-solid` 0.20.0's `v2` preset to `*.{jsx,tsx}`.

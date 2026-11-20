@@ -24,6 +24,7 @@
   "devDependencies": {
     "@botzin/eslint-config": "workspace:*",
     "@botzin/sim": "workspace:*",
+    "@botzin/ui-testing": "workspace:*",
     "@inlang/paraglide-js": "3.2.2",
     "@solidjs/compiler": "2.0.2",
     "@solidjs/vite-plugin": "3.0.1",

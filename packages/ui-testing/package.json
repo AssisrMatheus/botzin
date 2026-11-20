@@ -1,0 +1,77 @@
+{
+  "dependencies": {
+    "@botzin/i18n": "workspace:*",
+    "@solidjs/compiler": "2.0.2",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/user-event": "14.6.12",
+    "axe-core": "4.14.1",
+    "jsdom": "31.0.1"
+  },
+  "description": "The shared UI test setup (T-412): Bun test preloads that compile Solid 2 JSX for the DOM or the server, a DOM, Testing Library for Solid, user-event, jest-dom matchers, axe, a flush-aware render, the game wrapper and deterministic tween time, as source",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@solidjs/web": "2.0.3",
+    "@types/bun": "^1.4.4",
+    "@types/jsdom": "30.0.0",
+    "eslint": "^9.39.5",
+    "solid-js": "2.0.3",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./axe": {
+      "import": "./src/axe.ts",
+      "types": "./src/axe.ts"
+    },
+    "./console": {
+      "import": "./src/console.ts",
+      "types": "./src/console.ts"
+    },
+    "./game": {
+      "import": "./src/game.tsx",
+      "types": "./src/game.tsx"
+    },
+    "./messages": {
+      "import": "./src/messages.ts",
+      "types": "./src/messages.ts"
+    },
+    "./preload-dom": {
+      "import": "./src/preload-dom.ts",
+      "types": "./src/preload-dom.ts"
+    },
+    "./preload-server": {
+      "import": "./src/preload-server.ts",
+      "types": "./src/preload-server.ts"
+    },
+    "./render": {
+      "import": "./src/render.ts",
+      "types": "./src/render.ts"
+    },
+    "./server": {
+      "import": "./src/server.ts",
+      "types": "./src/server.ts"
+    },
+    "./time": {
+      "import": "./src/time.ts",
+      "types": "./src/time.ts"
+    }
+  },
+  "name": "@botzin/ui-testing",
+  "peerDependencies": {
+    "@solidjs/web": "2.0.3",
+    "solid-js": "2.0.3"
+  },
+  "private": true,
+  "scripts": {
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "sideEffects": [
+    "./src/preload-dom.ts",
+    "./src/preload-server.ts"
+  ],
+  "type": "module"
+}

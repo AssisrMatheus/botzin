@@ -2,6 +2,7 @@
   "description": "Framework-neutral UI behaviours (anchoring, dragging, windows, scaling) with a thin Solid 2 binding, as source the consuming app compiles (T-407, T-408)",
   "devDependencies": {
     "@botzin/eslint-config": "workspace:*",
+    "@botzin/ui-testing": "workspace:*",
     "@types/bun": "^1.3.14",
     "eslint": "^9.39.5",
     "solid-js": "2.0.3",

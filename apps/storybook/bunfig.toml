@@ -1,0 +1,4 @@
+# spec: docs/specs/ui/testing.md#the-shared-setup
+# `bun test` runs on the shared DOM preload, so the story test renders every story as a DOM test (T-412).
+[test]
+preload = ["@botzin/ui-testing/preload-dom"]

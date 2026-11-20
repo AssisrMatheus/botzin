@@ -11,6 +11,8 @@
   "devDependencies": {
     "@botzin/eslint-config": "workspace:*",
     "@botzin/i18n": "workspace:*",
+    "@botzin/ui-behaviours": "workspace:*",
+    "@botzin/ui-testing": "workspace:*",
     "@solidjs/web": "2.0.3",
     "@types/bun": "^1.4.4",
     "eslint": "^9.39.5",

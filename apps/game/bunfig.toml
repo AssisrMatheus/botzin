@@ -1,4 +1,5 @@
 # spec: docs/specs/game/shell.md#solid
-# `bun test` compiles the shell's Solid JSX with Solid's own compiler before Bun loads it (ADR 0034).
+# `bun test` compiles the shell's Solid JSX with Solid's own compiler before Bun loads it (ADR 0034), through the shared
+# server preload (T-412): Solid's server build, no DOM, markup tests with `renderToString`.
 [test]
-preload = ["./test/solid-preload.ts"]
+preload = ["@botzin/ui-testing/preload-server"]
