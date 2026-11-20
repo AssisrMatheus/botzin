@@ -144,10 +144,9 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
   spreading every exposed seam into the handle (one line in the shell, outside this milestone's scope) would remove the
   workaround.
 
-- 2026-11-20 (T-457): in the real-time lighting model a `MeshStandardNodeMaterial` with an HDR `emissiveNode` (the
-  `lens` feature's glowing spheres) draws light blue instead of its emission, with the curve or without it; the baked
-  model draws it. Left to T-463 (emissives) or a T-453 follow-up: the port's own glowing materials may not use
-  `emissiveNode`, so the match may not show it.
+- 2026-11-20 (T-457): ~~in the real-time lighting model an HDR emissive draws light blue~~ Answered by the wave-A
+  validator: it was T-457's own curve, which fell past white; fixed in T-457 attempt 2 (ADR 0051, the white-point
+  hold).
 - 2026-11-20 (T-457): the dev server in a `work/wt/*` worktree does not reload edited modules (Vite's watcher appears
   to ignore paths under `work/`); restart it after an edit. The harnesses start their own server and are unaffected.
 

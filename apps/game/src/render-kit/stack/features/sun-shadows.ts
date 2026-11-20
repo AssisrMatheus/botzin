@@ -352,7 +352,8 @@ export const createSunShadows = (
     }
 
     const sssNode = new ContactShadowNode(context.prePassDepth as TextureNode, camera, sun);
-    const contactTexture = sssNode.getTextureNode();
+    // A plain texture of the pass's target: no `updateBefore`, so drawing a material never draws the pass (contact-shadows.ts).
+    const contactTexture = texture(sssNode.output);
     // The contact term, faded to 1 between 60 % and 100 % of `contactFade` metres from the eye.
     const contactTerm = contactTexture
       .sample(screenUV)
@@ -389,6 +390,10 @@ export const createSunShadows = (
   let disposed = false;
 
   return {
+    /** Draws the contact pass for this frame, before the frame's graph (`contact-shadows.ts` `renderNow`). */
+    beforeFrame: (renderer: WebGPURenderer) => {
+      if (!disposed && !detached) contact?.renderNow(renderer);
+    },
     /** The contact shadows' `lighting` contribution, when the level has them. */
     contribution,
     /** What a test reads: the level's values, the splits and the cascades' sides, the terrain's role and the hooks. */

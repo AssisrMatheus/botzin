@@ -270,6 +270,10 @@ transaction as the features and the frame backbone).
   temporal family the additive pass updates once per frame (`FRAME`); Classic keeps `RENDER`. The scene pass draws
   once per pipeline render for every reader (`scene-pass.ts` `markFresh`, T-457 at the merge; it replaced the switch of
   the scene pass to `FRAME` here, and keeps the same-frame readback).
+- **Every texture the stage reads is its own** (T-456 attempt 2): r187's display nodes free their own targets on
+  `dispose` but not the `RTTNode` that `convertToTexture` made of a non-texture input (`SharpenNode.js:260-268`), which
+  left one render target with a depth attachment (44.2 MB at 2560x1440) per TRAA round trip. The stage makes those
+  textures itself, colour only, and frees them with the stage (`features/resolve.test.ts`).
 - **History survives a graph rebuild** that keeps the stage's input (the nodes are cached on it), so toggling bloom
   does not restart TAA; a new input (another stage before the slot) builds new nodes.
 - **Velocity** is the frame backbone's MRT `velocity` (T-453), derived by the resolver for the temporal family. Per

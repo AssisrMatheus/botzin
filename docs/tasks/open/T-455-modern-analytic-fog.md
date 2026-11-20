@@ -21,7 +21,7 @@
      passes (every probe panel within 4 levels per channel of the CPU evaluator of the level drawn, the fog growing with
      distance on both rows, thinner on the 70 m row than the 6 m row at every fogged distance); the worker views the
      frames.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-453
 
 ## Objective
@@ -115,3 +115,33 @@ summary` (adapter `nvidia/ampere`), the frame check at `low` and `medium` PASS w
   (`swampiso/sink-swamp/bot.fog-medium.png` against `bot.classic.png`). Next attempt: the sky join on the seeded maps
   (swamp first), oracle a horizon band check on the swamp sink (sky just above against fogged ground just below, within
   the look tolerance), plus the existing feature check.
+
+### Attempt 2 (re-architect, 2026-11-20)
+
+- **Cause of the swamp seam (three parts, measured):** (1) the sun lobe was added on top of the ambient, and swamp's
+  `Sun` is blue and low (`swamp.mis:55-57`: colour 0.45 0.4 1, elevation 170), so the fog went pale lavender far above
+  its `fogColor`; (2) the skybox took only `skyAffect` (0.35) of the fog at the horizon and the fog bans kept the Classic
+  colour, so the sky just above the horizon never met the fogged ground; (3) the water is premultiplied (`ONE,
+  ONE_MINUS_SRC_ALPHA`) and was fogged as straight alpha, adding `L` over an already fogged floor (+24 levels over the
+  sky at the horizon after (1) and (2) were fixed: `work/t-455-a2/swamp/`). Not the tone curve: the step was there with
+  every other setting at `classic`.
+- **Did (fog files only, plus one `markModernFog` line in `sky.ts`):** the lobe is zero-mean, `phase - 1 / (4 pi)`,
+  clamped at 0, seed weight 0.25 (`world-fog-layers.ts` `layerColour`, `ISOTROPIC_PHASE`; the node's `colourNode`); the
+  sky (box and now the bans, both marked `sky`) takes all the fog at and below the horizon, easing to `skyAffect` over a
+  ray height of `fog.horizonBlend` (new lever, default 0.2; `skyFogWeight`); premultiplied materials take `L x alpha`.
+  A T-460 colour multiplier still lands in `world-fog-modern.ts` `apply` (it scales `ambient` and the lobe; the join
+  follows by construction). Tests: a horizon test on all four seeded maps with swamp's sun and a high sun (far ground
+  and the sky just above meet within 0.01 linear whatever the painted sky), the lobe's sphere mean equals the ambient,
+  `skyFogWeight`; `fog.md` (Sun, Sky join, Blending, levers) and the levers' cites updated.
+- **Result:** `bun test` of `world-fog-layers`, `world-fog-modern`, `sky-look`, `sky` and `render-kit/world`: 208 pass,
+  0 fail (2 errors: `work/t-183` exe absent in this tree). `doc-links check`: 0 broken. Real-GPU smoke
+  (`nvidia/ampere`, 2560x1440, own server port 4332): `work/t-455-a2/swamp2.log` (swamp sink, poses `bot` and `liquid`,
+  variants classic / Volumetrics medium / medium + Shadow low) and `work/t-455-a2/world_1b.log` (world_1 `bot`), both
+  `PASS modern summary`. Frames viewed (`work/t-455-a2/swamp2/sheet.png`, `work/t-455-a2/world_1/sheet.png`): no seam on
+  swamp; a column across the horizon at x 512 and 1280 of `bot.fog-medium.png` steps by at most 1 level
+  (118,117,154 above, 117,116,152 below; the run before the fix stepped from 118,117,154 to 142,140,184); world_1 at
+  medium unchanged against classic (its fog starts at 300 m).
+- **Unverified:** world_4 and metalworld_2 sinks on the GPU (only the Bun horizon test for their seeds), `low` and `high`
+  on the GPU (same node, other evaluator), the feature scene's probe check after the lobe change (its expected values
+  come from the same CPU formula; the Bun tests pass), the island silhouettes rising out of swamp's 10 to 41 m mist (they
+  read darker than the mist around them: the expected look of hills above a ground mist, not a seam).

@@ -7,12 +7,18 @@ import {
   evaluateClosedForm,
   evaluateMarch,
   FAR_TRANSMITTANCE,
+  foggedColour,
   type FogLayer,
   fogSetupOf,
   henyeyGreenstein,
+  IDENTITY_TUNING,
+  ISOTROPIC_PHASE,
+  layerColour,
   layerDepth,
   referenceDepth,
   seedFogLook,
+  skyFogWeight,
+  tuneFogLook,
   type Vec3
 } from './world-fog-layers.ts';
 
@@ -195,7 +201,7 @@ test('the in-scatter of one layer is its colour times 1 - T, and the sun lobe br
 
   expect(toward.transmittance).toBeCloseTo(away.transmittance, 12);
   expect(away.inscatter[0]).toBeCloseTo(
-    (0.4 + 0.5 * henyeyGreenstein(mu, 0.6)) * fraction,
+    (0.4 + 0.5 * (henyeyGreenstein(mu, 0.6) - ISOTROPIC_PHASE)) * fraction,
     9
   );
   expect(toward.inscatter[0] - away.inscatter[0]).toBeGreaterThan(
@@ -317,4 +323,95 @@ test('the levels resolve to the evaluators; the fog volume falls back to the mar
     model: 'layers',
     requested: 'volume'
   });
+});
+
+// fog.md "Sky" (T-455 attempt 2): the fogged ground and the sky just above it meet in one colour on every seeded map.
+test('ground fog and sky meet at the horizon on every map, whatever the sky behind (fog.md "Sky")', () => {
+  // swamp's blue, low sun (`swamp.mis:55-57`: azimuth 180, elevation 170, colour 0.45 0.4 1): the case that seamed.
+  const suns = [
+    {
+      color: [0.45, 0.4, 1],
+      direction: unit(
+        0,
+        Math.sin((10 * Math.PI) / 180),
+        -Math.cos((10 * Math.PI) / 180)
+      )
+    },
+    { color: [1, 0.9, 0.8], direction: unit(0.3, 0.8, 0.5) }
+  ] as const;
+
+  for (const [name, mission] of Object.entries(MISSIONS)) {
+    const look = tuneFogLook(seedFogLook(mission), IDENTITY_TUNING);
+
+    for (const sun of suns) {
+      for (const azimuth of [0, 1.5, 3.1, 4.7]) {
+        const below = unit(Math.sin(azimuth), -0.002, Math.cos(azimuth));
+        const above = unit(Math.sin(azimuth), 0.002, Math.cos(azimuth));
+        const eye: Vec3 = [0, 20, 0];
+        // The far ground at the far plane, a light surface; the painted sky above it, dark.
+        const ground = foggedColour(
+          [0.6, 0.5, 0.4],
+          evaluateClosedForm(
+            look.layers,
+            eye,
+            below,
+            look.range,
+            look.range,
+            sun
+          )
+        );
+        const skyFog = foggedColour(
+          [0.02, 0.02, 0.05],
+          evaluateClosedForm(
+            look.layers,
+            eye,
+            above,
+            look.range,
+            look.range,
+            sun
+          )
+        );
+        const weight = skyFogWeight(
+          above[1],
+          look.skyAffect,
+          IDENTITY_TUNING.horizonBlend
+        );
+
+        for (let channel = 0; channel < 3; channel += 1) {
+          const skyColour = 0.02 + ((skyFog[channel] ?? 0) - 0.02) * weight;
+
+          expect(
+            Math.abs((ground[channel] ?? 0) - skyColour),
+            `${name} channel ${String(channel)}`
+          ).toBeLessThan(0.01);
+        }
+      }
+    }
+  }
+});
+
+test('the sky takes all the fog at and below the horizon and skyAffect above the blend', () => {
+  expect(skyFogWeight(-0.5, 0.35, 0.2)).toBe(1);
+  expect(skyFogWeight(0, 0.35, 0.2)).toBe(1);
+  expect(skyFogWeight(0.2, 0.35, 0.2)).toBeCloseTo(0.35, 12);
+  expect(skyFogWeight(0.9, 0.35, 0.2)).toBeCloseTo(0.35, 12);
+});
+
+test('the sun lobe averages to the ambient over the sphere: the seeded fog keeps the mission colour on average', () => {
+  const layer = seedFogLook(MISSIONS.swamp).layers[0];
+
+  if (layer === undefined) throw new Error('no layer');
+
+  const sun = { color: [0.45, 0.4, 1], direction: [0, 1, 0] } as const;
+  const steps = 20_000;
+  let sum = 0;
+
+  for (let index = 0; index < steps; index += 1) {
+    const mu = -1 + (2 * (index + 0.5)) / steps;
+
+    // The sphere mean over mu (uniform in mu is uniform on the sphere).
+    sum += layerColour(layer, sun, mu)[2] / steps;
+  }
+
+  expect(sum).toBeCloseTo(layer.ambient[2], 3);
 });

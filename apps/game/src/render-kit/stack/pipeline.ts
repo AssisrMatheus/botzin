@@ -36,6 +36,7 @@ import {
   frameViewNode,
   VIEW_INPUT
 } from './features/frame-view.ts';
+import { setVelocityWritten } from './features/hud-velocity.ts';
 import {
   createDofStage,
   createLensStage,
@@ -512,7 +513,17 @@ export const createPipeline = ({
       if (nextScale !== renderScale) applyScale(nextScale);
       // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
       chain.feature.markFresh();
-      pipeline.render();
+      // The contact shadow pass draws here, before the scene pass and never nested in it (T-454 attempt 2).
+      sunShadows?.beforeFrame(renderer);
+      // A frame that throws inside a pass skips that pass's restore of the render target; without this every later
+      // frame draws its output into the pass's own target and the canvas stays blank (T-454 attempt 2).
+      const target = renderer.getRenderTarget();
+
+      try {
+        pipeline.render();
+      } finally {
+        if (renderer.getRenderTarget() !== target) renderer.setRenderTarget(target);
+      }
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
         for (const old of retired) old.dispose();
@@ -615,6 +626,8 @@ export const createPipeline = ({
 
       if (next.velocity !== previous.velocity) {
         chain.feature.setVelocity(next.velocity);
+        // Screen-anchored HUD draws write zero motion while velocity is written (T-457, `hud-velocity.ts`).
+        setVelocityWritten(next.velocity);
         if (next.velocity) {
           inputs.set(
             'velocity',

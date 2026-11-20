@@ -32,7 +32,6 @@ import {
   type Camera,
   HalfFloatType,
   type Node,
-  type RenderTarget,
   type TextureNode
 } from 'three/webgpu';
 
@@ -98,26 +97,33 @@ export const createResolve = (
   let built: undefined | { readonly input: Node; readonly output: Node };
   let disposed = false;
 
-  /** A render target of `node` at the render scale. */
-  const atRenderScale = (node: Node) => {
+  /**
+   * A colour-only render target of `node`, owned by the stage: at the render scale (it follows `setScale`) or at output
+   * size. Every texture a node in this stage reads is made here, never by a three.js node's own `convertToTexture`: an
+   * r187 display node frees its own targets on `dispose` but not the `RTTNode` it made of its input
+   * (`SharpenNode.js:260-268`, `FXAANode.js`, `RTTNode.js:322`), and that one, with a depth attachment by default, was
+   * the 44.2 MB left behind by every TRAA round trip at 2560x1440 (T-456 attempt 2).
+   */
+  // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
+  const ownedTexture = (node: Node, atScale: boolean) => {
     const target = rtt(node, null, null, {
-      resolutionScale: scale,
+      depthBuffer: false,
+      resolutionScale: atScale ? scale : 1,
       type: HalfFloatType
     });
 
-    scaled.push(target);
+    if (atScale) scaled.push(target);
     owned.push({
-      /** Frees the node and its target. */
+      /** Frees the node, its material and its target (`RTTNode.dispose`). */
       dispose: () => {
         target.dispose();
-        (
-          target as unknown as { renderTarget?: RenderTarget }
-        ).renderTarget?.dispose();
       }
     });
 
     return target as unknown as TextureNode;
   };
+  /** A render target of `node` at the render scale. */
+  const atRenderScale = (node: Node) => ownedTexture(node, true);
 
   /** Keeps a node for disposal and returns it. */
   const keep = <N extends { dispose: () => void }>(node: N) => {
@@ -145,7 +151,7 @@ export const createResolve = (
       node.currentFrameWeight = tunables.currentWeight;
     node.name = `resolve.${setup.kind}`;
 
-    const rcas = keep(sharpen(encode(node), stops));
+    const rcas = keep(sharpen(ownedTexture(encode(node), false), stops));
 
     rcas.name = 'resolve.rcas';
 
@@ -163,6 +169,14 @@ export const createResolve = (
       color = (
         upscale as unknown as { getTextureNode: () => TextureNode }
       ).getTextureNode();
+    }
+
+    // A post filter reads a texture: the upscale's, or one this stage owns (never one three.js makes and keeps).
+    if (
+      (setup.kind === 'fxaa' || setup.kind === 'smaa') &&
+      setup.upscale !== 'fsr1'
+    ) {
+      color = ownedTexture(color, false);
     }
 
     if (setup.kind === 'fxaa') {

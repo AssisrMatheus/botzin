@@ -28,7 +28,7 @@
        ground;
      - on-minus-off GPU ms per level from `perf.json` (the level's frame mean minus `classic`'s, and its shadow-map
        and contact rows) recorded below and in `shadowQuality.json`'s cites.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-453
 
 ## Objective
@@ -137,3 +137,28 @@ None.
   only difference between medium and high). Next attempt: find and fix it, then show `sink:world_4` at high and ultra
   drawing all poses and a following all-classic variant drawing. Also check the dither grain on metalworld_2's shadowed
   platform at wave-A-max (`mw2-grain.png`, not isolated). Camera-motion stability stays unmeasured.
+
+### Attempt 2 (re-architect, 2026-11-20, integration tree)
+
+- **Cause (found live, world_4 sink, `ultra`, `liquid` pose):** the contact pass ran from its texture node's
+  `updateBefore` inside the scene pass; its depth input drew the pre-pass, which renders the same scene with the same
+  camera and so rebuilt the render list the scene pass was iterating. The scene pass threw (`TypeError: Cannot
+  destructure property 'object' of 'renderList[i]'`, `Renderer._renderObjects`), skipped `PassNode`'s render-target
+  restore, and from then on every frame's output quad drew into the scene pass's own MSAA target while sampling it
+  (`[Texture "output"] usage (TextureBinding|RenderAttachment)`), so the canvas stayed at the page background, all-classic
+  included. Not a NaN: the contact target is R8 unorm.
+- **Fix:** `contact-shadows.ts`: the march is built once outside any graph, `updateBeforeType` NONE, `renderNow` draws
+  it; `sun-shadows.ts`: materials sample `texture(contact.output)` (no `updateBefore`), `beforeFrame` draws the pass;
+  `pipeline.ts` `render`: `beforeFrame` before `pipeline.render()`, and a `finally` that restores the render target a
+  throwing frame left behind. Docs: `lighting-shadows.md` (contact paragraph).
+- **Registration at classic:** `register` only records the role while shadows are off (no traversal, no flag, no
+  material update); new test `registering casters at all-classic touches no mesh flag and no material`. Kept.
+- **Result:** `bun test src/render-kit/stack/sun-shadows.test.ts src/render-kit/stack/pipeline-frame.test.ts
+  src/render-kit/stack/features`: 0 fail (two new tests). Smoke `e2e/modern.ts --scenes sink:world_4 --poses
+  emitter,liquid --no-triggers --port 4331 --mixes 'high=...|ultra=...|classic={}'` in one page: `PASS modern summary
+  3/3`, adapter `nvidia/ampere`, luma emitter 216/223/218, liquid 101.5/101.7/99.8 (was 19.4), frames viewed: high and
+  ultra draw with cascade shadows, the following all-classic frame draws with the Classic projected bot shadow
+  (`work/t-454/attempt2-w4.log`, `work/t-454/attempt2-w4/sink-world_4/*.png`). No GPU validation error in the live page
+  after the fix.
+- **Unverified:** the other sinks after this change; metalworld_2's grain (`mw2-grain.png`); camera-motion stability.
+

@@ -6,7 +6,10 @@ import { describe, expect, test } from 'bun:test';
 import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
 import { cameraTaste } from '../../renderer/camera-taste.ts';
 import { bindGraphicsLevers, graphicsLevers } from './graphics-levers.ts';
-import { createGraphicsSettings, readDeviceFacts } from './graphics-settings.ts';
+import {
+  createGraphicsSettings,
+  readDeviceFacts
+} from './graphics-settings.ts';
 
 /** A pipeline stand-in that records each feature switch. */
 const fakeTarget = () => {
@@ -71,7 +74,10 @@ describe('the graphics settings of a render stack', () => {
         backend: { compatibilityMode: false, isWebGPUBackend: true }
       })
     ).toEqual({ compatibility: false, compute: true });
-    expect(readDeviceFacts({})).toEqual({ compatibility: false, compute: false });
+    expect(readDeviceFacts({})).toEqual({
+      compatibility: false,
+      compute: false
+    });
   });
 });
 
@@ -163,7 +169,13 @@ describe('the output and lens settings (T-457)', () => {
     const settings = createGraphicsSettings({ target });
 
     expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
-    expect(settings.setMany({ cameraFov: 100, cameraShake: 0.5, depthEffects: 'high' })).toEqual([]);
+    expect(
+      settings.setMany({
+        cameraFov: 100,
+        cameraShake: 0.5,
+        depthEffects: 'high'
+      })
+    ).toEqual([]);
     expect(order.slice(0, 2)).toEqual(['features', 'frame']);
     expect(order[2]).toContain('"kind":"bokeh"');
     expect(cameraTaste).toEqual({ horizontalFov: 100, shakeScale: 0.5 });
@@ -180,5 +192,67 @@ describe('the output and lens settings (T-457)', () => {
     refuse = false;
     expect(settings.applyToAll('classic')).toEqual([]);
     expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
+  });
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#levers
+describe('the ordered settings steps (T-456 attempt 2)', () => {
+  test('a refused middle step puts the earlier steps back last-first and never runs the later ones', () => {
+    const order: string[] = [];
+    let refuse = false;
+    /** A target method that records its step's name and returns nothing. */
+    const record = (name: string) => () => {
+      order.push(name);
+
+      return undefined;
+    };
+    const capped: (null | number)[] = [];
+    const target = {
+      setFeatures: record('features'),
+      setFog: record('fog'),
+      setFrame: record('frame'),
+      setLens: record('lens'),
+      setResolve: record('resolve'),
+      /** The third step; refuses on demand. */
+      setShadows: () => {
+        order.push('shadows');
+
+        return refuse ? new Error('shadows refused') : undefined;
+      }
+    };
+    const settings = createGraphicsSettings({ target });
+
+    settings.attachFrameCap((fps) => capped.push(fps));
+    order.length = 0;
+    capped.length = 0;
+    refuse = true;
+    expect(
+      settings.setMany({ limitFps: true, shadowQuality: 'high' })
+    ).toBeInstanceOf(Error);
+    expect(order).toEqual([
+      'features',
+      'frame',
+      'shadows',
+      'frame',
+      'features'
+    ]);
+    // The frame cap is applied only after every step succeeded; the kept choice is unchanged.
+    expect(capped).toEqual([]);
+    expect(settings.get('limitFps')).toBe(false);
+
+    refuse = false;
+    order.length = 0;
+    expect(
+      settings.setMany({ limitFps: true, shadowQuality: 'high' })
+    ).not.toBeInstanceOf(Error);
+    expect(order).toEqual([
+      'features',
+      'frame',
+      'shadows',
+      'fog',
+      'resolve',
+      'lens'
+    ]);
+    expect(capped).toEqual([60]);
   });
 });

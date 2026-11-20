@@ -130,3 +130,44 @@ export const lottesCoefficients = (shape: {
 
   return { b, c };
 };
+
+/** Rec. 709 luminance weights: the saturation's grey. */
+const LUMA_709 = [0.2126, 0.7152, 0.0722] as const;
+
+/**
+ * The Modern output transform on one linear colour, on the CPU (the twin of `output-transform.ts`, for tests and
+ * checks): exposure, saturation against luminance, each channel held at the white point, the Lottes curve, clamped to
+ * 0..1. Returns display-linear values.
+ */
+// spec: docs/adr/0051-modern-output-transform.md#decision
+export const modernTone = (
+  rgb: readonly [number, number, number],
+  shape: {
+    readonly contrast: number;
+    readonly exposure: number;
+    readonly midOut: number;
+    readonly saturation: number;
+    readonly shoulder: number;
+    readonly whitePoint: number;
+  }
+): [number, number, number] => {
+  const { b, c } = lottesCoefficients(shape);
+  const linear = rgb.map((value) => value * shape.exposure);
+  const grey =
+    LUMA_709[0] * (linear[0] ?? 0) +
+    LUMA_709[1] * (linear[1] ?? 0) +
+    LUMA_709[2] * (linear[2] ?? 0);
+  /** One channel through saturation, the white-point hold, the curve and the clamp. */
+  const channel = (value: number) => {
+    const saturated = Math.max(0, grey + (value - grey) * shape.saturation);
+    const xa = Math.min(saturated, shape.whitePoint) ** shape.contrast;
+
+    return Math.min(1, Math.max(0, xa / (xa ** shape.shoulder * b + c)));
+  };
+
+  return [
+    channel(linear[0] ?? 0),
+    channel(linear[1] ?? 0),
+    channel(linear[2] ?? 0)
+  ];
+};

@@ -433,7 +433,11 @@ port's march takes 12 fixed view-space steps of `contactDistance` metres in all,
 hit only when the depth in front of the ray exceeds `contactBias` x view distance + 5 mm and is under
 `contactThickness`. Its result multiplies the sun's shadow only, through the `lighting` seam's `getShadow` hook (slot
 `shadow`, id `contact-shadows`; the rule of r187 `builtinShadowContext`, `ContextNode.js:228-241`), and fades to 1
-between 60 % and 100 % of `contactFade` metres from the eye.
+between 60 % and 100 % of `contactFade` metres from the eye. The pass draws once per frame from `pipeline.render`, before the frame's
+graph (`beforeFrame`), and materials read its target as a plain texture: drawn from a material (r187's `SSSNode`
+texture node), it and the pre-pass it reads ran nested in the scene pass, re-rendered the same scene and camera's render
+list mid-iteration, and broke world_4 at `ultra` (T-454 attempt 2). `pipeline.render` also puts the render target back
+if a frame throws, so one failed frame cannot leave every later one drawing into the scene pass's target.
 
 **Levers** (`shadows`, bound with `graphics` where the pipeline has a sun shadow, development and debug builds only):
 `softness`, `normalBias`, `depthBias`, `lightMargin`, `sunAngularSize`, `contactDistance`, `contactThickness`,

@@ -84,7 +84,9 @@ export const MARCH_STEPS_RANGE = [4, 16] as const;
 export const FAR_TRANSMITTANCE = 0.01;
 
 /** The seeded layers' sun weight and anisotropy (look values; fog.md: forward scattering, `g` 0.4 to 0.9). */
-const SEED_SUN = { anisotropy: 0.6, sunWeight: 0.5 } as const;
+// 0.25 (T-455 attempt 2): with the zero-mean lobe below, the fog toward a low coloured sun stays near the mission's fog
+// colour (swamp's blue `Sun.color` (0.45, 0.4, 1) at elevation 170 turned 0.5 into a pale lavender ground mist).
+const SEED_SUN = { anisotropy: 0.6, sunWeight: 0.25 } as const;
 
 /** The seeded volume layer's height falloff at its floor and ceiling, per metre: soft edges over a few metres. */
 const VOLUME_EDGE_FALLOFF = 0.25;
@@ -323,15 +325,43 @@ export const layerSigma = (
 /** The sun the in-scatter reads: the direction toward it (unit, scene axes) and its light colour (linear). */
 export type FogSun = Readonly<{ color: Rgb; direction: Vec3 }>;
 
-/** A layer's in-scatter colour for a ray whose cosine to the sun is `mu`. */
+/** The isotropic phase, `1 / ( 4 pi )`: the sphere mean of every Henyey-Greenstein lobe. */
+export const ISOTROPIC_PHASE = 1 / (4 * Math.PI);
+
+/**
+ * A layer's in-scatter colour for a ray whose cosine to the sun is `mu`: the ambient (the mission's fog colour, the
+ * anchor) plus the sun lobe's departure from its sphere mean, `phase( mu, g ) - 1 / ( 4 pi )`, never below 0. The lobe
+ * averages to nothing over the sky, so the seeded fog keeps the mission's colour on average and only glows toward the
+ * sun and dims away from it (T-455 attempt 2: an added lobe lifted swamp's fog far above its `fogColor`).
+ */
+// spec: docs/modern-rendering/fog.md#one-layer
 export const layerColour = (layer: FogLayer, sun: FogSun, mu: number): Rgb => {
-  const lobe = layer.sunWeight * henyeyGreenstein(mu, layer.anisotropy);
+  const lobe =
+    layer.sunWeight *
+    (henyeyGreenstein(mu, layer.anisotropy) - ISOTROPIC_PHASE);
 
   return [
-    layer.ambient[0] + layer.sunTint[0] * sun.color[0] * lobe,
-    layer.ambient[1] + layer.sunTint[1] * sun.color[1] * lobe,
-    layer.ambient[2] + layer.sunTint[2] * sun.color[2] * lobe
+    Math.max(0, layer.ambient[0] + layer.sunTint[0] * sun.color[0] * lobe),
+    Math.max(0, layer.ambient[1] + layer.sunTint[1] * sun.color[1] * lobe),
+    Math.max(0, layer.ambient[2] + layer.sunTint[2] * sun.color[2] * lobe)
   ];
+};
+
+/**
+ * How much of the layer fog the sky takes along a unit ray (`dy` its height component): all of it at and below the
+ * horizon, easing to `skyAffect` at `dy = horizonBlend` and above, so the fogged ground and the sky just above the
+ * horizon are the same fog and the painted sky stays above it (fog.md "Sky").
+ */
+// spec: docs/modern-rendering/fog.md#applying-it
+export const skyFogWeight = (
+  dy: number,
+  skyAffect: number,
+  horizonBlend: number
+) => {
+  const x = Math.min(1, Math.max(0, dy / Math.max(horizonBlend, 1e-3)));
+  const s = x * x * (3 - 2 * x);
+
+  return 1 + (skyAffect - 1) * s;
 };
 
 /** What an evaluator gives for one ray: `final = surface x transmittance + inscatter`. */
@@ -546,9 +576,11 @@ export type FogLayerTuning = Readonly<{
   ceilingFalloff: number;
   /** Scales every map layer's density. */
   densityScale: number;
+  /** The sky ray height (sine of its elevation) over which the sky's fog eases from all of it to `skyAffect`. */
+  horizonBlend: number;
   /** The march's steps (`medium` and the volume's fallback), 4 to 16. */
   marchSteps: number;
-  /** Fog over the skybox, 0 to 1. */
+  /** Fog over the skybox above the horizon band, 0 to 1. */
   skyAffect: number;
   /** Scales every map layer's sun weight. */
   sunWeightScale: number;
@@ -562,6 +594,7 @@ export const IDENTITY_TUNING: FogLayerTuning = {
   ceiling: 0,
   ceilingFalloff: 0,
   densityScale: 1,
+  horizonBlend: 0.2,
   marchSteps: 12,
   skyAffect: 0.35,
   sunWeightScale: 1,

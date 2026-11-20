@@ -53,6 +53,7 @@ export const createModernFog = (sky: FogSky) => {
     );
     uniforms.setLayers(submerged ? look.underwater : look.layers, look.range);
     uniforms.skyAffect.value = look.skyAffect;
+    uniforms.horizonBlend.value = tuning.horizonBlend;
     uniforms.setMarchSteps(tuning.marchSteps);
   };
 
