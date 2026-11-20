@@ -8,7 +8,7 @@
 //
 //   bun run e2e/modern.ts [--scenes sink:world_1,sink:swamp,sink:world_4,sink:metalworld_2,feature:caster]
 //     [--size 2560x1440] [--settings classic|low|medium|high|ultra|<json>] [--levers <json>] [--perf-frames 300]
-//     [--poses bot,sky] [--no-triggers] [--compare-classic] [--out DIR] [--port N] [--timeout 900] [--swiftshader]
+//     [--poses bot,sky] [--no-triggers] [--compare-classic] [--variants FILE] [--out DIR] [--port N] [--timeout 900] [--swiftshader]
 //     [--mixes '<name>=<json>|<name>=<json>'] [--mix-settle 64]
 //
 // A feature scene whose `describe()` gives `probes` (screen fractions, `{ inside, outside }`) has each frame's luma
@@ -19,6 +19,9 @@
 // the settings on all-classic (a `"levers"` key in the JSON is set through `window.botzin.levers.setMany`), draws
 // `--mix-settle` frames (a temporal resolve converges), takes `<pose>.<mix>.png` per pose with the edge-gradient measure
 // (`edgeStats`), then `perf.<mix>.json` over `--perf-frames` frames.
+//
+// `--variants FILE` (T-457, `modern-variants.ts`): after the scene's own frames and snapshot, one frame per pose and one
+// snapshot per variant of the file, and `<out>/<scene>/variants.json`.
 //
 // Output: <out>/<scene>/<pose>.png, <out>/<scene>/perf.json, <out>/summary.json and one summary line,
 // `PASS|FAIL modern summary: ...`. The default <out> is work/runs/<key>/modern/ (`tooling/run-record key`), else
@@ -41,6 +44,7 @@ import {
   isDrawn,
   probeLuma
 } from './modern-frames.ts';
+import { runVariants } from './modern-variants.ts';
 import { gamePageUrl } from './page-url.ts';
 import { assertNoProfile } from './srgb-capture.ts';
 
@@ -74,6 +78,8 @@ const perfFrames = Number(arg('perf-frames') ?? 300);
 const compareClassic = process.argv.includes('--compare-classic');
 /** `--poses a,b`: only these poses (a narrow smoke); every pose by default. */
 const onlyPoses = arg('poses')?.split(',');
+/** `--variants FILE`: settings and lever variants measured in the same boot (T-457). */
+const variantsFile = arg('variants');
 /** `--no-triggers`: skip the explosion and strike frames. */
 const triggers = !process.argv.includes('--no-triggers');
 /** `--mixes name=json|name=json`: named settings mixes run in one page (T-456). */
@@ -643,6 +649,38 @@ const runScene = async (
       item: `${label}: perf snapshot complete`,
       ok: missing.length === 0
     });
+
+    if (variantsFile !== undefined) {
+      const records = await runVariants(browser, {
+        dir,
+        file: variantsFile,
+        hooks: {
+          /** Draws frames through the perf probe. */
+          draw: (count, timeout) => drawFrames(browser, count, timeout),
+          /** Takes the frame. */
+          shoot: (path) => shoot(browser, path)
+        },
+        perfFrames,
+        poses: Object.keys(poses).filter(
+          (name) => onlyPoses === undefined || onlyPoses.includes(name)
+        ),
+        seam,
+        settleFrames: SETTLE_FRAMES
+      });
+
+      results.push({
+        detail: records
+          .map(
+            (record) =>
+              `${record.name} gpu ${String(record.gpuFrameMs?.toFixed(3))} ms`
+          )
+          .join('; '),
+        item: `${label}: ${String(records.length)} variants measured`,
+        ok: records.every(
+          (record) => record.gpuFrameMs !== null && record.gpuFrameMs > 0
+        )
+      });
+    }
   } catch (error) {
     results.push({
       detail: error instanceof Error ? error.message : String(error),

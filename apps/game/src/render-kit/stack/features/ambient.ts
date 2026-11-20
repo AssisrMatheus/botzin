@@ -64,6 +64,7 @@ import {
   anchorScaleInto,
   type ClassicSkyInputs,
   classicSkySource,
+  FOLD,
   hemisphereInto,
   projectSkyInto,
   scaleSh,
@@ -96,7 +97,9 @@ export type AmbientContext = {
   ) => Error | undefined;
   readonly camera: Camera;
   /** The frame inputs it reads (the pre-pass depth and normal). */
-  readonly input: (name: 'prePassDepth' | 'prePassNormal') => Error | Node;
+  readonly input: (
+    name: 'prePassDepth' | 'prePassNormal' | 'skySH'
+  ) => Error | Node;
   readonly lighting: SceneLighting;
   readonly log?: (
     line: string,
@@ -380,6 +383,56 @@ export const createAmbient = (context: AmbientContext) => {
       terms === undefined
         ? normalWorld
         : normalize(mix(normalWorld, terms.bent, bend.mul(terms.near)));
+    // The Modern sky's own SH (T-460's `skySH`: nine radiance coefficients of the sky cube, sky and clouds, on the
+    // same basis as `projectSkyInto`), present while Clouds quality is above `classic`: its shape, at the mission's
+    // level (`hemiSky` is pi x the mission ambient, the Classic source's up irradiance, blended by entry 8).
+    const skySh = context.input('skySH');
+
+    if (!(skySh instanceof Error)) {
+      const buffer = skySh as unknown as {
+        readonly element: (index: number) => Node<'vec4'>;
+      };
+      /** Irradiance of the sky's SH at a unit direction (folded on the fly). */
+      const at = (
+        x: Node<'float'>,
+        y: Node<'float'>,
+        z: Node<'float'>
+      ): Node<'vec3'> => {
+        const terms9: Node<'float'>[] = [
+          float(1),
+          y,
+          z,
+          x,
+          x.mul(y),
+          y.mul(z),
+          z.mul(z).mul(3).sub(1),
+          x.mul(z),
+          x.mul(x).sub(y.mul(y))
+        ];
+        let sum: Node<'vec3'> = vec3(0);
+
+        for (let index = 0; index < 9; index += 1) {
+          sum = sum.add(
+            buffer
+              .element(index)
+              .xyz.mul(FOLD[index] ?? 0)
+              .mul(terms9[index] ?? float(0))
+          );
+        }
+
+        return max(vec3(0), sum);
+      };
+      const up = at(float(0), float(1), float(0));
+      const level = hemiSky.div(max(up, vec3(1e-4)));
+
+      if (setup?.model === 'hemisphere') {
+        const down = at(float(0), float(-1), float(0));
+
+        return mix(down, up, n.y.mul(0.5).add(0.5)).mul(level).mul(intensity);
+      }
+
+      return at(n.x, n.y, n.z).mul(level).mul(intensity);
+    }
 
     if (setup?.model === 'hemisphere') {
       return mix(hemiGround, hemiSky, n.y.mul(0.5).add(0.5)).mul(intensity);
@@ -792,7 +845,10 @@ export const createAmbient = (context: AmbientContext) => {
               side: skyGrid.grid.side,
               texel: skyGrid.grid.texel
             },
-      source: source.id,
+      source:
+        context.input('skySH') instanceof Error
+          ? source.id
+          : 'sky-sh (T-460 skySH)',
       staticSun:
         sunGrid === undefined || sunBake === undefined
           ? null

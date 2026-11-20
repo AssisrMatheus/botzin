@@ -18,11 +18,11 @@ import type { EngineViewport } from '../../engine/viewport.ts';
 import { FRAME_DELTA_S, type FrameInfo } from '../../engine/loop.ts';
 import { hypot3 } from '../../render-kit/effects/hypot.ts';
 import { lookCameraAt } from '../../renderer/camera-look.ts';
+import { cameraTaste } from '../../renderer/camera-taste.ts';
 import {
   applyDevCamera,
   applyMatchFov,
   type DevCamera,
-  MATCH_HORIZONTAL_FOV,
   verticalFov
 } from '../../renderer/dev-camera.ts';
 
@@ -645,7 +645,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     vec: [0, 0, 0] as Vec3
   };
   /** The horizontal FOV last given to the camera, in degrees. */
-  const applied = { horizontal: MATCH_HORIZONTAL_FOV };
+  const applied = { horizontal: cameraTaste.horizontalFov };
   const eyeTorque: Vec3 = [0, 0, 0];
   const eyeScene = new Vector3();
   /** The point the camera looks at, refilled by `placeCamera`. */
@@ -695,8 +695,9 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     }
 
     camera.aspect = size.deviceWidth / size.deviceHeight;
-    applyMatchFov(camera);
-    applied.horizontal = MATCH_HORIZONTAL_FOV;
+    // spec: docs/modern-rendering/lens-effects.md#camera-fov-and-camera-shake
+    applyMatchFov(camera, cameraTaste.horizontalFov);
+    applied.horizontal = cameraTaste.horizontalFov;
     announce();
   };
 
@@ -854,7 +855,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     const horizontal =
       view.firstPerson && !waitingClient(snapshot)
         ? view.fov
-        : MATCH_HORIZONTAL_FOV;
+        : cameraTaste.horizontalFov;
 
     // Set on a change only, so the Inspector's camera field (a dev tool) keeps a value it sets.
     if (horizontal !== applied.horizontal) {
@@ -977,7 +978,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     setDevCamera: (value: null | string) => {
       if (value === null) {
         devCamera = null;
-        applyMatchFov(camera);
+        applyMatchFov(camera, cameraTaste.horizontalFov);
+        applied.horizontal = cameraTaste.horizontalFov;
         announce();
 
         return null;

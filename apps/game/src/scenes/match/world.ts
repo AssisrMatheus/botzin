@@ -38,6 +38,7 @@ import {
   readDeviceFacts
 } from '../../render-kit/stack/graphics-settings.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
+import { fogColor } from '../../render-kit/stack/sky.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
 import {
   loadMapWorld,
@@ -552,6 +553,30 @@ export const createMatchWorld = async (
     });
   }
 
+  // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+  // The Modern sky's facts of this map (T-460): its horizon, its sun, its sky box, and the Classic sky's switches it
+  // turns off while built. Nothing is built until a Clouds quality level above `classic` asks.
+  const skyHorizon = fogColor(mapEnvironment.sky.fogColor);
+
+  pipeline.setSkyHost({
+    classicSky: environment.tuning.sky,
+    // The sky-to-fog hook (T-460): the Modern fog follows a lever-moved sun's horizon.
+    /** Hands the Modern sky's horizon tint to the Modern fog (T-460). */
+    fogTint: (tint) => {
+      stack.fog.modern.setSkyTint(tint);
+    },
+    // The sky bakes at a fixed height (ADR 0025 R6); the maps' ground is near y = 0 (HYPOTHESIS: the heightfield mean).
+    groundHeight: 0,
+    horizon: [skyHorizon.r, skyHorizon.g, skyHorizon.b],
+    map,
+    missionSun: mapEnvironment.sun,
+    sky: {
+      fogVolumes: mapEnvironment.sky.fogVolumes,
+      visibleDistance:
+        mapEnvironment.sky.visibleDistance *
+        mapEnvironment.sky.visibleDistanceMod
+    }
+  });
   // The original clears the viewport to the fog colour before the sky box (`Sky::renderObject`, `sky.cc:619`).
   scene.background = environment.background;
   scene.add(
@@ -657,7 +682,11 @@ export const createMatchWorld = async (
     environment,
     /** The last step of the world in a frame: the tone grade, then the projected shadows at the frame clock. */
     finish: () => {
-      toneGrade?.sync(activePreset.id === 'modern');
+      // The look levers run on any Modern output: the debug preset, or a real-time frame (ADR 0051).
+      toneGrade?.sync(
+        activePreset.id === 'modern' ||
+          graphics.current().params['lighting.model'] === 'realtime'
+      );
       view[WORLD_CLOCK_MS] = clock.seconds * 1000;
       projectedShadows.update(camera, view);
     },

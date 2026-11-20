@@ -1,12 +1,12 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": true,
   "cite": {
     "classic": "The original has no depth of field: docs/adr/0015-renderer-pipeline-seams.md Decision 3",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+    "high": "docs/modern-rendering/lens-effects.md: r187 dof() bokeh, blurs at half size; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): 1.57 ms",
+    "low": "docs/modern-rendering/lens-effects.md: off at low (no stage)",
+    "medium": "docs/modern-rendering/lens-effects.md: r187 gaussianBlur at half size; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): 0.70 ms",
+    "ultra": "docs/modern-rendering/lens-effects.md: r187 dof() bokeh, blurs resized to full size; measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/): 2.46 ms"
   },
   "control": "dropdown",
   "id": "depthEffects",

@@ -447,9 +447,15 @@ It enters the sun's shadow through the `lighting` seam's `getShadow` as `min( ca
 faded out over `ambient.staticSunFade` metres above the ground; `getShadow` now chains (`lighting-contributions.ts`),
 so the contact shadows and the static term compose in slot then add order. It is built with the sky ambient
 ([`global-illumination.md`](global-illumination.md#ambient-as-built-t-458)): Shadow quality's `shadows.terrainHorizon`
-with GI quality above `classic`. `STATIC_SUN_SHADOW_BUILT` stays `false`: the term is ready only once the BVH, built
-after the map loads, is packed, and only with GI quality above `classic`, so the terrain keeps casting into the
-cascades until T-466 decides the hand-over with measured cascade savings.
+with GI quality above `classic`. Beyond the last cascade r187's `CSMShadowNode` leaves a receiver lit (`CSMShadowNode.js:473-488`: 1 unless a cascade covers it), so there the
+static term is the only sun shadow: far terrain, interiors and statics shadow the ground from the bake already.
+`STATIC_SUN_SHADOW_BUILT` stays `false`; in the code it only feeds `describe()` (`terrainCastsInCascades` switches no
+caster), and flipping it to take the terrain out of the cascades must wait for three things: (1) the terrain's caster
+role following the static term's readiness (the BVH is packed some 0.2 s after the level applies, and with GI quality
+`classic` there is no static term at all, so a fixed role would leave hills without shadow), which means a role
+change in `scene-lighting.ts` and T-454's caster registration; (2) the near field: the static term's texels are 1 m
+(2 per terrain square) against a cascade's centimetres, so a hill's own shadow edge near the camera coarsens; (3) the
+cascade time it saves, measured on world_1 at each level. T-466 decides with those numbers.
 
 **Not built here.** Cascade caching (section 1, "Caching"), the screen-space shadow mask (roadmap ADR E), local
 lights and their pool (section 5, T-463: `lights.*` of the level files stay unread). The Classic projected bot shadow

@@ -1,7 +1,7 @@
-// The Modern look-development levers for the output transform: a tone curve and a colour grade, both off by default.
-// ADR 0015 Decision 4 keeps the shipped output at identity tone mapping until an ADR picks an operator (ADR B in
-// `docs/modern-rendering/roadmap.md`); these levers are how that look is tried before the decision, in debug builds
-// only, on the Modern preset only (`docs/modern-rendering/reference-frame.md`, "Tone and grade"). Pure data:
+// The Modern output transform's values and its look-development levers (ADR 0051). The shape and exposure of the `tone`
+// group are what the Modern curve (`output-transform.ts`) reads whenever the frame is lit by the real-time model; the
+// `tone.enabled` and `tone.curve` levers and the `grade` group are debug comparisons that replace or follow it
+// (`tone-grade.ts`, debug builds only; `docs/modern-rendering/reference-frame.md`, "Tone and grade"). Pure data:
 // `@botzin/levers/schema` is allowed in production, and nothing here builds a node.
 import { defineLevers } from '@botzin/levers/schema';
 
@@ -24,17 +24,17 @@ export const toneLevers = defineLevers(
       number: [1.08, 0.5, 2.5, 0.01]
     },
     curve: {
-      cite: 'painterly = the Lottes curve shaped like the reference; the others are three.js r186 tone-mapping functions',
+      cite: 'debug comparison when `tone.enabled`: painterly = the Lottes curve shaped like the reference (the shipped one, ADR 0051); the others are three.js r187 tone-mapping functions',
       options: TONE_CURVES,
       value: 'painterly'
     },
     enabled: {
-      cite: 'off by default: ADR 0015 Decision 4 keeps identity until ADR B',
+      cite: 'debug override, off by default: the Modern output always runs the painterly curve (ADR 0051); on, `tone.curve` replaces it for a comparison',
       flag: false
     },
     exposure: {
-      cite: 'scene multiplier before the curve; the reference sets it on the CPU per place (0.22 to 0.28 of its own scene units)',
-      number: [1, 0.05, 8, 0.01]
+      cite: 'ADR 0051: the constant that puts the real-time world_1 frame median at the Classic frame median (luma 127.1 vs 127.4 at 0.7, T-457 work/t-457/tone/); the reference sets one on the CPU per place too (0.22 to 0.28 of its own units)',
+      number: [0.7, 0.05, 8, 0.01]
     },
     midOut: {
       cite: 'Lottes `midOut`: displayed linear value of a scene mid grey of 0.18; 0.43 is the reference fit (about 0.69 encoded)',
@@ -84,7 +84,7 @@ export const gradeLevers = defineLevers(
       value: 'neutral'
     },
     strength: {
-      cite: 'mix between the ungraded and graded image (three.js r186 `lut3D` intensity)',
+      cite: 'mix between the ungraded and graded image (three.js r187 `lut3D` intensity)',
       number: [1, 0, 1, 0.01]
     }
   },

@@ -71,10 +71,14 @@ export const featureModules = {
   caster: () => import('./caster.ts'),
   /** A sightline over a height drop and a water body, with probe panels (the Modern fog phase, T-455). */
   fog: () => import('./fog.ts'),
+  /** Checker boards at three depths, glowing spheres and a circling block (the output and lens phase, T-457). */
+  lens: () => import('./lens.ts'),
   /** Thin high-contrast geometry and alpha-tested grilles against the sky, with a camera pan lever (T-456, anti-aliasing). */
   resolve: () => import('./resolve.ts'),
   /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
-  shadows: () => import('./shadows.ts')
+  shadows: () => import('./shadows.ts'),
+  /** Open sky over a flat ground and a tall column under the map's sun (the Modern sky and clouds phase, T-460). */
+  sky: () => import('./sky.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */

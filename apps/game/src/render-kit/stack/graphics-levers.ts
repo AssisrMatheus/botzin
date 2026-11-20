@@ -19,6 +19,7 @@ import {
   ambientLevers,
   type AmbientTuning
 } from './features/ambient-params.ts';
+import { cloudsLevers, cloudsTuning } from './features/clouds/clouds-params.ts';
 import { FRAME_VIEWS, isFrameView } from './features/frame-view.ts';
 import { rebakeLevers, type RebakeTuning } from './features/lighting-rebake.ts';
 import { DEFAULT_TUNABLES } from './features/resolve.ts';
@@ -326,6 +327,25 @@ export const bindGraphicsLevers = (
           ) as Parameters<typeof binder.bind<typeof rebakeLevers.spec>>[1]
         );
 
+  // The `clouds` group (T-460): the Modern clouds' look values, read each frame by the built clouds; reset on unbind.
+  Object.assign(cloudsTuning, cloudsLevers.defaults);
+  const unbindClouds = binder.bind(
+    cloudsLevers,
+    Object.fromEntries(
+      Object.keys(cloudsLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => cloudsTuning[key as keyof typeof cloudsTuning],
+          /** Writes the value; the clouds read it on the next frame (a shape lever re-bakes). */
+          write: (value: unknown) => {
+            cloudsTuning[key as keyof typeof cloudsTuning] = Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof cloudsLevers.spec>>[1]
+  );
+
   return () => {
     unbindAmbient?.();
     unbindRebake?.();
@@ -333,5 +353,7 @@ export const bindGraphicsLevers = (
     unbindGraphics();
     unbindFrame();
     unbindShadows?.();
+    unbindClouds();
+    Object.assign(cloudsTuning, cloudsLevers.defaults);
   };
 };

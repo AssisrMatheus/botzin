@@ -1,12 +1,12 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": false,
+  "built": true,
   "cite": {
     "classic": "bin:0x56d73a, 90 degrees horizontal: docs/adr/0018-graphics-presets.md Decision 3 (Aspect); apps/game/src/renderer/dev-camera.ts MATCH_HORIZONTAL_FOV",
-    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal",
-    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); proposal"
+    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 90; the projection only, no GPU cost (measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/))",
+    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 90; the projection only, no GPU cost (measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/))",
+    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 90; the projection only, no GPU cost (measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/))",
+    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 90; the projection only, no GPU cost (measured T-457 (RTX 3070, 2560x1440, lens feature scene, own passes on minus off, work/t-457/final/))"
   },
   "control": "slider",
   "id": "cameraFov",

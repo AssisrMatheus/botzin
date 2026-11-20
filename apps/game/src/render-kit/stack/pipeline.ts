@@ -4,6 +4,7 @@
 // edits no other stage. Nothing outside this file calls `renderer.render(scene, camera)` for the match frame.
 import {
   context as contextNode,
+  cubeTexture,
   type pass,
   renderOutput,
   vec4
@@ -13,7 +14,6 @@ import {
   type ColorSpace,
   HalfFloatType,
   type Node,
-  NodeUpdateType,
   RenderPipeline,
   type Scene,
   type ToneMapping,
@@ -31,6 +31,17 @@ import {
 } from './dynamic-resolution.ts';
 import { createAdditivePass } from './features/additive-pass.ts';
 import { createAmbient } from './features/ambient.ts';
+import {
+  cloudsNeedRebuild,
+  type CloudsParams
+} from './features/clouds/clouds-params.ts';
+import {
+  type Clouds,
+  createClouds,
+  createSkyFrame,
+  DEFAULT_SKY_HOST,
+  type SkyHost
+} from './features/clouds/clouds.ts';
 import { depthPyramidFeature } from './features/depth-pyramid.ts';
 import {
   type FrameView,
@@ -38,6 +49,13 @@ import {
   frameViewNode,
   VIEW_INPUT
 } from './features/frame-view.ts';
+import {
+  createDofStage,
+  createLensStage,
+  createMotionBlurStage,
+  type LensStage
+} from './features/lens.ts';
+import { createModernOutput } from './features/output-transform.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import { FEATURES } from './features/registry.ts';
 import {
@@ -59,6 +77,7 @@ import {
   type FrameSetup,
   sameFrame
 } from './frame-setup.ts';
+import { CLASSIC_LENS, type LensSetup, sameLens } from './lens-setup.ts';
 import { createLightingContributions } from './lighting-contributions.ts';
 import { createOverlayLayers } from './overlay-layers.ts';
 import { createStageList, type Stage, STAGE_SLOTS } from './pipeline-stages.ts';
@@ -175,6 +194,10 @@ export const createPipeline = ({
   let sunShadows: SunShadows | undefined;
   let shadowParams: SunShadowParams | undefined;
   const shadowTuning: ShadowTuning = { ...shadowLevers.defaults };
+  // The Modern sky and clouds (T-460): none in Classic. The scene writes `skyFrame` each frame and `setSkyHost` once.
+  let clouds: Clouds | undefined;
+  let skyHost: SkyHost = DEFAULT_SKY_HOST;
+  const skyFrame = createSkyFrame();
   /** The debug view of a frame input (`frame.view`; development and debug builds only). */
   const view = { level: 0, stretch: 20, view: 'off' as FrameView };
   // The resolve and the render scale (T-456, temporal-aa.md and dynamic-resolution.md "As built"): no stage, four
@@ -236,11 +259,9 @@ export const createPipeline = ({
       return exactAdditive ? chain.additive.composite(color) : color;
     }
   });
-  stages.add({
-    ...outputFeature.stage,
-    /** The encode, then the overlay layers over the encoded frame (premultiplied, display values). */
-    build: (color: Node) => overlays.composite(outputFeature.stage.build(color))
-  });
+  // The overlay layers are composited over the frame after the `display` slot (T-457), so no display effect (grade,
+  // spatial AA, lens) bends the canvas HUD; with no display stage this is the graph it was.
+  stages.add(outputFeature.stage);
 
   /** The inputs a debug view reads, from the built pieces. */
   const viewInputs = (): FrameViewInputs => ({
@@ -275,7 +296,37 @@ export const createPipeline = ({
     },
     enabled: true,
     id: 'frame-view',
+    // Last of the display slot (lens-effects.md, "Reasoning").
+    order: 20,
     slot: 'display'
+  };
+  // The output and lens part of the frame (T-457, lens-effects.md): what `setLens` built, none in Classic.
+  let lens: LensSetup = CLASSIC_LENS;
+  let modernOutput: ReturnType<typeof createModernOutput> | undefined;
+  const lensStages = new Map<string, LensStage>();
+  /** The motion blur amount and the lens flags the built stages read live. */
+  const motionAmount = { value: 0 };
+  const lensFlags = { aberration: false, distortion: false };
+  /** The camera's aspect for the lens's round radius. */
+  const aspect = {
+    /** The camera's width over height (a perspective camera's `aspect`). */
+    get value() {
+      return (camera as Camera & { readonly aspect?: number }).aspect ?? 1;
+    }
+  };
+  /** Takes a lens stage out of the list and frees it after the next frame. */
+  const dropLensStage = (id: 'dof' | 'lens' | 'motion-blur') => {
+    const old = lensStages.get(id);
+
+    if (old === undefined) return;
+    stages.remove(id);
+    retired.push(old);
+    lensStages.delete(id);
+  };
+  /** Adds a lens stage to its slot. */
+  const addLensStage = (stage: LensStage) => {
+    stages.add({ ...stage, enabled: true });
+    lensStages.set(stage.id, stage);
   };
 
   /**
@@ -319,7 +370,9 @@ export const createPipeline = ({
 
   /** Rebuilds the output node from the enabled stages and tells the pipeline to compile it again. */
   const rebuild = () => {
-    pipeline.outputNode = stages.compose(chain.feature.scenePass, context);
+    pipeline.outputNode = overlays.composite(
+      stages.compose(chain.feature.scenePass, context) as Node<'vec4'>
+    );
     pipeline.needsUpdate = true;
   };
 
@@ -429,6 +482,10 @@ export const createPipeline = ({
       ...(ambient.describe().model === null
         ? {}
         : { ambient: ambient.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-460).
+      ...(clouds === undefined ? {} : { clouds: clouds.describe() }),
+      // Only listed away from the Classic output and lens, so the Classic description is unchanged (T-457).
+      ...(sameLens(lens, CLASSIC_LENS) ? {} : { lens: { ...lens } }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
       ...(contributions.list().length > 0
         ? { lightingContributions: contributions.list() }
@@ -443,7 +500,9 @@ export const createPipeline = ({
       bloom?.dispose();
       sunShadows?.detach();
       sunShadows?.dispose();
+      clouds?.dispose();
       resolve?.dispose();
+      for (const stage of lensStages.values()) stage.dispose();
       pyramid?.dispose();
       prePass?.dispose();
       chain.additive.dispose();
@@ -476,7 +535,15 @@ export const createPipeline = ({
         : { 'sun-shadows': sunShadows.ownedResources() }),
       ...(ambient.ownedResources() === 0
         ? {}
-        : { ambient: ambient.ownedResources() })
+        : { ambient: ambient.ownedResources() }),
+      ...(clouds === undefined ? {} : { clouds: clouds.ownedResources() }),
+      // Listed only while built, so the Classic record is unchanged (T-457).
+      ...Object.fromEntries(
+        [...lensStages.values()].map((stage) => [
+          stage.id,
+          stage.ownedResources()
+        ])
+      )
     }),
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -505,6 +572,10 @@ export const createPipeline = ({
       const nextScale = resolution.frame();
 
       if (nextScale !== renderScale) applyScale(nextScale);
+      // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
+      chain.feature.markFresh();
+      // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
+      clouds?.frame(skyFrame);
       // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
       ambient.frame();
       pipeline.render();
@@ -523,6 +594,48 @@ export const createPipeline = ({
     },
     /** Applies the Modern ambient a resolved mix asks for (T-458, `ambientSetupOf`); `undefined` builds none. */
     setAmbient: ambient.set,
+    /**
+     * Builds, keeps or drops the Modern sky and clouds (T-460) for a resolved Clouds quality level, at a frame boundary.
+     * The same technique is live; another one replaces them, the replaced ones (and their `lighting` contribution) leave
+     * now and are disposed after the next frame (ADR 0018 Decision 5). `undefined` (Classic) puts the painted sky back.
+     */
+    // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+    setClouds: (next: CloudsParams | undefined) => {
+      if (next === undefined && clouds === undefined) return undefined;
+
+      if (
+        next !== undefined &&
+        clouds !== undefined &&
+        !cloudsNeedRebuild(clouds.params(), next)
+      ) {
+        return clouds.update(next);
+      }
+
+      if (clouds !== undefined) {
+        const old = clouds;
+
+        contributions.remove(old.contribution.id);
+        inputs.delete('skyCube');
+        inputs.delete('skySH');
+        retired.push(old);
+        clouds = undefined;
+      }
+
+      if (next !== undefined) {
+        clouds = createClouds(
+          { camera, host: skyHost, renderer, scene, sun: lighting.sun },
+          next
+        );
+        contributions.add(clouds.contribution);
+        inputs.set('skyCube', cubeTexture(clouds.cubeTexture));
+        inputs.set('skySH', clouds.skySh);
+      }
+
+      applyLighting();
+      rebuild();
+
+      return undefined;
+    },
     /** Turns the additive particles' exact accumulation on or off (ADR 0022) and rebuilds the graph. */
     setExactAdditive: (enabled: boolean) => {
       if (enabled !== exactAdditive) {
@@ -707,6 +820,74 @@ export const createPipeline = ({
       return undefined;
     },
     /**
+     * Builds the output transform and the lens stages a resolved mix asks for (T-457, lens-effects.md), at a frame
+     * boundary after `setFrame`: the Modern curve in the `output` stage, depth of field and motion blur in the
+     * `resolve` slot, the lens in `display`. A changed technique replaces its stage (the old one is freed after the next
+     * frame); a live value (the motion blur amount, the lens flags) only writes its uniform. The same setup changes
+     * nothing, so all-classic builds nothing. Motion blur needs the frame's `velocity` input.
+     */
+    // spec: docs/modern-rendering/lens-effects.md
+    setLens: (next: LensSetup) => {
+      if (next.motionBlur > 0 && inputs.get('velocity') === undefined) {
+        return new Error(
+          'motion blur needs the velocity frame input, which the frame setup has not built'
+        );
+      }
+
+      if (sameLens(next, lens)) return undefined;
+
+      const previous = lens;
+
+      lens = next;
+
+      if (next.output !== previous.output) {
+        if (next.output === 'modern') modernOutput ??= createModernOutput();
+        output.modern = next.output === 'modern' ? modernOutput : undefined;
+      }
+
+      if (
+        next.dof?.kind !== previous.dof?.kind ||
+        next.dof?.scale !== previous.dof?.scale
+      ) {
+        dropLensStage('dof');
+        if (next.dof !== null) {
+          addLensStage(
+            createDofStage(
+              {
+                camera: camera as Camera & { readonly far: number },
+                /** The current scene pass's view Z. */
+                viewZ: () => chain.feature.scenePass.getViewZNode()
+              },
+              next.dof
+            )
+          );
+        }
+      }
+
+      motionAmount.value = next.motionBlur;
+      if (next.motionBlur > 0 && !lensStages.has('motion-blur')) {
+        const velocity = inputs.get('velocity');
+
+        if (velocity !== undefined) {
+          addLensStage(createMotionBlurStage(velocity, motionAmount));
+        }
+      } else if (next.motionBlur === 0) {
+        dropLensStage('motion-blur');
+      }
+
+      lensFlags.aberration = next.aberration;
+      lensFlags.distortion = next.distortion;
+      if ((next.aberration || next.distortion) && !lensStages.has('lens')) {
+        addLensStage(createLensStage(lensFlags, aspect));
+      } else if (!next.aberration && !next.distortion) {
+        dropLensStage('lens');
+      }
+
+      rebuild();
+
+      return undefined;
+    },
+    /**
      * Dev inspector only: changes the `output` stage's tone mapping and output colour space, and rebuilds the graph.
      * ADR 0015 fixes the shipped values (identity, sRGB); this is how a look change is tried before its own ADR.
      */
@@ -762,12 +943,11 @@ export const createPipeline = ({
         // A temporal node builds the scene pass's textures into every material that reads its result (r187
         // `TRAANode.js:420-424` `setup`), so with the pass's per-render update (`RENDER`, for a same-frame readback; specs
         // game/shell.md) the scene drew once more for each such pass, and its velocity read previous = current on the
-        // second draw (`VelocityNode` keeps the previous matrix per render). The temporal family draws it once per frame.
+        // second draw (`VelocityNode` keeps the previous matrix per render). The scene pass now draws once per pipeline
+        // render for every reader (`scene-pass.ts` `markFresh`, T-457, which replaced T-456's switch to `FRAME` here);
+        // the additive particle pass keeps the temporal family's once-per-frame switch.
         const once = next.kind === 'traa' || next.kind === 'taau';
 
-        chain.feature.scenePass.updateBeforeType = once
-          ? NodeUpdateType.FRAME
-          : NodeUpdateType.RENDER;
         chain.additive.setOncePerFrame(once);
         buildResolve();
         rebuild();
@@ -847,6 +1027,10 @@ export const createPipeline = ({
       Object.assign(shadowTuning, values);
       sunShadows?.updateTuning();
     },
+    /** Tells the sky about the scene's map once (its mission's horizon, sun and sky box); a built sky keeps its own. */
+    setSkyHost: (host: SkyHost) => {
+      skyHost = host;
+    },
     /** Turns a stage on or off and rebuilds the output node; an unknown or required stage is an error. */
     setStage: (id: string, enabled: boolean) => {
       const failure = stages.setEnabled(id, enabled);
@@ -871,7 +1055,9 @@ export const createPipeline = ({
       }
     },
     /** Development and debug builds (`shadows` levers): the sun shadow's live tuning, applied by `setShadowTuning`. */
-    shadowTuning: (): Readonly<ShadowTuning> => shadowTuning
+    shadowTuning: (): Readonly<ShadowTuning> => shadowTuning,
+    /** The record the scene writes each frame before `render`: the render clock and the gameplay wind (T-460). */
+    skyFrame
   };
 };
 

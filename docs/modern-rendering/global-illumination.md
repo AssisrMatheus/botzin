@@ -552,8 +552,18 @@ Built by T-458 (GI quality `low` and `medium`; probe GI, sections 3 and 4, is T-
 lighting model is `realtime` (Shadow quality above `classic`) and GI quality has a sky ambient (`ambient.model`
 `hemisphere` or `sh`): `ambientSetupOf` returns `undefined` otherwise, so all-classic and every baked mix build none of
 it, and the Classic frame and graph are today's. The baked materials of Classic have no ambient, indirect or AO term to
-feed; a mix with GI quality above `classic` and Shadow quality `classic` is reported as built by the resolver but draws
-nothing of this page (a resolver rule saying so is a question for the settings owner, T-450 "Questions").
+feed; the resolver's rule `ambient-needs-realtime-lighting` turns GI and AO off on such a mix and reports it
+([`quality-tiers.md`](quality-tiers.md#dependencies-and-fallbacks)).
+
+**The sky source with the Modern sky (T-460).** While Clouds quality is above `classic`, the pipeline publishes the
+`skySH` frame input (nine radiance coefficients of the sky cube, sky and clouds, on the basis `projectSkyInto` uses).
+The ambient then takes its shape from it on the GPU: irradiance at the (bent) normal folded with the same constants
+(`FOLD`), divided by the sky's own up irradiance and multiplied by the mission level (`hemiSky`, pi x the mission
+ambient, blended by entry 8), so the level stays the mission's while the shape follows the sky, clouds included. The
+`hemisphere` level reads the sky's up and down irradiance the same way. With Clouds quality `classic` the Classic source
+draws, as before. `skySH` is re-projected by T-460 after each of its own bakes; that bake is not a scheduler entry
+(it runs from `clouds.frame` on its own trigger, so registering it as entries 3 and 7 means moving T-460's trigger into
+the scheduler): a sky change therefore reaches the ambient at once, not blended. Left for T-466.
 
 One controller (`features/ambient.ts`), owned by the pipeline, applied by the graphics settings after the sun shadow
 (`graphics-settings.ts` step `ambient`), and fed once a frame before the render (`pipeline.render`). It reaches the

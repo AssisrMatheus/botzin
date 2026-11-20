@@ -54,8 +54,11 @@ describe('the frame backbone a mix builds', () => {
 
   test('the pre-pass takes its largest consumer scale; the pyramid only for the pyramid reflection march', () => {
     expect(frameOf({ aoQuality: 'low' }).prePassScale).toBeNull();
-    expect(frameOf({ aoQuality: 'medium' })).toEqual({
+    // AO needs the real-time lighting model (T-458, `ambient-needs-realtime-lighting`).
+    expect(frameOf({ aoQuality: 'medium' }).prePassScale).toBeNull();
+    expect(frameOf({ aoQuality: 'medium', shadowQuality: 'low' })).toEqual({
       ...CLASSIC_FRAME,
+      lightingModel: 'realtime',
       prePassScale: 0.5
     });
     expect(frameOf({ reflectionQuality: 'low' }).prePassScale).toBeNull();

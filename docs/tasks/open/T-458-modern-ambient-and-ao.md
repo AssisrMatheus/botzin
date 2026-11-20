@@ -32,7 +32,7 @@
        the worker views the frames.
   5. The on-minus-off GPU time per level at 2560x1440 from the perf snapshot (`--mixes`, below) is recorded here and in
      the level files' cites.
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-453, T-454 (the sun shadow it chains with), T-456 (the resolve whose temporal family GTAO needs)
 
 ## Objective
@@ -95,13 +95,14 @@ frame numbers are indicative; the world_1 numbers are T-466's.
 
 ## Questions
 
-- 2026-11-20: GI quality above `classic` with Shadow quality `classic` (the baked lighting model) builds nothing of
-  this phase (the baked materials have no ambient term), but the resolver reports the setting built. A resolver rule
-  (`ambient-needs-realtime-lighting`, like `gi-probes-need-realtime-sun`) would say so in the report;
-  `packages/graphics-presets/src/rules.ts` is outside this phase's write paths.
-- 2026-11-20: `STATIC_SUN_SHADOW_BUILT` is left `false` (the terrain keeps casting into the cascades): the static term
-  exists only with GI quality above `classic` and after the BVH is packed. Whether the terrain leaves the cascades on
-  levels with the static term is a measured trade for T-466.
+- 2026-11-20 (answered by the coordinator, done in attempt 2): the resolver rule `ambient-needs-realtime-lighting`
+  turns GI and AO off over baked lighting and reports it.
+- 2026-11-20: `STATIC_SUN_SHADOW_BUILT` stays `false`; why and what it waits for is in `lighting-shadows.md`, "Static sun
+  shadow (built by T-458)": far terrain shadow beyond the cascades already comes from the bake; taking the terrain out
+  of the cascades waits for a readiness-driven caster role, a near-field look check and world_1 cascade timings
+  (T-466).
+- 2026-11-20: T-460's sky bake is not a scheduler entry (its trigger lives in `clouds.frame`); the ambient reads
+  `skySH` live, unblended. Registering it as entries 3 and 7 is left for T-466.
 
 ## Attempt log
 
@@ -142,3 +143,27 @@ cut-outs); the bundle check (no `WebGLRenderer`; the BVH modules are dynamically
 oracles 3-7 (chunking equality, change and back, no pop, zero allocation over ten events, replay hashes); GI `high` and
 `ultra` sky visibility at resolution 2 (built, not run); oracle 6 of the GI page and 2-4 of the AO page (water, silhouette,
 hue: the hue tint is not possible through r187's float AO).
+
+### Attempt 2 (re-architect, 2026-11-20): the merge of modern/sky, the real sky source, the resolver rule
+
+- **Merge.** 11 hunks in 6 files resolved keeping both sides: steps now `features, frame, shadows, clouds, ambient, fog,
+resolve, lens` (the ambient reads the clouds' `skySH`); the pipeline frame calls `markFresh`, `clouds.frame`, then
+  `ambient.frame`; both describe/owned entries and both `set*` methods kept. T-460's cloud shadow is `getSunTerm`
+  (another key), so it composes with the chained `getShadow` (contact, then the static term) with no change.
+- **Real sky source.** With Clouds quality above `classic` the ambient reads `skySH` on the GPU, anchored to the mission
+  level ("The sky source with the Modern sky (T-460)" in `global-illumination.md`); `describe().source` says which.
+  T-460's sky bake stays outside the scheduler (its trigger is in `clouds.frame`): noted for T-466.
+- **Resolver rule** `ambient-needs-realtime-lighting` with its test and the row in `quality-tiers.md`; three tests that
+  assumed AO over baked lighting (`resolve-settings.test.ts` twice, `frame-setup.test.ts`) now set a Shadow quality.
+  `world.test.ts`'s fake stack gained `fog.colorLinear` and `setStaticWorld` (attempt 1 had broken it; caught now).
+- **`STATIC_SUN_SHADOW_BUILT`** stays false, with what it waits for in `lighting-shadows.md` (far terrain shadow beyond
+  the cascades already comes from the bake: r187 `CSMShadowNode.js:473-488` leaves receivers lit there).
+- **Checks:** `tsc` clean except paraglide; `bun test src/render-kit/stack src/scenes/match` 1501 pass, 0 fail;
+  `packages/graphics-presets` 31 pass; doc-links PASS; real-GPU smoke at
+  `{"cloudsQuality":"high","giQuality":"medium","aoQuality":"high","shadowQuality":"medium","antiAliasing":"high"}`:
+  `work/t-458/merge-clouds.log` `PASS modern summary: 3/3` (check PASS, source `sky-sh (T-460 skySH)`, parity 6/6;
+  frames viewed).
+- **AO probe history, for the validator:** (1) the 16 m crease, GTAO on against off 1.85 % (bar 2 %, set before);
+  (2) the 0.5 m gap between boxes, black (no ambient left to occlude); (3) a prop's sun-lit base from the close `props`
+  pose: GTAO 2.35 to 2.4 %, PASS at 2 %; SSAO 1.79 %, after which its margin was set to 1 % (GTAO keeps 2 %). With the
+  T-460 sky: GTAO 2.07 %.

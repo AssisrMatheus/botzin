@@ -95,8 +95,8 @@ const radiance = new Float64Array(3);
 const basis = new Float64Array(9);
 /** The nine polynomial terms of one normal (reused). */
 const terms = new Float64Array(9);
-/** Convolution constant times the basis constant, per coefficient. */
-const FOLD = [
+/** Convolution constant times basis constant per coefficient (shared with the shader's `skySH` path). */
+export const FOLD = [
   A0 * Y0,
   A1 * Y1,
   A1 * Y1,

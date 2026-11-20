@@ -39,6 +39,8 @@ phases, with every graphics setting a lever that will later be a user setting.
   `work/modern-rendering/`).
 - **Target: about 70 to 80 fps at 2560x1440 on the host (RTX 3070) with everything at its highest level**, shadows
   allowed at medium to high (replaces the 60 fps all-on rule's number in `frame.md`).
+- **Reflections are not only for water (owner, 2026-11-20):** metal, glass and other reflective materials reflect
+  too, by an amount T-459 decides per material from the original's data (environment-mapped materials first).
 - **Allocation:** canvas rule of `AGENTS.md`; profiled only between grouped phases, never blocking a phase.
 
 ## Settings (levers now, user settings later)
@@ -142,7 +144,14 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
 - 2026-11-20 (T-458): GI and AO quality above `classic` with Shadow quality `classic` (the baked lighting model) draw
   nothing of the ambient (the baked materials have no ambient or indirect term), but the resolver reports them built.
   A rule `ambient-needs-realtime-lighting` in `packages/graphics-presets/src/rules.ts` (outside the phase's write paths)
-  would report it; the pre-pass the AO level derives is then built for nothing.
+  would report it; the pre-pass the AO level derives is then built for nothing. Answered: written in T-458 attempt 2.
+
+- 2026-11-20 (T-457): in the real-time lighting model a `MeshStandardNodeMaterial` with an HDR `emissiveNode` (the
+  `lens` feature's glowing spheres) draws light blue instead of its emission, with the curve or without it; the baked
+  model draws it. Left to T-463 (emissives) or a T-453 follow-up: the port's own glowing materials may not use
+  `emissiveNode`, so the match may not show it.
+- 2026-11-20 (T-457): the dev server in a `work/wt/*` worktree does not reload edited modules (Vite's watcher appears
+  to ignore paths under `work/`); restart it after an edit. The harnesses start their own server and are unaffected.
 
 ## Attempt log
 
@@ -195,6 +204,28 @@ dynamic-resolution controller and its trace, the frame cap in the engine loop, `
 --mixes`. Narrow real-GPU smoke 8/8 PASS; the temporal family now draws the scene once per frame (it drew twice).
 READY FOR VALIDATION; details, questions and the unverified list in
 [`T-456`](T-456-modern-resolve-and-resolution.md).
+
+### T-457 (re-architect, 2026-11-20)
+
+Output and lens built: ADR 0051 (the reference-fitted Lottes curve on the real-time model, exposure 0.7, no grade
+shipped), `lens-effects.md`, depth of field (gaussian half, bokeh half and full), motion blur, the `lens` display stage,
+Camera FOV and shake through `renderer/camera-taste.ts`, the `lens` lever group, `feature=lens`, `modern.ts --variants`,
+in-slot stage `order`, the canvas HUD composited after `display`, and one scene draw per pipeline render (bloom drew
+the scene twice). READY FOR VALIDATION; details in [`T-457`](T-457-modern-output-and-lens.md).
+
+### T-460 (re-architect, 2026-11-20)
+
+Sky and clouds built at Clouds quality `low` and `medium`: `@pmndrs/sky` 0.6.0 works on r187 (live mesh, anchored to
+each map's fog colour, re-baked on a sky-lever change), the baked cloud map, the layer and the layer march drifting with
+the frame's gameplay wind, cloud shadows on the real-time sun through the `lighting` seam (`getSunTerm`), the `skyCube`
+frame input, `?feature=sky` and `e2e/modern-sky-check.ts`. High and Ultra not built (reported `not-built`). Narrow
+real-GPU smoke PASS; the batch run covers the rest. READY FOR VALIDATION; details and the unverified list in
+[`T-460`](T-460-modern-sky-and-clouds.md).
+
+Attempt 2: High (time-sliced slab sky maps) and Ultra (quarter-resolution slab march, history under TRAA/TAAU) built,
+with the slab's cloud shadow, Medium's cirrus, the `skySH` frame input, the sky-to-fog hook and `sky.atmosphereSun`;
+night sky deferred. Ultra +0.94 ms, High +0.41 ms whole-frame GPU mean at every setting `ultra` (2560x1440). READY FOR
+VALIDATION; details in [`T-460`](T-460-modern-sky-and-clouds.md).
 
 ### T-458 (re-architect, 2026-11-20)
 
