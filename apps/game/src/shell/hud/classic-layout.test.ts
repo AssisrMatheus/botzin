@@ -5,7 +5,6 @@ import {
   devicePixelsPerGuiPixel,
   frameStyle,
   justifiedOrigin,
-  progressWidth,
   relativeRect,
   screenShare,
   windArrowRect
@@ -46,8 +45,6 @@ describe('the Classic frame layout', () => {
       left: 42,
       top: 2
     });
-    expect(progressWidth(320, 1.5)).toBe(320);
-    expect(progressWidth(138, 0.5)).toBe(69);
   });
 
   test('the wind arrow control (707,389 81x81, playGui.gui:317-318) sits in the box at every stage size', () => {

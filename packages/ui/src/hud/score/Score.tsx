@@ -1,0 +1,132 @@
+// spec: docs/specs/ui/hud.md#score
+import { omit, Show, useContext } from 'solid-js';
+
+import type { ElementProps } from '../../lib/props.ts';
+import type { PresetThemeProps } from '../../lib/variants.ts';
+
+import { Bar } from '../../bar/Bar.tsx';
+import { Display } from '../../display/Display.tsx';
+import { AtlasIcon } from '../../icon/AtlasIcon.tsx';
+import { AtlasesContext } from '../../lib/atlases.ts';
+import { MessagesContext, resolveText } from '../../lib/messages.ts';
+import { Text } from '../../text/Text.tsx';
+import { componentGeometry } from '../geometry.ts';
+import { scoreParts, scoreRecipe } from './score.recipe.ts';
+
+/** Props of `Score`. */
+export type ScoreProps = Omit<ElementProps<'div'>, 'children' | 'style'> &
+  PresetThemeProps & {
+    /** Team 1's total (`txtTeam1Players`, `script:base/client/ui/playGui.gui:267-273`). */
+    readonly team1: number;
+    /** Overrides team 1's label (the "red team" message); the label keeps the original's wording after a recolour. */
+    readonly team1Label?: string;
+    /** Team 2's total (`txtTeam2Players`, `playGui.gui:281-287`). */
+    readonly team2: number;
+    /** Overrides team 2's label (the "white team" message). */
+    readonly team2Label?: string;
+  };
+
+const GEOMETRY = componentGeometry('Score');
+
+/**
+ * The team scores: each team's total on its display, under the team's label, the separator between them. The totals
+ * change by swapping the text, as the original's text controls do.
+ * @param props the score's props
+ * @returns the score element
+ */
+export function Score(props: ScoreProps) {
+  const messages = useContext(MessagesContext);
+  const atlases = useContext(AtlasesContext);
+  const rest = omit(
+    props,
+    'class',
+    'preset',
+    'team1',
+    'team1Label',
+    'team2',
+    'team2Label',
+    'theme'
+  );
+  return (
+    <div
+      {...rest}
+      aria-label={resolveText(messages, 'port_aria_score', {})}
+      class={scoreRecipe({
+        class: props.class,
+        preset: props.preset,
+        theme: props.theme
+      })}
+      data-game-preset={props.preset}
+      data-game-theme={props.theme}
+      role="group"
+      style={GEOMETRY.box}
+    >
+      <Bar
+        aria-hidden="true"
+        class={scoreParts.bar}
+        style={GEOMETRY.part('bar')}
+      />
+      <Display
+        aria-hidden="true"
+        class={scoreParts.display}
+        style={GEOMETRY.part('display-team-1')}
+      />
+      <Display
+        aria-hidden="true"
+        class={scoreParts.display}
+        style={GEOMETRY.part('display-team-2')}
+      />
+      <span
+        aria-hidden="true"
+        class={scoreParts.divider}
+        style={GEOMETRY.part('divider')}
+      />
+      <Show when={atlases.general}>
+        {(general) => (
+          <span
+            class={scoreParts.icon}
+            style={GEOMETRY.icon('score-separator')}
+          >
+            <AtlasIcon
+              manifest={general().manifest}
+              name="score-separator"
+              url={general().url}
+            />
+          </span>
+        )}
+      </Show>
+      <Text
+        class={scoreParts.label1}
+        role="hud-label"
+        style={GEOMETRY.label('team-1')}
+        trim
+      >
+        {resolveText(messages, 'hud_red_team', {}, props.team1Label)}
+      </Text>
+      <Text
+        class={scoreParts.label2}
+        role="hud-label"
+        style={GEOMETRY.label('team-2')}
+        trim
+      >
+        {resolveText(messages, 'hud_white_team', {}, props.team2Label)}
+      </Text>
+      <Text
+        class={scoreParts.value1}
+        data-team="1"
+        role="hud-score"
+        style={GEOMETRY.value('team-1')}
+      >
+        {String(props.team1)}
+      </Text>
+      <Text
+        class={scoreParts.value2}
+        data-team="2"
+        role="hud-score"
+        style={GEOMETRY.value('team-2')}
+      >
+        {String(props.team2)}
+      </Text>
+    </div>
+  );
+}

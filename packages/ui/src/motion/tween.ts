@@ -7,7 +7,7 @@
 import { animate, set, waapi } from 'animejs';
 import { onCleanup } from 'solid-js';
 
-import { cssEasing, easingFunction } from './eases.ts';
+import { cssEasing, easingFunction, type TweenEase } from './eases.ts';
 import { formatValue, planTween, type TweenSpec } from './tween-plan.ts';
 
 /** A running (or finished) tween. */
@@ -115,5 +115,56 @@ export const createTweens = (): ((
         if (running.get(key) === handle) running.delete(key);
       }
     };
+  };
+};
+
+/** A number tweened outside the DOM, for text a component writes from it (a countdown). */
+export type ValueTweenSpec = {
+  /** Milliseconds; 0 or less writes `to` at once. */
+  readonly duration: number;
+  /** The easing (default `linear`, the original's timing). */
+  readonly ease?: TweenEase;
+  readonly from: number;
+  readonly to: number;
+};
+
+/**
+ * Tweens a number from one known state to another and hands each value to `write`, clamped between the two
+ * (INV-UI-001): for a value the component shows as text, such as the turn clock's seconds. Runs on anime.js's
+ * JavaScript engine; call it from an effect's apply, `onSettled` or a handler, never on the server.
+ * @param spec the two states, the duration and the easing
+ * @param write receives the value at every frame, `from` first and `to` last
+ * @returns a handle that stops the tween where it is
+ */
+export const tweenValue = (
+  spec: ValueTweenSpec,
+  write: (value: number) => void
+): TweenHandle => {
+  if (!(spec.duration > 0) || spec.from === spec.to) {
+    write(spec.to);
+    return DONE;
+  }
+  const low = Math.min(spec.from, spec.to);
+  const high = Math.max(spec.from, spec.to);
+  const state = { value: spec.from };
+  write(spec.from);
+  const running = animate(state, {
+    duration: spec.duration,
+    ease: easingFunction(spec.ease ?? 'linear'),
+    /** The last frame lands exactly on `to`. */
+    onComplete: () => {
+      write(spec.to);
+    },
+    /** Each frame's value, held between the two states. */
+    onUpdate: () => {
+      write(Math.min(high, Math.max(low, state.value)));
+    },
+    value: [spec.from, spec.to]
+  });
+  return {
+    /** Stops the tween; the last value written stays. */
+    cancel: () => {
+      running.cancel();
+    }
   };
 };

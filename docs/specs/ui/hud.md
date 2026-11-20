@@ -1,0 +1,290 @@
+# Match HUD elements
+
+> **Status:** Built (T-413). The eleven HUD elements of the T-403 brief as pure components in `@botzin/ui`
+> (`packages/ui/src/hud/`), their containers in `apps/game/src/shell/match-hud/`, the HUD events the sim glue derives
+> (`apps/game/src/scenes/match/hud-events.ts`), and the Classic scale layer they anchor in. Checked by the colocated
+> rendering and server-rendering tests, the containers' DOM tests on the tween clock, the stories as Bun tests, lint,
+> typecheck and both apps' builds. Story snapshots against the original's crops are planned
+> ([Parity snapshots](#parity-snapshots)) and run in T-415. Decision record for the events:
+> [ADR 0040](../../adr/0040-hud-events-between-sim-glue-and-ui.md).
+
+The in-match HUD of the original's `playGui` (`script:base/client/ui/playGui.gui`, 800x600), rebuilt as real DOM
+elements styled by the design system ([`design-system.md`](design-system.md)) on the shared blocks of
+[`components.md`](components.md). Radar, wind compass and player plates are drawn by the renderer in the canvas and are
+not here; the lag icon, crosshair, wind speed and prints stay in the shell's Classic overlays
+([`../game/shell.md`](../game/shell.md#the-match-hud)).
+
+## Owner rules this page applies
+
+From T-403 ("Owner brief" and "Questions", 2026-11-19): pure, data-driven, deterministic elements (INV-UI-001) with
+`preset` (`classic` built, `modern` reserved) and `theme` (`original`); containers in the app feed them from the shell
+store and the event bus the game uses; the sim never updates an element per frame, it reports events and the element
+tweens with anime.js, the original's timing and easing; no bitmaps for surfaces, frames or labels; pictorial art from
+per-context atlases; no baked text, every string a message; the match HUD anchored and DPI/zoom scaled through
+`@botzin/ui-behaviours`; team colours the original's red and white, overridable; team labels keep the original
+wording after a colour override; weapon pictures keep their slot field as packed in the atlas; Classic zoom keys step the
+UI scale (ADR 0035 Decision 4, option B).
+
+## Elements
+
+Left to right, top to bottom. Every rectangle is the design system's map (`GAME_COMPONENTS`, frame units); every element
+is a box of its measured size with its parts placed inside it ([Geometry](#geometry)), exported from its own entry
+`@botzin/ui/hud/<folder>`, and has a story `HUD/<Name>` and a colocated test and cases file.
+
+### Score
+
+`top.png` 0..160 x 0..39. Two displays with each team's total (`txtTeam1Players`, `txtTeam2Players`,
+`playGui.gui:267-287`, Ozone 24, centred), the labels `red team` and `white team` (messages `hud_red_team`,
+`hud_white_team`, baked in `top.png`), the separator icon (`general` atlas `score-separator`).
+
+| Prop                       | Meaning                                                    |
+| -------------------------- | ---------------------------------------------------------- |
+| `team1`, `team2`           | Each team's total                                          |
+| `team1Label`, `team2Label` | Override a label; the default keeps the original's wording |
+
+A group named by `port_aria_score`. A total swaps its text, as the original's text controls do. Container:
+`ScoreContainer`, from `state.match.teamScores`.
+
+### TeamBalance
+
+`top.png` 161..317 x 0..39. A gauge of team 1's share (the `Equilibrio` progress control, `playGui.gui:278-279`):
+team 1's colour over team 2's, striped (`Gauge` `stripes`), under the embossed label `team balance`
+(`hud_team_balance`).
+
+| Prop               | Meaning                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| `balance`          | 0 to 1: `team1 / total`, 0.5 with no points (`script:base/server/game.cs:1316-1320`) |
+| `duration`, `ease` | A tween of a new balance; default 0, the original's swap                             |
+| `title`            | Overrides the label (the meter's accessible name)                                    |
+
+Container: `TeamBalanceContainer` (`hud-rules.ts` `teamBalance`).
+
+### MOTDArea
+
+`top.png` 319..685 x 0..39. The broadcast display: the `infoInGameBroadCastList` text list (`GuiMLTextCtrl` in a
+`GuiScrollCtrl` at 326,4 351x30, text at 1,1, Tahoma 14, `playGui.gui:237-265`). Its text arrives only from the MASE
+server's public-message packet, appended on its own line (`script:base/mase.cs:825-828`, `buddy.cs:274-277`); offline
+there is none, which is why the original's start frames show an empty box.
+
+| Prop    | Meaning                                                                                                        |
+| ------- | -------------------------------------------------------------------------------------------------------------- |
+| `lines` | The broadcast lines, oldest first: from the top, and once they overflow the newest stays in view at the bottom |
+
+A polite `log` named by `port_aria_broadcast`. Container: `MotdContainer`, from `motd/broadcast` events (none sent yet),
+keeping the last 40 (`HYPOTHESIS`, the chat log's bound).
+
+### RoundTimer
+
+`top.png` 686..799 x 0..39. The turn clock (`TurnClock`, `GuiClockHud`, 716,-1 48x38, `format = "SS"`,
+`playGui.gui:186-200`): whole seconds left, two digits, rounded up (`HYPOTHESIS` on the rounding), Ozone 38, beside the
+stopwatch icon (`general` `stopwatch`) and the unit `s` (`hud_clock_unit`). The display's notched outline is the design
+system's one inline SVG.
+
+| Prop        | Meaning                                                          |
+| ----------- | ---------------------------------------------------------------- |
+| `clock`     | `{ remainingMs, running }` as last set; a new object restarts it |
+| `unitLabel` | Overrides the unit                                               |
+
+While `running` it counts down from `remainingMs` to 0 on its own, linearly, and holds at 0 (`tweenValue`, INV-UI-001):
+the original's server sets the clock once (`clientCmdSetTurnClock`, `script:base/client/game.cs:6-12`) and the control
+counts down on the client (`botzin.patch.exe` `FUN_004e3840`, `FUN_004e3980`). A `timer` named by
+`port_aria_round_timer`. Container: `RoundTimerContainer`, from `clock/set` events; the shell's pause holds it.
+
+### GameLeaderboard
+
+The player list (`PlayerListGui`, `script:base/client/ui/playerList.gui`) at 0,39 160x190: a scrim in a hairline frame
+with an 8-unit foot and a chamfered corner (`Frame`), the header `MsgPlayerListMsg` (`lang/en-us.lng:239`, yellow,
+Arial 14 at 7,2 of the fill) and one row per player in columns at 0, 89 and 133 (`playerList.gui:68`), 16 units a row
+(stock `guiTextListCtrl`), team 1's rows in team 1's colour (`\x02`, `customProfiles.cs:62`).
+
+| Prop     | Meaning                                                |
+| -------- | ------------------------------------------------------ |
+| `rows`   | `{ id, name, points, botz, team }` in the list's order |
+| `header` | Overrides the header line                              |
+
+A `list` named by `port_aria_player_list`. Container: `LeaderboardContainer`: rows from the client lines
+(`player-list.ts` `playerListRows`: connected clients sorted on `order`, `@` before the admin), shown while the list is
+pushed (`F2`, T-161).
+
+### ChatWindow
+
+The chat log (`MainChatHud`, `chatHud.gui:58-136`) at 19,445 435x80: a scrim (`chatHud.gui:75-83`, 1,1 433x78) and the
+message vector, Arial 16, `lineSpacing 0`: the first row at the top, and once the rows are taller than the window,
+scrolled to its bottom (`chatHud.cs:131`, `ChatScrollHud.scrollToBottom`). Both logs do this with CSS alone: a reversed
+column holding one block of lines, aligned `safe flex-end`. Each line in its colour code's
+tone (`ChatHudMessageProfile`, `customProfiles.cs:41-52`: entry 0 `fontColor`, 1 to 6 `fontColors[1..6]`; the tokens
+`--game-color-fg-message-*`). Lines wrap at the width (`HYPOTHESIS`: CSS word wrapping for the engine's message vector).
+
+| Prop    | Meaning                                                       |
+| ------- | ------------------------------------------------------------- |
+| `lines` | `{ colour, text }`, oldest first (`chat-rules.ts` `readLine`) |
+
+A polite `log` named by `port_aria_chat_log`; its element keeps `data-testid="hud-chat"` for `e2e/map-capture.ts`.
+
+### ChatInput
+
+`bottom.png` 0..799 x 0..17: the `CHAT` header (`hud_chat`, Pixel Ex New 10) and the recessed trough. While open, the
+message line (`MessageHud`, `chatHud.gui:1-50`, frame at 103,529): the prompt `ALL:` or `TEAM:` (`MsgGameMsgAll`,
+`MsgGameMsgTeam`) 14 units in, the field 6 after it (`messageHud.cs:11`, `:36-39`), 120 characters at most
+(`chatHud.gui:46-48`).
+
+| Prop                 | Meaning                                 |
+| -------------------- | --------------------------------------- |
+| `open`               | `null` (closed), `'all'` or `'team'`    |
+| `onSend`, `onClose`  | Enter with the typed text; Escape       |
+| `maxLength`, `title` | The field's limit; overrides the header |
+
+The field is uncontrolled: it focuses when the line opens and its text is its own until Enter; its keys never reach the
+game (`MessageHud::onWake` deactivates the game's keys). Container: `ChatContainer` (both chat elements): the chat store
+(`hud/chat-store.ts`), the keys `u` and `y` (`default.bind.cs:605-606`), the match's first lines.
+
+### AimDirection
+
+`bottom.png` 0..104 x 18..70: the bot's angle and direction (`GuiAngleHud` axes 0 and 2, `playGui.gui:202-220`, Ozone
+14, right-justified, one decimal `"%4.1f"`, `bin:0x4e2ea0`) on two displays, each with a degree ring, an icon
+(`general` `angle`, `direction`) and an embossed label (`hud_angle`, `hud_direction`).
+
+| Prop                           | Meaning                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------- |
+| `angle`, `direction`           | Degrees; the direction in [0, 360)                                      |
+| `shown`                        | False blanks both values: the bot is not controlled (shot to next turn) |
+| `angleLabel`, `directionLabel` | Override the labels                                                     |
+
+A new aim swaps the text, as the original redraws it. Container: `AimDirectionContainer`: the pitch in degrees, the
+direction `180 - degrees(wrapped yaw)` (`hud-rules.ts`, T-296), `botHudShown`.
+
+### PowerBar
+
+`bottom.png` 106..446 x 18..70: the charge meter (`GuiChargeProgressCtrl(Charge)`, 116,560 320x28,
+`playGui.gui:187-188`) on the striped meter display with its tick rows (`Gauge` `meter`), under the scale 0 to 100 as
+live text (`hud_power_scale` per figure, at the ink boxes measured on `bottom.png`).
+
+| Prop    | Meaning                                                                                                    |
+| ------- | ---------------------------------------------------------------------------------------------------------- |
+| `power` | A [motion value](#motion-values): a resting charge, or a charge rising from `from` to `to` over `duration` |
+
+The fill moves linearly on its own clock while charging and rests on the next value (`GaugeFill` `motion`). The original
+adds `statePowerRate x 0.032` per tick and clamps at 1 (`packages/sim/src/image.rs`, `bin:0x4d51f0`): it rises and
+holds, it does not ping-pong. A `meter` named by `port_aria_power`. Container: `PowerBarContainer`, from
+`power/charge-start` and `power/charge-end`.
+
+### Inventory
+
+`bottom.png` 448..799 x 18..70 and the mounted weapon's name above it: the tray's ten slots (`InvDlg` at 455,552, slot
+`i` at `1 + i x 34`, `playGui.cs:56-79`; the bar draws ten empty slots) and `MountedName` (449,513 346x19,
+`playGui.gui:371-377`, FFF Galaxy 12, right-justified).
+
+| Prop         | Meaning                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `items`      | `{ item, ammo, mounted, label }` in slot order; slots past it are empty                                      |
+| `shown`      | False hides the tray (`PlayGui::hideInv`, `playGui.cs:98-101`): the empty slots show                         |
+| `weaponName` | `{ text, holdMs }` or null: a new object shows the name, hidden after `holdMs` (`playGui.cs:87-92`, 2000 ms) |
+
+Slot numbers are `i + 1` for the first nine, then `0` (`playGui.cs:68-71`). A `list` named by `port_aria_inventory`.
+Container: `InventoryContainer`: the tray from `state.match.tray` (picture key `strlwr(className)`, `playGui.cs:63-65`),
+named by the item's description message (`ItemDesc_<class>`, `lang/en-us.lng:15`), shown by `botHudShown`, the name from
+`weapon/name-shown`.
+
+### InventorySlot
+
+One tray cell (`PlayGuiItem`, `dynamicObjectsGui.gui:583-680`, 34x41): the slot number (white, at 4,-3), the ammo on
+the tab (black, at 13,-3, right-justified, 04B_03 8), the tab (blue, lime when mounted) and the field with the weapon's
+picture (`weapons` atlas `<item>-idle` or `<item>-mounted`, the field as packed: black idle, lime mounted).
+
+| Prop                                | Meaning                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| `item`, `mounted`, `ammo`, `number` | The weapon, its state, its ammo, the slot's number; none: an empty slot |
+| `label`                             | The slot's accessible name (a `group`); none: decoration                |
+
+The mounted state is `data-mounted` on the root; the tab and the field read it with `group-data-mounted:`.
+
+## Geometry
+
+`packages/ui/src/hud/geometry.ts` `componentGeometry(name)`: the element's box and the place of each named part, label,
+value and icon of its `GAME_COMPONENTS` record, relative to the box's top-left, as inline lengths
+`calc(<n> * var(--game-space-unit))`. The server writes them in the first paint, the scale layer's `zoom` scales them,
+and the map stays the one source of every rectangle (`hud.test.ts` checks every name an element looks up exists).
+Labels are placed by their measured ink box with `Text trim`; values by their control's text box, centred vertically as
+stock `GuiTextCtrl` does.
+
+## Icons
+
+`@botzin/ui/atlases` `AtlasesContext`: the app hands its per-context atlases down once (`general`, `weapons`; manifest
+and image URL), as it hands down its messages. In development the game serves them from `work/converted/client/ui/atlas/`
+under `/__dev/ui/atlas/` (`apps/game/astro.config.mjs`, `shell/match-hud/atlases.ts`); the release puts them in the
+`ui/atlases` bundle (`tooling/asset-pack/src/bundles.rs`). Without an atlas no icon is drawn and none takes space.
+Stories use the placeholder atlases.
+
+## Motion values
+
+`@botzin/ui/motion` `MotionValue`: a number (a resting state) or a `Motion` `{ from, to, duration }` (a timed change
+between two known states). `tweenValue` tweens a number the element shows as text, clamped between the two states;
+`GaugeFill`'s `motion` tweens the fill. Both are cancelled by the next state and by the owner's disposal (INV-UI-001).
+
+## Events
+
+The sim never updates an element per frame. `scenes/match/hud-events.ts` (`createHudEvents`, ADR 0040) watches the
+match feed's tick values and emits on the shell bus only on a change the HUD cannot follow by itself:
+
+| Event                | Payload                        | When                                                              | Listener              |
+| -------------------- | ------------------------------ | ----------------------------------------------------------------- | --------------------- |
+| `power/charge-start` | `from`, `to` (1), `durationMs` | the charge starts rising or its rate changes                      | `PowerBarContainer`   |
+| `power/charge-end`   | `power`                        | the charge stops rising, or moves without rising; the first tick  | `PowerBarContainer`   |
+| `clock/set`          | `remainingMs` or `null`        | the clock is not the countdown of the tick before; the first tick | `RoundTimerContainer` |
+| `weapon/name-shown`  | `weapon`, `holdMs`             | `weaponNameUntilMs` moved (`match-hud.ts` `mountedNameUntil`)     | `InventoryContainer`  |
+| `motd/broadcast`     | `text`                         | a broadcast arrives (no emitter yet: offline has none)            | `MotdContainer`       |
+
+Each event object is reused by its sender; a listener copies what it keeps. Values that change rarely (scores, tray,
+clients, phase, aim text) stay bus state ([`../game/shell.md`](../game/shell.md#one-bus)).
+
+## Containers
+
+`apps/game/src/shell/match-hud/`: one container per element (`ChatContainer` and `InventoryContainer` compose two).
+Each reads the bus once at mount (`untrack`), selects state with `createBusSignal`/`createBusSignalWhere`, listens with
+`onBusEvent` (removed with the owner), and applies the original's client-side rules in `hud-rules.ts` (team balance,
+aim degrees, leaderboard rows, inventory items, broadcast bound). A container mounted mid-match starts from one read of
+`bus.live`. The chat's complex state is the existing reducer-like chat store (`hud/chat-store.ts`); everything else is
+a signal.
+
+## Layout
+
+`MatchHud.tsx` mounts with the match: a box over the stage at the largest centred 4:3 rectangle (`frameFit`, ADR 0023),
+and inside it the Classic scale layer (`createUiScale` with base `frameFit(stage).scale` and the bus's user multiplier;
+its size `layerUnits(box, scale)`), then the messages, the atlases and a `GameRoot` that is the anchor layer. Each element
+sits in an `Anchored` wrapper at its site (`hud-layout.ts` `hudPlacement`): the top bar's sections and the leaderboard
+top-left, the round timer top-right, the chat, aim and power bar bottom-left, the inventory bottom-right, each offset to
+its box in the 800x600 frame. At multiplier 1 the layer is the frame, so every element lands on the original's pixels;
+a larger multiplier keeps each element's size in units and its site. While the layer is up, Ctrl or Cmd with `+`, `-`,
+`0` and Ctrl with the wheel step the multiplier on the bus (`hud/step-scale`, ADR 0035 Decision 4, option B).
+
+## Parity snapshots
+
+`apps/storybook/src/snapshots/hud-parity.ts` `HUD_PARITY`: per story, the reference crop of the original it poses
+(the design system's `references`: `top.png`, `bottom.png`, `work/t-175/a800-turn.png` and the T-417 frames
+`work/t-417/frames/`), with masks for the world behind a scrim and for every icon (stories draw placeholder art).
+`parityArgs(entry)` is the `snapshots:parity` call; T-415 runs them all on the real GPU by the 95% rule
+([`storybook.md`](storybook.md#visual-snapshots)), after regenerating the crops (`work/t-409/crop-references.py`).
+
+## Checks
+
+- `packages/ui`: each element's `<Name>.test.tsx` (role and name, recipe, variant attributes, localized text, its
+  state changes and tweens on the test clock, accessibility, server rendering of `<Name>.cases.tsx`); `hud/hud.test.ts`
+  (the eleven, their entries, every map name, every token declared and none primitive); `recipes.test.ts`.
+- `apps/game`: each container's `<Name>Container.dom.test.tsx` on the DOM preload (`bunfig.dom.toml`): driven by bus
+  state and events, the DOM read at the start, middle and end of each tween; `MatchHud.dom.test.tsx` (anchoring, zoom
+  keys); `hud-rules.test.ts`; `scenes/match/hud-events.test.ts` (one event per change, none per tick).
+- `apps/storybook`: the stories as Bun tests, the coverage test, `hud-parity.test.ts`.
+
+## Covers
+
+- `packages/ui/src/hud/` the eleven elements, their recipes, geometry, tests and cases
+- `packages/ui/src/lib/atlases.ts` the atlases context
+- `packages/ui/src/motion/motion-value.ts` motion values
+- `packages/ui/src/motion/tween.ts` `tweenValue`
+- `packages/ui/src/gauge/Gauge.tsx` the fill's motion
+- `apps/game/src/shell/match-hud/` the containers, the HUD layer, layout, rules, atlases and their tests
+- `apps/game/src/scenes/match/hud-events.ts` the HUD events, derived at the sim glue
+- `apps/game/src/scenes/match/hud-events.test.ts` its test
+- `apps/game/bunfig.dom.toml` the DOM preload for the containers' tests
+- `apps/storybook/src/stories/ui/hud/` the elements' stories
+- `apps/storybook/src/snapshots/hud-parity.ts` the parity plan

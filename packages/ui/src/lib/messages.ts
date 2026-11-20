@@ -9,6 +9,26 @@ import { createContext } from 'solid-js';
 
 /** Every message key this package shows, with the inputs each takes (`{}` for none). */
 export type UiMessageInputs = {
+  readonly hud_angle: Record<string, never>;
+  readonly hud_chat: Record<string, never>;
+  readonly hud_clock_unit: Record<string, never>;
+  readonly hud_direction: Record<string, never>;
+  readonly hud_power_scale: { readonly value: string };
+  readonly hud_red_team: Record<string, never>;
+  readonly hud_team_balance: Record<string, never>;
+  readonly hud_white_team: Record<string, never>;
+  readonly MsgGameMsgAll: Record<string, never>;
+  readonly MsgGameMsgTeam: Record<string, never>;
+  readonly MsgPlayerListMsg: Record<string, never>;
+  readonly port_aria_aim: Record<string, never>;
+  readonly port_aria_broadcast: Record<string, never>;
+  readonly port_aria_chat_log: Record<string, never>;
+  readonly port_aria_chat_message: Record<string, never>;
+  readonly port_aria_inventory: Record<string, never>;
+  readonly port_aria_player_list: Record<string, never>;
+  readonly port_aria_power: Record<string, never>;
+  readonly port_aria_round_timer: Record<string, never>;
+  readonly port_aria_score: Record<string, never>;
   readonly port_debug_hud_larger: Record<string, never>;
   readonly port_debug_hud_scale: Record<string, never>;
   readonly port_debug_hud_smaller: Record<string, never>;
@@ -21,6 +41,26 @@ export type UiMessageKey = keyof UiMessageInputs;
 export const UI_MESSAGE_PLACEHOLDERS: {
   readonly [K in UiMessageKey]: readonly (keyof UiMessageInputs[K])[];
 } = {
+  hud_angle: [],
+  hud_chat: [],
+  hud_clock_unit: [],
+  hud_direction: [],
+  hud_power_scale: ['value'],
+  hud_red_team: [],
+  hud_team_balance: [],
+  hud_white_team: [],
+  MsgGameMsgAll: [],
+  MsgGameMsgTeam: [],
+  MsgPlayerListMsg: [],
+  port_aria_aim: [],
+  port_aria_broadcast: [],
+  port_aria_chat_log: [],
+  port_aria_chat_message: [],
+  port_aria_inventory: [],
+  port_aria_player_list: [],
+  port_aria_power: [],
+  port_aria_round_timer: [],
+  port_aria_score: [],
   port_debug_hud_larger: [],
   port_debug_hud_scale: [],
   port_debug_hud_smaller: []

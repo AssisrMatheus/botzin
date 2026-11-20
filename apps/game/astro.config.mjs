@@ -104,8 +104,15 @@ const GUI_FONT_URL =
 // T-141: the HUD's original images (`work/converted/client/ui/hud`, copied from the install; local only).
 // T-176: `lagIcon` and the weapons' `_ch` crosshair bitmaps; `Arial_16` (chat log) and `Tahoma_14` (broadcast line) fonts.
 // T-161: `hudfill` and `playerlistHudBorderArray` are the player list's.
+// T-413: the match HUD's DOM elements draw no bitmaps (owner, T-403): `top`, `bottom`, `powerbar`, `equilibrioprogress`,
+// `hudfill`, `playerlistHudBorderArray` and the weapons' `_n`/`_d` slot pictures left the route with the components that
+// loaded them; the canvas radar and compass, the lag icon and the crosshairs keep theirs.
 const HUD_IMAGE_URL =
-  /^\/hud\/((?:top|bottom|powerbar|equilibrioprogress|radar_base|compass|reticle|reticleSpot|hudfill|playerlistHudBorderArray|lagIcon)\.png|weapons\/[a-z0-9]+_(?:d|n|ch)\.png)$/;
+  /^\/hud\/((?:radar_base|compass|reticle|reticleSpot|lagIcon)\.png|weapons\/[a-z0-9]+_ch\.png)$/;
+// spec: docs/specs/ui/hud.md#icons
+// T-413: the UI's icon atlases (`asset-pack atlas`, T-416), each image and its manifest, from `work/converted`.
+const UI_ATLAS_URL = /^\/ui\/atlas\/((?:general|weapons)\.(?:webp|json))$/;
+const UI_ATLAS_DIR = `${ROOT}work/converted/client/ui/atlas`;
 // T-168: the centre and bottom print font, a `.fnf` and its nine RGBA sheets, served from the install copy.
 const PRINT_FONT_URL =
   /^\/gui-font\/(Impact_Bold_Italic_80(?:00[0-8])?\.(?:fnf|png))$/;
@@ -232,6 +239,7 @@ const devAssets = () => ({
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const printFont = PRINT_FONT_URL.exec(pathname)?.[1];
       const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
+      const uiAtlas = UI_ATLAS_URL.exec(pathname)?.[1];
       const sound = SOUND_URL.exec(pathname);
       const scenario = SCENARIO_URL.exec(pathname)?.[1];
       const movie = MOVIE_JSON_URL.exec(pathname)?.[1];
@@ -277,6 +285,7 @@ const devAssets = () => ({
           ? undefined
           : `${PRINT_FONT_DIR}/${printFont}`) ??
         (hudImage === undefined ? undefined : `${HUD_IMAGE_DIR}/${hudImage}`) ??
+        (uiAtlas === undefined ? undefined : `${UI_ATLAS_DIR}/${uiAtlas}`) ??
         (scenario === undefined
           ? undefined
           : `${SCENARIO_DIR}/${scenario}.json`) ??

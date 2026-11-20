@@ -21,6 +21,10 @@
     "typescript": "^5.9.3"
   },
   "exports": {
+    "./atlases": {
+      "import": "./src/lib/atlases.ts",
+      "types": "./src/lib/atlases.ts"
+    },
     "./bar": {
       "import": "./src/bar/index.ts",
       "types": "./src/bar/index.ts"
@@ -52,6 +56,50 @@
     "./gauge": {
       "import": "./src/gauge/index.ts",
       "types": "./src/gauge/index.ts"
+    },
+    "./hud/aim-direction": {
+      "import": "./src/hud/aim-direction/index.ts",
+      "types": "./src/hud/aim-direction/index.ts"
+    },
+    "./hud/chat-input": {
+      "import": "./src/hud/chat-input/index.ts",
+      "types": "./src/hud/chat-input/index.ts"
+    },
+    "./hud/chat-window": {
+      "import": "./src/hud/chat-window/index.ts",
+      "types": "./src/hud/chat-window/index.ts"
+    },
+    "./hud/game-leaderboard": {
+      "import": "./src/hud/game-leaderboard/index.ts",
+      "types": "./src/hud/game-leaderboard/index.ts"
+    },
+    "./hud/inventory": {
+      "import": "./src/hud/inventory/index.ts",
+      "types": "./src/hud/inventory/index.ts"
+    },
+    "./hud/inventory-slot": {
+      "import": "./src/hud/inventory-slot/index.ts",
+      "types": "./src/hud/inventory-slot/index.ts"
+    },
+    "./hud/motd-area": {
+      "import": "./src/hud/motd-area/index.ts",
+      "types": "./src/hud/motd-area/index.ts"
+    },
+    "./hud/power-bar": {
+      "import": "./src/hud/power-bar/index.ts",
+      "types": "./src/hud/power-bar/index.ts"
+    },
+    "./hud/round-timer": {
+      "import": "./src/hud/round-timer/index.ts",
+      "types": "./src/hud/round-timer/index.ts"
+    },
+    "./hud/score": {
+      "import": "./src/hud/score/index.ts",
+      "types": "./src/hud/score/index.ts"
+    },
+    "./hud/team-balance": {
+      "import": "./src/hud/team-balance/index.ts",
+      "types": "./src/hud/team-balance/index.ts"
     },
     "./icon": {
       "import": "./src/icon/index.ts",

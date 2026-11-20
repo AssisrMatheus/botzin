@@ -3,8 +3,6 @@
 import { expect, test } from 'bun:test';
 
 import {
-  BROADCAST,
-  broadcastText,
   CROSSHAIR,
   crosshairBar,
   crosshairBitmap,
@@ -59,15 +57,4 @@ test('crosshair bar: 50 x 4 frame 32 px under the centre; fill (width - 1) * sha
   expect(crosshairBar(0.0205).fill?.width).toBe(2);
   expect(crosshairBar(0).fill).toBeNull();
   expect(crosshairBar(2).fill?.width).toBe(49);
-});
-
-test('broadcast line: the scroll box at 326,4 351x30, messages one per line', () => {
-  expect(BROADCAST.scroll).toEqual({
-    height: 30,
-    left: 326,
-    top: 4,
-    width: 351
-  });
-  expect(broadcastText(['a', 'b'])).toBe('a\nb');
-  expect(broadcastText([])).toBe('');
 });

@@ -32,9 +32,12 @@ export const gaugeTrackRecipe = cva({
   }
 });
 
-/** The fill window's classes (ui-sdk MeterIndicator): it slides; its overflow hides the uncovered part. */
+/**
+ * The fill window's classes (ui-sdk MeterIndicator): it slides; its overflow hides the uncovered part. It defines the
+ * stripes' paint, `--gui-gauge-fill`, which the paint inside inherits, so a caller's class on the fill recolours it.
+ */
 export const gaugeFillRecipe = cva({
-  base: 'absolute inset-0 block overflow-hidden translate-x-[calc((var(--gui-gauge-fraction)_-_1)_*_100%)]',
+  base: 'absolute inset-0 block overflow-hidden translate-x-[calc((var(--gui-gauge-fraction)_-_1)_*_100%)] [--gui-gauge-fill:var(--game-color-team-1)]',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
@@ -49,7 +52,7 @@ export const gaugeFillPaintRecipe = cva({
       meter:
         'bg-(image:--game-gradient-charge) [mask-image:var(--game-mask-meter-stripes)]',
       stripes:
-        'bg-(--gui-gauge-fill) [background-image:var(--game-pattern-gauge-top-shade),var(--game-pattern-gauge-shade)] [--gui-gauge-fill:var(--game-color-team-1)]'
+        'bg-(--gui-gauge-fill) [background-image:var(--game-pattern-gauge-top-shade),var(--game-pattern-gauge-shade)]'
     }
   }
 });

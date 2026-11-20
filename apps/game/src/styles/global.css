@@ -14,6 +14,7 @@
 @import '@botzin/design-system/theme.css';
 @import '@botzin/ui-behaviours/anchor.css';
 @import '@botzin/ui-behaviours/scale.css';
+@import './fonts.css';
 
 @plugin '@tailwindcss/typography';
 /* `class`: only `form-*` classes style a field; no base rule restyles every input on the page. */
@@ -26,15 +27,22 @@
 
 /*
  * spec: docs/specs/ui/components.md#keeping-the-legacy-shell-as-it-is
- * Until T-413 replaces it, the shell under `src/shell/` (`shell.css`, unlayered) and the canvas must look as they did
- * before this stylesheet existed. Every rule above sits in a cascade layer; this last layer reverts all of them, back to
- * the browser's own styles, on every element outside a game root (`[data-game-ui]`): the page, `#game`, the shell, the
- * canvas and the three.js Inspector. Unlayered rules (`shell.css`, the Inspector's own `<style>`) still win over it, as
- * before, and custom properties (the tokens) are not touched by `all`. Removed with the legacy shell in T-413.
+ * The shell's own DOM outside the match HUD (the debug panels, the status overlays, the Classic overlays of
+ * `shell/hud/`, `shell.css`, unlayered) and the canvas must look as they did before this stylesheet existed. Every rule
+ * above sits in a cascade layer; this last layer reverts all of them, back to the browser's own styles, on every element
+ * outside a game root (`[data-game-ui]`) and a UI scale layer (`[data-ui-scale-layer]`, whose zoom `scale.css` sets):
+ * the page, `#game`, the shell, the canvas and the three.js Inspector. Unlayered rules (`shell.css`, the Inspector's own
+ * `<style>`) still win over it, and custom properties (the tokens) are not touched by `all`. T-413 replaced the match
+ * HUD; the layer stays until the debug panels and the overlays move to `@botzin/ui` too.
  */
 @layer legacy-shell {
   :where(html, body, #game, #game *):not(
-    :where([data-game-ui], [data-game-ui] *)
+    :where(
+      [data-game-ui],
+      [data-game-ui] *,
+      [data-ui-scale-layer],
+      [data-ui-scale-layer] *
+    )
   ) {
     all: revert;
   }

@@ -129,10 +129,6 @@ export const justifiedOrigin = (
       : Math.trunc((extent.height - fontHeight) / 2)
 });
 
-/** The width of a progress control's visible part for a value in 0..1 (clamped). */
-export const progressWidth = (width: number, value: number) =>
-  Math.floor(width * Math.min(1, Math.max(0, value)));
-
 /**
  * The wind arrow control's authored rectangle (`script:base/client/ui/playGui.gui:312` `GuiWindHud(WindDirection)`,
  * `position = "707 389"`, `extent = "81 81"`, lines 317-318).

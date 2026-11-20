@@ -172,7 +172,10 @@ The typography roles name the original's families (`Ozone`, `Pixel Ex New`, `04b
 `Impact`, `Arial`, `Tahoma`), each followed by the open-licence alternative from
 [`../../fonts/sources.md`](../../fonts/sources.md). `src/fonts.ts` maps each family to its `@botzin/fonts` file and
 alternative. The app declares the `@font-face` rules: that is where the licence check of `packages/fonts/README.md`
-happens (several originals forbid redistribution); the design system ships no font file and no `@font-face`.
+happens (several originals forbid redistribution); the design system ships no font file and no `@font-face`. Both apps
+declare every family and its alternative (`apps/game/src/styles/fonts.css`, `apps/storybook/src/styles/fonts.css`,
+`font-display: block`, T-413; `apps/game/src/styles/fonts.test.ts` holds them to `GAME_FONTS` and to each other); whether
+a published build may hold the originals is an owner question (T-413).
 
 ## Shared surfaces
 
@@ -223,7 +226,8 @@ grain beyond the faint brushed streak (`pattern-brushed`, a repeating gradient).
 ## Labels
 
 Every label baked into a bitmap becomes live text with these tokens; the boxes are the measured ink boxes, so T-410
-places text by its ink, not its line box. Message keys are T-413's to add to `packages/i18n`.
+places text by its ink, not its line box. The message keys are `hud_*` in `packages/i18n` (T-413): `hud_red_team`,
+`hud_white_team`, `hud_team_balance`, `hud_clock_unit`, `hud_chat`, `hud_angle`, `hud_direction`, `hud_power_scale`.
 
 | Component    | Text (en)          | Ink box (`x, y, w, h`)                 | Role               | Colour token                   | Effect |
 | ------------ | ------------------ | -------------------------------------- | ------------------ | ------------------------------ | ------ |
@@ -267,20 +271,22 @@ the asset pipeline reads; `src/atlases.ts` types it.
   `client/ui/atlas/<name>.webp` (lossless, INV-ASSETS-001) and `<name>.json` under `work/converted/`, never
   committed (INV-ORIGINALS-005). Same inputs give the same bytes. The step decodes each atlas and compares every
   cell with its crop; a member with no source image, or a crop outside its image, fails by name. The dev server
-  serves the folder like `/__dev/hud/` (`apps/game/astro.config.mjs`, app-side, not yet wired); release builds put
-  it in a `ui/atlases` bundle ([`../game/engine/asset-bundles.md`](../game/engine/asset-bundles.md)). The weapon
+  serves the folder under `/__dev/ui/atlas/` (`apps/game/astro.config.mjs`, T-413) and the match HUD reads it there
+  (`shell/match-hud/atlases.ts`); release builds put it in the `ui/atlases` bundle
+  ([`../game/engine/asset-bundles.md`](../game/engine/asset-bundles.md), `tooling/asset-pack/src/bundles.rs`). The weapon
   field question (T-409 Questions) changes only `keyOut` in `atlases.json`.
 
 ## Reference manifest
 
 Every component in `GAME_COMPONENTS` carries `references`: the source image or saved frame (path from the repository
 root), the crop, the state it shows, and masks (frame units, with a reason) for dynamic regions and the world showing
-through scrims. Crops of `top.png`, `bottom.png` and the native capture `work/t-175/a800-turn.png` (800x600, the
-original, `docs/research/play-gui.md`) are 1:1 with the box; the cropped PNGs are written to
-`work/t-409/reference/<component>/<id>.png` by `work/t-409/crop-references.py` (scratch, never committed).
-`MISSING_REFERENCES` lists the states no saved frame shows (power charging and full, a mounted slot in the HUD,
-non-zero scores, a balance other than 0.5, a broadcast line, a running clock, a red leaderboard row, coloured chat
-codes, an open chat input), each needing a native 800x600 capture before its snapshot can run.
+through scrims. Crops of `top.png`, `bottom.png`, the native capture `work/t-175/a800-turn.png` (800x600, the
+original, `docs/research/play-gui.md`) and T-417's native frames `work/t-417/frames/` (power charging and full, a
+mounted slot, scores 12 and 34, balance 0.26, a broadcast line, a running and a set clock, a full leaderboard with red
+rows, chat colour codes 1 to 6, the open chat line; provenance in that folder) are 1:1 with the box (a slot's crop may
+be any slot of the tray); the cropped PNGs are written to `work/t-409/reference/<component>/<id>.png` by
+`work/t-409/crop-references.py` (scratch, never committed; regenerate its `components.json` from the map first).
+`MISSING_REFERENCES` lists states no saved frame shows; it is empty since T-413 added T-417's frames.
 
 ## Motion
 

@@ -16,6 +16,7 @@ import {
 import type { ClassValue } from '../lib/cva.ts';
 import type { PresetThemeProps } from '../lib/variants.ts';
 import type { TweenEase } from '../motion/eases.ts';
+import type { Motion } from '../motion/motion-value.ts';
 
 import { forwardRef } from '../lib/ref.ts';
 import { createTweens } from '../motion/tween.ts';
@@ -32,6 +33,8 @@ import {
 type GaugeState = {
   readonly fraction: () => number;
   readonly pattern: () => GaugePattern;
+  /** A reading of the gauge's range as the fraction of the track it covers. */
+  readonly toFraction: (value: number) => number;
 };
 
 const GaugeContext = createContext<GaugeState>();
@@ -44,6 +47,12 @@ export type GaugeFillProps = PresetThemeProps & {
   readonly duration?: number;
   /** The tween's easing (default `linear`, the original's timing). */
   readonly ease?: TweenEase;
+  /**
+   * A timed change between two readings (in the gauge's units): while set, the fill moves from `from` to `to` over
+   * `duration` on its own clock, between the two states only (INV-UI-001). The gauge's `value` should be `to`, so the
+   * first paint and the end agree; clearing it rests the fill on the gauge's value.
+   */
+  readonly motion?: Motion;
 };
 
 /** Props of `Gauge`: ui-sdk Meter's, with the recipe's variants. */
@@ -75,7 +84,14 @@ export function Gauge(props: GaugeProps) {
   const state: GaugeState = {
     fraction,
     /** The look, `stripes` unless the caller picked `meter`. */
-    pattern: () => props.pattern ?? 'stripes'
+    pattern: () => props.pattern ?? 'stripes',
+    /**
+     * A reading as a fraction of the track.
+     * @param value the reading
+     * @returns the covered fraction
+     */
+    toFraction: (value) =>
+      gaugeFraction(value, props.min ?? 0, props.max ?? 100)
   };
   return (
     <GaugeContext value={state}>
@@ -103,16 +119,60 @@ export function GaugeFill(props: GaugeFillProps) {
   const gauge = useContext(GaugeContext);
   const start = createTweens();
   let fillWindow: HTMLElement | undefined;
+  // The value's own tween, only while no motion runs (a motion owns the fill until it is cleared).
   createEffect(
-    () => gauge.fraction(),
+    () => ({
+      duration: props.duration ?? 0,
+      ease: props.ease ?? 'linear',
+      fraction: gauge.fraction(),
+      resting: props.motion === undefined
+    }),
     (next, previous) => {
-      if (previous === undefined || fillWindow === undefined) return;
+      if (
+        previous === undefined ||
+        fillWindow === undefined ||
+        !next.resting ||
+        !previous.resting ||
+        next.fraction === previous.fraction
+      )
+        return;
       start(fillWindow, {
-        duration: props.duration ?? 0,
-        ease: props.ease ?? 'linear',
-        from: previous,
+        duration: next.duration,
+        ease: next.ease,
+        from: previous.fraction,
         property: '--gui-gauge-fraction',
-        to: next
+        to: next.fraction
+      });
+    }
+  );
+  createEffect(
+    () => ({
+      ease: props.ease ?? 'linear',
+      motion: props.motion,
+      rest: gauge.fraction()
+    }),
+    (next, previous) => {
+      if (fillWindow === undefined || next.motion === previous?.motion) return;
+      const { motion } = next;
+      if (motion === undefined) {
+        // A motion ended or was dropped: rest on the gauge's value now, cancelling a tween still running.
+        if (previous?.motion !== undefined)
+          start(fillWindow, {
+            duration: 0,
+            from: next.rest,
+            property: '--gui-gauge-fraction',
+            to: next.rest
+          });
+        return;
+      }
+      const from = gauge.toFraction(motion.from);
+      fillWindow.style.setProperty('--gui-gauge-fraction', String(from));
+      start(fillWindow, {
+        duration: motion.duration,
+        ease: next.ease,
+        from,
+        property: '--gui-gauge-fraction',
+        to: gauge.toFraction(motion.to)
       });
     }
   );
@@ -133,7 +193,14 @@ export function GaugeFill(props: GaugeFillProps) {
             ref={forwardRef<HTMLDivElement>(part.ref, (element) => {
               fillWindow = element;
             })}
-            style={{ '--gui-gauge-fraction': String(gauge.fraction()) }}
+            style={{
+              // A motion's first paint is its start (the server's HTML and the mount agree); the tween takes it from there.
+              '--gui-gauge-fraction': String(
+                props.motion === undefined
+                  ? gauge.fraction()
+                  : gauge.toFraction(props.motion.from)
+              )
+            }}
           >
             <span
               aria-hidden="true"

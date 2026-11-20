@@ -57,3 +57,30 @@ export const createBusSignalWhere = <T>(
 
   return () => held().value;
 };
+
+/** One event type of the bus, narrowed. */
+export type BusEventOf<Type extends GameEvent['type']> = Extract<
+  GameEvent,
+  { type: Type }
+>;
+
+/**
+ * Listens to one event type for the life of the calling component; the listener is removed with its owner. A sender
+ * may reuse the event object, so the listener copies what it keeps.
+ * @param bus the bus
+ * @param type the event type
+ * @param listener called with each event of that type
+ */
+export const onBusEvent = <Type extends GameEvent['type']>(
+  bus: GameBus,
+  type: Type,
+  listener: (event: BusEventOf<Type>) => void
+) => {
+  onCleanup(
+    bus.onEvent((event) => {
+      if (event.type === type) {
+        listener(event as BusEventOf<Type>);
+      }
+    })
+  );
+};

@@ -1,0 +1,172 @@
+// spec: docs/specs/ui/hud.md#layout
+// The Classic match HUD: the eleven elements of `@botzin/ui` (T-413), each fed by its container, anchored in a Classic
+// scale layer (`@botzin/ui-behaviours`, ADR 0035). The layer fills the largest centred 4:3 box of the stage
+// (`frameFit`, ADR 0023) at base scale box / 800 times the user's multiplier from the bus; while it is up, the zoom
+// keys step that multiplier (ADR 0035 Decision 4, option B, owner 2026-11-19). It mounts with the match (the first
+// tick) and its containers with it; every listener ends with it.
+import type { JSX } from '@solidjs/web';
+
+import {
+  frameFit,
+  layerUnits,
+  type StageMetrics
+} from '@botzin/ui-behaviours/scale';
+import { createUiScale } from '@botzin/ui-behaviours/solid';
+import { AtlasesContext } from '@botzin/ui/atlases';
+import { MessagesContext } from '@botzin/ui/messages';
+import { GameRoot } from '@botzin/ui/root';
+import { createMemo, Show, untrack } from 'solid-js';
+
+import type { GameBus } from '../game-bus.ts';
+
+import { m } from '../../../__generated__/paraglide/messages.js';
+import { createBusSignal } from '../bus-signals.ts';
+import { AimDirectionContainer } from './AimDirectionContainer.tsx';
+import { Anchored } from './Anchored.tsx';
+import { createHudAtlases } from './atlases.ts';
+import { ChatContainer } from './ChatContainer.tsx';
+import { InventoryContainer } from './InventoryContainer.tsx';
+import { LeaderboardContainer } from './LeaderboardContainer.tsx';
+import { MotdContainer } from './MotdContainer.tsx';
+import { PowerBarContainer } from './PowerBarContainer.tsx';
+import { RoundTimerContainer } from './RoundTimerContainer.tsx';
+import { ScoreContainer } from './ScoreContainer.tsx';
+import { TeamBalanceContainer } from './TeamBalanceContainer.tsx';
+
+/**
+ * A CSS pixel length.
+ * @param value pixels
+ * @returns the length
+ */
+const px = (value: number) => `${String(value)}px`;
+
+/**
+ * The Classic base: the 4:3 box's scale, box / 800 (ADR 0023).
+ * @param metrics the stage's CSS size
+ * @returns the base scale
+ */
+const classicBase = (metrics: StageMetrics) =>
+  frameFit(metrics.cssWidth, metrics.cssHeight).scale;
+
+/**
+ * Mounts the Classic match HUD for one bus.
+ * @param props the bus
+ * @param props.bus the shell's bus
+ * @returns the HUD's box, its scale layer and the elements, while a match runs
+ */
+export const MatchHud = (props: { readonly bus: GameBus }) => {
+  const bus = untrack(() => props.bus);
+  const inMatch = createBusSignal(bus, (state) => state.match !== null);
+  const userScale = createBusSignal(bus, (state) => state.settings.userScale);
+  const atlases = createHudAtlases();
+  let root: HTMLElement | undefined;
+  const scale = createUiScale({
+    base: classicBase,
+    /**
+     * The stage the HUD's box fits: the shell's `main`.
+     * @returns the stage, once mounted
+     */
+    stage: () => root?.parentElement ?? undefined,
+    user: userScale,
+    /**
+     * Steps the user's multiplier on the bus for a zoom chord (option B of ADR 0035 Decision 4).
+     * @param direction up, down, or back to 1
+     */
+    zoomKeys: (direction) => {
+      bus.dispatch({ direction, type: 'hud/step-scale' });
+    }
+  });
+  const box = createMemo(() => {
+    const metrics = scale.metrics();
+
+    return metrics === undefined
+      ? undefined
+      : frameFit(metrics.cssWidth, metrics.cssHeight);
+  });
+  /** The 4:3 box in CSS pixels of the stage: the layer inside it is zoomed, the box is not. */
+  const boxStyle = createMemo((): JSX.CSSProperties => {
+    const fitted = box();
+
+    return fitted === undefined
+      ? {}
+      : {
+          height: px(fitted.height),
+          left: px(fitted.left),
+          top: px(fitted.top),
+          width: px(fitted.width)
+        };
+  });
+  /** The layer: its size in its own units (`layerUnits`), which the zoom brings back to the box. */
+  const layerStyle = createMemo((): JSX.CSSProperties => {
+    const fitted = box();
+    const effective = scale.scale();
+    const units =
+      fitted === undefined || effective === undefined
+        ? undefined
+        : layerUnits(fitted.width, fitted.height, effective);
+
+    return {
+      ...scale.attrs().style,
+      ...(units === undefined
+        ? {}
+        : { height: px(units.height), width: px(units.width) })
+    };
+  });
+
+  return (
+    <div
+      class="match-hud"
+      data-testid="hud-match-layer"
+      ref={(element) => {
+        root = element;
+      }}
+      style={boxStyle()}
+    >
+      <div
+        class="match-hud-layer"
+        data-ui-scale-layer={scale.attrs()['data-ui-scale-layer']}
+        data-ui-scaled={scale.attrs()['data-ui-scaled']}
+        style={layerStyle()}
+      >
+        <Show when={inMatch()}>
+          <MessagesContext value={m}>
+            <AtlasesContext value={atlases()}>
+              <GameRoot
+                class="h-full w-full overflow-hidden"
+                data-anchor-layer=""
+                preset="classic"
+                theme="original"
+              >
+                <Anchored name="Score">
+                  <ScoreContainer bus={bus} />
+                </Anchored>
+                <Anchored name="TeamBalance">
+                  <TeamBalanceContainer bus={bus} />
+                </Anchored>
+                <Anchored name="MOTDArea">
+                  <MotdContainer bus={bus} />
+                </Anchored>
+                <Anchored name="RoundTimer">
+                  <RoundTimerContainer bus={bus} />
+                </Anchored>
+                <Anchored name="GameLeaderboard">
+                  <LeaderboardContainer bus={bus} />
+                </Anchored>
+                <ChatContainer bus={bus} />
+                <Anchored name="AimDirection">
+                  <AimDirectionContainer bus={bus} />
+                </Anchored>
+                <Anchored name="PowerBar">
+                  <PowerBarContainer bus={bus} />
+                </Anchored>
+                <Anchored name="Inventory">
+                  <InventoryContainer bus={bus} />
+                </Anchored>
+              </GameRoot>
+            </AtlasesContext>
+          </MessagesContext>
+        </Show>
+      </div>
+    </div>
+  );
+};

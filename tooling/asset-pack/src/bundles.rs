@@ -29,7 +29,16 @@ const REQUIRED: &[&str] = &[
     "hud/classic",
     "music/world_1",
     "effects/common",
+    "ui/atlases",
 ];
+
+/// The UI's icon atlases (`asset-pack atlas`, T-416; `docs/specs/ui/design-system.md#icon-atlases`), each an image and
+/// its manifest under [`UI_ATLAS_DIR`]: the `ui/atlases` bundle (T-413).
+const UI_ATLASES: &[&str] = &["general", "weapons"];
+
+/// Where the atlases are written, under the output root. Declared here, not in the native-only `atlas` module, so the
+/// bundle plan also compiles for `wasm32`.
+pub const UI_ATLAS_DIR: [&str; 3] = ["client", "ui", "atlas"];
 
 /// A bundle before it is written.
 #[derive(Default)]
@@ -278,6 +287,19 @@ fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
             &format!("client/ui/hud/{}", image.output),
             "images",
         );
+    }
+    // spec: docs/specs/game/engine/asset-bundles.md#ui-icon-atlases-t-416
+    // The HUD's icon atlases, image and manifest, one bundle for every screen that draws icons (T-413).
+    let atlas_dir = UI_ATLAS_DIR.join("/");
+    for atlas in UI_ATLASES {
+        for extension in ["webp", "json"] {
+            add(
+                &mut bundles,
+                "ui/atlases",
+                &format!("{atlas_dir}/{atlas}.{extension}"),
+                "atlas",
+            );
+        }
     }
     add(
         &mut bundles,

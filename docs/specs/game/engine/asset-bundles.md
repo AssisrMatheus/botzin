@@ -41,8 +41,10 @@ WebP or AVIF for images; Ogg for sounds; JSON for data. An original format is al
 ## UI icon atlases (T-416)
 
 `asset-pack atlas` writes the UI's icon atlases (`general`, `weapons`) to `client/ui/atlas/<name>.webp` and `<name>.json` under
-the pack output, deterministic and git-ignored. They are part of the `ui/atlases` bundle of a release; the bundle step
-does not include them yet. Format and rule: [design-system.md](../../ui/design-system.md#icon-atlases).
+the pack output, deterministic and git-ignored. They are the `ui/atlases` bundle of a release: the bundle step lists
+each image and its manifest with the role `atlas` and requires the bundle (`tooling/asset-pack/src/bundles.rs`,
+T-413), so `asset-pack atlas` runs before it. The client reads them from the dev route in development; loading the
+bundle in a release is a follow-up. Format and rule: [design-system.md](../../ui/design-system.md#icon-atlases).
 
 ## CDN layout
 

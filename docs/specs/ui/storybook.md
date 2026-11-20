@@ -99,8 +99,12 @@ container.
 - **Copy** in args is fixture copy; components' own strings come from messages and follow the locale.
 - **Original art never appears** in a committed story: icons come from [placeholder atlases](#placeholder-atlases).
 
-Adding a T-413 HUD element: write `packages/ui/src/<path>/<Name>.tsx`, then `src/stories/ui/<path>/<Name>.stories.tsx`
-titled `HUD/<Name>`; the coverage test fails until it exists, then build and bless its baselines.
+Adding a HUD element: write `packages/ui/src/hud/<folder>/<Name>.tsx`, then
+`src/stories/ui/hud/<folder>/<Name>.stories.tsx` titled `HUD/<Name>`; the coverage test fails until it exists, then build
+and bless its baselines. The eleven of T-413 are there ([`hud.md`](hud.md)); their icons come from the placeholder
+atlases through `WithPlaceholderAtlases` (`src/stories/support.tsx`), stories of a moving state (`Running`, `Charging`,
+`WeaponName`) are tagged `no-snapshot`, and every state the original was captured in has a story the parity plan
+names.
 
 ## Placeholder atlases
 
@@ -147,6 +151,9 @@ Vitest's and Playwright's, and need a Playwright or WebdriverIO browser provider
 - **Compare**: `tooling/frame-compare compare <shot> <baseline> --tolerance 4 --pass 99.9 --diff <png>`. A missing
   baseline or a size change fails. **Bless** is its own command; changing an existing baseline needs the owner's
   approval (AGENTS.md "Jobs", "GPU").
+- **HUD parity plan** (`src/snapshots/hud-parity.ts`, T-413): `HUD_PARITY` names, per HUD story, the design system's
+  reference it poses and the masks it needs (the world behind a scrim, every placeholder icon); `parityArgs` gives the
+  `parity` call. `hud-parity.test.ts` checks every story and reference exists and every component has one.
 - **Parity** with the original: `parity <story-id> <reference.png> [--mask name=x,y,w,h]...` shoots the story's
   component (`[data-story-frame] > *`) and compares it by the 95% look rule (`--tolerance 24 --pass 95`), writing a side
   by side image under `work/storybook/parity/<adapter>/`. The references are the per-component crops of

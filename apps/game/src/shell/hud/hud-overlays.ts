@@ -104,18 +104,3 @@ export const crosshairBar = (share: number) => {
     frame: { height: damageRect.height, left, top, width: damageRect.width }
   };
 };
-
-/**
- * The broadcast line: a `GuiScrollCtrl` (`GuiGLScrollProfile`, both bars off) at `326 4`, `351 30` with a
- * `GuiMLTextCtrl(infoInGameBroadCastList)` at `1 1`, `350 14`, profile `GuiBotzin01EditTextProfile` (Tahoma 14, black)
- * (`playGui.gui:237-265`). Its text arrives only from the MASE server's public-message packet, which appends it on
- * its own line (`script:base/mase.cs:825-828`, `buddy.cs:274-277`; a message with colour byte 102 starts with `\x02`);
- * offline there is none, which is why the original's frames show an empty box.
- */
-export const BROADCAST = {
-  list: rect(1, 1, 350, 14),
-  scroll: rect(326, 4, 351, 30)
-} as const;
-
-/** `infoInGameBroadCastList.addText`: the first message alone, later ones after a newline (`mase.cs:825-828`). */
-export const broadcastText = (lines: readonly string[]) => lines.join('\n');

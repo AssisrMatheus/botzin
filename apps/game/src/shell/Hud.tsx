@@ -15,6 +15,7 @@ import { selectHudScale } from './game-bus.ts';
 import { panelSame } from './hud-same.ts';
 import { ClassicHud } from './hud/ClassicHud.tsx';
 import { createLiveText } from './live-text.ts';
+import { MatchHud } from './match-hud/MatchHud.tsx';
 import { PureHud } from './PureHud.tsx';
 
 /** Mounts the HUD for one bus. */
@@ -72,6 +73,7 @@ export const Hud = (props: { readonly bus: GameBus }) => {
         terrain={terrain()}
       />
       <ClassicHud bus={bus} />
+      <MatchHud bus={bus} />
     </>
   );
 };

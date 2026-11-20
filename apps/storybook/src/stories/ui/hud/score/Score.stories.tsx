@@ -1,0 +1,34 @@
+// spec: docs/specs/ui/storybook.md#story-files
+// spec: docs/specs/ui/hud.md#score
+import { Score } from '@botzin/ui/hud/score';
+
+import preview from '#storybook/preview';
+
+import { WithPlaceholderAtlases } from '../../../support.tsx';
+
+const meta = preview.meta({
+  args: { team1: 0, team2: 0 },
+  argTypes: {
+    team1: { control: { min: 0, step: 1, type: 'number' } },
+    team2: { control: { min: 0, step: 1, type: 'number' } }
+  },
+  component: Score,
+  /** Draws the score with the placeholder separator icon. */
+  render: (args) => (
+    <WithPlaceholderAtlases>
+      <Score {...args} />
+    </WithPlaceholderAtlases>
+  ),
+  title: 'HUD/Score'
+});
+
+/** Match start, both totals 0: the state of the original's frame `work/t-175/a800-turn.png` (parity `score-frame`). */
+export const MatchStart = meta.story({ args: { team1: 0, team2: 0 } });
+
+/** Two-digit totals, as `work/t-417/frames/hud-dressed.png` shows them (parity `score-dressed`). */
+export const Totals = meta.story({ args: { team1: 12, team2: 34 } });
+
+/** A recoloured team keeps the original's label: change `team1`/`team2` in the toolbar to see it. */
+export const LabelOverride = meta.story({
+  args: { team1: 3, team1Label: 'Red', team2: 5, team2Label: 'White' }
+});

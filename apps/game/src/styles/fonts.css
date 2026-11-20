@@ -1,0 +1,114 @@
+/*
+ * spec: docs/specs/ui/design-system.md#fonts
+ * The design system's fonts (`@botzin/design-system/fonts` `GAME_FONTS`, T-413): every family a typography role
+ * names, the original first and its open-licence alternative after it, as the token stacks list them. The files stay in
+ * `@botzin/fonts`; this app declares them, which is where `packages/fonts/README.md`'s licence check applies (several
+ * originals forbid redistribution: check before a build that holds them is published). `font-display: block` keeps a
+ * label from drawing in a fallback face and shifting when the face arrives. The game and Storybook declare the same
+ * faces (`apps/game/src/styles/fonts.css`, `apps/storybook/src/styles/fonts.css`; `fonts.test.ts` holds them equal).
+ */
+
+@font-face {
+  font-display: block;
+  font-family: 'Ozone';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/original/ozone/Ozone.ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Doto';
+  font-weight: 100 900;
+  src: url('../../../../packages/fonts/alternatives/doto/Doto[ROND,wght].ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Pixel Ex New';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/original/pixel-ex/PixelEx.ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Pixelify Sans';
+  font-weight: 400 700;
+  src: url('../../../../packages/fonts/alternatives/pixelifysans/PixelifySans[wght].ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: '04b03';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/original/04b03/04B_03__.TTF');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Tiny5';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/alternatives/tiny5/Tiny5[BLED,JITT,ROND,wdth,wght].ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'FFF Galaxy';
+  font-weight: 400 700;
+  src: url('../../../../packages/fonts/original/fff-galaxy/FFFGALAX.TTF');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Silkscreen';
+  font-weight: 400 700;
+  src: url('../../../../packages/fonts/alternatives/silkscreen/Silkscreen-Bold.ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'DS-Digital';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/original/ds-digital/DS-DIGI.TTF');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'DSEG7 Classic';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/alternatives/dseg/DSEG7Classic-Regular.ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Impact';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/original/ms-corefonts/Impact.TTF');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Anton';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/alternatives/anton/Anton-Regular.ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Arial';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/original/ms-corefonts/Arial.TTF');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Arimo';
+  font-weight: 400 700;
+  src: url('../../../../packages/fonts/alternatives/arimo/Arimo[wght].ttf');
+}
+
+@font-face {
+  font-display: block;
+  font-family: 'Tahoma';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/original/ms-tahoma/tahoma.ttf');
+}

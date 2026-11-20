@@ -133,15 +133,22 @@ describe('the reference manifest', () => {
       for (const reference of spec.references) {
         const { path, rect, scale } = reference.source;
         const offset = path.endsWith('/hud/bottom.png') ? BOTTOM_Y : 0;
+        const native =
+          path.endsWith('a800-turn.png') ||
+          path.startsWith('work/t-417/frames/');
         const framed =
           path.endsWith('/hud/top.png') ||
           path.endsWith('/hud/bottom.png') ||
-          path.endsWith('a800-turn.png');
+          native;
         if (!framed) continue;
         expect(scale).toBe(1);
         const inFrame: Rect = [rect[0], rect[1] + offset, rect[2], rect[3]];
         // A native frame shows the whole component; a HUD bitmap may show only the part it draws (Inventory's bar).
-        if (path.endsWith('a800-turn.png')) {
+        // A slot's frame crop may be any slot of the tray: one pitch (34 units) or more to the right of the first.
+        if (name === 'InventorySlot' && native) {
+          expect((inFrame[0] - spec.box[0]) % 34).toBe(0);
+          expect(inFrame.slice(1)).toEqual(spec.box.slice(1));
+        } else if (native) {
           expect({ id: reference.id, rect: inFrame }).toEqual({
             id: reference.id,
             rect: [...spec.box]

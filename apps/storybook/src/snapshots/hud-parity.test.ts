@@ -1,0 +1,88 @@
+// spec: docs/specs/ui/hud.md#parity-snapshots
+// The HUD parity plan names real stories and real references, and every component has at least one comparison.
+import { GAME_COMPONENTS } from '@botzin/design-system/components';
+import { describe, expect, test } from 'bun:test';
+
+import { HUD_PARITY, parityArgs, parityMasks } from './hud-parity.ts';
+
+/** The stories module of each component, by component name. */
+const STORY_FILES: Readonly<Record<string, string>> = {
+  AimDirection: 'aim-direction/AimDirection',
+  ChatInput: 'chat-input/ChatInput',
+  ChatWindow: 'chat-window/ChatWindow',
+  GameLeaderboard: 'game-leaderboard/GameLeaderboard',
+  Inventory: 'inventory/Inventory',
+  InventorySlot: 'inventory-slot/InventorySlot',
+  MOTDArea: 'motd-area/MOTDArea',
+  PowerBar: 'power-bar/PowerBar',
+  RoundTimer: 'round-timer/RoundTimer',
+  Score: 'score/Score',
+  TeamBalance: 'team-balance/TeamBalance'
+};
+
+/**
+ * Storybook's sanitising of an id part: lower case, every run of other characters one dash.
+ * @param text the part
+ * @returns the sanitised part
+ */
+const sanitize = (text: string) =>
+  text
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, '-')
+    .replaceAll(/^-|-$/gu, '');
+
+/**
+ * Storybook's id of a story: the sanitised title, then the export name split into words (`storyNameFromExport`) and
+ * sanitised.
+ * @param title the meta's title
+ * @param exportName the story's export
+ * @returns the id
+ */
+const storyId = (title: string, exportName: string) =>
+  `${sanitize(title)}--${sanitize(exportName.replaceAll(/([a-z0-9])([A-Z])/gu, '$1 $2'))}`;
+
+describe('HUD parity plan', () => {
+  test('every component of the map has a comparison, each against a reference of its manifest', () => {
+    const covered: readonly string[] = [
+      ...new Set(HUD_PARITY.map((entry) => entry.component))
+    ].sort();
+    expect(covered).toEqual(Object.keys(GAME_COMPONENTS).sort());
+    for (const entry of HUD_PARITY) {
+      const ids: readonly string[] = GAME_COMPONENTS[
+        entry.component
+      ].references.map(({ id }) => id);
+      expect(ids, entry.story).toContain(entry.reference);
+    }
+  });
+
+  test('every story id is a story of the mirrored story file', async () => {
+    for (const entry of HUD_PARITY) {
+      const file = STORY_FILES[entry.component] ?? '';
+      const stories = (await import(
+        `../stories/ui/hud/${file}.stories.tsx`
+      )) as Record<string, unknown> & {
+        readonly default?: { readonly title?: string };
+      };
+      const ids = Object.keys(stories)
+        .filter((name) => name !== 'default')
+        .map((name) => storyId(`HUD/${entry.component}`, name));
+      expect(ids, entry.component).toContain(entry.story);
+    }
+  });
+
+  test("masks are in the element's own units and cover its icons; the reference is a manifest crop", () => {
+    const score = HUD_PARITY.find((entry) => entry.reference === 'score-frame');
+    if (score === undefined) throw new Error('no score entry');
+    expect(parityMasks(score)).toEqual(['icon-0=72,16,14,14']);
+    expect(parityArgs(score).slice(0, 3)).toEqual([
+      'parity',
+      'hud-score--match-start',
+      '../../work/t-409/reference/Score/score-frame.png'
+    ]);
+    const chat = HUD_PARITY.find(
+      (entry) => entry.reference === 'chat-window-dressed'
+    );
+    if (chat === undefined) throw new Error('no chat entry');
+    expect(parityMasks(chat)).toEqual(['world-0=1,1,433,78']);
+  });
+});

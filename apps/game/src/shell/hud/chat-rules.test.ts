@@ -5,16 +5,13 @@ import {
   CHAT_COLOURS,
   CHAT_MAX_LENGTH,
   chatMessage,
-  editRect,
   joinMessage,
   LOG_SIZE,
   outgoing,
   pushLine,
   readLine,
-  rowTops,
   startedMessage,
-  welcomeMessage,
-  wrapLine
+  welcomeMessage
 } from './chat-rules.ts';
 import { createChatStore } from './chat-store.ts';
 
@@ -66,30 +63,6 @@ test('the log keeps 40 messages: the oldest goes when a new one arrives (ChatHud
   expect(log.length).toBe(LOG_SIZE);
   expect(log.at(-1)?.text).toBe(`m${String(LOG_SIZE + 4)}`);
   expect(log[0]?.text).toBe('m5');
-});
-
-test('the message line: the edit control starts after the label and keeps 6 px at the right (MessageHud::open)', () => {
-  const edit = editRect(26);
-
-  expect(edit.left).toBe(26 + 14 + 6);
-  expect(edit.width).toBe(694 - (26 + 14) - 12);
-  expect(edit.top).toBe(1);
-});
-
-test('wrapping breaks after the last space that fits and cuts a word wider than the line', () => {
-  /** A font of 10 px per character. */
-  const width = (text: string) => text.length * 10;
-
-  expect(wrapLine('aa bb cc', 50, width)).toEqual(['aa ', 'bb cc']);
-  expect(wrapLine('abcdefgh', 30, width)).toEqual(['abc', 'def', 'gh']);
-  expect(wrapLine('', 50, width)).toEqual(['']);
-});
-
-test('rows start at the list origin and scroll to the bottom once taller than the 80 px window', () => {
-  // The original frame: first row at y 1, second at 17 (cap tops 449 and 465 in the 445-based window, 16 apart).
-  expect(rowTops(2, 16)).toEqual([1, 17]);
-  // Six rows of 16 are 97 px with the 1 px origin: 17 px scroll, the first row is above the window.
-  expect(rowTops(6, 16)).toEqual([-16, 0, 16, 32, 48, 64]);
 });
 
 test('the store: a match seeds welcome, joins and started once; sending closes the line and echoes to the log', () => {

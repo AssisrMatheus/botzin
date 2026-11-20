@@ -189,14 +189,12 @@ body {
 }
 
 .classic-image,
-.classic-slot,
 .classic-wind,
 .gui-text {
   position: absolute;
 }
 
-.classic-image,
-.classic-slot {
+.classic-image {
   background-repeat: no-repeat;
   background-size: 100% 100%;
 }
@@ -226,30 +224,20 @@ body {
   image-rendering: pixelated;
 }
 
-/* The chat window clips its rows to its 435x80 box (T-176). */
-.chat-window {
-  position: absolute;
-  overflow: hidden;
+/*
+ * spec: docs/specs/ui/hud.md#layout
+ * The match HUD (T-413): the 4:3 box over the stage, unzoomed, and the Classic scale layer inside it, which
+ * `@botzin/ui-behaviours/scale.css` zooms and the elements anchor in. Above the Classic overlays, as the original draws
+ * the bars over the prints; it takes no pointer, the chat line takes the keys by focus.
+ */
+.match-hud {
+  position: fixed;
+  z-index: 2;
+  pointer-events: none;
 }
 
-.chat-line {
-  position: absolute;
-}
-
-.chat-caret {
-  position: absolute;
-  width: 1px;
-  background: rgb(0 0 0);
-}
-
-/* The real input only takes the keys and the selection; the bitmap font draws the text. */
-.chat-input {
+.match-hud-layer {
   position: absolute;
   top: 0;
-  height: 17px;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  opacity: 0;
-  pointer-events: auto;
+  left: 0;
 }

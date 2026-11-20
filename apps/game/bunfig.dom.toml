@@ -1,0 +1,6 @@
+# spec: docs/specs/ui/testing.md#the-shared-setup
+# The match HUD containers' tests (`*.dom.test.tsx`, T-413) run on the shared DOM preload: they mount `@botzin/ui`
+# elements, drive them with bus events and read the DOM through a tween on the test clock. The rest of the app's tests
+# keep the server preload of `bunfig.toml`. `pnpm --filter @botzin/game test` runs both.
+[test]
+preload = ["@botzin/ui-testing/preload-dom"]

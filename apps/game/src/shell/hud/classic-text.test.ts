@@ -5,8 +5,6 @@ import {
   botHudShown,
   clockSeconds,
   directionDegrees,
-  mountedNameVisible,
-  weaponName,
   windSpeedText
 } from './classic-text.ts';
 
@@ -34,16 +32,6 @@ describe('the wind figure of the a6 capture (T-163)', () => {
     // The injected `Sky.setWindVelocity("-2.391375 -1.811445 0")` has length 3 and never reaches `clientCmdSetWind`.
     expect(Math.hypot(-2.391375, -1.811445)).toBeCloseTo(3, 5);
     expect(windSpeedText(Math.hypot(-2.391375, -1.811445))).toBe('22');
-  });
-});
-
-describe('MountedName', () => {
-  test('reads the SingleCannon description and shows for 2000 ms', () => {
-    expect(weaponName('SingleCannon')).toBe('G1 SINGLE CANNON');
-    expect(weaponName(null)).toBe('');
-    expect(mountedNameVisible(1999, 2000)).toBe(true);
-    expect(mountedNameVisible(2000, 2000)).toBe(false);
-    expect(mountedNameVisible(0, undefined)).toBe(false);
   });
 });
 

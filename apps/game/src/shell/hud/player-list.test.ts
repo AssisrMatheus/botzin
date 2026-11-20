@@ -5,7 +5,6 @@ import { describe, expect, test } from 'bun:test';
 import type { PlayerListClient } from './player-list.ts';
 
 import {
-  borderPieces,
   playerListRows,
   playerListSame,
   stripMlControlChars
@@ -124,50 +123,5 @@ describe('player list change detection', () => {
       playerListSame(hud(base), hud([base[0], { ...base[1], numPlayers: 1 }]))
     ).toBe(false);
     expect(playerListSame(hud(base), hud(base, false))).toBe(false);
-  });
-});
-
-describe('border pieces', () => {
-  test('a 160x190 control: corners 1:1, edges stretched between them (`GuiBitmapBorderCtrl::onRender`)', () => {
-    const pieces = borderPieces(160, 190);
-
-    expect(pieces[0].destination).toEqual({
-      height: 1,
-      left: 0,
-      top: 0,
-      width: 9
-    });
-    expect(pieces[1].destination).toEqual({
-      height: 1,
-      left: 158,
-      top: 0,
-      width: 2
-    });
-    // The top edge runs between the corners; its source loses one pixel at each end.
-    expect(pieces[2].destination).toEqual({
-      height: 1,
-      left: 9,
-      top: 0,
-      width: 149
-    });
-    expect(pieces[2].source).toEqual({
-      height: 1,
-      left: 14,
-      top: 1,
-      width: 7
-    });
-    // The bottom row is 8 high at the bottom of the control.
-    expect(pieces[6].destination).toEqual({
-      height: 8,
-      left: 4,
-      top: 182,
-      width: 148
-    });
-    expect(pieces[7].destination).toEqual({
-      height: 8,
-      left: 152,
-      top: 182,
-      width: 8
-    });
   });
 });

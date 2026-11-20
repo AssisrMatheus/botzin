@@ -28,6 +28,10 @@ with the app; per-frame allocation in port code may not).
 
 ## Notes / evidence
 
+- **Superseded in part by T-413 (2026-11-19).** The DOM side of the HUD moved to `@botzin/ui` elements on HUD events
+  (ADR 0040, [`../../specs/ui/hud.md`](../../specs/ui/hud.md)); the canvas overlays this task covers (wind arrow, radar,
+  nameplates, labels) are unchanged and keep drawing in the 4:3 box. T-415 closes what this note makes obsolete.
+
 - Write paths (this task only; other T-314 children hold the rest of `apps/game/src`):
   - `apps/game/src/scenes/match/hud/wind-arrow.ts`
   - `apps/game/src/scenes/match/hud/wind-arrow-pose.ts`

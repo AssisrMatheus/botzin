@@ -1,9 +1,9 @@
 # UI behaviours
 
 > **Status:** Built (T-407, T-408). `packages/ui-behaviours` (`@botzin/ui-behaviours`), checked by the colocated
-> `bun test` files beside the pure modules. No component uses it yet: the HUD wires it in T-413. How the Classic HUD's
-> scale treats the zoom keys waits on the owner ([ADR 0035](../../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md)
-> Decision 4).
+> `bun test` files beside the pure modules. The match HUD wires it (T-413, [`hud.md`](hud.md#layout)): a Classic scale
+> layer with the frame fit as its base, every element anchored to the layer, and the zoom keys stepping the multiplier
+> (option B of [ADR 0035](../../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md) Decision 4, owner 2026-11-19).
 
 Shareable behaviours for the shell's DOM UI: anchoring an element to the anchor layer (the window) or to another
 element, dragging it, windowing (stacking, focus, lock, collapse, close, persistence) and scaling (DPI, browser zoom,

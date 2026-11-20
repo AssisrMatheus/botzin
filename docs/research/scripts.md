@@ -518,3 +518,26 @@ is `vendor/Torque-Marble-Blast-Gold/example/`, `TGE14:` is `vendor/tge14/$HWNDPA
 | 157 | `base/server/weapons/teleportgun.cs`         | game-specific  | none (closest content: `MBG:marble/server/scripts/powerups.cs`)              | 0.19 | 0.19 | 997 / 972 / 187              | fn 0/3; obj 0/7; stock weapon datablock pattern, all names new                   |
 | 158 | `base/server/weapons/vulcangun.cs`           | game-specific  | none (closest content: `TGE14:demo/server/scripts/crossbow.cs`)              | 0.16 | 0.62 | 818 / 3129 / 508             | fn 0/1; obj 0/9; stock weapon datablock pattern, all names new                   |
 | 159 | `base/server/weapons/wallpistol.cs`          | game-specific  | none (closest content: `TGE14:demo/server/scripts/crossbow.cs`)              | 0.18 | 0.57 | 994 / 3129 / 570             | fn 0/3; obj 0/10; stock weapon datablock pattern, all names new                  |
+
+## Running a script in the original, and its screenshots (T-417)
+
+Found while capturing the HUD states T-409 lacked (T-417, 2026-11-19; every step and change in
+`work/t-417/frames/provenance.md`); copied here by T-413.
+
+- **`-prefs <file>` and `exec` run no top-level calls.** `exec(file, noCalls = 1, journal)` loads the file's functions
+  but skips its top-level statements, so a script passed as prefs or executed that way defines functions nobody calls
+  (`work/t-417/run/first`: no `T417` line in the console log).
+- **A loose script under `base/` is not read.** `loadDir` skips plain `.cs` files because `isSecureBuild()` returns 1
+  (as T-020 found for the compile harness, [Compile harness](#compile-harness-t-020-2026-10-30)); only the scripts the
+  game compiled into its packs run.
+- **What works: `Con::evaluate` from a debugger at the first match tick.** Under winedbg's gdbserver, one temporary
+  breakpoint at `ShapeBase::processTick` (`bin:0x4cd830`) after the console's `All players ready` marker, then inferior
+  calls to `Con::getReturnBuffer` (`bin:0x40f817`, to place the script's bytes) and `Con::evaluate` (`bin:0x4020e0`),
+  then `continue` (T-229's route, `work/t-229/run.py`). A script injected at the menu waits forever: `processTick` never
+  fires outside a match. The script may call only the game's own functions (`clientCmdSetGameScore`,
+  `clientCmdSetTurnClock`, `onChatMessage`, `mouseTrigger`, `MessageHud.open`, …); mouse fire charges only with an
+  equipped weapon (T-169's equip step: `SingleCannon.equipPlayer`, then `equipItem`).
+- **The in-game `screenShot()` stamps its frame.** It writes a date and version line at the bottom right
+  (`19/11/2026 17:29:37 (...) - v 1.17`, x 575 to 800, y 588 to 600 of an 800x600 frame), so its output is never a
+  reference. Reference frames are grabs of the game's window from X (`import -window <id>`, 8-bit RGB, no resize or
+  colour conversion), checked for the stamp's near-white pixels in that box.

@@ -28,6 +28,12 @@ with the app; per-frame allocation in port code may not).
 
 ## Notes / evidence
 
+- **Superseded in part by T-413 (2026-11-19).** The Classic HUD whose per-tick text this task made allocation-free (the
+  turn clock's `createClockText`, the bitmap chat, the player list, the tray) is replaced by `@botzin/ui` elements fed by
+  HUD events (ADR 0040, [`../../specs/ui/hud.md`](../../specs/ui/hud.md)); no HUD element reads a per-tick value now.
+  The debug panel's live text and the match feed's scratch (`match-hud-feed.ts`) remain as this task left them; T-415
+  closes what this note makes obsolete.
+
 - Write paths (this task only; other T-314 children hold the rest of `apps/game/src`):
   - `apps/game/src/shell/`
   - `apps/game/src/match/ (except interpolation.ts)`

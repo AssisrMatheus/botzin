@@ -63,6 +63,10 @@ parser.
   <div class="hud">             CSS zoom + container; pointer-events none at the root
     <section class="panel">     pointer-events auto
     <div class="overlay">       status: loading, unsupported, error
+  <div class="classic-hud">     the Classic overlays: lag icon, crosshair, wind speed, prints (4:3 box, bitmaps, dev)
+  <div class="match-hud">       the match HUD's 4:3 box (T-413)
+    <div data-ui-scale-layer>   the Classic scale layer: zoom = box / 800 x the user multiplier
+      <div data-game-ui data-anchor-layer>   GameRoot: the eleven `@botzin/ui` elements, each anchored at its site
 ```
 
 The canvas is a sibling of the HUD. The Solid HUD never draws into it, and the renderer never draws a control. World-anchored
@@ -73,16 +77,31 @@ things (labels, later bars and damage numbers) belong to the renderer and are dr
 `src/shell/game-bus.ts` is the single channel between the Solid HUD and the renderer (INV-DATA-001). It is created once per
 mount in the composition root `Game.tsx`, never at module level, so two shells never share state.
 
-| Part     | Rule                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State    | Plain data (`GameState`). Replaced, never mutated. Anything derivable (the HUD scale) is a selector, not a field.                                                                                                                                                                                                                                                                                           |
-| Actions  | `dispatch(action)` runs a pure, exhaustive reducer. The HUD writes settings (`hud/toggle-labels`, `hud/toggle-paused`, `hud/step-scale`). The viewport tracker writes `viewport/set`. The engine writes `renderer/loading`, `renderer/ready`, `renderer/failed`, and `assets/progress` (the loading scene's blocking-lane bytes; state `loading` holds the share, 0 to 1, which only moves forward, T-364). |
-| Events   | `emit(event)` / `onEvent` for one-shots: `scene/reset` (HUD to renderer), `object/lap` (renderer to HUD).                                                                                                                                                                                                                                                                                                   |
-| Solid    | `createBusSignal(bus, selector)` (`bus-signals.ts`): one signal per selected value, fed by one bus subscription that ends with its owner. This is the only way state reaches components. No `window` global.                                                                                                                                                                                                |
-| Renderer | `renderer-binding.ts` subscribes to the bus and calls a small `RendererPort` (`setLabelsVisible`, `setPaused`, `reset`). It imports no three.js.                                                                                                                                                                                                                                                            |
+| Part     | Rule                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State    | Plain data (`GameState`). Replaced, never mutated. Anything derivable (the HUD scale) is a selector, not a field.                                                                                                                                                                                                                                                                                              |
+| Actions  | `dispatch(action)` runs a pure, exhaustive reducer. The HUD writes settings (`hud/toggle-labels`, `hud/toggle-paused`, `hud/step-scale`). The viewport tracker writes `viewport/set`. The engine writes `renderer/loading`, `renderer/ready`, `renderer/failed`, and `assets/progress` (the loading scene's blocking-lane bytes; state `loading` holds the share, 0 to 1, which only moves forward, T-364).    |
+| Events   | `emit(event)` / `onEvent` for one-shots: `scene/reset` (HUD to renderer), `object/lap` (renderer to HUD), and the HUD events the sim glue derives (`power/charge-start`, `power/charge-end`, `clock/set`, `weapon/name-shown`, `motd/broadcast`; [ADR 0040](../../adr/0040-hud-events-between-sim-glue-and-ui.md), [`../ui/hud.md`](../ui/hud.md#events)). A sender may reuse an event object; listeners copy. |
+| Solid    | `createBusSignal(bus, selector)` (`bus-signals.ts`): one signal per selected value, fed by one bus subscription that ends with its owner. This is the only way state reaches components. `onBusEvent(bus, type, listener)` listens to one event type for the owner's life. No `window` global.                                                                                                                 |
+| Renderer | `renderer-binding.ts` subscribes to the bus and calls a small `RendererPort` (`setLabelsVisible`, `setPaused`, `reset`). It imports no three.js.                                                                                                                                                                                                                                                               |
 
-Per-frame values never cross the bus. Only UI-boundary state does (status, backend, viewport, settings). The `?debug`
-test seam (`window.botzin`) is not a second channel: it is read by the browser test only and never by the HUD.
+Per-frame values never cross the bus. Only UI-boundary state does (status, backend, viewport, settings, the match's
+drawn values). The per-tick values (`bus.live`, `subscribeLive`, T-331) serve the debug panel only; no match HUD element
+reads them (T-413). The `?debug` test seam (`window.botzin`) is not a second channel: it is read by the browser test
+only and never by the HUD.
+
+## The match HUD
+
+The in-match HUD is the eleven elements of `@botzin/ui` ([`../ui/hud.md`](../ui/hud.md), T-413): `shell/match-hud/`
+holds one container per element, the Classic scale layer (`MatchHud.tsx`) and the anchor placements (`hud-layout.ts`).
+`Hud.tsx` mounts it after the Classic overlays, so it draws over them as the original's bars draw over its prints. It
+mounts with the match and its containers with it; every listener ends with it. The overlays it does not cover stay in
+`shell/hud/` (`ClassicHud.tsx`, `PureClassicHud.tsx`): the lag icon and crosshair (original bitmaps from the dev route),
+the wind speed and unit (bitmap fonts), the centre and bottom prints, and the markers of the canvas radar and wind arrow.
+The removed pieces (the bitmap bars, balance, charge, broadcast, clock, aim boxes, weapon name, tray, chat window and
+line, player list) took their styles (`.classic-slot`, `.chat-*`), their bitmaps (`top`, `bottom`, `powerbar`,
+`equilibrioprogress`, `hudfill`, `playerlistHudBorderArray`, the weapons' `_n` and `_d`, all off the dev route) and
+their layout rules and tests with them.
 
 The HUD is container and presentational: `Hud.tsx` reads the bus and turns clicks into actions, `PureHud.tsx` takes
 props and returns markup, so it renders from a literal props object.
@@ -105,7 +124,10 @@ setup guide does, because `@astrojs/solid-js` 7 supports Solid 1 only ([ADR 0034
 - `bun test` compiles `.tsx` with `@solidjs/compiler` in the shared server preload (`apps/game/bunfig.toml` names
   `@botzin/ui-testing/preload-server`, T-412, [UI testing](../ui/testing.md#the-shared-setup)). Tests run under Bun's
   `node` export condition, which picks Solid's server builds, so the preload compiles for that renderer (`ssr`, no
-  hydration markers) and a markup test calls `renderToString`.
+  hydration markers) and a markup test calls `renderToString`. The match HUD containers' tests (`*.dom.test.tsx`)
+  mount `@botzin/ui` elements and read the DOM through tweens, so they run on the DOM preload instead
+  (`apps/game/bunfig.dom.toml`): the `test` script runs `bun test src` without them, then
+  `bun --config=bunfig.dom.toml test .dom.test.tsx` (`test:dom` alone).
 - Lint: `@botzin/eslint-config/solid`, `eslint-plugin-solid`'s `v2` preset over `*.tsx`.
 
 ## Canvas sizing
@@ -152,6 +174,14 @@ What `zoom` does not do, and the two substitutions that make up for it (odinlite
 
 The panel is authored 40 units wide, so it measures `320 x scale` real pixels. That is the assertion the browser
 test makes at each viewport.
+
+This rule scales the debug panel. The match HUD has its own layer (T-413, [ADR 0035](../../adr/0035-ui-scale-dpi-zoom-and-the-classic-frame.md)):
+`createUiScale` with base `frameFit(stage).scale` (box / 800, ADR 0023) times the same user multiplier
+(`settings.userScale`), as `zoom` on a layer of `layerUnits(box, scale)` units inside the 4:3 box. While it is up, Ctrl
+or Cmd with `+`, `-`, `0` and Ctrl with the wheel step that multiplier (`hud/step-scale` with direction 1, -1 or 0 for
+back to 1; option B of ADR 0035 Decision 4), instead of zooming the page. The canvas HUD (radar, wind compass, plates)
+still follows the 4:3 box alone, so at a multiplier other than 1 it keeps its size while the DOM elements grow
+(follow-up: it reads `readUiScale` on the layer, ADR 0035 Decision 5).
 
 Differences from odinlite: its HUD scale is only a user setting. Here the fitted scale follows the window, so the
 HUD stays the same share of the screen from 960x540 up, and the user multiplier sits on top. A shell with no menus
@@ -206,12 +236,14 @@ returns the mesh and the height of the highest sample, and `demo-terrain.ts` no 
 
 ## Tests
 
-| Where                                                | What                                                                                                                                        |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/shell/hud-scale.test.ts`                        | The scale rule, snapping, clamping, user multiplier                                                                                         |
-| `src/shell/game-bus.test.ts`                         | Drives the bus: HUD actions reach a fake renderer port, renderer actions reach the HUD selectors and markup, events, isolation of two buses |
-| `src/shell/viewport.test.ts`, `renderer/*.test.ts`   | Device-pixel sizing, the demo path, the frame probe                                                                                         |
-| `e2e/run.ts` (`pnpm --filter @botzin/game test:e2e`) | Builds, serves `astro preview` and `astro dev`, and drives Chrome through agent-browser: the six checks listed at the top of the file       |
+| Where                                                | What                                                                                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/shell/hud-scale.test.ts`                        | The scale rule, snapping, clamping, user multiplier                                                                                                                |
+| `src/shell/game-bus.test.ts`                         | Drives the bus: HUD actions reach a fake renderer port, renderer actions reach the HUD selectors and markup, events, isolation of two buses                        |
+| `src/shell/match-hud/*.dom.test.tsx`                 | Each match HUD container on a real bus: state and HUD events in, the element's DOM at the start, middle and end of each tween; the layer's anchoring and zoom keys |
+| `src/scenes/match/hud-events.test.ts`                | The HUD events: one per change of the charge, the clock and the weapon name, none per tick                                                                         |
+| `src/shell/viewport.test.ts`, `renderer/*.test.ts`   | Device-pixel sizing, the demo path, the frame probe                                                                                                                |
+| `e2e/run.ts` (`pnpm --filter @botzin/game test:e2e`) | Builds, serves `astro preview` and `astro dev`, and drives Chrome through agent-browser: the six checks listed at the top of the file                              |
 
 On Linux the browser runs headed on a virtual display (agent-browser starts Xvfb) because WebGPU finds no adapter
 under Wayland; `BOTZIN_HEADLESS` keeps the caller's display.
@@ -645,6 +677,8 @@ original: [`research/sky-water.md`](../../research/sky-water.md)). Both are `Mes
 - `apps/game/src/shell/` the shell: store, bus, Solid HUD, viewport
 - `apps/game/src/pages/_game-mount.ts` mounts the shell into the game page (T-406)
 - `apps/game/bunfig.toml` Solid's compiler for `bun test`, through the shared server preload (T-406, T-412)
+- `apps/game/bunfig.dom.toml` the DOM preload for the match HUD containers' tests (T-413)
+- `apps/game/src/scenes/match/match-hud-feed.ts` the match feed, which emits the HUD events (T-413)
 - `apps/game/src/pages/_page-params.ts` the one read of the page URL into params
 - `apps/game/src/pages/_page.ts` the page's capabilities: reload, share a room, write the scene, page hide
 - `apps/game/src/scenes/match/hud/world-labels.ts` world-anchored labels (moved by T-388)

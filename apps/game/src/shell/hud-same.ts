@@ -58,7 +58,11 @@ const trayDrawn = (previous: MatchHud, next: MatchHud) =>
   previous.tray === next.tray ||
   (previous.tray.length === next.tray.length && traySlotsSame(previous, next));
 
-/** True when neither match changes what the Classic HUD draws (`PureClassicHud` reads exactly these values), except the turn clock, which its own control (`ClassicClock`) follows. */
+/**
+ * True when neither match changes what the Classic HUD draws from the bus state: the overlays (`PureClassicHud`) and the
+ * match HUD's containers (`shell/match-hud/`, T-413). The turn clock and the charge are not compared: they reach the HUD
+ * as events (`clock/set`, `power/charge-start`, `power/charge-end`, ADR 0040), never as state.
+ */
 export const classicSame = (
   previous: MatchHud | null,
   next: MatchHud | null
@@ -77,13 +81,12 @@ export const classicSame = (
       degrees(previous.pitch) === degrees(next.pitch)) &&
     (previous.yaw === next.yaw ||
       degrees(previous.yaw) === degrees(next.yaw)) &&
-    previous.power === next.power &&
     previous.windSpeed === next.windSpeed &&
     previous.windDirection[0] === next.windDirection[0] &&
     previous.windDirection[1] === next.windDirection[1] &&
     previous.windDirection[2] === next.windDirection[2] &&
     previous.weapon === next.weapon &&
-    // `mountedNameVisible` inline (a double argument per call otherwise, T-331).
+    // Whether `MountedName` shows (`simMs < weaponNameUntilMs`), inline: a call with `simMs` is a double argument (T-331).
     (previous.weaponNameUntilMs !== undefined &&
       previous.simMs < previous.weaponNameUntilMs) ===
       (next.weaponNameUntilMs !== undefined &&

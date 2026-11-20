@@ -580,7 +580,8 @@ manifests and a release index; `check-bundles` validates schemas, dependencies, 
 to `work/cdn/assets` and accept `--version <dated>` (`year-month-day-hour.min.sec`, local time, no zero padding, e.g. `2026-11-17-22.4.9`); bundling
 defaults to the current local time, checking defaults to the newest version by its numbers (never as text). An existing version is refused, and verified unchanged bundles point to an
 older version. Releases are staged and checked before an atomic rename; `dev` is reserved for the development server
-and is never a release or a reuse source. Inputs are the asset plan and `work/converted`; run the pack first.
+and is never a release or a reuse source. Inputs are the asset plan and `work/converted`; run the pack first, and
+`atlas` too: the `ui/atlases` bundle (the UI's icon atlases, image and manifest each, T-413) is required.
 
 `pnpm --filter @botzin/asset-pack start atlas [--out <dir>]` (T-416) builds the UI icon atlases: reads `packages/design-system/src/atlases.json`, crops each member from its original image (language copy `work/lang/en-us`, then `work/assets`), turns a member's `keyOut` colour transparent, shelf-packs with a 1 px gutter (tallest first, then name: same inputs, same bytes) and writes `client/ui/atlas/<atlas>.webp` (lossless) and `<atlas>.json` (`{ size, cells }`) under `work/converted`. It decodes each atlas back and compares every cell pixel for pixel; a missing source or a crop outside its image fails naming the member. Output lines: one per atlas, then `PASS asset-pack atlas: ...`.
 

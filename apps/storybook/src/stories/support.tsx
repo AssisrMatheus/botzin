@@ -2,6 +2,10 @@
 // Shared story helpers: a labelled row for galleries of variants, and the classes that force a pseudo-class state.
 import type { JSX } from '@solidjs/web';
 
+import { AtlasesContext } from '@botzin/ui/atlases';
+
+import { placeholderAtlas } from '../fixtures/placeholder-atlas.ts';
+
 /**
  * Forces the button's hover face without a pointer: the same utility `Button` applies behind `hover:`
  * (`button.recipe.ts`), so the story shows the state the component ships, never a copy of it.
@@ -37,5 +41,27 @@ export function Row(props: {
       </span>
       <div class="flex flex-wrap items-center gap-4">{props.children}</div>
     </div>
+  );
+}
+
+/** The placeholder atlases, as the HUD elements read them (`AtlasesContext`); generated, never the original's art. */
+const PLACEHOLDER_ATLASES = {
+  general: placeholderAtlas('general'),
+  weapons: placeholderAtlas('weapons')
+};
+
+/**
+ * Provides the placeholder atlases to a HUD element's story, as the game provides the real ones.
+ * @param props the story's content
+ * @param props.children the content
+ * @returns the content with the atlases in context
+ */
+export function WithPlaceholderAtlases(props: {
+  readonly children: JSX.Element;
+}) {
+  return (
+    <AtlasesContext value={PLACEHOLDER_ATLASES}>
+      {props.children}
+    </AtlasesContext>
   );
 }

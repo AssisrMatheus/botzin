@@ -14,6 +14,7 @@
 @import '@botzin/design-system/theme.css';
 @import '@botzin/ui-behaviours/anchor.css';
 @import '@botzin/ui-behaviours/scale.css';
+@import './fonts.css';
 
 @plugin '@tailwindcss/typography';
 /* `class`: only `form-*` classes style a field; no base rule restyles every input on the page. */

@@ -15,6 +15,17 @@ import {
   gaugeRecipe,
   gaugeTrackRecipe
 } from './gauge/gauge.recipe.ts';
+import { aimDirectionRecipe } from './hud/aim-direction/aim-direction.recipe.ts';
+import { chatInputRecipe } from './hud/chat-input/chat-input.recipe.ts';
+import { chatWindowRecipe } from './hud/chat-window/chat-window.recipe.ts';
+import { gameLeaderboardRecipe } from './hud/game-leaderboard/game-leaderboard.recipe.ts';
+import { inventorySlotRecipe } from './hud/inventory-slot/inventory-slot.recipe.ts';
+import { inventoryRecipe } from './hud/inventory/inventory.recipe.ts';
+import { motdAreaRecipe } from './hud/motd-area/motd-area.recipe.ts';
+import { powerBarRecipe } from './hud/power-bar/power-bar.recipe.ts';
+import { roundTimerRecipe } from './hud/round-timer/round-timer.recipe.ts';
+import { scoreRecipe } from './hud/score/score.recipe.ts';
+import { teamBalanceRecipe } from './hud/team-balance/team-balance.recipe.ts';
 import { iconRecipe } from './icon/icon.recipe.ts';
 import { SEMANTIC_CSS, SYNTHETIC_CSS } from './lib/theme-source.ts';
 import { TYPOGRAPHY_ROLES } from './lib/typography.ts';
@@ -27,19 +38,30 @@ import { troughRecipe } from './trough/trough.recipe.ts';
 
 /** Every block recipe, by name. */
 const RECIPES = {
+  aimDirection: aimDirectionRecipe,
   bar: barRecipe,
   button: buttonRecipe,
+  chatInput: chatInputRecipe,
+  chatWindow: chatWindowRecipe,
   display: displayRecipe,
   divider: dividerRecipe,
   frame: frameRecipe,
+  gameLeaderboard: gameLeaderboardRecipe,
   gauge: gaugeRecipe,
   gaugeFill: gaugeFillRecipe,
   gaugeFillPaint: gaugeFillPaintRecipe,
   gaugeTrack: gaugeTrackRecipe,
   icon: iconRecipe,
+  inventory: inventoryRecipe,
+  inventorySlot: inventorySlotRecipe,
+  motdArea: motdAreaRecipe,
   panel: panelRecipe,
+  powerBar: powerBarRecipe,
   root: rootRecipe,
+  roundTimer: roundTimerRecipe,
+  score: scoreRecipe,
   slot: slotRecipe,
+  teamBalance: teamBalanceRecipe,
   text: textRecipe,
   trough: troughRecipe
 } as const;
@@ -85,7 +107,7 @@ describe('recipes', () => {
       )
     );
     const files = [...new Bun.Glob('**/*.recipe.ts').scanSync(import.meta.dir)];
-    expect(files.length).toBe(12);
+    expect(files.length).toBe(23);
     for (const file of files) {
       const source = readFileSync(join(import.meta.dir, file), 'utf8');
       for (const token of tokensOf(source)) {

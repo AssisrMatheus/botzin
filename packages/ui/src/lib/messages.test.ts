@@ -52,8 +52,11 @@ const placeholders = (text: string): readonly string[] =>
  */
 const say = (text: string) => () => text;
 
-/** Stand-in messages, as a story or a test provides them. */
+/** Stand-in messages, as a story or a test provides them: each key says itself, except the three the test reads. */
 const stub: UiMessages = {
+  ...(Object.fromEntries(
+    Object.keys(UI_MESSAGE_PLACEHOLDERS).map((key) => [key, say(key)])
+  ) as unknown as UiMessages),
   port_debug_hud_larger: say('Larger HUD'),
   port_debug_hud_scale: say('HUD scale'),
   port_debug_hud_smaller: say('Smaller HUD')

@@ -29,7 +29,7 @@ pub const SPEC: &str = "packages/design-system/src/atlases.json";
 /// Transparent pixels between neighbouring cells, so smooth sampling at a cell's edge never reads another icon.
 pub const GUTTER: u32 = 1;
 /// Output folder under the output root.
-pub const OUT_DIR: [&str; 3] = ["client", "ui", "atlas"];
+pub const OUT_DIR: [&str; 3] = crate::bundles::UI_ATLAS_DIR;
 /// The prefix of a manifest `source` that names the language copy; the rest is a `base/...` path inside it.
 const LANG_PREFIX: &str = "lang/en-us/";
 

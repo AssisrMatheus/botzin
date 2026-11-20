@@ -87,6 +87,8 @@ export type Value = {
 const TOP = 'originals/game/lang/en-us/base/client/ui/menu/hud/top.png';
 const BOTTOM = 'originals/game/lang/en-us/base/client/ui/menu/hud/bottom.png';
 const FRAME = 'work/t-175/a800-turn.png';
+/** The native 800x600 frames of the states `a800-turn.png` lacks (T-417, `work/t-417/frames/provenance.md`). */
+const T417 = 'work/t-417/frames/';
 const BOTTOM_Y = 529;
 
 /** A crop of `top.png` (the bitmap sits at 0,0, so frame units equal its pixels). */
@@ -99,6 +101,14 @@ const bottom = ([x, y, w, h]: Rect): SourceCrop => ({
 });
 /** A crop of the native 800x600 capture of the original. */
 const frame = (rect: Rect): SourceCrop => ({ path: FRAME, rect, scale: 1 });
+/** A crop of one of T-417's native 800x600 frames. */
+const t417 = (file: string, rect: Rect): SourceCrop => ({
+  path: T417 + file,
+  rect,
+  scale: 1
+});
+/** The world behind a scrim or above a bar: left out of a comparison, as the frames' maps differ. */
+const WORLD = 'the world shows through or around it (the frames differ in map)';
 
 /** The recipe of a component's metal bar: its `-bg` token. */
 const surface = (
@@ -218,6 +228,12 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: frame([0, 547, 106, 53]),
         state: 'angle 0.0, direction 180.0'
+      },
+      {
+        id: 'aim-dressed',
+        masks: [],
+        source: t417('hud-dressed.png', [0, 547, 106, 53]),
+        state: 'angle 0.0, direction 180.0 (hud-dressed)'
       }
     ],
     values: [
@@ -290,6 +306,12 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: frame([0, 529, 800, 18]),
         state: 'closed'
+      },
+      {
+        id: 'chat-input-open',
+        masks: [],
+        source: t417('chat-input-open.png', [0, 529, 800, 18]),
+        state: 'open to everyone: "ALL:" and the typed "hello team"'
       }
     ],
     values: [
@@ -327,6 +349,18 @@ export const GAME_COMPONENTS = {
         ],
         source: frame([19, 445, 435, 80]),
         state: 'two lines: "Welcome Player.", "Player Started The Game!"'
+      },
+      {
+        id: 'chat-window-dressed',
+        masks: [{ reason: WORLD, rect: [20, 446, 433, 78] }],
+        source: t417('hud-dressed.png', [19, 445, 435, 80]),
+        state: 'colour codes 1 to 5, "Chat colour code N"'
+      },
+      {
+        id: 'chat-window-open',
+        masks: [{ reason: WORLD, rect: [20, 446, 433, 78] }],
+        source: t417('chat-input-open.png', [19, 445, 435, 80]),
+        state: 'colour codes 2 to 6, "Chat colour code N"'
       }
     ],
     values: [
@@ -387,6 +421,13 @@ export const GAME_COMPONENTS = {
         source: frame([0, 39, 160, 190]),
         state:
           'one row "@Player 0 1" (team 2, white), header "Name Points Botz"'
+      },
+      {
+        id: 'leaderboard-dressed',
+        masks: [{ reason: WORLD, rect: [1, 40, 158, 181] }],
+        source: t417('hud-dressed.png', [0, 39, 160, 190]),
+        state:
+          'twelve rows, nine shown; team 1 (red) rows Ana, Carla, Eva, Gil, Iris'
       }
     ],
     values: [
@@ -436,6 +477,18 @@ export const GAME_COMPONENTS = {
         source: frame([448, 513, 352, 87]),
         state:
           'slot 1 holds SingleCannon with 100 rounds, not mounted; no weapon name shown'
+      },
+      {
+        id: 'inventory-mounted',
+        masks: [
+          {
+            reason:
+              'the world shows above the bar, where the weapon name appears',
+            rect: [448, 513, 352, 16]
+          }
+        ],
+        source: t417('turn-running-mounted-slot.png', [448, 513, 352, 87]),
+        state: 'slot 1 SingleCannon 100 idle, slot 2 SingleCannon 5 mounted'
       }
     ],
     values: [
@@ -522,6 +575,12 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: frame([456, 552, 34, 41]),
         state: 'slot 1: SingleCannon, 100 rounds, not mounted'
+      },
+      {
+        id: 'inventory-slot-mounted-hud',
+        masks: [],
+        source: t417('turn-running-mounted-slot.png', [490, 552, 34, 41]),
+        state: 'slot 2 (the second pitch): SingleCannon, 5 rounds, mounted'
       }
     ],
     values: [
@@ -571,6 +630,12 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: frame([319, 0, 367, 40]),
         state: 'match start, no broadcast line'
+      },
+      {
+        id: 'motd-dressed',
+        masks: [],
+        source: t417('hud-dressed.png', [319, 0, 367, 40]),
+        state: 'one broadcast line: "Welcome to Botzin - good luck"'
       }
     ],
     values: [
@@ -650,6 +715,18 @@ export const GAME_COMPONENTS = {
           scale: 1
         },
         state: 'fill only, power 1 (the GuiChargeProgressCtrl bitmap)'
+      },
+      {
+        id: 'power-bar-charging',
+        masks: [],
+        source: t417('power-charging-0.5.png', [106, 547, 342, 53]),
+        state: 'charging: fill 0.53 of the 320 units (measured)'
+      },
+      {
+        id: 'power-bar-full',
+        masks: [],
+        source: t417('power-full-1.0.png', [106, 547, 342, 53]),
+        state: 'charged to 1'
       }
     ],
     values: []
@@ -692,6 +769,18 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: frame([686, 0, 114, 40]),
         state: 'turn not running: "00"'
+      },
+      {
+        id: 'round-timer-running',
+        masks: [],
+        source: t417('turn-running-mounted-slot.png', [686, 0, 114, 40]),
+        state: 'turn running, the natural clock at "11 s"'
+      },
+      {
+        id: 'round-timer-dressed',
+        masks: [],
+        source: t417('hud-dressed.png', [686, 0, 114, 40]),
+        state: 'clock set to 15 s (`clientCmdSetTurnClock(15000)`)'
       }
     ],
     values: [
@@ -755,6 +844,12 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: frame([0, 0, 161, 40]),
         state: 'match start, scores 0 and 0'
+      },
+      {
+        id: 'score-dressed',
+        masks: [],
+        source: t417('hud-dressed.png', [0, 0, 161, 40]),
+        state: 'scores 12 and 34'
       }
     ],
     values: [
@@ -834,6 +929,12 @@ export const GAME_COMPONENTS = {
         masks: [],
         source: frame([161, 0, 158, 40]),
         state: 'match start, no score: fill at 0.5'
+      },
+      {
+        id: 'team-balance-dressed',
+        masks: [],
+        source: t417('hud-dressed.png', [161, 0, 158, 40]),
+        state: 'balance 0.26 (12 of 46)'
       }
     ],
     values: []
@@ -844,26 +945,11 @@ export const GAME_COMPONENTS = {
 export type GameComponentName = keyof typeof GAME_COMPONENTS;
 
 /**
- * States no saved frame of the original shows, so no reference exists yet; each needs a capture (native 800x600,
- * `work/t-175`'s launch recipe) before its snapshot can run.
+ * States no saved frame of the original shows, so no reference exists yet; each would need a capture (native 800x600,
+ * `work/t-175`'s or `work/t-417`'s launch recipe) before its snapshot can run. T-417 captured all nine T-409 listed
+ * (`work/t-417/frames/`, T-413 added them above); none is missing now.
  */
 export const MISSING_REFERENCES: readonly {
   readonly component: GameComponentName;
   readonly state: string;
-}[] = [
-  {
-    component: 'PowerBar',
-    state: 'charging: power 0.5 and 1 in the HUD (only the fill bitmap exists)'
-  },
-  {
-    component: 'InventorySlot',
-    state: 'mounted slot in the HUD with its number and ammo'
-  },
-  { component: 'Score', state: 'non-zero scores, two digits' },
-  { component: 'TeamBalance', state: 'a balance other than 0.5' },
-  { component: 'MOTDArea', state: 'a broadcast line' },
-  { component: 'RoundTimer', state: 'turn running (e.g. 15)' },
-  { component: 'GameLeaderboard', state: 'a team-1 (red) row and a full list' },
-  { component: 'ChatWindow', state: 'lines in each colour code 1 to 6' },
-  { component: 'ChatInput', state: 'open, with a prompt and typed text' }
-];
+}[] = [];

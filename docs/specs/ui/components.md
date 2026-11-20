@@ -3,8 +3,9 @@
 > **Status:** Built (T-410). `packages/ui` (`@botzin/ui`): pure Solid 2 components on ui-sdk and cva, styled only by
 > the `game` tokens, with the shared building blocks of the design system and one example, checked by the colocated
 > `bun test` files, lint and typecheck; the app's global stylesheet wires Tailwind, ui-sdk, the tokens and the
-> behaviours into `apps/game` without changing the legacy HUD. The eleven HUD elements are T-413's; stories are
-> T-411's, rendering tests T-412's. Decision record: [ADR 0037](../../adr/0037-ui-components-package.md).
+> behaviours into `apps/game`. The eleven HUD elements (T-413) are under `src/hud/` with their own page,
+> [`hud.md`](hud.md); stories are T-411's, rendering tests T-412's. Decision record:
+> [ADR 0037](../../adr/0037-ui-components-package.md).
 
 How a component of the shell's DOM UI is written. Read [`design-system.md`](design-system.md) for the tokens and
 [`behaviours.md`](behaviours.md) for anchoring, dragging and scaling; this page says how a component uses them.
@@ -175,7 +176,12 @@ Adding a key: add it to `packages/i18n` (both locales), then to `UiMessageInputs
   running there, and the owner's disposal cancels all. Call either from an effect's apply, `onSettled` or a handler.
 - **Compositor first.** Animate `translate`, `scale`, `opacity`; drive a moving part through a custom property read by
   `translate` (the gauge), never `width` or `left`.
-- **Loops** (`loop`, `alternate`) stay between the same two states: the ping-pong the power bar needs (T-413).
+- **Loops** (`loop`, `alternate`) stay between the same two states. The power bar does not loop: the original's charge
+  rises and holds at 1 ([`hud.md`](hud.md#powerbar)).
+- **Motion values** (`motion-value.ts`, T-413): a number at rest or a `Motion` `{ from, to, duration }`, the shape a HUD
+  event gives an element. `tweenValue(spec, write)` tweens a number an element shows as text (the turn clock), clamped
+  between the two states, on anime.js's JavaScript engine; `GaugeFill`'s `motion` prop tweens the fill from `from` to
+  `to` and paints `from` first, so the server's HTML and the mount agree. The next state cancels either.
 
 ## Server rendering and the client-leaf rule
 
@@ -231,12 +237,14 @@ Built layer order (checked in `dist/_astro/*.css`, T-410): `properties` (Tailwin
 
 ### Keeping the legacy shell as it is
 
-Until T-413 replaces it, the shell under `apps/game/src/shell/` and the canvas must look as they did. Every rule of the
-global stylesheet sits in a layer, and `shell.css` is unlayered. The last layer, `legacy-shell`, sets `all: revert` on
-`html`, `body`, `#game` and everything inside it except a game root and its subtree: on those elements every layered
+The shell's own DOM outside the match HUD (the debug panels, the status overlays, the Classic overlays of
+`shell/hud/`) and the canvas must look as they did. Every rule of the global stylesheet sits in a layer, and `shell.css`
+is unlayered. The last layer, `legacy-shell`, sets `all: revert` on `html`, `body`, `#game` and everything inside it
+except a game root and a UI scale layer (whose `zoom` `scale.css` sets, T-413) and their subtrees: on those elements every layered
 rule (Tailwind's preflight, `web.css`'s `color-scheme` and tag rules, accidental utility matches from scanning the app)
 rolls back to the browser's own styles, while `shell.css` and the three.js Inspector's unlayered `<style>` win as before.
-`all` does not touch custom properties, so the tokens stay readable. T-413 removes the layer with the legacy shell.
+`all` does not touch custom properties, so the tokens stay readable. T-413 moved the match HUD into `@botzin/ui` and
+kept the layer: it goes when the debug panels and the overlays move too.
 
 ## The example
 

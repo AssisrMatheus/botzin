@@ -11,3 +11,4 @@ Contracts for the shell's shared DOM UI packages (T-403).
 | [`components.md`](components.md)       | `@botzin/ui`: pure components on ui-sdk and cva, variants, tokens, localized text, animation, the app's global stylesheet                             |
 | [`storybook.md`](storybook.md)         | `@botzin/storybook`: Storybook for the components, CSF Next stories, globals, the manifest for agents, story snapshots                                |
 | [`testing.md`](testing.md)             | `@botzin/ui-testing`: the shared Bun test setup, colocated rendering and server-rendering tests, tween time, stories as Bun tests, coverage guard     |
+| [`hud.md`](hud.md)                     | The match HUD's eleven elements in `@botzin/ui`, their containers in the game, the HUD events, the Classic layer and the parity plan                  |

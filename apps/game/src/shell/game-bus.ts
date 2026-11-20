@@ -3,10 +3,12 @@
 // renderer and the viewport tracker write what they observe, and one-shot happenings are events.
 import type { TrayView, TurnPhase } from '@botzin/snapshot/types';
 
+import { stepUserScale } from '@botzin/ui-behaviours/scale';
+
 import type { Prints } from './hud/center-print.ts';
 
 import { matchSame } from './hud-same.ts';
-import { hudScale, stepUserScale } from './hud-scale.ts';
+import { hudScale } from './hud-scale.ts';
 
 /** Every way the state changes. */
 export type GameAction =
@@ -15,7 +17,8 @@ export type GameAction =
       readonly sceneTerrain: boolean;
       readonly type: 'renderer/ready';
     }
-  | { readonly direction: -1 | 1; readonly type: 'hud/step-scale' }
+  /** Steps the user's UI multiplier up, down, or back to 1 (`0`): the A-/A+ buttons and, in Classic, the zoom keys. */
+  | { readonly direction: -1 | 0 | 1; readonly type: 'hud/step-scale' }
   | {
       readonly loaded: number;
       readonly total: number;
@@ -34,8 +37,15 @@ export type GameAction =
   | { readonly type: 'hud/toggle-paused' }
   | { readonly type: 'viewport/set'; readonly viewport: Viewport };
 
-/** One-shot happenings; they never change state by themselves. */
+/**
+ * One-shot happenings; they never change state by themselves. The renderer, the scenes and the HUD containers emit and
+ * listen on the same bus. The HUD events (`clock/set`, `power/charge-start`, `power/charge-end`, `weapon/name-shown`,
+ * `motd/broadcast`) are the sim glue's report of a change, never a per-frame value: an element tweens between the
+ * states they name on its own clock (INV-UI-001, `docs/specs/ui/hud.md#events`, ADR 0040). A sender may reuse one event
+ * object, so a listener copies what it keeps.
+ */
 export type GameEvent =
+  | HudEvent
   | { readonly lap: number; readonly type: 'object/lap' }
   | { readonly type: 'scene/reset' };
 
@@ -78,6 +88,29 @@ export type GameState = {
 /** Renderer lifecycle as the DOM shows it. */
 export type GameStatus =
   'booting' | 'error' | 'loading' | 'ready' | 'unsupported';
+
+// spec: docs/specs/ui/hud.md#events
+/** The events the sim glue emits for the match HUD, and the HUD's own (`docs/specs/ui/hud.md#events`). */
+export type HudEvent =
+  /** The turn clock was set (`clientCmdSetTurnClock`): it counts down from `remainingMs`, or shows 0 when null. */
+  | {
+      readonly durationMs: number;
+      readonly from: number;
+      readonly to: number;
+      readonly type: 'power/charge-start';
+    }
+  /** A server broadcast line (`infoInGameBroadCastList.addText`); none is sent offline. */
+  | {
+      readonly holdMs: number;
+      readonly type: 'weapon/name-shown';
+      readonly weapon: string;
+    }
+  /** The charge started rising: from `from` to `to` (the clamp, 1) in `durationMs` at the sim's rate. */
+  | { readonly power: number; readonly type: 'power/charge-end' }
+  /** The charge rests at `power` (held at the clamp, released, emptied or never started). */
+  | { readonly remainingMs: null | number; readonly type: 'clock/set' }
+  /** The mounted weapon changed (`PlayGui::updateInv`): its name shows for `holdMs`. */
+  | { readonly text: string; readonly type: 'motd/broadcast' };
 
 /**
  * The match values that change on every simulation tick: the turn clock, the charge, the tick and the sim time. They

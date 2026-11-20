@@ -1,51 +1,13 @@
-// The in-match chat (T-176): the chat window, its message log and the message line, as `script:base/client/chatHud.cs`,
+// The in-match chat's rules (T-176): the message log and the message line, as `script:base/client/chatHud.cs`,
 // `messageHud.cs`, `ui/chatHud.gui` and the server's `message.cs` define them. Pure, so a Bun test states the numbers.
-// `script:` paths are under `work/scripts/decompiled/`; `lang:` is `work/t-005/game/lang/en-us.lng`.
-import type { Rect } from './classic-layout.ts';
-
-/** A rectangle from the `.gui` extents. */
-const rect = (left: number, top: number, width: number, height: number) =>
-  ({ height, left, top, width }) satisfies Rect;
-
-/** The controls of `script:base/client/ui/chatHud.gui` (800x600 root, `MainChatHud` `:58`, `MessageHud` `:1`). */
-export const CHAT_RECTS = {
-  /** `GuiBitmapCtrl` with `hudfill.png` inside it, `:75-83`: `position "1 1"`, `extent "433 78"`. */
-  fill: rect(1, 1, 433, 78),
-  /** `GuiControl(MessageHud_Frame)` `chatHud.gui:12-17`, and `MessageHud::open` `windowPos`/`windowExt` (`messageHud.cs:27-28`). */
-  frame: rect(103, 529, 694, 17),
-  /** `GuiTextCtrl(MessageHud_Text)` `:18-25`: `position "14 0"`. */
-  label: rect(14, 0, 0, 0),
-  /** `GuiMessageVectorCtrl(ChatHud)` `:119-136`: `position "1 1"`, `extent "435 16"` in `ChatScrollHud` (435x80, `:101-111`). */
-  list: rect(1, 1, 435, 16),
-  /** The scroll control's own extent, `ChatScrollHud` `:101-111`: `position "0 0"`, `extent "435 80"`. */
-  scroll: rect(0, 0, 435, 80),
-  /** `GuiControl(GuiChatProfile)` `chatHud.gui:58-66`: the window, `position "19 445"`, `extent "435 80"`. */
-  window: rect(19, 445, 435, 80)
-} as const;
-
-/** `MessageHud::open`'s `%offset = 6` (`messageHud.cs:11`). */
-export const EDIT_OFFSET = 6;
+// `script:` paths are under `work/scripts/decompiled/`; `lang:` is `work/t-005/game/lang/en-us.lng`. The log and the
+// line are drawn by `@botzin/ui`'s `ChatWindow` and `ChatInput` (T-413, `shell/match-hud/ChatContainer.tsx`).
 
 /** `GuiTextEditCtrl(MessageHud_Edit)` `maxLength = "120"` (`chatHud.gui:46-48`). */
 export const CHAT_MAX_LENGTH = 120;
 
 /** `$pref::HudMessageLogSize` (`script:base/client/defaults.cs:19`). */
 export const LOG_SIZE = 40;
-
-/**
- * The message line's edit rectangle inside the frame, as `MessageHud::open` sets it (`messageHud.cs:36-39`): `x = labelWidth +
- * 14 + 6`, `width = frameWidth - (labelWidth + 14) - 2 * 6`, `y = 1` (`MessageHud_Edit.position "0 1"`, `chatHud.gui:37-39`).
- */
-export const editRect = (labelWidth: number) => {
-  const labelExtent = labelWidth + 14;
-
-  return rect(
-    labelExtent + EDIT_OFFSET,
-    1,
-    CHAT_RECTS.frame.width - labelExtent - 2 * EDIT_OFFSET,
-    22
-  );
-};
 
 /**
  * `ChatHudMessageProfile`'s colour table (`script:base/client/ui/customProfiles.cs:41-52`): entry 0 is `fontColor`, entries 1-6
@@ -144,62 +106,3 @@ export const pushLine = (log: readonly ChatLine[], message: string) => [
   ...log.slice(Math.max(0, log.length - LOG_SIZE + 1)),
   readLine(message)
 ];
-
-/**
- * Wraps one line at `width`: break after the last space that fits; a word wider than the line is cut by characters.
- * `widthOf` is the font's string width. The engine's message vector wraps the same way (`HYPOTHESIS`: stock
- * `GuiMessageVectorCtrl`, not decompiled here).
- */
-export const wrapLine = (
-  text: string,
-  width: number,
-  widthOf: (text: string) => number
-) => {
-  const rows: string[] = [];
-  let row = '';
-
-  for (const word of text.split(/(?<= )/u)) {
-    if (widthOf(row + word) <= width) {
-      row += word;
-      continue;
-    }
-
-    if (row !== '') {
-      rows.push(row);
-      row = '';
-    }
-
-    if (widthOf(word) <= width) {
-      row = word;
-      continue;
-    }
-
-    for (const character of word) {
-      if (widthOf(row + character) > width && row !== '') {
-        rows.push(row);
-        row = '';
-      }
-
-      row += character;
-    }
-  }
-
-  rows.push(row);
-
-  return rows;
-};
-
-/**
- * The rows the window shows and where: every row is one font height tall (`lineSpacing 0`, `chatHud.gui:129`), the first at
- * `list.top`, and the log is scrolled to the bottom (`ChatScrollHud.scrollToBottom`, `chatHud.cs:131`), so a log taller than
- * the 80 px window loses its top rows. Returns each row's top in the window.
- */
-export const rowTops = (rowCount: number, fontHeight: number) => {
-  const content = CHAT_RECTS.list.top + rowCount * fontHeight;
-  const scroll = Math.max(0, content - CHAT_RECTS.scroll.height);
-
-  return Array.from(
-    { length: rowCount },
-    (_, index) => CHAT_RECTS.list.top + index * fontHeight - scroll
-  );
-};
