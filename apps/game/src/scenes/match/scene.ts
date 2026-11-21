@@ -393,7 +393,10 @@ export const composeMatch = async (
   markSelfLit(projectileMaterial, 'effect');
 
   /** The original's keyboard and mouse bindings (T-140). */
-  const controls = modules.createControls();
+  const controls = modules.createControls({
+    /** The last authoritative inventory, including the mounted slot. */
+    tray: () => bus.getState().match?.tray ?? []
+  });
   // The match: a session, its driver and the input source (`sim-loop.ts`). `restart` builds new ones. The closures name
   // `matchRig` and `ticks`, defined below: they are first called by the start, after both exist.
   const simLoop = modules.createSimLoop({

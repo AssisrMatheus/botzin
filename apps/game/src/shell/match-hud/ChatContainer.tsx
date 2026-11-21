@@ -12,6 +12,7 @@ import {
   createSignal,
   onCleanup,
   onSettled,
+  Show,
   untrack
 } from 'solid-js';
 
@@ -20,13 +21,9 @@ import type { GameBus } from '../game-bus.ts';
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { createBusSignal } from '../bus-signals.ts';
 import { chat } from '../hud/chat-store.ts';
+import { useHotkey } from '../shortcuts/bindings.ts';
+import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
 import { Anchored } from './Anchored.tsx';
-
-/** The keys that open the line: `false` for everyone, `true` for the team. */
-const OPEN_KEYS: Readonly<Record<string, boolean | undefined>> = {
-  u: false,
-  y: true
-};
 
 /**
  * The chat store's state as a signal, for the life of the calling component.
@@ -51,6 +48,7 @@ const createChatLog = () => {
  * @returns the log and the strip
  */
 export const ChatContainer = (props: { readonly bus: GameBus }) => {
+  let container: HTMLDivElement | undefined;
   const bus = untrack(() => props.bus);
   const client = createBusSignal(bus, (state) => state.net?.client ?? 0);
   const log = createChatLog();
@@ -76,40 +74,73 @@ export const ChatContainer = (props: { readonly bus: GameBus }) => {
         .map(({ name }) => name)
     );
 
-    /**
-     * Opens the line on its keys; held keys and chords are not the original's binds.
-     * @param event the key
-     */
-    const onKey = (event: KeyboardEvent) => {
-      const team = OPEN_KEYS[event.key];
-
-      if (
-        team === undefined ||
-        event.repeat ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey
-      ) {
-        return;
+    /** Page by one viewport less one line (chatHud.cs:192-266). */
+    const page = (direction: number) => {
+      const logElement = container?.querySelector<HTMLElement>('[role="log"]');
+      if (logElement) {
+        const line =
+          Number.parseFloat(
+            getComputedStyle(logElement.querySelector('p') ?? logElement)
+              .fontSize
+          ) || 12;
+        logElement.scrollTop +=
+          direction *
+          Math.max(1, Math.floor(logElement.clientHeight / line) - 1) *
+          line;
       }
-
-      event.preventDefault();
-      chat.open(team);
     };
-
-    window.addEventListener('keydown', onKey);
-
+    const stops = [
+      useHotkey(
+        'KeyU',
+        () => {
+          chat.open(false);
+        },
+        window
+      ),
+      useHotkey(
+        'KeyY',
+        () => {
+          chat.open(true);
+        },
+        window
+      ),
+      useHotkey(
+        'PageUp',
+        () => {
+          page(-1);
+        },
+        window
+      ),
+      useHotkey(
+        'PageDown',
+        () => {
+          page(1);
+        },
+        window
+      )
+    ];
     return () => {
-      window.removeEventListener('keydown', onKey);
+      for (const stop of stops) stop();
     };
   });
 
   return (
     <>
       <Anchored name="ChatWindow">
-        <ChatWindow data-testid="hud-chat" lines={log().lines} />
+        <div
+          ref={(element) => {
+            container = element;
+          }}
+        >
+          <ChatWindow data-testid="hud-chat" lines={log().lines} />
+        </div>
       </Anchored>
       <Anchored name="ChatInput">
+        <Show when={channel()}>
+          <HotkeysProvider scope="chat-input" exclusive>
+            {null}
+          </HotkeysProvider>
+        </Show>
         <ChatInput
           onClose={chat.close}
           onSend={(text) => {
