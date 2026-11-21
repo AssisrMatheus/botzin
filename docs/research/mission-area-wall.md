@@ -72,9 +72,13 @@ linear one in every shot.) Unit pixels with the exact bytes: `mission-area-wall.
 
 `createMissionWall` draws the one `missionAreaWall` mesh with no fixed-function blend: its node material reads the frame drawn so far
 (`viewportSharedTexture`, one shared copy per frame, taken when the wall draws), encodes it, mixes in the texel's raw bytes by `a`, decodes and
-writes the result (frame alpha kept), depth test and write on. A texel with alpha 0 returns the frame unchanged. Levers (`missionAreaWall`
-group, dev builds): `encodedBlend` (default on; off composites in linear light, the attempt-1 look, for A/B) and `fadeDistance` (default 40).
-Assumes the Classic output encode (plain sRGB); the Modern tone and grade stages run after and see the result.
+writes the result (frame alpha kept), depth test on, depth write off, and `renderOrder = 1000` (after water, particles and precipitation,
+matching `bin:0x48320b` at the end of the 3D frame so the wall never stops water behind it). Fragments with `a <= 1/512` (empty gaps and
+faded-out sides) are discarded so `NoBlending` never overwrites MRT `emissive` or `velocity` behind the wall. The mesh is marked `SHADOWLESS`
+so Modern sun shadows never cast from it, and `markEmittedColour` writes the linear wire lines times `a` and `emissiveGain` into the Modern
+MRT `emissive` attachment (ignored in Classic). Levers (`missionAreaWall` group, dev builds): `encodedBlend` (default on; off composites in
+linear light, the attempt-1 look, for A/B), `fadeDistance` (default 40) and `emissiveGain` (default 2, Modern bloom scale). Assumes the Classic
+output encode (plain sRGB); the Modern tone and grade stages run after and see the result.
 
 Port frames at 800 x 600 for the A/B, `work/t-207/a2b/` (encoded) and `work/t-207/a2lin/` (lever off), same sim and camera:
 

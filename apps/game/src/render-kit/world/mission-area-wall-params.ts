@@ -3,10 +3,14 @@
 // object. Pure data: `@botzin/levers/schema` is allowed in production.
 import { defineLevers } from '@botzin/levers/schema';
 
-/** The wall's group: the fade distance and the blend domain. */
+/** The wall's group: the fade distance, the blend domain and the Modern emissive gain. */
 export const missionWallLevers = defineLevers(
   'missionAreaWall',
   {
+    emissiveGain: {
+      cite: 'Modern only (owner 2026-11-21): HDR bloom scale of the wire wall lines in the MRT emissive attachment, times emissive.gain; look value, ignored in Classic (no emissive attachment)',
+      number: [2, 0, 16, 0.1]
+    },
     encodedBlend: {
       cite: "bin:0x497dbe..0x497dc8 glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA) into the original's 8-bit framebuffer, whose bytes are sRGB-encoded (T-207 attempt 2: the pre-wall and post-wall frames of work/t-211/original/wall-* match bg * (1 - a) + texel * a on the encoded bytes); off composites in linear light, the port's default for blended layers",
       flag: true

@@ -148,6 +148,7 @@ export const bindMatchLevers = (binder: EngineLevers) => [
   }),
   // T-207: the mission area wall; the wall reads `missionWallParams` each frame.
   binder.bind(missionWallLevers, {
+    emissiveGain: cell(missionWallParams, 'emissiveGain'),
     encodedBlend: cell(missionWallParams, 'encodedBlend'),
     fadeDistance: cell(missionWallParams, 'fadeDistance')
   }),

@@ -5,6 +5,9 @@
 // by bin:0x4978b0. Torque coordinates are (x, y, z); the scene's axes are (x, z, -y).
 import {
   attribute,
+  Discard,
+  Fn,
+  If,
   mix,
   sRGBTransferEOTF,
   sRGBTransferOETF,
@@ -29,6 +32,8 @@ import {
   Texture
 } from 'three/webgpu';
 
+import { markEmittedColour } from '../stack/features/emissive/emissive-output.ts';
+import { SHADOWLESS } from '../stack/scene-lighting.ts';
 import { missionWallParams } from './mission-area-wall-params.ts';
 
 /**
@@ -56,6 +61,20 @@ export const WALL_FADE_DISTANCE = 40;
 
 /** Texture coordinates run 0 to this value along a side and up the wall (float at bin:0x725680, 32.0). */
 export const WALL_UV_EXTENT = 32;
+
+/**
+ * Draw order of the wall: after water, particles and precipitation (`precipitation.ts` is 999), matching the original's
+ * world-render hook (`bin:0x48320b` -> `bin:0x497cc0`), which draws last in the 3D frame right before the 2D HUD
+ * (`work/t-211/original/wall-face-10/draws.tsv` line 1539). Drawing before water with depth write stopped water behind
+ * the wall, and drawing before water without depth write let water refract or overwrite the wall.
+ */
+export const MISSION_WALL_RENDER_ORDER = 1000;
+
+/**
+ * Alpha below which a wall fragment is discarded (half of one 8-bit step): invisible sides (`fade === 0`) and the empty
+ * space between `wire.png` lines leave the colour, MRT `emissive` and velocity targets untouched under `NoBlending`.
+ */
+export const WALL_ALPHA_CUTOFF = 1 / 512;
 
 /** The selected mission's area (`Area` x, y, width, height), its vertical limits and its `Texture` field. */
 export type MissionWall = {
@@ -178,7 +197,9 @@ export const wallSides = (area: MissionWall['area']) => {
  * encoded values, see the material), texture environment modulate
  * (0x497dce), face culling and lighting off (0x497d5e, 0x497d95), colour white with the side's fade as alpha
  * (glColor4f at 0x497e4a). Unfogged: `bin:0x497cc0` sets no `GL_FOG` (0xb60) and enables none around the draw. Depth
- * test (LEQUAL) and write are on, as the captured state shows (`state-summary.json` of each `work/t-211/original/wall-<shot>`).
+ * test (LEQUAL) is on and depth write is off, drawn after water and precipitation (`MISSION_WALL_RENDER_ORDER`, matching
+ * `bin:0x48320b` at the end of the 3D frame so it never stops water behind it). Marked `SHADOWLESS` so real-time
+ * shadows never cast from it, and `markEmittedColour` so Modern bloom glows along the wire lines (ignored in Classic).
  */
 export const createMissionWall = (wall: MissionWall, map: Texture) => {
   map.colorSpace = NoColorSpace;
@@ -242,23 +263,39 @@ export const createMissionWall = (wall: MissionWall, map: Texture) => {
   // where the scene target here is linear light and encodes only at the output. A fixed-function blend would composite
   // the line's colour in linear light and come out paler and greyer (a dark green weighs almost nothing in linear light),
   // so the material reads the frame drawn so far (one shared copy per frame, taken when the wall draws), blends the
-  // encoded values and writes the decoded result with blending off. A texel with alpha 0 returns the frame unchanged.
+  // encoded values and writes the decoded result with blending off. Empty texels and faded-out sides are discarded so
+  // `NoBlending` never overwrites MRT `emissive` or `velocity` behind the wire gaps.
   const alpha = sample.a.mul(attribute('fade', 'float'));
-  const frame = viewportSharedTexture();
-  const backdrop = frame.rgb;
   const texel = sample.rgb;
-  const encoded = sRGBTransferEOTF(
-    mix(sRGBTransferOETF(backdrop) as Node<'vec3'>, texel, alpha)
-  ) as Node<'vec3'>;
-  const linear = mix(backdrop, sRGBTransferEOTF(texel) as Node<'vec3'>, alpha);
+  const linearTexel = sRGBTransferEOTF(texel) as Node<'vec3'>;
   const encodedBlend = uniform(1);
+  const emissiveGain = uniform(missionWallParams.emissiveGain);
   const material = new MeshBasicNodeMaterial();
-  material.colorNode = vec4(mix(linear, encoded, encodedBlend), frame.a);
+  material.colorNode = Fn(() => {
+    const frame = viewportSharedTexture();
+    const backdrop = frame.rgb;
+    const encoded = sRGBTransferEOTF(
+      mix(sRGBTransferOETF(backdrop) as Node<'vec3'>, texel, alpha)
+    ) as Node<'vec3'>;
+    const linear = mix(backdrop, linearTexel, alpha);
+
+    If(alpha.lessThanEqual(WALL_ALPHA_CUTOFF), () => {
+      Discard();
+    });
+
+    return vec4(mix(linear, encoded, encodedBlend), frame.a);
+  })();
+  // Modern only (owner 2026-11-21): the wire lines emit their linear colour times alpha and `missionAreaWall.emissiveGain`
+  // into the MRT `emissive` attachment (scaled by `emissive.gain` in `emissive-output.ts`). Ignored in Classic.
+  // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+  markEmittedColour(material, linearTexel.mul(alpha).mul(emissiveGain));
   // The back buffer has no alpha in the original (T-208): the frame's alpha is kept.
-  // Drawn in the transparent pass, after the opaque scene it reads; depth test and write as the original's (state at
-  // the draw: GL_DEPTH_TEST, GL_LEQUAL, depth mask on, `state-summary.json` of each `work/t-211/original/wall-<shot>`).
+  // Drawn at the end of the transparent pass (`MISSION_WALL_RENDER_ORDER`), after water and precipitation as in the
+  // original (`bin:0x48320b`), with depth test on against opaque geometry and depth write off so nothing behind it is
+  // stopped.
   material.transparent = true;
   material.blending = NoBlending;
+  material.depthWrite = false;
   material.side = DoubleSide;
   material.forceSinglePass = true;
   material.fog = false;
@@ -267,6 +304,12 @@ export const createMissionWall = (wall: MissionWall, map: Texture) => {
   mesh.name = 'missionAreaWall';
   mesh.frustumCulled = false;
   mesh.visible = false;
+  mesh.renderOrder = MISSION_WALL_RENDER_ORDER;
+  // Energy/wire boundary: never casts or receives shadows (`SHADOWLESS`, `scene-lighting.ts`), and must never enter a
+  // shadow pass where `viewportSharedTexture` would copy from a shadow map.
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.userData[SHADOWLESS] = true;
   /** The eye's scene `x` and `z`, in cells so no double is passed boxed to `apply` (T-330). */
   const eyeCells = new Float64Array(2);
   const [area0, area1, area2, area3] = wall.area;
@@ -276,7 +319,12 @@ export const createMissionWall = (wall: MissionWall, map: Texture) => {
     // Torque `y` is scene `-z`.
     const y = -(eyeCells[1] ?? 0);
     const reach = missionWallParams.fadeDistance;
-    encodedBlend.value = missionWallParams.encodedBlend ? 1 : 0;
+    const nextEncoded = missionWallParams.encodedBlend ? 1 : 0;
+
+    if (encodedBlend.value !== nextEncoded) encodedBlend.value = nextEncoded;
+    if (emissiveGain.value !== missionWallParams.emissiveGain) {
+      emissiveGain.value = missionWallParams.emissiveGain;
+    }
     let any = false;
     for (let side = 0; side < 4; side += 1) {
       // spec: docs/research/mission-area-wall.md (distance to each side, then `1 - distance / 40`)

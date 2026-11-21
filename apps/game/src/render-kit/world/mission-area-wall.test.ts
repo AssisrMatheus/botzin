@@ -4,10 +4,30 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DoubleSide, NoBlending, Texture } from 'three/webgpu';
+import {
+  BoxGeometry,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshStandardNodeMaterial,
+  NoBlending,
+  Texture,
+  type WebGPURenderer
+} from 'three/webgpu';
 
+import { EMITTED_COLOUR } from '../stack/features/emissive/emissive-output.ts';
+import {
+  createSceneLighting,
+  MATCH_LIGHTING,
+  SHADOWLESS
+} from '../stack/scene-lighting.ts';
+import {
+  missionWallLevers,
+  missionWallParams
+} from './mission-area-wall-params.ts';
 import {
   createMissionWall,
+  MISSION_WALL_RENDER_ORDER,
   readMissionWall,
   wallAlpha,
   wallBlend,
@@ -69,19 +89,58 @@ describe('mission area wall (T-207)', () => {
     wall.dispose();
   });
 
-  test('composes the blend itself on the encoded values, writes opaque, keeps the frame alpha and takes no fog', () => {
+  test('composes the blend itself on the encoded values, draws after water without writing depth, is shadowless and emits in Modern', () => {
     const wall = createMissionWall(ICELAND, new Texture());
     const material = wall.group.material;
 
     // GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA (bin:0x497dbe..0x497dc8) is done in the shader, on sRGB-encoded values like
-    // the original's 8-bit framebuffer, so the fixed-function blend is off and the depth state is the original's.
+    // the original's 8-bit framebuffer. Depth test stays on against opaque world geometry, while depth write stays off
+    // and renderOrder sits after water and precipitation (`draws.tsv` line 1539) so the wall never stops water behind it.
     expect(material.blending).toBe(NoBlending);
     expect(material.depthTest).toBe(true);
-    expect(material.depthWrite).toBe(true);
+    expect(material.depthWrite).toBe(false);
     expect(material.side).toBe(DoubleSide);
     // bin:0x497cc0 sets no GL_FOG.
     expect(material.fog).toBe(false);
+    expect(wall.group.renderOrder).toBe(MISSION_WALL_RENDER_ORDER);
+    expect(wall.group.renderOrder).toBeGreaterThan(999);
+    expect(wall.group.castShadow).toBe(false);
+    expect(wall.group.receiveShadow).toBe(false);
+    expect(wall.group.userData[SHADOWLESS]).toBe(true);
+    const emitted = (material.userData as Record<string, unknown>)[
+      EMITTED_COLOUR
+    ] as undefined | { isNode?: boolean };
+
+    expect(emitted?.isNode).toBe(true);
+    expect(missionWallLevers.defaults.emissiveGain).toBeGreaterThan(0);
+    expect(missionWallParams.emissiveGain).toBe(
+      missionWallLevers.defaults.emissiveGain
+    );
     wall.dispose();
+  });
+
+  test('stays shadowless when its parent group is registered as a shadow caster and shadows turn on', () => {
+    const lighting = createSceneLighting(
+      { shadowMap: { enabled: false } } as unknown as WebGPURenderer,
+      MATCH_LIGHTING
+    );
+    const parent = new Group();
+    const wall = createMissionWall(ICELAND, new Texture());
+    const sibling = new Mesh(new BoxGeometry(), new MeshStandardNodeMaterial());
+
+    parent.add(wall.group, sibling);
+    lighting.register(parent, { cast: true, receive: true });
+    lighting.setShadows(true);
+
+    expect(sibling.castShadow).toBe(true);
+    expect(sibling.receiveShadow).toBe(true);
+    expect(wall.group.castShadow).toBe(false);
+    expect(wall.group.receiveShadow).toBe(false);
+
+    wall.dispose();
+    sibling.geometry.dispose();
+    sibling.material.dispose();
+    lighting.dispose();
   });
 
   test('update fades only the sides within 40 units and writes the fade attribute in place', () => {
