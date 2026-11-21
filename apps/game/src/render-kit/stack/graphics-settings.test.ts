@@ -57,15 +57,18 @@ describe('the graphics settings of a render stack', () => {
     const target = fakeTarget();
     const settings = createGraphicsSettings({ target });
 
-    // Texture filtering is not built yet (Shadow quality is since T-454, Clouds quality since T-460).
-    expect(settings.set('textureFiltering', 'ultra')).toEqual([
-      { kind: 'not-built', setting: 'textureFiltering', value: 'ultra' }
-    ]);
-    expect(settings.get('textureFiltering')).toBe('ultra');
-    expect(settings.set('textureFiltering', 'epic')).toBeInstanceOf(Error);
+    // GI quality's probes are not built yet (texture filtering is since T-465, Shadow quality since T-454).
+    // Its probes also give way to the baked sun (`gi-probes-need-realtime-sun`); the not-built entry is the one here.
+    expect(settings.set('giQuality', 'ultra')).toContainEqual({
+      kind: 'not-built',
+      setting: 'giQuality',
+      value: 'ultra'
+    });
+    expect(settings.get('giQuality')).toBe('ultra');
+    expect(settings.set('giQuality', 'epic')).toBeInstanceOf(Error);
     expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
     expect(settings.get('bloomIntensity')).toBe(0);
-    expect(settings.get('textureFiltering')).toBe('ultra');
+    expect(settings.get('giQuality')).toBe('ultra');
   });
 
   // spec: docs/modern-rendering/clouds.md#the-ladder

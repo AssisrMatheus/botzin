@@ -52,11 +52,12 @@ describe('the settings resolver', () => {
   });
 
   test('a setting whose feature is not built is accepted, resolved and reported as not built', () => {
-    // Shadow quality is built since T-454, clouds quality since T-460; texture filtering is not yet (wave C).
+    // Shadow quality is built since T-454, clouds quality since T-460, texture filtering since T-465; GI quality's
+    // probes are not yet (the probe GI phase).
     const result = resolved({
       bloomIntensity: 0.5,
-      shadowQuality: 'high',
-      textureFiltering: 'high'
+      giQuality: 'high',
+      shadowQuality: 'high'
     });
 
     expect(result.params['shadows.cascades']).toBe(3);
@@ -65,7 +66,7 @@ describe('the settings resolver', () => {
       shadows: { cascades: 3, mapSize: 2048 }
     });
     expect(result.report).toEqual([
-      { kind: 'not-built', setting: 'textureFiltering', value: 'high' }
+      { kind: 'not-built', setting: 'giQuality', value: 'high' }
     ]);
   });
 

@@ -14,6 +14,9 @@
   "levels": {
     "classic": {
       "particles.gpuExtra": null,
+      "particles.level": "classic",
+      "particles.lit": false,
+      "particles.soft": null,
       "weather.drops": null,
       "weather.flashInFogVolume": false,
       "weather.flashLights": null,
@@ -25,6 +28,9 @@
     },
     "high": {
       "particles.gpuExtra": 1,
+      "particles.level": "high",
+      "particles.lit": true,
+      "particles.soft": 1.5,
       "weather.drops": 20000,
       "weather.flashInFogVolume": true,
       "weather.flashLights": 2,
@@ -36,6 +42,9 @@
     },
     "low": {
       "particles.gpuExtra": 0,
+      "particles.level": "low",
+      "particles.lit": true,
+      "particles.soft": null,
       "weather.drops": null,
       "weather.flashInFogVolume": false,
       "weather.flashLights": null,
@@ -47,6 +56,9 @@
     },
     "medium": {
       "particles.gpuExtra": 0.5,
+      "particles.level": "medium",
+      "particles.lit": true,
+      "particles.soft": 1,
       "weather.drops": 8000,
       "weather.flashInFogVolume": false,
       "weather.flashLights": 2,
@@ -58,6 +70,9 @@
     },
     "ultra": {
       "particles.gpuExtra": 1,
+      "particles.level": "ultra",
+      "particles.lit": true,
+      "particles.soft": 2,
       "weather.drops": 40000,
       "weather.flashInFogVolume": true,
       "weather.flashLights": 2,

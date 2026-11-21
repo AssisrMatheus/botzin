@@ -57,10 +57,10 @@ quality, Render scale into Target resolution and Dynamic resolution.
 | Slider   | Motion blur amount (`motionBlur`)            | `motionBlur.amount`, 0 to 1 (own TSL stage, not r187 `MotionBlur.js`; needs MRT velocity)                          | 0                                                            | taste: 0                                                                                                                | **every value**                              | T-457               |
 | Slider   | Resample sharpness (`resampleSharpness`)     | `aa.sharpness`, 0 to 1: RCAS's linear constant, stops = -log2(value)                                               | 0 (no resample pass)                                         | 0.87 at every level (the reference's 0.2 stops)                                                                         | **every value**                              | T-456               |
 | Slider   | Bloom intensity (`bloomIntensity`)           | `bloom.intensity`, 0 to 2: selective bloom's strength; 0 is no bloom stage                                         | 0                                                            | taste: 1 (`modern.json`)                                                                                                | **every value**                              | T-132               |
-| Slider   | View distance (`viewDistance`)               | `view.distanceScale`, 0.5 to 2 times the mission's `visibleDistance` (culling, LOD, far plane; the fog look stays) | 1                                                            | 0.75, 1, 1.25, 1.5                                                                                                      | `classic`                                    | T-465               |
+| Slider   | View distance (`viewDistance`)               | `view.distanceScale`, 0.5 to 2 times the mission's `visibleDistance` (culling, LOD, far plane; the fog look stays) | 1                                                            | 0.75, 1, 1.25, 1.5                                                                                                      | **every value**                              | T-465               |
 | Dropdown | Anti-aliasing (`antiAliasing`)               | `render.msaaSamples`, `aa.kind` (`resolve` or `display` stage), `aa.upscale`                                       | MSAA 4 in the scene pass                                     | MSAA 4 + FSR 1; MSAA 4 + SMAA + FSR 1; TAAU; TRAA                                                                       | **every value**                              | T-456               |
 | Dropdown | Depth effects (`depthEffects`)               | `dof.kind`, `dof.scale` (r187 `DepthOfFieldNode.js`)                                                               | off                                                          | off; gaussian at half size; bokeh at half size; bokeh at full size                                                      | **every level**                              | T-457               |
-| Dropdown | Texture filtering (`textureFiltering`)       | `textures.filter`, `textures.anisotropy` (capped by `renderer.getMaxAnisotropy()`)                                 | each material's Classic filter (anisotropy 1, trilinear off) | trilinear x1; x4; x8; x16                                                                                               | `classic`                                    | T-465               |
+| Dropdown | Texture filtering (`textureFiltering`)       | `textures.filter`, `textures.anisotropy` (capped by `renderer.getMaxAnisotropy()`)                                 | each material's Classic filter (anisotropy 1, trilinear off) | trilinear x1; x4; x8; x16                                                                                               | **every level**                              | T-465               |
 | Dropdown | Shadow quality (`shadowQuality`)             | `lighting.model`, sun cascades, map size, distance, fade, filter, terrain horizon, contact shadows, local lights   | baked lighting, no shadow maps, the Classic lights           | the "Shadows and local lights" table                                                                                    | `classic`                                    | T-453, T-454, T-463 |
 | Dropdown | Liquid quality (`liquidQuality`)             | water level, wave cascades, FFT size, ripples, grid, caustics; acid and lava                                       | the original's water, acid and lava                          | the [`water.md`](water.md) levels; acid and lava Modern from low                                                        | `classic`                                    | T-461               |
 | Dropdown | Reflection quality (`reflectionQuality`)     | the water reflection technique, scale, steps, planar, sky cube                                                     | the original's water reflection                              | sky cube; screen march; pyramid march; pyramid march + planar                                                           | `classic`                                    | T-459               |
@@ -68,7 +68,7 @@ quality, Render scale into Target resolution and Dynamic resolution.
 | Dropdown | GI quality (`giQuality`)                     | ambient model, terrain sky visibility, probe GI                                                                    | the mission Sun's flat ambient and the baked lightmap        | hemisphere; SH + sky visibility; + probes 8 m; + probes 4 m                                                             | `classic`                                    | T-458, T-464        |
 | Dropdown | Volumetrics quality (`volumetricsQuality`)   | fog model and evaluator, layers, fog volume, light shafts, volumetric shadow                                       | the original's fog and bans                                  | closed-form layers; march + shafts; fog volume; larger volume with lamps and noise                                      | `classic`, `low`, `medium` (fog; shafts not) | T-455, T-462        |
 | Dropdown | Clouds quality (`cloudsQuality`)             | the cloud technique (owner, 2026-11-20: its own setting)                                                           | the map's painted skybox and the original's cloud layers     | baked cloud layer; layer march; slab map; per-pixel cloud march                                                         | `classic`, `low`, `medium`                   | T-460               |
-| Dropdown | Particle quality (`particleQuality`)         | extra GPU particles, rain technique and counts, splashes, ripple stamps, puddles, lightning flash                  | the original's emitters and precipitation                    | the "Particles and weather" table                                                                                       | `classic`                                    | T-465               |
+| Dropdown | Particle quality (`particleQuality`)         | extra GPU particles, rain technique and counts, splashes, ripple stamps, puddles, lightning flash                  | the original's emitters and precipitation                    | the "Particles and weather" table                                                                                       | **every level** (as built below)             | T-465               |
 
 Weather is the map's own (iceland's rain, swamp's and deadcolony's lightning): Particle quality only chooses how well
 a map's weather is drawn, and on a map without weather nothing is built at any level. **Reduce flashing** is an
@@ -271,6 +271,44 @@ scene depth, so the resolver derives the pre-pass at scale 0.5 for those levels 
 `particles.gpuExtra` is the share of the extra GPU-only particles drawn over the original's records (ADR 0017 item 4).
 GPU skinning (T-465) is not a level: it draws the same image faster.
 
+T-465 adds three rows the level files carry: `particles.level` (the level itself, so the feature knows what it
+builds), `particles.lit` (`false` at `classic`, `true` from `low`) and `particles.soft` (the soft fade in metres: none at
+`classic` and `low`, 1, 1.5 and 2 from `medium`). A soft level or a splash pool derives the pre-pass at scale 0.5
+(`derive`). As built, see [`time-of-day-weather.md`](time-of-day-weather.md#particles-and-weather-as-built-t-465):
+puddles, the flash map, the flash lights and the flash in the fog volume are not built; the rules above already turn
+the last three off where their inputs are missing, and `weather.puddles` is read by nothing yet.
+
+### Texture filtering and view distance as built (T-465)
+
+**Texture filtering.** `classic` touches no texture. A Modern level walks the scene's materials once (their texture
+properties and the texture nodes of their node graphs, each shared node once), and every _world_ texture (a sampled
+image with mips and a linear magnification; never a render target, depth or storage texture, and never one without
+mips or with a nearest filter) gets `LinearMipmapLinearFilter` and the level's anisotropy capped by
+`renderer.getMaxAnisotropy()` (16 on the host). WebGPU accepts anisotropy only when the min, mag and mipmap filters are
+all linear (r187 `WebGPUTextureUtils.js:187-191`), so the level sets trilinear with it. Each texture's own filter and
+anisotropy are kept and put back at `classic`. r187 rebuilds a sampler when the texture's version moves
+(`Sampler.update`, `Bindings.js:575-585`), so a change bumps `needsUpdate` once per texture (one re-upload on a settings
+change, never per frame). Materials added after the change (a bot that spawns, an effect's first use) are picked up by
+a sweep every 60 frames while a Modern level is on, which walks only materials it has not seen at that level.
+**Mip bias is not built:** a WebGPU sampler has no LOD bias (`GPUSamplerDescriptor` has `lodMinClamp`, `lodMaxClamp`
+and `maxAnisotropy` only), so a bias would be a `texture().bias()` node in every world material; nothing asks for it yet
+(TAAU's lower render scale is the case that would).
+
+**View distance.** The mission's `Sky.visibleDistance` is three things in the original: the far plane
+(`GameProcessCameraQuery`, `bin:0x4840e0`, stored at `0x484162`), the end of the distance haze (`SceneState::getHaze`,
+`bin:0x5cd630`) and the sky box's radius (`Sky::calcPoints`, `sky.cc:1162`). A farther far plane alone would draw
+nothing more (the haze is whole at the old far plane) and a nearer one would clip the sky box, so the scale moves all
+three: the far plane, the haze's start and end (the fog keeps its colour and curve over a longer or shorter span: the
+"fog look stays" of the table, read as its shape, not its metres) and the sky group, scaled about the camera it follows
+so the box, its fog bans and the cloud layers keep their angles on screen. The fog volumes are height bands with their
+own distances and stay. The sink's `fog` levers apply on top of the scaled haze. At scale 1 (`classic`, `medium`)
+nothing is touched. The terrain draws its whole grid and shapes choose detail by screen size, so there is no distance
+LOD to scale yet (T-112 when it lands).
+
+Code: `features/texture-filter-params.ts`, `features/texture-filtering.ts`, `view-distance.ts`, `render-stack.ts`
+(`setViewDistance`, `scaleWithView`). Frames: `?feature=particles` pose `horizon` (the checker's far rows), T-465's
+Attempt log.
+
 ## Dependencies and fallbacks
 
 Settings are independent for the player, but some combinations cannot run as chosen. The resolver
@@ -393,3 +431,6 @@ await window.botzin.levers.set('graphics.aoQuality', 'medium');
 - `apps/game/src/render-kit/stack/graphics-levers.ts` the `graphics` lever group
 - `apps/game/src/debug/graphics-commands.ts` `window.botzin.graphics`
 - `apps/game/src/render-kit/stack/resolve-setup.ts` what the six resolve and resolution settings ask of the frame
+- `apps/game/src/render-kit/stack/features/texture-filter-params.ts` Texture filtering as data (T-465)
+- `apps/game/src/render-kit/stack/features/texture-filtering.ts` the texture filtering feature (T-465)
+- `apps/game/src/render-kit/stack/view-distance.ts` View distance as data and the live scale (T-465)

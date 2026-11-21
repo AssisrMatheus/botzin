@@ -51,6 +51,7 @@ import {
 
 import type { LightningDesc } from '../render-kit/world/map-environment.ts';
 
+import { flashEvents } from '../render-kit/stack/features/particles/flash-events.ts';
 import { lightningParams } from './lightning-params.ts';
 
 /** Floats of one segment record, as `lightning::RECORD_FLOATS` writes them. */
@@ -340,6 +341,8 @@ export const createLightning = ({
     }
     slot.active = true;
     slot.begun = seconds;
+    // T-465: the Modern flash's envelope starts with the strike (wall clock; nothing reads it in Classic).
+    flashEvents.note(performance.now() / 1000, index);
     slot.index = index;
     slot.targeted = targeted;
     slot.end[0] = x;

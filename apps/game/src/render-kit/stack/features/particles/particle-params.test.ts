@@ -1,0 +1,84 @@
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+import { resolveSettings } from '@botzin/graphics-presets/resolve-settings';
+import { SettingsError } from '@botzin/graphics-presets/settings';
+import { describe, expect, test } from 'bun:test';
+
+import {
+  CLASSIC_PARTICLES,
+  emberCount,
+  flashEnvelope,
+  modernRainRule,
+  particleSetupOf
+} from './particle-params.ts';
+
+/** The params of one Particle quality level over all-classic. */
+const paramsAt = (level: string) => {
+  const resolved = resolveSettings({ particleQuality: level });
+
+  if (resolved instanceof SettingsError) throw resolved;
+
+  return resolved.params;
+};
+
+describe('Particle quality (T-465)', () => {
+  test('classic builds nothing', () => {
+    expect(particleSetupOf(paramsAt('classic'))).toEqual(CLASSIC_PARTICLES);
+  });
+
+  test('each level reads the tiers table', () => {
+    expect(particleSetupOf(paramsAt('low'))).toMatchObject({
+      drops: 0,
+      gpuExtra: 0,
+      lit: true,
+      rain: 'composite',
+      soft: 0
+    });
+    expect(particleSetupOf(paramsAt('medium'))).toMatchObject({
+      drops: 8000,
+      gpuExtra: 0.5,
+      rain: 'streaks',
+      soft: 1,
+      splashes: 0
+    });
+    expect(particleSetupOf(paramsAt('ultra'))).toMatchObject({
+      drops: 40_000,
+      gpuExtra: 1,
+      rain: 'streaks+far',
+      splashes: 4096
+    });
+  });
+
+  test('soft particles and splashes derive the pre-pass; low does not', () => {
+    expect(paramsAt('low')['prePass.scale']).toBeNull();
+    expect(paramsAt('medium')['prePass.scale']).toBe(0.5);
+  });
+
+  test('the spark pool is whole workgroups', () => {
+    expect(emberCount(1) % 64).toBe(0);
+    expect(emberCount(0.5)).toBe(emberCount(1) / 2);
+    expect(emberCount(0)).toBe(0);
+  });
+
+  test("the Modern rain keeps the map's rule and moves only the count and box", () => {
+    const heavy = {
+      boxHeight: 50,
+      boxWidth: 50,
+      dropSize: 0.75,
+      numDrops: 1500
+    };
+
+    expect(modernRainRule(heavy, 8000)).toEqual({
+      boxHeight: 40,
+      boxWidth: 40,
+      dropSize: 0.75,
+      numDrops: 8000
+    });
+  });
+
+  test('the flash envelope rises in 30 ms, falls, and caps at 1.5', () => {
+    expect(flashEnvelope([0], -0.01)).toBe(0);
+    expect(flashEnvelope([0], 0.03)).toBeCloseTo(1, 6);
+    expect(flashEnvelope([0], 0.09)).toBeCloseTo(Math.exp(-1), 6);
+    expect(flashEnvelope([0, 0, 0], 0.03)).toBe(1.5);
+  });
+});

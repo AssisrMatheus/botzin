@@ -11,9 +11,11 @@ import {
 } from 'three/tsl';
 import {
   type Camera,
+  Color,
   type ColorSpace,
   HalfFloatType,
   type Node,
+  type PerspectiveCamera,
   RenderPipeline,
   type Scene,
   type ToneMapping,
@@ -22,6 +24,9 @@ import {
 } from 'three/webgpu';
 
 import type { BloomParams } from './features/bloom.ts';
+import type { LiquidSetup } from './features/liquids/liquid-params.ts';
+import type { ParticleSetup } from './features/particles/particle-params.ts';
+import type { TextureFilterSetup } from './features/texture-filter-params.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 
@@ -56,10 +61,9 @@ import {
   createMotionBlurStage,
   type LensStage
 } from './features/lens.ts';
-import { createModernOutput } from './features/output-transform.ts';
-import type { LiquidSetup } from './features/liquids/liquid-params.ts';
-
 import { createLiquids } from './features/liquids/liquids.ts';
+import { createModernOutput } from './features/output-transform.ts';
+import { createParticles } from './features/particles/particles.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import {
   type ReflectionSetup,
@@ -80,6 +84,7 @@ import {
   type SunShadowParams
 } from './features/sun-shadow-params.ts';
 import { createSunShadows, type SunShadows } from './features/sun-shadows.ts';
+import { createTextureFiltering } from './features/texture-filtering.ts';
 import {
   CLASSIC_FRAME,
   createFrameInputs,
@@ -245,6 +250,28 @@ export const createPipeline = ({
       retired.push(old);
     }
   );
+  // Texture filtering (T-465): nothing in Classic; a Modern level re-samples the scene's mipmapped world textures.
+  const textureFiltering = createTextureFiltering({
+    /** Read when a level is applied (r187 `Renderer.getMaxAnisotropy`; 16 on WebGPU). */
+    maxAnisotropy: () => renderer.getMaxAnisotropy(),
+    scene
+  });
+  // The Modern particle path and the map's weather (T-465): nothing in Classic. Its stamps go to the liquids' ripples.
+  const [ambientLight] = lighting.objects as unknown as [
+    undefined | { color: Color; intensity: number }
+  ];
+  const particles = createParticles({
+    ambient: ambientLight ?? { color: new Color(0, 0, 0), intensity: 1 },
+    camera: camera as PerspectiveCamera,
+    inputs,
+    renderer,
+    scene,
+    /** A raindrop's ripple into the liquids' ripple field (false without one). */
+    stamp: (x, z, radius, strength) => liquids.stamp(x, z, radius, strength),
+    sunColour:
+      (lighting.sun as undefined | { color?: Color })?.color ??
+      new Color(1, 1, 1)
+  });
   // The Modern ambient (T-458): sky ambient, static BVH, sky visibility, static sun shadow, screen-space AO and the
   // lighting rebake scheduler, all on the `lighting` seam. Builds nothing until a resolved mix asks (`setAmbient`).
   const ambient = createAmbient({
@@ -512,6 +539,14 @@ export const createPipeline = ({
       ...(reflections.active() ? { reflections: reflections.describe() } : {}),
       // Only listed while built, so the Classic description is unchanged (T-461).
       ...(liquids.active() ? { liquids: liquids.describe() } : {}),
+      // Only listed while a Modern level is on, so the Classic description is unchanged (T-465).
+      // Only listed while a Modern level is on, so the Classic description is unchanged (T-465).
+      ...(particles.describe().level === 'classic'
+        ? {}
+        : { particles: particles.describe() }),
+      ...(textureFiltering.describe().filter === 'classic'
+        ? {}
+        : { textureFiltering: textureFiltering.describe() }),
       // Only listed while built, so the Classic description is unchanged (T-458).
       ...(ambient.describe().model === null
         ? {}
@@ -529,6 +564,8 @@ export const createPipeline = ({
     dispose: () => {
       reflections.dispose();
       liquids.dispose();
+      textureFiltering.dispose();
+      particles.dispose();
       pipeline.dispose();
       ambient.dispose();
       for (const old of retired) old.dispose();
@@ -550,6 +587,12 @@ export const createPipeline = ({
     frameInputs: inputs,
     /** The frame setup built now. */
     frameSetup: () => frame,
+    liquids: {
+      attach: liquids.attach,
+      cascades: liquids.cascades,
+      describe: liquids.describe,
+      stamp: liquids.stamp
+    },
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
     /** The overlay layers the output stage composites (`overlay-layers.ts`). */
     overlays,
@@ -573,6 +616,9 @@ export const createPipeline = ({
         ? { reflections: reflections.ownedResources() }
         : {}),
       ...(liquids.active() ? { liquids: liquids.ownedResources() } : {}),
+      ...(particles.ownedResources() === 0
+        ? {}
+        : { particles: particles.ownedResources() }),
       ...(ambient.ownedResources() === 0
         ? {}
         : { ambient: ambient.ownedResources() }),
@@ -586,6 +632,15 @@ export const createPipeline = ({
       )
     }),
     /**
+     * The liquids feature (T-461): a scene attaches its water, acid and lava blocks (`attach`, returns the detach);
+     * `stamp` adds a ripple from a presentation event; `describe` reads the level built now.
+     */
+    /** The particle feature (T-465): a scene hands it the map's rain (`attachRain`, returns the detach). */
+    particles: {
+      attachRain: particles.attachRain,
+      describe: particles.describe
+    },
+    /**
      * The reflection feature (T-459): a scene attaches its liquid surfaces and sky objects (`attach`, returns the
      * detach); `describe` reads the level built now.
      */
@@ -594,16 +649,6 @@ export const createPipeline = ({
       describe: reflections.describe,
       /** The live `reflections` tuning the built level reads (the levers write the same record). */
       tuning: () => reflectionTuning
-    },
-    /**
-     * The liquids feature (T-461): a scene attaches its water, acid and lava blocks (`attach`, returns the detach);
-     * `stamp` adds a ripple from a presentation event; `describe` reads the level built now.
-     */
-    liquids: {
-      attach: liquids.attach,
-      cascades: liquids.cascades,
-      describe: liquids.describe,
-      stamp: liquids.stamp
     },
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -640,6 +685,10 @@ export const createPipeline = ({
       ambient.frame();
       // The liquids' compute jobs (T-461): the FFT cascades and the ripple steps, before the scene pass reads them.
       liquids.frame();
+      // Texture filtering's sweep for new materials, every 60 frames under a Modern level (T-465); nothing in Classic.
+      textureFiltering.frame();
+      // The Modern particles' sparks, flash lift, rain sheets and ripple stamps (T-465); nothing in Classic.
+      particles.frame();
       // The contact shadow pass draws here, before the scene pass and never nested in it (T-454 attempt 2).
       sunShadows?.beforeFrame(renderer);
       // A frame that throws inside a pass skips that pass's restore of the render target; without this every later
@@ -649,7 +698,8 @@ export const createPipeline = ({
       try {
         pipeline.render();
       } finally {
-        if (renderer.getRenderTarget() !== target) renderer.setRenderTarget(target);
+        if (renderer.getRenderTarget() !== target)
+          renderer.setRenderTarget(target);
       }
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -962,6 +1012,13 @@ export const createPipeline = ({
       return undefined;
     },
     /**
+     * Builds the liquids of a resolved Liquid quality level (T-461) at a frame boundary, after `setFrame` (the refraction
+     * reads its pre-pass depth when one is built): Classic sets no hook, any change builds the new level and retires the
+     * old after a frame.
+     */
+    // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+    setLiquids: (next: LiquidSetup) => liquids.set(next),
+    /**
      * Dev inspector only: changes the `output` stage's tone mapping and output colour space, and rebuilds the graph.
      * ADR 0015 fixes the shipped values (identity, sRGB); this is how a look change is tried before its own ADR.
      */
@@ -974,19 +1031,19 @@ export const createPipeline = ({
       rebuild();
     },
     /**
+     * Applies a Particle quality level (T-465) after `setFrame` (soft particles and splashes read its pre-pass depth):
+     * `classic` puts every particle material and the map's own rain back; a level re-dresses the marked layers and
+     * builds its sparks, rain parts and flash. The same level over the same pre-pass changes nothing.
+     */
+    // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+    setParticles: (next: ParticleSetup) => particles.set(next),
+    /**
      * Builds the water and material reflections of a resolved Reflection quality level (T-459) at a frame boundary,
      * after `setFrame` (the march reads the pre-pass and the pyramid it builds): Classic sets no hook, the step cap is
      * live, any other change builds the new level and retires the old after a frame.
      */
     // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
     setReflections: (next: ReflectionSetup) => reflections.set(next),
-    /**
-     * Builds the liquids of a resolved Liquid quality level (T-461) at a frame boundary, after `setFrame` (the refraction
-     * reads its pre-pass depth when one is built): Classic sets no hook, any change builds the new level and retires the
-     * old after a frame.
-     */
-    // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
-    setLiquids: (next: LiquidSetup) => liquids.set(next),
     /**
      * Applies a resolved setup's resolve and render scale (T-456) at a frame boundary: the scene pass's samples (in place,
      * with the additive pass that shares its depth), the `resolve` stage when its graph changes (the old one freed after
@@ -1131,6 +1188,13 @@ export const createPipeline = ({
     },
     /** Registers the match's static world for the ambient's BVH and bakes (T-458); `undefined` forgets it. */
     setStaticWorld: ambient.setStaticWorld,
+    /**
+     * Applies a Texture filtering level (T-465): `classic` puts every texture's own sampling back, a Modern level gives
+     * the scene's mipmapped world textures trilinear filtering and its anisotropy. The same level changes nothing.
+     */
+    // spec: docs/modern-rendering/quality-tiers.md#texture-filtering-and-view-distance-as-built-t-465
+    setTextureFiltering: (next: TextureFilterSetup): Error | undefined =>
+      textureFiltering.set(next),
     /**
      * Debug look development only (`features/tone-grade.ts`): runs a transform on the linear colour inside the
      * `output` stage, before the encode, or removes it, and rebuilds the graph. ADR 0015 Decision 4 keeps the shipped

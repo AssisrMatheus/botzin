@@ -121,9 +121,9 @@ const rig = (events: Events, failing?: Failing) => {
 
       return 'none' as const;
     },
-    objects: [new Object3D()],
     /** Fake: the liquid blocks (T-461). */
     liquids: [],
+    objects: [new Object3D()],
     /** Fake: the reflection parts (T-459). */
     reflections: { sky: [], surfaces: [] },
     tuning: { sky: { layers: { box: true, clouds: true } } }
@@ -224,6 +224,11 @@ const rig = (events: Events, failing?: Failing) => {
             /** Fake: attach, returning its detach. */
             attach: () => () => undefined
           },
+          /** Fake: the particle feature (T-465); attaching the rain returns its detach. */
+          particles: {
+            /** Fake: attachRain, returning its detach. */
+            attachRain: () => () => undefined
+          },
           /** Fake: the reflection feature (T-459); attaching returns its detach. */
           reflections: {
             /** Fake: attach, returning its detach. */
@@ -239,7 +244,9 @@ const rig = (events: Events, failing?: Failing) => {
           setSkyHost: () => undefined,
           /** Fake: setStaticWorld (T-458). */
           setStaticWorld: () => undefined
-        }
+        },
+        /** Fake: scaleWithView (T-465), returning its detach. */
+        scaleWithView: () => () => undefined
       };
     },
     /** Fake: loadBotModel. */

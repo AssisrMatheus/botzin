@@ -56,6 +56,7 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
+import { markModernParticle } from '../stack/features/particles/particle-mark.ts';
 import { markModernFog } from '../stack/world-fog-layers-node.ts';
 
 /**
@@ -242,6 +243,15 @@ export const createParticleLayer = ({
   material.fog = false;
   // T-455: under the Modern fog the particles are fogged by their blending (additive: `c x T`).
   markModernFog(material, 'fog');
+  // T-465: the Modern particle path (soft, lit, bloom input, extra GPU particles) finds the layer by this mark; Classic
+  // ignores it (it lives in `userData`, outside three's material cache key).
+  markModernParticle(material, {
+    blend: useInverseAlpha ? 'inverse-alpha' : 'additive',
+    /** The layer's live record count now. */
+    count: () => geometry.instanceCount,
+    records: recordsBuffer,
+    stride
+  });
   material.toneMapped = false;
   if (useInverseAlpha) {
     material.blending = CustomBlending;

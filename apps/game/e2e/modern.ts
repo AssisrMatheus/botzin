@@ -457,12 +457,14 @@ const runScene = async (
   scene: { kind: string; name: string }
 ) => {
   const results: Result[] = [];
-  const label = `${scene.kind}-${scene.name}`;
+  const label = `${scene.kind}-${scene.name.replace('@', '-')}`;
   const dir = join(out, label);
+  // T-465: `feature:<name>@<map>` stages a feature under another map's Sun, Sky and weather.
+  const [featureName = '', featureMap] = scene.name.split('@');
   const query =
     scene.kind === 'sink'
       ? `?match&debug&inspector&sink&map=${scene.name}`
-      : `?match&debug&inspector&feature=${scene.name}`;
+      : `?match&debug&inspector&feature=${featureName}${featureMap === undefined ? '' : `&map=${featureMap}`}`;
   const seam = scene.kind === 'sink' ? 'sink' : 'feature';
   const browser = createBrowser();
   let sky: Image | undefined;

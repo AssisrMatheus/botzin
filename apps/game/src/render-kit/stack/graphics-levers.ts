@@ -28,6 +28,11 @@ import {
   liquidTuning
 } from './features/liquids/liquid-params.ts';
 import {
+  particleLevers,
+  type ParticleTuning,
+  particleTuning
+} from './features/particles/particle-params.ts';
+import {
   reflectionLevers,
   type ReflectionTuning,
   reflectionTuning
@@ -399,7 +404,31 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof cloudsLevers.spec>>[1]
   );
 
+  // The `particles` group (T-465): the Modern particle path's look values, read each frame by the built level; reset
+  // on unbind.
+  Object.assign(particleTuning, particleLevers.defaults);
+  const unbindParticles = binder.bind(
+    particleLevers,
+    Object.fromEntries(
+      Object.keys(particleLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => particleTuning[key as keyof ParticleTuning],
+          /** Writes the value; the next frame reads it. */
+          write: (value: unknown) => {
+            const tuning = particleTuning as Record<string, boolean | number>;
+
+            tuning[key] = key === 'strikeNow' ? value === true : Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof particleLevers.spec>>[1]
+  );
+
   return () => {
+    unbindParticles();
+    Object.assign(particleTuning, particleLevers.defaults);
     unbindReflections();
     unbindLiquids();
     unbindAmbient?.();
