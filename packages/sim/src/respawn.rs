@@ -79,6 +79,7 @@ fn create_bot(
         name: String::new(),
         life: Life::Alive,
         damage: 0.0,
+        damage_display: None,
         position: [0.0; 3],
         velocity: [0.0; 3],
         yaw: 0.0,
@@ -121,6 +122,7 @@ fn create_bot(
 fn reset_bot(bot: &mut BotState) {
     bot.life = Life::Alive;
     bot.damage = 0.0;
+    bot.damage_display = None;
 }
 
 /// A bot's shape name, `%this.nameBase @ " (" @ %i + 1.0 @ ")"` (`script:base/server/game.cs:719
@@ -309,6 +311,7 @@ pub fn remove_player(
 
     if let Some(bot) = bot_mut(state, bot_id) {
         bot.life = Life::Parked;
+        bot.damage_display = None;
         bot.remove_at_ms = None;
         bot.destroy_at_ms = None;
     }

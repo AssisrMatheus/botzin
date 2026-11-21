@@ -19,6 +19,10 @@ export type ClientScoreView = {
   readonly team: number;
 };
 
+/** A combat number or the original item pickup description. */
+export type CombatFeedback =
+  'boobyTrap' | 'damage' | 'doubleDamage' | 'heal' | 'healthPack';
+
 /** How damage was dealt (`DamageKind` of the state schema, camelCase). */
 export type DamageKind = 'direct' | 'environment' | 'impact' | 'radius';
 
@@ -104,6 +108,13 @@ export type GameEvent =
       readonly damageKind: DamageKind;
       readonly damageType: string;
       readonly kind: 'damaged';
+    }
+  | {
+      readonly amount: number;
+      readonly botId: number;
+      readonly feedback: CombatFeedback;
+      readonly kind: 'combatFeedback';
+      readonly position: Vec3;
     }
   | {
       readonly botId: number;

@@ -3,6 +3,7 @@
 //! `clone_from` brings it back and that `clone` keeps it. The edit lists name every field of their struct through a
 //! pattern without `..`, so a field added later fails to compile here until it has an edit.
 
+use crate::state::DamageDisplay;
 use core::fmt::Debug;
 
 use crate::state::{
@@ -153,6 +154,7 @@ fn bot_state_clone_copies_every_field() {
         name => |b| b.name.push('x'),
         life => |b| b.life = if b.life == Life::Parked { Life::Alive } else { Life::Parked },
         damage => |b| b.damage += 1.0,
+        damage_display => |b| b.damage_display = Some(DamageDisplay { accumulated: 10.0, due_ms: 500 }),
         position => |b| b.position[2] += 1.0,
         velocity => |b| b.velocity[0] += 1.0,
         yaw => |b| b.yaw += 1.0,

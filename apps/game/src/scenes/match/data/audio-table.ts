@@ -296,6 +296,10 @@ export const FIXED_EVENT_SOUNDS = {
       }
     ]
   },
+  combatFeedback: {
+    cues: [],
+    silent: 'PushDisplay only draws text (base/client/game.cs:56-59)'
+  },
   damaged: {
     cues: [],
     silent:

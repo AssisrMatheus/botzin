@@ -373,6 +373,17 @@
           "type": "number",
           "format": "float"
         },
+        "damageDisplay": {
+          "description": "Damage accumulated by `Armor::onDamage` and the pending `Player::calcDamage` deadline (T-343).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DamageDisplay"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "defId": {
           "description": "Key in `ContentPack.bots`.",
           "type": "string"
@@ -692,6 +703,25 @@
         "bots",
         "parkedBots"
       ]
+    },
+    "DamageDisplay": {
+      "description": "Server-side state of the bot's damage text schedule.",
+      "type": "object",
+      "properties": {
+        "accumulated": {
+          "description": "Sum of the signed damage callbacks since the last display.",
+          "type": "number",
+          "format": "double"
+        },
+        "dueMs": {
+          "description": "Millisecond at which the scheduled display is due.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["accumulated", "dueMs"]
     },
     "DamageKind": {
       "description": "How damage was dealt.",

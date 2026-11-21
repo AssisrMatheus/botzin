@@ -3,6 +3,7 @@
 
 mod action_thread;
 mod body_action;
+mod combat_feedback;
 mod delete;
 mod difficulty;
 mod ffi;

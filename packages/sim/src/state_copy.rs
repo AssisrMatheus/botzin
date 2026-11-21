@@ -357,6 +357,7 @@ fn copy_bot(
         name,
         life,
         damage,
+        damage_display,
         position,
         velocity,
         yaw,
@@ -390,6 +391,7 @@ fn copy_bot(
     copy_text(name, &from.name);
     *life = from.life;
     *damage = from.damage;
+    *damage_display = from.damage_display;
     *position = from.position;
     *velocity = from.velocity;
     *yaw = from.yaw;

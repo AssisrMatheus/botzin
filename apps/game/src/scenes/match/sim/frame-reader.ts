@@ -44,6 +44,15 @@ const TRAY_STRIDE = 12;
 const EVENT_STRIDE = 56;
 const NONE_U8 = 0xff;
 
+/** Match feedback selector, event code 13 in the Rust frame. */
+const COMBAT_FEEDBACK = [
+  'damage',
+  'heal',
+  'boobyTrap',
+  'doubleDamage',
+  'healthPack'
+] as const;
+
 /** The `damaged` record's byte 11 (`packages/sim/src/frame.rs` `damage_kind_code`; T-180). */
 const DAMAGE_KINDS = ['direct', 'radius', 'impact', 'environment'] as const;
 const NONE_U32 = 0xff_ff_ff_ff;
@@ -516,6 +525,20 @@ export const createFrameReader = (keys: ContentKeys) => {
       }
       case 12: {
         event = { botId: first, kind: 'destroyed', position: vec(24) };
+        break;
+      }
+      case 13: {
+        const feedback = COMBAT_FEEDBACK[small];
+
+        if (feedback === undefined) return undefined;
+
+        event = {
+          amount: view.getUint32(at + 16, true),
+          botId: first,
+          feedback,
+          kind: 'combatFeedback',
+          position: vec(24)
+        };
         break;
       }
       default: {

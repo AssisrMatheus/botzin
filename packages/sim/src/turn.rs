@@ -488,6 +488,7 @@ fn restart_bot(
     bot.id = id;
     bot.life = Life::Alive;
     bot.damage = 0.0;
+    bot.damage_display = None;
     crate::spawn::place(bot, position);
     bot.move_locked = false;
     if let Some(last_damage) = bot.last_damage.take() {

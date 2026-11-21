@@ -161,6 +161,9 @@ pub fn apply_damage_double(
     });
     let delta = outcome.health.level - target.damage;
     target.damage = outcome.health.level;
+    if delta > 0.0 {
+        crate::combat_feedback::queue_damage(target, ctx, now, delta)?;
+    }
     // The engine disables the bot before it calls `onDamage`, which returns for a dead bot; a hit that leaves it enabled
     // and changed its level plays the impact animation (`player.cs:1294-1299 "if (%delta > 0.0)"`, `:1299
     // "%obj.playImpactAnimation()"`, `:1421-1424`).

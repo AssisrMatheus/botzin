@@ -179,7 +179,7 @@ The port sets both in Rust: `ClientState.nameBase` in `start_match` (`packages/s
 
 ## Not covered
 
-`pushDisplayText` and the damage and heal numbers (`displayProfile`, `displayOffset`, `displayDistance`, `displayDelay`);
+[Combat feedback and the `pushDisplayText` profiles](damage-counters.md) are documented separately. Other gaps are
 real player names (a lobby supplies none yet; the port's clients all start as `Player`, see below); interiors in the line of sight (the port has no
 interiors on `world_1`); the `[shape + 0x720]` factor beyond the fade-value `HYPOTHESIS`.
 

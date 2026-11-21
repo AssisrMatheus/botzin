@@ -457,6 +457,7 @@ export const createNameplates = (
   // anchor and opacity (4 each). `overlayDirty` also takes the glyph rebuilds and the first frame.
   const drawnInputs = new Float64Array(PLATE_INPUTS + MAX_PLATES * 4);
   let overlayDirty = true;
+  let feedbackWasDrawn = false;
   let drawnWidth = 0;
   let drawnHeight = 0;
   /** Writes `value` into input `at` and marks the overlay dirty when it differs from the last drawing's. */
@@ -958,9 +959,17 @@ export const createNameplates = (
     renderer: WebGPURenderer,
     layer: OverlayLayer,
     width: number,
-    height: number
+    height: number,
+    feedback?: Object3D
   ) => {
-    if (!textShown) {
+    if (feedback !== undefined && feedback.parent !== overlayScene) {
+      overlayScene.add(feedback);
+    }
+    const feedbackDrawn = feedback?.visible === true;
+    overlayDirty ||= feedbackDrawn || feedbackWasDrawn;
+    feedbackWasDrawn = feedbackDrawn;
+
+    if (!textShown && !feedbackDrawn) {
       layer.hide();
 
       return;

@@ -84,10 +84,10 @@
 //! |      4 | `u32`     | `tick` |
 //! |      8 | `u8`      | kind ([`event_code`]) |
 //! |      9 | `u8`      | `confirmed` (0 or 1) |
-//! |     10 | `u8`      | `clientId` (turnStarted), `killerClient` (killed, [`NONE_U8`] for none), `speed` (windChanged), `winnerTeam` (gameOver) |
+//! |     10 | `u8`      | `clientId` (turnStarted), `killerClient` (killed, [`NONE_U8`] for none), `speed` (windChanged), `winnerTeam` (gameOver), `feedback` (combatFeedback: 0 damage, 1 heal, 2 trap, 3 double damage, 4 health pack) |
 //! |     11 | `u8`      | `kind` (damaged: 0 direct, 1 radius, 2 impact, 3 environment), `victimClient` (killed, [`NONE_U8`] for none), else 0 (T-180) |
 //! |     12 | `u32`     | `botId`, `itemId` (boobyTrapExploded), or `turnNum` (turnStarted) |
-//! |     16 | `u32`     | `turnTimeMs` (turnStarted) |
+//! |     16 | `u32`     | `turnTimeMs` (turnStarted), `amount` (combatFeedback) |
 //! |     20 | `f32`     | `amount` (damaged) |
 //! |     24 | `f32` x 3 | `position` |
 //! |     36 | `f32` x 3 | `normal` (explosion) |
@@ -169,6 +169,7 @@ pub const fn event_code(event: &GameEvent) -> u8 {
         GameEvent::GameOver { .. } => 10,
         GameEvent::GestureStarted { .. } => 11,
         GameEvent::Destroyed { .. } => 12,
+        GameEvent::CombatFeedback { .. } => 13,
     }
 }
 
@@ -318,6 +319,12 @@ pub(crate) fn put_event(
             first = *bot_id;
             position = *at;
         }
+        GameEvent::CombatFeedback {
+            bot_id,
+            position: at,
+            feedback,
+            amount: displayed,
+        } => (first, second, position, small) = (*bot_id, *displayed, *at, *feedback as u8),
         GameEvent::WindChanged { speed } => small = *speed,
         GameEvent::GameOver { winner_team } => small = *winner_team,
         GameEvent::GestureStarted { bot_id, number } => {

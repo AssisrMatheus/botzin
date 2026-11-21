@@ -338,6 +338,9 @@ pub struct BotState {
     pub life: Life,
     /// Damage level, `0..=maxDamage`.
     pub damage: f32,
+    /// Damage accumulated by `Armor::onDamage` and the pending `Player::calcDamage` deadline (T-343).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_display: Option<DamageDisplay>,
     /// Position.
     pub position: Vec3,
     /// Velocity.
@@ -701,6 +704,16 @@ state_clone!(ClientState {
     clone: [name_base, bot_def, items, spawn_history, bots, parked_bots],
 });
 
+/// Server-side state of the bot's damage text schedule.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DamageDisplay {
+    /// Sum of the signed damage callbacks since the last display.
+    pub accumulated: f64,
+    /// Millisecond at which the scheduled display is due.
+    pub due_ms: SimMs,
+}
+
 state_clone!(BotState {
     copy: [
         id,
@@ -708,6 +721,7 @@ state_clone!(BotState {
         slot,
         life,
         damage,
+        damage_display,
         position,
         velocity,
         yaw,

@@ -348,7 +348,7 @@ fn a_health_pack_repairs_25_and_is_deleted() {
         60.0,
         "nothing comes off before the next processTick"
     );
-    sim.act(|state, ctx| repair_bots(state, ctx));
+    sim.act(repair_bots);
     assert_eq!(damage_of(&sim, id), 35.0);
     assert_eq!(bot(&sim.state, id).unwrap().repair_reserve, 0.0);
 }
@@ -371,7 +371,7 @@ fn the_repair_reserve_is_capped_at_the_damage() {
     sim.state.items.push(item(900, "HealthPack", AWAY));
     touch(&mut sim);
     assert_eq!(bot(&sim.state, id).unwrap().repair_reserve, 10.0);
-    sim.act(|state, ctx| repair_bots(state, ctx));
+    sim.act(repair_bots);
     assert_eq!(damage_of(&sim, id), 0.0);
 
     sim.state.items.push(item(901, "HealthPack", AWAY));
@@ -781,7 +781,7 @@ fn a_repair_reserve_dies_with_the_bot() {
     sim.state.items.push(item(900, "HealthPack", AWAY));
     touch(&mut sim);
     sim.state.bots.iter_mut().find(|b| b.id == id).unwrap().life = Life::Dead;
-    sim.act(|state, ctx| repair_bots(state, ctx));
+    sim.act(repair_bots);
     assert_eq!(bot(&sim.state, id).unwrap().repair_reserve, 0.0);
     assert_eq!(damage_of(&sim, id), 50.0);
 }

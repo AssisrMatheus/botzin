@@ -5,7 +5,7 @@
 
 use botzin_game_schema::input::{ClientInput, TickInputs};
 use botzin_game_schema::snapshot::{
-    ClientScoreView, EventView, GameEvent, HudView, RenderSnapshot, TrayView,
+    ClientScoreView, CombatFeedback, EventView, GameEvent, HudView, RenderSnapshot, TrayView,
 };
 use botzin_game_schema::state::{DamageKind, TurnPhase};
 use botzin_input_codec::encode_tick_inputs;
@@ -178,6 +178,19 @@ fn event(bytes: &Bytes<'_>, at: usize, pool: usize) -> EventView {
         12 => GameEvent::Destroyed {
             bot_id: first,
             position,
+        },
+        13 => GameEvent::CombatFeedback {
+            bot_id: first,
+            position,
+            amount: bytes.u32(at + 16),
+            feedback: match small {
+                0 => CombatFeedback::Damage,
+                1 => CombatFeedback::Heal,
+                2 => CombatFeedback::BoobyTrap,
+                3 => CombatFeedback::DoubleDamage,
+                4 => CombatFeedback::HealthPack,
+                other => panic!("unknown combat feedback {other}"),
+            },
         },
         other => panic!("unknown event code {other}"),
     };

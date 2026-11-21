@@ -16,7 +16,7 @@
      note's values; the look checked at the 95% rule against frames of the original (reuse frames under `work/*/`
      first); Classic rows pass with no re-bless.
   4. The allocation gate lists no site of the counter code.
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** —
 
 ## Objective
@@ -46,3 +46,12 @@ heal, damage, icons and effects that appear when those events happen, as the ori
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (2026-11-21, main loop)
+
+- **Tried.** Recovered the English scripts and client draw rules in [the research note](../../research/damage-counters.md).
+  Implemented the Rust schedule, confirmed frame event and pooled GPU glyph batch.
+- **Oracle.** Scoped native schema and sim unit tests passed, including the golden rollback hash. The 67 focused shell
+  tests passed. RTX 3070 captures in `work/t-343/` show the trap damage, repair amount and health pickup label.
+- **Open.** A camera move refreshes occlusion through the CPU world ray. The matched original frame comparison and
+  allocation gate remain open, and the independent review could not run because its provider reached its quota.

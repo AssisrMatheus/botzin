@@ -101,7 +101,7 @@ const MOVIE_JSON_URL = /^\/movies\/(\w+)\.json$/;
 // T-141: the HUD's fonts too (`playGui.gui` profiles: Ozone 14/24/38, Pixel Ex New 10/19, 04B_03 8).
 // T-163: `FFF Galaxy Bold` 12 is `GuiBotzin04TextProfile`'s font (`MountedName`).
 const GUI_FONT_URL =
-  /^\/gui-font\/((?:Arial_14|Arial_16|Tahoma_14|Ozone_(?:14|24|38)|Pixel_Ex_New_(?:10|19)|04B_03_8|FFF_Galaxy_Bold_12)(?:\.\d)?\.(?:json|png))$/;
+  /^\/gui-font\/((?:Arial_14|Arial_16|Tahoma_14|Ozone_(?:14|24|38)|Pixel_Ex_New_(?:10|19)|04B_03_8|FFF_Galaxy_Bold_12|Impact_28)(?:\.\d)?\.(?:json|png))$/;
 // T-141: the HUD's original images (`work/converted/client/ui/hud`, copied from the install; local only).
 // T-176: `lagIcon` and the weapons' `_ch` crosshair bitmaps; `Arial_16` (chat log) and `Tahoma_14` (broadcast line) fonts.
 // T-161: `hudfill` and `playerlistHudBorderArray` are the player list's.
@@ -110,9 +110,9 @@ const GUI_FONT_URL =
 // loaded them; the canvas radar and compass, the lag icon and the crosshairs keep theirs.
 const HUD_IMAGE_URL =
   /^\/hud\/((?:radar_base|compass|reticle|reticleSpot|lagIcon)\.png|weapons\/[a-z0-9]+_ch\.png)$/;
-// T-168: the centre and bottom print font, a `.fnf` and its nine RGBA sheets, served from the install copy.
+// T-168 and T-343: the centre print and combat number FNF fonts and their RGBA sheets, from the install copy.
 const PRINT_FONT_URL =
-  /^\/gui-font\/(Impact_Bold_Italic_80(?:00[0-8])?\.(?:fnf|png))$/;
+  /^\/gui-font\/((?:(?:Impact_Bold_Italic_80|Pixel_EX(?:_Green)?_20)\.fnf|(?:Impact_Bold_Italic_8000[0-8]|Pixel_EX(?:_Green)?_20000)\.png))$/;
 const PRINT_FONT_DIR = `${ROOT}work/assets/client/ui/cache`;
 const HUD_IMAGE_DIR = `${ROOT}work/converted/client/ui/hud`;
 const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;

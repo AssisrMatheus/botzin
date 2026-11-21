@@ -4,6 +4,7 @@
 //! `..`, so a field added later fails to compile here until it has an edit. Then whole states of a match are copied
 //! over each other in a seeded order and compared with `clone`.
 
+use botzin_game_schema::state::DamageDisplay;
 use core::fmt::Debug;
 
 use botzin_game_schema::state::{
@@ -180,6 +181,7 @@ fn the_copy_restores_every_field_of_bot_state() {
         name => |b| b.name.push('x'),
         life => |b| b.life = if b.life == Life::Parked { Life::Alive } else { Life::Parked },
         damage => |b| b.damage += 1.0,
+        damage_display => |b| b.damage_display = Some(DamageDisplay { accumulated: 10.0, due_ms: 500 }),
         position => |b| b.position[2] += 1.0,
         velocity => |b| b.velocity[0] += 1.0,
         yaw => |b| b.yaw += 1.0,

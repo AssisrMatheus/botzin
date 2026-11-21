@@ -354,7 +354,7 @@ imports them for the atlas.
   nameplates over the match's height field. `loadAid` then loads the aid (dev builds only), puts its mesh in the scene and
   registers it, and `wire` builds the HUD wiring and the match HUD's feed. Every release is registered with one disposer
   (`engine/disposer.ts`) when its part is built, so `dispose` runs last created first: gestures, wiring, aid, plates, radar,
-  wind arrow, font, labels. `clear` (a restart) frees the labels and the plates only.
+  wind arrow, font, labels. `clear` (a restart) frees the labels and the plates, and empties the combat feedback pool.
 - **The frame.** `updateAid` (the aid's levers and the `T` mode: mode 1 hides it) runs where the body's `aid?.update` ran;
   `update` places the labels, then the plates; `render` draws the plates at the drawing buffer's size, the wind arrow (the
   layer hides when there is no wind or no arrow), then the radar. `warm` draws each overlay once with its warm inputs;
@@ -363,6 +363,11 @@ imports them for the atlas.
   `session` capability) with the room's ceiling or the lever's override, then feeds the match HUD to the bus. It runs every
   tick: the aid has no changed-inputs check of its own. Before `wire`, `onTick` and `receive` do nothing, and `wire` itself
   publishes nothing.
+- **Combat feedback (T-343).** Fresh, confirmed `combatFeedback` events supply a fixed world position and either a
+  damage or heal number or a pickup description. The HUD lays each message out on arrival into a pooled glyph batch.
+  The batch shares the nameplate overlay after the resolve and evaluates projection, screen-space rise and opacity in
+  TSL from the camera and frame clock. The match's terrain and static ray supplies anchor visibility on a camera or
+  message change. Timing, text and profile evidence is in [World-space combat feedback](../../../research/damage-counters.md).
 - **Chat.** The chat store is a capability passed to `createHud` (no scene to shell import). `activate` attaches
   `/1`..`/10` to the controls' `gesture` (T-181), registered with the disposer so `dispose` detaches it; it does nothing
   before `wire`.

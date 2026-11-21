@@ -16,14 +16,14 @@
 //! - Water buoyancy and drag (`ShapeBase::mBuoyancy`) are not applied: a spawn point is on the ground.
 //! - A player is not a ray target of `updatePos` (the engine mask includes players); bots take items through the
 //!   box overlap below.
-//! - The camera focus (`focusAllClients`), the pulsing light, sounds and the on-screen text of the original are
+//! - The camera focus (`focusAllClients`), the pulsing light and sounds of the original are
 //!   presentation and not in the state.
 //! - Order inside a tick: pickups after the bots move, then the items fall. The engine's process list order of `Item`
 //!   against `Player` is not recovered.
 
 use botzin_game_schema::common::{SimMs, Vec3};
 use botzin_game_schema::content::{FieldItemEffect, FieldItems};
-use botzin_game_schema::snapshot::GameEvent;
+use botzin_game_schema::snapshot::{CombatFeedback, GameEvent};
 use botzin_game_schema::state::{
     BotState, FieldItemState, InventoryEntry, Life, MatchState, RunStage, TurnPhase,
 };
@@ -203,7 +203,8 @@ pub fn end_turn_focus(state: &MatchState, turn_end_delay_ms: u32) -> Option<u32>
 /// The repair half of `ShapeBase::processTick` (`item.cc` neighbours: `shapeBase.cc:903 "// Repair management"`): a
 /// reserve above the damage is cut to it, then `min(repairRate, reserve)` comes off the damage and the reserve.
 /// `setDamageState` to anything but Enabled empties the reserve (`shapeBase.cc:1371`).
-pub fn repair_bots(state: &mut MatchState, ctx: &Ctx<'_>) {
+pub fn repair_bots(state: &mut MatchState, ctx: &mut Ctx<'_>) {
+    let now = ctx.tick_ms(state);
     let content = ctx.content;
 
     for found in &mut state.bots {
@@ -225,8 +226,12 @@ pub fn repair_bots(state: &mut MatchState, ctx: &Ctx<'_>) {
         if found.repair_reserve > 0.0 {
             let step = rate.min(found.repair_reserve);
 
+            let before = found.damage;
             found.damage -= step;
             found.repair_reserve -= step;
+            if found.damage < before {
+                crate::combat_feedback::repair(found, ctx, now, found.damage - before);
+            }
         }
     }
 }
@@ -332,6 +337,9 @@ fn pickup(
                 },
                 "BoobyTrap",
             )?;
+            if let Some(found) = bot(state, bot_id) {
+                crate::combat_feedback::emit(found, ctx, now, CombatFeedback::BoobyTrap, 0);
+            }
             Ok(true)
         }
         FieldItemEffect::DoubleDamage => {
@@ -351,6 +359,7 @@ fn pickup(
             let mut unused = Some(name);
 
             if let Some(found) = bot_mut(state, bot_id) {
+                crate::combat_feedback::emit(found, ctx, now, CombatFeedback::DoubleDamage, 0);
                 // `incInventory(%this, 1)`: one more, under `maxInv`.
                 if let Some(entry) = found
                     .inventory
@@ -379,6 +388,7 @@ fn pickup(
                 && found.life == Life::Alive
             {
                 apply_repair(found, amount);
+                crate::combat_feedback::emit(found, ctx, now, CombatFeedback::HealthPack, 0);
             }
             remove_item(state, ctx, item_index);
             Ok(true)

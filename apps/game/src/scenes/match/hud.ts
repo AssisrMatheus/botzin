@@ -17,6 +17,8 @@ import type { TickReport } from './sim/tick-driver.ts';
 
 import { createDisposer } from '../../engine/disposer.ts';
 import { createHudWiring } from './hud-wiring.ts';
+import { loadCombatFeedbackAtlas } from './hud/combat-feedback-font.ts';
+import { createCombatFeedback } from './hud/combat-feedback.ts';
 import { loadGuiFont } from './hud/gui-font.ts';
 import { terrainBlocks } from './hud/nameplate-rules.ts';
 import { createNameplates } from './hud/nameplate.ts';
@@ -76,6 +78,8 @@ export type HudParts = Readonly<{
   createWorldLabels: typeof createWorldLabels;
   /** The trajectory aid with its textures, or `undefined` when there is none (a production build, a missing image). */
   loadAid: () => Promise<HudAid | undefined>;
+  /** Loads the combat label fonts when this HUD draws combat feedback. */
+  loadCombatFeedbackAtlas?: typeof loadCombatFeedbackAtlas;
   loadGuiFont: typeof loadGuiFont;
 }>;
 
@@ -138,6 +142,7 @@ const REAL_PARTS: HudParts = {
   createWindArrow,
   createWorldLabels,
   loadAid,
+  loadCombatFeedbackAtlas,
   loadGuiFont
 };
 
@@ -251,6 +256,13 @@ export const createHud = async (
     plates.dispose();
   });
 
+  const feedbackAtlas = await parts.loadCombatFeedbackAtlas?.();
+  const feedback =
+    feedbackAtlas === undefined
+      ? undefined
+      : createCombatFeedback(feedbackAtlas, visibleDistance);
+  if (feedback !== undefined) scope.add(feedback.dispose);
+
   // spec: docs/specs/game/scenes/match.md#the-hud
   // The canvas HUD's UI-scale seam (ADR 0035 Decision 5): the user's multiplier from the bus (followed from `wire`) over
   // the stage's 4:3 box. The overlays get the zoom on a change only.
@@ -285,6 +297,7 @@ export const createHud = async (
         readonly feeds: ReturnType<typeof createHudWiring>;
         readonly matchFeed: ReturnType<typeof createMatchHudFeed>;
         readonly session: HudWire['session'];
+        readonly terrainT: HudWire['terrainT'];
       };
 
   /** Draws the radar over the frame: the camera's heading, the bots in range, the control bot skipped. */
@@ -334,6 +347,7 @@ export const createHud = async (
     clear: () => {
       labels.dispose();
       plates.dispose();
+      feedback?.clear();
     },
     dispose: scope.dispose,
     labels,
@@ -352,6 +366,8 @@ export const createHud = async (
     },
     /** The aid's upload from the session's path, then the match HUD's feed. */
     onTick: (report) => {
+      if (feedback !== undefined) report.events.forEach(feedback.pushConfirmed);
+
       if (wired === undefined) {
         return;
       }
@@ -388,13 +404,27 @@ export const createHud = async (
     render: (snapshot) => {
       syncZoom();
       renderer.getDrawingBufferSize(overlaySize);
-      plates.render(renderer, plateLayer, overlaySize.x, overlaySize.y);
+      feedback?.update(
+        camera,
+        overlaySize.x,
+        overlaySize.y,
+        uiZoom.zoom(),
+        wired?.terrainT
+      );
+      plates.render(
+        renderer,
+        plateLayer,
+        overlaySize.x,
+        overlaySize.y,
+        feedback?.mesh
+      );
       drawWindArrow(snapshot);
       drawRadar(snapshot);
     },
     /** Renders the nameplates at the given size. */
     renderPlates: (width, height) => {
-      plates.render(renderer, plateLayer, width, height);
+      feedback?.update(camera, width, height, uiZoom.zoom(), wired?.terrainT);
+      plates.render(renderer, plateLayer, width, height, feedback?.mesh);
     },
     /** Shows or hides the labels and the plates together. */
     setLabelsVisible: (visible) => {
@@ -482,7 +512,8 @@ export const createHud = async (
           bus: options.bus,
           hudFeed: feeds.onTick
         }),
-        session: options.session
+        session: options.session,
+        terrainT: options.terrainT
       };
     }
   };

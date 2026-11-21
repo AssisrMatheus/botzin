@@ -319,4 +319,32 @@ pub enum GameEvent {
         /// The explosion's point: the bot's position plus half its box height (`getCenter` of `mObjBox`, then `+ getPosition`).
         position: Vec3,
     },
+    /// A world-anchored combat message from `Player::calcDamage` or a field item pickup (T-343).
+    CombatFeedback {
+        /// Bot whose transform supplied the anchor.
+        bot_id: u32,
+        /// Fixed world position at the time of the command.
+        position: Vec3,
+        /// Which number or item description to display.
+        feedback: CombatFeedback,
+        /// The unsigned, floored number for damage or healing. Zero for item messages.
+        amount: u32,
+    },
+}
+
+/// The text selected by the original's `PushDisplay` command (T-343).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum CombatFeedback {
+    /// Damage, with a minus sign.
+    Damage = 0,
+    /// Repair, with a plus sign.
+    Heal = 1,
+    /// The trap's pickup message.
+    BoobyTrap = 2,
+    /// The double-damage pickup message.
+    DoubleDamage = 3,
+    /// The health pack pickup message.
+    HealthPack = 4,
 }

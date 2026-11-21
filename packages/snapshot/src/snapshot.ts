@@ -127,6 +127,18 @@ const shaped =
 const EVENT_SHAPES = {
   boobyTrapExploded: { itemId: isNumber, position: isVec3 },
   clockWarning: {},
+  combatFeedback: {
+    amount: isNumber,
+    botId: isNumber,
+    feedback: oneOf([
+      'damage',
+      'heal',
+      'boobyTrap',
+      'doubleDamage',
+      'healthPack'
+    ]),
+    position: isVec3
+  },
   damaged: {
     amount: isNumber,
     botId: isNumber,

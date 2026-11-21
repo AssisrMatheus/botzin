@@ -262,6 +262,8 @@ enum Due {
     LiquidDamage(u32),
     /// `%obj.schedule("500", delete)` of a booby trap that went off.
     ItemDelete(u32),
+    /// The bot's scheduled `Player::calcDamage`.
+    DamageDisplay(u32),
 }
 
 impl Due {
@@ -279,6 +281,7 @@ impl Due {
             Self::Remove(_) => 7,
             Self::LiquidDamage(_) => 8,
             Self::ItemDelete(_) => 9,
+            Self::DamageDisplay(_) => 10,
         }
     }
 
@@ -288,7 +291,8 @@ impl Due {
             Self::Destroy(id)
             | Self::Remove(id)
             | Self::LiquidDamage(id)
-            | Self::ItemDelete(id) => id,
+            | Self::ItemDelete(id)
+            | Self::DamageDisplay(id) => id,
             _ => 0,
         }
     }
@@ -316,6 +320,8 @@ fn earliest(state: &MatchState, limit: SimMs) -> Option<(SimMs, Due)> {
                 bot.remove_at_ms.map(|at| (at, Due::Remove(bot.id))),
                 bot.liquid_damage_at_ms
                     .map(|at| (at, Due::LiquidDamage(bot.id))),
+                bot.damage_display
+                    .map(|display| (display.due_ms, Due::DamageDisplay(bot.id))),
             ]
             .into_iter()
             .flatten()
@@ -384,6 +390,12 @@ fn run(state: &mut MatchState, ctx: &mut Ctx<'_>, at: SimMs, due: Due) -> Result
             remove_player(state, ctx, at, id)
         }
         Due::LiquidDamage(id) => crate::liquid::damage_dt(state, ctx, at, id),
+        Due::DamageDisplay(id) => {
+            if let Some(bot) = bot_mut(state, id) {
+                crate::combat_feedback::flush(bot, ctx, at);
+            }
+            Ok(())
+        }
         Due::ItemDelete(id) => {
             crate::field_items::delete_item(state, ctx, id);
             Ok(())
@@ -557,7 +569,7 @@ pub fn tick_with(
         }
     }
     // `ShapeBase::processTick` repairs before the image and the movement of the same object (T-145).
-    crate::field_items::repair_bots(state, &ctx);
+    crate::field_items::repair_bots(state, &mut ctx);
     update_images(state, &mut ctx, inputs, now, shots)?;
 
     step_players(state, &mut ctx, inputs, now)?;
