@@ -24,9 +24,11 @@ import type { createGpuTiming } from './gpu-timing.ts';
 import type { MatchData } from './resolve.ts';
 import type { SingleCannonEffects } from './singlecannon-effects.ts';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
+import { localeHomeUrl, recordingsUrl } from '../../pages/_locale.ts';
 import { createDecals } from '../../render-kit/effects/decals.ts';
 import { createFootprints } from '../../render-kit/effects/footprints.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
@@ -49,6 +51,9 @@ import {
   inFlightPeaks
 } from './data/in-flight-data.ts';
 import { readWorldEmitters } from './data/world-emitter-data.ts';
+import { attachDemoKeys, createDemoSpeed } from './demo/keys.ts';
+import { createDemoDriver } from './demo/playback.ts';
+import { createDemoRecorder, saveDemo } from './demo/recording.ts';
 import { createMatchDriver } from './driver.ts';
 import {
   createMatchEffects,
@@ -250,7 +255,28 @@ export const composeMatch = async (
   const preset = resolve({ base: 'classic' }, {});
   if (preset instanceof Error) return preset;
 
-  const { room, setup, transport: transportPlan } = data;
+  const { demo, room, setup, transport: transportPlan } = data;
+  const demoSpeed = demo === undefined ? undefined : createDemoSpeed();
+  /** Leaves playback for the locale’s landing page. */
+  const exitDemo = () => {
+    page.replace(localeHomeUrl());
+  };
+  const recorder =
+    demo === undefined
+      ? createDemoRecorder((recorded) => {
+          void saveDemo(recorded).then(
+            (name) => {
+              chat.push(m.port_demo_saved({ name, path: recordingsUrl() }));
+            },
+            (error: unknown) => {
+              log.warn('recording could not be saved', {
+                error: String(error)
+              });
+              chat.push(m.port_demo_save_error());
+            }
+          );
+        })
+      : undefined;
   const { map } = data.params;
   const { seed } = data.params.setup;
   const { aim, idle, lagMs, shots } = data.params.debug;
@@ -400,6 +426,18 @@ export const composeMatch = async (
   // The match: a session, its driver and the input source (`sim-loop.ts`). `restart` builds new ones. The closures name
   // `matchRig` and `ticks`, defined below: they are first called by the start, after both exist.
   const simLoop = modules.createSimLoop({
+    capture: recorder?.capture,
+    createPlayback:
+      demo === undefined
+        ? undefined
+        : (session) =>
+            createDemoDriver({
+              complete: exitDemo,
+              frames: demo.frames,
+              keys,
+              onTick: ticks.onTick,
+              tickMs: session.tickMs
+            }),
     files: { content: contentText, shapes: shapeBlob, terrain: terrainFile },
     /** Builds the input source of each start over the match's controls, look and script. */
     inputs: (trajectory) =>
@@ -419,7 +457,7 @@ export const composeMatch = async (
           : undefined
       }),
     keys,
-    local: room.kind === 'local',
+    local: room.kind === 'local' && demo === undefined,
     /** Shows the failure and clears the device's record. */
     onFail: (error) => {
       log.error('simulation stopped', { message: error.message });
@@ -547,7 +585,7 @@ export const composeMatch = async (
     controls,
     holderOf: driver.holderOf,
     /** The client of this peer in a networked match. */
-    localClient: () => matchNet.localClient(),
+    localClient: () => demo?.settings.localClient ?? matchNet.localClient(),
     maxFrameMs: MAX_FRAME_MS,
     params: cameraParams,
     // The dev camera's parser exists in debug builds only (T-393).
@@ -607,6 +645,7 @@ export const composeMatch = async (
     /** Builds the rollback driver of the opponent that joined. */
     createDriver: ({ clientId, send, session }) =>
       modules.createNetDriver({
+        capture: recorder?.capture,
         inputs: modules.createInputSource({
           clientIds: [clientId],
           controls,
@@ -671,13 +710,16 @@ export const composeMatch = async (
     bus,
     /** The original's keyboard and mouse bindings. */
     controls,
-    local: room.kind === 'local',
+    local: room.kind === 'local' && demo?.settings.localClient == null,
     /** Supplies local client to the match layer. */
-    localClient: () => matchNet.localClient(),
+    localClient: () => demo?.settings.localClient ?? matchNet.localClient(),
     /** Supplies send reliable to the match layer. */
     sendReliable: (bytes) => matchNet.link()?.sendReliable(bytes) ?? false,
     /** The running session, for the aid's path. */
-    session: () => simLoop.session() ?? matchNet.session(),
+    session: () =>
+      demo === undefined
+        ? (simLoop.session() ?? matchNet.session())
+        : undefined,
     /** Supplies since last received ms to the match layer. */
     sinceLastReceivedMs: () => matchNet.link()?.sinceLastReceivedMs() ?? null,
     /** The session's terrain and static ray cast. */
@@ -810,8 +852,44 @@ export const composeMatch = async (
     cap: renderScaleCap,
     cells,
     controls: {
-      /** Attaches the key and pointer listeners to the window and the canvas. */
-      attach: () => controls.attach(window, canvas)
+      /** Attaches game or playback bindings for the lifetime of this activation. */
+      attach: () => {
+        if (demoSpeed !== undefined) {
+          return attachDemoKeys(window, {
+            playback: { exit: exitDemo, speed: demoSpeed }
+          });
+        }
+
+        const detach = controls.attach(window, canvas);
+        const detachDemo = attachDemoKeys(window, {
+          record: {
+            /** Starts a new demo after the connection is ready. */
+            start: () => {
+              if (
+                simLoop.session() === undefined &&
+                matchNet.session() === undefined
+              )
+                return;
+
+              recorder?.start({
+                localClient: matchNet.localClient(),
+                map,
+                setup: data.params.setup,
+                versions: data.params.versions
+              });
+              chat.push(m.port_demo_started());
+            },
+            /** Saves the active recording. */
+            stop: () => recorder?.stop()
+          }
+        });
+
+        return () => {
+          detachDemo();
+          detach();
+          recorder?.stop();
+        };
+      }
     },
     /** Tells the shell the renderer is ready. */
     dispatchReady: () => {
@@ -828,6 +906,7 @@ export const composeMatch = async (
     reset: () => {
       // A match over the network has no restart: the other peer would not follow (`simLoop.reset` does nothing).
       simLoop.reset(() => {
+        recorder?.stop();
         ticks.clear();
         for (const drops of matchWorld.precipitation) drops.resetLandings();
         matchWorld.plantLeak(scene);
@@ -839,6 +918,7 @@ export const composeMatch = async (
   const { draw, frame } = modules.createMatchFrame({
     camera,
     cells,
+    demoSpeed: demoSpeed?.speed,
     driver,
     effects,
     hud,

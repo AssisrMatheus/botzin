@@ -44,3 +44,29 @@ The global map handles fullscreen on Alt+Enter release and screenshots on Ctrl+S
 Playback installs a second action map after a successful `playDemo`. Escape ends playback, keypad Enter pauses/resumes, keypad multiply resets speed and keypad plus/minus move through the ten playback speeds on release (`recordings.cs:48-67,228-275`).
 
 The port uses the OS command modifier for Ctrl commands. Gesture ten defaults to Mod+Shift+physical 0 because Mod+0 resets HUD scale (ADR 0035). The existing chat aliases /1 through /10 remain available on browsers that intercept tab-switch shortcuts. F1 opens the shortcut list. The editor accepts a chord or a sequence and stores successful changes under `botzin.keyboard.v1`.
+
+## Recording and demo playback
+
+The match's move map starts a recording on F3 down and stops on F4 down
+(`script:base/client/default.bind.cs:630 "startDemoRecord"`, `script:base/client/default.bind.cs:631 "stopDemoRecord"`).
+F3 first stops an existing recording, refuses while a demo is playing, and chooses the first free `demo000.rec`
+through `demo999.rec`. F4 acts only while a recording is active (`script:base/client/recordings.cs:101 "startDemoRecord"`,
+`script:base/client/recordings.cs:141 "stopDemoRecord"`). The mission end path calls the same stop function
+(`script:base/client/mission.cs:33 "stopDemoRecord"`).
+
+Successful playback adds release-only binds for Escape and the numpad Enter, Multiply, Add and Subtract keys.
+Escape disconnects and returns to the main menu. Completion removes all five bindings. The keypad changes
+the global time scale, clamped to ten rates from 0 to 16× and initialized to 1×
+(`script:base/client/recordings.cs:28 "StartSelectedDemo"`, `script:base/client/recordings.cs:151 "demoPlaybackComplete"`,
+`script:base/client/recordings.cs:208 "$DemoPlaybackText"`). Scripts save the turn clock, client and inventory
+state, wind, trajectory limit and team display in fields attached to the game connection
+(`script:base/client/recordings.cs:165 "saveDemoSettings"`).
+
+The shipped script delegates file writing and reading to `GameConnection.startRecording` and
+`GameConnection.playDemo` (`script:base/client/recordings.cs:49 "playDemo"`,
+`script:base/client/recordings.cs:131 "startRecording"`). In stock Torque 1.2 and 1.4,
+`NetConnection::startDemoRecord` and `replayDemoRecord` in `engine/sim/netConnection.cc` write a protocol
+version, a length-prefixed connection start bitstream, then typed blocks whose 16-bit header holds a 4-bit
+type and 12-bit length. `GameConnection::readDemoStartBlock` in `engine/game/gameConnection.cc` preloads
+datablocks and restores camera and move state, script demo fields, ghosts and control-object packet data.
+The exact offsets and game-specific packet layout of the Botzin 1.17 build remain unverified.

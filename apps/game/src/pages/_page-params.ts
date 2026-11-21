@@ -38,7 +38,7 @@ export type PageParams = {
   readonly inspector: boolean;
   /** `?clock=manual`: the page steps time itself (the demo scene reads it; the match has it in its params). */
   readonly manualClock: boolean;
-  /** The match's params when the URL asks for a match (`?match`), else null: the page shows the demo scene. */
+  /** The match params for `?match` or a saved `?demo`, else null for the landing scene. */
   readonly match: MatchUrlParams | null;
   /** The whole query, for the versions boot check, a reload that must keep it and the lever registry's `?levers=`. */
   readonly search: string;
@@ -156,6 +156,7 @@ export const matchParamsFromUrl = ({
       ? { warmUpMetrics: true }
       : {}),
     debug: debugOf(query),
+    ...(query.has('demo') ? { demo: query.get('demo') ?? '' } : {}),
     map: parseMapId(query.get('map')),
     room: roomOf(query, hash),
     setup: {
@@ -182,7 +183,8 @@ export const readPageParams = (url: PageUrl): PageParams => {
     hash: url.hash,
     inspector: query.has('inspector'),
     manualClock: query.get('clock') === 'manual',
-    match: query.has('match') ? matchParamsFromUrl(url) : null,
+    match:
+      query.has('match') || query.has('demo') ? matchParamsFromUrl(url) : null,
     search: url.search
   };
 };

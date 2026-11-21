@@ -69,6 +69,36 @@ validation scene instead of the match (`scenes/match/validation/`, a dynamic imp
 match's composition over its own modules): [`validation.md`](validation.md#routing). `resolve` narrows the request
 like every debug switch.
 
+## Recording and demo playback
+
+F3 starts a recording on key down in an active local or connected rollback match. A second F3 finalizes the current
+recording and starts a new one. F4 finalizes on key down. Scene teardown also finalizes any recording. Saving uses
+IndexedDB on this browser and takes the first free slot from `demo000` through `demo999`. A recording starts at the
+first eligible simulation frame after F3. It captures complete WASM render frames, including their HUD and event
+tails, and ends at 64 MiB if the limit is reached. F4 displays the saved name and recordings page once storage commits.
+
+The recordings list is at `/en/recordings/` or `/br/recordings/` under the client build's base. Opening a recording
+loads `?demo=<name>` in the normal match scene with the recorded map, setup, versions and client perspective. The
+scene presents the recorded player and object states with the normal renderer. It uses no live gameplay inputs and
+opens no room connection. The normal match loop uses wall time, while a demo's frame and effects clock uses the
+selected playback rate. These controls fire on key release and apply only in the demo:
+
+| Key             | Action                                                                                  |
+| --------------- | --------------------------------------------------------------------------------------- |
+| Escape          | Exit to the locale’s landing page, which is also the destination at the end of the demo |
+| Numpad Enter    | Pause or resume at the previous speed                                                   |
+| Numpad Multiply | Set 1×                                                                                  |
+| Numpad Add      | Step one rate faster                                                                    |
+| Numpad Subtract | Step one rate slower                                                                    |
+
+The speed rows are 0 (paused), 1/16×, 1/8×, 1/4×, 1/2×, 1×, 2×, 4×, 8× and 16×. Playback begins at 1× and
+clamps at both ends. The recording and demo listeners detach with match activation.
+
+The browser records the scene's simulation frames. Local camera gestures, chat, and audio already in flight at
+recording start are outside the frame stream. These browser demos use IndexedDB and the port's frame ABI.
+The original Torque `.rec` stream and the port's ranked `botzin-replay` input log use other formats.
+See [recording evidence](../../../research/controls.md#recording-and-demo-playback) for the script and stock engine format.
+
 ## World and boot
 
 `loadSimFiles(map)` (`scenes/match/sim/sim-files.ts`) fetches what a match boots from: the content document, the sim
@@ -455,3 +485,5 @@ ADR 0050) over the world's settings.
 - `apps/game/src/scenes/match/activation.ts` the activation and viewport sync; `teardown.ts` the two teardowns (T-393)
 - `apps/game/src/scenes/match/warm-up.ts` the match's warm-up frames (T-393)
 - `apps/game/src/scenes/match/gpu-timing.ts`, `debug-seam.ts` the debug-only GPU timing and seam, dynamic imports behind `DEBUG_BUILD` (T-393)
+- `apps/game/src/scenes/match/demo/` the recording store, playback driver and demo keyboard bindings
+- `apps/game/src/pages/[locale]/recordings.astro` and `apps/game/src/pages/_recordings.ts` the localized recordings list

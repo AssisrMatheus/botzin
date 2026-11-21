@@ -7,6 +7,7 @@ import type { EventView, RenderSnapshot } from '@botzin/snapshot/types';
 
 import { SnapshotError } from '@botzin/snapshot/snapshot';
 
+import type { CaptureFrame } from '../demo/recording.ts';
 import type { InputBatch } from './input-block.ts';
 import type { SimSession } from './sim-wasm.ts';
 
@@ -32,11 +33,13 @@ export type TickReport = {
 
 /** Creates the driver over a session, the content keys of its snapshot reader and an input source. */
 export const createTickDriver = ({
+  capture,
   inputs,
   keys,
   onTick,
   session
 }: {
+  readonly capture?: CaptureFrame | undefined;
   readonly inputs: InputSource;
   readonly keys: ContentKeys;
   /** Called after every simulated tick, in order. */
@@ -73,8 +76,22 @@ export const createTickDriver = ({
     onTick(report);
   };
 
-  /** Writes the frame of the latest tick and reads it in place (T-165: nothing is copied or decoded per tick). */
-  const readSnapshot = (alpha: number) => session.frame(alpha, reader.read);
+  /** Reads and optionally keeps the tick's complete frame before WASM reuses its memory. */
+  const readTickFrame = (
+    memory: ArrayBufferLike,
+    pointer: number,
+    length: number
+  ) => {
+    const snapshot = reader.read(memory, pointer, length);
+
+    if (!(snapshot instanceof Error))
+      capture?.(memory, pointer, length, snapshot.simMs);
+
+    return snapshot;
+  };
+
+  /** Reads the latest tick's frame (T-165). */
+  const readSnapshot = (alpha: number) => session.frame(alpha, readTickFrame);
 
   /** The same with the tick fraction in `cells` (T-340: no double crosses the call). */
   const readSnapshotAt = (block: TimeBlock) =>

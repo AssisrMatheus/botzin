@@ -7,12 +7,18 @@ import {
 } from '@botzin/snapshot/snapshot';
 import { describe, expect, test } from 'bun:test';
 
+import type { Demo } from '../demo/recording.ts';
+
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import { createDemoDriver } from '../demo/playback.ts';
+import { createDemoRecorder } from '../demo/recording.ts';
+import { createTimeBlock } from './fixed-loop.ts';
 import { createFrameReader, freshEventsAfter } from './frame-reader.ts';
 import { createInputSource } from './input-source.ts';
 import { clientIdsOf, hotSeatSetup } from './match-setup.ts';
 import { createFireScript } from './scripted-inputs.ts';
 import { loadSimWasm } from './sim-wasm.ts';
+import { createTickDriver } from './tick-driver.ts';
 
 // Built by `pnpm build` of `@botzin/sim` (`rust-gate build-wasm`); the app's `test` task depends on `^build`.
 const WASM = new URL(
@@ -192,4 +198,82 @@ describe('the frame reader (T-165)', () => {
     expect(freshEventsAfter(all, 2)).toBe(all);
     expect(freshEventsAfter(all, 3)).toEqual([event(4)]);
   });
+});
+
+// spec: docs/specs/game/scenes/match.md#recording-and-demo-playback
+test('a mid-match F3 recording replays the same WASM ticks and HUD, then completes', async () => {
+  const [session, spare] = await twins();
+  const keys = contentKeys(content);
+  const recorded: Demo[] = [];
+  const recorder = createDemoRecorder((demo) => recorded.push(demo));
+  const live = createTickDriver({
+    capture: recorder.capture,
+    /** Uses a quiet tick to isolate the recording clock. */
+    inputs: () => [],
+    keys,
+    /** The replay report is checked separately. */
+    onTick: () => undefined,
+    session
+  });
+  const { tickMs } = session;
+  const observed = [];
+
+  try {
+    live.advance(4 * tickMs);
+    recorder.start({
+      localClient: null,
+      map: 'world_1',
+      setup: {
+        botsPerPlayer: 1,
+        difficulty: 'novice',
+        items: ['SingleCannon'],
+        scenario: null,
+        seed: [1, 2]
+      },
+      versions: { assets: 'dev', client: 'dev', sim: 'dev' }
+    });
+    for (let tick = 0; tick < 4; tick += 1) {
+      const snapshot = ok(live.advance(tickMs));
+      observed.push([
+        snapshot.tick,
+        structuredClone(snapshot.hud),
+        snapshot.events
+      ]);
+    }
+    recorder.stop();
+  } finally {
+    session.free();
+    spare.free();
+  }
+
+  const reports: (readonly unknown[])[] = [];
+  let completed = 0;
+  const replay = createDemoDriver({
+    /** Counts the automatic exit at the end of playback. */
+    complete: () => {
+      completed += 1;
+    },
+    frames: recorded[0]?.frames ?? [],
+    keys,
+    /** Keeps the tick and its HUD/event records for comparison. */
+    onTick: ({ snapshot }) =>
+      reports.push([
+        snapshot.tick,
+        structuredClone(snapshot.hud),
+        snapshot.events
+      ]),
+    tickMs
+  });
+  const block = createTimeBlock();
+
+  expect(ok(replay.latest()).tick).toBe(5);
+  expect(ok(replay.advanceBlock(block)).tick).toBe(5);
+  block.deltaMs = tickMs / 2;
+  expect(ok(replay.advanceBlock(block)).alpha).toBe(0.5);
+  block.deltaMs = 3.5 * tickMs;
+  expect(ok(replay.advanceBlock(block)).tick).toBe(8);
+  expect(reports).toEqual(observed);
+  expect(completed).toBe(1);
+  replay.advanceBlock(block);
+  expect(completed).toBe(1);
 });
