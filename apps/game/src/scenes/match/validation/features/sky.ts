@@ -42,7 +42,10 @@ export const feature: FeatureDefinition = {
     // A faint 20 m checker (8 % contrast): the shadow patches away from the column are otherwise one flat colour, which
     // the harness's drawn check reads as not drawn. The shadow check divides on by off, so the checker cancels.
     const checker = new DataTexture(
-      new Uint8Array([255, 255, 255, 255, 235, 235, 235, 255, 235, 235, 235, 255, 255, 255, 255, 255]),
+      new Uint8Array([
+        255, 255, 255, 255, 235, 235, 235, 255, 235, 235, 235, 255, 255, 255,
+        255, 255
+      ]),
       2,
       2
     );
@@ -91,6 +94,9 @@ export const feature: FeatureDefinition = {
     return {
       /** The feature read-outs. */
       describe: () => ({
+        // The clouds' drift and scroll offset (T-450 final validator: the drift check reads them beside its frames).
+        clouds:
+          (stack.pipeline.describe() as { clouds?: unknown }).clouds ?? null,
         columnHeight: SKY_COLUMN_HEIGHT,
         groundSize: SKY_GROUND_SIZE
       }),
@@ -108,6 +114,9 @@ export const feature: FeatureDefinition = {
         // at 0.75); the 2.5 km grid reads the field's share (0.145 and 0.945 measured).
         groundSW: { eye: [-1000, -1001, 250], target: [-1000, -1000, 0] },
         groundW: { eye: [-1000, -1, 250], target: [-1000, 0, 0] },
+        // Straight down from 400 m, 800 m across at the 90 degree FOV, inside the far plane (500 m on the feature): whole
+        // cloud-shadow patch edges and their drift (`modern-match.ts --mode drift`, T-450 final validator).
+        groundWide: { eye: [0, -1, 400], target: [0, 0, 0] },
         // Along the horizon to the east, the column out of view: the horizon colour check.
         horizon: { eye: [0, 0, 2], target: [1000, 0, 20] },
         // Looking up and along: the sky, the clouds and the column against them.

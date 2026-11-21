@@ -13,13 +13,11 @@ import {
   Fn,
   If,
   int,
-  interleavedGradientNoise,
   log2,
   Loop,
   max,
   mix,
   positionWorld,
-  screenCoordinate,
   select,
   smoothstep,
   sqrt,
@@ -68,7 +66,7 @@ export const createCloudUniforms = () => ({
   jumpB: uniform(new Vector2()),
   phaseMix: uniform(0.5),
   pixelAngle: uniform(0.001),
-  /** T-467: the ground shadow's density threshold (`groundShadowEdge`) and its edge half-width. */
+  /** The ground shadow's density band (`groundShadowBand`): its centre and its half-width. */
   shadowEdge: uniform(2),
   shadowFade: uniform(1),
   shadowSoftness: uniform(0.15),
@@ -262,7 +260,12 @@ const marchColour = (
     .clamp(u.steps.toFloat(), float(MEDIUM_MAX_STEPS))
     .toConst();
   const ds = t1.sub(t0).max(1).div(steps).toConst();
-  const jitter = interleavedGradientNoise(screenCoordinate).toConst();
+  // T-450 final validator fix: no per-pixel jitter. Medium has no temporal resolve to average it, and interleaved
+  // gradient noise is ordered, not random: through the frame's upscale it drew as fine horizontal hatching on thin
+  // cloud (world_4, all-medium, `work/t-450/fix-b/w4-jitter-ab.png`). With every pixel's samples at the middle of their
+  // steps the sample positions vary smoothly across the screen; the steps are short enough (`MEDIUM_MAX_STEP`) that no
+  // contour shows.
+  const jitter = float(0.5);
   const mu = d.dot(u.toSun).toConst();
   const lod = log2(
     t0.mul(u.pixelAngle).div(max(d.y, 0.05)).div(u.texelMetres).max(1e-4)
@@ -445,7 +448,6 @@ export const createCloudDome = (
   };
 };
 
-
 /**
  * The cloud shadow at a world point on the ground (section 8): the column the sun ray crosses at mid-layer, read at a
  * coarse mip (about 32 m of blur), `mix( 1, exp( -sigma R G thickness / l.y ), strength )`, faded out with a low sun.
@@ -458,20 +460,33 @@ export const cloudShadowNode = (
 ) => {
   const ly = u.toSun.y.max(0.05);
   const mid = u.base.add(u.thickness.mul(0.5));
-  const at = point.xz.add(u.toSun.xz.mul(mid.sub(point.y).div(ly)));
-  const tap = twoPhaseTap(map, at, float(2), u);
+  const at = point.xz
+    .add(u.toSun.xz.mul(mid.sub(point.y).div(ly)))
+    .div(u.tile)
+    .add(u.wind);
   // T-467 (owner, 2026-11-21: "clouds should never put the whole map in shadow"; clouds.md "Ground cloud shadows"): a
   // light function, as shipped engines project cloud shadows (Unreal's light function and cloud shadow strength, HDRP's
   // cloud layer cookie). The mask is the sky's own cloud map at the sun-projected point, so the patches have the
-  // clouds' shapes and drift with their wind; its threshold (`shadowEdge`, from `groundShadowEdge`) leaves only the
+  // clouds' shapes and drift with their wind; its band (`shadowEdge`, from `groundShadowBand`) leaves only the
   // authored share of the ground in shadow at any coverage, and `shadowStrength` caps what a patch takes from the sun.
   // A Beer transmittance through the layer went to 0 under any cloud at the maps' low suns and, at their coverages
   // (iceland 0.75, swamp 0.8), shaded the whole playfield: the bot's own shadow vanished (shadowed / lit 0.93).
-  const mask = smoothstep(
-    u.shadowEdge.sub(u.shadowSoftness),
-    u.shadowEdge.add(u.shadowSoftness),
-    tap.r
+  // T-450 final validator fix: each phase of the two-phase scroll is thresholded, then the masks are blended. Blending the
+  // densities first averaged two phases into a narrower spread mid-cycle, so the band, read from one bake's spread
+  // (`groundShadowBand`), shaded less than its share there.
+  const lower = u.shadowEdge.sub(u.shadowSoftness);
+  const upper = u.shadowEdge.add(u.shadowSoftness);
+  const maskA = smoothstep(
+    lower,
+    upper,
+    texture(map, at.add(u.jumpA)).level(float(2)).r
   );
+  const maskB = smoothstep(
+    lower,
+    upper,
+    texture(map, at.add(u.jumpB)).level(float(2)).r
+  );
+  const mask = mix(maskB, maskA, u.weightA);
 
   return float(1).sub(mask.mul(u.shadowStrength).mul(u.shadowFade));
 };

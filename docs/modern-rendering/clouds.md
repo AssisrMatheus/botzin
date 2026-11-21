@@ -1084,27 +1084,42 @@ Stylised top-down games pan a mask texture in world space and set coverage by of
 ([Unreal forum](https://forums.unrealengine.com/t/fake-shadows-from-clouds-on-top-down-terrain-on-mobile-how/68693),
 [Godot forum](https://forum.godotengine.org/t/how-to-make-texture-stretch-in-direction-of-light/138203)).
 
-**What the port does** (`clouds-dome.ts` `cloudShadowNode`, `clouds-params.ts` `groundShadowEdge`): the same light
+**What the port does** (`clouds-dome.ts` `cloudShadowNode`, `clouds-params.ts` `groundShadowBand`): the same light
 function at every Clouds level. The mask is the sky's own cloud map read at the sun-projected point through the sky's
 two-phase scroll, so the patches have the visible clouds' shapes and drift with their wind direction and speed. Its
 threshold is decoupled from the sky's coverage by an authored curve: the shaded share of the ground is
 `min( shadowShareMax, shadowShareSlope x coverage )` (coverage 0 shades nothing, 0.5 shades 0.3, full cover shades
-0.5), and the density threshold that leaves that share is `1 - share / coverage` (the map's density taken as spread
-evenly inside the clouds). The edge is soft over `shadowSoftness` of density, and a patch takes at most
-`shadowStrength` 0.55 of the sun, so shaded ground still shows the objects' own sun shadows. An overcast map reads as
+0.5). T-450 final validator fix: the density band that leaves that share is read from the bake's own density spread
+(a 64² table of `cloudColumn`, the shape pass's twin, built once per coverage): shade starts at the density that share
+of the map's columns exceeds and is full at the one `share x (1 - shadowSoftness)` exceeds. The old threshold,
+`1 - share / coverage`, took the density as spread evenly from 0 to 1 inside the clouds; the bake's densities at the
+default coverage 0.5 stop near 0.6 (90 % under 0.23), so Clouds low and medium shaded 0.9 % of the map (shadowed share
+0.000 on `feature:sky`). Each phase of the two-phase scroll is thresholded and the two masks are blended (blending the
+densities first narrowed the spread mid-cycle). A patch takes at most `shadowStrength` 0.55 of the sun, so shaded
+ground still shows the objects' own sun shadows. An overcast map reads as
 a dimmer, more diffuse sun through its look row (`modern-look.ts`: swamp's `sunGain` 1.1 and `cloudLight` 0.45), not
 a black-out. The fog volume's cells keep the slab's shadow at Ultra.
 
-| Lever                    | Default | Meaning                                                                 |
-| ------------------------ | ------- | ----------------------------------------------------------------------- |
-| `clouds.shadowShareMax`  | 0.5     | the most of the ground a cloud shadow covers, whatever the coverage     |
-| `clouds.shadowShareSlope`| 0.6     | the ground's shaded share per unit of coverage, below the cap           |
-| `clouds.shadowSoftness`  | 0.15    | half the edge width, in cloud-map density                               |
-| `clouds.shadowStrength`  | 0.55    | the most of the sun a patch removes (was 0.75)                          |
+| Lever                     | Default | Meaning                                                             |
+| ------------------------- | ------- | ------------------------------------------------------------------- |
+| `clouds.shadowShareMax`   | 0.5     | the most of the ground a cloud shadow covers, whatever the coverage |
+| `clouds.shadowShareSlope` | 0.6     | the ground's shaded share per unit of coverage, below the cap       |
+| `clouds.shadowSoftness`   | 0.5     | the share of a patch's area in its soft rim (0: a hard edge)        |
+| `clouds.shadowStrength`   | 0.55    | the most of the sun a patch removes (was 0.75)                      |
 
-Check: `clouds-params.test.ts` (every coverage 0 to 1 and every map's keeps at least 40 % of the ground sunlit; a
-shadow never takes the whole sun). Not built: a frame check that two frames seconds apart shift by wind x dt (the mask
-reads the sky's own scroll uniforms, so it moves with them by construction).
+Checks: `clouds-params.test.ts` (every coverage 0 to 1 and every map's keeps at least 40 % of the ground sunlit; the
+band leaves the authored share of the bake's own columns in shade at every coverage, measured on a grid apart from the
+band's table; a shadow never takes the whole sun); `modern-sky-check.ts` (over nine ground patches: shaded share 2 % to
+55 %, the darkest 5 % at least 0.45 of the clear ground); `modern-match.ts --mode drift` (T-450 final validator: on
+`feature:sky`'s `groundWide` pose at each level low to ultra, the on/off ground ratio of two frames 3 s apart shifts by
+the clouds' integrated scroll within 25 % or 2 blocks, the scroll runs along the `weather` wind at wind x
+`clouds.speed`, and before any wind, at one scroll offset and coverage 1, every level's mask correlates with low's at 0.9 or
+more).
+
+**The scroll's sign (T-450 final validator fix).** Every map read is `xz / tile + wind`, so a feature at map point `c`
+stands at `(c - wind) x tile`; the integrated offset runs along the wind, so the uniform takes its negative
+(`clouds.ts`). With `+offset` the clouds and their ground shadows moved upwind, measured by the drift check (upwind miss
+0.3 blocks of 48).
 
 ### 9. The sky cube feed
 
@@ -1368,8 +1383,11 @@ part); a second high, thin layer adds cirrus; a 512² detail noise, baked once, 
 **Algorithm, per sky pixel.**
 
 1. `t0` = shell distance to the base, `t1` = to the top (`base + thickness`). Clip to 20 km.
-2. `N = clouds.steps` (8 to 16) steps from `t0` to `t1`, start jittered by interleaved gradient noise
-   ([`raymarching.md`](raymarching.md), rule 2; frame offset 0 on spatial anti-aliasing).
+2. `N = clouds.steps` (8 to 16) steps from `t0` to `t1` (more on a grazing ray, no step over `MEDIUM_MAX_STEP`).
+   As built (T-450 final validator), no start jitter: each sample sits at the middle of its step. Interleaved gradient
+   noise, with no temporal resolve at Medium to average it, drew as fine horizontal hatching on thin cloud through the
+   frame's upscale (world_4, all-medium, `work/t-450/fix-b/w4-jitter-ab.png`); at the middle of the steps the sample
+   positions vary smoothly across the screen and the short steps leave no contour.
 3. At each step: tile coordinates of the sample; one two-phase tap of the map (two taps); the sample's height fraction
    `hf = ( y - base ) / thickness`; density `rho = R x profile( hf, G )` with
    `profile = smoothstep( 0, 0.08, hf ) x ( 1 - smoothstep( 0.75 G, G, hf ) )` (rounded bases and tops, after the
@@ -1771,6 +1789,15 @@ creates"; the Modern features live beside the other stack features).
   `warmUp` compile the three tables in turn, page-wide. The horizon readback for the tint starts in its own task, never inside a
   render: started from `frame`, which runs within the pipeline's render, its probe draw reset the render target, and a
   frame read into a target (the harness's scene stats) got nothing.
+- **A disposed sky does nothing more (T-450 final validator).** The library throws "Sky: instance is disposed" on any
+  `baker` read after its `dispose`, and the anchor's four horizon readbacks await between reads, so a Clouds level
+  change during them raised a page error (`measureAnchor`): every read after an `await` checks the life record first,
+  and `frame` returns once disposed. A dispose while a table's `compileAsync` is in flight frees the library sky only
+  once that compile settles: freed at once, the table's texture had no GPU format when r187 built its pipeline
+  ("Async render pipeline creation failed (renderPipeline_TransmittanceLUT): ... 'format' ... undefined", iceland at a
+  dusk mix). Checked by `modern-match.ts --mode cycle` (Clouds classic to ultra and back twice, settled and fast, plus
+  reset-and-rebuild mixes, at noon and dusk): the base tree raised the page error on world_1, the fix none on world_1 or
+  iceland.
 - **The clouds take the horizon's colour.** The bans' fog colour over the dome (`fogColour`, never written before: grey
   0.6 on every map) is the map's horizon times the sky-to-fog tint, and the side and down ambient take the tint's hue
   (`tintHue`, time-of-day-weather.md 2.3); at a 3-degree sun every cloud pixel's R/B is 1.735 against 0.966 at
@@ -1827,7 +1854,6 @@ memory`) found a Clouds level change leaving GPU memory behind; all of it is fre
   so the next frame's output was drawn into it; `warmUp` puts the previous target back after each compile.
 - The frame (`clouds.ts`) keeps its clock in a typed-array cell, writes the evolution phases in place
   (`twoPhaseInto`) and stores a uniform only when its value changed.
-
 
 ## Open questions
 

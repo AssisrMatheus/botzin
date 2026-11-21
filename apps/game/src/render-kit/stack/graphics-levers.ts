@@ -115,6 +115,11 @@ export const frameLevers = defineLevers(
       apply: 'rebuild',
       cite: 'the depth pyramid level the `pyramid` view shows, 0 = the pre-pass size (T-453)',
       number: [0, 0, 12, 1]
+    },
+    viewStretch: {
+      apply: 'rebuild',
+      cite: "what the HDR views (`emissive`, `localLights`, `particleEmissive`) are divided by before display; a check reading a faint output lowers it (T-450 final validator: the projectile's emissive read 0 to 15 LSB at 20)",
+      number: [20, 0.05, 100, 0.05]
     }
   },
   {
@@ -264,6 +269,19 @@ export const bindGraphicsLevers = (
         const failure = settings.setView({
           ...settings.view(),
           level: Number(value)
+        });
+
+        if (failure !== undefined) throw failure;
+      }
+    },
+    viewStretch: {
+      /** The stretch now (the pipeline's 20 until set). */
+      read: () => settings.view().stretch ?? 20,
+      /** Sets the stretch. */
+      write: (value: unknown) => {
+        const failure = settings.setView({
+          ...settings.view(),
+          stretch: Number(value)
         });
 
         if (failure !== undefined) throw failure;

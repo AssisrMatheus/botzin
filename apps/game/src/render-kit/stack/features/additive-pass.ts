@@ -79,6 +79,10 @@ export const createAdditivePass = ({
   let active = false;
   let cleared = false;
   let fresh = true;
+  // The half-resolution mode (T-450 final validator) and the scene pass's render scale it halves.
+  let half = false;
+  let scale = 1;
+  let samplesNow = samples;
   // The scene target's textures were freed (a resize or a rebuild): this target's attachments must be rebuilt too.
   let sceneFreed = false;
   /** Marks the scene target's textures as freed. */
@@ -110,7 +114,8 @@ export const createAdditivePass = ({
       sceneFreed = false;
       target.dispose();
     }
-    target.depthTexture = borrowed;
+    // Half resolution has no depth attachment: the soft fade against the pre-pass depth hides an occluded fragment.
+    target.depthTexture = half ? null : borrowed;
     cleared = !active;
 
     const background = scene.background;
@@ -137,12 +142,18 @@ export const createAdditivePass = ({
     const lum = luminance(encodedSum);
     const over = max(lum.sub(knee), 0);
     const room = float(1).sub(knee).max(1e-3);
-    const rolled = knee.add(room.mul(float(1).sub(over.div(room).negate().exp())));
+    const rolled = knee.add(
+      room.mul(float(1).sub(over.div(room).negate().exp()))
+    );
     const scaled = encodedSum.mul(rolled.div(lum.max(1e-4)));
     const core = smoothstep(knee.mul(8), knee.mul(32), lum).mul(0.35);
     const kneedSum = mix(scaled, vec3(rolled), core);
 
-    return select(knee.greaterThan(0).and(lum.greaterThan(knee)), kneedSum, encodedSum);
+    return select(
+      knee.greaterThan(0).and(lum.greaterThan(knee)),
+      kneedSum,
+      encodedSum
+    );
   };
 
   return {
@@ -153,7 +164,9 @@ export const createAdditivePass = ({
     // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
     bloomInput: (): Node<'vec4'> => {
       const light = sRGBTransferEOTF(kneed(sum.rgb).min(1)) as Node<'vec3'>;
-      const over = max(light.sub(tuning.additiveThreshold), 0).mul(tuning.additiveGain);
+      const over = max(light.sub(tuning.additiveThreshold), 0).mul(
+        tuning.additiveGain
+      );
 
       return vec4(over, 1);
     },
@@ -191,6 +204,34 @@ export const createAdditivePass = ({
     setActive: (alive: boolean) => {
       active = alive;
     },
+    /**
+     * Draws the sum at half the scene pass's resolution, with no depth attachment and no multisampling (T-450 final
+     * validator: the held explosion's additive layers cost 1.8 to 3.4 ms at 2560x1440, the frame's costliest pass). Only
+     * while the particles fade against the pre-pass depth (`particles.halfAdditive`, Particle quality `high` and up), so
+     * an occluded fragment still adds nothing, and additive sums are order-independent and write no depth. Classic never
+     * turns it on: its sum stays the exact full-resolution accumulation. A change rebuilds the target's attachments.
+     */
+    // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+    setHalf: (on: boolean) => {
+      if (on === half) return;
+      half = on;
+
+      const target = particlePass.renderTarget;
+      const borrowedNow = target.depthTexture;
+
+      particlePass.setResolutionScale(half ? scale * 0.5 : scale);
+      (particlePass.options as { samples?: number }).samples = half
+        ? 0
+        : samplesNow;
+      target.samples = half ? 0 : samplesNow;
+      target.depthBuffer = !half;
+      // Freed with the borrowed depth detached (it belongs to the scene pass); the next draw rebuilds the attachments.
+      target.depthTexture = null;
+      target.dispose();
+      target.depthTexture = half
+        ? null
+        : (borrowedNow ?? scenePass.renderTarget.depthTexture);
+    },
     /** Renders once per animation frame (`FRAME`) instead of once per render call, as the scene pass does (T-456). */
     // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456
     setOncePerFrame: (on: boolean) => {
@@ -203,10 +244,14 @@ export const createAdditivePass = ({
      * must have one size and one sample count. The scene target's dispose event rebuilds this target's attachments.
      */
     // spec: docs/modern-rendering/dynamic-resolution.md#as-built-t-456
-    setScaleAndSamples: (scale: number, samples: number) => {
-      particlePass.setResolutionScale(scale);
-      (particlePass.options as { samples?: number }).samples = samples;
-      particlePass.renderTarget.samples = samples;
+    setScaleAndSamples: (nextScale: number, nextSamples: number) => {
+      scale = nextScale;
+      samplesNow = nextSamples;
+      particlePass.setResolutionScale(half ? nextScale * 0.5 : nextScale);
+      (particlePass.options as { samples?: number }).samples = half
+        ? 0
+        : nextSamples;
+      particlePass.renderTarget.samples = half ? 0 : nextSamples;
     },
     /** The encoded sum (the `particleEmissive` frame view). */
     sum: () => sum

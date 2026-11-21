@@ -5,6 +5,8 @@
 // spec: docs/modern-rendering/clouds.md#the-ladder
 import { defineLevers } from '@botzin/levers/schema';
 
+import { CLOUD_SHAPE, cloudColumn } from './clouds-math.ts';
+
 /** The techniques of the ladder, low to ultra (clouds.md, "The ladder"). */
 export const CLOUD_KINDS = [
   'layer',
@@ -155,11 +157,11 @@ export const cloudsLevers = defineLevers(
       number: [0.6, 0, 2, 0.01]
     },
     shadowSoftness: {
-      cite: "half the width, in cloud-map density, of a ground shadow patch's edge; T-467 look value",
-      number: [0.15, 0.01, 0.5, 0.01]
+      cite: "the share of a ground shadow patch's area in its soft rim, 0 = a hard edge (T-450 final validator fix: a share of the patch, not a width of cloud density, so the rim is the same at every coverage); look value",
+      number: [0.5, 0, 0.95, 0.01]
     },
     shadowStrength: {
-      cite: 'how much of the sun term a cloud shadow removes on the ground, at most (clouds.md section 8): a light-function strength, as Unreal\'s `cloud_shadow_on_surface_strength` and HDRP\'s cloud layer `shadowMultiplier`; T-467: 0.55 (was 0.75), so the sun under a cloud keeps 45 %',
+      cite: "how much of the sun term a cloud shadow removes on the ground, at most (clouds.md section 8): a light-function strength, as Unreal's `cloud_shadow_on_surface_strength` and HDRP's cloud layer `shadowMultiplier`; T-467: 0.55 (was 0.75), so the sun under a cloud keeps 45 %",
       number: [0.55, 0, 1, 0.01]
     },
     skyAffect: {
@@ -210,27 +212,106 @@ export const SHAPE_LEVERS = ['coverage', 'density', 'thickness'] as const;
 export const TILE_METRES = 8192;
 
 /**
- * The ground cloud shadow's remap (T-467, owner 2026-11-21: "clouds should never put the whole map in shadow"; clouds.md
- * "Ground cloud shadows"): the share of the ground a cloud shadow covers for a sky coverage, `min( shareMax, slope x
- * coverage )` (coverage 0 to 0, 0.5 to 0.3, 1 to the cap 0.5), and the cloud-map density threshold that leaves about
- * that share in shadow, `1 - share / coverage` (inside the clouds the map's density is taken as spread evenly from 0 to
- * 1). Above 1 when the sky is clear: nothing is shaded.
+ * The share of the ground a cloud shadow covers for a sky coverage (T-467, owner 2026-11-21: "clouds should never put
+ * the whole map in shadow"; clouds.md "Ground cloud shadows"): `min( shareMax, slope x coverage )`, coverage 0 to 0, 0.5
+ * to 0.3, 1 to the cap 0.5.
  */
-// spec: docs/modern-rendering/clouds.md#ground-cloud-shadows
-export const groundShadowEdge = (
-  coverage: number,
-  tuning: Readonly<{ shadowShareMax: number; shadowShareSlope: number }>
-) => {
-  if (!(coverage > 0)) return 2;
-
-  const share = Math.min(tuning.shadowShareMax, tuning.shadowShareSlope * coverage);
-
-  return Math.min(2, Math.max(0, 1 - share / coverage));
-};
-
-/** The ground's shadowed share for a sky coverage under {@link groundShadowEdge}'s assumption (the check's twin). */
 // spec: docs/modern-rendering/clouds.md#ground-cloud-shadows
 export const groundShadowShare = (
   coverage: number,
   tuning: Readonly<{ shadowShareMax: number; shadowShareSlope: number }>
-) => coverage * Math.max(0, 1 - Math.min(1, groundShadowEdge(coverage, tuning)));
+) =>
+  coverage > 0
+    ? Math.max(
+        0,
+        Math.min(tuning.shadowShareMax, tuning.shadowShareSlope * coverage)
+      )
+    : 0;
+
+/** Columns across the table of the cloud map's densities the ground shadow's thresholds read (64², once per coverage). */
+const BAND_GRID = 64;
+
+/** The cloud map's column densities at {@link bandCoverage}, sorted ascending. */
+const bandDensities = new Float64Array(BAND_GRID * BAND_GRID);
+
+/** The coverage the table holds (NaN: none yet). */
+let bandCoverage = Number.NaN;
+
+/** The sorted densities of the cloud map baked at `coverage` (`cloudColumn`, the GPU shape pass's twin). */
+const densitiesAt = (coverage: number) => {
+  if (coverage === bandCoverage) return bandDensities;
+
+  const shape = { ...CLOUD_SHAPE, coverage };
+
+  for (let j = 0; j < BAND_GRID; j += 1) {
+    for (let i = 0; i < BAND_GRID; i += 1) {
+      bandDensities[j * BAND_GRID + i] = cloudColumn(
+        (i + 0.5) / BAND_GRID,
+        (j + 0.5) / BAND_GRID,
+        shape
+      ).density;
+    }
+  }
+
+  bandDensities.sort();
+  bandCoverage = coverage;
+
+  return bandDensities;
+};
+
+/** The density `share` of the columns exceed (2, above any density, when the share is 0). */
+const densityAbove = (sorted: Float64Array, share: number) => {
+  if (!(share > 0)) return 2;
+
+  const index = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.floor((1 - share) * sorted.length))
+  );
+
+  // A share past the clouds' own (a thin sky) stops at the cloud: clear sky casts nothing.
+  return Math.max(sorted[index] ?? 2, 1e-3);
+};
+
+/** The ground shadow mask's cloud-density band: shade starts at `lower` and is full at `upper`. */
+export type GroundShadowBand = { lower: number; upper: number };
+
+/**
+ * The ground cloud shadow's density band for a sky coverage: `lower` is the density the target share of the map's
+ * columns ({@link groundShadowShare}) exceeds, `upper` the one `share x (1 - shadowSoftness)` exceeds, read from the
+ * bake's own density distribution. T-450 final validator fix: the band was `1 - share / coverage`, which took the
+ * density as spread evenly from 0 to 1 inside the clouds; the bake's peaks at the default coverage 0.5 reach 0.6 (90 %
+ * of the columns under 0.23), so Clouds low and medium shaded 0.9 % of the map against 30 % asked (shadowed share 0.000
+ * on `feature:sky`). Writes `out`; builds the 64² table only when the coverage changed.
+ */
+// spec: docs/modern-rendering/clouds.md#ground-cloud-shadows
+export const groundShadowBand = (
+  coverage: number,
+  tuning: Readonly<{
+    shadowShareMax: number;
+    shadowShareSlope: number;
+    shadowSoftness: number;
+  }>,
+  out: GroundShadowBand
+) => {
+  const share = groundShadowShare(coverage, tuning);
+
+  if (!(share > 0)) {
+    out.lower = 2;
+    out.upper = 2.001;
+
+    return out;
+  }
+
+  const sorted = densitiesAt(coverage);
+
+  out.lower = densityAbove(sorted, share);
+  out.upper = Math.max(
+    densityAbove(
+      sorted,
+      share * (1 - Math.min(Math.max(tuning.shadowSoftness, 0), 0.95))
+    ),
+    out.lower + 1e-3
+  );
+
+  return out;
+};

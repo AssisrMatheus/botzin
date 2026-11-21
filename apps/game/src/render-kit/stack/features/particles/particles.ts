@@ -127,7 +127,6 @@ const REDUCED = { cap: 0.08, pulse: 0.4 } as const;
 /** Frames between two sweeps for new particle layers while a Modern level is on. */
 const SWEEP_FRAMES = 60;
 
-
 /** Writes a float uniform only when its value changes (T-466: a store is a heap number per frame, T-340). */
 const setIfChanged = (node: { value: number }, value: number) => {
   if (node.value !== value) node.value = value;
@@ -613,7 +612,10 @@ export const createParticles = (context: ParticlesContext) => {
       // Each uniform is written only on a change: a double stored into a uniform's tagged `value` is a new heap number,
       // and these follow levers that rarely move (T-340, T-466).
       setIfChanged(weatherStageUniforms.flashGain, particleTuning.flashMapGain);
-      setIfChanged(weatherStageUniforms.puddleCoverage, particleTuning.puddleCoverage);
+      setIfChanged(
+        weatherStageUniforms.puddleCoverage,
+        particleTuning.puddleCoverage
+      );
       setIfChanged(weatherStageUniforms.wetness, particleTuning.wetness);
 
       const nextFog =
@@ -629,8 +631,11 @@ export const createParticles = (context: ParticlesContext) => {
       setIfChanged(sunShare, particleTuning.litSunShare);
       setIfChanged(rainOpacity, particleTuning.rainOpacity);
       setIfChanged(rainWidth, particleTuning.rainWidth);
-      setIfChanged(pixelAngle, (2 * Math.tan((camera.fov * Math.PI) / 360)) /
-        Math.max(1, renderer.domElement.height));
+      setIfChanged(
+        pixelAngle,
+        (2 * Math.tan((camera.fov * Math.PI) / 360)) /
+          Math.max(1, renderer.domElement.height)
+      );
       setIfChanged(emberUniforms.dt, dt);
       emberUniforms.frame.value = (emberUniforms.frame.value + 1) % 65_536;
       setIfChanged(emberUniforms.gravity, particleTuning.emberGravity);
@@ -658,6 +663,13 @@ export const createParticles = (context: ParticlesContext) => {
         sweep();
       }
     },
+    /**
+     * Whether the additive pass may draw at half resolution: the particles fade against the pre-pass depth (Medium up
+     * with `particles.soft`), so an occluded fragment adds nothing without a depth test; `particles.fullResAdditive`
+     * keeps it whole (dev A/B).
+     */
+    halfAdditive: () =>
+      depth !== undefined && setup.soft > 0 && !particleTuning.fullResAdditive,
     /** GPU buffers and meshes owned now. */
     ownedResources: () =>
       embers.size +

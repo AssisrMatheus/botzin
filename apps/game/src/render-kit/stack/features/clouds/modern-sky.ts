@@ -105,16 +105,6 @@ const withoutLibraryWarmUp = <T>(renderer: WebGPURenderer, build: () => T) => {
   }
 };
 
-/**
- * Frees a library target's textures: three r187 frees them on the target's `dispose` only for a target it has
- * registered (`Textures.js:222-228`), and the library fills some by compute or disposes them before any draw (T-466).
- */
-const releaseTarget = (renderer: WebGPURenderer, target: null | RenderTarget) => {
-  if (target === null) return;
-  renderer.initRenderTarget(target);
-  target.dispose();
-};
-
 /** Reads a life record's flag afresh (an `await` may have set it since the last read). */
 const isDisposed = (life: { readonly disposed: boolean }) => life.disposed;
 
@@ -128,7 +118,7 @@ let warmUps: Promise<unknown> = Promise.resolve();
 const warmUp = (
   renderer: WebGPURenderer,
   sky: LibrarySky,
-  life: { readonly disposed: boolean }
+  life: { readonly disposed: boolean; inFlight: null | Promise<unknown> }
 ) => {
   const { multiScatterLUT, skyViewLUT, transmittanceLUT } = sky.baker;
   const next = warmUps.then(async () => {
@@ -139,22 +129,21 @@ const warmUp = (
 
       const outer = renderer.getRenderTarget();
 
-      await Promise.resolve()
+      // The compile in flight, so a `dispose` meanwhile waits for it (below, `dispose`).
+      const compile = Promise.resolve()
         .then(() => pass.compileAsync())
         .catch(() => undefined);
+
+      life.inFlight = compile;
+      await compile;
+      life.inFlight = null;
       // r187 `_finishPreCompile` restores the render target that was current when the compile began: the library's
       // table, set by its `compileIntoTarget` for the compile. A compile that finishes between frames left it current,
       // so the next frame's output drew into the table (and remade a disposed one, T-466): the target is put back.
       if (renderer.getRenderTarget() === pass.renderTarget)
         renderer.setRenderTarget(outer);
-      // A compile that finished after the sky's `dispose` made its target, and the tables it samples (the sky view
-      // reads the transmittance and multi-scattering tables), again: all three are freed again (T-466).
-      if (isDisposed(life)) {
-        for (const table of [transmittanceLUT, multiScatterLUT, skyViewLUT])
-          releaseTarget(renderer, table.renderTarget);
-
-        return;
-      }
+      // A sky disposed during this compile is freed by its deferred `dispose`, which ran nothing until now (below).
+      if (isDisposed(life)) return;
     }
   });
 
@@ -230,7 +219,10 @@ export const createModernSky = ({
   let lastTurbidity = Number.NaN;
   let bakes = 0;
   // An object, so the async bake sees a `dispose` that ran while it awaited the compile.
-  const life = { disposed: false };
+  const life: { disposed: boolean; inFlight: null | Promise<unknown> } = {
+    disposed: false,
+    inFlight: null
+  };
   let anchor: readonly [number, number, number] = [1, 1, 1];
   // Set once the anchor is measured: the sky-to-fog tint is measured only after it.
   let anchored = false;
@@ -290,7 +282,11 @@ export const createModernSky = ({
   };
 
   /** The mean linear colour of the baked horizon, 2 degrees up over four bearings (a one-time GPU readback). */
-  const measureHorizon = async (): Promise<[number, number, number]> => {
+  const measureHorizon = async (): Promise<[number, number, number] | null> => {
+    // A sky disposed before or during the readbacks measures nothing: the library throws on any `baker` read after its
+    // `dispose` ("Sky: instance is disposed", a page error after every Clouds level change, T-450 final validator).
+    if (life.disposed) return null;
+
     const width = 32;
     const height = 4;
     const target = new RenderTarget(width, height, { type: FloatType });
@@ -321,6 +317,13 @@ export const createModernSky = ({
         height
       )) as Float32Array;
 
+      if (isDisposed(life)) {
+        probe.removeFromParent();
+        target.dispose();
+
+        return null;
+      }
+
       for (let index = 0; index < width * height; index += 1) {
         sum[0] = (sum[0] ?? 0) + (pixels[index * 4] ?? 0);
         sum[1] = (sum[1] ?? 0) + (pixels[index * 4 + 1] ?? 0);
@@ -346,6 +349,8 @@ export const createModernSky = ({
   const measureAnchor = async () => {
     const raw = await measureHorizon();
 
+    if (raw === null || isDisposed(life)) return;
+
     anchor = [
       horizon[0] / Math.max(raw[0], 1e-6),
       horizon[1] / Math.max(raw[1], 1e-6),
@@ -365,12 +370,34 @@ export const createModernSky = ({
   let tintPending = false;
   let tintBusy = false;
 
+  /** Frees the library sky: its tables, cube and PMREM (`dispose`, once no compile of its tables is in flight). */
+  const releaseSky = () => {
+    // `SkyPmrem.dispose` disposes its render target, and three r187 frees a target's textures on that event only
+    // for a target it has registered (`Textures.js:222-228`; a render-target texture has no `dispose` listener of its
+    // own, `:489`). The library fills its PMREM by compute and never binds the target, so its texture stayed, one
+    // 16x16 cube per Clouds rebuild (T-466 memory oracle): the target is registered, then disposed again.
+    // The tables' targets the same way: a sky disposed before its first bake never bound them (T-466).
+    const { multiScatterLUT, skyViewLUT, transmittanceLUT } = sky.baker;
+    const targets = [
+      sky.baker.pmrem.target,
+      transmittanceLUT.renderTarget,
+      multiScatterLUT.renderTarget,
+      skyViewLUT.renderTarget
+    ];
+
+    // Registered before the library's `dispose` (which disposes each target), so that event frees the textures,
+    // including one the scene pass made by sampling a table the library had not drawn yet.
+    for (const target of targets)
+      if (target !== null) renderer.initRenderTarget(target);
+    sky.dispose();
+  };
+
   aim(missionToSun[0], missionToSun[1], missionToSun[2]);
 
   const ready = (async () => {
     await warmUp(renderer, sky, life);
 
-    if (life.disposed) return;
+    if (isDisposed(life)) return;
 
     // The first bake at the mission's sun, then the anchor measured on it (the factor starts at 1).
     sky.update(camera, SHARED_OPTS);
@@ -395,24 +422,14 @@ export const createModernSky = ({
       life.disposed = true;
       mesh.removeFromParent();
 
-      // `SkyPmrem.dispose` disposes its render target, and three r187 frees a target's textures on that event only
-      // for a target it has registered (`Textures.js:222-228`; a render-target texture has no `dispose` listener of its
-      // own, `:489`). The library fills its PMREM by compute and never binds the target, so its texture stayed, one
-      // 16x16 cube per Clouds rebuild (T-466 memory oracle): the target is registered, then disposed again.
-      // The tables' targets the same way: a sky disposed before its first bake never bound them (T-466).
-      const { multiScatterLUT, skyViewLUT, transmittanceLUT } = sky.baker;
-      const targets = [
-        sky.baker.pmrem.target,
-        transmittanceLUT.renderTarget,
-        multiScatterLUT.renderTarget,
-        skyViewLUT.renderTarget
-      ];
-
-      // Registered before the library's `dispose` (which disposes each target), so that event frees the textures,
-      // including one the scene pass made by sampling a table the library had not drawn yet.
-      for (const target of targets) if (target !== null) renderer.initRenderTarget(target);
-      sky.dispose();
+      // A lookup-table compile in flight builds its pipeline against the table's texture after this call: freed now,
+      // the texture has no GPU format and r187 logs "Async render pipeline creation failed (renderPipeline_
+      // TransmittanceLUT): ... 'format' ... undefined" (iceland, a dusk mix right after a Clouds rebuild; T-450 final
+      // validator). The library sky is freed once that compile has settled; the mesh is out of the scene already.
+      if (life.inFlight === null) releaseSky();
+      else void life.inFlight.then(releaseSky);
     },
+
     /**
      * Once per frame: re-aims at the scene's sun (the `sky` levers move it) and re-bakes only when it or the turbidity
      * changed, or while the library still has a bake pending. A steady sky makes no library call.
@@ -421,7 +438,7 @@ export const createModernSky = ({
       // T-460 fix: the sky stays at the mission's sun until the anchor is measured there. Re-aimed earlier (a sky built
       // with a lever-moved sun, or the first frame beating the compile), the anchor took the moved sun's horizon as
       // the mission's: the dusk sky was anchored as bright as the mission's, and the sky-to-fog tint read 1.
-      if (!anchored) return;
+      if (!anchored || isDisposed(life)) return;
 
       const moved = aim(toSun.x, toSun.y, toSun.z);
 
@@ -460,7 +477,7 @@ export const createModernSky = ({
           setTimeout(() => {
             void measureHorizon().then((now) => {
               tintBusy = false;
-              if (!life.disposed)
+              if (now !== null && !isDisposed(life))
                 onHorizonTint(horizonTint(now, missionHorizon));
             });
           }, 0);

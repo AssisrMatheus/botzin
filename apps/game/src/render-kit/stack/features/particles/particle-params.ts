@@ -75,7 +75,8 @@ export const particleSetupOf = (
     level,
     lit: params['particles.lit'] === true,
     puddles:
-      params['weather.puddles'] === 'screen' || params['weather.puddles'] === 'sky'
+      params['weather.puddles'] === 'screen' ||
+      params['weather.puddles'] === 'sky'
         ? params['weather.puddles']
         : null,
     rain:
@@ -165,12 +166,16 @@ export const particleLevers = defineLevers(
       number: [0.6, 0, 4, 0.05]
     },
     flashLightIntensity: {
-      cite: 'lightning: a flash light\'s intensity in the local-light buffer at a flash envelope of 1 (look value, T-465)',
+      cite: "lightning: a flash light's intensity in the local-light buffer at a flash envelope of 1 (look value, T-465)",
       number: [40, 0, 400, 1]
     },
     flashMapGain: {
       cite: 'lightning: the ground light of the flash map at its peak, times the surface colour (look value, T-465)',
       number: [1.2, 0, 8, 0.05]
+    },
+    fullResAdditive: {
+      cite: 'dev only: keeps the additive particle pass at full resolution where it would draw at half (an A/B of the half-resolution pass, T-450 final validator)',
+      flag: false
     },
     holdStrike: {
       cite: 'dev only: holds every live flash at its envelope peak (30 ms after the strike), so a capture can catch it (T-465)',

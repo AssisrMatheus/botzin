@@ -22,7 +22,12 @@
 //   skyblend the world_1 kitchen sink (the `sky` levers live there): a `sky.elevationOffset` change must cross the ambient's sky SH (rebake entry 7) over
 //           time: at least two in-between readings, at least 300 ms, ending equal to the clouds' live projection.
 //
-//   bun run e2e/modern-match.ts --mode shots|motion|memory|leaks|skyblend|probe [--maps world_1,iceland,swamp] [--size 2560x1440]
+//   cycle   per map's kitchen sink at all-highest (T-450 final validator): Clouds quality classic..ultra..classic twice
+//           (settled, then fast) at noon and at dusk, and a lever reset; any console or page error fails the map.
+//   drift   feature:sky (T-450 final validator): the ground's cloud-shadow mask moves with the clouds' scroll, along the
+//           wind at its speed, at every Clouds level low to ultra, and is the same mask at every level.
+//
+//   bun run e2e/modern-match.ts --mode shots|motion|memory|leaks|skyblend|probe|cycle|drift [--maps world_1,iceland,swamp] [--size 2560x1440]
 //     [--port N] [--out DIR] [--timeout 600] [--swiftshader]
 //
 // Output: <out>/<mode>/<map>/*.png and *.json, one `PASS|FAIL <check>` line per check and
@@ -40,18 +45,28 @@ import { adapterName, createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { decodePng, type Image } from './map-capture.ts';
-import { consoleProblems, parseConsole, parseErrors } from './modern-console.ts';
+import {
+  consoleProblems,
+  parseConsole,
+  parseErrors
+} from './modern-console.ts';
 import { frameStats, isDrawn } from './modern-frames.ts';
 import {
+  bestShift,
   boxDifference,
   brighterShare,
   brightIn,
+  clampBox,
   type Counters,
   countersDiffer,
   movingShare,
   ndcToPixel,
   ownedCounters,
-  type PixelBox
+  type PixelBox,
+  ratioCorrelation,
+  ratioMap,
+  type RatioMap,
+  ratioSpread
 } from './modern-match-checks.ts';
 import { gatedCounters } from './mvp.ts';
 import { gamePageUrl } from './page-url.ts';
@@ -73,15 +88,28 @@ const arg = (name: string) => {
 const mode = arg('mode') ?? 'shots';
 const sizeText = arg('size') ?? '2560x1440';
 const [width = 2560, height = 1440] = sizeText.split('x').map(Number);
-const maps = (arg('maps') ?? (mode === 'shots' ? 'world_1,iceland,swamp' : 'world_1')).split(',');
+const maps = (
+  arg('maps') ?? (mode === 'shots' ? 'world_1,iceland,swamp' : 'world_1')
+).split(',');
 
 /** The run-record key of this tree, or undefined when it cannot be computed. */
 const runKey = () => {
-  const child = Bun.spawnSync(['pnpm', '--filter', '@botzin/run-record', 'start', 'key', '--adapter', adapterName()], {
-    cwd: ROOT,
-    stderr: 'ignore',
-    stdout: 'pipe'
-  });
+  const child = Bun.spawnSync(
+    [
+      'pnpm',
+      '--filter',
+      '@botzin/run-record',
+      'start',
+      'key',
+      '--adapter',
+      adapterName()
+    ],
+    {
+      cwd: ROOT,
+      stderr: 'ignore',
+      stdout: 'pipe'
+    }
+  );
 
   return /^key: (\S+)/mu.exec(child.stdout.toString())?.[1];
 };
@@ -91,7 +119,12 @@ const out =
     const key = runKey();
 
     return key === undefined
-      ? join(ROOT, 'work', 'modern-match', new Date().toISOString().replaceAll(':', '-'))
+      ? join(
+          ROOT,
+          'work',
+          'modern-match',
+          new Date().toISOString().replaceAll(':', '-')
+        )
       : join(ROOT, 'work', 'runs', key, 'modern-match');
   })();
 
@@ -115,8 +148,24 @@ const startServer = async () => {
   const cache = devCache(port);
   const child = trackProcess(
     Bun.spawn(
-      ['bun', 'run', 'dev', '--host', '127.0.0.1', '--ignore-lock', '--port', String(port), '--config', 'e2e/astro.e2e.config.mjs'],
-      { cwd: APP, env: { ...process.env, ...cache.env, ASTRO_TELEMETRY_DISABLED: '1' }, stderr: 'pipe', stdout: 'pipe' }
+      [
+        'bun',
+        'run',
+        'dev',
+        '--host',
+        '127.0.0.1',
+        '--ignore-lock',
+        '--port',
+        String(port),
+        '--config',
+        'e2e/astro.e2e.config.mjs'
+      ],
+      {
+        cwd: APP,
+        env: { ...process.env, ...cache.env, ASTRO_TELEMETRY_DISABLED: '1' },
+        stderr: 'pipe',
+        stdout: 'pipe'
+      }
     )
   );
   const url = gamePageUrl(port);
@@ -147,7 +196,12 @@ const startServer = async () => {
 };
 
 /** Polls a page expression until it is truthy, or throws. */
-const waitFor = async (browser: Browser, expression: string, what: string, timeout = BOOT_TIMEOUT_MS) => {
+const waitFor = async (
+  browser: Browser,
+  expression: string,
+  what: string,
+  timeout = BOOT_TIMEOUT_MS
+) => {
   const deadline = Date.now() + timeout;
 
   while (Date.now() < deadline) {
@@ -186,7 +240,9 @@ type Result = { detail: string; item: string; ok: boolean };
 
 /** Applies every setting's highest level; throws on a refusal. Returns the resolver's report. */
 const applyUltra = async (browser: Browser) => {
-  const report = await browser.evaluate<unknown>("window.botzin.graphics.applyToAll('ultra')");
+  const report = await browser.evaluate<unknown>(
+    "window.botzin.graphics.applyToAll('ultra')"
+  );
 
   if (typeof report === 'object' && report !== null && 'error' in report) {
     throw new Error(`applyToAll('ultra') refused: ${JSON.stringify(report)}`);
@@ -196,12 +252,19 @@ const applyUltra = async (browser: Browser) => {
 };
 
 /** The console and page errors since the page opened; any problem fails (`modern-console.ts`). */
-const consoleVerdict = async (browser: Browser, dir: string, label: string): Promise<Result> => {
+const consoleVerdict = async (
+  browser: Browser,
+  dir: string,
+  label: string
+): Promise<Result> => {
   const messages = parseConsole(await browser.run(['console', '--json']));
   const errors = parseErrors(await browser.run(['errors', '--json']));
   const problems = consoleProblems(messages, errors);
 
-  writeFileSync(join(dir, 'console.json'), `${JSON.stringify({ errors, messages, problems }, undefined, 1)}\n`);
+  writeFileSync(
+    join(dir, 'console.json'),
+    `${JSON.stringify({ errors, messages, problems }, undefined, 1)}\n`
+  );
 
   return {
     detail:
@@ -247,13 +310,61 @@ const stepUntil = (until: string, chunk = CHUNK) => `(async () => {
 })()`;
 
 /** Steps until the expression holds, in chunks, up to `maxSteps`. */
-const stepTo = async (browser: Browser, until: string, what: string, maxSteps = 1200) => {
+const stepTo = async (
+  browser: Browser,
+  until: string,
+  what: string,
+  maxSteps = 1200
+) => {
   for (;;) {
-    const result = await browser.evaluate<{ held: boolean; step: number }>(stepUntil(until));
+    const result = await browser.evaluate<{ held: boolean; step: number }>(
+      stepUntil(until)
+    );
 
     if (result?.held === true) return result.step;
-    if ((result?.step ?? maxSteps) >= maxSteps) throw new Error(`${what}: not reached in ${String(maxSteps)} steps`);
+    if ((result?.step ?? maxSteps) >= maxSteps)
+      throw new Error(`${what}: not reached in ${String(maxSteps)} steps`);
   }
+};
+
+/** The emissive views' lift over the same view without the effect (LSB). */
+const EMISSIVE_LIFT = 24;
+
+/** The share of the frame the explosion's emissive output must light. */
+const EMISSIVE_SHARE = 0.002;
+
+/**
+ * The pixels of the projectile's glow box its emissive output must light, and the lift (LSB) it counts, in the `emissive`
+ * view at stretch 1 (at the default 20 the ball read 0 to 17 LSB). The ball is small at the shot's distance: 411, 27 and
+ * 3 to 4 pixels above 64 LSB on world_1, iceland and swamp; none with the effect gains zeroed (M8, `work/t-450/fix-b/`),
+ * so one lit pixel passes and none fails.
+ */
+const EMISSIVE_BOX_PIXELS = 1;
+const EMISSIVE_BOX_LIFT = 64;
+
+/**
+ * Takes one frame through a `frame.view` debug view (two frames drawn after the switch) at an HDR view's `stretch` (the
+ * pipeline's 20 by default), then turns the view off and puts the stretch back.
+ */
+const viewShot = async (
+  browser: Browser,
+  view: string,
+  path: string,
+  stretch = 20
+) => {
+  await browser.evaluate(
+    `window.botzin.levers.set('frame.viewStretch', ${String(stretch)})`
+  );
+  await browser.evaluate(`window.botzin.levers.set('frame.view', '${view}')`);
+  await browser.evaluate(frames(2));
+
+  const image = await shoot(browser, path);
+
+  await browser.evaluate("window.botzin.levers.set('frame.view', 'off')");
+  await browser.evaluate("window.botzin.levers.set('frame.viewStretch', 20)");
+  await browser.evaluate(frames(2));
+
+  return image;
 };
 
 /** Page code: what the frame shows of the shot now: lights, effects, projectile place on screen. */
@@ -274,14 +385,26 @@ type ShotState = {
 };
 
 /** A box of `half` pixels around a device-coordinate point. */
-const around = (ndc: { x: number; y: number }, image: Image, half: number): PixelBox => {
+const around = (
+  ndc: { x: number; y: number },
+  image: Image,
+  half: number
+): PixelBox => {
   const centre = ndcToPixel(ndc, image);
 
-  return { x0: centre.x - half, x1: centre.x + half, y0: centre.y - half, y1: centre.y + half };
+  return {
+    x0: centre.x - half,
+    x1: centre.x + half,
+    y0: centre.y - half,
+    y1: centre.y + half
+  };
 };
 
 /** The shots mode on one map. */
-const runShots = async (server: { url: string }, map: string): Promise<Result[]> => {
+const runShots = async (
+  server: { url: string },
+  map: string
+): Promise<Result[]> => {
   const results: Result[] = [];
   const dir = join(out, 'shots', map);
   const browser = createBrowser();
@@ -289,20 +412,34 @@ const runShots = async (server: { url: string }, map: string): Promise<Result[]>
   mkdirSync(dir, { recursive: true });
 
   try {
-    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
-    await browser.run(['open', `${server.url}?match&debug&clock=manual&script=fire&map=${map}`]);
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
+    await browser.run([
+      'open',
+      `${server.url}?match&debug&clock=manual&script=fire&map=${map}`
+    ]);
     await browser.run(['set', 'viewport', String(width), String(height)]);
     await waitFor(browser, READY, `the ${map} match`);
 
     const report = await applyUltra(browser);
 
-    writeFileSync(join(dir, 'report.json'), `${JSON.stringify(report, undefined, 1)}\n`);
+    writeFileSync(
+      join(dir, 'report.json'),
+      `${JSON.stringify(report, undefined, 1)}\n`
+    );
     await browser.evaluate(frames(90));
 
     const before = await browser.evaluate<ShotState>(SHOT_STATE);
     const baseLights = before?.lights?.lights ?? 0;
     const start = await shoot(browser, join(dir, 'start.png'));
     const startStats = frameStats(start);
+    const startEmissive = await viewShot(
+      browser,
+      'emissive',
+      join(dir, 'start.emissive.png'),
+      1
+    );
 
     results.push({
       detail: `luma ${startStats.meanLuma.toFixed(1)} sd ${startStats.lumaStdev.toFixed(1)}`,
@@ -312,7 +449,11 @@ const runShots = async (server: { url: string }, map: string): Promise<Result[]>
 
     // The projectile in flight: a few steps after it appears, so its trail and light are up; the temporal history
     // converges over the frames drawn before the shot.
-    const fired = await stepTo(browser, "s.entities.some((e) => e.kind === 'projectile')", `${map}: a shot`);
+    const fired = await stepTo(
+      browser,
+      "s.entities.some((e) => e.kind === 'projectile')",
+      `${map}: a shot`
+    );
 
     await browser.evaluate(stepUntil('false', 3));
     await browser.evaluate(frames(24));
@@ -323,11 +464,43 @@ const runShots = async (server: { url: string }, map: string): Promise<Result[]>
       flying?.projectile === null || flying?.projectile === undefined
         ? undefined
         : around(flying.projectile, flight, Math.round(height / 30));
-    const glow = glowBox === undefined ? { count: 0, peak: 0 } : brightIn(flight, glowBox);
+    const glow =
+      glowBox === undefined ? { count: 0, peak: 0 } : brightIn(flight, glowBox);
     // The glow against the scene behind it (T-466): an absolute luma bar failed a dark storm map (swamp's peak 181)
     // whose halo is plain in the frame. The share of the box brighter than before the shot by more than 40 LSB.
-    const lift = glowBox === undefined ? 0 : brighterShare(start, flight, glowBox);
+    const lift =
+      glowBox === undefined ? 0 : brighterShare(start, flight, glowBox);
 
+    const flightEmissive = await viewShot(
+      browser,
+      'emissive',
+      join(dir, 'projectile.emissive.png'),
+      1
+    );
+    const emittedBox =
+      glowBox === undefined ? undefined : clampBox(glowBox, flightEmissive);
+    const emitted =
+      emittedBox === undefined
+        ? 0
+        : Math.round(
+            brighterShare(
+              startEmissive,
+              flightEmissive,
+              emittedBox,
+              EMISSIVE_BOX_LIFT
+            ) *
+              (emittedBox.x1 - emittedBox.x0) *
+              (emittedBox.y1 - emittedBox.y0)
+          );
+
+    // The projectile's own emissive output (T-450 final validator, mutation M8: the effect and fire emission gains
+    // zeroed survived every check, the glow check being relative to the scene): the MRT `emissive` attachment through
+    // the `frame.view` debug view at stretch 1, in the projectile's box, against the same view before the shot.
+    results.push({
+      detail: `${String(emitted)} pixels of the projectile's box brighter by > ${String(EMISSIVE_BOX_LIFT)} LSB in the emissive view (stretch 1) than before the shot (start.emissive.png, projectile.emissive.png)`,
+      item: `${map}: the projectile writes its emissive output (>= ${String(EMISSIVE_BOX_PIXELS)} pixels of its box lit in the emissive view)`,
+      ok: emitted >= EMISSIVE_BOX_PIXELS
+    });
     results.push({
       detail: `fired at step ${String(fired)}; lights drawn ${JSON.stringify(flying?.lights)}; projectile on screen ${JSON.stringify(flying?.projectile)}; ${(100 * lift).toFixed(1)} % of its box brighter than before the shot by > 40 LSB; bright pixels ${String(glow.count)}, peak luma ${glow.peak.toFixed(0)}`,
       item: `${map}: a shot fires and the projectile glows (a light drawn beyond the ${String(baseLights)} before the shot, >= 5 % of its box brightened by > 40 LSB)`,
@@ -346,6 +519,15 @@ const runShots = async (server: { url: string }, map: string): Promise<Result[]>
     const blast = await shoot(browser, join(dir, 'explosion.png'));
     const blastStats = frameStats(blast);
 
+    // The explosion's own emissive output (T-450 final validator): its layers are additive, so their output is the
+    // additive pass's sum (bloom's input), the `particleEmissive` debug view, at the same held instant; judged below
+    // against the same view once the explosion has ended.
+    const blastEmissive = await viewShot(
+      browser,
+      'particleEmissive',
+      join(dir, 'explosion.particles.png')
+    );
+
     results.push({
       detail: `lights drawn ${JSON.stringify(blowing?.lights)}; effects ${JSON.stringify(blowing?.effects).slice(0, 300)}; frame luma ${blastStats.meanLuma.toFixed(1)} against ${startStats.meanLuma.toFixed(1)} before the shot`,
       item: `${map}: the explosion lights the scene (a light drawn beyond the ${String(baseLights)} before the shot)`,
@@ -363,9 +545,14 @@ const runShots = async (server: { url: string }, map: string): Promise<Result[]>
       await browser.evaluate(stepUntil('false', 4));
       await browser.evaluate(frames(2));
 
-      const struck = await browser.evaluate<{ drawn?: number }[]>('window.botzin.match.lightning()');
+      const struck = await browser.evaluate<{ drawn?: number }[]>(
+        'window.botzin.match.lightning()'
+      );
       const strike = await shoot(browser, join(dir, 'strike.png'));
-      const drawn = (struck ?? []).reduce((sum, entry) => sum + (entry.drawn ?? 0), 0);
+      const drawn = (struck ?? []).reduce(
+        (sum, entry) => sum + (entry.drawn ?? 0),
+        0
+      );
 
       results.push({
         detail: `bolt segments drawn ${String(drawn)}; lightning ${JSON.stringify(struck).slice(0, 240)}; frame luma ${frameStats(strike).meanLuma.toFixed(1)}`,
@@ -375,14 +562,52 @@ const runShots = async (server: { url: string }, map: string): Promise<Result[]>
     }
 
     // Let the explosion end, then the console.
-    await stepTo(browser, 'd.explosions === 0 && d.particles === 0', `${map}: the explosion's end`, 2400);
+    await stepTo(
+      browser,
+      'd.explosions === 0 && d.particles === 0',
+      `${map}: the explosion's end`,
+      2400
+    );
     await browser.evaluate(frames(10));
     await shoot(browser, join(dir, 'after.png'));
+    const afterEmissive = await viewShot(
+      browser,
+      'particleEmissive',
+      join(dir, 'after.particles.png')
+    );
+    const whole = {
+      x0: 0,
+      x1: blastEmissive.width,
+      y0: 0,
+      y1: blastEmissive.height
+    };
+    const blastLit = brighterShare(
+      afterEmissive,
+      blastEmissive,
+      whole,
+      EMISSIVE_LIFT
+    );
+
+    results.push({
+      detail: `${(100 * blastLit).toFixed(3)} % of the particles' emissive view brighter by > ${String(EMISSIVE_LIFT)} LSB at the explosion than after it (explosion.particles.png, after.particles.png)`,
+      item: `${map}: the explosion writes its emissive output (>= ${(100 * EMISSIVE_SHARE).toFixed(2)} % of the frame's particle emissive view lit by it)`,
+      ok: blastLit >= EMISSIVE_SHARE
+    });
     results.push(await consoleVerdict(browser, dir, map));
   } catch (error) {
-    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: shots run`, ok: false });
+    results.push({
+      detail: error instanceof Error ? error.message : String(error),
+      item: `${map}: shots run`,
+      ok: false
+    });
     await browser.run(['screenshot', join(dir, 'error.png')]).catch(() => '');
-    results.push(await consoleVerdict(browser, dir, map).catch((caught: unknown) => ({ detail: String(caught), item: `${map}: console`, ok: false })));
+    results.push(
+      await consoleVerdict(browser, dir, map).catch((caught: unknown) => ({
+        detail: String(caught),
+        item: `${map}: console`,
+        ok: false
+      }))
+    );
   } finally {
     await browser.run(['close']).catch(() => '');
   }
@@ -411,7 +636,11 @@ const SPEED = 4;
  * false. `window.__walk` keeps the place (`at`), the leg's sign along `direction` (`sign`) and the metres into the leg
  * (`into`).
  */
-const startWalk = (bot: number, middle: readonly number[], direction: readonly number[]) => `(() => {
+const startWalk = (
+  bot: number,
+  middle: readonly number[],
+  direction: readonly number[]
+) => `(() => {
   const fx = ${String(direction[0])};
   const fy = ${String(direction[1])};
   const mx = ${String(middle[0])};
@@ -437,9 +666,16 @@ const startWalk = (bot: number, middle: readonly number[], direction: readonly n
 })()`;
 
 /** The bot's screen box: its feet to 2.2 m up, a metre either side, in pixels; `lift` raises the whole box. */
-const botBox = async (browser: Browser, position: readonly number[], image: Image, lift = 0): Promise<null | PixelBox> => {
+const botBox = async (
+  browser: Browser,
+  position: readonly number[],
+  image: Image,
+  lift = 0
+): Promise<null | PixelBox> => {
   const [x = 0, y = 0, z = 0] = position;
-  const points = await browser.evaluate<{ front: boolean; x: number; y: number }[]>(
+  const points = await browser.evaluate<
+    { front: boolean; x: number; y: number }[]
+  >(
     `[[0,0,0],[0,0,2.2],[1,0,1],[-1,0,1],[0,1,1],[0,-1,1]].map(([dx, dy, dz]) => window.botzin.match.screenOf(${String(x)} + dx, ${String(y)} + dy, ${String(z + lift)} + dz))`
   );
 
@@ -449,7 +685,12 @@ const botBox = async (browser: Browser, position: readonly number[], image: Imag
   const xs = pixels.map((point) => point.x);
   const ys = pixels.map((point) => point.y);
 
-  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  return {
+    x0: Math.min(...xs),
+    x1: Math.max(...xs),
+    y0: Math.min(...ys),
+    y1: Math.max(...ys)
+  };
 };
 
 /** The walk's state now. */
@@ -462,7 +703,10 @@ const walkState = async (browser: Browser) =>
   )) ?? { at: [0, 0, 0], camera: null, into: 0, sign: 1 };
 
 /** The motion mode: velocity on a moving bot and no ghost trail under the temporal resolve. */
-const runMotion = async (server: { url: string }, map: string): Promise<Result[]> => {
+const runMotion = async (
+  server: { url: string },
+  map: string
+): Promise<Result[]> => {
   const results: Result[] = [];
   const dir = join(out, 'motion', map);
   const browser = createBrowser();
@@ -470,7 +714,9 @@ const runMotion = async (server: { url: string }, map: string): Promise<Result[]
   mkdirSync(dir, { recursive: true });
 
   try {
-    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
     await browser.run(['open', `${server.url}?match&debug&map=${map}`]);
     await browser.run(['set', 'viewport', String(width), String(height)]);
     await waitFor(browser, READY, `the ${map} match`);
@@ -481,7 +727,9 @@ const runMotion = async (server: { url: string }, map: string): Promise<Result[]
     );
     await waitFor(browser, `(${BOT}) !== null`, 'the controlled bot');
 
-    const resolve = await browser.evaluate<unknown>('window.botzin.match.pipeline().resolve ?? null');
+    const resolve = await browser.evaluate<unknown>(
+      'window.botzin.match.pipeline().resolve ?? null'
+    );
     const bot = await browser.evaluate<BotState>(BOT);
 
     if (bot === undefined) throw new Error('no controlled bot');
@@ -492,7 +740,9 @@ const runMotion = async (server: { url: string }, map: string): Promise<Result[]
     const middle = bot.position;
     const [mx, my, mz] = middle;
     const camera = `${String(mx + fy * 13)},${String(my - fx * 13)},${String(mz + 3)};${String(mx)},${String(my)},${String(mz + 1)};55`;
-    const placed = await browser.evaluate<null | string>(`window.botzin.match.camera(${JSON.stringify(camera)})`);
+    const placed = await browser.evaluate<null | string>(
+      `window.botzin.match.camera(${JSON.stringify(camera)})`
+    );
 
     if (placed !== null) throw new Error(`camera refused: ${String(placed)}`);
     await browser.evaluate(startWalk(bot.id, middle, [fx, fy]));
@@ -501,7 +751,9 @@ const runMotion = async (server: { url: string }, map: string): Promise<Result[]
     const moving = await shoot(browser, join(dir, 'moving.png'));
     const atMoving = await walkState(browser);
 
-    await browser.evaluate("window.botzin.levers.set('frame.view', 'velocity')");
+    await browser.evaluate(
+      "window.botzin.levers.set('frame.view', 'velocity')"
+    );
     await browser.evaluate(frames(6));
 
     const atVelocityBefore = await walkState(browser);
@@ -513,14 +765,21 @@ const runMotion = async (server: { url: string }, map: string): Promise<Result[]
     // Back to the resolved frame while walking, so the history holds the motion again. The measured frame is taken
     // once the bot is at least 4.5 m into a leg, so the 1.5 to 3.5 m behind it were crossed on this leg.
     await browser.evaluate(frames(30));
-    await waitFor(browser, 'window.__walk.into >= 4.5 && window.__walk.into <= 7', 'the bot 4.5 m into a leg', 20_000);
+    await waitFor(
+      browser,
+      'window.__walk.into >= 4.5 && window.__walk.into <= 7',
+      'the bot 4.5 m into a leg',
+      20_000
+    );
 
     const atTrailBefore = await walkState(browser);
     const trail = await shoot(browser, join(dir, 'trail.png'));
     const atTrail = await walkState(browser);
 
     // Stop: the bot stays held where it is, the history converges.
-    await browser.evaluate('(() => { window.__walk.on = false; return true; })()');
+    await browser.evaluate(
+      '(() => { window.__walk.on = false; return true; })()'
+    );
     await browser.evaluate(frames(90));
 
     const still = await shoot(browser, join(dir, 'still.png'));
@@ -533,15 +792,29 @@ const runMotion = async (server: { url: string }, map: string): Promise<Result[]
       ((from.at[1] ?? 0) + (to.at[1] ?? 0)) / 2,
       from.at[2] ?? 0
     ];
-    const botAtVelocity = await botBox(browser, span(atVelocityBefore, atVelocityAfter), velocity);
-    const background = await botBox(browser, span(atVelocityBefore, atVelocityAfter), velocity, 6);
-    const botMoving = botAtVelocity === null ? 0 : movingShare(velocity, botAtVelocity);
-    const backgroundMoving = background === null ? 1 : movingShare(velocity, background);
+    const botAtVelocity = await botBox(
+      browser,
+      span(atVelocityBefore, atVelocityAfter),
+      velocity
+    );
+    const background = await botBox(
+      browser,
+      span(atVelocityBefore, atVelocityAfter),
+      velocity,
+      6
+    );
+    const botMoving =
+      botAtVelocity === null ? 0 : movingShare(velocity, botAtVelocity);
+    const backgroundMoving =
+      background === null ? 1 : movingShare(velocity, background);
 
     results.push({
       detail: `resolve ${JSON.stringify(resolve).slice(0, 120)}; bot box ${JSON.stringify(botAtVelocity)} moving share ${botMoving.toFixed(3)}; box 6 m above it moving share ${backgroundMoving.toFixed(3)}`,
       item: `${map}: the walking bot writes motion vectors (velocity view: bot box >= 0.05 moving and 5x the box above it, which is <= 0.02)`,
-      ok: botMoving >= 0.05 && botMoving >= 5 * backgroundMoving && backgroundMoving <= 0.02
+      ok:
+        botMoving >= 0.05 &&
+        botMoving >= 5 * backgroundMoving &&
+        backgroundMoving <= 0.02
     });
 
     // Ghost: the path 1.5 to 3.5 m behind the bot at the trail frame (crossed on this leg), against the same pixels once
@@ -552,22 +825,31 @@ const runMotion = async (server: { url: string }, map: string): Promise<Result[]
       (atTrailBefore.at[1] ?? 0) - fy * atTrailBefore.sign * back,
       atTrailBefore.at[2] ?? 0
     ]);
-    const boxes = (await Promise.all(behind.map((point) => botBox(browser, point, trail)))).filter(
-      (box): box is PixelBox => box !== null
-    );
-    const controls = (await Promise.all(behind.map((point) => botBox(browser, point, trail, 3)))).filter(
-      (box): box is PixelBox => box !== null
-    );
+    const boxes = (
+      await Promise.all(behind.map((point) => botBox(browser, point, trail)))
+    ).filter((box): box is PixelBox => box !== null);
+    const controls = (
+      await Promise.all(behind.map((point) => botBox(browser, point, trail, 3)))
+    ).filter((box): box is PixelBox => box !== null);
     const stillBox = await botBox(browser, atStill.at, still);
     /** Whether a box lies clear of the bot's box at the still frame. */
     const apart = (box: PixelBox) =>
-      stillBox === null || box.x1 < stillBox.x0 || box.x0 > stillBox.x1 || box.y1 < stillBox.y0 || box.y0 > stillBox.y1;
+      stillBox === null ||
+      box.x1 < stillBox.x0 ||
+      box.x0 > stillBox.x1 ||
+      box.y1 < stillBox.y0 ||
+      box.y0 > stillBox.y1;
     const clear = boxes.filter(apart);
     const ghost = clear.map((box) => boxDifference(trail, still, box));
     const control = controls.map((box) => boxDifference(trail, still, box));
     /** The entry with the largest share above the level. */
     const worst = (list: ReturnType<typeof boxDifference>[]) =>
-      list.reduce((most, entry) => (entry.above > most.above ? entry : most), { above: 0, mean: 0, p99: 0, pixels: 0 });
+      list.reduce((most, entry) => (entry.above > most.above ? entry : most), {
+        above: 0,
+        mean: 0,
+        p99: 0,
+        pixels: 0
+      });
     const ghostWorst = worst(ghost);
     const controlWorst = worst(control);
 
@@ -582,16 +864,23 @@ const runMotion = async (server: { url: string }, map: string): Promise<Result[]
     });
     results.push(await consoleVerdict(browser, dir, `${map} motion`));
   } catch (error) {
-    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: motion run`, ok: false });
+    results.push({
+      detail: error instanceof Error ? error.message : String(error),
+      item: `${map}: motion run`,
+      ok: false
+    });
     await browser.run(['screenshot', join(dir, 'error.png')]).catch(() => '');
   } finally {
-    await browser.evaluate('(() => { if (window.__walk) window.__walk.on = false; return true; })()').catch(() => undefined);
+    await browser
+      .evaluate(
+        '(() => { if (window.__walk) window.__walk.on = false; return true; })()'
+      )
+      .catch(() => undefined);
     await browser.run(['close']).catch(() => '');
   }
 
   return results;
 };
-
 
 /** Page code: the resources reading (as `mvp.ts` `READING`). */
 const READING =
@@ -624,7 +913,9 @@ const settle = async (browser: Browser): Promise<Counters> => {
     // Only the gated counters must hold: render objects and uniform groups follow what the frame drew (a storm's
     // lightning on swamp changes them every few seconds).
     const now = owned(reading);
-    const maxItems = (await browser.evaluate<number>('window.botzin.match.maxItems ?? 0')) ?? 0;
+    const maxItems =
+      (await browser.evaluate<number>('window.botzin.match.maxItems ?? 0')) ??
+      0;
 
     moved = countersDiffer(previous, now);
     equal = moved.length === 0 ? equal + 1 : 0;
@@ -632,7 +923,9 @@ const settle = async (browser: Browser): Promise<Counters> => {
     if (equal >= 4 && (reading.items ?? 0) >= maxItems) return reading;
   }
 
-  throw new Error(`the match did not settle; still moving: ${moved.slice(0, 8).join('; ')}`);
+  throw new Error(
+    `the match did not settle; still moving: ${moved.slice(0, 8).join('; ')}`
+  );
 };
 
 /**
@@ -646,17 +939,27 @@ const OWNED_KEYS =
 
 /** The gated part of a reading. */
 const owned = (counters: Counters): Counters =>
-  Object.fromEntries(Object.entries(counters).filter(([key]) => OWNED_KEYS.test(key)));
+  Object.fromEntries(
+    Object.entries(counters).filter(([key]) => OWNED_KEYS.test(key))
+  );
 
 /** The memory mode: restarts and settings round trips at all-highest return every owned counter to its baseline. */
-const runMemory = async (server: { url: string }, map: string): Promise<Result[]> => {
+const runMemory = async (
+  server: { url: string },
+  map: string
+): Promise<Result[]> => {
   const results: Result[] = [];
   const dir = join(out, 'memory', map);
   const browser = createBrowser();
   const readings: Record<string, Counters> = {};
   const problemsAt: Record<string, number> = {};
   /** Records a comparison of the owned counters against a baseline. */
-  const compare = (item: string, baseline: Counters, now: Counters, gate = true) => {
+  const compare = (
+    item: string,
+    baseline: Counters,
+    now: Counters,
+    gate = true
+  ) => {
     const differences = countersDiffer(owned(baseline), owned(now));
 
     results.push({
@@ -679,10 +982,19 @@ const runMemory = async (server: { url: string }, map: string): Promise<Result[]
   mkdirSync(dir, { recursive: true });
 
   try {
-    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
-    await browser.run(['open', `${server.url}?match&debug&clock=manual&map=${map}`]);
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
+    await browser.run([
+      'open',
+      `${server.url}?match&debug&clock=manual&map=${map}`
+    ]);
     await browser.run(['set', 'viewport', String(width), String(height)]);
-    await waitFor(browser, `${READY} && window.botzin.live !== undefined`, `the ${map} match`);
+    await waitFor(
+      browser,
+      `${READY} && window.botzin.live !== undefined`,
+      `the ${map} match`
+    );
 
     readings.classic = await settle(browser);
     await mark('classic');
@@ -692,10 +1004,14 @@ const runMemory = async (server: { url: string }, map: string): Promise<Result[]
 
     // Three restarts at all-highest (the HUD's reset: a local match restarts in place, its settings kept).
     for (let restart = 1; restart <= 3; restart += 1) {
-      await browser.evaluate("document.querySelector('[data-testid=hud-reset]').click()");
+      await browser.evaluate(
+        "document.querySelector('[data-testid=hud-reset]').click()"
+      );
       await browser.evaluate(frames(4));
 
-      const level = await browser.evaluate<unknown>("window.botzin.graphics.get('shadowQuality')");
+      const level = await browser.evaluate<unknown>(
+        "window.botzin.graphics.get('shadowQuality')"
+      );
 
       readings[`restart${String(restart)}`] = await settle(browser);
       await mark(`restart${String(restart)}`);
@@ -706,13 +1022,23 @@ const runMemory = async (server: { url: string }, map: string): Promise<Result[]
       });
     }
 
-    compare('restart 2 equals restart 1 at all-highest', readings.restart1 ?? {}, readings.restart2 ?? {});
-    compare('restart 3 equals restart 1 at all-highest', readings.restart1 ?? {}, readings.restart3 ?? {});
+    compare(
+      'restart 2 equals restart 1 at all-highest',
+      readings.restart1 ?? {},
+      readings.restart2 ?? {}
+    );
+    compare(
+      'restart 3 equals restart 1 at all-highest',
+      readings.restart1 ?? {},
+      readings.restart3 ?? {}
+    );
 
     // The settings, each to its highest level and back from all-classic, then all at once up and back; three cycles.
     // The first cycle may leave one-time caches (as `mvp.ts` allows the item template); cycles 2 and 3 must equal it.
     const list =
-      (await browser.evaluate<{ id: string; levels: Record<string, unknown> }[]>(
+      (await browser.evaluate<
+        { id: string; levels: Record<string, unknown> }[]
+      >(
         'window.botzin.graphics.list().map((s) => ({ id: s.id, levels: s.levels }))'
       )) ?? [];
 
@@ -722,9 +1048,13 @@ const runMemory = async (server: { url: string }, map: string): Promise<Result[]
 
     for (let cycle = 1; cycle <= 3; cycle += 1) {
       for (const setting of list) {
-        await browser.evaluate(`window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(setting.levels.ultra)})`);
+        await browser.evaluate(
+          `window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(setting.levels.ultra)})`
+        );
         await browser.evaluate(frames(6));
-        await browser.evaluate(`window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(setting.levels.classic)})`);
+        await browser.evaluate(
+          `window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(setting.levels.classic)})`
+        );
         await browser.evaluate(frames(6));
       }
 
@@ -739,15 +1069,39 @@ const runMemory = async (server: { url: string }, map: string): Promise<Result[]
     }
 
     for (const cycle of [2, 3]) {
-      compare(`cycle ${String(cycle)}: every setting up and back, all-classic equals cycle 1`, readings.cycleClassic1 ?? {}, readings[`cycleClassic${String(cycle)}`] ?? {});
-      compare(`cycle ${String(cycle)}: all-highest equals cycle 1`, readings.cycleUltra1 ?? {}, readings[`cycleUltra${String(cycle)}`] ?? {});
-      compare(`cycle ${String(cycle)}: back to all-classic equals cycle 1`, readings.cycleBack1 ?? {}, readings[`cycleBack${String(cycle)}`] ?? {});
+      compare(
+        `cycle ${String(cycle)}: every setting up and back, all-classic equals cycle 1`,
+        readings.cycleClassic1 ?? {},
+        readings[`cycleClassic${String(cycle)}`] ?? {}
+      );
+      compare(
+        `cycle ${String(cycle)}: all-highest equals cycle 1`,
+        readings.cycleUltra1 ?? {},
+        readings[`cycleUltra${String(cycle)}`] ?? {}
+      );
+      compare(
+        `cycle ${String(cycle)}: back to all-classic equals cycle 1`,
+        readings.cycleBack1 ?? {},
+        readings[`cycleBack${String(cycle)}`] ?? {}
+      );
     }
 
-    compare('all-highest after the cycles equals the settled all-highest after the restarts', readings.restart3 ?? {}, readings.cycleUltra3 ?? {});
-    compare('one-time residue: the first all-classic start against all-classic after cycle 1', readings.classic, readings.cycleBack1 ?? {}, false);
+    compare(
+      'all-highest after the cycles equals the settled all-highest after the restarts',
+      readings.restart3 ?? {},
+      readings.cycleUltra3 ?? {}
+    );
+    compare(
+      'one-time residue: the first all-classic start against all-classic after cycle 1',
+      readings.classic,
+      readings.cycleBack1 ?? {},
+      false
+    );
 
-    writeFileSync(join(dir, 'readings.json'), `${JSON.stringify({ problemsAt, readings }, undefined, 1)}\n`);
+    writeFileSync(
+      join(dir, 'readings.json'),
+      `${JSON.stringify({ problemsAt, readings }, undefined, 1)}\n`
+    );
     results.push({
       detail: JSON.stringify(problemsAt),
       item: `${map}: console problems per phase (cumulative)`,
@@ -755,8 +1109,15 @@ const runMemory = async (server: { url: string }, map: string): Promise<Result[]
     });
     results.push(await consoleVerdict(browser, dir, `${map} memory`));
   } catch (error) {
-    writeFileSync(join(dir, 'readings.json'), `${JSON.stringify({ problemsAt, readings }, undefined, 1)}\n`);
-    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: memory run`, ok: false });
+    writeFileSync(
+      join(dir, 'readings.json'),
+      `${JSON.stringify({ problemsAt, readings }, undefined, 1)}\n`
+    );
+    results.push({
+      detail: error instanceof Error ? error.message : String(error),
+      item: `${map}: memory run`,
+      ok: false
+    });
   } finally {
     await browser.run(['close']).catch(() => '');
   }
@@ -764,13 +1125,15 @@ const runMemory = async (server: { url: string }, map: string): Promise<Result[]
   return results;
 };
 
-
 /**
  * The probe mode (a diagnostic): all-highest on the manual clock, the page expression in `--before FILE` (if any), one
  * restart, then the page expression in the file `--expression FILE`, whose JSON result is written to
  * `<out>/probe/<map>/probe.json` and printed.
  */
-const runProbe = async (server: { url: string }, map: string): Promise<Result[]> => {
+const runProbe = async (
+  server: { url: string },
+  map: string
+): Promise<Result[]> => {
   const dir = join(out, 'probe', map);
   const browser = createBrowser();
   const file = arg('expression');
@@ -779,7 +1142,9 @@ const runProbe = async (server: { url: string }, map: string): Promise<Result[]>
 
   try {
     if (file === undefined) throw new Error('--expression FILE is required');
-    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
     // `--sink`: the kitchen sink on the real clock (the `sky` levers live there), no settle and no restart.
     const sink = process.argv.includes('--sink');
 
@@ -801,9 +1166,12 @@ const runProbe = async (server: { url: string }, map: string): Promise<Result[]>
 
     const before = arg('before');
 
-    if (before !== undefined) await browser.evaluate(readFileSync(before, 'utf8'));
+    if (before !== undefined)
+      await browser.evaluate(readFileSync(before, 'utf8'));
     if (!sink) {
-      await browser.evaluate("document.querySelector('[data-testid=hud-reset]').click()");
+      await browser.evaluate(
+        "document.querySelector('[data-testid=hud-reset]').click()"
+      );
       await settle(browser);
     } else {
       await Bun.sleep(4000);
@@ -811,26 +1179,39 @@ const runProbe = async (server: { url: string }, map: string): Promise<Result[]>
 
     const value = await browser.evaluate<unknown>(readFileSync(file, 'utf8'));
 
-    writeFileSync(join(dir, 'probe.json'), `${JSON.stringify(value, undefined, 1)}\n`);
+    writeFileSync(
+      join(dir, 'probe.json'),
+      `${JSON.stringify(value, undefined, 1)}\n`
+    );
     console.log(`PROBE ${JSON.stringify(value).slice(0, 4000)}`);
 
     return [await consoleVerdict(browser, dir, `${map} probe`)];
   } catch (error) {
-    return [{ detail: error instanceof Error ? error.message : String(error), item: `${map}: probe`, ok: false }];
+    return [
+      {
+        detail: error instanceof Error ? error.message : String(error),
+        item: `${map}: probe`,
+        ok: false
+      }
+    ];
   } finally {
     await browser.run(['close']).catch(() => '');
   }
 };
 
 /** The counters the leak walk reports: GPU objects, buffers, listeners and the sky's LUT render objects. */
-const LEAK_KEYS = /^(geometries|textures|renderTargets|storageAttributes|storageAttributesSize|uniformBuffers|attributes|indexAttributes|live\.listeners|live\.intervals|live\.timeouts|renderObjects\.-\/Mesh:SkyViewLUT|features\..*)$/u;
+const LEAK_KEYS =
+  /^(geometries|textures|renderTargets|storageAttributes|storageAttributesSize|uniformBuffers|attributes|indexAttributes|live\.listeners|live\.intervals|live\.timeouts|renderObjects\.-\/Mesh:SkyViewLUT|features\..*)$/u;
 
 /**
  * The leaks mode (a diagnostic of the memory mode): on all-classic, each setting goes to its highest level and back
  * twice; the counters that changed over the second round trip (a steady leak), and the console problems each setting
  * added, are reported per setting.
  */
-const runLeaks = async (server: { url: string }, map: string): Promise<Result[]> => {
+const runLeaks = async (
+  server: { url: string },
+  map: string
+): Promise<Result[]> => {
   /** `--base ultra`: start from all-highest and take each setting to `classic` and back instead. */
   const base = arg('base') ?? 'classic';
   const results: Result[] = [];
@@ -841,15 +1222,26 @@ const runLeaks = async (server: { url: string }, map: string): Promise<Result[]>
   mkdirSync(dir, { recursive: true });
 
   try {
-    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
-    await browser.run(['open', `${server.url}?match&debug&clock=manual&map=${map}`]);
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
+    await browser.run([
+      'open',
+      `${server.url}?match&debug&clock=manual&map=${map}`
+    ]);
     await browser.run(['set', 'viewport', String(width), String(height)]);
-    await waitFor(browser, `${READY} && window.botzin.live !== undefined`, `the ${map} match`);
+    await waitFor(
+      browser,
+      `${READY} && window.botzin.live !== undefined`,
+      `the ${map} match`
+    );
     await settle(browser);
     if (base === 'ultra') await applyUltra(browser);
 
     const list =
-      (await browser.evaluate<{ id: string; levels: Record<string, unknown> }[]>(
+      (await browser.evaluate<
+        { id: string; levels: Record<string, unknown> }[]
+      >(
         'window.botzin.graphics.list().map((s) => ({ id: s.id, levels: s.levels }))'
       )) ?? [];
     /** Problems in the console so far. */
@@ -859,15 +1251,22 @@ const runLeaks = async (server: { url: string }, map: string): Promise<Result[]>
         parseErrors(await browser.run(['errors', '--json']))
       );
     /** One round trip of a setting. */
-    const roundTrip = async (setting: { id: string; levels: Record<string, unknown> }) => {
+    const roundTrip = async (setting: {
+      id: string;
+      levels: Record<string, unknown>;
+    }) => {
       const [away, home] =
-        base === 'ultra' ? [setting.levels.classic, setting.levels.ultra] : [setting.levels.ultra, setting.levels.classic];
+        base === 'ultra'
+          ? [setting.levels.classic, setting.levels.ultra]
+          : [setting.levels.ultra, setting.levels.classic];
       const up = await browser.evaluate<unknown>(
         `window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(away)})`
       );
 
       await browser.evaluate(frames(8));
-      await browser.evaluate(`window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(home)})`);
+      await browser.evaluate(
+        `window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(home)})`
+      );
       await browser.evaluate(frames(8));
 
       return up;
@@ -881,7 +1280,9 @@ const runLeaks = async (server: { url: string }, map: string): Promise<Result[]>
       const first = await read(browser, 4);
       const up = await roundTrip(setting);
       const second = await read(browser, 4);
-      const growth = countersDiffer(first, second).filter((line) => LEAK_KEYS.test(line.split(' ')[0] ?? ''));
+      const growth = countersDiffer(first, second).filter((line) =>
+        LEAK_KEYS.test(line.split(' ')[0] ?? '')
+      );
       const added = (await problems()).slice(before);
 
       report[setting.id] = { added: added.slice(0, 3), growth, up };
@@ -895,10 +1296,20 @@ const runLeaks = async (server: { url: string }, map: string): Promise<Result[]>
       });
     }
 
-    writeFileSync(join(dir, 'leaks.json'), `${JSON.stringify(report, undefined, 1)}\n`);
+    writeFileSync(
+      join(dir, 'leaks.json'),
+      `${JSON.stringify(report, undefined, 1)}\n`
+    );
   } catch (error) {
-    writeFileSync(join(dir, 'leaks.json'), `${JSON.stringify(report, undefined, 1)}\n`);
-    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: leaks run`, ok: false });
+    writeFileSync(
+      join(dir, 'leaks.json'),
+      `${JSON.stringify(report, undefined, 1)}\n`
+    );
+    results.push({
+      detail: error instanceof Error ? error.message : String(error),
+      item: `${map}: leaks run`,
+      ok: false
+    });
   } finally {
     await browser.run(['close']).catch(() => '');
   }
@@ -906,13 +1317,15 @@ const runLeaks = async (server: { url: string }, map: string): Promise<Result[]>
   return results;
 };
 
-
 /** One SH reading: the shown copy and the clouds' live projection, the first coefficient's RGB of each. */
 type ShPair = { live: number[]; shown: number[]; t: number };
 
 /** The largest absolute difference of two coefficient lists. */
 const shGap = (a: readonly number[], b: readonly number[]) =>
-  a.reduce((most, value, index) => Math.max(most, Math.abs(value - (b[index] ?? 0))), 0);
+  a.reduce(
+    (most, value, index) => Math.max(most, Math.abs(value - (b[index] ?? 0))),
+    0
+  );
 
 /**
  * The skyblend mode (T-466, item 5): a `sky` lever's change must not pop the ambient. At all-highest on the real clock,
@@ -920,7 +1333,10 @@ const shGap = (a: readonly number[], b: readonly number[]) =>
  * at least two in-between readings over at least 300 ms after the live projection (`skyShLive`) changed, and end equal
  * to it.
  */
-const runSkyBlend = async (server: { url: string }, map: string): Promise<Result[]> => {
+const runSkyBlend = async (
+  server: { url: string },
+  map: string
+): Promise<Result[]> => {
   const results: Result[] = [];
   const dir = join(out, 'skyblend', map);
   const browser = createBrowser();
@@ -928,7 +1344,9 @@ const runSkyBlend = async (server: { url: string }, map: string): Promise<Result
   mkdirSync(dir, { recursive: true });
 
   try {
-    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
     // The kitchen sink: the `sky` levers exist there (a match in play changes no sky until the simulation's sky block).
     await browser.run(['open', `${server.url}?match&debug&sink&map=${map}`]);
     await browser.run(['set', 'viewport', String(width), String(height)]);
@@ -955,11 +1373,14 @@ const runSkyBlend = async (server: { url: string }, map: string): Promise<Result
       "(async () => { const m = window.botzin.match; const read = async () => ({ live: (await m.ambientRead('skyShLive')) ?? [], shown: (await m.ambientRead('skySh')) ?? [], t: performance.now() }); let quiet = 0; const settleStart = performance.now(); while (quiet < 30 && performance.now() - settleStart < 20000) { await new Promise((r) => requestAnimationFrame(r)); quiet = m.rebakeState() === 'idle' ? quiet + 1 : 0; } const before = await read(); const set = await window.botzin.levers.set('sky.elevationOffset', 20); if (set && set.error) return { error: String(set.error) }; const start = performance.now(); let blendFrames = 0; let blendStart = 0; let blendEnd = 0; let seenBlend = false; while (performance.now() - start < 8000) { await new Promise((r) => requestAnimationFrame(r)); const state = m.rebakeState(); if (state === 'blending') { if (!seenBlend) { seenBlend = true; blendStart = performance.now(); } blendFrames += 1; } else if (seenBlend) { blendEnd = performance.now(); break; } } const last = await read(); return { before, blendFrames, blendMs: blendEnd - blendStart, entries: m.pipeline().ambient?.scheduler?.entries ?? [], samples: [last] }; })()"
     );
 
-    if (run?.error !== undefined) throw new Error('sky lever refused: ' + run.error);
+    if (run?.error !== undefined)
+      throw new Error('sky lever refused: ' + run.error);
 
     const samples: ShPair[] = run?.samples ?? [];
 
-    await browser.evaluate("window.botzin.levers.set('sky.elevationOffset', 0)");
+    await browser.evaluate(
+      "window.botzin.levers.set('sky.elevationOffset', 0)"
+    );
 
     const before = run?.before ?? { live: [], shown: [], t: 0 };
     const last = samples.at(-1) ?? before;
@@ -985,7 +1406,401 @@ const runSkyBlend = async (server: { url: string }, map: string): Promise<Result
     });
     results.push(await consoleVerdict(browser, dir, `${map} skyblend`));
   } catch (error) {
-    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: skyblend run`, ok: false });
+    results.push({
+      detail: error instanceof Error ? error.message : String(error),
+      item: `${map}: skyblend run`,
+      ok: false
+    });
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+
+  return results;
+};
+
+/** The Clouds quality levels the cycle mode walks, twice (T-450 final validator, item 1). */
+const CLOUD_CYCLE = [
+  'classic',
+  'low',
+  'medium',
+  'high',
+  'ultra',
+  'classic'
+] as const;
+
+/** Frames a level lives in the fast rounds of the cycle mode. */
+const CYCLE_FAST = [2, 6, 12, 20, 30, 45] as const;
+
+/** The suns the cycle mode walks at: noon and dusk (`sky.elevationOffset`, as the sky checks set them). */
+const CYCLE_SUNS = [
+  ['noon', 35],
+  ['dusk', -22]
+] as const;
+
+/**
+ * The cycle mode (T-450 final validator, item 1): every Clouds level change must leave no page error. On the map's kitchen
+ * sink at all-highest, at noon and at dusk, Clouds quality walks classic, low, medium, high, ultra and back to classic
+ * twice: once settled (90 frames a level) and once fast (3 frames a level, so a level is torn down while its sky still
+ * compiles), then a lever reset; any console error, WebGPU validation message or page error fails the map.
+ */
+const runCycle = async (
+  server: { url: string },
+  map: string
+): Promise<Result[]> => {
+  const results: Result[] = [];
+  const dir = join(out, 'cycle', map);
+  const browser = createBrowser();
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
+    await browser.run(['open', `${server.url}?match&debug&sink&map=${map}`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(
+      browser,
+      'window.botzin?.sink !== undefined && window.botzin?.graphics !== undefined && window.botzin?.levers !== undefined',
+      `the ${map} sink`
+    );
+    await applyUltra(browser);
+    await browser.evaluate(frames(60));
+
+    let changes = 0;
+    let resets = 0;
+
+    for (const [sun, offset] of CYCLE_SUNS) {
+      await browser.evaluate(
+        `window.botzin.levers.set('sky.elevationOffset', ${String(offset)})`
+      );
+      await browser.evaluate(frames(60));
+
+      // Settled, then fast: a level torn down at 2 to 45 frames old, so inside its compile, its anchor's four readbacks
+      // and its first bakes (the validator's errors came from a sky disposed while `measureAnchor` awaited a readback).
+      for (const settles of [[90], CYCLE_FAST]) {
+        for (const [index, level] of CLOUD_CYCLE.entries()) {
+          const report = await browser.evaluate<unknown>(
+            `window.botzin.graphics.set('cloudsQuality', '${level}')`
+          );
+
+          if (
+            typeof report === 'object' &&
+            report !== null &&
+            'error' in report
+          ) {
+            throw new Error(
+              `cloudsQuality ${level} refused: ${JSON.stringify(report)}`
+            );
+          }
+
+          changes += 1;
+          await browser.evaluate(frames(settles[index % settles.length] ?? 3));
+        }
+      }
+
+      // The `modern.ts --mixes` pattern in one call: a lever reset, all-classic, then all-highest (the sky the last mix
+      // built is disposed by the reset and a new one built at once), torn down again after each settle.
+      for (const settle of CYCLE_FAST) {
+        await browser.evaluate(
+          "(async () => { await window.botzin.levers.reset(); window.botzin.graphics.applyToAll('classic'); return window.botzin.graphics.setMany({ cloudsQuality: 'ultra', shadowQuality: 'ultra' }); })()"
+        );
+        await browser.evaluate(
+          `window.botzin.levers.set('sky.elevationOffset', ${String(offset)})`
+        );
+        resets += 1;
+        await browser.evaluate(frames(settle));
+      }
+
+      // Every compile and readback the fast round left in flight settles, and the last level's frame is kept.
+      await Bun.sleep(3000);
+      await browser.evaluate(frames(30));
+      await shoot(browser, join(dir, `${sun}.png`));
+      await browser.evaluate(
+        '(async () => { await window.botzin.levers.reset(); return true; })()'
+      );
+      await applyUltra(browser);
+      await browser.evaluate(frames(30));
+    }
+
+    await Bun.sleep(2000);
+    results.push({
+      detail: `${String(changes)} Clouds level changes and ${String(resets)} reset-and-rebuild mixes at ${CYCLE_SUNS.map(([sun]) => sun).join(' and ')}`,
+      item: `${map}: the Clouds level cycle ran`,
+      ok: changes === CLOUD_CYCLE.length * 2 * CYCLE_SUNS.length
+    });
+    results.push(await consoleVerdict(browser, dir, `${map} cycle`));
+  } catch (error) {
+    results.push({
+      detail: error instanceof Error ? error.message : String(error),
+      item: `${map}: cycle run`,
+      ok: false
+    });
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+
+  return results;
+};
+
+/** The clouds' read-out the drift mode takes from `feature:sky` (`features/sky.ts` `describe`). */
+type CloudRead = {
+  drift: { angle: number; speed: number };
+  offset: [number, number];
+  t: number;
+};
+
+/** Metres per cloud-map tile (`clouds-params.ts` `TILE_METRES`). */
+const TILE_METRES = 8192;
+
+/** The drift pose's height (`features/sky.ts` `groundWide`): 800 m across at the 90 degree horizontal FOV. */
+const WIDE_HEIGHT = 400;
+
+/** Pixels per block of the drift mode's ratio maps. */
+const DRIFT_BLOCK = 8;
+
+/** The wind the drift mode sets: azimuth (degrees from Torque +y toward +x) and speed, and the clouds' metres a second per unit. */
+const DRIFT_WIND = { azimuth: 60, cloudSpeed: 10, speed: 4 } as const;
+
+/** Page code: the clouds' offset and drift with the page clock (null before the clouds exist). */
+const CLOUD_READ =
+  '(() => { const c = window.botzin.feature.describe().feature?.clouds; return c ? { drift: c.drift, offset: c.offset, t: performance.now() } : null; })()';
+
+/** The shortest signed wrap of a tile-unit difference. */
+const wrapTile = (value: number) => value - Math.round(value);
+
+/**
+ * The drift mode (T-450 final validator, item 2): on `feature:sky`, straight down from 400 m, at each Clouds level low to
+ * ultra, the ground's cloud-shadow mask (the on/off luma ratio, the static ground cancels) must:
+ *   move between two frames 3 s apart by the clouds' integrated scroll (the offset's change times the tile), within
+ *     25 % or 2 blocks, the best match far better than no move;
+ *   move along the wind (the offset's change points along the `weather` wind within 5 degrees) at its speed (the
+ *     offset's rate within 15 % of wind x `clouds.speed`);
+ * and, before any wind (one scroll offset, coverage 1), be the same mask at every level (correlation with low's at least
+ * 0.9, each with shape).
+ */
+const runDrift = async (server: { url: string }): Promise<Result[]> => {
+  const results: Result[] = [];
+  const dir = join(out, 'drift', 'feature-sky');
+  const browser = createBrowser();
+  const pixelsPerMetre = width / (2 * WIDE_HEIGHT);
+
+  mkdirSync(dir, { recursive: true });
+
+  /** Two reads around a screenshot: the frame and the mean read. */
+  const capture = async (path: string) => {
+    const before = await browser.evaluate<CloudRead | null>(CLOUD_READ);
+    const image = await shoot(browser, path);
+    const after = await browser.evaluate<CloudRead | null>(CLOUD_READ);
+
+    if (
+      before === null ||
+      before === undefined ||
+      after === null ||
+      after === undefined
+    )
+      throw new Error('no clouds read-out on feature:sky');
+
+    return { after, before, image };
+  };
+  /** Sets levers; throws on a refusal. */
+  const setLevers = async (values: Record<string, unknown>) => {
+    const set = await browser.evaluate<unknown>(
+      `window.botzin.levers.setMany(${JSON.stringify(values)})`
+    );
+
+    if (typeof set === 'object' && set !== null && 'error' in set)
+      throw new Error(`levers refused: ${JSON.stringify(set)}`);
+  };
+  /** Sets the level on all-classic with the real-time lighting model (the cloud shadow rides the sun term). */
+  const setLevel = async (level: string) => {
+    await browser.evaluate("window.botzin.graphics.applyToAll('classic')");
+
+    const report = await browser.evaluate<unknown>(
+      `window.botzin.graphics.setMany({ cloudsQuality: '${level}', shadowQuality: 'medium' })`
+    );
+
+    if (typeof report === 'object' && report !== null && 'error' in report)
+      throw new Error(`${level} refused: ${JSON.stringify(report)}`);
+  };
+
+  try {
+    await browser
+      .run(['set', 'viewport', String(width), String(height)])
+      .catch(() => '');
+    await browser.run(['open', `${server.url}?match&debug&feature=sky`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(
+      browser,
+      'window.botzin?.feature !== undefined && window.botzin?.graphics !== undefined && window.botzin?.levers !== undefined',
+      'the sky feature'
+    );
+    await browser.evaluate("window.botzin.feature.setPose('groundWide')");
+
+    const base = {
+      'clouds.evolvePeriod': 600,
+      'clouds.speed': DRIFT_WIND.cloudSpeed,
+      'clouds.windEase': 0.5,
+      'fog.distanceScale': 4,
+      'fog.visibleScale': 4,
+      'weather.windAzimuth': DRIFT_WIND.azimuth,
+      'weather.windOverride': true
+    };
+    const radians = (DRIFT_WIND.azimuth * Math.PI) / 180;
+    // The wind in scene XZ: Torque (sin, cos) of the azimuth is scene (x, -y).
+    const wind = [Math.sin(radians), -Math.cos(radians)] as const;
+    const still: Record<string, RatioMap> = {};
+
+    // The mask pass first, with no wind ever set: a level change rebuilds the clouds with their scroll at zero, so every
+    // level's still frame is at one offset (the evolution's 600 s period moves the shapes little in a minute). Coverage 1
+    // shades up to half the ground, so every 800 m window holds patch edges to compare.
+    for (const level of ['low', 'medium', 'high', 'ultra']) {
+      await setLevel(level);
+      await setLevers({
+        ...base,
+        'clouds.coverage': 1,
+        'weather.windSpeed': 0
+      });
+      await Bun.sleep(4000);
+
+      const stillOn = await shoot(browser, join(dir, `${level}.still.png`));
+
+      await setLevers({ 'clouds.coverage': 0 });
+      await Bun.sleep(1500);
+
+      const stillOff = await shoot(
+        browser,
+        join(dir, `${level}.still-off.png`)
+      );
+
+      still[level] = ratioMap(stillOn, stillOff, DRIFT_BLOCK);
+    }
+
+    for (const level of ['low', 'medium', 'high', 'ultra']) {
+      await setLevel(level);
+      await setLevers({
+        ...base,
+        'clouds.coverage': -1,
+        'weather.windSpeed': DRIFT_WIND.speed
+      });
+      await Bun.sleep(4000);
+
+      const a = await capture(join(dir, `${level}.a.png`));
+
+      await Bun.sleep(3000);
+
+      const b = await capture(join(dir, `${level}.b.png`));
+
+      // The ground without cloud shadow (coverage 0): the ratios' denominator.
+      await setLevers({ 'clouds.coverage': 0 });
+      await Bun.sleep(1500);
+
+      const off = await shoot(browser, join(dir, `${level}.off.png`));
+
+      await setLevers({ 'clouds.coverage': -1 });
+
+      const mapA = ratioMap(a.image, off, DRIFT_BLOCK);
+      const mapB = ratioMap(b.image, off, DRIFT_BLOCK);
+
+      /** A capture's offset and time, the mean of its two reads. */
+      const middle = (read: { after: CloudRead; before: CloudRead }) => ({
+        t: (read.before.t + read.after.t) / 2,
+        x:
+          read.before.offset[0] +
+          wrapTile(read.after.offset[0] - read.before.offset[0]) / 2,
+        z:
+          read.before.offset[1] +
+          wrapTile(read.after.offset[1] - read.before.offset[1]) / 2
+      });
+      const ma = middle(a);
+      const mb = middle(b);
+      // The scroll in scene metres between the two frames; the frame's x is scene +x, its y (down) scene +z.
+      const metres = [
+        wrapTile(mb.x - ma.x) * TILE_METRES,
+        wrapTile(mb.z - ma.z) * TILE_METRES
+      ] as const;
+      const expected = [
+        (metres[0] * pixelsPerMetre) / DRIFT_BLOCK,
+        (metres[1] * pixelsPerMetre) / DRIFT_BLOCK
+      ] as const;
+      // The reads' own spread over a screenshot, in blocks: the frame was taken somewhere inside it.
+      const blur =
+        ((Math.hypot(
+          wrapTile(a.after.offset[0] - a.before.offset[0]),
+          wrapTile(a.after.offset[1] - a.before.offset[1])
+        ) +
+          Math.hypot(
+            wrapTile(b.after.offset[0] - b.before.offset[0]),
+            wrapTile(b.after.offset[1] - b.before.offset[1])
+          )) *
+          TILE_METRES *
+          pixelsPerMetre) /
+        DRIFT_BLOCK /
+        2;
+      const reach = Math.ceil(Math.hypot(expected[0], expected[1]) * 1.6) + 4;
+      const shift = bestShift(mapA, mapB, reach);
+      const miss = Math.hypot(shift.x - expected[0], shift.y - expected[1]);
+      const length = Math.hypot(expected[0], expected[1]);
+      const upwind = Math.hypot(shift.x + expected[0], shift.y + expected[1]);
+      const seconds = (mb.t - ma.t) / 1000;
+      const rate = Math.hypot(metres[0], metres[1]) / Math.max(seconds, 1e-3);
+      const along =
+        Math.hypot(metres[0], metres[1]) > 0
+          ? (metres[0] * wind[0] + metres[1] * wind[1]) /
+            Math.hypot(metres[0], metres[1])
+          : 0;
+      const spread = ratioSpread(mapA);
+
+      writeFileSync(
+        join(dir, `${level}.drift.json`),
+        `${JSON.stringify({ a: { after: a.after, before: a.before }, b: { after: b.after, before: b.before }, blur, expected, metres, pixelsPerMetre, rate, seconds, shift, spread, upwind }, undefined, 1)}
+`
+      );
+      results.push({
+        detail: `scroll ${metres.map((value) => value.toFixed(1)).join(',')} m over ${seconds.toFixed(2)} s = ${rate.toFixed(1)} m/s (wind ${String(DRIFT_WIND.speed)} x clouds.speed ${String(DRIFT_WIND.cloudSpeed)} = ${String(DRIFT_WIND.speed * DRIFT_WIND.cloudSpeed)}), cos to the wind ${along.toFixed(3)}`,
+        item: `drift ${level}: the clouds scroll along the wind at its speed (cos >= 0.996, rate within 15 %)`,
+        ok:
+          along >= 0.996 &&
+          Math.abs(rate - DRIFT_WIND.speed * DRIFT_WIND.cloudSpeed) <=
+            0.15 * DRIFT_WIND.speed * DRIFT_WIND.cloudSpeed
+      });
+      results.push({
+        detail: `mask moved ${shift.x.toFixed(2)},${shift.y.toFixed(2)} blocks, scroll ${expected[0].toFixed(2)},${expected[1].toFixed(2)} (miss ${miss.toFixed(2)}, upwind miss ${upwind.toFixed(2)}, read spread ${blur.toFixed(2)}); difference ${shift.error.toFixed(4)} moved vs ${shift.still.toFixed(4)} still; mask spread ${spread.toFixed(3)}`,
+        item: `drift ${level}: the ground's cloud-shadow patches move with the clouds (miss <= 25 % or 2 blocks + read spread, best match < 0.6 x unmoved)`,
+        ok:
+          spread > 0.02 &&
+          length > 4 &&
+          miss <= Math.max(0.25 * length, 2) + blur &&
+          shift.error < 0.6 * shift.still
+      });
+    }
+
+    const reference = still.low;
+
+    for (const level of ['low', 'medium', 'high', 'ultra']) {
+      const map = still[level];
+
+      if (map === undefined || reference === undefined) continue;
+
+      const spread = ratioSpread(map);
+      const correlation = ratioCorrelation(reference, map);
+
+      // One 800 m view is too small a sample of the shaded share; the cap is `modern-sky-check.ts`'s, over nine patches.
+      results.push({
+        detail: `correlation with low's mask ${correlation.toFixed(3)}, mask spread ${spread.toFixed(3)} (low's ${ratioSpread(reference).toFixed(3)})`,
+        item: `mask ${level}: the same ground mask as low (correlation >= 0.9, both masks with shape: spread >= 0.02)`,
+        ok:
+          correlation >= 0.9 && spread >= 0.02 && ratioSpread(reference) >= 0.02
+      });
+    }
+
+    results.push(await consoleVerdict(browser, dir, 'feature:sky drift'));
+  } catch (error) {
+    results.push({
+      detail: error instanceof Error ? error.message : String(error),
+      item: 'drift run',
+      ok: false
+    });
   } finally {
     await browser.run(['close']).catch(() => '');
   }
@@ -1001,8 +1816,23 @@ const main = async () => {
   const results: Result[] = [];
 
   try {
-    for (const map of maps) {
-      const run = mode === 'motion' ? runMotion : mode === 'memory' ? runMemory : mode === 'leaks' ? runLeaks : mode === 'probe' ? runProbe : mode === 'skyblend' ? runSkyBlend : runShots;
+    if (mode === 'drift') results.push(...(await runDrift(server)));
+
+    for (const map of mode === 'drift' ? [] : maps) {
+      const run =
+        mode === 'cycle'
+          ? runCycle
+          : mode === 'motion'
+            ? runMotion
+            : mode === 'memory'
+              ? runMemory
+              : mode === 'leaks'
+                ? runLeaks
+                : mode === 'probe'
+                  ? runProbe
+                  : mode === 'skyblend'
+                    ? runSkyBlend
+                    : runShots;
 
       results.push(...(await run(server, map)));
     }
@@ -1010,11 +1840,17 @@ const main = async () => {
     server.stop();
   }
 
-  for (const result of results) console.log(`${result.ok ? 'PASS' : 'FAIL'} ${result.item}: ${result.detail}`);
+  for (const result of results)
+    console.log(
+      `${result.ok ? 'PASS' : 'FAIL'} ${result.item}: ${result.detail}`
+    );
 
   const passed = results.length > 0 && results.every((result) => result.ok);
 
-  writeFileSync(join(out, `summary.${mode}.json`), `${JSON.stringify({ height, maps, mode, results, width }, undefined, 1)}\n`);
+  writeFileSync(
+    join(out, `summary.${mode}.json`),
+    `${JSON.stringify({ height, maps, mode, results, width }, undefined, 1)}\n`
+  );
   console.log(
     `${passed ? 'PASS' : 'FAIL'} modern-match summary: ${String(results.filter((result) => result.ok).length)}/${String(results.length)} checks, mode ${mode}, maps ${maps.join(',')} at ${sizeText}, out ${out}`
   );

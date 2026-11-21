@@ -289,7 +289,9 @@ merged into the scene pass as before; nothing contributes yet. No shadow, AO, fo
 **Debug views (`frame.view`, `frame.viewLevel`).** In development and debug builds a `display`-slot stage draws one
 input over the frame: the pre-pass `normal`, its linear `depth`, a `pyramid` level (1 - depth stretched, nearest red,
 farthest green) or the `velocity`. A view whose input is not built is refused; it is also what makes an unread pre-pass
-or pyramid draw, so their Inspector rows can be timed before their consumers exist.
+or pyramid draw, so their Inspector rows can be timed before their consumers exist. The HDR views of T-463 (`emissive`,
+`localLights`, `particleEmissive`) show their input divided by `frame.viewStretch` (20; a check reading a faint output,
+such as `modern-match.ts`'s projectile emissive check, sets 1).
 
 The resolve and the render scale (T-456) apply through `pipeline.setResolve`, from the same settings transaction:
 the scene pass's sample count in place, the `resolve` stage, and the render scale of the scene pass, the additive pass,

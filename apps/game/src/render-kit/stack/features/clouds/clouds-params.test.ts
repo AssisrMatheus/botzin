@@ -2,11 +2,12 @@
 import { SETTINGS } from '@botzin/graphics-presets/settings';
 import { describe, expect, test } from 'bun:test';
 
+import { CLOUD_SHAPE, cloudColumn, smoothstep } from './clouds-math.ts';
 import {
   cloudsLevers,
   cloudsNeedRebuild,
   cloudsParamsOf,
-  groundShadowEdge,
+  groundShadowBand,
   groundShadowShare,
   MAP_COVERAGE,
   mapCoverage
@@ -76,15 +77,72 @@ describe('the ground cloud shadow remap (T-467)', () => {
     expect(groundShadowShare(0, tuning)).toBe(0);
     expect(groundShadowShare(0.5, tuning)).toBeCloseTo(0.3, 12);
     expect(groundShadowShare(1, tuning)).toBeCloseTo(tuning.shadowShareMax, 12);
-    expect(groundShadowEdge(Number.NaN, tuning)).toBe(2);
+    expect(groundShadowShare(Number.NaN, tuning)).toBe(0);
+    expect(groundShadowBand(0, tuning, { lower: 0, upper: 0 }).lower).toBe(2);
+  });
+
+  /** The bake's columns on a grid offset from the band's own table: the share in any shade, and in full shade. */
+  const measured = (coverage: number) => {
+    const band = groundShadowBand(coverage, tuning, { lower: 0, upper: 0 });
+    const grid = 97;
+    let any = 0;
+    let full = 0;
+    let mask = 0;
+
+    for (let j = 0; j < grid; j += 1) {
+      for (let i = 0; i < grid; i += 1) {
+        const { density } = cloudColumn((i + 0.25) / grid, (j + 0.75) / grid, {
+          ...CLOUD_SHAPE,
+          coverage
+        });
+        const shade = smoothstep(band.lower, band.upper, density);
+
+        if (shade > 0) any += 1;
+        if (shade >= 1) full += 1;
+        mask += shade;
+      }
+    }
+
+    const count = grid * grid;
+
+    return { any: any / count, full: full / count, mask: mask / count };
+  };
+
+  // T-450 final validator: Clouds low and medium shaded nothing at the default coverage 0.5 (the band assumed densities
+  // spread evenly over 0 to 1; the bake's reach 0.6). Measured on the bake's own twin, every coverage gets its share.
+  test("the band leaves the authored share of the bake's columns in shade, at every coverage", () => {
+    for (const coverage of [0.45, 0.5, 0.6, 0.75, 0.8, 1]) {
+      const share = groundShadowShare(coverage, tuning);
+      const { any, full } = measured(coverage);
+
+      expect(Math.abs(any - share)).toBeLessThan(0.03);
+      expect(Math.abs(full - share * (1 - tuning.shadowSoftness))).toBeLessThan(
+        0.03
+      );
+      expect(any).toBeLessThanOrEqual(tuning.shadowShareMax + 0.02);
+    }
+    expect(measured(0.5).any).toBeGreaterThan(0.25);
+  });
+
+  test('a thin sky shades only under its clouds; a clear sky shades nothing', () => {
+    expect(measured(0).any).toBe(0);
+    for (const coverage of [0.2, 0.3]) {
+      expect(measured(coverage).any).toBeLessThanOrEqual(
+        groundShadowShare(coverage, tuning) + 0.02
+      );
+    }
   });
 
   test('at every coverage, and at every map coverage, at least 40 % of the ground stays sunlit', () => {
     for (let step = 0; step <= 100; step += 1) {
-      expect(1 - groundShadowShare(step / 100, tuning)).toBeGreaterThanOrEqual(0.4);
+      expect(1 - groundShadowShare(step / 100, tuning)).toBeGreaterThanOrEqual(
+        0.4
+      );
     }
     for (const coverage of Object.values(MAP_COVERAGE)) {
-      expect(1 - groundShadowShare(coverage, tuning)).toBeGreaterThanOrEqual(0.4);
+      expect(1 - groundShadowShare(coverage, tuning)).toBeGreaterThanOrEqual(
+        0.4
+      );
     }
   });
 

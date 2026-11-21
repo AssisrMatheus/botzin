@@ -113,8 +113,8 @@ baseline on the GPU; the `lights` scene's diagnostics field `glowDiagnostics` is
    `packages/graphics-presets/presets/settings/shadowQuality.json` cites.
 3. Docs: `lighting-shadows.md` "Local lights as built (T-463)" (section 5 status, falloff per ADR 0055, the measured
    table, r187 corrections: `NodeMaterial.js:1034-1044` getGI, `PhongLightingModel.js:87-93` AO on indirect,
-   `LightUtils.js:13-25`), its `## Covers` (local-lights/*.ts, pipeline `setLocalLights`, `lights.ts`) and emissives.md's
-   `## Covers` (emissive/*.ts, `scene-pass.ts`, `world-fog-layers-node.ts`); `quality-tiers.md` ("lights.* unread
+   `LightUtils.js:13-25`), its `## Covers` (local-lights/_.ts, pipeline `setLocalLights`, `lights.ts`) and emissives.md's
+   `## Covers` (emissive/_.ts, `scene-pass.ts`, `world-fog-layers-node.ts`); `quality-tiers.md` ("lights.* unread
    until T-463" line); `docs/architecture/levers.md` groups `localLights`, `emissive`, `lightsScene`; bind the
    `emissive` group; tasks index and T-450 Attempt log; then `pnpm --filter @botzin/doc-links start check`.
 4. Run `npx eslint` on the touched files (last clean run before the pause; `local-lights.ts`, `pipeline.ts` edited since).
@@ -221,3 +221,46 @@ Dusk = `sky.elevationOffset` -40, `sky.sunIntensity` 0.15, `ambientIntensity` 0.
 **Open.** The match-shot explosion still has a bright near-white puff on top and the falling trail is a pale column;
 the dusk explosion light patch on the ground is visible only as an orange tint at the fire's base, not on the bot
 (radius 6 m from the datablock).
+
+### Final-validator fix wave, agent 2 (re-architect, 2026-11-21)
+
+Tree `work/wt/modern-fix-b`, real GPU (nvidia/ampere), port 4372, 2560x1440, every setting at its highest level with
+Shadow `high`, evidence `work/t-450/fix-b/`.
+
+- **metalworld_2's `fx` pose hid the explosion: FIXED.** The bot stands under a deck roof; the sun-side eye was
+  lifted over it. `sinkLayout` now searches anchors (the bot, the emitter point, points 12 and 24 m around the bot,
+  each open to the sky) and turns (45 degree steps, sun side first) for the first frame whose eye needs no lift, whose
+  explosion lands on the anchor's floor, and whose sight lines clear the ground; maps whose first frame was clear keep
+  it. Unit tests: a roof on the sun side turns the frame; a bot under a roof moves the effects to the open floor.
+  Frames viewed: `fx3/sink-metalworld_2/fx.day.png`, `fx.dusk.png` (projectile and explosion in the open; at dusk the
+  explosion light lights the deck).
+- **Dusk explosion light on ground and bot: framed.** The explosion sits 5 m to the side and 1.5 m toward the eye
+  (inside its datablock light's 6 m radius, on the camera side). Frames viewed (`fx5a`, `fx5b`, held at `sink.explosionPhase` 0.15): `w1-fx5.png`, `swamp-fx5.png`,
+  `fx5a/sink-metalworld_2/fx.{day,dusk}.png`, `w4-fx5.png`, `ice-fx5.png`: the light ring on the ground at dusk on
+  every sink with the cloud explosion; the bot beside it on swamp and iceland, at the cloud's edge on world_1
+  (dimly lit); metalworld_2's bot stays under its roof.
+- **M8 (effect and fire emission gains zeroed) survived: check added, M8 KILLED.** In a match the explosion's layers
+  are additive: their output is the additive pass's sum (`particleEmissive`), and the MRT `emissive` view stays black
+  at the explosion; the zeroed gains act on the scene-pass emitters, chiefly the projectile in flight. `modern-match.ts
+--mode shots` now checks both: the `emissive` view at the new `frame.viewStretch` 1 in the projectile's box against
+  the same view before the shot (at least 1 pixel above 64 LSB; at the default stretch 20 the ball read 0 to 17 LSB),
+  and the `particleEmissive` view at the explosion against the same view after it (at least 0.2 % of the frame above
+  24 LSB). Tree (`shots6`): 19/19 on world_1, iceland, swamp (projectile 423 / 27 / 3 pixels, explosion 2.2 / 2.8 /
+  2.4 %), 0 console errors. M8 (`shots-m8b`): projectile 0 pixels on world_1 and swamp, FAIL (swamp's glow check fails
+  too); the explosion's sum does not depend on those gains (2.2 % either way).
+- **Effects cost: the additive pass at half resolution.** Baseline (`fx1`, looping explosion, before): additive pass
+  1.8 / 3.4 / 2.7 / 2.5 ms on world_1 / swamp / metalworld_2 / iceland, the frame's costliest pass; fps p50 94 / 69 /
+  58 / 78 (day). While the particles fade against the pre-pass depth (Particle quality `high` and up) the pass now
+  draws at half resolution without a depth attachment (`additive.setHalf`, `particles.halfAdditive()`; dev lever
+  `particles.fullResAdditive` for an A/B). Looping (`fx2`): additive 0.7 to 0.9 ms; swamp 69 to 90 fps, world_1 dusk
+  82 to 95. Look: one page, effects' clock held, half vs full differ in 2.3 % of pixels by > 12 LSB, the same as half
+  vs half again (2.2 %, a ship passing) (`half-ab-inpage.png`, `adhoc/`). Held at the explosion's peak
+  (`sink.explosionPhase` 0.15, the worst case; `fx5a`, `fx5b`, every setting highest, Shadow `high`) fps p50 / GPU p50:
+  world_1 77 / 8.5 ms (day), 74 / 9.5 (dusk); swamp 89 / 8.0 (day), dusk window spoiled by a GI probe rebake (probe
+  passes 15 ms mean; 79 fps / 9.3 ms in `fx3`); metalworld_2 69 / 9.3 (day, GI rebake 4.3 ms in the window), 84 / 8.6
+  (dusk); world_4 115 / 5.1, 109 / 5.5; iceland 71 / 9.2 (day). The additive pass at the held peak is still 1.9 to
+  3.1 ms (world_1) and 2.0 (iceland). **Not met: above 80 fps on every sink with the effects held at their peak.**
+  Not done: a size-on-screen cap on particle fill (it changes the datablock look) and local-light culling (the light
+  count was not the cost: the `local-lights` pass is 0.02 ms on every sink). The harness's frame interval tracks CPU plus GPU time
+  (about 5 ms CPU, not overlapped) on the shared 120 Hz display, so its fps is below what the GPU time allows;
+  real-GPU timing in Chrome is the orchestrator's.

@@ -136,7 +136,8 @@ group named after the feature (`shadows.mapSize`): a lever path has exactly one 
 
 The group `frame` (T-453, bound with `graphics`) holds `frame.view` (`off`, `normal`, `depth`, `pyramid`, `velocity`)
 and `frame.viewLevel`: a debug view of one frame input over the whole frame, refused while no resolved setting builds
-that input ([`modern-rendering/frame.md`](../modern-rendering/frame.md#the-frame-backbone-as-built)).
+that input; `frame.viewStretch` (20) is what the HDR views (`emissive`, `localLights`, `particleEmissive`) are divided by
+before display (T-450 final validator: a check reading a faint output sets 1) ([`modern-rendering/frame.md`](../modern-rendering/frame.md#the-frame-backbone-as-built)).
 
 The group `shadows` (T-454, bound with `graphics` where the scene's pipeline has a sun shadow) holds the sun shadow's
 tuning that no Shadow quality level sets: `softness` (metres), `normalBias` (cascade texels), `depthBias` (metres),
