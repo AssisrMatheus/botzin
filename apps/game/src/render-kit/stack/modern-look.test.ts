@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { sunDirectionFromAngles } from '../world/world-environment.ts';
 import {
   activeLook,
   DEFAULT_MAP_LOOK,
@@ -7,6 +8,7 @@ import {
   mapLookOf,
   modernLookLevers,
   modernLookParams,
+  modernSunInto,
   saturatedInto,
   selectMapLook,
   syncActiveLook
@@ -43,7 +45,7 @@ test('a channel pushed below zero is held at zero', () => {
 
 // spec: docs/modern-rendering/reference-frame.md#look-calibration
 test("a map without a row takes the default; a row's fog merges field by field", () => {
-  expect(mapLookOf('world_1')).toEqual(DEFAULT_MAP_LOOK);
+  expect(mapLookOf('deadcolony')).toEqual(DEFAULT_MAP_LOOK);
   expect(mapLookOf('swamp').fog.valleyDensity).toBe(
     MAP_LOOKS.swamp?.fog?.valleyDensity ?? Number.NaN
   );
@@ -79,4 +81,34 @@ test('the levers are identities at their defaults', () => {
   expect(
     [d.ambient, d.cloudLight, d.fogSaturation, d.groundBounce, d.sunGain, d.sunSaturation, d.valleyDensity, d.zenithShade]
   ).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+});
+
+// spec: docs/modern-rendering/reference-frame.md#look-calibration
+test('the Modern sun: none in the look keeps the mission sun; a look sun lights from its angles; a lever offset moves it as it moves the mission sun (ADR 0057)', () => {
+  const out: [number, number, number] = [0, 0, 0];
+  const mission = sunDirectionFromAngles(240, 25);
+
+  expect(
+    modernSunInto(out, mission, mission, {
+      sunAzimuth: Number.NaN,
+      sunElevation: Number.NaN
+    })
+  ).toEqual([...mission]);
+
+  const raised = modernSunInto([0, 0, 0], mission, mission, {
+    sunAzimuth: 120,
+    sunElevation: 40
+  });
+  const expected = sunDirectionFromAngles(120, 40);
+
+  for (let i = 0; i < 3; i += 1) expect(raised[i]).toBeCloseTo(expected[i] ?? 0, 9);
+
+  // The `sky` levers turned the mission sun by +30 azimuth and -10 elevation: the Modern sun turns the same.
+  const moved = modernSunInto([0, 0, 0], mission, sunDirectionFromAngles(270, 15), {
+    sunAzimuth: 120,
+    sunElevation: 40
+  });
+  const movedExpected = sunDirectionFromAngles(150, 30);
+
+  for (let i = 0; i < 3; i += 1) expect(moved[i]).toBeCloseTo(movedExpected[i] ?? 0, 9);
 });

@@ -485,6 +485,39 @@ loaded desktop. On the sinks, Shadow `high`, TRAA, 120 frames, frame p50 `low` a
 1.034 ms, swamp 0.977 against 1.468 ms, world_4 0.971 against 1.467 ms (inject 0.16 to 0.35 ms, integrate 0.08 to
 0.09 ms). Inside the plan's shares (1.5 ms on `ultra`).
 
+## Screen-space god rays
+
+T-467 round 4 (owner rule: screen space first). Three attempts with the shadow-map march and the froxel volume gave a
+glow and no beams on real maps (`work/t-450/fix-a/w3-sunward9-sheet.png`), so the beams come from a screen-space pass
+after Mitchell, "Volumetric Light Scattering as a Post-Process" (GPU Gems 3, ch. 13,
+<https://developer.nvidia.com/gpugems/gpugems3/part-ii-light-and-shadows/chapter-13-volumetric-light-scattering-post-process>):
+sample an occlusion image radially toward the light's screen position with a decaying weight, then add the result.
+Unreal's light shafts build the same mask from scene depth and blur it away from the light
+(<https://dev.epicgames.com/documentation/en-us/unreal-engine/using-light-shafts-in-unreal-engine>); Unity's Sun Shafts
+trade resolution for softness and cost (<https://docs.unity3d.com/550/Documentation/Manual/script-SunShafts.html>).
+
+As built (`features/volumetrics/god-rays.ts`, Volumetrics `medium` and above, beside the march shafts and the volume):
+
+1. **Mask**, a quarter of the frame: the sky (view depth between 50 % and 70 % of the far plane and beyond: the Modern
+   dome draws inside the far plane) times `exp(-godRaySun x d)`, `d` the screen distance from the sun (aspect-corrected).
+   Geometry is 0.
+2. **March**, a quarter of the frame: `godRaySamples` taps from the pixel toward the sun covering `godRayDensity` of the
+   way, each weighted by `godRayDecay^i`, jittered per pixel (interleaved gradient noise) and per frame (golden ratio);
+   the temporal resolve averages it. Times the sky's luminance at the sun (clamped to 1): overcast or a storm at the
+   sun weakens the beams, the cloud cover's scale.
+3. **Composite** in the scene stage, after the march shafts and before the additive particles, the resolve and the
+   tone curve: `+ sunColour x ray x (1 - exp(-z x godRayAir)) x godRayIntensity x fade`. The air term keeps the near
+   playfield free of veil; `fade` is 1 with the sun on screen and in front, 0 a third of the screen outside or behind.
+
+Debug views: `volumetrics.view` 5 the march, 6 the sky mask. Cost at 2560x1440 (real GPU): about 0.1 ms (world_1's
+`RTT` group 0.24 ms with the god rays off, 0.30 ms on; the group holds other features' targets too).
+
+**Measured, round 4.** The mask and the march are right: view 5 on world_1's `sunward` pose at a 12-degree sun shows
+beams from the tower and the bones (`work/t-467/r4/gr-views.png`). In the composed frame they read as a halo round the
+sun, not as distinct beams (`work/t-467/sheet-r4-godrays.png`): the hazy sky near the sun already reaches the curve's
+shoulder, and at 40 degrees few occluders cross the sun. Defaults: intensity 0.4, sun falloff 6, decay 0.97, density
+0.85, air 0.01, 12 samples. Not proven: beams between occluders on a real frame.
+
 ## Underwater shafts
 
 When the camera is underwater ([`fog.md`](fog.md), "Underwater"), the reference's shafts are the same mechanism: the
@@ -590,5 +623,6 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 - `apps/game/src/render-kit/stack/features/volumetrics/volumetric-shadow.ts` the volumetric shadow map
 - `apps/game/src/render-kit/stack/features/volumetrics/fog-volume.ts` the froxel fog volume: inject, history, integrate, lookup
 - `apps/game/src/render-kit/stack/features/volumetrics/light-shafts.ts` the screen-march shafts stage
+- `apps/game/src/render-kit/stack/features/volumetrics/god-rays.ts` the screen-space god rays (T-467 round 4)
 - `apps/game/src/render-kit/stack/features/volumetrics/volumetrics.ts` what a level builds, and the inputs other phases drive
 - `apps/game/src/scenes/match/validation/features/volumetrics.ts` the volumetrics feature scene and its frame check

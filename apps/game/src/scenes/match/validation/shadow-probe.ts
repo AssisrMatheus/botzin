@@ -29,10 +29,67 @@ export const GUARD_SUN_TURNS_DEG = [0, 120, 240] as const;
  */
 export const SHADOW_RATIO_MAX = 0.8;
 
+/** The march step along the sun's ray toward the ground, metres, and its farthest reach. */
+const LANDING_STEP = 0.25;
+const LANDING_REACH = 80;
+
 /**
- * The two ground points of the guard for a sun toward which `toSun` points (Torque, unit) and a bot standing at `feet`:
- * the shadow of the point `SHADOW_CASTER_HEIGHT` above the feet, and the point `SHADOW_SIDE` across from it. `groundAt`
- * gives the ground's height. `undefined` for a sun at or below 5 degrees (no short shadow to read).
+ * Where the shadow of `point` lands on the ground for a sun toward which `toSun` points (Torque, unit): marched from the
+ * point away from the sun in `LANDING_STEP` steps until under `groundAt`, then halved to under a micrometre. T-467 round 4: the
+ * prediction no longer assumes the bot's feet rest on the ground (iceland's sink bot stands 1.1 m above the ground the
+ * ray reads, so its shadow landed 1.3 m beyond the probe at 40 degrees). `undefined` when nothing is hit in reach.
+ */
+// spec: docs/specs/game/scenes/validation.md#the-harness
+export const shadowLanding = (
+  point: TorquePoint,
+  toSun: TorquePoint,
+  groundAt: (x: number, y: number) => number
+): TorquePoint | undefined => {
+  /** The point `t` metres along the ray away from the sun. */
+  const along = (t: number): TorquePoint => [
+    point[0] - toSun[0] * t,
+    point[1] - toSun[1] * t,
+    point[2] - toSun[2] * t
+  ];
+  /** Whether the ray's point at `t` is at or under the ground (no ground counts as not under). */
+  const under = (t: number) => {
+    const [x, y, z] = along(t);
+    const ground = groundAt(x, y);
+
+    return !Number.isNaN(ground) && z <= ground;
+  };
+
+  if (under(0)) return [point[0], point[1], groundAt(point[0], point[1])];
+
+  let low = 0;
+
+  for (let t = LANDING_STEP; t <= LANDING_REACH; t += LANDING_STEP) {
+    if (under(t)) {
+      let high = t;
+
+      while (high - low > 1e-7) {
+        const middle = (low + high) / 2;
+
+        if (under(middle)) high = middle;
+        else low = middle;
+      }
+
+      const [x, y] = along(high);
+
+      return [x, y, groundAt(x, y)];
+    }
+
+    low = t;
+  }
+
+  return undefined;
+};
+
+/**
+ * The two ground points of the guard for a sun toward which `toSun` points (Torque, unit) and a bot standing at `feet`
+ * (its position, on the ground or not): where the shadow of the point `SHADOW_CASTER_HEIGHT` above the feet lands, and the
+ * point `SHADOW_SIDE` across from it. `groundAt` gives the ground's height. `undefined` for a sun at or below 5 degrees
+ * (no short shadow to read) or a shadow that lands nowhere in reach.
  */
 // spec: docs/specs/game/scenes/validation.md#the-harness
 export const shadowProbePoints = (
@@ -42,23 +99,24 @@ export const shadowProbePoints = (
 ): undefined | { lit: TorquePoint; shadowed: TorquePoint } => {
   if (toSun[2] <= Math.sin((5 * Math.PI) / 180)) return undefined;
 
-  const horizontal = Math.hypot(toSun[0], toSun[1]);
-  const reach = (SHADOW_CASTER_HEIGHT * horizontal) / toSun[2];
-  // Away from the sun along the ground, and across.
-  const away =
-    horizontal > 1e-6
-      ? ([-toSun[0] / horizontal, -toSun[1] / horizontal] as const)
-      : ([0, 0] as const);
-  const across = [-away[1], away[0]] as const;
-  const sx = feet[0] + away[0] * reach;
-  const sy = feet[1] + away[1] * reach;
-  const lx = sx + across[0] * SHADOW_SIDE;
-  const ly = sy + across[1] * SHADOW_SIDE;
+  const shadowed = shadowLanding(
+    [feet[0], feet[1], feet[2] + SHADOW_CASTER_HEIGHT],
+    toSun,
+    groundAt
+  );
 
-  return {
-    lit: [lx, ly, groundAt(lx, ly)],
-    shadowed: [sx, sy, groundAt(sx, sy)]
-  };
+  if (shadowed === undefined) return undefined;
+
+  const horizontal = Math.hypot(toSun[0], toSun[1]);
+  // Across the sun's direction along the ground.
+  const across =
+    horizontal > 1e-6
+      ? ([toSun[1] / horizontal, -toSun[0] / horizontal] as const)
+      : ([0, 0] as const);
+  const lx = shadowed[0] + across[0] * SHADOW_SIDE;
+  const ly = shadowed[1] + across[1] * SHADOW_SIDE;
+
+  return { lit: [lx, ly, groundAt(lx, ly)], shadowed };
 };
 
 /** A pixel rectangle, `x1` and `y1` exclusive. */

@@ -41,6 +41,10 @@ import {
   readDeviceFacts
 } from '../../render-kit/stack/graphics-settings.ts';
 import { terrainHeightAt } from '../../render-kit/stack/interior-ambient.ts';
+import {
+  activeLook,
+  modernSunInto
+} from '../../render-kit/stack/modern-look.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
 import { fogColor } from '../../render-kit/stack/sky.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
@@ -359,7 +363,8 @@ export const createMatchWorld = async (
   const projectedShadows = parts.createProjectedShadows({
     haze: stack.fog.hazeInto,
     /** The sun's travel direction in Torque axes: the stock shadow light. */
-    lightDirection: () => lighting.sunDirection,
+    // ADR 0057: the light's direction now (the Modern sun under the real-time model).
+    lightDirection: () => lighting.liveSunDirection,
     renderer,
     scene
   });
@@ -454,7 +459,8 @@ export const createMatchWorld = async (
       flare: mapEnvironment.flare,
       ...(missionWall === undefined ? {} : { missionWall }),
       scenery,
-      sun: mapEnvironment.sun,
+      // ADR 0057: the flare follows the light's direction now (updated in place), the mission's under Classic.
+      sun: { direction: lighting.liveSunDirection },
       visibleDistance: mapEnvironment.sky.visibleDistance
     })
     .catch(asError);
@@ -581,7 +587,17 @@ export const createMatchWorld = async (
     groundHeight: 0,
     horizon: [skyHorizon.r, skyHorizon.g, skyHorizon.b],
     map,
-    missionSun: mapEnvironment.sun,
+    // ADR 0057: the Modern sky anchors its colours at the look's Modern sun (the sun the real-time model lights with),
+    // so a raised sun keeps the mission's horizon and mood instead of brightening the whole sky.
+    missionSun: {
+      ...mapEnvironment.sun,
+      direction: modernSunInto(
+        [0, 0, 0],
+        mapEnvironment.sun.direction,
+        mapEnvironment.sun.direction,
+        activeLook
+      )
+    },
     sky: {
       fogVolumes: mapEnvironment.sky.fogVolumes,
       visibleDistance:

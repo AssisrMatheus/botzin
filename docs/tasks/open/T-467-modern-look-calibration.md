@@ -8,7 +8,7 @@
   before value, its mean saturation is no lower than before, and none clips more than the reference (p99 at most 250);
   plus the all-`classic` `feature:caster` frame byte-identical before and after. A `HYPOTHESIS` for "looks like the
   reference": the owner's eye is the final judge (95 % look rule does not apply to a different game's frames).
-- **Attempts:** 1/3
+- **Attempts:** 1/3 (rounds 1-4 of one attempt)
 - **Depends on:** T-457 (ADR 0051), T-458, T-462, T-464 (all READY FOR VALIDATION under T-450)
 
 ## Objective
@@ -172,3 +172,48 @@ Sheets (viewed): `work/t-467/sheet-r3-before-after-ref.png` (r2 | r3 | reference
 gains | after, day top, dusk bottom), `sheet-r3-sunward.png`. All-classic `feature:caster` pixel-identical before and
 after round 3 (`classic3-before/`, `classic3-after/`). Tests 2002 pass, ESLint clean on the edited files, doc-links PASS.
 No dev server or browser session of this task is left running.
+
+### Attempt 4 (re-architect, 2026-11-21): round 4, Modern sun, god rays, per-map look, lava
+
+On `modern-rendering` `df467b80` (fast-forwarded in `work/wt/modern-close`), uncommitted. Real GPU nvidia/ampere,
+2560x1440, every setting `ultra`, 400-frame settle; evidence `work/t-467/r4/` (scripts, sweeps) and `r4/proof/`.
+
+**1. Modern sun (ADR 0057, Proposed).** Per-map `sunAzimuth`/`sunElevation` in `MAP_LOOKS`; the real-time model lights
+with it, Classic keeps the mission's (`scene-lighting.ts` `applySunDirection`, `modern-look.ts` `modernSunInto`); the
+`sky` lever offsets move it alike; the flare and projected shadows read `liveSunDirection`, the Modern sky anchors at it
+(`world.ts`), the `sunward` pose faces it. Mission to Modern: world_1 240/25 to 120/40, swamp 180/170 (= 0/10) to 0/28,
+world_4 120/19 to 120/35, iceland 20/15 to -70/40, metalworld_2 59/45 kept. Guard fixes (harness, disclosed): the bot's
+shadow is predicted from its own position by marching to the ground (`shadowLanding`: iceland's bot stands 1.1 m above
+the ray's ground), a liquid box above the feet is ignored (world_4's lava block top is 30 m over the island), and a
+second probe reads the largest wide caster's shadow against the ground beside it (`measureCasterShadow`).
+
+| Sink | Bot guard ultra / medium / low | Caster probe ultra (low, medium) |
+| --- | --- | --- |
+| world_1 | 0.223 / 0.108 / 0.122 | skull 0.729 (0.699, 0.738) |
+| swamp | 0.666 / 0.485 / 0.512 | none in reach |
+| world_4 | 0.498 / 0.396 / 0.403 | ironbridge_12 0.673 (**0.883 FAIL at low**, 0.782) |
+| metalworld_2 | 0.265 / 0.255 / 0.240 | none (platforms wider than 60 m) |
+| iceland | 0.284 / 0.253 / 0.270 | none in reach |
+
+**2. God rays: PARTIAL.** `features/volumetrics/god-rays.ts` (GPU Gems 3 ch. 13): quarter-res sky mask, quarter-res
+radial march (12 taps, jitter), additive before the tone curve with an air term and a screen fade, Volumetrics
+`medium`+; levers `volumetrics.godRay*`, debug views 5/6. Cost about 0.1 ms. The march shows beams from occluders
+(`r4/gr-views.png`), the composed frame reads a halo, not beams (`sheet-r4-godrays.png`). Slat check: high 1.61, ultra
+2.27 extra spread PASS (were 0.54, 0.49); medium 0.65 FAIL, the same with the god rays off (the march, not this pass).
+
+**3. Look.** Per-map `contrast`, `outputSaturation`, `probeGain` (output transform, probe GI). Rows and the before/after
+table: `docs/modern-rendering/reference-frame.md` "Look calibration", round 4. p5/p50/sat: world_1 50/115/.325 to
+59/128/.416; swamp 63/82/.300 to 46/69/.388; world_4 28/114/.625 to 30/136/.606; metalworld_2 48/153/.374 to
+33/135/.424; iceland 121/173/.053 to 67/200/.055 (p99 252 to 232). Lava: irregular two-field plates, darker crust,
+opaque cover, `lavaScale` 9, `lavaCrack` 0.2, `lavaGlow` 1.6; the crust still reads orange (fog in-scatter about +45 R,
+and a residual (75, 34, 3) with crust and glow zeroed, source not found).
+
+**4. aoDirect:** default 1 kept; no halos on lit ground at the world_1 and metalworld_2 bot poses; world_1 frames equal
+at 0 and 1 (contact darkening not measurable there).
+
+**5. GPU (p50 / p95 ms, all `ultra`, fx off):** world_1 6.59/6.91, swamp 7.36/7.74, world_4 6.61/7.05, metalworld_2
+9.36/9.74, iceland 7.30/7.73. The earlier iceland 12.85 (scene pass 7.3 ms) did not reproduce (7.35 in the trace run;
+particles, clouds and shadow level move it by 0.2 to 0.4 ms). Frame interval p50 10 to 12.6 ms; CPU 3.6 to 5.5 ms.
+Swamp's inject 0.22 ms (not 1.67). Sheets (viewed): `sheet-r4-before-after-ref.png`, `sheet-r4-low-medium-ultra.png`,
+`sheet-r4-godrays.png`. All-classic `feature:caster` front/side/top decoded-RGB identical to `classic3-after`.
+Tests: the touched suites 47 pass; ESLint clean; tsc clean; doc-links PASS (6787 citations, 0 broken).

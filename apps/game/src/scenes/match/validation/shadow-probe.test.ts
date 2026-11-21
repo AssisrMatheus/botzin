@@ -5,6 +5,7 @@ import {
   darkestRatio,
   SHADOW_CASTER_HEIGHT,
   SHADOW_SIDE,
+  shadowLanding,
   shadowProbePoints
 } from './shadow-probe.ts';
 
@@ -18,6 +19,25 @@ test('a 45 degree sun from +x puts the shadow the caster height toward -x of the
   expect(points?.shadowed[2]).toBe(5);
   expect(points?.lit[0]).toBeCloseTo(10 - SHADOW_CASTER_HEIGHT, 6);
   expect(Math.abs((points?.lit[1] ?? 0) - 20)).toBeCloseTo(SHADOW_SIDE, 6);
+});
+
+// T-467 round 4: a bot standing above the ground the ray reads casts its shadow farther out, where it lands.
+test('a bot 1 m above the ground under a 45 degree sun from +x has its probe 1 m farther toward -x', () => {
+  const s = Math.SQRT1_2;
+  const points = shadowProbePoints([10, 20, 6], [s, 0, s], () => 5);
+
+  expect(points?.shadowed[0]).toBeCloseTo(10 - SHADOW_CASTER_HEIGHT - 1, 5);
+  expect(points?.shadowed[2]).toBe(5);
+});
+
+test('a shadow lands on a slope where the ray meets it, and nowhere past the reach', () => {
+  const s = Math.SQRT1_2;
+  // Ground rising toward -x with slope 0.5: z = -0.5 x. A point (0, 0, 3) under a 45 degree sun from +x lands at x = -2, z = 1.
+  const landing = shadowLanding([0, 0, 3], [s, 0, s], (x) => -0.5 * x);
+
+  expect(landing?.[0]).toBeCloseTo(-2, 5);
+  expect(landing?.[2]).toBeCloseTo(1, 5);
+  expect(shadowLanding([0, 0, 3], [s, 0, s], () => -1000)).toBeUndefined();
 });
 
 test('a sun at or under 5 degrees gives no probe', () => {

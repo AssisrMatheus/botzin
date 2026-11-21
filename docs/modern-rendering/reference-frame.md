@@ -247,6 +247,29 @@ to white and keeps its datablock blue. Tried and left: AO radius 2 and intensity
 `localLights.gain` 8 at dusk (the burst's light falls behind a ridge at the `fx` pose), `volumetrics.sunScatter` 4 with
 `beamAnisotropy` 0.85 (glare that floods the sky, no shafts: nothing occludes the sun at world_1's sky pose).
 
+**Round 4 (2026-11-21).** (8) The Modern sun direction is a look value per map ([ADR 0057](../adr/0057-modern-sun-direction.md)):
+world_1 120/40, swamp 0/28, world_4 120/35, iceland -70/40, metalworld_2 the mission's; the real-time model lights
+with it, Classic keeps the mission's. (9) The output curve takes a per-map `contrast` and `outputSaturation` scale
+(`output-transform.ts`) and the probe GI a per-map `probeGain` (`probe-gi.ts`). Rows: world_1 contrast 1.25, exposure
+-0.25, saturation 1.1; swamp contrast 1.3; world_4 contrast 1.1; metalworld_2 contrast 1.15, `abyssShade` 0.15;
+iceland ambient 0.16, probe gain 0.5, sun gain 3.5, exposure -0.15, contrast 1.15 (iceland's wash was the fill: sky and
+probe bounce near the sun's level, the exposure pushing snow into the shoulder, where lit and shaded snow both read
+white). (10) Lava (`liquid-surface-nodes.ts`): a two-octave warp and a second plate field splitting about half the
+plates make the crust irregular; the crust colour darker; the lava block's cover 24 times the Classic coverage (6 left
+world_4's lit sand showing through at about half); `lavaScale` 9, `lavaCrack` 0.2, `lavaGlow` 1.6. Measured on the bot
+pose, every setting `ultra`, 400-frame settle, real GPU, 640-px tile, crop (13, 22, 448, 320); before = the T-450 final
+validator's frames (`work/t-450/validator-final/look-*/`), after = `work/t-467/r4/proof/{ua,ub}/`:
+
+| Sink | p1 / p5 / p50 / p95 / p99 before | after | Saturation before / after | Local contrast before / after |
+| --- | --- | --- | --- | --- |
+| world_1 | 43 / 50 / 115 / 210 / 239 | 48 / 59 / 128 / 209 / 217 | 0.325 / 0.416 | 9.64 / 11.43 |
+| swamp | 58 / 63 / 82 / 166 / 214 | 35 / 46 / 69 / 191 / 224 | 0.300 / 0.388 | 5.55 / 6.40 |
+| world_4 | 11 / 28 / 114 / 191 / 202 | 12 / 30 / 136 / 209 / 219 | 0.625 / 0.606 | 10.77 / 12.39 |
+| metalworld_2 | 41 / 48 / 153 / 198 / 215 | 24 / 33 / 135 / 193 / 217 | 0.374 / 0.424 | 9.81 / 9.83 |
+| iceland | 99 / 121 / 173 / 241 / 252 | 55 / 67 / 200 / 222 / 232 | 0.053 / 0.055 | 15.95 / 15.23 |
+
+world_1's p5 rose (50 to 59): the slope in front of the camera is now in sun, where it stood in its own shade.
+
 **What still differs, and whose it is.** The swamp's water foam field clips to white under the stronger sun, and its
 cloud sky stays pale (the clouds and liquids phase owns `features/clouds/`, `features/liquids/` and `sky.ts`).
 metalworld_2's frame is dominated by its green sky and fog (mission fog (0.4, 0.7, 0.4)). Missing cast shadows are
@@ -256,4 +279,4 @@ valleys, the playfield kept clear) is proposed in T-467's Questions, not built.
 ## Covers
 
 - `apps/game/src/render-kit/stack/modern-look.ts` the per-map look rows, the `look` levers and the resolved look
-- `apps/game/src/render-kit/stack/scene-lighting.ts` the real-time sun colour and the hemisphere level from the look
+- `apps/game/src/render-kit/stack/scene-lighting.ts` the real-time sun colour, direction (ADR 0057) and the hemisphere level from the look

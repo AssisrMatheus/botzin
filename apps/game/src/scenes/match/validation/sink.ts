@@ -53,6 +53,7 @@ import {
   GUARD_SUN_ELEVATIONS_DEG,
   GUARD_SUN_TURNS_DEG,
   SHADOW_RATIO_MAX,
+  shadowLanding,
   shadowProbePoints,
   type TorquePoint
 } from './shadow-probe.ts';
@@ -73,6 +74,15 @@ const GUARD_HISTORY_FRAMES = 32;
 const FOOTPRINT_RISE = [0.6, 2.2] as const;
 /** Half the guard window's width across the sun, metres. */
 const FOOTPRINT_SIDE = 0.7;
+/** The second probe's caster: at least this tall (metres) ... */
+const CASTER_MIN_HEIGHT = 3;
+/** ... at least twice this wide (metres) and no wider than twice the next (a whole-map interior fills the view) ... */
+const CASTER_MIN_HALF = 2;
+const CASTER_MAX_HALF = 30;
+/** ... within this many metres of the bot. */
+const CASTER_REACH = 120;
+/** The shares of the caster's height whose shadows the second probe reads along the ground. */
+const CASTER_SHARES = [0.1, 0.2, 0.35, 0.5, 0.65] as const;
 
 /** What the sink reads of the match's debug seam (`scenes/match/debug-seam.ts`). */
 type MatchSeam = {
@@ -300,6 +310,9 @@ export const composeSink = async (
   const { mapEnvironment } = files;
   const firstWater = mapEnvironment.waters[0];
   const groundAt = groundOf(rayT, mapEnvironment.waters);
+  // T-467 round 4: the terrain alone, for the guard where a liquid block's box rises above the bot (world_4's lava block
+  // at 221.5 + 40 m covers the sink's island, whose ground is at 231.5).
+  const terrainAt = groundOf(rayT, []);
   const layoutInputs: SinkLayoutInputs = {
     bot: { position: bot.curr.position, yaw: bot.curr.yaw },
     emitter: captured.emitterPoint ?? bot.curr.position,
@@ -378,8 +391,15 @@ export const composeSink = async (
     }
 
     if (name === 'sunward') {
+      // T-467 round 4 (ADR 0057): toward the sun the frame is lit by (the Modern look's under the real-time model), not
+      // the mission's; the other poses keep the mission's bearing so frames compare across rounds.
+      const [lx, ly, lz] = world.lighting.liveSunDirection;
+
       sunward ??= sinkLayout({
         ...layoutInputs,
+        sunAzimuth: (Math.atan2(-lx, -ly) * 180) / Math.PI,
+        sunElevation:
+          (Math.asin(Math.min(1, Math.max(-1, -lz))) * 180) / Math.PI,
         ...(() => {
           const caster = sunwardCasterOf(world.scene, bot.curr.position);
 
@@ -574,9 +594,18 @@ export const composeSink = async (
     // to judge: no verdict (null).
     await settle(GUARD_HISTORY_FRAMES);
 
-    const missionReading = await measureShadow(keepView && !search);
+    const botReading = await measureShadow(false);
 
-    if (missionReading === null || !search) return missionReading;
+    if (botReading === null) return null;
+
+    // T-467 round 4: the second probe, beside a building or a large shape; the bot's view comes back last for `keepView`.
+    const casterReading = await measureCasterShadow();
+    const missionReading = {
+      ...(keepView && !search ? await measureShadow(true) : botReading),
+      caster: casterReading
+    };
+
+    if (!search) return missionReading;
 
     // `search` (a diagnostic, never the verdict): the same reading at each guard sun, to tell a placement that hides the
     // shadow at the mission's sun from a shadow that does not draw.
@@ -626,6 +655,188 @@ export const composeSink = async (
 
     return { ...missionReading, search: readings };
   };
+  const casterBox = new Box3();
+  const casterCentre = new Vector3();
+  /**
+   * The guard's second probe (T-467 round 4): the shadow of the largest (height times half-width) static shape or interior
+   * at least `CASTER_MIN_HALF` metres wide within `CASTER_REACH` metres of the bot (a skull, a building, a platform;
+   * a thin bone's shadow is narrower than the probe's square), on the ground. Read from its own view, the ground at the
+   * shadows of `CASTER_SHARES` of its height against the ground as far from it turned across the sun (both sides): the
+   * darkest of those ratios passes at or under `SHADOW_RATIO_MAX`. Not hidden-and-redrawn as the bot's: the static sun shadow is baked from the
+   * casters, so hiding one would keep its baked shadow. Null when no caster stands near or the sun is too low.
+   */
+  // spec: docs/specs/game/scenes/validation.md#the-harness
+  const measureCasterShadow = async () => {
+    const light = world.lighting.sun;
+    const sun = light
+      .getWorldPosition(sunAt)
+      .sub(light.target.getWorldPosition(targetAt));
+    const length = Math.hypot(sun.x, sun.y, sun.z) || 1;
+    const toSun: TorquePoint = [
+      sun.x / length,
+      -sun.z / length,
+      sun.y / length
+    ];
+
+    if (toSun[2] <= Math.sin((10 * Math.PI) / 180)) return null;
+
+    let best:
+      | undefined
+      | {
+          base: number;
+          distance: number;
+          half: number;
+          height: number;
+          name: string;
+          x: number;
+          y: number;
+        };
+
+    world.scene.updateMatrixWorld(true);
+    world.scene.traverse((node) => {
+      const data = node.userData as { interior?: unknown; shape?: unknown };
+
+      if (typeof data.shape !== 'string' && typeof data.interior !== 'string')
+        return;
+      casterBox.setFromObject(node);
+      if (casterBox.isEmpty()) return;
+      casterBox.getCenter(casterCentre);
+
+      // Torque (x, y) is the scene's (x, -z).
+      const x = casterCentre.x;
+      const y = -casterCentre.z;
+      const ground = terrainAt(x, y);
+      const base = Number.isNaN(ground)
+        ? casterBox.min.y
+        : Math.max(casterBox.min.y, ground);
+      const height = casterBox.max.y - base;
+      const half =
+        Math.max(
+          casterBox.max.x - casterBox.min.x,
+          casterBox.max.z - casterBox.min.z
+        ) / 2;
+      const distance = Math.hypot(x - bot.curr.position[0], y - bot.curr.position[1]);
+
+      if (
+        // Standing on the ground, not flying (the dirigible).
+        (!Number.isNaN(ground) && casterBox.min.y - ground > CASTER_MIN_HEIGHT) ||
+        height < CASTER_MIN_HEIGHT ||
+        half < CASTER_MIN_HALF ||
+        half > CASTER_MAX_HALF ||
+        distance > CASTER_REACH ||
+        (best !== undefined && height * half <= best.height * best.half)
+      ) {
+        return;
+      }
+      best = { base, distance, half, height, name: node.name, x, y };
+    });
+
+    if (best === undefined) return null;
+
+    const caster = best;
+    const horizontal = Math.hypot(toSun[0], toSun[1]) || 1;
+    const away = [-toSun[0] / horizontal, -toSun[1] / horizontal] as const;
+    const across = [-away[1], away[0]] as const;
+    /**
+     * How far from the caster's centre the ground at the shadow of its point at `share` of its height lies: past most of
+     * its own footprint (60 % of its half-width), then the shadow's reach at that height.
+     */
+    const reachOf = (share: number) =>
+      0.6 * caster.half + (share * caster.height * horizontal) / toSun[2];
+    const farthest = reachOf(CASTER_SHARES[CASTER_SHARES.length - 1] ?? 1);
+    // From the shadow's side, off across the sun and above, looking back at the shadow: the caster stands beyond the
+    // probes and hides none of them.
+    const back = Math.max(30, farthest * 2);
+    const ground = groundAt(caster.x, caster.y);
+    const centreZ = Number.isNaN(ground) ? caster.base : ground;
+    const refused = seam?.camera(
+      poseText(
+        [
+          caster.x + (across[0] + away[0]) * back * 0.7,
+          caster.y + (across[1] + away[1]) * back * 0.7,
+          centreZ + Math.max(20, caster.height * 1.5)
+        ],
+        [
+          caster.x + away[0] * farthest * 0.5,
+          caster.y + away[1] * farthest * 0.5,
+          centreZ
+        ]
+      )
+    );
+
+    if (typeof refused === 'string')
+      return { caster: caster.name, pass: false, why: refused };
+
+    await nextFrames(GUARD_HISTORY_FRAMES);
+    world.camera.updateMatrixWorld();
+
+    const { height, width } = context.renderer.domElement;
+
+    await world.stack.readFrame(width, height, 0);
+
+    const pixels = await world.stack.readFrame(width, height, 0);
+    /** Luma at a Torque ground point, or NaN off screen or off the ground. */
+    const lumaAt = (x: number, y: number) => {
+      const z = groundAt(x, y);
+      const at = Number.isNaN(z) ? null : pixelOf([x, y, z], width, height);
+
+      return at === null ? Number.NaN : lumaAround(pixels, width, height, ...at);
+    };
+    // Along the shadow: the ground at the shadow of each share of the caster's height against the ground as far from
+    // the caster turned 90 degrees across the sun (both sides, mean), the darkest ratio.
+    let ratio = Number.POSITIVE_INFINITY;
+    let shadowed = Number.NaN;
+    let lit = Number.NaN;
+
+    for (const share of CASTER_SHARES) {
+      const reach = reachOf(share);
+      const inShadow = lumaAt(
+        caster.x + away[0] * reach,
+        caster.y + away[1] * reach
+      );
+      const left = lumaAt(
+        caster.x + across[0] * reach,
+        caster.y + across[1] * reach
+      );
+      const right = lumaAt(
+        caster.x - across[0] * reach,
+        caster.y - across[1] * reach
+      );
+      const beside = Number.isNaN(left)
+        ? right
+        : Number.isNaN(right)
+          ? left
+          : (left + right) / 2;
+
+      if (Number.isNaN(inShadow) || Number.isNaN(beside) || beside <= 0)
+        continue;
+      if (inShadow / beside < ratio) {
+        ratio = inShadow / beside;
+        shadowed = inShadow;
+        lit = beside;
+      }
+    }
+
+    setPose(pose);
+
+    if (Number.isNaN(shadowed)) {
+      return {
+        caster: caster.name,
+        pass: false,
+        why: 'no probe of the shadow and the ground beside it is on screen'
+      };
+    }
+
+    return {
+      caster: caster.name,
+      casterHeight: caster.height,
+      lit,
+      pass: ratio <= SHADOW_RATIO_MAX,
+      ratio,
+      ratioMax: SHADOW_RATIO_MAX,
+      shadowed
+    };
+  };
   /** The guard's measure at the sun as it is now (see {@link shadowCheck}). */
   const measureShadow = async (keepView: boolean) => {
     // The light travels from its position toward its target (which follows the camera): the direction is the difference.
@@ -639,12 +850,22 @@ export const composeSink = async (
       -sun.z / length,
       sun.y / length
     ];
+    // The ground the bot's shadow can land on: a liquid's surface only where it lies below the bot's feet.
+    const feetHeight = bot.curr.position[2];
+    /** The ground at (x, y) for the guard. */
+    const surfaceAt = (x: number, y: number) => {
+      const ground = groundAt(x, y);
+
+      return ground > feetHeight + 0.25 ? terrainAt(x, y) : ground;
+    };
+    // T-467 round 4: the bot's own position, on the ground or above it (iceland's sink bot stands 1.1 m above the
+    // ground): the probes take the shadow where it lands (`shadowLanding`).
     const feet: TorquePoint = [
       bot.curr.position[0],
       bot.curr.position[1],
-      groundAt(bot.curr.position[0], bot.curr.position[1])
+      bot.curr.position[2]
     ];
-    const points = shadowProbePoints(feet, toSun, groundAt);
+    const points = shadowProbePoints(feet, toSun, surfaceAt);
 
     if (points === undefined) return null;
 
@@ -727,7 +948,9 @@ export const composeSink = async (
     const feetT: TorquePoint =
       drawnFeet === undefined
         ? feet
-        : [drawnFeet.x, -drawnFeet.z, groundAt(drawnFeet.x, -drawnFeet.z)];
+        : [drawnFeet.x, -drawnFeet.z, -Infinity];
+    // The drawn feet's height: the bot's own (it may stand above the ground the ray reads), else the ground.
+    const feetZ = Number.isFinite(feetT[2]) ? feetT[2] : feet[2];
     /** The pixel box of a Torque box around the feet, from its eight corners. */
     const boxOf = (reach: number, top: number) => {
       let x0 = Infinity;
@@ -739,7 +962,7 @@ export const composeSink = async (
         for (const dy of [-reach, reach]) {
           for (const dz of [0, top]) {
             const at = pixelOf(
-              [feetT[0] + dx, feetT[1] + dy, feetT[2] + dz],
+              [feetT[0] + dx, feetT[1] + dy, feetZ + dz],
               width,
               height
             );
@@ -763,20 +986,26 @@ export const composeSink = async (
     /** The pixel box of the predicted shadow footprint on the ground (see the window above). */
     const footprintBox = () => {
       const horizontal = Math.hypot(toSun[0], toSun[1]) || 1;
-      const away = [-toSun[0] / horizontal, -toSun[1] / horizontal] as const;
-      const across = [-away[1], away[0]] as const;
+      const across = [toSun[1] / horizontal, -toSun[0] / horizontal] as const;
       let x0 = Infinity;
       let y0 = Infinity;
       let x1 = -Infinity;
       let y1 = -Infinity;
 
       for (const rise of FOOTPRINT_RISE) {
-        const reach = (rise * horizontal) / toSun[2];
+        // T-467 round 4: where the shadow of the point `rise` above the feet lands (the feet may stand above the ground).
+        const landing = shadowLanding(
+          [feetT[0], feetT[1], feetZ + rise],
+          toSun,
+          surfaceAt
+        );
+
+        if (landing === undefined) continue;
 
         for (const side of [-FOOTPRINT_SIDE, FOOTPRINT_SIDE]) {
-          const x = feetT[0] + away[0] * reach + across[0] * side;
-          const y = feetT[1] + away[1] * reach + across[1] * side;
-          const at = pixelOf([x, y, groundAt(x, y)], width, height);
+          const x = landing[0] + across[0] * side;
+          const y = landing[1] + across[1] * side;
+          const at = pixelOf([x, y, surfaceAt(x, y)], width, height);
 
           if (at === null) continue;
           x0 = Math.min(x0, at[0]);
@@ -807,8 +1036,8 @@ export const composeSink = async (
     // a slope turned from its 25 degree sun); reported with the verdict, which it does not change.
     const sx = points.shadowed[0];
     const sy = points.shadowed[1];
-    const dzdx = (groundAt(sx + 0.5, sy) - groundAt(sx - 0.5, sy)) / 1;
-    const dzdy = (groundAt(sx, sy + 0.5) - groundAt(sx, sy - 0.5)) / 1;
+    const dzdx = (surfaceAt(sx + 0.5, sy) - surfaceAt(sx - 0.5, sy)) / 1;
+    const dzdy = (surfaceAt(sx, sy + 0.5) - surfaceAt(sx, sy - 0.5)) / 1;
     const normalLength = Math.hypot(dzdx, dzdy, 1);
     const groundSunFacing =
       (-dzdx * toSun[0] - dzdy * toSun[1] + toSun[2]) / normalLength;

@@ -40,7 +40,12 @@ import type { GroundHit } from './interior-ambient.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { dtsDiffuse } from './dts-diffuse.ts';
 import { createLocalLightSink } from './features/local-lights/pool.ts';
-import { activeLook, saturatedInto, syncActiveLook } from './modern-look.ts';
+import {
+  activeLook,
+  modernSunInto,
+  saturatedInto,
+  syncActiveLook
+} from './modern-look.ts';
 import { REALTIME_LIGHT_INTENSITY } from './realtime-lambert.ts';
 import {
   groundColorAtSceneInto,
@@ -280,6 +285,31 @@ export const createSceneLighting = (
 
   const [x, y, z] = desc.direction;
   sun.position.set(-x, -z, y);
+
+  // T-467 round 4 (ADR 0057): the map's own sun, the mission's sun as `setSunLight` last set it, and the direction the
+  // light travels now: the mission's under `baked`, the look's Modern sun under `realtime`. Everything that lights from
+  // the sun reads `sun.position` or `liveSunDirection`, so the cascades, the static sun shadow, the probes, the sky
+  // ambient, the liquids, the volumetrics, the flare and the projected shadows follow one direction.
+  const mapSunDirection: readonly [number, number, number] = [x, y, z];
+  const leverSunDirection: [number, number, number] = [x, y, z];
+  const liveSunDirection: [number, number, number] = [x, y, z];
+
+  /** Points the sun along the model's direction (on a change only: the ambient rebakes when the sun moves). */
+  // spec: docs/modern-rendering/reference-frame.md#look-calibration
+  const applySunDirection = () => {
+    if (model === 'realtime') {
+      modernSunInto(liveSunDirection, mapSunDirection, leverSunDirection, activeLook);
+    } else {
+      liveSunDirection[0] = leverSunDirection[0];
+      liveSunDirection[1] = leverSunDirection[1];
+      liveSunDirection[2] = leverSunDirection[2];
+    }
+
+    const [lx, ly, lz] = liveSunDirection;
+
+    sun.position.set(-lx, -lz, ly);
+    sunToLight.value.set(-lx, -lz, ly).normalize();
+  };
 
   // T-467: the mission's sun colour (as `setSunLight` last set it) and the Modern look last applied over it. The
   // real-time model lights with `realtimeSunColourInto( mission, look )`; the baked model keeps the mission's exactly.
@@ -598,6 +628,7 @@ export const createSceneLighting = (
 
     sun.intensity = realtime ? REALTIME_LIGHT_INTENSITY : 1;
     applySunColour();
+    applySunDirection();
     ambient.intensity = realtime ? 0 : 1;
     if (realtime) sun.parent?.add(hemisphere);
     else hemisphere.removeFromParent();
@@ -652,6 +683,11 @@ export const createSceneLighting = (
       sun.dispose();
     },
     dynamicShapeColor,
+    /**
+     * The light's travel direction now (Torque axes, updated in place): the mission's under the baked model, the Modern
+     * look's sun under the real-time one (ADR 0057). The sun flare and the projected shadows read it each frame.
+     */
+    liveSunDirection: liveSunDirection as readonly [number, number, number],
     /**
      * The frame's local light submissions (T-463, lighting-shadows.md "Local lights as built"): the effects and items
      * submit their lights here while `active`, and keep the Classic lights otherwise.
@@ -720,9 +756,10 @@ export const createSceneLighting = (
      * specular do not.
      */
     setSunLight: (light: LightingDesc) => {
-      const [lx, ly, lz] = light.direction;
-
-      sunToLight.value.set(-lx, -lz, ly).normalize();
+      leverSunDirection[0] = light.direction[0];
+      leverSunDirection[1] = light.direction[1];
+      leverSunDirection[2] = light.direction[2];
+      applySunDirection();
       sunColorNode.value.set(...light.color);
       ambientColorNode.value.set(...light.ambient);
       attenuationNode.value =
@@ -736,7 +773,6 @@ export const createSceneLighting = (
       hemisphere.groundColor
         .setRGB(...light.ambient)
         .multiplyScalar(light.groundShare ?? REALTIME_GROUND_SHARE);
-      sun.position.set(-lx, -lz, ly);
     },
     /** Sets (or clears) the terrain height the ambient ray tests against; the caller owns the data. */
     setTerrainHeight: (height: typeof terrainHeight) => {
@@ -745,7 +781,7 @@ export const createSceneLighting = (
     },
     shapeColor,
     sun,
-    /** Light travel direction in Torque coordinates, also consumed by the water. */
+    /** The mission's light travel direction in Torque coordinates, consumed by the Classic water. */
     sunDirection: desc.direction,
     /**
      * T-467: once per frame, before anything reads the sun: re-applies the Modern sun look when a `look` lever moved
@@ -754,7 +790,10 @@ export const createSceneLighting = (
     // spec: docs/modern-rendering/reference-frame.md#look-calibration
     syncLook: () => {
       syncActiveLook();
-      if (activeLook.version !== lookApplied) applySunColour();
+      if (activeLook.version !== lookApplied) {
+        applySunColour();
+        applySunDirection();
+      }
       // Written only on a change: a double stored into the light's field every frame boxed in the all-classic match
       // (T-466 allocation gate).
       const intensity = REALTIME_LIGHT_INTENSITY * activeLook.ambient;

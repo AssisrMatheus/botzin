@@ -277,20 +277,20 @@ export const liquidLevers = defineLevers(
       number: [1, 0, 3, 0.01]
     },
     lavaCrack: {
-      cite: 'lava: width in metres of the glowing cracks between the crust plates (owner, T-450 final validator: thin bright cracks); look value',
-      number: [0.25, 0.02, 2, 0.01]
+      cite: 'lava: width in metres of the glowing cracks between the crust plates (owner, T-450 final validator: thin bright cracks; T-467 round 4: 0.2, a dense crack net under bloom washed the crust orange); look value',
+      number: [0.2, 0.02, 2, 0.01]
     },
     lavaFlow: {
       cite: 'lava: drift of the crust in metres per second along the flow (slow, T-461 look value)',
       number: [0.25, 0, 4, 0.01]
     },
     lavaGlow: {
-      cite: 'lava: emissive strength of the molten cracks, the emissive output bloom and the local lights read (T-461 look value)',
-      number: [2.5, 0, 10, 0.05]
+      cite: 'lava: emissive strength of the molten cracks, the emissive output bloom and the local lights read (T-461 look value; T-467 round 4: 1.6, at 2.5 the bloom of the cracks filled the plates orange)',
+      number: [1.6, 0, 10, 0.05]
     },
     lavaScale: {
-      cite: 'lava: metres across a crust plate (owner, T-450 final validator: large irregular plates of several metres; was 40 m a tile of the baked cell pattern, which read as a net); look value',
-      number: [6, 1, 40, 0.1]
+      cite: 'lava: metres across a crust plate (owner, T-450 final validator: large irregular plates of several metres; was 40 m a tile of the baked cell pattern, which read as a net; T-467 round 4: 9, about half the plates split in two finer ones, so plates run 4 to 9 m); look value',
+      number: [9, 1, 40, 0.1]
     },
     lowSlope: {
       cite: 'Low: slope amplitude of the four analytic wave trains that animate its normal (water.md section 12, the cheap path)',
