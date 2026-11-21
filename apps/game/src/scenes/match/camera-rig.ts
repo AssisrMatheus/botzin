@@ -383,7 +383,7 @@ export const createCameraDirector = () => {
       // A client that does not hold the turn never gets the chase camera: its control object is the camera, which
       // `controlObject` puts in orbit mode 2 on the acting bot at `nextTurn` (`game.cs:1040-1062`, `focusOnObject`
       // `game.cs:850-856`; `docs/research/waiting-player.md` section 1, T-178).
-      if (waiting && mode === 'bot') {
+      if ((waiting || phase === 'pending') && mode === 'bot') {
         mode = 'botOrbit';
       }
 

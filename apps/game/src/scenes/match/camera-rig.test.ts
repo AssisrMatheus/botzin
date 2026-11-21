@@ -580,6 +580,7 @@ describe('a waiting client (T-178, docs/research/waiting-player.md)', () => {
   test('orbits the acting bot from the turn start; the own turn is the chase camera; the shot keeps the orbit', () => {
     const director = createCameraDirector();
 
+    expect(director.update(-1, 'pending', -1, false)).toBe('botOrbit');
     expect(director.update(-1, 'starting', -1, true)).toBe('botOrbit');
     expect(director.update(-1, 'active', -1, true)).toBe('botOrbit');
     expect(director.update(-1, 'releasing', -1, true)).toBe('botOrbit');

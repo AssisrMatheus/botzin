@@ -19,7 +19,7 @@ part is verified, `move-clamp.md`). Implementation: `apps/game/src/scenes/match/
 | `r`                                         | `toggleZoomFOV`                                                                         | fov 90 -> 45 -> 18 -> 9 -> 4.5 -> 90 (`< 4` resets)                                                                | view only       |
 | `t`                                         | `toggleTrajectoryHud`                                                                   | `$pref::TrajectoryMode` 0..2                                                                                       | view only       |
 | `tab`                                       | `tabPlayers` (`default.bind.cs:597`; bot cycling)                                       | moves `Player` to the next filled bot slot, wrapping (`match-rules.md` row 15; T-144)                              | `equipSlot` 255 |
-| `F1`, `F2`, `escape`, `u`, `y`, `ctrl 1..0` | help, player list, menu, chat, `playGr`                                                 | not in the MVP                                                                                                     | not mapped      |
+| `F1`, `F2`, `escape`, `u`, `y`, `ctrl 1..0` | help, player list, menu, chat, `playGr`                                                 | help, player list, match menu, chat and gestures (T-485)                                                           | HUD             |
 
 Notes
 

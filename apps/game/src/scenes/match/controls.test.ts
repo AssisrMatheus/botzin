@@ -186,6 +186,18 @@ describe('T-151: look routing, zoom and pointer lock', () => {
     expect(controls.sample().yaw).toBe(quantiseAngle(0.1));
   });
 
+  test('keyboard and mouse write the same camera flags on each edge', () => {
+    const controls = createControls();
+    controls.key('KeyE', true);
+    controls.button(1, true);
+    controls.button(1, false);
+    expect(controls.view().firstPerson).toBe(false);
+    controls.button(2, true);
+    controls.key('KeyQ', true);
+    controls.key('KeyQ', false);
+    expect(controls.view().blimp).toBe(false);
+  });
+
   test('a routed look reaches only the client whose turn it is', () => {
     const controls = createControls();
     controls.mouseMove(10, 10);
@@ -263,7 +275,7 @@ describe('gestures (game.cs:1175 serverCmdPlayGr; chat commands, T-181)', () => 
     }
   });
 
-  test('the Ctrl+digit gesture bind is gone: the chord is unbound and sends nothing', () => {
+  test('the low-level equipment handler leaves modified digits to the gesture shortcut', () => {
     const controls = createControls({ trayCount: 3 });
 
     for (const code of ['Digit1', 'Digit5', 'Digit0']) {

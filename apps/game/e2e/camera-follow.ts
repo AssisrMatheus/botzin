@@ -210,15 +210,11 @@ export const matchKeyboardChecks = async (
   await browser.run(['press', 'Tab']);
   const inDialog = await observe();
   await browser.run(['press', 'Escape']);
-  await browser.evaluate(
-    "document.body.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'q',code:'KeyQ'}))"
-  );
+  await browser.run(['keydown', 'q']);
   for (let tick = 0; tick < 18; tick += 1)
     await browser.evaluate('window.botzin.match.advance(32)');
   const raised = await observe();
-  await browser.evaluate(
-    "document.body.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'q',code:'KeyQ'}))"
-  );
+  await browser.run(['keyup', 'q']);
   for (let tick = 0; tick < 18; tick += 1)
     await browser.evaluate('window.botzin.match.advance(32)');
   const lowered = await observe();

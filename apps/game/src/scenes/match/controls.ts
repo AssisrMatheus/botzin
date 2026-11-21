@@ -138,10 +138,8 @@ export const createControls = ({
   let prevJumpCount = 0;
   let fireCount = 0;
   let prevFireCount = 0;
-  let firstPersonKey = false;
-  let firstPersonMouse = false;
-  let blimpKey = false;
-  let blimpMouse = false;
+  let firstPerson = false;
+  let blimp = false;
   let freeLook = false;
   let trajectoryMode: 0 | 1 | 2 = 0;
   // `PlayGui::onWake` pushes `PlayerListGui` (`playGui.cs:31`): the list starts open.
@@ -169,11 +167,11 @@ export const createControls = ({
     value *
     (((cameraFov[0] ?? 0) > 0
       ? (cameraFov[0] ?? 0)
-      : firstPersonKey || firstPersonMouse
+      : firstPerson
         ? (cell[2] ?? 0)
         : prefs.defaultFov) /
       90) *
-    (firstPersonKey || firstPersonMouse ? 0.002 : 0.005) *
+    (firstPerson ? 0.002 : 0.005) *
     mouseSensitivity;
 
   /** `equipItem(slot)` (`default.bind.cs` `bindCmd` 1..0). */
@@ -212,10 +210,10 @@ export const createControls = ({
         right = value;
         return true;
       case 'KeyE':
-        firstPersonKey = down;
+        firstPerson = down;
         return true;
       case 'KeyQ':
-        blimpKey = down;
+        blimp = down;
         return true;
       case 'KeyR':
         if (down) {
@@ -272,9 +270,9 @@ export const createControls = ({
     if (index === 0) {
       fireCount += 1;
     } else if (index === 1) {
-      firstPersonMouse = down;
+      firstPerson = down;
     } else if (index === 2) {
-      blimpMouse = down;
+      blimp = down;
     }
   };
 
@@ -330,8 +328,8 @@ export const createControls = ({
 
   /** The camera and HUD toggles. */
   const view = (): ViewState => {
-    shown.blimp = blimpKey || blimpMouse;
-    shown.firstPerson = firstPersonKey || firstPersonMouse;
+    shown.blimp = blimp;
+    shown.firstPerson = firstPerson;
     shown.fov = cell[2] ?? 0;
     shown.freeLook = freeLook;
     shown.playerList = playerList;
@@ -383,6 +381,7 @@ export const createControls = ({
     target.addEventListener('keydown', completeKey, true);
     target.addEventListener('keyup', completeKey, true);
     const held = new Map<string, string>();
+    const buttons = new Set<number>();
     const manager = getHotkeyManager();
     const screenshot =
       pointer?.tagName === 'CANVAS'
@@ -436,11 +435,12 @@ export const createControls = ({
     const reset = () => {
       for (const action of held.values()) key(action, false);
       held.clear();
+      buttons.clear();
       prevJumpCount = jumpCount;
       fireCount = 0;
       prevFireCount = 0;
-      blimpMouse = false;
-      firstPersonMouse = false;
+      blimp = false;
+      firstPerson = false;
       cell[0] = 0;
       cell[1] = 0;
     };
@@ -469,10 +469,17 @@ export const createControls = ({
         (pointer && mouse.target !== pointer && event.type === 'mousedown')
       )
         return;
+      const down = event.type === 'mousedown';
+      if (down) {
+        if (buttons.has(mouse.button)) return;
+        buttons.add(mouse.button);
+      } else if (!buttons.delete(mouse.button)) {
+        return;
+      }
       // Torque Win32 winWindow.cc:760-776 numbers right before middle; DOM numbers middle before right.
       const torqueButton =
         mouse.button === 2 ? 1 : mouse.button === 1 ? 2 : mouse.button;
-      button(torqueButton, event.type === 'mousedown');
+      button(torqueButton, down);
     };
     /** The wheel handler. */
     const onWheel = (event: Event) => {
@@ -484,7 +491,8 @@ export const createControls = ({
       if (
         manager.isScopeActive('global') &&
         pointer !== undefined &&
-        document.pointerLockElement !== pointer
+        document.pointerLockElement !== pointer &&
+        typeof pointer.requestPointerLock === 'function'
       ) {
         // A refusal (no gesture, a headless browser) is not an error: the mouse then works unlocked as before.
         void Promise.resolve(pointer.requestPointerLock()).catch(() => 0);

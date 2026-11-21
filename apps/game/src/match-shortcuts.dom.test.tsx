@@ -115,3 +115,32 @@ test('the right mouse button holds first person and the middle button holds the 
     canvas.remove();
   }
 });
+
+test('unmatched mouse releases after a HUD click or scope reset keep fire released', () => {
+  const view = render(() => (
+    <main>
+      <MatchHud bus={busInMatch()} />
+    </main>
+  ));
+  const canvas = document.createElement('canvas');
+  document.body.append(canvas);
+  const controls = createControls();
+  const detach = controls.attach(window, canvas);
+  try {
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(controls.sample().fire).toBe(false);
+    canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(controls.sample().fire).toBe(true);
+    press('F1', 'F1');
+    press('F1', 'F1', 'keyup');
+    press('F1', 'F1');
+    canvas.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(controls.sample().fire).toBe(false);
+    expect(controls.sample().fire).toBe(false);
+  } finally {
+    detach();
+    view.unmount();
+    canvas.remove();
+  }
+});

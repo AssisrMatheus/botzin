@@ -12,3 +12,5 @@ Latest: [background browser tests](2026-11-21-background-browser-tests.md); befo
 [Swamp trees at the waterline](2026-11-21-swamp-tree-water.md) records the cutout fix and asset rebuild.
 
 [Robot selection inputs](2026-11-21-robot-selection-inputs.md) records the Tab, tray and camera target integration.
+
+[Match keyboard](2026-11-21-match-keyboard.md) records the original action maps, browser bindings and validation.
