@@ -1337,6 +1337,16 @@ variance mips (the footprint fade above); no underside (Snell's window): under t
 medium draws. Ripple stamps come from the feature scene's wading bot; the match's splashes
 (`scenes/match/player-water.ts`) are not yet routed to `pipeline.liquids.stamp`.
 
+**Fixes after the wave-B validator (2026-11-20, `work/t-450/fix-b/`):** the cascades and the ripple field are built
+only when a block reads them (`surfaceReadsWaves`: water, and acid with the Modern acid and lava), so world_4 (lava
+only) runs no water compute; the shore foam is solid only at the waterline and a broken lace of the pattern's walls
+beyond it, semi-transparent (0.85 at the waterline and on whitecaps, 0.45 as it thins) and gone by about 0.3 m of
+depth. The frame check holds the wading bot still while it compares frozen frames (it kept walking, and its moving
+refraction read as foam with the threshold out of reach), and probes caustics on the shallow bed (1.5 m deep) from
+10 m (`CAUSTIC_POSE`). Owner look note (2026-11-20, "closer to the WoW reference frames"): deep water keeps a dark,
+saturated blue-green: the `liquids` defaults are now absorption 0.45 / 0.14 / 0.08 per metre and scatter `#0e4650`
+(were 0.45 / 0.09 / 0.06 and `#1d5a52`, the plan's values in the lever block above).
+
 ### Caustics as built (T-461)
 
 Ultra lights the bed seen through the water with the **area-ratio gain** (`wallace-caustics`): for the bed point along
@@ -1360,6 +1370,12 @@ a Modern look choice. From `low` both take the Modern model when `liquids.acidLa
   lights read);
 - **lava**: its own surface, no waves: dark crust plates from the baked cell pattern (`lavaCrust`) drifting slowly
   along the flow (`lavaFlow`), with emissive molten cracks between them (`lavaGlow`, the emissive output bloom reads).
+  Wave-B fixes: the pattern is laid in world units (`lavaScale`, 40 m a tile: plates of about 5 m; at 8 m world_4's
+  lava read as a fine net); the melt is the Classic surface textures alone (`LiquidClassicNodes.surface`: without the
+  specular and environment passes, whose white highlights glowed as blue-white specks); the lava is opaque inside its
+  shore edge (three times the Classic coverage, clamped); and the Classic haze blends in the encoded domain as the
+  original's pass 6 does (in linear light world_4's dense fog lifted the crust to orange). Under the Modern fog the
+  plates still take the fog's orange in-scatter, as the ground beside them does.
 
 **The Nyquist row and column carry no energy** (`initialSpectrum`). The evolution packs two real fields into each
 complex transform (`h + i dDx/dz`, `Dx + i Dz`, the slopes, the Jacobian terms), which holds only where the spectrum

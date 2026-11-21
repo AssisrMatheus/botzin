@@ -106,6 +106,17 @@ export const buildBedDepth = (surface: LiquidSurface) => {
   return texture;
 };
 
+/**
+ * Whether a block's Modern hook reads the FFT cascades and the ripple field: water always, acid when the level draws
+ * acid and lava with the Modern model; lava never (its hook reads only the foam pattern, `lavaHook`).
+ */
+// spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+export const surfaceReadsWaves = (
+  surface: Pick<LiquidSurface, 'kind'>,
+  plan: Pick<LiquidPlan, 'modernAcidLava'>
+) =>
+  surface.kind === 'water' || (surface.kind === 'acid' && plan.modernAcidLava);
+
 /** One built level. */
 type LiquidsInstance = ReturnType<typeof createInstance>;
 
@@ -117,8 +128,12 @@ const createInstance = (
   surfaces: readonly LiquidSurface[]
 ) => {
   const { camera, inputs, renderer, sun } = context;
+  // T-461 fix: the FFT cascades and the ripple field feed only the water and acid hooks (lava reads the foam pattern),
+  // so a map whose blocks are all lava (world_4) builds and runs neither: its 0.4 ms of water compute was spent for
+  // nothing.
+  const waves = surfaces.some((surface) => surfaceReadsWaves(surface, plan));
   const cascades =
-    plan.fft === null
+    plan.fft === null || !waves
       ? undefined
       : createWaveCascades({
           lengths: plan.fft.lengths,
@@ -126,7 +141,9 @@ const createInstance = (
           roundRobin: plan.fft.roundRobin
         });
   const ripples =
-    plan.ripples === null ? undefined : createRippleField(plan.ripples);
+    plan.ripples === null || !waves
+      ? undefined
+      : createRippleField(plan.ripples);
   const foam = createFoamPattern(FOAM_CELLS);
   const u = createLiquidUniforms();
   const depth = plan.refraction
@@ -196,6 +213,7 @@ const createInstance = (
     u.lavaCrust.value = tuning.lavaCrust;
     u.lavaFlow.value = tuning.lavaFlow;
     u.lavaGlow.value = tuning.lavaGlow;
+    u.lavaScale.value = tuning.lavaScale;
     u.lowSlope.value = tuning.lowSlope;
     u.phaseG.value = tuning.phaseG;
     u.refractionScale.value = tuning.refractionScale;
@@ -238,6 +256,11 @@ const createInstance = (
   };
 
   return {
+    /** The FFT cascades, for the feature scene's check (GPU against the CPU reference). */
+    cascades,
+    /** Whether the frame input the hooks were built over is still the frame's (a frame change rebuilds them). */
+    depthIsCurrent: () =>
+      !plan.refraction || inputs.get('prePassDepth') === depth,
     /** The built pieces and their sizes. */
     describe: () => ({
       cascades:
@@ -249,6 +272,7 @@ const createInstance = (
               n: cascades.n,
               roundRobin: cascades.roundRobin
             },
+      caustics: plan.caustics,
       depthSource: depth === undefined ? 'bed' : 'pre-pass',
       foam: plan.foam,
       frames,
@@ -258,7 +282,6 @@ const createInstance = (
         ripples === undefined
           ? null
           : { size: ripples.size, stamps: stampsTaken, steps: stepsRun },
-      caustics: plan.caustics,
       seconds,
       surfaces: parts.map((part) => ({
         kind: part.surface.kind,
@@ -277,9 +300,6 @@ const createInstance = (
       ripples?.dispose();
       foam.dispose();
     },
-    /** Whether the frame input the hooks were built over is still the frame's (a frame change rebuilds them). */
-    depthIsCurrent: () =>
-      !plan.refraction || inputs.get('prePassDepth') === depth,
     /** The once-a-frame work, before the scene pass: the bake, the spectrum, the cascades, the ripples, the uniforms. */
     frame: () => {
       const now = performance.now();
@@ -316,8 +336,6 @@ const createInstance = (
         );
       }
     },
-    /** The FFT cascades, for the feature scene's check (GPU against the CPU reference). */
-    cascades,
     /** Render resources owned: the cascades' four textures and two buffers, the ripple buffer, the foam, the beds. */
     ownedResources: () =>
       (cascades === undefined ? 0 : 6) +

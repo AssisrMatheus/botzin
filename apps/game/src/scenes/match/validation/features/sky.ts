@@ -7,17 +7,21 @@
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
 import {
   CylinderGeometry,
+  DataTexture,
   Mesh,
   MeshLambertNodeMaterial,
-  PlaneGeometry
+  NearestFilter,
+  PlaneGeometry,
+  RepeatWrapping,
+  SRGBColorSpace
 } from 'three/webgpu';
 
 import type { FeatureDefinition } from './registry.ts';
 
 import { RealtimeLambertModel } from '../../../../render-kit/stack/realtime-lambert.ts';
 
-/** The ground's side, metres: wide enough that a cloud's shadow (hundreds of metres) lands on it. */
-export const SKY_GROUND_SIZE = 3000;
+/** The ground's side, metres: wide enough for the 3 x 3 grid of shadow patches 1 km apart (each 500 m across). */
+export const SKY_GROUND_SIZE = 4000;
 
 /** The column's height, metres. */
 export const SKY_COLUMN_HEIGHT = 60;
@@ -35,7 +39,26 @@ class LambertMaterial extends MeshLambertNodeMaterial {
 export const feature: FeatureDefinition = {
   /** Adds the ground and the column; released with the scene. */
   build: ({ disposer, scene, stack }) => {
-    const groundMaterial = new LambertMaterial({ color: 0x9a9a8a });
+    // A faint 20 m checker (8 % contrast): the shadow patches away from the column are otherwise one flat colour, which
+    // the harness's drawn check reads as not drawn. The shadow check divides on by off, so the checker cancels.
+    const checker = new DataTexture(
+      new Uint8Array([255, 255, 255, 255, 235, 235, 235, 255, 235, 235, 235, 255, 255, 255, 255, 255]),
+      2,
+      2
+    );
+
+    checker.magFilter = NearestFilter;
+    checker.minFilter = NearestFilter;
+    checker.wrapS = RepeatWrapping;
+    checker.wrapT = RepeatWrapping;
+    checker.repeat.set(SKY_GROUND_SIZE / 40, SKY_GROUND_SIZE / 40);
+    checker.colorSpace = SRGBColorSpace;
+    checker.needsUpdate = true;
+
+    const groundMaterial = new LambertMaterial({
+      color: 0x9a9a8a,
+      map: checker
+    });
     const columnMaterial = new LambertMaterial({ color: 0xc06040 });
     const groundGeometry = new PlaneGeometry(SKY_GROUND_SIZE, SKY_GROUND_SIZE);
     const columnGeometry = new CylinderGeometry(4, 4, SKY_COLUMN_HEIGHT, 24);
@@ -61,6 +84,7 @@ export const feature: FeatureDefinition = {
       groundGeometry.dispose();
       columnGeometry.dispose();
       groundMaterial.dispose();
+      checker.dispose();
       columnMaterial.dispose();
     });
 
@@ -73,6 +97,17 @@ export const feature: FeatureDefinition = {
       poses: {
         // Straight down from 250 m (inside the maps' 300 m fog start): the cloud-shadow check.
         ground: { eye: [0, -1, 250], target: [0, 0, 0] },
+        groundE: { eye: [1000, -1, 250], target: [1000, 0, 0] },
+        groundN: { eye: [0, 999, 250], target: [0, 1000, 0] },
+        groundNE: { eye: [1000, 999, 250], target: [1000, 1000, 0] },
+        groundNW: { eye: [-1000, 999, 250], target: [-1000, 1000, 0] },
+        groundS: { eye: [0, -1001, 250], target: [0, -1000, 0] },
+        groundSE: { eye: [1000, -1001, 250], target: [1000, -1000, 0] },
+        // T-460 fix: eight more straight-down patches 1 km apart; the shadow check pools all nine. One 500 m patch
+        // under km-sized clouds was all clear or all shadow by luck (shadowed share 0.013 at the map's coverage, 1.000
+        // at 0.75); the 2.5 km grid reads the field's share (0.145 and 0.945 measured).
+        groundSW: { eye: [-1000, -1001, 250], target: [-1000, -1000, 0] },
+        groundW: { eye: [-1000, -1, 250], target: [-1000, 0, 0] },
         // Along the horizon to the east, the column out of view: the horizon colour check.
         horizon: { eye: [0, 0, 2], target: [1000, 0, 20] },
         // Looking up and along: the sky, the clouds and the column against them.

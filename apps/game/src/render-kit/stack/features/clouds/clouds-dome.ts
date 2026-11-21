@@ -193,11 +193,16 @@ export const light = (
     smoothstep(0, 1, f)
   );
 
+  // Shaded undersides (owner, 2026-11-20: the clouds read as flat white blobs lifting the sky): the base takes about
+  // half the sky's light the top does (the cloud above it hides most of the sky), so the sun-lit tops in the sun's
+  // colour stand over grey undersides.
+  const occlusion = mix(float(0.5), float(1), smoothstep(0, 1, f));
+
   return mix(u.sunBase, u.sunTop, f)
     .mul(u.sunGain)
     .mul(sunScatter(sunDepth, mu, u))
     .mul(powder)
-    .add(ambient.mul(u.ambientGain).mul(ambientT))
+    .add(ambient.mul(u.ambientGain).mul(ambientT).mul(occlusion))
     .add(vec3(0.8, 0.85, 1).mul(u.flash).mul(ambientT));
 };
 
@@ -243,7 +248,17 @@ const marchColour = (
 ) => {
   const t0 = shellDistance(d, u.base).toConst();
   const t1 = shellDistance(d, u.base.add(u.thickness)).min(20_000).toConst();
-  const ds = t1.sub(t0).max(1).div(u.steps).toConst();
+  // T-460 fix: a grazing ray crosses the slab over kilometres, and `steps` samples there were hundreds of metres apart;
+  // with no temporal resolve to average the per-pixel jitter, that drew as fine hatching on cloud edges and thin cloud
+  // (world_4, Clouds medium, `validator-wave-b/w4var-clouds.png`). The step count now grows with the path so no step
+  // exceeds `MEDIUM_MAX_STEP` metres, up to `MEDIUM_MAX_STEPS`; a steep ray keeps `steps`.
+  const steps = t1
+    .sub(t0)
+    .div(MEDIUM_MAX_STEP)
+    .ceil()
+    .clamp(u.steps.toFloat(), float(MEDIUM_MAX_STEPS))
+    .toConst();
+  const ds = t1.sub(t0).max(1).div(steps).toConst();
   const jitter = interleavedGradientNoise(screenCoordinate).toConst();
   const mu = d.dot(u.toSun).toConst();
   const lod = log2(
@@ -254,7 +269,7 @@ const marchColour = (
   const lit = vec3(0).toVar();
   const transmittance = float(1).toVar();
 
-  Loop({ end: int(u.steps), start: int(0), type: 'int' }, ({ i }) => {
+  Loop({ end: int(steps), start: int(0), type: 'int' }, ({ i }) => {
     const t = t0.add(ds.mul(float(i).add(jitter)));
     const p = cameraPosition.add(d.mul(t));
     const tap = twoPhaseTap(map, p.xz, lod, u);
@@ -321,14 +336,23 @@ const marchColour = (
   const slab = lit.div(float(1).sub(transmittance).max(1e-4));
   // Cirrus (clouds.md "Medium", step 6): one tap of the map's R at three times the frequency on a thin shell 3 km
   // above the base, alpha 0.25 R, lit by the phase only, behind the slab.
-  const cirrusAt = cameraPosition.xz.add(
-    d.xz.mul(shellDistance(d, u.base.add(CIRRUS_ABOVE)))
-  );
+  const cirrusDistance = shellDistance(d, u.base.add(CIRRUS_ABOVE)).toConst();
+  const cirrusAt = cameraPosition.xz.add(d.xz.mul(cirrusDistance));
+  // T-460 fix: the cirrus's own footprint (its shell's distance, three times the map's frequency); the slab's `lod + 1`
+  // under-filtered it at grazing angles, which drew as white dashes on the sky.
+  const cirrusLod = log2(
+    cirrusDistance
+      .mul(u.pixelAngle)
+      .mul(3)
+      .div(max(d.y, 0.05))
+      .div(u.texelMetres)
+      .max(1e-4)
+  ).max(0);
   const cirrusTap = texture(
     map,
     cirrusAt.div(u.tile).mul(3).add(u.wind.mul(1.5))
   )
-    .level(lod.add(1))
+    .level(cirrusLod)
     .r.toConst();
   const cirrusAlpha = smoothstep(0.1, 0.7, cirrusTap).mul(0.25).mul(horizon);
   const cirrus = mix(u.sunBase, u.sunTop, 1)
@@ -345,6 +369,12 @@ const marchColour = (
     total
   );
 };
+
+/** Medium's longest view step through the slab, metres (T-460 fix: no hatching on grazing rays without a temporal resolve). */
+export const MEDIUM_MAX_STEP = 120;
+
+/** Medium's most view steps on a grazing ray (the cost cap; a steep ray takes `clouds.steps`). */
+export const MEDIUM_MAX_STEPS = 48;
 
 /** The cirrus shell's height above the slab's base, metres (clouds.md "Medium": a second, high, thin layer). */
 export const CIRRUS_ABOVE = 3000;

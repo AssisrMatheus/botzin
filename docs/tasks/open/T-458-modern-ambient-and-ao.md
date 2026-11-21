@@ -27,8 +27,8 @@
        open ground equal the CPU reference (the same rays through three-mesh-bvh's CPU tree) within one ray;
      - the crease bottom is darker than open ground (ratio under 1) and the ground under the overhang under 0.8 of
        the open ground in front of it;
-     - with screen-space AO, the ground at a prop's base darkens against open ground by at least 2 % (`gtao`) or 1 %
-       (`ssao`) more than with `ambient.aoIntensity` 0;
+     - with screen-space AO, the ground at a prop's base darkens against open ground by at least 2 % (`gtao` and
+       `ssao`; the `ssao` bar restored from 1 % on 2026-11-20, wave-B validator) more than with `ambient.aoIntensity` 0;
        the worker views the frames.
   5. The on-minus-off GPU time per level at 2560x1440 from the perf snapshot (`--mixes`, below) is recorded here and in
      the level files' cites.
@@ -167,3 +167,10 @@ resolve, lens` (the ambient reads the clouds' `skySH`); the pipeline frame calls
   (2) the 0.5 m gap between boxes, black (no ambient left to occlude); (3) a prop's sun-lit base from the close `props`
   pose: GTAO 2.35 to 2.4 %, PASS at 2 %; SSAO 1.79 %, after which its margin was set to 1 % (GTAO keeps 2 %). With the
   T-460 sky: GTAO 2.07 %.
+
+### Fix pass B (re-architect, 2026-11-20) — SSAO bar restored
+
+- The `ssao` contact margin is back to 2 % (`features/ambient.ts` `aoMargin`, the oracle text above): it had been
+  lowered to 1 % after a 1.79 % run. On `work/wt/modern-fix-b`: SSAO mix contact on 0.528 / off 0.553 (2.53 %),
+  GTAO mix 2.08 %, both `PASS modern summary 3/3`, adapter nvidia/ampere (`work/t-450/fix-b/t458-ssao`,
+  `t458-gtao`). GTAO still passes by only 0.08 %.

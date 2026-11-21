@@ -57,6 +57,12 @@ import {
 } from 'three/webgpu';
 
 import type { FogModel } from '../stack/world-fog.ts';
+import type {
+  LiquidClassicNodes,
+  LiquidHook,
+  LiquidKind,
+  LiquidSurface
+} from './liquid-surface.ts';
 
 import { markModernFog } from '../stack/world-fog-layers-node.ts';
 import { waterBlockHazeNode } from '../stack/world-fog-water.ts';
@@ -65,12 +71,6 @@ import {
   liquidReflects,
   type ReflectiveSurface
 } from './liquid-reflection.ts';
-import type {
-  LiquidClassicNodes,
-  LiquidHook,
-  LiquidKind,
-  LiquidSurface
-} from './liquid-surface.ts';
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
 import { createEyeTest, WARP_MARGIN } from './water-eye.ts';
 import {
@@ -302,6 +302,11 @@ export const createWater = ({
     colour: vec3(0, 0, 0)
   };
 
+  // The passes' state after the surface textures and before the lighting passes (specular, environment) and the haze:
+  // the Modern lava takes its melt from it (T-461 look fix: the white specular and environment passes over world_4's
+  // lava read as blue-white specks once the cracks glowed).
+  let surfaceBlend: Blend = blend;
+
   // Depth-map and tiling coordinates (`SetupVert`, `fluidQuadTree.cc:981-987`).
   const local = vec2(worldX.sub(region.x0), worldY.sub(region.y0)).div(
     vec2(region.sizeX, region.sizeY)
@@ -345,6 +350,7 @@ export const createWater = ({
     );
     // Pass 3: the shore texture with the shore depth map.
     blend = over(blend, textureNode(shore, shoreUv.add(drift)).rgb, shoreAlpha);
+    surfaceBlend = blend;
 
     // Passes 4 and 5 use over blending: the depth texture setup resets the global blend function to
     // `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` before each draw (`bin:0x60899e..0x608ad4`,
@@ -410,6 +416,7 @@ export const createWater = ({
 
     blend = over(blend, surfaceLayer.rgb, opacity);
     blend = over(blend, textureNode(surface, second).rgb, opacity);
+    surfaceBlend = blend;
     // The environment pass of this path is `GL_SRC_ALPHA, GL_ONE` with alpha `envMapIntensity` (`bin:0x609190`): every
     // mission's single-texture block sets the intensity to 0 (`water-liquid.test.ts`), so it adds nothing and is not built.
   }
@@ -520,7 +527,12 @@ export const createWater = ({
     fogLinear,
     haze,
     position: classicPosition,
-    premultiplied
+    premultiplied,
+    surface: sRGBTransferEOTF(
+      surfaceBlend.colour
+        .div(max(surfaceBlend.behind.oneMinus(), 0.0001))
+        .clamp(0, 1)
+    ) as Node<'vec3'>
   };
   let reflectionHook: LiquidReflection | undefined;
   let liquidHook: LiquidHook | undefined;
@@ -645,21 +657,6 @@ export const createWater = ({
     flow,
     /** Whether the last eye placed is submerged (the camera filter shows while it is: `underwater-filter.ts`). */
     isEyeSubmerged: () => eyeSubmerged,
-    mesh,
-    /** The surface alpha of the single-texture path (`surfaceOpacity`), a uniform the inspector may change. */
-    opacity,
-    /** The reflection hook's surface (T-459): `setReflection( undefined )` is the Classic material exactly. */
-    reflection: {
-      height: region.surfaceZ,
-      name: params.name,
-      reflects: liquidReflects(params.liquidType),
-      /** Puts the hook's colour node on the material, or the Classic one back. */
-      setReflection: (hook: LiquidReflection | undefined) => {
-        if (hook === reflectionHook) return;
-        reflectionHook = hook;
-        applyHooks();
-      }
-    } satisfies ReflectiveSurface,
     /** The Modern liquid hook's surface (T-461): `setLiquid( undefined )` is the Classic material exactly. */
     liquid: {
       bedHeight,
@@ -682,6 +679,21 @@ export const createWater = ({
       surfaceY: region.surfaceZ,
       wrapsPeriod
     } satisfies LiquidSurface,
+    mesh,
+    /** The surface alpha of the single-texture path (`surfaceOpacity`), a uniform the inspector may change. */
+    opacity,
+    /** The reflection hook's surface (T-459): `setReflection( undefined )` is the Classic material exactly. */
+    reflection: {
+      height: region.surfaceZ,
+      name: params.name,
+      reflects: liquidReflects(params.liquidType),
+      /** Puts the hook's colour node on the material, or the Classic one back. */
+      setReflection: (hook: LiquidReflection | undefined) => {
+        if (hook === reflectionHook) return;
+        reflectionHook = hook;
+        applyHooks();
+      }
+    } satisfies ReflectiveSurface,
     /**
      * Places the eye (scene coordinates): `EyeSubmerged` (`fluidQuadTree.cc:184`) picks the surface's face (`fluidRender.cc:133`),
      * the surface near the eye is flattened to the side it is on, and the camera filter shows while submerged. Returns whether

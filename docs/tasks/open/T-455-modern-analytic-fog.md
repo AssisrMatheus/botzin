@@ -193,3 +193,15 @@ ONE_MINUS_SRC_ALPHA`) and was fogged as straight alpha, adding `L` over an alrea
 - **Tests:** oracle 1 files pass (58 with T-454's); oracle 2 728 pass 0 fail; doc-links 0 broken; `tsc` clean.
 - **Unverified:** swamp (attempt 2's frames) after this change; a Clouds level changed while the fog stays Modern (the
   library sky's mark is applied on the next fog level change, as for every material created after one).
+
+### Fix pass B (re-architect, 2026-11-20) — wave-B validator defects
+
+- **Order-dependence closed:** while the Modern fog draws, the fog feature now marks each object added to the scene
+  (`childadded`), so the Modern sky built after the fog level is fogged
+  as one built before it (the "Unverified" line above). Test: `world-fog-modern.test.ts` "a marked part added while
+  the Modern fog draws is fogged at once" (both orders).
+- **Guard for mutation M6:** `world-fog-modern.test.ts` "the sky backdrop is shown and fogged under the Modern fog and
+  hidden again in Classic"; with M6 applied (the `sky-backdrop` visibility line dropped) it fails (1 fail), without it
+  passes. Spec: `fog.md` "The Modern fog as built".
+- **Files:** `render-kit/stack/features/fog.ts`, `render-kit/stack/world-fog-modern.test.ts`. Evidence
+  `work/t-450/fix-b/`.

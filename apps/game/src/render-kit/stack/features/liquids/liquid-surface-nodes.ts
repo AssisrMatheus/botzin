@@ -37,6 +37,8 @@ import {
   sin,
   smoothstep,
   sqrt,
+  sRGBTransferEOTF,
+  sRGBTransferOETF,
   tanh,
   texture,
   uniform,
@@ -68,7 +70,7 @@ import { WATER_IOR } from './water-reference.ts';
 
 /** The uniforms every surface of a built level reads, written once a frame from the `liquids` tuning and the sun. */
 export const createLiquidUniforms = () => ({
-  absorption: uniform(new Vector3(0.45, 0.09, 0.06)),
+  absorption: uniform(new Vector3(0.45, 0.14, 0.08)),
   acidAbsorption: uniform(0.6),
   acidGlow: uniform(0.15),
   acidTint: uniform(new Vector3(0.36, 0.85, 0.16)),
@@ -86,6 +88,7 @@ export const createLiquidUniforms = () => ({
   lavaCrust: uniform(0.55),
   lavaFlow: uniform(0.25),
   lavaGlow: uniform(2.5),
+  lavaScale: uniform(40),
   lowSlope: uniform(0.06),
   phaseG: uniform(0.5),
   refractionScale: uniform(0.005),
@@ -327,6 +330,7 @@ export const createSurfaceHook = (
     return sum;
   };
 
+  /** The water and acid colour node over the Classic nodes and the reflection hook. */
   const colour = (
     classic: LiquidClassicNodes,
     reflection: LiquidReflection | undefined
@@ -392,6 +396,7 @@ export const createSurfaceHook = (
       // The water's thickness along the view ray: the pre-pass depth behind it, or the bed's metric depth.
       const viewZ = positionView.z.negate();
       const rayScale = length(positionView).div(max(viewZ, 1e-4));
+      /** The scene's view-space depth at a screen uv, from the pre-pass. */
       const sceneZ = (at: Node<'vec2'>) =>
         depth === undefined
           ? float(0)
@@ -401,6 +406,7 @@ export const createSurfaceHook = (
               cameraFar
             ).negate();
       const bedMetres = texture(bed, bedUv(xz.x, xz.y)).r.max(0);
+      /** The water's thickness along the view ray behind a screen uv: the scene depth, else the bed's. */
       const thicknessAt = (at: Node<'vec2'>) =>
         depth === undefined
           ? bedMetres.div(max(toEye.y, 0.08))
@@ -503,10 +509,23 @@ export const createSurfaceHook = (
                 .add(pow(whitecap, 1.5).mul(fields.g))
                 .add(pow(whitecap, 4.5).mul(fields.b))
             : whitecap.mul(fields.g);
+        // T-461 look fix: the shore term leans on the pattern's walls (holes in the cells) instead of a floor of 0.6, so
+        // the shore foam is solid only at the waterline and a broken lace beyond it that thins out as the water deepens
+        // (gone by about 0.3 m at the default shallow depth); the bands are cut by the pattern too. It drew a wide, solid
+        // white band on the swamp's gentle shores (`validator-wave-b/swamp-bisect-sheet.png`).
         const field = crest
-          .add(shore.mul(fields.g.mul(0.4).add(0.6)))
-          .add(bands.mul(0.5));
-        const shape = aastep(u.foamEdge, field).mul(u.foamStrength).min(1);
+          .add(shore.mul(fields.g.mul(0.8).add(0.5)))
+          .add(bands.mul(fields.r).mul(0.6));
+        // Semi-transparent, more so with depth: 0.85 at the waterline and on full whitecaps, 0.45 where they thin out.
+        const opacity = mix(
+          float(0.45),
+          float(0.85),
+          max(shore, whitecap.min(1))
+        );
+        const shape = aastep(u.foamEdge, field)
+          .mul(u.foamStrength)
+          .min(1)
+          .mul(opacity);
         const core = aastep(u.foamEdge.add(u.foamCore), field);
         const light = u.ambient.add(
           u.sunColour.mul(aastep(float(0), dot(normal, u.sunDirection)))
@@ -555,9 +574,11 @@ const lavaHook = (
   const { pattern, u } = context;
   /** The crust and crack fields at the fragment. */
   const fields = () => {
+    // T-461 look fix: the pattern in world units (`lavaScale` metres a tile), so the plates read as plates at the
+    // map's scale; at 8 m a tile world_4's lava read as a fine bright net.
     const p = waveFrame(positionWorld.xz)
-      .div(8)
-      .sub(vec2(u.time.mul(u.lavaFlow).div(8), 0));
+      .div(u.lavaScale)
+      .sub(vec2(u.time.mul(u.lavaFlow).div(u.lavaScale), 0));
     const a = texture(pattern, p);
     const b = texture(pattern, p.mul(0.62).add(vec2(0.31, 0.17)));
     const walls = max(a.r, b.g.mul(0.8));
@@ -572,24 +593,40 @@ const lavaHook = (
 
     return { crust, pulse };
   };
-  /** The Classic colour as the melt, linear and unpremultiplied. */
-  const melt = (classic: LiquidClassicNodes) =>
-    classic.premultiplied.div(max(classic.coverage, 1e-4));
+  /**
+   * The Classic surface textures as the melt, linear (T-461 look fix: without the Classic specular and environment
+   * passes, whose white highlights glowed as blue-white specks once the cracks took the melt as their emissive).
+   */
+  const melt = (classic: LiquidClassicNodes) => classic.surface;
+  /**
+   * Molten rock is opaque (T-461 look fix): the Classic coverage, three times over and clamped, keeps the soft edge at
+   * the shore and covers the rest. At the Classic coverage the lit ground under the block showed through the plates,
+   * which read orange-tan instead of dark, and its texture's cracks drew grey lines across them.
+   */
+  const opacity = (classic: LiquidClassicNodes) =>
+    classic.coverage.mul(3).clamp(0, 1);
 
   return {
+    /** The lava's colour: dark crust plates over the melt, hazed as the Classic passes are, opaque inside. */
     colour: (classic) =>
       Fn(() => {
         const { crust } = fields();
         const molten = melt(classic);
         const surfaceColour = mix(molten, molten.mul(0.12), crust);
+        const covered = opacity(classic);
 
-        return vec4(
-          mix(surfaceColour, classic.fogLinear, classic.haze).mul(
-            classic.coverage
-          ),
-          classic.coverage
-        );
+        // The Classic haze blends in the encoded domain, as the original's pass 6 does (`water.ts`): blended in linear
+        // light, world_4's dense orange fog lifted the dark crust to orange (T-461 look fix). 0 under the Modern fog.
+        // The declarations type the transfer functions as `Node`; their bodies are vec3 in, vec3 out (as `water.ts`).
+        const encodedSurface = sRGBTransferOETF(surfaceColour) as Node<'vec3'>;
+        const encodedFog = sRGBTransferOETF(classic.fogLinear) as Node<'vec3'>;
+        const hazed = sRGBTransferEOTF(
+          mix(encodedSurface, encodedFog, classic.haze)
+        ) as Node<'vec3'>;
+
+        return vec4(hazed.mul(covered), covered);
       })(),
+    /** The molten cracks' glow (the MRT `emissive` attachment, bloom and the local lights). */
     emissive: (classic) =>
       Fn(() => {
         const { crust, pulse } = fields();
@@ -599,7 +636,7 @@ const lavaHook = (
           .mul(u.lavaGlow)
           .mul(pulse)
           .mul(classic.haze.oneMinus())
-          .mul(classic.coverage);
+          .mul(opacity(classic));
       })()
   };
 };

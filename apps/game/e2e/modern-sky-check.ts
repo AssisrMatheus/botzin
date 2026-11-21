@@ -2,11 +2,12 @@
 // compares a run with the clouds on against a run with `clouds.coverage` 0 (the same sky, no cloud), pose by pose:
 //
 // * cover: the share of the `overview` sky pixels the clouds changed (luma by more than `CHANGED`), per coverage lever;
-// * shadow: on the `ground` pose (straight down from 250 m), the ratio of ground luma with clouds to without, its 5th
-//   percentile (inside a cloud's shadow) and the shadowed share (ratio under 0.9);
+// * shadow: on the nine ground poses (`ground` and the eight `ground<compass>` patches 1 km around it, straight down
+//   from 250 m), the ratio of ground luma with clouds to without, pooled: its 5th percentile (inside a cloud's shadow)
+//   and the shadowed share (ratio under 0.9);
 // * horizon: on the `horizon` pose of the cloud-free run, the mean colour of the band 1 to 4 degrees above the horizon
 //   against the mission's `Sky.fogColor` (the sky's anchor), per channel;
-// * dusk: the mean R/B of the sunlit cloud pixels (the brightest quarter) in `overview` at a dusk sun against a high sun.
+// * dusk: the mean R/B of every cloud pixel (those the clouds changed) in `overview` at a dusk sun against a high sun.
 //
 //   bun run e2e/modern-sky-check.ts --on DIR --off DIR [--horizon 209,209,209] [--dusk DIR --noon DIR]
 //
@@ -50,15 +51,17 @@ export const changedShare = (on: Image, off: Image, y0 = 0, y1 = on.height) => {
   return total === 0 ? 0 : changed / total;
 };
 
-/** Ground luma ratios on/off: the 5th percentile and the share under 0.9 (pixels lit at least 8 in both). */
-export const shadowRatios = (on: Image, off: Image) => {
+/** Ground luma ratios on/off over one or more frame pairs, pooled: the 5th percentile and the share under 0.9 (pixels lit at least 8 in both). */
+export const shadowRatios = (pairs: readonly (readonly [Image, Image])[]) => {
   const ratios: number[] = [];
 
-  for (let at = 0; at < on.data.length; at += 3) {
-    const a = luma(on.data, at);
-    const b = luma(off.data, at);
+  for (const [on, off] of pairs) {
+    for (let at = 0; at < on.data.length; at += 3) {
+      const a = luma(on.data, at);
+      const b = luma(off.data, at);
 
-    if (b >= 8) ratios.push(a / b);
+      if (b >= 8) ratios.push(a / b);
+    }
   }
 
   ratios.sort((left, right) => left - right);
@@ -69,6 +72,22 @@ export const shadowRatios = (on: Image, off: Image) => {
       ratios.filter((ratio) => ratio < 0.9).length / Math.max(ratios.length, 1)
   };
 };
+
+/**
+ * The ground poses the shadow check pools (T-460 fix, `features/sky.ts`): the centre and eight patches 1 km around it.
+ * One 500 m patch under km-sized clouds read all clear or all shadow by where the clouds happened to be.
+ */
+export const GROUND_POSES = [
+  'ground',
+  'groundSW',
+  'groundS',
+  'groundSE',
+  'groundW',
+  'groundE',
+  'groundNW',
+  'groundN',
+  'groundNE'
+] as const;
 
 /** The mean colour of rows `[y0, y1)`. */
 export const bandColour = (image: Image, y0: number, y1: number) => {
@@ -89,30 +108,19 @@ export const bandColour = (image: Image, y0: number, y1: number) => {
   return sum.map((value) => value / Math.max(count, 1));
 };
 
-/** The mean R/B of the sunlit cloud pixels: those the clouds changed, in the brightest quarter of them by luma. */
+/**
+ * The mean R/B of every cloud pixel: those the clouds changed (T-460 fix: back to the region scored first; attempt 1
+ * had moved it to the brightest quarter after a FAIL, which a tone curve then filled with near-white pixels).
+ */
 export const cloudRedOverBlue = (on: Image, off: Image) => {
-  const pixels: { blue: number; luma: number; red: number }[] = [];
-
-  for (let at = 0; at < on.data.length; at += 3) {
-    const value = luma(on.data, at);
-
-    if (Math.abs(value - luma(off.data, at)) > CHANGED) {
-      pixels.push({
-        blue: on.data[at + 2] ?? 0,
-        luma: value,
-        red: on.data[at] ?? 0
-      });
-    }
-  }
-
-  pixels.sort((left, right) => right.luma - left.luma);
-  const lit = pixels.slice(0, Math.max(1, Math.ceil(pixels.length / 4)));
   let red = 0;
   let blue = 0;
 
-  for (const pixel of lit) {
-    red += pixel.red;
-    blue += pixel.blue;
+  for (let at = 0; at < on.data.length; at += 3) {
+    if (Math.abs(luma(on.data, at) - luma(off.data, at)) > CHANGED) {
+      red += on.data[at] ?? 0;
+      blue += on.data[at + 2] ?? 0;
+    }
   }
 
   return red / Math.max(blue, 1);
@@ -203,7 +211,9 @@ if (import.meta.main) {
     `overview sky share changed by the clouds ${cover.toFixed(3)}`
   );
 
-  const ground = shadowRatios(frame(onDir, 'ground'), frame(offDir, 'ground'));
+  const ground = shadowRatios(
+    GROUND_POSES.map((pose) => [frame(onDir, pose), frame(offDir, pose)] as const)
+  );
 
   check(
     'shadow',
@@ -211,7 +221,7 @@ if (import.meta.main) {
       ground.p5 >= 0.3 &&
       ground.shadowed > 0.02 &&
       ground.shadowed < 0.98,
-    `ground luma on/off p5 ${ground.p5.toFixed(3)}, shadowed share ${ground.shadowed.toFixed(3)}`
+    `ground luma on/off over ${String(GROUND_POSES.length)} patches p5 ${ground.p5.toFixed(3)}, shadowed share ${ground.shadowed.toFixed(3)}`
   );
 
   const horizon = frame(offDir, 'horizon');

@@ -22,10 +22,10 @@ export type LiquidLevel = (typeof LIQUID_LEVELS)[number];
 export type LiquidSetup = {
   /** `liquids.acidLava`: acid and lava take the Modern model (`modern`) or stay the original's (`classic`). */
   readonly acidLava: 'classic' | 'modern';
-  /** `water.caustics`. */
-  readonly caustics: boolean;
   /** `water.waveCascades`. */
   readonly cascades: number;
+  /** `water.caustics`. */
+  readonly caustics: boolean;
   /** `water.fftSize`; `null` without a live FFT. */
   readonly fftSize: null | number;
   /** `water.level`. */
@@ -37,8 +37,8 @@ export type LiquidSetup = {
 /** The Classic setup: the original's water, acid and lava, nothing built. */
 export const CLASSIC_LIQUIDS: LiquidSetup = {
   acidLava: 'classic',
-  caustics: false,
   cascades: 0,
+  caustics: false,
   fftSize: null,
   level: 'classic',
   rippleWindow: null
@@ -72,11 +72,11 @@ export const liquidSetupOf = (
 
   return {
     acidLava: params['liquids.acidLava'] === 'modern' ? 'modern' : 'classic',
-    caustics: params['water.caustics'] === true,
     cascades: Math.min(
       CASCADE_LENGTHS.length,
       count(params['water.waveCascades']) ?? 2
     ),
+    caustics: params['water.caustics'] === true,
     fftSize: count(params['water.fftSize']),
     level,
     rippleWindow: count(params['water.rippleWindow'])
@@ -85,6 +85,8 @@ export const liquidSetupOf = (
 
 /** What a setup builds (water.md "Levels", as built by T-461). */
 export type LiquidPlan = {
+  /** Caustics on the bed seen through the water. */
+  readonly caustics: boolean;
   /** Live FFT cascades (`null`: no FFT, Low's analytic normals). */
   readonly fft: null | {
     /** Cascades whose heights move the Classic grid's vertices (the longest two, Decision 7). */
@@ -97,8 +99,6 @@ export type LiquidPlan = {
   };
   /** The cartoon foam: none, the Jacobian term with the shore, or that with the baked pattern's three layers. */
   readonly foam: 'layers' | 'none' | 'single';
-  /** Caustics on the bed seen through the water. */
-  readonly caustics: boolean;
   /** Acid and lava on the Modern model. */
   readonly modernAcidLava: boolean;
   /** Refraction of the scene behind with depth absorption and scatter (Medium and up). */
@@ -185,12 +185,12 @@ export const liquidLevers = defineLevers(
   'liquids',
   {
     absorptionB: {
-      cite: 'per metre; blue absorbed least (pope-fry, pure water about 0.015 /m at 440 nm); look value',
-      number: [0.06, 0, 2, 0.005]
+      cite: 'per metre; blue absorbed least (pope-fry, pure water about 0.015 /m at 440 nm); look value (0.08 since 2026-11-20)',
+      number: [0.08, 0, 2, 0.005]
     },
     absorptionG: {
-      cite: 'per metre (water.md section 9); look value',
-      number: [0.09, 0, 2, 0.005]
+      cite: 'per metre (water.md section 9); look value (0.14 since 2026-11-20: deep water reads dark blue-green, not milky)',
+      number: [0.14, 0, 2, 0.005]
     },
     absorptionR: {
       cite: 'per metre; red absorbed first (pope-fry, about 0.35 /m at 650 nm); look value',
@@ -280,6 +280,10 @@ export const liquidLevers = defineLevers(
       cite: 'lava: emissive strength of the molten cracks, the emissive output bloom and the local lights read (T-461 look value)',
       number: [2.5, 0, 10, 0.05]
     },
+    lavaScale: {
+      cite: 'lava: metres per tile of the crust pattern (8 cells a tile: plates of about 5 m at 40, read at world_4 scale; T-461 look fix, was 8 m: a fine net)',
+      number: [40, 4, 200, 1]
+    },
     lowSlope: {
       cite: 'Low: slope amplitude of the four analytic wave trains that animate its normal (water.md section 12, the cheap path)',
       number: [0.06, 0, 0.5, 0.005]
@@ -309,8 +313,8 @@ export const liquidLevers = defineLevers(
       number: [0.02, 0, 1, 0.005]
     },
     scatter: {
-      cite: 'in-water scatter albedo colour (cap-water); look value',
-      colour: '#1d5a52'
+      cite: 'in-water scatter albedo colour (cap-water); look value (deepened from #1d5a52 on 2026-11-20, owner: saturated depth, not a pale sheet)',
+      colour: '#0e4650'
     },
     shoreFade: {
       cite: 'thickness in metres over which the water fades in: the reference 0.5 (cap-water)',

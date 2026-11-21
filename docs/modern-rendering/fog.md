@@ -287,6 +287,15 @@ The `fog` feature scene at 2560x1440 on the host (RTX 3070, adapter `nvidia/ampe
 Runs: `work/t-455/run3-<level>/` in the `modern-fog` worktree. The plan's 0.2 ms at 1080p for the march holds
 (+0.16 ms at 1.8 times the pixels). More layers cost proportionally more (`maxLayers`).
 
+
+**Marked parts built later (T-460 fix, 2026-11-20).** While the Modern fog draws, the fog feature also marks each object
+added to the scene (three.js `childadded`; a removed part stays recorded, its material may be shared, and Classic puts
+every recorded one back), so a part built after the
+fog level (the Modern sky, when a Clouds level comes after the Volumetrics one) is fogged as one built before it.
+Before, it waited for the next fog-level change, and the frame depended on the order the settings changed in. A test
+also pins that the sky backdrop is shown and fogged under the Modern fog and hidden again in Classic (the wave-B
+validator's mutation M6, which the frame oracle missed).
+
 ## Specification
 
 ### Where it lives

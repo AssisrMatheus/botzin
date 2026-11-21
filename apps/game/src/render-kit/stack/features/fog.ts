@@ -1,4 +1,4 @@
-import type { Material, Scene } from 'three/webgpu';
+import type { Material, Object3D, Scene } from 'three/webgpu';
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
@@ -59,12 +59,12 @@ export const fogFeature = {
       kept.clear();
     };
     /**
-     * Fogs every marked material of the scene with the Modern node (or hides the Classic-only ones). Run on a level
-     * change only, never per frame: a material marked after it waits for the next change (the scene's materials are
-     * built with the map).
+     * Fogs every marked material under `root` with the Modern node (or hides the Classic-only ones). Run on a level
+     * change for the whole scene, and for each object added to the scene while the Modern fog is drawn (below), never
+     * per frame.
      */
-    const applyMarked = (target: Scene) => {
-      target.traverse((object) => {
+    const applyMarked = (root: Object3D) => {
+      root.traverse((object) => {
         const owned = (object as { material?: Material | Material[] }).material;
 
         if (owned === undefined) return;
@@ -90,6 +90,23 @@ export const fogFeature = {
         }
       });
     };
+    // T-460 fix: a part built after the fog level (the Modern sky, made when a Clouds level above `classic` asks) is
+    // marked as it joins the scene; before, it waited for the next fog-level change, so the drawn frame depended on
+    // the order the settings were changed in (the sky unfogged when Clouds came after Volumetrics). A removed part stays
+    // recorded: its material may be shared with parts still drawn, and Classic puts every recorded one back.
+    /** Marks an object the scene gained while the Modern fog is drawn. */
+    const onChildAdded = (event: { child: null | Object3D }) => {
+      if (event.child !== null) applyMarked(event.child);
+    };
+    /** Follows the scene's direct children while the Modern fog is drawn. */
+    const follow = (target: Scene | undefined, on: boolean) => {
+      if (target === undefined) return;
+      if (on) {
+        target.addEventListener('childadded', onChildAdded);
+      } else {
+        target.removeEventListener('childadded', onChildAdded);
+      }
+    };
     /** Drops the Modern node, if any, and reinstalls Classic's. */
     const backToClassic = () => {
       const installed = modernNode;
@@ -98,6 +115,7 @@ export const fogFeature = {
       if (scene?.fogNode === installed) scene.fogNode = node;
       installed.dispose();
       modernNode = null;
+      follow(scene, false);
       restoreMarked();
       model.setClassicHaze(true);
     };
@@ -169,6 +187,7 @@ export const fogFeature = {
         previous?.dispose();
         model.setClassicHaze(false);
         applyMarked(scene);
+        if (previous === null || previous === undefined) follow(scene, true);
         setup = next;
 
         return undefined;

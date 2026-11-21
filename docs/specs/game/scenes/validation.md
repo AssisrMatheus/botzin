@@ -128,9 +128,10 @@ and 60 to 120 m on a checker ground, three glowing spheres, and a block circling
 `front`. The `lens` and `tone` lever groups are bound by the match for every feature scene, and the stage fits the camera to
 the player's Camera FOV (`renderer/camera-taste.ts`).
 
-`sky` (T-460) is the sky and clouds phase's: a 3 km flat ground and a 60 m column, both lit by the real-time Lambert
-model the game's materials use, poses `overview`, `zenith` (straight up), `ground` (straight down from 250 m) and
-`horizon` (east, the column out of view). The feature stage tells the pipeline the map's sky facts (`setSkyHost`) and
+`sky` (T-460) is the sky and clouds phase's: a 4 km flat ground with a faint 20 m checker (8 % contrast, so a patch
+without the column still reads as drawn) and a 60 m column, both lit by the real-time Lambert model the game's materials
+use, poses `overview`, `zenith` (straight up), `ground` and the eight `ground<compass>` patches 1 km around it
+(straight down from 250 m; the shadow check pools all nine) and `horizon` (east, the column out of view). The feature stage tells the pipeline the map's sky facts (`setSkyHost`) and
 writes its clock and the `weather` levers' wind into `pipeline.skyFrame` each frame (calm without the override);
 `e2e/modern-sky-check.ts` scores its frames ([`clouds.md`](../../../modern-rendering/clouds.md#sky-and-clouds-as-built)).
 
@@ -192,8 +193,8 @@ Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900
 every exit. Output under `--out`, by default `work/runs/<key>/modern/`: `<scene>/<pose>.png`, `<scene>/perf.json`,
 `summary.json`, and the line `PASS|FAIL modern summary: ...`. `e2e/modern-sky-check.ts --on DIR --off DIR` (T-460)
 scores two `feature:sky` runs, clouds on and `clouds.coverage` 0: the cover share of the `overview` sky, the ground's
-cloud-shadow ratio, the horizon band against the mission's fog colour, and (with `--dusk`, `--noon`) the clouds' R/B at
-a dusk and a high sun; one `CHECK` line each and `PASS|FAIL modern-sky summary`. A feature scene whose `describe()` has `probes` gets one
+cloud-shadow ratio pooled over the nine ground patches, the horizon band against the mission's fog colour, and (with
+`--dusk`, `--noon`) the R/B of every cloud pixel at a dusk and a high sun; one `CHECK` line each and `PASS|FAIL modern-sky summary`. A feature scene whose `describe()` has `probes` gets one
 `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
 

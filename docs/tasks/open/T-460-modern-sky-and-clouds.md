@@ -165,3 +165,33 @@ real-GPU timing under load (Claude in Chrome) is left to the batch run.
   the cube (only the projection's arithmetic is tested); the sky-to-fog tint on a Modern-fog frame at dusk (unit tests
   only); the bimodal march timestamps (Questions).
 - **Next:** the validator.
+
+### Fix pass B (re-architect, 2026-11-20) — wave-B validator defects and owner look note
+
+Worktree `work/wt/modern-fix-b` (branch `modern/fix-b` from `2a2f85e`); evidence and run logs `work/t-450/fix-b/`,
+every run on port 4372, adapter nvidia/ampere, muted.
+
+- **Swamp wash-out (order-dependent): fixed.** Cause, measured in the page: the scene's sun differs from the mission's
+  by one ulp, so the sky took it as moved and read the horizon before its anchor (raw 3.32 against the fog's 0.13), the
+  tint clamped to `[4, 4, 4]` and the Modern fog went near white; a sky built with a lever-moved sun also took that sun
+  as its anchor, and the library's own five concurrent `compileAsync` calls broke the transmittance pipeline under
+  r187 (black sky after `levers.reset()`). Fixes in `modern-sky.ts` (`sameDirection`, anchor before any re-aim, sky
+  hidden until anchored, one-at-a-time warm-up) and in the fog feature (T-455: parts added later are fogged). Swamp
+  `wavea` + Clouds `ultra` before 191.4 (first) / 95.0 (same mix again), after 136.9 / 136.5, Clouds then fog 135.3
+  (`repro1/`, `repro1-after/`, `item1-after.png`); final tree 131.6 / 131.5 / 129.9 (`repro1-final/`, `item1-final.png`).
+- **Low's sky check: fixed, honestly.** The dusk region is every cloud pixel again (attempt 1's first region). Dusk was
+  not warmer because the bans' fog colour over the dome was never written (grey 0.6 on every map) and the cloud
+  ambient kept the mission's hue: `writeFogColour` (horizon x tint) and `tintHue` on the side and down ambient. The
+  ground check pools nine 500 m patches 1 km apart (`features/sky.ts`; one patch read 0 or 1 by where the clouds were;
+  attempt 1's 0.835 at 0.75 was the fog rim at the frame's edges, `work/t-460/smoke/low-c75/feature-sky/ground.png`)
+  on a faint 20 m checker so a bare patch passes the drawn check. Oracle 4 (Low), `b3-check.log`: cover 0.208, shadow
+  p5 0.832 share 0.157, horizon max 4.0 LSB, dusk R/B 1.668 vs 0.948 (1.76x): `PASS modern-sky summary 4/4`, every run
+  `PASS modern summary`. Coverage 0.75 (`b3-check-c75.log`): share 0.969, p5 0.804, 3/3.
+- **Medium hatching on world_4: fixed.** Grazing rays now cap the step at 120 m (up to 48 steps) and the cirrus reads
+  its own footprint; `w4-crops3.png` (top: validator frame, then after). Scene pass on that pose 0.169 -> 0.170 ms
+  (noise level).
+- **Owner look note:** saturated zenith above a 4-40 degree band (`zenithGainOf`; the horizon band the anchor and the
+  check measure is unchanged) and cloud sky light halved at the base (grey undersides under sun-coloured tops):
+  `b3-sky.png`.
+- **Unverified:** High and Ultra's `modern-sky-check` (oracle 5) on this tree; the match path; restart memory with the
+  page-wide warm-up chain; the tint at dusk on a Modern-fog frame in a match.
