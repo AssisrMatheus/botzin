@@ -15,10 +15,7 @@ import {
   DEMO_RECORDING_SCOPE
 } from '../../shell/shortcuts/app-hotkeys.ts';
 import { useHotkey } from '../../shell/shortcuts/bindings.ts';
-import {
-  createScreenshot,
-  toggleFullscreen
-} from '../../shell/shortcuts/global-commands.ts';
+import { toggleFullscreen } from '../../shell/shortcuts/global-commands.ts';
 
 /** The input fields a device produces; the client id is added per client. */
 export type ControlSample = Omit<ClientInput, 'clientId'>;
@@ -347,7 +344,8 @@ export const createControls = ({
    */
   const attach = (
     target: HTMLElement | Window = window,
-    pointer?: HTMLElement
+    pointer?: HTMLElement,
+    screenshot?: () => void
   ) => {
     /**
      * Legacy automation sends a code alone to the window. Deliver that edge from the focused
@@ -385,10 +383,6 @@ export const createControls = ({
     const held = new Map<string, string>();
     const buttons = new Set<number>();
     const manager = getHotkeyManager();
-    const screenshot =
-      pointer?.tagName === 'CANVAS'
-        ? createScreenshot(pointer as HTMLCanvasElement)
-        : undefined;
     const stops: (() => void)[] = [];
     for (const id of Object.keys(appHotkeys) as CommandId[]) {
       const { scope } = appHotkeys[id];

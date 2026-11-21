@@ -40,6 +40,7 @@ import { fluidRegion } from '../../render-kit/world/water-depth.ts';
 import { cameraParams } from '../../renderer/camera-params.ts';
 import { bindRenderer } from '../../renderer/renderer-binding.ts';
 import { chat } from '../../shell/hud/chat-store.ts';
+import { saveScreenshot } from '../../shell/shortcuts/global-commands.ts';
 import { createActivation } from './activation.ts';
 import { createBotAnimator } from './animation-driver.ts';
 import { createMatchAudio } from './audio.ts';
@@ -860,7 +861,17 @@ export const composeMatch = async (
           });
         }
 
-        const detach = controls.attach(window, canvas);
+        const detach = controls.attach(window, canvas, () => {
+          void saveScreenshot(
+            canvas.width,
+            canvas.height,
+            matchWorld.stack.readFrame
+          ).catch((error: unknown) => {
+            log.warn('screenshot could not be saved', {
+              message: String(error)
+            });
+          });
+        });
         const detachDemo = attachDemoKeys(window, {
           record: {
             /** Starts a new demo after the connection is ready. */

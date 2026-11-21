@@ -6,7 +6,7 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-21_
 
-T-485 implements the match keyboard map, camera and spectator controls, browser demos and shortcut editor. [Keyboard handoff](handoff/2026-11-21-match-keyboard.md).
+T-485 completed the match keyboard map, camera and spectator controls, browser demos and shortcut editor. [Keyboard handoff](handoff/2026-11-21-match-keyboard.md).
 
 T-484 completed all 23 registered weapons and four engineering items. Independent validation passed for the normal match client. [Weapon handoff](handoff/2026-11-21-original-weapons.md).
 
@@ -29,9 +29,9 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 84    |
+| Open    | 85    |
 | Blocked | 0     |
-| Done    | 347   |
+| Done    | 350   |
 
 ## Queued
 

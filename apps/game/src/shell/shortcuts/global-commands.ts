@@ -1,40 +1,55 @@
-// script:base/client/default.bind.cs:635-637, screenshot.cs:68-93 and defaults.cs:41 (PNG).
-/** Creates the screenshot action for this session, numbered as in doScreenShot. */
-export const createScreenshot = (canvas: HTMLCanvasElement) => {
-  let sequence = 0;
-  let session = 0;
-  return () => {
-    if (sequence === 0) {
-      try {
-        session =
-          ((Number(localStorage.getItem('botzin.screenshot.session')) || 0) %
-            999) +
-          1;
-        localStorage.setItem('botzin.screenshot.session', String(session));
-      } catch {
-        session = 1;
-      }
+// script:base/client/screenshot.cs:86-119 and defaults.cs:41 (PNG).
+let sequence = 0;
+let session = 0;
+
+/** Downloads the current match output, including its GPU overlay layers, before presentation discards it. */
+export const saveScreenshot = async (
+  width: number,
+  height: number,
+  readFrame: (
+    width: number,
+    height: number,
+    layers: number
+  ) => Promise<Uint8Array>
+) => {
+  if (sequence === 0) {
+    try {
+      session =
+        ((Number(localStorage.getItem('botzin.screenshot.session')) || 0) %
+          999) +
+        1;
+      localStorage.setItem('botzin.screenshot.session', String(session));
+    } catch {
+      session = 1;
     }
-    const name =
-      'screenshot_' +
-      String(session).padStart(3, '0') +
-      '-' +
-      String(sequence++).padStart(5, '0') +
-      '.png';
-    requestAnimationFrame(() => {
-      canvas.toBlob((blob) => {
-        if (blob === null) return;
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = name;
-        link.click();
-        setTimeout(() => {
-          URL.revokeObjectURL(url);
-        }, 1000);
-      }, 'image/png');
-    });
-  };
+  }
+  sequence += 1;
+  const name =
+    'screenshot_' +
+    String(session).padStart(3, '0') +
+    '-' +
+    String(sequence).padStart(5, '0') +
+    '.png';
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('PNG encoder unavailable');
+  // The first offscreen pass can still hold the previous target (scene-stats.ts).
+  await readFrame(width, height, -1);
+  const pixels = await readFrame(width, height, -1);
+  const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
+  // The pipeline encodes the displayed colour in RGB. Its alpha is auxiliary and the screenshot is opaque.
+  for (let offset = 3; offset < image.data.length; offset += 4)
+    image.data[offset] = 255;
+  context.putImageData(image, 0, 0);
+  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
 };
 
 /** Toggles the whole game stage, including its DOM HUD. */

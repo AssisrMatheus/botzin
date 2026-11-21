@@ -227,6 +227,40 @@ export const matchKeyboardChecks = async (
   for (let tick = 0; tick < 18; tick += 1)
     await browser.evaluate('window.botzin.match.advance(32)');
   const lowered = await observe();
+  // Read the downloaded PNG inside the fresh browser session without writing to the user's Downloads.
+  await browser.evaluate(`{
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = async function () {
+      if (!this.download.endsWith('.png')) return click.call(this);
+      HTMLAnchorElement.prototype.click = click;
+      const bytes = await (await fetch(this.href)).arrayBuffer();
+      const decoder = new ImageDecoder({data: bytes, type: 'image/png'});
+      const {image} = await decoder.decode();
+      const format = {format: 'RGBA'};
+      const pixels = new Uint8Array(image.allocationSize(format));
+      await image.copyTo(pixels, format);
+      const colors = new Uint32Array(pixels.buffer);
+      const visible = colors.some((pixel) => pixel !== colors[0]);
+      image.close();
+      decoder.close();
+      document.body.dataset.keyboardScreenshot = visible ? this.download : 'blank';
+
+    };
+  }`);
+  const modifier = (await browser.evaluate<boolean>(
+    '/Mac/u.test(navigator.platform)'
+  ))
+    ? 'Meta'
+    : 'Control';
+  await browser.run(['press', modifier + '+s']);
+  await waitFor(
+    browser,
+    'document.body.dataset.keyboardScreenshot',
+    'the screenshot download'
+  );
+  const screenshot = await browser.evaluate<string>(
+    'document.body.dataset.keyboardScreenshot'
+  );
   await browser.run(['press', 'F3']);
   await browser.evaluate(
     'for (let i = 0; i < 12; i++) window.botzin.match.advance(32)'
@@ -266,6 +300,11 @@ export const matchKeyboardChecks = async (
     'Escape to leave playback'
   );
   return [
+    {
+      detail: String(screenshot),
+      name: 'Mod+S saves the rendered match as a numbered PNG',
+      ok: /^screenshot_[0-9]{3}-00001\.png$/u.test(screenshot ?? '')
+    },
     {
       detail: JSON.stringify({ recorded, replayBot }),
 
