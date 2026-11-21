@@ -33,16 +33,16 @@ export const toneLevers = defineLevers(
       flag: false
     },
     exposure: {
-      cite: 'ADR 0051: the constant that puts the real-time world_1 frame median at the Classic frame median (luma 127.1 vs 127.4 at 0.7, T-457 work/t-457/tone/); the reference sets one on the CPU per place too (0.22 to 0.28 of its own units)',
-      number: [0.7, 0.05, 8, 0.01]
+      cite: 'ADR 0051 as amended by T-467: chosen with the Modern sun look (`look.sunGain` 2.2, `look.ambient` 0.3) so the four kitchen sinks sit near the reference frames\' luma percentiles (reference-frame.md "Look calibration"); was 0.7, the Classic-median match under the Classic light balance. The reference sets one constant per place too',
+      number: [0.5, 0.05, 8, 0.01]
     },
     midOut: {
       cite: 'Lottes `midOut`: displayed linear value of a scene mid grey of 0.18; 0.43 is the reference fit (about 0.69 encoded)',
       number: [0.43, 0.05, 0.8, 0.01]
     },
     saturation: {
-      cite: 'mix against Rec. 709 luminance before the curve; 1.03 in the reference park, 1.00 at the harbour',
-      number: [1, 0, 2, 0.01]
+      cite: 'mix against Rec. 709 luminance before the curve; 1.03 in the reference park, 1.00 at the harbour, whose LUT grade then adds colour; 1.1 stands in for that grade (T-467, ADR 0051 amendment: no LUT shipped)',
+      number: [1.1, 0, 2, 0.01]
     },
     shoulder: {
       cite: 'Lottes shoulder `d`; default fitted to the reference curve',

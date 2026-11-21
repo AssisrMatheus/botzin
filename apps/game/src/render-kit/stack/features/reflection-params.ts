@@ -158,6 +158,10 @@ export const schlickFresnel = (cosTheta: number, f0: number) =>
 export const reflectionLevers = defineLevers(
   'reflections',
   {
+    albedoTint: {
+      cite: "reflective materials: how much a reflection takes the albedo's hue (its colour over its brightest channel), 0 = the reflected light as is. T-467 look value: painted and plated metal keep their paint's colour instead of a grey sky sheen (owner, 2026-11-20: 'broad, rough, tinted reflections that keep the albedo's colour')",
+      number: [0.7, 0, 1, 0.05]
+    },
     debugView: {
       cite: 'debug view of the march pass in the water and materials: 0 the reflection, 1 the hits alone (black where none), 2 the hit weight. T-459',
       number: [0, 0, 2, 1]

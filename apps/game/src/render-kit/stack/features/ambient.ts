@@ -54,6 +54,7 @@ import type * as BakesModule from './ambient-bakes.ts';
 import type * as ProbeBakesModule from './probe-gi-bakes.ts';
 import type * as BvhModule from './static-bvh.ts';
 
+import { modernLookParams } from '../modern-look.ts';
 import { createAmbientGrid, type TerrainBlock } from './ambient-grid.ts';
 import {
   type AmbientSetup,
@@ -252,7 +253,13 @@ export const createAmbient = (context: AmbientContext) => {
   ] as const;
   const hemiSky = uniform(new Vector3());
   const hemiGround = uniform(new Vector3());
-  const intensity = uniform(tuning.intensity);
+  /**
+   * T-467: the sky part of the ambient, `ambient.intensity` times the Modern look's ambient level (`look.ambient`), which
+   * also scales the interim hemisphere; the probes' sun bounce is not scaled by it.
+   */
+  // spec: docs/modern-rendering/reference-frame.md#look-calibration
+  const skyLevel = () => tuning.intensity * modernLookParams.ambient;
+  const intensity = uniform(skyLevel());
   const bend = uniform(0);
   const shShown = new Float64Array(27);
   const shPrevious = new Float64Array(27);
@@ -282,7 +289,7 @@ export const createAmbient = (context: AmbientContext) => {
 
       return {
         folded: shTarget,
-        intensity: tuning.intensity,
+        intensity: skyLevel(),
         skySh: skySh instanceof Error ? undefined : skySh,
         upTarget: [
           targetHemisphere[0] ?? 0,
@@ -296,6 +303,8 @@ export const createAmbient = (context: AmbientContext) => {
   /** The last lighting seen, to turn a lever's change into an event (6 compares a frame, nothing allocated). */
   const seen = {
     ambient: new Vector3(-1, -1, -1),
+    /** The Modern look's ambient level (T-467): a change is an `AmbientLook` event, as the `ambient` levers' are. */
+    lookAmbient: -1,
     /** The sky SH projections seen (`skyShRuns`): a new one is a `SkyLook` event. */
     skyShRuns: 0,
     sun: new Vector3(),
@@ -1045,9 +1054,11 @@ export const createAmbient = (context: AmbientContext) => {
     if (
       ambient.r !== seen.ambient.x ||
       ambient.g !== seen.ambient.y ||
-      ambient.b !== seen.ambient.z
+      ambient.b !== seen.ambient.z ||
+      modernLookParams.ambient !== seen.lookAmbient
     ) {
       mask |= LightingInput.AmbientLook;
+      intensity.value = skyLevel();
     }
 
     const skyShRuns = context.skyShRuns?.() ?? 0;
@@ -1059,6 +1070,7 @@ export const createAmbient = (context: AmbientContext) => {
     seen.sunColor.set(colour.r, colour.g, colour.b);
     seen.sunIntensity = lighting.sun.intensity;
     seen.ambient.set(ambient.r, ambient.g, ambient.b);
+    seen.lookAmbient = modernLookParams.ambient;
 
     return mask;
   };
@@ -1346,7 +1358,7 @@ export const createAmbient = (context: AmbientContext) => {
       );
 
       Object.assign(tuning, values);
-      intensity.value = tuning.intensity;
+      intensity.value = skyLevel();
       lift.value = tuning.skyLift;
       sunFade.value = tuning.staticSunFade;
       writeAoTuning();

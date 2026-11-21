@@ -88,8 +88,15 @@ export const FAR_TRANSMITTANCE = 0.01;
 // colour (swamp's blue `Sun.color` (0.45, 0.4, 1) at elevation 170 turned 0.5 into a pale lavender ground mist).
 const SEED_SUN = { anisotropy: 0.6, sunWeight: 0.25 } as const;
 
-/** The seeded volume layer's height falloff at its floor and ceiling, per metre: soft edges over a few metres. */
-const VOLUME_EDGE_FALLOFF = 0.25;
+/**
+ * The seeded volume layer's height falloff at its floor and ceiling, per metre: an edge soft over about half a metre.
+ * The original's fog volumes have hard edges (a ray hazes only over its length inside the band, `sceneState.cc:784-789`).
+ * 0.25 (T-455) left 47% of the density 3 m above the ceiling, so on swamp (volume 10 to 41 m, visible distance 15 m)
+ * a bot standing on the 40.75 m shore saw its own feet through about 40% fog where the original shows about 5%: the
+ * pale lavender veil (T-467, `docs/modern-rendering/reference-frame.md` "Look calibration").
+ */
+// spec: docs/modern-rendering/fog.md#where-it-lives
+const VOLUME_EDGE_FALLOFF = 2;
 
 /** sRGB-encoded to linear, one channel. */
 export const srgbToLinear = (value: number) =>

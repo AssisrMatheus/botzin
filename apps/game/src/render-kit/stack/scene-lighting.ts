@@ -40,6 +40,7 @@ import type { GroundHit } from './interior-ambient.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { dtsDiffuse } from './dts-diffuse.ts';
 import { createLocalLightSink } from './features/local-lights/pool.ts';
+import { modernLookParams, realtimeSunColourInto } from './modern-look.ts';
 import { REALTIME_LIGHT_INTENSITY } from './realtime-lambert.ts';
 import {
   groundColorAtSceneInto,
@@ -186,8 +187,10 @@ export const createSceneLighting = (
     new Color()
       .setRGB(...desc.ambient)
       .multiplyScalar(desc.groundShare ?? REALTIME_GROUND_SHARE),
-    REALTIME_LIGHT_INTENSITY
+    REALTIME_LIGHT_INTENSITY * modernLookParams.ambient
   );
+  /** Whether the interim hemisphere lights the real-time model (off while the Modern sky ambient feeds `getGI`). */
+  let hemisphereOn = true;
 
   hemisphere.name = 'realtime-ambient';
   /** The lighting model every lighting-aware material reads when it builds its shader. */
@@ -268,6 +271,25 @@ export const createSceneLighting = (
 
   const [x, y, z] = desc.direction;
   sun.position.set(-x, -z, y);
+
+  // T-467: the mission's sun colour (as `setSunLight` last set it) and the Modern look last applied over it. The
+  // real-time model lights with `realtimeSunColourInto( mission, look )`; the baked model keeps the mission's exactly.
+  const missionSun: [number, number, number] = [...desc.color];
+  const realtimeSun: [number, number, number] = [0, 0, 0];
+  const lookApplied = { sunGain: Number.NaN, sunSaturation: Number.NaN };
+
+  /** Sets the sun light's colour for the model: the mission's under `baked`, the Modern look's under `realtime`. */
+  // spec: docs/modern-rendering/reference-frame.md#look-calibration
+  const applySunColour = () => {
+    if (model === 'realtime') {
+      realtimeSunColourInto(realtimeSun, missionSun, modernLookParams);
+      sun.color.setRGB(...realtimeSun);
+    } else {
+      sun.color.setRGB(...missionSun);
+    }
+    lookApplied.sunGain = modernLookParams.sunGain;
+    lookApplied.sunSaturation = modernLookParams.sunSaturation;
+  };
 
   // The sun and ambient terms of the DTS shading as uniforms (the dev inspector moves them through `setSunLight`); the
   // start values are the mission's, so the shader result is the same as with constants.
@@ -560,6 +582,7 @@ export const createSceneLighting = (
     }
 
     sun.intensity = realtime ? REALTIME_LIGHT_INTENSITY : 1;
+    applySunColour();
     ambient.intensity = realtime ? 0 : 1;
     if (realtime) sun.parent?.add(hemisphere);
     else hemisphere.removeFromParent();
@@ -670,7 +693,10 @@ export const createSceneLighting = (
      * seam's `getGI`, and back on when it goes.
      */
     setRealtimeHemisphere: (enabled: boolean) => {
-      hemisphere.intensity = enabled ? REALTIME_LIGHT_INTENSITY : 0;
+      hemisphereOn = enabled;
+      hemisphere.intensity = enabled
+        ? REALTIME_LIGHT_INTENSITY * modernLookParams.ambient
+        : 0;
     },
     setShadows,
     /**
@@ -686,7 +712,10 @@ export const createSceneLighting = (
       ambientColorNode.value.set(...light.ambient);
       attenuationNode.value =
         1 - (light.ambient[0] + light.ambient[1] + light.ambient[2]) / 3;
-      sun.color.setRGB(...light.color);
+      missionSun[0] = light.color[0];
+      missionSun[1] = light.color[1];
+      missionSun[2] = light.color[2];
+      applySunColour();
       ambient.color.setRGB(...light.ambient);
       hemisphere.color.setRGB(...light.ambient);
       hemisphere.groundColor
@@ -703,6 +732,23 @@ export const createSceneLighting = (
     sun,
     /** Light travel direction in Torque coordinates, also consumed by the water. */
     sunDirection: desc.direction,
+    /**
+     * T-467: once per frame, before anything reads the sun: re-applies the Modern sun look when a `look` lever moved
+     * (two compares; nothing allocated). The baked model never reads the look.
+     */
+    // spec: docs/modern-rendering/reference-frame.md#look-calibration
+    syncLook: () => {
+      if (
+        modernLookParams.sunGain !== lookApplied.sunGain ||
+        modernLookParams.sunSaturation !== lookApplied.sunSaturation
+      ) {
+        applySunColour();
+      }
+      if (hemisphereOn) {
+        hemisphere.intensity =
+          REALTIME_LIGHT_INTENSITY * modernLookParams.ambient;
+      }
+    },
     /**
      * Registers a material whose shader reads {@link model} (a shape's, an interior's): a model change rebuilds it, and
      * its own `dispose` forgets it.

@@ -31,18 +31,21 @@ export type ReflectiveRow = {
 
 /**
  * The authored Modern table (look values, reviewed against the textures; not the original's data). Amounts multiply a
- * Schlick Fresnel at F0 0.04, so head-on a `painted-metal` surface adds 1 % of the sky and at grazing angles 25 %: nothing
- * reads as chrome.
+ * Schlick Fresnel at F0 0.04, so head-on a `painted-metal` surface adds under 1 % of the sky and at grazing angles 15 %:
+ * nothing reads as chrome. T-467 retune (owner, 2026-11-20: reflections support the hand-painted look): plated metal
+ * broad and rough (0.35, 0.55; was 0.30, 0.25), painted metal and the bots a soft sheen (0.15, 0.5; was 0.25, 0.35),
+ * painted structures and the env-mapped hint duller (0.10, 0.65 and 0.15, 0.45); glass and worn metal unchanged. Every
+ * term also takes 70 % of the albedo's hue (`reflections.albedoTint`), so a reflection keeps the paint's colour.
  */
 // spec: docs/modern-rendering/reflections.md#reflective-materials
 export const REFLECTIVE_TABLE: Readonly<
   Record<ReflectiveClass, ReflectiveRow>
 > = {
   'env-mapped': {
-    amount: 0.2,
+    amount: 0.15,
     reason:
       'the original leaves environment mapping on (no NeverEnvMap): the whale skin and one bot debris skin; a wet or painted sheen',
-    roughness: 0.3
+    roughness: 0.45
   },
   glass: {
     amount: 0.6,
@@ -57,22 +60,22 @@ export const REFLECTIVE_TABLE: Readonly<
     roughness: 1
   },
   'painted-metal': {
-    amount: 0.25,
+    amount: 0.15,
     reason:
       'the bots, their weapons, drones and pickups: clean painted metal panels with bare metal trim (BTZ01 sheet, botg2 sheet)',
-    roughness: 0.35
+    roughness: 0.5
   },
   'painted-structure': {
-    amount: 0.12,
+    amount: 0.1,
     reason:
       'painted pipes, platforms and containers: dull paint over metal, scuffed',
-    roughness: 0.55
+    roughness: 0.65
   },
   'plated-metal': {
-    amount: 0.3,
+    amount: 0.35,
     reason:
       'station panels and floor or wall plates (metalplate*, MET*WALL*, station): smooth plates, rivets',
-    roughness: 0.25
+    roughness: 0.55
   },
   'worn-metal': {
     amount: 0.02,

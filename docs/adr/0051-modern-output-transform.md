@@ -94,3 +94,27 @@ the reference.
   per place or per time of day on the CPU, as the reference does.
 - A map's grade is an asset with a cite when one is authored; the LUT stage and its cross-fade are then built.
 - ADR 0015 Decision 4 holds for Classic; this ADR is the Modern half it asked for.
+
+## Amendment 1 (T-467, 2026-11-20): exposure 0.5 and saturation 1.1 under the Modern light balance
+
+**Status:** Proposed (re-architect, T-467); needs the independent review with the rest of this ADR.
+
+The owner judged the all-highest frames "washed" against the reference. Measured on the four kitchen sinks at the bot
+pose (`frame-compare look`, T-467; table in [`reference-frame.md`](../modern-rendering/reference-frame.md#look-calibration)),
+the cause was not this transform: the Lottes fit maps 0 to 0 and 0.002 to luma 12 (no raised toe). The scene values were
+lifted: the real-time model carried the mission's Classic light balance (the ambient about as bright as the sun on flat
+ground), the swamp's fog volume bled over the playfield, and a uniform near-camera air haze veiled every dark. T-467
+fixes those at their source (the `look` group, `world-fog-layers.ts`, the volumetric air) and then retunes this ADR's
+two constants:
+
+- **Exposure 0.5** (was 0.7). The 0.7 rule (the real-time world_1 median at the Classic median) belonged to the
+  Classic balance; with the sun at 2.2 times the mission's and the sky ambient at 0.3, 0.5 puts the sinks' medians and
+  highlights near the reference frames' (vista p50 113, p95 242) without crushing their texture.
+- **Saturation 1.1** (was 1). The reference's own saturation step is 1.00 to 1.03, but its LUT grade then adds colour
+  (warm pink at the harbour, warm green in the park). No LUT ships (Decision 3 holds: a grade is per-map content), so a
+  10 % saturation gain stands in for the grade's average effect; mean saturation of the sinks lands inside the
+  reference's 0.24 to 0.46.
+
+Rejected: lowering `tone.midOut` or raising `tone.contrast` to darken the frame. The curve already matches the
+reference's within 0.01; bending it would hide the scene-side lifts instead of removing them, and would crush the
+hand-painted texture in the dark half that the reference keeps.

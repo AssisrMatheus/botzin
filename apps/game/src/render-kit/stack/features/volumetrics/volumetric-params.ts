@@ -148,12 +148,12 @@ export const volumetricLevers = defineLevers(
   'volumetrics',
   {
     airAmbient: {
-      cite: 'the beam medium: share of the first fog layer colour it scatters as ambient (look value)',
-      number: [0.4, 0, 1, 0.01]
+      cite: 'the beam medium: share of the first fog layer colour it scatters as ambient (look value; T-467: 0.2, was 0.4, a uniform veil from the camera that lifted near blacks)',
+      number: [0.2, 0, 1, 0.01]
     },
     airDensity: {
-      cite: 'the beam medium: extinction per metre of the thin haze within the volumetric shadow map reach that carries the shafts (look value; 0 = only the map fog)',
-      number: [0.0015, 0, 0.02, 0.0001]
+      cite: 'the beam medium: extinction per metre of the thin haze within the volumetric shadow map reach that carries the shafts (look value; 0 = only the map fog; T-467: 0.0005, was 0.0015, which veiled 14% of a dark surface at 100 m and kept the playfield hazy)',
+      number: [0.0005, 0, 0.02, 0.0001]
     },
     airScatter: {
       cite: 'the beam medium: sun colour times the beam lobe it scatters where lit (look value)',

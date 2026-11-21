@@ -828,6 +828,8 @@ export const createPipeline = ({
       // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
       chain.feature.markFresh();
       // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
+      // The Modern sun look first, so the ambient's change polling sees this frame's sun (T-467).
+      lighting.syncLook();
       ambient.frame();
       // The local lights' frame (T-463): the steal rule over this frame's submissions; Classic only clears the sink.
       localLights.frame();
