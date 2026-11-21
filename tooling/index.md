@@ -72,6 +72,7 @@ meshes sit at the scene root, Torque axes (+X right, +Y forward, +Z up) are rota
 a mesh that has a zero stored normal gets a per-vertex `_DTS_DIFFUSE` attribute (0 at the zero ones, 1 elsewhere; the glTF normal itself is repaired, T-301: the original draws the stored array, so a zero normal takes no diffuse light), a DTS in the same directory is added as animations (stock `importSequences` rule), and a DSQ that the shape's `TSShapeConstructor` lists (read from the decompiled scripts) takes the name written there (T-067). `verify` is the T-011 oracle: it
 runs the Khronos validator on every `.glb`, then compares node count, mesh count (including recorded null meshes) and
 sequence durations with `@botzin/asset-headers`, and checks facing (T-041: DTS root nodes are proper rotations, `Eye` nodes look along +Z with +Y up); the first line is `PASS` or `FAIL`. Exit code 1 on any failure.
+A translucent DTS material whose source texture has only transparent and opaque texels exports as a glTF alpha mask. Additive, subtractive and partially transparent materials keep blending.
 Format notes and findings: [`docs/research/asset-formats.md`](../docs/research/asset-formats.md#dts-and-dsq-to-glb-converter-t-011).
 Runs on Windows, Linux and macOS (INV-PLATFORM-005): `node:path` only, output paths printed with `/`; `sharp` ships
 prebuilt binaries for all three.

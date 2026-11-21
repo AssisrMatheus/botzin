@@ -131,3 +131,27 @@ describe.skipIf(!available)('DTS reader on the original files', () => {
     expect(worst).toBeLessThan(1e-3);
   });
 });
+
+const swampTree = join(assets, 'data/shapes/scene/tree.dts');
+
+test.skipIf(!existsSync(swampTree))(
+  'Swamp leaves write depth through a glTF alpha mask',
+  async () => {
+    const result = await convertShape(swampTree, [], 'webp');
+
+    if (result instanceof Error) throw result;
+
+    const io = new NodeIO().registerExtensions([
+      EXTTextureWebP,
+      KHRMaterialsUnlit
+    ]);
+    const root = (await io.readBinary(result.bytes)).getRoot();
+    const materials = Object.fromEntries(
+      root
+        .listMaterials()
+        .map((material) => [material.getName(), material.getAlphaMode()])
+    );
+
+    expect(materials).toEqual({ tree: 'OPAQUE', treeleafes: 'MASK' });
+  }
+);

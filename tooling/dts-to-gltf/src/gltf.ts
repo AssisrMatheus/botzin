@@ -284,6 +284,7 @@ export const buildDocument = async (
     string,
     ReturnType<Document['createTexture']>
   >();
+  const cutoutTextures = new Set<string>();
   const materials = new Map<number, Material>();
   const textureInfo = TEXTURE_FORMATS[options.format];
 
@@ -328,8 +329,16 @@ export const buildDocument = async (
           .setImage(encoded.bytes)
           .setMimeType(textureInfo.mimeType);
         textureByPath.set(file, texture);
+        if (encoded.cutout) cutoutTextures.add(file);
       }
 
+      // Binary coverage (e.g. scene/treeleafes.png) must participate in depth testing against water.
+      if (
+        translucent === MATERIAL_FLAGS.translucent &&
+        cutoutTextures.has(file)
+      ) {
+        material.setAlphaMode('MASK');
+      }
       material.setBaseColorTexture(texture);
       material
         .getBaseColorTextureInfo()

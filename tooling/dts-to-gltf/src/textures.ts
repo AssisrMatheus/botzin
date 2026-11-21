@@ -65,11 +65,20 @@ export const encodeTexture = async (path: string, format: TextureFormat) => {
   const source = readFileSync(path);
   const image = sharp(source);
   const { hasAlpha } = await image.metadata();
+  // Inspect the source before compression or mip filtering introduces intermediate coverage.
+  const alpha = hasAlpha
+    ? await image.clone().extractChannel('alpha').raw().toBuffer()
+    : undefined;
+  const cutout =
+    alpha !== undefined &&
+    alpha.includes(0) &&
+    alpha.includes(255) &&
+    alpha.every((value) => value === 0 || value === 255);
   const lossless = path.toLowerCase().endsWith('.png');
   const encoded =
     format === 'webp'
       ? image.webp({ lossless, quality: 92 })
       : image.avif({ lossless, quality: 80 });
 
-  return { bytes: new Uint8Array(await encoded.toBuffer()), hasAlpha };
+  return { bytes: new Uint8Array(await encoded.toBuffer()), cutout };
 };

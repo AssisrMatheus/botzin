@@ -8,3 +8,5 @@ one before starting work.
 Latest: [2026-11-21-snow-landings.md](2026-11-21-snow-landings.md); before it [2026-11-21-iceland-snowfall.md](2026-11-21-iceland-snowfall.md); before it [2026-11-21-t3-provider-routing.md](2026-11-21-t3-provider-routing.md); before it [2026-11-21-match-loading.md](2026-11-21-match-loading.md); before it [2026-11-21-bot-rendering.md](2026-11-21-bot-rendering.md); before it [`2026-11-21-agent-runtimes.md`](2026-11-21-agent-runtimes.md), [`2026-11-21-modern-rendering-3.md`](2026-11-21-modern-rendering-3.md) (merged to `main`), [`2026-11-20-modern-rendering-2.md`](2026-11-20-modern-rendering-2.md) and [`2026-11-20-modern-rendering-1.md`](2026-11-20-modern-rendering-1.md).
 
 [Modern shoreline foam](2026-11-21-shoreline-foam.md) records the per-map liquid settings and their visual review.
+
+[Swamp trees at the waterline](2026-11-21-swamp-tree-water.md) records the cutout fix and asset rebuild.
