@@ -90,7 +90,7 @@ fn world(pack: &ContentPack, id: &str) -> Check<(StaticsWorld, StaticsWorld)> {
     let ter = botzin_terrain::parse(&fs::read(
         root()
             .join("work/assets/data/missions")
-            .join(&map.terrain_file),
+            .join(map.terrain_file.as_deref().ok_or("no terrainFile")?),
     )?)?;
     let terrain = TerrainWorld::from_content(&ter, map)?;
     let mut keys: Vec<String> = map.interiors.iter().map(|i| i.interior.clone()).collect();

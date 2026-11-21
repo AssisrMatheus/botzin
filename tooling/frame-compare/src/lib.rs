@@ -1536,7 +1536,16 @@ mod tests {
     #[test]
     fn look_of_a_flat_frame() {
         let frame = Frame::filled(16, 16, [100, 100, 100]);
-        let stats = look(&frame, Rect { x: 0, y: 0, w: 16, h: 16 }).expect("inside");
+        let stats = look(
+            &frame,
+            Rect {
+                x: 0,
+                y: 0,
+                w: 16,
+                h: 16,
+            },
+        )
+        .expect("inside");
         assert_eq!(stats.percentiles, [100; 5]);
         assert!((stats.mean - 100.0).abs() < 1e-9);
         assert!(stats.saturation.abs() < 1e-9);
@@ -1553,7 +1562,16 @@ mod tests {
                 frame.set(x, y, [200, 0, 0]);
             }
         }
-        let stats = look(&frame, Rect { x: 0, y: 0, w: 16, h: 16 }).expect("inside");
+        let stats = look(
+            &frame,
+            Rect {
+                x: 0,
+                y: 0,
+                w: 16,
+                h: 16,
+            },
+        )
+        .expect("inside");
         // Red 200 has Rec. 601 luma 59.
         assert_eq!(stats.percentiles, [0, 0, 0, 59, 59]);
         assert!((stats.dark_share - 0.5).abs() < 1e-9);
@@ -1565,6 +1583,17 @@ mod tests {
     #[test]
     fn look_outside_is_an_error() {
         let frame = Frame::filled(4, 4, [0, 0, 0]);
-        assert!(look(&frame, Rect { x: 8, y: 8, w: 2, h: 2 }).is_err());
+        assert!(
+            look(
+                &frame,
+                Rect {
+                    x: 8,
+                    y: 8,
+                    w: 2,
+                    h: 2
+                }
+            )
+            .is_err()
+        );
     }
 }

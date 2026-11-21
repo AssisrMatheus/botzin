@@ -156,7 +156,9 @@ const trackTextures = (info: object) => {
 
 /** An unnamed owner's shape for the material audit (T-466): vertex count, attributes, colour texture, render order. */
 const shapeOf = (node: object, material: unknown) => {
-  const geometry = (node as { geometry?: { attributes?: Record<string, { count?: number }> } }).geometry;
+  const geometry = (
+    node as { geometry?: { attributes?: Record<string, { count?: number }> } }
+  ).geometry;
   const attributes = geometry?.attributes ?? {};
   const map = (material as { map?: null | { name?: string } }).map;
 
@@ -332,7 +334,10 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
           }
         });
         const hits = ray
-          .intersectObjects([terrain.mesh, ...hulls], true)
+          .intersectObjects(
+            terrain === undefined ? hulls : [terrain.mesh, ...hulls],
+            true
+          )
           .filter((hit) => hit.point.y <= position.y + 0.01)
           .sort((a, b) => b.point.y - a.point.y);
         const ground = hits[0];
@@ -380,7 +385,9 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
       environment: environment.tuning,
       fog: fogModel,
       layers: [
-        { name: 'terrain', object: terrain.mesh },
+        ...(terrain === undefined
+          ? []
+          : [{ name: 'terrain', object: terrain.mesh }]),
         { name: 'statics', object: statics.group },
         { name: 'interiors', object: interiors.group },
         { name: 'sceneObjects', object: sceneObjects.group },
@@ -460,7 +467,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
               ...lighting.objects,
               interiors.group,
               statics.group,
-              terrain.mesh,
+              ...(terrain === undefined ? [] : [terrain.mesh]),
               ...environment.objects
             ]);
             const hidden = scene.children.filter(
@@ -549,7 +556,9 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     /** Feeds `milliseconds` of wall-clock time to the fixed loop, as that much real time would. */
     advance: (milliseconds: number) => ticks.advance(milliseconds),
     /** Development builds: a buffer of the Modern ambient read back (`sky`, `skySh`, `skyShLive`, `sun`), or `undefined`. */
-    ambientRead: async (which: 'sky' | 'skySh' | 'skyShLive' | 'sun' | 'sunTarget') => {
+    ambientRead: async (
+      which: 'sky' | 'skySh' | 'skyShLive' | 'sun' | 'sunTarget'
+    ) => {
       const values = await matchWorld.graphics.ambient()?.read(which);
 
       return values === undefined ? undefined : Array.from(values);
@@ -662,6 +671,12 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     interiors: () => interiors.describe(),
     /** The map's lightning: the pool, the strikes started and the live ones (T-203). */
     lightning: () => lightning.describe(),
+    /** The rendered environment's terrain, sky and water blocks (T-239). */
+    mapGeometry: () => ({
+      sky: environment.reflections.sky.length,
+      terrain: terrain !== undefined,
+      waters: environment.liquids.length
+    }),
     /**
      * Every material in the loaded scene, with its owner, whether it is a node material, and the class of its colour
      * graph (T-084: a TSL node, never a fixed-function colour); `custom` marks graphs other than the default

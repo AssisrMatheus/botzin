@@ -72,10 +72,11 @@ like every debug switch.
 ## World and boot
 
 `loadSimFiles(map)` (`scenes/match/sim/sim-files.ts`) fetches what a match boots from: the content document, the sim
-module, the terrain, the shapes blob and the terrain module (once, instantiated once per terrain file). Each route is
-fetched once. A missing or wrong-typed part is a `SimFileError` naming its part (`content`, `sim`, `terrain`, `shapes`,
-`terrain module`, `terrain materials`) and its problem (`missing`, `wrong-type`); a terrain the module rejects is
-returned as the module reported it.
+module, the terrain document and the shapes blob. A mission that places a terrain block also fetches its material data
+and the terrain module, which has separate instances for the height field and materials. A mission without a terrain
+block (for example `world_2`) carries an empty terrain document. Its world builds the sky, interiors and statics without
+a height field, terrain mesh, or terrain lightmap. Each route is fetched once. A missing or wrong-typed part is a
+`SimFileError` naming its part and problem, and a terrain module error is returned as reported.
 
 `createMatchWorld` (`scenes/match/world.ts`) builds, in this order, the texture selections, the render stack, the
 projected shadows, the map world, the bot model, the replicated shapes, the scenery, the precipitation (one `Precipitation`
@@ -83,10 +84,12 @@ per rule whose drop texture loads), the mission wall, the scene objects and the 
 replicator), then the Modern switch, the tone grade and the planted leak (debug builds), and adds the parts to the scene.
 Every part registers its release with one disposer; `dispose` runs them last created first, and a failure part-way
 releases what was built and returns the error. The foliage billboards' geometry and material and the loaded models of
-the scene objects (the dirigible, the outdoor shapes, the actors) are freed with the world (T-390); before, they stayed on
+the scene objects (the dirigible, static scenery, the actors) are freed with the world (T-390); before, they stayed on
 the device after a reload. A map without an optional part builds without it and draws no placeholder.
+Static scenery resolves its model from each `StaticShapeData.shapeFile` and loads each distinct model once.
 The scene objects also supply steady [outdoor panel lights](../../../modern-rendering/emissives.md#outdoor-panel)
 to the world's static emitter list.
+
 The world's part of a frame is three calls the body makes at the places it always made them: `update` (the map world, the
 scene objects, the drops), `syncFilter` (the underwater stage) and `finish` (the tone grade, then the projected shadows).
 The map world takes its numbers through the `WORLD_*` cells of `render-kit/world/world-view-cells.ts` (the canvas height,
@@ -130,7 +133,7 @@ fragment, plus the knobs and switches of `debug`:
 | `skyCloudPreview`     | `levers=` (`skyClouds.preview`) | cloud layers to load before the lever registry installs     |
 
 `matchParamsFromUrl` (`pages/_page-params.ts`) is the one function that reads that form, with each lobby choice's own
-reading rule (`sim/bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`). The sim is the one `?sim=` names, else
+reading rule (`sim/bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`). The Islands URL accepts lowercase `islands` and uses the canonical `Islands` mission stem in the match setup. The sim is the one `?sim=` names, else
 the working tree's (`dev`); the scene manager adds the page's own client and assets versions. A number the URL does
 not hold as a number stays `NaN` for `resolve` to refuse.
 

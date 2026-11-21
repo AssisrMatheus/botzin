@@ -453,3 +453,172 @@ fn a_bot_above_the_kill_volume_is_covered_by_less_than_a_tenth() {
         None
     );
 }
+
+/// A standing, enabled player body at `position` for physical-zone unit tests.
+fn test_body(position: Vec3) -> crate::player_move::Body {
+    use botzin_game_schema::state::{ActionPlayback, ActionPose, ActionThread};
+
+    crate::player_move::Body {
+        position,
+        velocity: [0.0; 3],
+        yaw: 0.0,
+        pitch: 0.0,
+        enabled: true,
+        recovering: false,
+        recover_ticks: 0,
+        reverse_pending: 0,
+        jump_delay: 0,
+        jump_surface_last_contact: 0,
+        jump_surface_normal: [0.0, 0.0, 1.0],
+        action: ActionThread {
+            pose: ActionPose::Root,
+            ticks: 0,
+        },
+        action_playback: ActionPlayback::default(),
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-239: `PhysicalZone` scales `Container::gravity_mod` and accumulates `applied_force` (`bin:0x4c2c50`), slowing
+/// falling players (`bin:0x4acc61`) and pushing them along `appliedForce` (`bin:0x4ad391`).
+fn physical_zone_scales_player_gravity_and_applied_force() {
+    use botzin_game_schema::content::PhysicalZone;
+
+    use crate::collide::CollisionScratch;
+    use crate::hazard::{
+        physical_zone_box, physical_zone_gravity_mod, point_in_physical_zone, update_container,
+    };
+    use crate::player_move::{Move, Params};
+    use crate::player_physics::update_move;
+    use crate::statics_world::StaticsWorld;
+
+    let content = content();
+    let space = &content.maps["world_2"];
+    let zone = &space.physical_zones[0];
+    let bounds = physical_zone_box(zone);
+
+    assert!((bounds.min[0] - (-754.0)).abs() < 1.0e-3);
+    assert!((bounds.max[0] - (-154.0)).abs() < 1.0e-3);
+    assert!((bounds.min[1] - (-326.6)).abs() < 1.0e-3);
+    assert!((bounds.max[1] - 273.4).abs() < 1.0e-3);
+    assert!((bounds.min[2] - (-158.2)).abs() < 1.0e-3);
+    assert!((bounds.max[2] - 441.8).abs() < 1.0e-3);
+
+    let inside = [-480.0, 0.0, 120.0];
+    let outside = [500.0, 500.0, 120.0];
+
+    assert!(point_in_physical_zone(zone, inside));
+    assert!(!point_in_physical_zone(zone, outside));
+    assert!((physical_zone_gravity_mod(space, inside) - 0.4).abs() < 1.0e-6);
+    assert!((physical_zone_gravity_mod(space, outside) - 1.0).abs() < 1.0e-6);
+    assert!((physical_zone_gravity_mod(&content.maps["world_1"], inside) - 1.0).abs() < 1.0e-6);
+
+    let armor = content.bots["Bot01Shape"].armor;
+    let shape_in = WorldBox::player(inside, armor.bounding_box);
+    let (container_in, liquid_in) = update_container(space, &[], &armor, &shape_in);
+    let (container_out, _) = update_container(
+        space,
+        &[],
+        &armor,
+        &WorldBox::player(outside, armor.bounding_box),
+    );
+
+    assert_eq!(liquid_in, None);
+    assert!((container_in.gravity_mod - 0.4).abs() < 1.0e-6);
+    assert_eq!(container_in.applied_force, [0.0; 3]);
+    assert!((container_out.gravity_mod - 1.0).abs() < 1.0e-6);
+
+    // Player falling inside `gravityMod = 0.4` accelerates at 40% of normal gravity.
+    let world = StaticsWorld::empty(space.mission_area);
+    let mut scratch = CollisionScratch::default();
+    let (mut low_g, mut full_g) = (test_body(inside), test_body(inside));
+    let params_low = Params {
+        armor,
+        speed_mod: 1.0,
+        run_cos: 0.7,
+        jump_cos: 0.7,
+        kill_on_contact: false,
+        container: container_in,
+    };
+    let mut integrate = |body: &mut crate::player_move::Body, container| {
+        let params = Params {
+            container,
+            ..params_low
+        };
+        assert!(update_move(&world, &params, body, Move::default(), &mut scratch).is_some());
+    };
+
+    integrate(&mut low_g, container_in);
+    integrate(&mut full_g, container_out);
+    let ratio = low_g.velocity[2] / full_g.velocity[2];
+
+    assert!((ratio - 0.4).abs() < 1.0e-3, "fall ratio {ratio}");
+
+    // Applied force from a second overlapping `PhysicalZone` stacks `gravityMod` and pushes along X.
+    let mut pushed_map = space.clone();
+    pushed_map.physical_zones.push(PhysicalZone {
+        name: Some("thruster".to_owned()),
+        position: [-500.0, -50.0, 100.0],
+        rotation: [1.0, 0.0, 0.0, 0.0],
+        scale: [50.0, 50.0, 50.0],
+        polyhedron: [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ],
+        velocity_mod: 1.0,
+        gravity_mod: 0.5,
+        applied_force: [800.0, 0.0, 0.0],
+    });
+    let (stacked, _) = update_container(&pushed_map, &[], &armor, &shape_in);
+    let mut pushed = test_body(inside);
+
+    assert!((stacked.gravity_mod - 0.2).abs() < 1.0e-6);
+    assert_eq!(stacked.applied_force, [800.0, 0.0, 0.0]);
+    integrate(&mut pushed, stacked);
+    assert!(pushed.velocity[0] > 0.2, "vx {}", pushed.velocity[0]);
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-239: ballistic steps inside `world_2`'s `PhysicalZone` (`gravityMod = 0.4`) lose less vertical velocity than
+/// under normal gravity (`bin:0x4b5d71`, `bin:0x4e70b0`).
+fn physical_zone_scales_projectile_gravity() {
+    use crate::ballistics::{ProjectileState, TickEnvironment, ballistic_tick};
+    use crate::hazard::physical_zone_gravity_mod;
+
+    let content = content();
+    let space = &content.maps["world_2"];
+    let inside = [-480.0, 0.0, 120.0];
+    let start = ProjectileState {
+        position: inside,
+        velocity: [0.0, 40.0, 20.0],
+    };
+    let def = &content.weapons["SingleCannon"].projectile;
+    let step_low = ballistic_tick(
+        start,
+        TickEnvironment {
+            gravity_modifier: def.gravity_mod,
+            gravity_scale: physical_zone_gravity_mod(space, inside),
+            gravity_reduction: 0.0,
+            wind_modifier: def.wind_mod,
+            wind: [0.0; 3],
+            drag: 0.1,
+        },
+    );
+    let step_full = ballistic_tick(
+        start,
+        TickEnvironment {
+            gravity_modifier: def.gravity_mod,
+            gravity_scale: 1.0,
+            gravity_reduction: 0.0,
+            wind_modifier: def.wind_mod,
+            wind: [0.0; 3],
+            drag: 0.1,
+        },
+    );
+
+    assert!(step_low.velocity[2] > step_full.velocity[2]);
+}

@@ -288,6 +288,7 @@ export const createMatchWorld = async (
   const { map } = data.params;
   const debugParams = data.params.debug;
   const { content, mapEnvironment, terrainData } = files;
+  const placement = mapEnvironment.terrain;
   const switches = readWorldSwitches(debugParams, {
     debug: debugBuild,
     performance: inputs.debugPerformance
@@ -450,13 +451,14 @@ export const createMatchWorld = async (
     if (rule.doCollision) {
       log.warn('precipitation collision is not drawn (T-196)', { map });
     }
-    const snowGround = rule.snow
-      ? {
-          heights: terrainData.heights,
-          terrain: mapEnvironment.terrain,
-          waters: mapEnvironment.waters
-        }
-      : undefined;
+    const snowGround =
+      rule.snow && terrainData !== undefined && placement !== undefined
+        ? {
+            heights: terrainData.heights,
+            terrain: placement,
+            waters: mapEnvironment.waters
+          }
+        : undefined;
     const drops = parts.createPrecipitation(
       rule,
       dropTexture,
@@ -514,13 +516,16 @@ export const createMatchWorld = async (
   });
 
   const foliage =
-    replicator === undefined || foliageTexture === undefined
+    replicator === undefined ||
+    foliageTexture === undefined ||
+    terrainData === undefined ||
+    placement === undefined
       ? undefined
       : await parts.createFoliage(
           {
             heights: terrainData.heights,
-            origin: mapEnvironment.terrain.position,
-            squareSize: mapEnvironment.terrain.squareSize,
+            origin: placement.position,
+            squareSize: placement.squareSize,
             // The replicator's ray meets each water block's surface (`WaterBlock::castRay`): world_3's kelp (T-236).
             water: mapEnvironment.waters.map((block) => ({
               max: [
@@ -633,7 +638,7 @@ export const createMatchWorld = async (
   scene.background = environment.background;
   scene.add(
     ...lighting.objects,
-    terrain.mesh,
+    ...(terrain === undefined ? [] : [terrain.mesh]),
     statics.group,
     interiors.group,
     sceneObjects.group,
@@ -703,7 +708,8 @@ export const createMatchWorld = async (
     );
   }
   // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
-  lighting.register(terrain.mesh, { cast: true, receive: true });
+  if (terrain !== undefined)
+    lighting.register(terrain.mesh, { cast: true, receive: true });
   lighting.register(statics.group, { cast: true, receive: true });
   // T-454: the interiors and the scene objects cast and receive the sun's cascades; the foliage's alpha-tested
   // billboards cast (r187 carries `alphaTest` and the map's alpha into the shadow pass) and, unlit, receive nothing.
@@ -720,11 +726,15 @@ export const createMatchWorld = async (
       stack.fog.colorLinear.b
     ],
     roots: [statics.group, interiors.group],
-    terrain: {
-      heights: terrainData.heights,
-      origin: mapEnvironment.terrain.position,
-      squareSize: mapEnvironment.terrain.squareSize
-    }
+    ...(terrainData === undefined || placement === undefined
+      ? {}
+      : {
+          terrain: {
+            heights: terrainData.heights,
+            origin: placement.position,
+            squareSize: placement.squareSize
+          }
+        })
   });
   scope.add(() => {
     pipeline.setStaticWorld(undefined);
@@ -732,29 +742,30 @@ export const createMatchWorld = async (
   // T-463: the map's static emitters (lava blocks, hot rock), placed once from the emissive decisions; read every frame
   // by the Modern local lights from Shadow quality `low` up, never in Classic (lighting-shadows.md "Local lights as built").
   // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+  const terrainEmitters =
+    terrainData === undefined || placement === undefined
+      ? []
+      : mapEmittersOf({
+          /** The terrain height under a Torque (x, y). */
+          heightAt: (x, y) =>
+            terrainHeightAt(
+              terrainData.heights,
+              placement.squareSize,
+              placement.position,
+              x,
+              y
+            ),
+          liquids: mapEnvironment.waters,
+          terrain: {
+            alphaMaps: terrainData.alphaMaps,
+            materials: terrainData.materials,
+            origin: placement.position,
+            squareSize: placement.squareSize
+          }
+        });
   pipeline.localLights.setStatics([
     ...sceneObjects.staticEmitters,
-    ...mapEmittersOf({
-      /** The terrain height under a Torque (x, y). */
-      heightAt: (x, y) =>
-        terrainHeightAt(
-          terrainData.heights,
-          mapEnvironment.terrain.squareSize,
-          mapEnvironment.terrain.position,
-          x,
-          y
-        ),
-      liquids: mapEnvironment.waters,
-      terrain: {
-        alphaMaps: terrainData.alphaMaps,
-        materials: terrainData.materials,
-        origin: [
-          mapEnvironment.terrain.position[0],
-          mapEnvironment.terrain.position[1]
-        ],
-        squareSize: mapEnvironment.terrain.squareSize
-      }
-    })
+    ...terrainEmitters
   ]);
   scope.add(() => {
     pipeline.localLights.setStatics([]);

@@ -157,10 +157,14 @@ fn file_set(dir: &Path) -> Result<BTreeSet<String>, String> {
 }
 /// Checks terrain and every shape are already simulation-only output.
 // spec: docs/specs/release/versions.md#what-belongs-to-which
-fn derived(terrain: &[u8], blob: &[u8]) -> Result<(), String> {
-    let reduced = sim_derive::terrain::derive_terrain(terrain).map_err(|e| e.to_string())?;
-    if reduced != terrain {
-        return Err("terrain contains original material data".into());
+fn derived(terrain: &[u8], blob: &[u8], has_terrain: bool) -> Result<(), String> {
+    if has_terrain {
+        let reduced = sim_derive::terrain::derive_terrain(terrain).map_err(|e| e.to_string())?;
+        if reduced != terrain {
+            return Err("terrain contains original material data".into());
+        }
+    } else if !terrain.is_empty() {
+        return Err("an interior-only map must have an empty terrain document".into());
     }
     let shapes = sim_derive::docs::decode_blob(blob).ok_or("invalid shapes blob")?;
     for (name, bytes) in shapes {
@@ -183,6 +187,15 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
         .get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("missing {key}"))
+}
+/// Reads whether the map exists and declares a terrain block.
+fn has_map_terrain(content: &Value, map: &str) -> Result<bool, String> {
+    let map_def = content
+        .get("maps")
+        .and_then(|maps| maps.get(map))
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("no map named {map} in sim content"))?;
+    Ok(map_def.contains_key("terrain"))
 }
 /// Checks a sim folder and every file hash.
 // spec: docs/specs/release/versions.md#integrity
@@ -231,6 +244,7 @@ fn check_sim(dir: &Path, version: &str) -> Result<(), String> {
             derived(
                 &read_under(dir, name)?,
                 &read_under(dir, &format!("maps/{map}/shapes.blob"))?,
+                has_map_terrain(&content, map)?,
             )?;
             maps += 1;
         } else if let Some(map) = name
@@ -331,9 +345,9 @@ fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
     {
         return Err("derived document hash mismatch".into());
     }
-    derived(&terrain, &shapes)?;
-    let wasm = read(Path::new(option(opt, "wasm")?))?;
     let content_json: Value = serde_json::from_slice(&content).map_err(|e| e.to_string())?;
+    derived(&terrain, &shapes, has_map_terrain(&content_json, map)?)?;
+    let wasm = read(Path::new(option(opt, "wasm")?))?;
     let content_version = string(&content_json, "contentVersion")?;
     let entries = [
         ("botzin_sim.wasm".to_owned(), wasm),
@@ -825,17 +839,42 @@ mod tests {
         assert!(relative("../secret").is_err());
     }
 
+    /// Only maps without terrain can publish an empty terrain document.
+    #[test]
+    fn interior_only_release_uses_empty_terrain() -> Result<(), String> {
+        let originals = sim_derive::synthetic::originals().map_err(|e| e.to_string())?;
+        let reduced = sim_derive::docs::derive(&originals).map_err(|e| e.to_string())?;
+        let content = json!({"maps":{"withTerrain":{"terrain":{}},"interior":{}}});
+        let has_terrain = has_map_terrain(&content, "interior")?;
+
+        derived(&[], &reduced.shapes, has_terrain)?;
+        if derived(&reduced.terrain, &reduced.shapes, has_terrain).is_ok() {
+            return Err("interior-only map accepted a non-empty terrain document".into());
+        }
+        if derived(
+            &[],
+            &reduced.shapes,
+            has_map_terrain(&content, "withTerrain")?,
+        )
+        .is_ok()
+        {
+            return Err("terrain map accepted an empty terrain document".into());
+        }
+        Ok(())
+    }
+
     /// Original presentation data is rejected even when the enclosing hashes are correct.
     // spec: docs/specs/release/versions.md#what-belongs-to-which
     #[test]
     fn original_terrain_and_shapes_are_rejected() -> Result<(), String> {
         let originals = sim_derive::synthetic::originals().map_err(|e| e.to_string())?;
         let reduced = sim_derive::docs::derive(&originals).map_err(|e| e.to_string())?;
-        derived(&reduced.terrain, &reduced.shapes)?;
-        if derived(&originals.terrain, &reduced.shapes).is_ok()
+        derived(&reduced.terrain, &reduced.shapes, true)?;
+        if derived(&originals.terrain, &reduced.shapes, true).is_ok()
             || derived(
                 &reduced.terrain,
                 &sim_derive::docs::encode_blob(&originals.shapes),
+                true,
             )
             .is_ok()
         {

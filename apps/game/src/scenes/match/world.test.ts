@@ -626,6 +626,8 @@ describe('a map without an optional part builds without it', () => {
     expect(built.scene.children).toHaveLength(
       built.lighting.objects.length + 4 + built.environment.objects.length
     );
+    if (built.terrain === undefined)
+      throw new Error('the test map has no terrain');
     expect([...built.scene.children]).toEqual([
       ...built.lighting.objects,
       built.terrain.mesh,

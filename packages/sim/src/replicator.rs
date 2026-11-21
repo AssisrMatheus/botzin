@@ -133,12 +133,12 @@ pub trait Ground {
     fn add(&mut self, object: StaticObject);
 }
 
-/// The objects a replicator's rays meet, in the container's order: terrain, statics, interiors, then the replicas
-/// placed so far.
+/// The objects a replicator's rays meet, in the container's order: terrain (when present), statics, interiors, then
+/// the replicas placed so far.
 #[derive(Debug)]
 pub struct ReplicaGround<'a> {
-    /// The terrain block.
-    terrain: &'a TerrainWorld,
+    /// The terrain block, when the map has one.
+    terrain: Option<&'a TerrainWorld>,
     /// The mission's `TSStatic` objects that exist at this time.
     statics: &'a [StaticObject],
     /// The mission's `InteriorInstance` objects that exist at this time.
@@ -148,10 +148,10 @@ pub struct ReplicaGround<'a> {
 }
 
 impl<'a> ReplicaGround<'a> {
-    /// A ground of `terrain`, `statics` and `interiors`, with `placed` replicas already in the container.
+    /// A ground of optional `terrain`, `statics` and `interiors`, with `placed` replicas already in the container.
     #[must_use]
     pub const fn new(
-        terrain: &'a TerrainWorld,
+        terrain: Option<&'a TerrainWorld>,
         statics: &'a [StaticObject],
         interiors: &'a [InteriorObject],
         placed: Vec<StaticObject>,
@@ -172,13 +172,16 @@ impl<'a> ReplicaGround<'a> {
 }
 
 impl Ground for ReplicaGround<'_> {
-    /// The hit with the smallest `t` (only a strictly smaller `t` replaces an earlier one) over the terrain, the statics,
-    /// the interiors, the placed replicas and `pending`.
+    /// The hit with the smallest `t` (only a strictly smaller `t` replaces an earlier one) over the terrain (when
+    /// present), the statics, the interiors, the placed replicas and `pending`.
     fn cast(&self, from: Vec3, to: Vec3, pending: Option<&StaticObject>) -> Option<GroundHit> {
-        let mut best = self.terrain.cast_hit(from, to).map(|hit| GroundHit {
-            surface: Surface::Terrain,
-            hit,
-        });
+        let mut best = self
+            .terrain
+            .and_then(|terrain| terrain.cast_hit(from, to))
+            .map(|hit| GroundHit {
+                surface: Surface::Terrain,
+                hit,
+            });
         let objects = self.statics.iter().chain(&self.placed).chain(pending);
 
         for object in objects {
@@ -522,7 +525,7 @@ const fn offset(value: i32) -> f32 {
 /// [`StaticsError::MissingShape`] when a replicator with `Interactions` names a shape the library does not hold.
 pub fn server_replicas(
     map: &MapDef,
-    terrain: &TerrainWorld,
+    terrain: Option<&TerrainWorld>,
     statics: &[StaticObject],
     interiors: &[InteriorObject],
     library: &ShapeLibrary,
@@ -562,7 +565,7 @@ pub fn server_replicas(
 #[must_use]
 pub fn client_replicas(
     map: &MapDef,
-    terrain: &TerrainWorld,
+    terrain: Option<&TerrainWorld>,
     statics: &[StaticObject],
     interiors: &[InteriorObject],
     library: &ShapeLibrary,

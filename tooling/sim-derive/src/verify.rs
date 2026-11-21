@@ -28,12 +28,18 @@ fn bits(point: [f32; 3]) -> [u32; 3] {
     point.map(f32::to_bits)
 }
 
-/// Compares the derived terrain with the original: same heights.
+/// Compares the derived terrain with the original: same heights (or both empty for an interior-only map, T-239).
 ///
 /// # Errors
 ///
 /// What differs.
 pub fn verify_terrain(original: &[u8], derived: &[u8]) -> Result<usize, String> {
+    if original.is_empty() && derived.is_empty() {
+        return Ok(0);
+    }
+    if original.is_empty() || derived.is_empty() {
+        return Err("empty terrain document does not match non-empty counterpart".to_owned());
+    }
     let original = parse(original).map_err(|error| format!("original terrain: {error}"))?;
     let derived = parse(derived).map_err(|error| format!("derived terrain: {error}"))?;
 

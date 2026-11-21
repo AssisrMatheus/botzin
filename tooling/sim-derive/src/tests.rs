@@ -94,9 +94,13 @@ fn held_documents(derived: &Derived, case: &Case) -> Held {
             DocKind::Terrain => &mut held.terrain,
             DocKind::Shapes => &mut held.shapes,
         };
-        let at = corruption.offset % bytes.len();
+        if bytes.is_empty() {
+            bytes.push(0x01);
+        } else {
+            let at = corruption.offset % bytes.len();
 
-        bytes[at] ^= 0x01;
+            bytes[at] ^= 0x01;
+        }
     }
     held
 }

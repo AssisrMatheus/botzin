@@ -303,13 +303,7 @@ export const composeMatch = async (
     terrainData,
     terrainFile
   } = files;
-  const placement = {
-    position: [
-      mapEnvironment.terrain.position[0],
-      mapEnvironment.terrain.position[1]
-    ] as [number, number],
-    squareSize: mapEnvironment.terrain.squareSize
-  };
+  const placement = mapEnvironment.terrain;
 
   const sim = await modules.loadSimWasm(simBytes);
 
@@ -361,11 +355,14 @@ export const composeMatch = async (
   const hud = await modules.createHud({
     camera,
     chat,
-    field: {
-      heights: terrainData.heights,
-      origin: placement.position,
-      squareSize: placement.squareSize
-    },
+    field:
+      terrainData === undefined || placement === undefined
+        ? undefined
+        : {
+            heights: terrainData.heights,
+            origin: [placement.position[0], placement.position[1]],
+            squareSize: placement.squareSize
+          },
     layers: pipeline.overlays.layers,
     renderer,
     scene,

@@ -79,7 +79,7 @@ fn terrain(map: &MapDef) -> Check<TerrainWorld> {
     let bytes = fs::read(
         root()
             .join("work/assets/data/missions")
-            .join(&map.terrain_file),
+            .join(map.terrain_file.as_deref().ok_or("no terrainFile")?),
     )?;
 
     Ok(TerrainWorld::from_content(
@@ -141,7 +141,7 @@ fn the_servers_rocks_stand_on_the_terrain_and_collide() -> Check<()> {
         ];
         let ground = world
             .terrain()
-            .ground_height(x, y)
+            .and_then(|terrain| terrain.ground_height(x, y))
             .ok_or("a rock is off the terrain")?;
 
         // The hit point is the terrain's plane; `OffsetZ` -1 lowers it. The height query reads the same triangle.
@@ -151,7 +151,7 @@ fn the_servers_rocks_stand_on_the_terrain_and_collide() -> Check<()> {
         );
         let surface = world
             .terrain()
-            .cast_hit([x, y, 2000.0], [x, y, -2000.0])
+            .and_then(|terrain| terrain.cast_hit([x, y, 2000.0], [x, y, -2000.0]))
             .ok_or("no terrain under a rock")?;
 
         assert!(

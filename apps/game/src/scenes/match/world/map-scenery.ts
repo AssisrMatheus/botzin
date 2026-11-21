@@ -42,7 +42,7 @@ const AMBIENT_ACTOR_DATABLOCKS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The `StaticShapeData` datablocks a `StaticShape` may name, and the shape each draws. Both maps place two
+ * The legacy content's `outdoorflash` shape when a datablock definition is absent. Both maps place two
  * `outdoorflash` (`world_1.mis:1102`, `:1133`; `iceland.mis:706`, `:737`).
  */
 export const STATIC_SHAPE_DATABLOCK_SHAPES: Readonly<Record<string, string>> = {
@@ -145,7 +145,10 @@ export const sceneryOf = (environment: {
   const shapes: SceneStaticShape[] = [];
 
   for (const entry of environment.staticShapes) {
-    const shape = STATIC_SHAPE_DATABLOCK_SHAPES[entry.dataBlock];
+    const shape =
+      entry.shape === undefined
+        ? STATIC_SHAPE_DATABLOCK_SHAPES[entry.dataBlock]
+        : /^~\/data\/shapes\/(\w+(?:\/\w+)*\.dts)$/iu.exec(entry.shape)?.[1];
 
     if (shape === undefined) {
       return new MapSceneryError(

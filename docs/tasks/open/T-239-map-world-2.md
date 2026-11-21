@@ -8,7 +8,7 @@
   (4) terrain lightmap byte-exact against the original's (T-229); (5) unit tests re-read `world_2.mis` for every
   environment value used; (6) a Classic frame by the cell rule against a synced original frame, owner-approved in
   review-board. `world_1` and `iceland` unchanged (suites, run by the orchestrator).
-- **Attempts:** 0/3
+- **Attempts:** 1/3
 - **Depends on:** T-012, T-228, T-231, T-225
 
 ## Objective
@@ -40,3 +40,15 @@ a full match. Parent: [T-223](T-223-all-missions.md); inventory: [`research/all-
 ## Questions
 
 ## Attempt log
+
+### Attempt 1 (2026-11-21, main loop and delegated Rust implementation)
+
+- The loader accepts an interior-only map with an empty terrain document. It builds the mission's interior, 33
+  statics, six-face sky, moving actor, three static scenery placements and three exhaust emitters.
+- The asset pack built with 0 missing files. The sim derivation verified 1,148 collision planes and polygons across
+  the interior and two static models.
+- The 2 clients × 2 bots browser check reached a verdict with all declared scene parts present. The Modern/Ultra
+  restart retained the same map and reported zero console, WebGPU and page errors on the RTX 3070.
+- The native and shipped-WASM replays passed validation. Spawn and hazard tests read the mission and fit its
+  deck collision, Deep Space trigger and low-gravity zone.
+- The terrain lightmap check is inapplicable. The original-frame comparison and owner review remain open.

@@ -79,20 +79,26 @@ pub struct TerrainPlacement {
 
 impl TerrainPlacement {
     /// The placement the content holds for `map`: `maps.<id>.terrain`, imported from the mission's
-    /// `TerrainBlock` (`world_1.mis:65`, `:66`, `:71`). Nothing is supplied by the caller.
+    /// `TerrainBlock` (`world_1.mis:65`, `:66`, `:71`), or `None` for an interior-only map without terrain (T-239).
+    /// Nothing is supplied by the caller.
     #[must_use]
-    pub fn from_map(map: &MapDef) -> Self {
-        Self {
-            origin: map.terrain.position,
-            square_size: map.terrain.square_size,
-            empty_square_runs: map.terrain.empty_squares.clone(),
-        }
+    pub fn from_map(map: &MapDef) -> Option<Self> {
+        let terrain = map.terrain.as_ref()?;
+
+        Some(Self {
+            origin: terrain.position,
+            square_size: terrain.square_size,
+            empty_square_runs: terrain.empty_squares.clone(),
+        })
     }
 }
 
 /// Why a [`TerrainWorld`] could not be built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TerrainWorldError {
+    /// The map omits `terrain` (an interior-only mission, T-239).
+    #[error("map has no terrain block")]
+    NoTerrain,
     /// The height field is not 256 x 256 samples.
     #[error("terrain has {0} height samples, expected 65536")]
     HeightCount(usize),
@@ -268,10 +274,11 @@ impl TerrainWorld {
     ///
     /// # Errors
     ///
-    /// [`TerrainWorldError`] when the field is not 256 x 256, the square size is zero or an empty run is out of
-    /// range.
+    /// [`TerrainWorldError`] when the map has no terrain block, the field is not 256 x 256, the square size is zero
+    /// or an empty run is out of range.
     pub fn from_content(terrain: &Terrain, map: &MapDef) -> Result<Self, TerrainWorldError> {
-        let mut world = Self::new(terrain, &TerrainPlacement::from_map(map), map.mission_area)?;
+        let placement = TerrainPlacement::from_map(map).ok_or(TerrainWorldError::NoTerrain)?;
+        let mut world = Self::new(terrain, &placement, map.mission_area)?;
 
         // `WaterBlock::onAdd` finds the terrain and `fluid::SetTerrainData` rebuilds the masks (stock `waterBlock.cc:432`).
         world.fluid = map
@@ -282,6 +289,12 @@ impl TerrainWorld {
             })
             .collect::<Result<_, _>>()?;
         Ok(world)
+    }
+
+    /// The mission area held by this terrain world.
+    #[must_use]
+    pub const fn area(&self) -> MissionArea {
+        self.area
     }
 
     /// Builds the world from a parsed terrain, a placement and the map's area. Callers outside this crate use

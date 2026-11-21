@@ -26,14 +26,29 @@ const flatTerrain = () => {
 
 /** A sim released before T-400 (no `botzin_sim_frame_at`), from the local CDN when this checkout has it. */
 const RELEASED = new URL(
-  '../../../../../../work/cdn/sim/2026-11-18-15.31.43/botzin_sim.wasm',
+  '../../../../../../work/cdn/sim/2026-11-18-15.31.43/',
   import.meta.url
 );
+const RELEASED_WASM = Bun.file(new URL('botzin_sim.wasm', RELEASED));
+const RELEASED_CONTENT = Bun.file(new URL('content.json', RELEASED));
+const RELEASED_TERRAIN = Bun.file(
+  new URL('maps/world_1/terrain.ter', RELEASED)
+);
 
-const HAS_RELEASED = await Bun.file(RELEASED).exists();
+const HAS_RELEASED = (
+  await Promise.all([
+    RELEASED_WASM.exists(),
+    RELEASED_CONTENT.exists(),
+    RELEASED_TERRAIN.exists()
+  ])
+).every(Boolean);
 
-/** Compares `frameAt` with `frame` over fractions 0 to just below 1 on the module in `bytes`. */
-const compare = async (bytes: ArrayBuffer) => {
+/** Compares `frameAt` with `frame` using the module and its own simulation inputs. */
+const compare = async (
+  bytes: ArrayBuffer,
+  contentText: string,
+  terrain: Uint8Array
+) => {
   const module = await loadSimWasm(bytes);
 
   if (module instanceof Error) throw module;
@@ -41,9 +56,9 @@ const compare = async (bytes: ArrayBuffer) => {
   /** A session over the fixture match. */
   const make = () => {
     const session = module.createSession({
-      content: JSON.stringify(content),
+      content: contentText,
       setup: JSON.stringify(hotSeatSetup('world_1', [1, 2], 1, 1)),
-      terrain: flatTerrain()
+      terrain
     });
 
     if (session instanceof Error) throw session;
@@ -105,13 +120,21 @@ const compare = async (bytes: ArrayBuffer) => {
 
 describe('frameAt', () => {
   test('writes the same frame bytes as frame for the same fraction, 0 and just below 1 included', async () => {
-    await compare(await Bun.file(WASM).arrayBuffer());
+    await compare(
+      await Bun.file(WASM).arrayBuffer(),
+      JSON.stringify(content),
+      flatTerrain()
+    );
   });
   // A dev page may load a sim released before the cell export (`?sim=<version>`, versions.md): it keeps the by-value path.
   test.skipIf(!HAS_RELEASED)(
     'a released sim without the cell export still frames through frameAt',
     async () => {
-      await compare(await Bun.file(RELEASED).arrayBuffer());
+      await compare(
+        await RELEASED_WASM.arrayBuffer(),
+        await RELEASED_CONTENT.text(),
+        await RELEASED_TERRAIN.bytes()
+      );
     }
   );
 });

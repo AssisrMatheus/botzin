@@ -352,7 +352,7 @@ const CONTENT: &str = include_str!("../../../game-schema/fixtures/content.mvp.js
 fn placement_is_built_from_content() {
     let content: botzin_game_schema::content::ContentPack = serde_json::from_str(CONTENT).unwrap();
     let map = &content.maps["world_1"];
-    let placement = TerrainPlacement::from_map(map);
+    let placement = TerrainPlacement::from_map(map).unwrap();
 
     assert_eq!(placement.origin, [-1024.0, -1024.0, 0.0]);
     assert_eq!(placement.square_size, 8);
@@ -366,4 +366,12 @@ fn placement_is_built_from_content() {
     let (hole_x, hole_y) = (-1024.0 + 160.5 * 8.0, -1024.0 + 133.5 * 8.0);
     assert_eq!(world.ground_height(hole_x, hole_y), None);
     assert!(world.ground_height(hole_x + 8.0, hole_y).is_some());
+
+    // Interior-only maps have no terrain placement and refuse `TerrainWorld::from_content` (T-239).
+    let space = &content.maps["world_2"];
+    assert_eq!(TerrainPlacement::from_map(space), None);
+    assert_eq!(
+        TerrainWorld::from_content(&terrain(|_, _| TEN), space).err(),
+        Some(TerrainWorldError::NoTerrain)
+    );
 }

@@ -680,7 +680,9 @@ describe('the effects in the scene', () => {
           rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
         })
       },
-      outdoor: { clips: [], model: new Object3D() }
+      shapes: new Map([
+        ['scene/outdoor.dts', { clips: [], model: new Object3D() }]
+      ])
     });
 
     expect(objects.group.getObjectByName('sunFlare')).toBeDefined();
@@ -723,7 +725,9 @@ describe('the effects in the scene', () => {
           rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
         })
       },
-      outdoor: { clips: [], model: new Object3D() }
+      shapes: new Map([
+        ['scene/outdoor.dts', { clips: [], model: new Object3D() }]
+      ])
     });
 
     expect(objects.group.getObjectByName('sunFlare')).toBeUndefined();
@@ -772,7 +776,9 @@ describe('the effects in the scene', () => {
           rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
         })
       },
-      outdoor: { clips: [], model: new Object3D() }
+      shapes: new Map([
+        ['scene/outdoor.dts', { clips: [], model: new Object3D() }]
+      ])
     });
 
     expect(freed).toEqual([]);

@@ -179,7 +179,7 @@ export type SceneEffects = {
 
 /**
  * The assets the scene objects are built from. A map without a `Movie` passes no `blimp` or `movie`, and one without
- * `StaticShape`s no `outdoor`.
+ * `StaticShape`s has no static shape models.
  */
 export type SceneObjectAssets = {
   /** The ambient actors' shapes and movies, in the order of `scenery.actors` (`world_3`'s whales, T-236). */
@@ -187,7 +187,8 @@ export type SceneObjectAssets = {
   readonly blimp?: SceneShape;
   readonly effects?: SceneEffects;
   readonly movie?: MoviePlayer;
-  readonly outdoor?: SceneShape;
+  /** One model per distinct StaticShapeData shape path. */
+  readonly shapes?: ReadonlyMap<string, SceneShape>;
   readonly wall?: { readonly map: Texture; readonly mission: MissionWall };
 };
 
@@ -429,83 +430,80 @@ export const createMatchSceneObjects = (
 
     return [{ holder, movie: actor.movie, pose: poseTarget() }];
   });
-  const { outdoor } = assets;
   const staticEmitters: StaticEmitter[] = [];
-  const shapes =
-    outdoor === undefined
-      ? []
-      : scenery.shapes.map((entry) => {
-          const holder = new Group();
-          const placement = placeStatic({ ...entry, name: undefined });
-          const model = outdoor.model.clone();
-          const axis = new Vector3(...placement.axis);
+  const shapes = scenery.shapes.flatMap((entry) => {
+    const shape = assets.shapes?.get(entry.shape);
 
-          holder.name = entry.dataBlock;
-          holder.userData = {
-            class: 'StaticShape',
-            dataBlock: entry.dataBlock,
-            line: entry.line,
-            shape: entry.shape
-          };
-          holder.position.set(...placement.position);
-          if (axis.lengthSq() > 0) {
-            holder.quaternion.setFromAxisAngle(
-              axis.normalize(),
-              placement.angle
-            );
-          }
-          holder.scale.set(...placement.scale);
-          hideNonVisual(model);
-          model.rotation.y = Math.PI;
-          holder.add(model);
-          group.add(holder);
+    if (shape === undefined) return [];
 
-          // spec: docs/modern-rendering/emissives.md#outdoor-panel
-          holder.updateMatrixWorld(true);
-          model.traverse((node) => {
-            if (!(node instanceof Mesh)) return;
+    const holder = new Group();
+    const placement = placeStatic({ ...entry, name: undefined });
+    const model = shape.model.clone();
+    const axis = new Vector3(...placement.axis);
 
-            const mesh = node as Mesh;
-            const { geometry, material } = mesh;
-            const materials = Array.isArray(material) ? material : [material];
+    holder.name = entry.dataBlock;
+    holder.userData = {
+      class: 'StaticShape',
+      dataBlock: entry.dataBlock,
+      line: entry.line,
+      shape: entry.shape
+    };
+    holder.position.set(...placement.position);
+    if (axis.lengthSq() > 0) {
+      holder.quaternion.setFromAxisAngle(axis.normalize(), placement.angle);
+    }
+    holder.scale.set(...placement.scale);
+    hideNonVisual(model);
+    model.rotation.y = Math.PI;
+    holder.add(model);
+    group.add(holder);
 
-            if (materials.every((material) => material.transparent)) {
-              node.userData[SHADOWLESS] = true;
-            }
-            for (const surface of materials) {
-              // These animated additive layers keep their drawn colour but contribute no moving bloom halo.
-              if (surface.name === 'ray_01' || surface.name === 'fxscan') {
-                markSelfLit(surface, 0);
-              }
-            }
-            if (!node.visible || Array.isArray(material)) return;
+    // spec: docs/modern-rendering/emissives.md#outdoor-panel
+    holder.updateMatrixWorld(true);
+    model.traverse((node) => {
+      if (!(node instanceof Mesh)) return;
 
-            const source = `shape-material:${entry.shape.replace(/\.dts$/i, '.glb')}#${material.name}`;
-            if (geometry.boundingBox === null) geometry.computeBoundingBox();
-            const bounds = geometry.boundingBox;
+      const mesh = node as Mesh;
+      const { geometry, material } = mesh;
+      const materials = Array.isArray(material) ? material : [material];
 
-            if (bounds === null) return;
+      if (materials.every((material) => material.transparent)) {
+        node.userData[SHADOWLESS] = true;
+      }
+      for (const surface of materials) {
+        // These animated additive layers keep their drawn colour but contribute no moving bloom halo.
+        if (surface.name === 'ray_01' || surface.name === 'fxscan') {
+          markSelfLit(surface, 0);
+        }
+      }
+      if (!node.visible || Array.isArray(material)) return;
 
-            const center = node.localToWorld(bounds.getCenter(new Vector3()));
-            const span = bounds
-              .getSize(new Vector3())
-              .multiply(node.getWorldScale(new Vector3()))
-              .length();
-            const emitter = shapeEmitterOf(source, center.toArray(), span);
+      const source = `shape-material:${entry.shape.replace(/\.dts$/i, '.glb')}#${material.name}`;
+      if (geometry.boundingBox === null) geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox;
 
-            if (emitter !== undefined) staticEmitters.push(emitter);
-          });
+      if (bounds === null) return;
 
-          const clip = outdoor.clips.find(
-            (candidate) => candidate.name === STATIC_SHAPE_AMBIENT
-          );
+      const center = node.localToWorld(bounds.getCenter(new Vector3()));
+      const span = bounds
+        .getSize(new Vector3())
+        .multiply(node.getWorldScale(new Vector3()))
+        .length();
+      const emitter = shapeEmitterOf(source, center.toArray(), span);
 
-          if (clip !== undefined) {
-            playClip(model, clip);
-          }
+      if (emitter !== undefined) staticEmitters.push(emitter);
+    });
 
-          return holder;
-        });
+    const clip = shape.clips.find(
+      (candidate) => candidate.name === STATIC_SHAPE_AMBIENT
+    );
+
+    if (clip !== undefined) {
+      playClip(model, clip);
+    }
+
+    return [holder];
+  });
 
   // The smoke trail: three emitters on the engine nodes (`DirigibleActorData`, `script:base/server/fxdata.cs:68-73`).
   const nodes =
@@ -764,8 +762,8 @@ export const createMatchSceneObjects = (
       disposeShapeResources(actor.shape.model);
     }
     if (assets.blimp !== undefined) disposeShapeResources(assets.blimp.model);
-    if (assets.outdoor !== undefined) {
-      disposeShapeResources(assets.outdoor.model);
+    for (const shape of assets.shapes?.values() ?? []) {
+      disposeShapeResources(shape.model);
     }
     assets.effects?.flare?.map.dispose();
     assets.effects?.smoke?.map.dispose();
@@ -830,7 +828,7 @@ export const createMatchSceneObjects = (
 
 /** The converted model's stem of a shape path: `scene/dirigible.dts` is `dirigible`. */
 const shapeStem = (shape: string) =>
-  (shape.split('/').pop() ?? shape).replace(/\.dts$/i, '');
+  shape.replace(/^scene[/]/iu, '').replace(/\.dts$/iu, '');
 
 /** The URL of a scene object's converted model. */
 const modelUrl = (name: string) => `/__dev/${name}.ktx2.glb`;
@@ -1075,8 +1073,6 @@ export const loadMatchSceneObjects = async (
 
   if (particleRule instanceof Error) return particleRule;
 
-  // Every static shape a map places is an `outdoorflash` (`sceneryOf` refuses another datablock), so one model serves all.
-  const outdoorShape = map.scenery.shapes[0]?.shape;
   const loader = new GLTFLoader().setKTX2Loader(ktx);
   // The mission area's `Texture` field (`base/data/textures/wire.png`) as the pack serves it (`/__dev/data/textures/*.webp`).
   const wallPath = map.missionWall?.texture
@@ -1099,34 +1095,47 @@ export const loadMatchSceneObjects = async (
       )
     )
   );
-  const [blimp, outdoor, coronaMap, smokeMap, wallMap] = await Promise.all([
-    movie === undefined || sceneMovie === undefined
-      ? undefined
-      : loadConvertedShape(
-          loader,
-          modelUrl(shapeStem(sceneMovie.actor.shape)),
-          lighting,
-          'dynamic'
-        ),
-    outdoorShape === undefined
-      ? undefined
-      : loadConvertedShape(loader, modelUrl(shapeStem(outdoorShape)), lighting),
-    map.flare === undefined
-      ? undefined
-      : loadPackTexture(
-          ktx,
-          `/__dev/environment/${map.flare.bitmap.split('/').pop() ?? ''}.webp`
-        ),
-    particleRule === undefined
-      ? undefined
-      : loadPackTexture(
-          ktx,
-          `/__dev/environment/${DIRIGIBLE_PARTICLE_TEXTURE.split('/').pop() ?? ''}.webp`
-        ),
-    wallPath === undefined || wallPath === ''
-      ? undefined
-      : loadWallTexture(`/__dev/${wallPath}`)
-  ]);
+  const [blimp, staticShapes, coronaMap, smokeMap, wallMap] = await Promise.all(
+    [
+      movie === undefined || sceneMovie === undefined
+        ? undefined
+        : loadConvertedShape(
+            loader,
+            modelUrl(shapeStem(sceneMovie.actor.shape)),
+            lighting,
+            'dynamic'
+          ),
+      Promise.all(
+        [...new Set(map.scenery.shapes.map((entry) => entry.shape))].map(
+          /** Loads a static template once, including its own animation clips. */
+          async (shape) =>
+            [
+              shape,
+              await loadConvertedShape(
+                loader,
+                modelUrl(shapeStem(shape)),
+                lighting
+              )
+            ] as const
+        )
+      ),
+      map.flare === undefined
+        ? undefined
+        : loadPackTexture(
+            ktx,
+            `/__dev/environment/${map.flare.bitmap.split('/').pop() ?? ''}.webp`
+          ),
+      particleRule === undefined
+        ? undefined
+        : loadPackTexture(
+            ktx,
+            `/__dev/environment/${DIRIGIBLE_PARTICLE_TEXTURE.split('/').pop() ?? ''}.webp`
+          ),
+      wallPath === undefined || wallPath === ''
+        ? undefined
+        : loadWallTexture(`/__dev/${wallPath}`)
+    ]
+  );
   const objects = createMatchSceneObjects(
     {
       actors: actorPlayers.flatMap((entry, index) => {
@@ -1184,7 +1193,7 @@ export const loadMatchSceneObjects = async (
                 movie.poseInto(elapsedMs, target)
             }
           }),
-      ...(outdoor === undefined ? {} : { outdoor }),
+      shapes: new Map(staticShapes),
       ...(wallMap === undefined || map.missionWall === undefined
         ? {}
         : { wall: { map: wallMap, mission: map.missionWall } })

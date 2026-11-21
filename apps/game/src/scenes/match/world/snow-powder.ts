@@ -37,7 +37,10 @@ import {
 } from 'three/webgpu';
 
 import type { SnowLook } from '../../../render-kit/stack/features/particles/particles.ts';
-import type { MapEnvironment } from '../../../render-kit/world/map-environment.ts';
+import type {
+  MapEnvironment,
+  MapTerrain
+} from '../../../render-kit/world/map-environment.ts';
 
 import {
   emptySquareMask,
@@ -49,8 +52,9 @@ import {
 } from '../../../render-kit/world/world-environment.ts';
 
 /** The receiver uses the same placement, fixed-point heights, holes and water regions as the map. */
-export type SnowGround = Pick<MapEnvironment, 'terrain' | 'waters'> & {
+export type SnowGround = Pick<MapEnvironment, 'waters'> & {
   readonly heights: Uint16Array;
+  readonly terrain: MapTerrain;
 };
 
 /** One bounded contact record per source flake. Each record draws three soft grains for a third of a second. */

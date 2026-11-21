@@ -118,6 +118,9 @@ const DEV_ONLY = [
   'allocation',
   'mission-audio',
   'map-islands',
+  'map-iceland',
+  'map-world_1',
+  'map-world_2',
   'map-world_5',
   'map-world_3',
   'map-world_4',
@@ -964,7 +967,10 @@ const groups = (): Group[] => {
     // T-221: the second map's own music and emitters, read from its mission data.
     ...dev('mission-audio', missionAudioChecks),
     // T-232: `?map=Islands` plays a 2 clients x 2 bots match to a verdict (T-223 child oracle item 2).
-    ...dev('map-islands', mapMatchChecks('Islands')),
+    ...dev('map-islands', mapMatchChecks('Islands', 'islands')),
+    ...dev('map-iceland', mapMatchChecks('iceland')),
+    ...dev('map-world_1', mapMatchChecks('world_1')),
+    ...dev('map-world_2', mapMatchChecks('world_2')),
     // T-233: `?map=world_5` plays a 2 clients x 2 bots match to a verdict (T-223 child oracle item 2).
     ...dev('map-world_5', mapMatchChecks('world_5')),
     // T-236: `?map=world_3` (every spawn under the water, kelp, two whale movies) plays a 2 clients x 2 bots match to a verdict.

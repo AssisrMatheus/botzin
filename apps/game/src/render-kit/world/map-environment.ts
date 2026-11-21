@@ -413,15 +413,24 @@ const readMovie = (object: MissionObjectData) => {
 };
 
 /** One mission `StaticShape` (`world_1.mis:1098`, `:1129`; `iceland.mis:702`, `:733`): datablock and transform. */
-const readStaticShape = (object: MissionObjectData) => {
+const readStaticShape = (
+  object: MissionObjectData,
+  datablocks: readonly MissionObjectData[]
+) => {
   const read = reader(object);
 
+  const dataBlock = read.text('dataBlock');
+  const shape = datablocks.find(
+    (block) => block.class === 'StaticShapeData' && block.name === dataBlock
+  )?.fields.shapeFile;
+
   return finish(read, 'StaticShape', {
-    dataBlock: read.text('dataBlock'),
+    dataBlock,
     position: read.vec3('position'),
     /** Axis and angle in degrees. */
     rotation: read.vec4('rotation'),
-    scale: read.vec3('scale')
+    scale: read.vec3('scale'),
+    ...(typeof shape === 'string' ? { shape } : {})
   });
 };
 
@@ -451,6 +460,13 @@ const readTerrain = (map: unknown, environment: unknown, mapId: string) => {
   const detail = recordAt(environment, 'terrainDetailTexture');
   const terrain = recordAt(map, 'terrain');
   const terrainFile = recordAt(map, 'terrainFile');
+  if (
+    terrain === undefined &&
+    terrainFile === undefined &&
+    detail === undefined
+  )
+    return undefined;
+
   const position = recordAt(terrain, 'position');
   const squareSize = recordAt(terrain, 'squareSize');
   const emptySquares = recordAt(terrain, 'emptySquares');
@@ -714,6 +730,8 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
   if (foliage instanceof Error) return foliage;
   const terrain = readTerrain(map, environment, mapId);
   if (terrain instanceof Error) return terrain;
+  if (terrain === undefined && readWaters.length > 0)
+    return new MapEnvironmentError(`maps.${mapId} has water without terrain`);
 
   // Every `Movie` is read (`world_3` has two whales, T-236); `movie` is the first, as before.
   const movies = list
@@ -726,9 +744,12 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
       !(candidate instanceof Error)
   );
   const [movie] = readMovies;
+  const definitions = Array.isArray(datablocks)
+    ? datablocks.filter(isMissionObject)
+    : [];
   const staticShapes = list
     .filter((object) => object.class === 'StaticShape')
-    .map((object) => readStaticShape(object));
+    .map((object) => readStaticShape(object, definitions));
   const badShape = staticShapes.find((shape) => shape instanceof Error);
   if (badShape !== undefined) return badShape;
 
@@ -743,11 +764,9 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
     lightning: list
       .filter((object) => object.class === 'Lightning')
       .map((object) => {
-        const datablock = Array.isArray(datablocks)
-          ? datablocks
-              .filter(isMissionObject)
-              .find((block) => block.name === object.fields.dataBlock)
-          : undefined;
+        const datablock = definitions.find(
+          (block) => block.name === object.fields.dataBlock
+        );
 
         return readLightning(object, datablock);
       }),
@@ -763,11 +782,9 @@ export const readMapEnvironment = (content: unknown, mapId: string) => {
     precipitation: list
       .filter((object) => object.class === 'Precipitation')
       .map((object) => {
-        const datablock = Array.isArray(datablocks)
-          ? datablocks
-              .filter(isMissionObject)
-              .find((block) => block.name === object.fields.dataBlock)
-          : undefined;
+        const datablock = definitions.find(
+          (block) => block.name === object.fields.dataBlock
+        );
 
         return {
           datablock,
@@ -799,6 +816,8 @@ export type MapEnvironment = Exclude<
   ReturnType<typeof readMapEnvironment>,
   Error
 >;
+/** The placement and materials of a mission's terrain block. */
+export type MapTerrain = NonNullable<MapEnvironment['terrain']>;
 /** The `Movie` part, with its `MoviePivot` and `Actor`. */
 export type MovieDesc = NonNullable<MapEnvironment['movie']>;
 /** One `Precipitation` with its datablock's fields and the sky's wind flag (T-196). */
@@ -814,7 +833,9 @@ export type WaterDesc = NonNullable<MapEnvironment['water']>;
 
 /** The `.ter` route of a map's terrain (`/__dev/world_1.ter`; the dev server allows the maps it knows). */
 export const terrainRoute = (environment: Pick<MapEnvironment, 'terrain'>) =>
-  `/${environment.terrain.terrainFile}`;
+  environment.terrain === undefined
+    ? undefined
+    : `/${environment.terrain.terrainFile}`;
 
 /** The asset-pack manifest of the sky's material list: `data/skies/sky_day.dml` is served as `sky_day.json`. */
 export const skyManifestRoute = (sky: Pick<SkyDesc, 'materialList'>) =>

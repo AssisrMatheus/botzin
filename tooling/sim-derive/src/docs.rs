@@ -38,6 +38,40 @@ pub enum DeriveError {
         /// Why.
         error: InteriorDeriveError,
     },
+    /// Terrain bytes do not match whether the map has a terrain block (T-239).
+    #[error("terrain for map {map}: {detail}")]
+    TerrainPresence {
+        /// The map id.
+        map: String,
+        /// Why the terrain bytes were rejected.
+        detail: &'static str,
+    },
+}
+
+/// Whether `map_id` in `content` has a terrain block (`terrain` and `terrainFile` both present); `false` for an
+/// interior-only map where both are omitted (T-239).
+///
+/// # Errors
+///
+/// [`DeriveError::Content`] when `content` is not JSON, `map_id` is absent, or only one of `terrain` /
+/// `terrainFile` is present.
+pub fn map_has_terrain(content: &[u8], map_id: &str) -> Result<bool, DeriveError> {
+    let json: serde_json::Value =
+        serde_json::from_slice(content).map_err(|error| DeriveError::Content(error.to_string()))?;
+    let map = json
+        .get("maps")
+        .and_then(|maps| maps.get(map_id))
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| DeriveError::Content(format!("unknown map {map_id}")))?;
+    let has_terrain = map.get("terrain").is_some_and(|value| !value.is_null());
+    let has_file = map.get("terrainFile").is_some_and(|value| !value.is_null());
+
+    if has_terrain != has_file {
+        return Err(DeriveError::Content(format!(
+            "map {map_id} has inconsistent terrain and terrainFile"
+        )));
+    }
+    Ok(has_terrain)
 }
 
 /// True for a blob key that names an interior (`buildings/platform/platform.dif`); the shapes are `.dts`.
@@ -197,11 +231,19 @@ pub fn decode_blob(blob: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
 
 /// Derives every document of a match and the manifest that maps the originals' hashes to them.
 ///
+/// An empty `originals.terrain` is preserved as an empty `terrain.ter` for interior-only maps (T-239); callers with a
+/// map id should use [`derive_for_map`] so empty bytes are refused for terrain maps and non-empty bytes are refused for
+/// interior-only maps.
+///
 /// # Errors
 ///
 /// [`DeriveError`] for the first document that does not reduce.
 pub fn derive(originals: &Originals) -> Result<Derived, DeriveError> {
-    let terrain = derive_terrain(&originals.terrain)?;
+    let terrain = if originals.terrain.is_empty() {
+        Vec::new()
+    } else {
+        derive_terrain(&originals.terrain)?
+    };
     let reduced = originals
         .shapes
         .iter()
@@ -244,4 +286,29 @@ pub fn derive(originals: &Originals) -> Result<Derived, DeriveError> {
         terrain,
         shapes,
     })
+}
+
+/// [`derive()`] with a map-level check that terrain bytes are non-empty if and only if `map_id` has a terrain block
+/// (T-239).
+///
+/// # Errors
+///
+/// [`DeriveError::TerrainPresence`] when `originals.terrain` disagrees with [`map_has_terrain`], or any error of
+/// [`derive()`].
+pub fn derive_for_map(originals: &Originals, map_id: &str) -> Result<Derived, DeriveError> {
+    let has_terrain = map_has_terrain(&originals.content, map_id)?;
+
+    if has_terrain && originals.terrain.is_empty() {
+        return Err(DeriveError::TerrainPresence {
+            map: map_id.to_owned(),
+            detail: "empty terrain bytes for terrain map",
+        });
+    }
+    if !has_terrain && !originals.terrain.is_empty() {
+        return Err(DeriveError::TerrainPresence {
+            map: map_id.to_owned(),
+            detail: "non-empty terrain bytes for interior-only map",
+        });
+    }
+    derive(originals)
 }

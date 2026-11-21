@@ -87,12 +87,13 @@ export const readKitFrame = async (
     scene.background = environment.background;
     scene.add(
       ...lighting.objects,
-      terrain.mesh,
+      ...(terrain === undefined ? [] : [terrain.mesh]),
       statics.group,
       interiors.group,
       ...environment.objects
     );
-    lighting.register(terrain.mesh, { cast: true, receive: true });
+    if (terrain !== undefined)
+      lighting.register(terrain.mesh, { cast: true, receive: true });
     lighting.register(statics.group, { cast: true, receive: true });
     camera.updateMatrixWorld(true);
     world.update(camera, inputs.clock, inputs.view);

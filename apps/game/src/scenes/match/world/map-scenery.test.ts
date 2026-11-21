@@ -308,7 +308,7 @@ describe.skipIf(!existsSync(ICELAND))('iceland reads from the content', () => {
             rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
           })
         },
-        outdoor: { clips: [], model: model() }
+        shapes: new Map([['scene/outdoor.dts', { clips: [], model: model() }]])
       },
       scenery
     );
@@ -467,7 +467,7 @@ describe('world_3 scenery (T-236)', () => {
           shape: { clips: [ambient], model: model() },
           threads: ['ambient']
         })),
-        outdoor: { clips: [], model: model() }
+        shapes: new Map([['scene/outdoor.dts', { clips: [], model: model() }]])
       },
       whales
     );

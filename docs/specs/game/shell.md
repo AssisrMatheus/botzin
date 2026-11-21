@@ -265,7 +265,7 @@ under Wayland; `BOTZIN_HEADLESS` keeps the caller's display.
 
 ## Simulation loop
 
-In development the match reads `content.json`, the heights-only `terrain.ter`, and `shapes.blob` from
+In development the match reads `content.json`, the simulation's `terrain.ter`, and `shapes.blob` from
 `/__dev/sim/dev/<map>/`. Generate each map's documents with `sim-derive derive` into `work/sim/dev/<map>/`
 ([tool options](../../../tooling/index.md#sim-derive)). The simulation receives these documents; terrain geometry and
 LOD use the same derived terrain, while the renderer reads the original terrain separately for its material layers.
@@ -273,7 +273,7 @@ LOD use the same derived terrain, while the renderer reads the original terrain 
 match's `resolve` accepts `dev` or a dated version, and `loadSimFiles(map, sim)` loads the working tree's files for `dev`
 and, for a released version, the sim base's `release.json` and its listed files, each hashed before use (versions.md,
 "Integrity"). The terrain module and the environment's terrain file still come from the dev routes (client code and
-renderer assets).
+renderer assets). A map without a terrain block supplies a zero-byte terrain document. The shell skips the terrain module and materials for that map.
 
 `?match` (dev only, see below) replaces the demo scene with one local match: world_1, two `Bot01Shape` bots on opposite
 teams with `SingleCannon`, hot-seat in one browser, no network (T-060 adds it). The shell runs the Rust simulation in

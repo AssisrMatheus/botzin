@@ -186,6 +186,7 @@ pub fn trace_path_end(
     let Some(shot) = launch(content, state) else {
         return 0;
     };
+    let map = content.maps.get(&state.map_id);
     let mut flying = shot.start;
     let mut last_sample = flying.position;
     let mut total = 0.0_f32;
@@ -202,8 +203,15 @@ pub fn trace_path_end(
             step = shot.lifetime.wrapping_sub(32);
         }
         let previous = flying.position;
+        // `bin:0x4e81c8` queries `WaterObjectType | PhysicalZoneObjectType` (`0x800010`) and `bin:0x4e70b0` multiplies
+        // the step's gravity scale by each active overlapping `PhysicalZone::mGravityMod` (`bin:0x4e7aed`, T-239).
+        let mut environment = shot.environment;
 
-        flying = ballistic_tick(flying, shot.environment);
+        if let Some(map) = map {
+            environment.gravity_scale =
+                crate::hazard::physical_zone_gravity_mod(map, flying.position);
+        }
+        flying = ballistic_tick(flying, environment);
         let chord = length(difference(flying.position, last_sample));
 
         if chord > sample_threshold(count) {

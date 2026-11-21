@@ -77,7 +77,7 @@ fn map(pack: &ContentPack) -> Check<&MapDef> {
 
 /// The parsed `swamp.ter` (`maps.swamp.terrainFile`, `M:61 terrainFile = "./swamp.ter"`).
 fn ter(pack: &ContentPack) -> Check<botzin_terrain::Terrain> {
-    let file = &map(pack)?.terrain_file;
+    let file = map(pack)?.terrain_file.as_deref().ok_or("no terrainFile")?;
     let bytes = fs::read(root().join("work/assets/data/missions").join(file))?;
 
     Ok(botzin_terrain::parse(&bytes)?)
@@ -222,17 +222,18 @@ fn ground_heights_are_the_ter_samples_over_the_mission_area() -> Check<()> {
     let block = mission_object(&mission()?, "TerrainBlock(Terrain)")?;
     let area = mission_object(&mission()?, "MissionArea(MissionArea)")?;
 
-    assert_eq!(floats(&block, "position")?, map.terrain.position.to_vec());
+    let terrain_def = map.terrain.as_ref().ok_or("no terrain")?;
+    assert_eq!(floats(&block, "position")?, terrain_def.position.to_vec());
     assert_eq!(
         floats(&block, "squareSize")?,
-        vec![f32::from(map.terrain.square_size)]
+        vec![f32::from(terrain_def.square_size)]
     );
     assert_eq!(floats(&area, "Area")?, map.mission_area.area.to_vec());
-    assert_eq!(map.terrain_file, "swamp.ter");
+    assert_eq!(map.terrain_file.as_deref(), Some("swamp.ter"));
     let parsed = ter(&pack)?;
     let world = terrain(&pack)?;
-    let [origin_x, origin_y, _] = map.terrain.position;
-    let size = f32::from(map.terrain.square_size);
+    let [origin_x, origin_y, _] = terrain_def.position;
+    let size = f32::from(terrain_def.square_size);
     let [area_x, area_y, width, height] = map.mission_area.area;
     let first = |start: f32, origin: f32| (start - origin) / size;
     let (columns, rows) = (40_u16, 46_u16);
@@ -290,15 +291,16 @@ fn the_empty_square_is_a_hole() -> Check<()> {
     let pack = content()?;
     let map = map(&pack)?;
     let world = terrain(&pack)?;
-    let [origin_x, origin_y, _] = map.terrain.position;
-    let size = f32::from(map.terrain.square_size);
+    let terrain_def = map.terrain.as_ref().ok_or("no terrain")?;
+    let [origin_x, origin_y, _] = terrain_def.position;
+    let size = f32::from(terrain_def.square_size);
     let mut holes = 0;
 
     assert_eq!(
-        map.terrain.empty_squares,
+        terrain_def.empty_squares,
         [99_744, 443_522, 443_778, 444_034]
     );
-    for run in &map.terrain.empty_squares {
+    for run in &terrain_def.empty_squares {
         let (offset, count) = (run & 0xffff, run >> 16);
 
         for square in offset..offset + count {
@@ -471,7 +473,9 @@ fn a_bot_standing_in_the_swamp_water_is_in_liquid_and_unharmed() -> Check<()> {
                 area_y + f32::from(j) * 8.0 + 4.0,
             );
 
-            if let Some(ground) = world.terrain().ground_height(x, y)
+            if let Some(ground) = world
+                .terrain()
+                .and_then(|terrain| terrain.ground_height(x, y))
                 && lake.is_none_or(|(_, _, lowest)| ground < lowest)
             {
                 lake = Some((x, y, ground));
@@ -978,6 +982,7 @@ fn rule() -> Check<Rule> {
 fn a_strike_ends_on_the_bot_the_turn_client_controls() -> Check<()> {
     let pack = content()?;
     let world = world(&pack)?;
+    let terrain = world.terrain().ok_or("swamp has no terrain")?;
     let rule = rule()?;
     let seed = [31_u32, 32];
     let (mut state, _) = start_match(&pack, &world, &config(seed), &clients())?;
@@ -1021,7 +1026,7 @@ fn a_strike_ends_on_the_bot_the_turn_client_controls() -> Check<()> {
         .bounding_box[2];
     let index = 0_u32;
     let [px, py] = server_point(seed, index, &rule);
-    let floor = world.terrain().ground_height(px, py).unwrap_or(0.0);
+    let floor = terrain.ground_height(px, py).unwrap_or(0.0);
     let place = |state: &mut MatchState, id: u32, x: f32, y: f32, z: f32| {
         if let Some(bot) = state.bots.iter_mut().find(|bot| bot.id == id) {
             bot.position = [x, y, z];

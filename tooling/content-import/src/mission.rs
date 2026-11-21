@@ -9,8 +9,8 @@
 //! by data and nothing here names a map.
 
 use botzin_game_schema::content::{
-    InteriorInstance, KillVolume, MapDef, MissionArea, ShapeReplicator, SpawnSphere, TerrainDef,
-    TsStatic, WaterBlock,
+    InteriorInstance, KillVolume, MapDef, MissionArea, PhysicalZone, ShapeReplicator, SpawnSphere,
+    TerrainDef, TsStatic, WaterBlock,
 };
 
 use crate::Importer;
@@ -85,8 +85,7 @@ pub fn stems(list_text: &str) -> Result<Vec<String>, ImportError> {
 ///
 /// # Errors
 ///
-/// [`ImportError::NoTerrain`] for a mission with no `TerrainBlock` (`world_2`); otherwise if the mission list or the
-/// mission file lacks a value.
+/// If the mission list or the mission file lacks a required value.
 pub fn map(imp: &mut Importer<'_>, stem: &str) -> Result<MapDef, ImportError> {
     let base = format!("/maps/{stem}");
     let list_text = imp.sources.text(LIST)?;
@@ -157,10 +156,18 @@ pub fn map(imp: &mut Importer<'_>, stem: &str) -> Result<MapDef, ImportError> {
         .field("noWind")
         .map(|_| sky.number("noWind"))
         .transpose()?;
-    let block = terrain_block(root, stem)?;
-    let terrain = block.text("terrainFile")?;
-    imp.record(&format!("{base}/terrainFile"), &terrain);
-    let placement = terrain_def(imp, &base, block)?;
+    let (terrain_file, terrain) = match terrain_block(root) {
+        Some(block) => {
+            let file = block.text("terrainFile")?;
+            imp.record(&format!("{base}/terrainFile"), &file);
+            let placement = terrain_def(imp, &base, block)?;
+            (
+                Some(file.value.trim_start_matches("./").to_owned()),
+                Some(placement),
+            )
+        }
+        None => (None, None),
+    };
     Ok(MapDef {
         list_index: int(&list_index)?,
         db_index: int(&db_index)?,
@@ -168,8 +175,8 @@ pub fn map(imp: &mut Importer<'_>, stem: &str) -> Result<MapDef, ImportError> {
         generation: int(&generation)?,
         mission_type: None,
         mission_area: area,
-        terrain_file: terrain.value.trim_start_matches("./").to_owned(),
-        terrain: placement,
+        terrain_file,
+        terrain,
         sky_wind: vec3(&wind)?,
         no_wind: no_wind.is_some_and(|f| flag(f.value)),
         use_cataclysm: cataclysm.is_some_and(|f| flag(f.value)),
@@ -179,6 +186,7 @@ pub fn map(imp: &mut Importer<'_>, stem: &str) -> Result<MapDef, ImportError> {
         statics: statics(imp, &base, root)?,
         interiors: interiors(imp, &base, root)?,
         replicators: replicators(imp, &base, root)?,
+        physical_zones: physical_zones(imp, &base, root)?,
     })
 }
 
@@ -187,19 +195,11 @@ pub(crate) fn mission_path(stem: &str) -> String {
     format!("{MISSIONS}{stem}.mis")
 }
 
-/// The mission's `TerrainBlock`.
-///
-/// # Errors
-///
-/// [`ImportError::NoTerrain`] when there is none: `world_2` is an interior-only mission (`world_2.mis` has an
-/// `InteriorInstance` and no terrain), which the simulation cannot load until T-239.
-pub(crate) fn terrain_block<'a>(root: &'a Block, stem: &str) -> Result<&'a Block, ImportError> {
+/// The mission's `TerrainBlock`, or `None` for an interior-only mission (`world_2`, T-239).
+pub(crate) fn terrain_block(root: &Block) -> Option<&Block> {
     root.descendants()
         .into_iter()
         .find(|b| b.class == "TerrainBlock")
-        .ok_or_else(|| ImportError::NoTerrain {
-            stem: stem.to_owned(),
-        })
 }
 
 /// The `TerrainBlock`'s `squareSize`, `position` and optional `emptySquares`: the placement the `.ter` file does not
@@ -658,4 +658,80 @@ fn replicator(
         statics_before: before.0,
         interiors_before: before.1,
     })
+}
+
+/// Why a missing `PhysicalZone` modifier field takes its default (`PhysicalZone::PhysicalZone`, `bin:0x49d500`).
+const PHYSICAL_ZONE_DEFAULT_WHY: &str = "PhysicalZone constructor default (bin:0x49d532..0x49d565: velocityMod 1, gravityMod 1, appliedForce 0 0 0)";
+
+/// The `PhysicalZone` volumes, in file order (T-239): low-gravity and force volumes read by
+/// `ShapeBase::physicalZoneFind` (`bin:0x4c2c50`) and `GuiTrajectoryHud` (`bin:0x4e70b0`). Nothing is map-specific.
+fn physical_zones(
+    imp: &mut Importer<'_>,
+    base: &str,
+    root: &Block,
+) -> Result<Vec<PhysicalZone>, ImportError> {
+    let mut zones = Vec::new();
+    for block in root
+        .descendants()
+        .into_iter()
+        .filter(|b| b.class == "PhysicalZone")
+    {
+        let at = format!("{base}/physicalZones/{}", zones.len());
+        if block.name.is_some() {
+            imp.record_line(&format!("{at}/name"), &block.path, block.line);
+        }
+        let position = block.numbers("position", 3)?;
+        let rotation = block.numbers("rotation", 4)?;
+        let scale = block.numbers("scale", 3)?;
+        let polyhedron = block.numbers("polyhedron", 12)?;
+        imp.record(&format!("{at}/position"), &position);
+        imp.record(&format!("{at}/rotation"), &rotation);
+        imp.record(&format!("{at}/scale"), &scale);
+        imp.record(&format!("{at}/polyhedron"), &polyhedron);
+        let [rx, ry, rz, angle] = <[f64; 4]>::try_from(rotation.value.as_slice())
+            .map_err(|_| ImportError::Inconsistent("rotation is not four numbers".to_owned()))?;
+        let corner = |i: usize| -> Result<[f32; 3], ImportError> {
+            let part = polyhedron.value.get(i * 3..i * 3 + 3).unwrap_or_default();
+            vec3(&Found {
+                value: part.to_vec(),
+                path: polyhedron.path.clone(),
+                line: polyhedron.line,
+            })
+        };
+        let velocity_mod = if block.field("velocityMod").is_some() {
+            let found = block.number("velocityMod")?;
+            imp.record(&format!("{at}/velocityMod"), &found);
+            to_f32(found.value)
+        } else {
+            imp.record_constant(&format!("{at}/velocityMod"), PHYSICAL_ZONE_DEFAULT_WHY);
+            1.0
+        };
+        let gravity_mod = if block.field("gravityMod").is_some() {
+            let found = block.number("gravityMod")?;
+            imp.record(&format!("{at}/gravityMod"), &found);
+            to_f32(found.value)
+        } else {
+            imp.record_constant(&format!("{at}/gravityMod"), PHYSICAL_ZONE_DEFAULT_WHY);
+            1.0
+        };
+        let applied_force = if block.field("appliedForce").is_some() {
+            let found = block.numbers("appliedForce", 3)?;
+            imp.record(&format!("{at}/appliedForce"), &found);
+            vec3(&found)?
+        } else {
+            imp.record_constant(&format!("{at}/appliedForce"), PHYSICAL_ZONE_DEFAULT_WHY);
+            [0.0; 3]
+        };
+        zones.push(PhysicalZone {
+            name: block.name.clone(),
+            position: vec3(&position)?,
+            rotation: [to_f32(rx), to_f32(ry), to_f32(rz), to_f32(angle)],
+            scale: vec3(&scale)?,
+            polyhedron: [corner(0)?, corner(1)?, corner(2)?, corner(3)?],
+            velocity_mod,
+            gravity_mod,
+            applied_force,
+        });
+    }
+    Ok(zones)
 }

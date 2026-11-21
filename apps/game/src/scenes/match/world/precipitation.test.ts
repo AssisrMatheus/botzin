@@ -211,6 +211,8 @@ describe('the drops as drawn', () => {
   test('one instanced draw of 1500 drops, a node material the Classic audit accepts, client only', () => {
     const environment = readMapEnvironment(content, 'iceland');
     if (environment instanceof Error) throw environment;
+    if (environment.terrain === undefined)
+      throw new Error('iceland has no terrain');
     const drops = createPrecipitation(
       rule,
       new Texture(),

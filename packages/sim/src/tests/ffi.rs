@@ -889,3 +889,44 @@ fn the_frame_at_cell_matches_the_by_value_frame() {
     // SAFETY: the handle came from `Box::into_raw` above and is not used afterwards.
     drop(unsafe { Box::from_raw(by_cell.cast::<Session>()) });
 }
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-239: terrain maps reject empty terrain bytes (`TERRAIN` = 3); interior-only maps accept empty terrain bytes with
+/// no fictitious terrain collision, reject non-empty terrain bytes (`TERRAIN` = 3), and report misses for terrain-only
+/// ray casts.
+fn interior_only_session_enforces_terrain_presence_and_has_no_fictitious_terrain() {
+    let terrain = flat_terrain();
+    let space_setup = SETUP.replace("world_1", "world_2");
+
+    // Terrain map rejects empty terrain bytes.
+    assert_eq!(
+        Session::create(CONTENT.as_bytes(), b"", SETUP.as_bytes()).error(),
+        3
+    );
+    // Interior-only map rejects non-empty terrain bytes (even a valid `.ter`).
+    assert_eq!(
+        Session::create(CONTENT.as_bytes(), &terrain, space_setup.as_bytes()).error(),
+        3
+    );
+    // Interior-only map accepts empty terrain bytes with no fictitious terrain surface.
+    let mut space = Session::create(CONTENT.as_bytes(), b"", space_setup.as_bytes());
+
+    assert_eq!(space.error(), 0);
+    assert!(
+        (space.cast_terrain_ray([-480.0, 0.0, 200.0], [-480.0, 0.0, -200.0]) + 1.0).abs()
+            < f32::EPSILON
+    );
+    assert!(
+        space
+            .cast_terrain_ray_normal([-480.0, 0.0, 200.0], [-480.0, 0.0, -200.0], 2)
+            .abs()
+            < f32::EPSILON
+    );
+    assert!(
+        (space.cast_ray([-480.0, 0.0, 200.0], [-480.0, 0.0, -200.0]) + 1.0).abs() < f32::EPSILON,
+        "without shapes blob or terrain there is no fictitious surface"
+    );
+    assert_eq!(space.step(&[]), 0);
+    assert_eq!(space.snapshot(0.0), 0);
+}

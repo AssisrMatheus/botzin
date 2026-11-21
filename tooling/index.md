@@ -512,11 +512,12 @@ Gates: `pnpm --filter @botzin/release lint|typecheck|test`.
 
 ### sim-derive
 
-`pnpm --filter @botzin/sim-derive start derive --content <json> --terrain <.ter> --shapes-dir <dir> [--interiors-dir <dir>] --out <dir> [--map world_1]` and
+`pnpm --filter @botzin/sim-derive start derive --content <json> [--terrain <.ter>] --shapes-dir <dir> [--interiors-dir <dir>] --out <dir> [--map world_1]` and
 `pnpm --filter @botzin/sim-derive start fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>] [--map world_1]`
 
 `--map` is the content's map id (the mission stem): whose statics' shapes are read and, for `fixtures`, the `mapId` of the
-recorded match's setup (T-191; `world_1` replays are byte for byte what they were before the option). Any content map works (T-224 ran `derive` on the nine terrain missions, `Islands` and `deadcolony`'s `Rubble/` shape included); `world_1` is only the default.
+recorded match's setup. Maps with a terrain block require `--terrain`. Omit it for interior-only maps such as `world_2`,
+which write and hash an empty `terrain.ter` document. The default map is `world_1`.
 
 `derive` writes the data the re-simulating validator holds (INV-NET-010) into `--out` (`manifest.json`, `content.json`,
 `terrain.ter`, `shapes.blob`): the terrain with only its heights, each static's DTS with only its `Collision-N` meshes, the content pack
@@ -551,13 +552,15 @@ the tick (`bin:0x72132c`, `0x721020`) and gravity (`bin:0x7228a8`) are read from
 are declared, not read: the MVP selection (`Bot01Shape`, `AssaultRifle`, `SingleCannon`), a field the source
 leaves out (it takes the engine's default), and `HYPOTHESIS` constants naming their task (`assumedCoverage`, T-038).
 Schema v5 (T-221) adds, per map, `environments.<map>.track` (`MissionInfo.track`) and the `AudioProfile` datablocks the `AudioEmitter`s name (`base/server/audioProfiles.cs`), so the port plays each mission's own music and emitters from the pack.
-Schema v6 (T-224): the maps are every entry of `MissionList` (`base/missionList.cs`; the nine terrain missions, no list of map names in the tool); a mission with no
-`TerrainBlock` (`world_2`) is refused with an error naming T-239 and listed as `refused <stem>` in the report and in `facts`. `emptySquares` is optional (absent: no holes, `deadcolony`),
+Schema v6 (T-224) imports terrain maps from `MissionList` (`base/missionList.cs`). `emptySquares` is optional
+and defaults to no holes (`deadcolony`).
 `environments.<map>.terrainDetailTexture` is the `TerrainBlock.detailTexture` as written and absent when the mission sets none (`swamp`: no default is invented), a `KillTrigger` with no `damageType`
 (`Islands.mis:836`) reads the empty string, and `environments.<map>.datablocks` also holds the `LightningData`, `ParticleEmitterNodeData` / `ParticleEmitterData` / `ParticleData` chain, `ActorData` (with its emitters)
 and `StaticShapeData` the objects name (`base/server/{environment,chimneyfire,fxdata}.cs`), after the earlier `PrecipitationData` and `AudioProfile` entries.
 Schema v8 (T-228): each map with `InteriorInstance`s holds `maps.<map>.interiors[]` (`interior` = `interiorFile` without `~/data/interiors/`, `position`, `rotation`, `scale`, optional `name`; omitted for a map with none, so `world_1` and `iceland` are byte for byte as before).
 Schema v9 (T-230): each map with `fxShapeReplicator`s holds `maps.<map>.replicators[]` (every field `CreateShapes` reads, as the mission writes it: `shape` = `shapeFile` without `~/data/shapes/`, `seed`, `shapeCount`, `shapeRetries`, the radii, the `allowOn*` flags, `alignToTerrain`, `interactions`, the slope, scale and rotation ranges, `offsetZ`; plus `staticsBefore` and `interiorsBefore`, the `TSStatic` and `InteriorInstance` blocks before it in the file, which the server's placement sees; omitted when empty; a missing field is an error, no constructor default is guessed).
+Schema v10 (T-239) includes every mission in `MissionList`. An interior-only mission omits the terrain file and
+placement fields. Each `PhysicalZone` is imported with its authored polyhedron, placement and modifiers.
 Schema v7 (T-227): each `maps.<map>.water[]` block also holds `waveMagnitude` and `removeWetEdges` (`WaterBlock` fields; a missing field takes the stock constructor value 1.0 / false, recorded as a declared constant).
 `generate` writes the pack (default: the fixture; `--out` is refused outside `work/` unless it is the fixture, INV-ORIGINALS-002),
 then run `pnpm format`. `check` compares generated and committed JSON by value and lists every difference; `facts` prints one line per

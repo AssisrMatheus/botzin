@@ -40,14 +40,6 @@ pub enum ImportError {
         /// The operating-system error.
         source: std::io::Error,
     },
-    /// A mission file has no `TerrainBlock`; the simulation loads terrain only (`world_2`, T-239).
-    #[error(
-        "{stem}.mis has no TerrainBlock: the mission is interior-only and is not imported until T-239 (interior collision)"
-    )]
-    NoTerrain {
-        /// The mission stem.
-        stem: String,
-    },
     /// The generated content could not be serialised or the committed fixture parsed.
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),

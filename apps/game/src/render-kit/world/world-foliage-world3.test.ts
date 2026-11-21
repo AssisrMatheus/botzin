@@ -66,6 +66,8 @@ describe.skipIf(!present)("world_3's kelp placement", () => {
       );
 
       if (environment instanceof Error) throw environment;
+      if (environment.terrain === undefined)
+        throw new Error('world_3 has no terrain');
 
       const kelp = environment.foliage;
 

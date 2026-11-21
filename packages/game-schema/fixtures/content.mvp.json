@@ -3373,6 +3373,489 @@
       "terrainDetailTexture": "~/data/terrains/detail1",
       "track": "base/data/sound/bgm/world_1.ogg"
     },
+    "world_2": {
+      "datablocks": [
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioClosestLooping3d",
+            "fileName": "~/data/sound/levels/rockets_loop.ogg",
+            "preload": "0"
+          },
+          "name": "SFX_Rockets"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioClosestLooping3d",
+            "fileName": "~/data/sound/levels/datatransfer_loop.ogg",
+            "preload": "0"
+          },
+          "name": "SFX_DataTransfer"
+        },
+        {
+          "children": [],
+          "class": "AudioProfile",
+          "fields": {
+            "description": "AudioActorHalfLooping3d",
+            "fileName": "~/data/sound/levels/outdoor_loop.ogg",
+            "preload": "0",
+            "volume": "0.5"
+          },
+          "name": "SFX_Outdoor"
+        },
+        {
+          "children": [],
+          "class": "ParticleEmitterNodeData",
+          "fields": {
+            "timeMultiple": "1"
+          },
+          "name": "ExaustSmokeEmitterNode"
+        },
+        {
+          "children": [],
+          "class": "ParticleEmitterData",
+          "fields": {
+            "ejectionPeriodMS": "100",
+            "ejectionVelocity": "1",
+            "particles": "ExaustSmoke",
+            "periodVarianceMS": "0",
+            "thetaMax": "25",
+            "thetaMin": "0",
+            "velocityVariance": "0"
+          },
+          "name": "ExaustSmokeEmitter"
+        },
+        {
+          "children": [],
+          "class": "ParticleData",
+          "fields": {
+            "colors[\"0\"]": "0.2 0.3 1 0.7",
+            "colors[\"1\"]": "0.1 0.1 1 0.50",
+            "colors[\"2\"]": "0 0 1 0.0",
+            "dragCoeffiecient": "0",
+            "gravityCoefficient": "1",
+            "inheritedVelFactor": "0",
+            "lifetimeMS": "2500",
+            "lifetimeVarianceMS": "250",
+            "sizes[\"0\"]": "15",
+            "sizes[\"1\"]": "7",
+            "sizes[\"2\"]": "1",
+            "spinRandomMax": "0",
+            "spinRandomMin": "0",
+            "textureName": "~/data/shapes/particles/smoke",
+            "times[\"0\"]": "0",
+            "times[\"1\"]": "0.5",
+            "times[\"2\"]": "1",
+            "useInvAlpha": "0",
+            "windCoefficient": "1"
+          },
+          "name": "ExaustSmoke"
+        },
+        {
+          "children": [],
+          "class": "ActorData",
+          "fields": {
+            "category": "Actors",
+            "emitterNode[\"0\"]": "central_engine",
+            "emitterNode[\"1\"]": "left_engine",
+            "emitterNode[\"2\"]": "right_engine",
+            "emitter[\"0\"]": "DirigibleEmitter",
+            "emitter[\"1\"]": "DirigibleEmitter",
+            "emitter[\"2\"]": "DirigibleEmitter",
+            "shapeFile": "~/data/shapes/scene/dirigible.dts"
+          },
+          "name": "DirigibleActorData"
+        },
+        {
+          "children": [],
+          "class": "ParticleEmitterData",
+          "fields": {
+            "ejectionOffset": "1",
+            "ejectionPeriodMS": "3",
+            "ejectionVelocity": "0.1",
+            "particles": "DirigibleParticle",
+            "periodVarianceMS": "0",
+            "thetaMax": "90",
+            "thetaMin": "0",
+            "velocityVariance": "0.05"
+          },
+          "name": "DirigibleEmitter"
+        },
+        {
+          "children": [],
+          "class": "ParticleData",
+          "fields": {
+            "colors[\"0\"]": "0 0 0 1",
+            "colors[\"1\"]": "0.3 0.3 0.3 0.5",
+            "colors[\"2\"]": "0.3 0.3 0.8 0.1",
+            "colors[\"3\"]": "0.3 0.3 0.3 0",
+            "dragCoefficient": "0",
+            "gravityCoefficient": "0",
+            "inheritedVelFactor": "0",
+            "lifetimeMS": "3000",
+            "lifetimeVarianceMS": "10",
+            "sizes[\"0\"]": "1",
+            "sizes[\"1\"]": "1",
+            "sizes[\"2\"]": "0.5",
+            "sizes[\"3\"]": "0.1",
+            "spinRandomMax": "30",
+            "spinRandomMin": "-30.0",
+            "textureName": "~/data/shapes/particles/smoke2",
+            "times[\"0\"]": "0",
+            "times[\"1\"]": "0",
+            "times[\"2\"]": "0.5",
+            "times[\"3\"]": "1",
+            "useInvAlpha": "0",
+            "windCoefficient": "0"
+          },
+          "name": "DirigibleParticle"
+        },
+        {
+          "children": [],
+          "class": "StaticShapeData",
+          "fields": {
+            "category": "Misc",
+            "shapeFile": "~/data/shapes/scene/station_part1.dts"
+          },
+          "name": "station_part1"
+        },
+        {
+          "children": [],
+          "class": "StaticShapeData",
+          "fields": {
+            "category": "Misc",
+            "customAmbientLighting": "1.0 1.0 1.0",
+            "customAmbientSelfIllumination": "0",
+            "receiveLMLighting": "1",
+            "receiveSunLight": "1",
+            "shapeFile": "~/data/shapes/scene/outdoor.dts",
+            "useAdaptiveSelfIllumination": "0",
+            "useCustomAmbientLighting": "1"
+          },
+          "name": "outdoorflash"
+        }
+      ],
+      "objects": [
+        {
+          "children": [],
+          "class": "MissionArea",
+          "fields": {
+            "Area": "-644 -151 300 300",
+            "Texture": "base/data/textures/wire.png",
+            "bottom": "83",
+            "flightCeiling": "300",
+            "flightCeilingRange": "20",
+            "hardCeiling": "300"
+          },
+          "name": "MissionArea"
+        },
+        {
+          "children": [],
+          "class": "Sky",
+          "fields": {
+            "SkySolidColor": "0.547000 0.641000 0.789000 0.000000",
+            "cloudHeightPer[\"0\"]": "0",
+            "cloudHeightPer[\"1\"]": "0",
+            "cloudHeightPer[\"2\"]": "0",
+            "cloudSpeed1": "0",
+            "cloudSpeed2": "0",
+            "cloudSpeed3": "0",
+            "fogColor": "0.000000 0.000000 0.000000 1.000000",
+            "fogDistance": "5000",
+            "fogStorm1": "0",
+            "fogStorm2": "0",
+            "fogStorm3": "0",
+            "fogVolume1": "0 0 0",
+            "fogVolume2": "0 0 0",
+            "fogVolume3": "0 0 0",
+            "fogVolumeColor1": "128.000000 128.000000 128.000000 -222768174765569860000000000000000000000.000000",
+            "fogVolumeColor2": "128.000000 128.000000 128.000000 0.000000",
+            "fogVolumeColor3": "128.000000 128.000000 128.000000 -170698929442160050000000000000000000000.000000",
+            "materialList": "~/data/skies/sky_cosmo.dml",
+            "noRenderBans": "1",
+            "position": "336 136 100",
+            "renderBottomTexture": "1",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "useSkyTextures": "1",
+            "visibleDistance": "1500",
+            "windEffectPrecipitation": "1",
+            "windVelocity": "2.09925 -2.14316 0"
+          },
+          "name": "Sky"
+        },
+        {
+          "children": [],
+          "class": "Sun",
+          "fields": {
+            "ambient": "0.200000 0.200000 0.200000 1.000000",
+            "azimuth": "40",
+            "color": "0.800000 0.800000 0.800000 1.000000",
+            "direction": "0.57735 0.57735 -0.57735",
+            "elevation": "130",
+            "position": "0 0 0",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "StaticShape",
+          "fields": {
+            "dataBlock": "station_part1",
+            "initialDamage": "0",
+            "position": "-482.998 4.235 96.649",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "ParticleEmitterNode",
+          "fields": {
+            "dataBlock": "ExaustSmokeEmitterNode",
+            "emitter": "ExaustSmokeEmitter",
+            "position": "-484.016 -11.6392 64.738",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "velocity": "1"
+          },
+          "name": "exaust_1"
+        },
+        {
+          "children": [],
+          "class": "ParticleEmitterNode",
+          "fields": {
+            "dataBlock": "ExaustSmokeEmitterNode",
+            "emitter": "ExaustSmokeEmitter",
+            "position": "-471.229 11.627 66.573",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "velocity": "1"
+          },
+          "name": "exaust_2"
+        },
+        {
+          "children": [],
+          "class": "ParticleEmitterNode",
+          "fields": {
+            "dataBlock": "ExaustSmokeEmitterNode",
+            "emitter": "ExaustSmokeEmitter",
+            "position": "-496.544 12.277 65.486",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "velocity": "1"
+          },
+          "name": "exaust_3"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "80",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-483.829 1.9284 54.6911",
+            "profile": "SFX_Rockets",
+            "referenceDistance": "20",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "1"
+          },
+          "name": "SND_ROCKETS"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "0.5",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "45",
+            "maxLoopGap": "0",
+            "minDistance": "10",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-482.97 4.1393 94.705",
+            "profile": "SFX_DataTransfer",
+            "referenceDistance": "10",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "1"
+          },
+          "name": "SND_DataTransfer"
+        },
+        {
+          "children": [],
+          "class": "InteriorInstance",
+          "fields": {
+            "interiorFile": "~/data/interiors/spacemap.dif",
+            "position": "-481.096 3.70341 118.321",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "showTerrainInside": "0"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "sgUniversalStaticLight",
+          "fields": {
+            "Enable": "1",
+            "IconSize": "1",
+            "ParticleColorAttenuation": "1",
+            "position": "-505.593 -177.913 167.321",
+            "rotation": "0.0346404 -0.0360258 -0.99875 88.8801",
+            "scale": "1 1 1"
+          },
+          "name": "light"
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "class": "MoviePivot",
+              "fields": {
+                "position": "-355.685 3.20746 146.544",
+                "rotation": "1 0 0 0",
+                "scale": "1 1 1"
+              },
+              "name": null
+            },
+            {
+              "children": [],
+              "class": "Actor",
+              "fields": {
+                "cyclic": "1",
+                "dataBlock": "DirigibleActorData",
+                "id": "2",
+                "initialDamage": "0",
+                "length": "1200",
+                "position": "-592.374 21.7683 151.788",
+                "rotation": "0 0 1 195.127",
+                "scale": "1 1 1"
+              },
+              "name": null
+            }
+          ],
+          "class": "Movie",
+          "fields": {
+            "autoPlay": "1",
+            "fileName": "base/data/movies/dirigible1.mv"
+          },
+          "name": "dirigible1"
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "80",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-338.465 2.532 165.93",
+            "profile": "SFX_Outdoor",
+            "referenceDistance": "25",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_OUTDOOR"
+        },
+        {
+          "children": [],
+          "class": "StaticShape",
+          "fields": {
+            "dataBlock": "outdoorflash",
+            "initialDamage": "0",
+            "position": "-339.773 2.08148 162",
+            "rotation": "0 0 -1 90",
+            "scale": "1 1 1"
+          },
+          "name": null
+        },
+        {
+          "children": [],
+          "class": "AudioEmitter",
+          "fields": {
+            "coneInsideAngle": "360",
+            "coneOutsideAngle": "360",
+            "coneOutsideVolume": "1",
+            "coneVector": "0 0 1",
+            "is3D": "1",
+            "isLooping": "1",
+            "isStreaming": "0",
+            "loopCount": "-1",
+            "maxDistance": "75",
+            "maxLoopGap": "0",
+            "minDistance": "20",
+            "minLoopGap": "0",
+            "muteAtMaxDistance": "1",
+            "outsideAmbient": "1",
+            "position": "-613.995 0.986996 165.085",
+            "profile": "SFX_Outdoor",
+            "referenceDistance": "25",
+            "rotation": "1 0 0 0",
+            "scale": "1 1 1",
+            "type": "2",
+            "useProfileDescription": "0",
+            "volume": "0.5"
+          },
+          "name": "SND_OUTDOOR"
+        },
+        {
+          "children": [],
+          "class": "StaticShape",
+          "fields": {
+            "dataBlock": "outdoorflash",
+            "initialDamage": "0",
+            "position": "-613.188 1.13389 162",
+            "rotation": "0 0 1 90",
+            "scale": "1 1 1"
+          },
+          "name": null
+        }
+      ],
+      "track": "base/data/sound/bgm/world_2.ogg"
+    },
     "world_3": {
       "datablocks": [
         {
@@ -7617,6 +8100,418 @@
         }
       ]
     },
+    "world_2": {
+      "dbIndex": 2,
+      "generation": 1,
+      "interiors": [
+        {
+          "interior": "spacemap.dif",
+          "name": null,
+          "position": [-481.096, 3.70341, 118.321],
+          "rotation": [1, 0, 0, 0],
+          "scale": [1, 1, 1]
+        }
+      ],
+      "killVolumes": [
+        {
+          "damageType": "DeepSpace",
+          "polyhedron": [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, -1, 0],
+            [0, 0, 1]
+          ],
+          "position": [-955.088, 503.997, 73.8207],
+          "scale": [1000, 1000, 20]
+        }
+      ],
+      "listIndex": 1,
+      "missionArea": {
+        "area": [-644, -151, 300, 300],
+        "bottom": 83,
+        "flightCeiling": 300,
+        "flightCeilingRange": 20,
+        "hardCeiling": 300
+      },
+      "missionType": null,
+      "nameKey": "Map_SpaceWorld_name",
+      "noWind": false,
+      "physicalZones": [
+        {
+          "appliedForce": [0, 0, 0],
+          "gravityMod": 0.4,
+          "name": null,
+          "polyhedron": [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, -1, 0],
+            [0, 0, 1]
+          ],
+          "position": [-754, 273.4, -158.2],
+          "rotation": [1, 0, 0, 0],
+          "scale": [600, 600, 600],
+          "velocityMod": 1
+        }
+      ],
+      "skyWind": [2.09925, -2.14316, 0],
+      "spawns": [
+        {
+          "name": "spawnpoit_1",
+          "position": [-385.28, -54.1633, 119.026],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_2",
+          "position": [-400.198, -62.235, 119.649],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_3",
+          "position": [-421.128, -60.4133, 119.46],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_4",
+          "position": [-439.351, -61.2228, 119.344],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_5",
+          "position": [-458.195, -61.851, 120.138],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_6",
+          "position": [-498.242, -61.439, 120.699],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_7",
+          "position": [-518.297, -60.8108, 121.021],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_8",
+          "position": [-539.821, -61.0102, 122.021],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_9",
+          "position": [-561.289, -61.582, 120.744],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_10",
+          "position": [-575.323, -54.8426, 119.421],
+          "radius": 2,
+          "team": 1
+        },
+        {
+          "name": "spawnpoit_11",
+          "position": [-575.65, 61.513, 119.621],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_12",
+          "position": [-561.238, 68.9711, 118.944],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_13",
+          "position": [-548.111, 68.0037, 119.305],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_14",
+          "position": [-525.074, 69.5096, 121.544],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_15",
+          "position": [-507.43, 68.6442, 121.144],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_16",
+          "position": [-455.515, 71.4102, 120.344],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_17",
+          "position": [-442.167, 68.9465, 120.86],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_18",
+          "position": [-423.683, 68.6267, 119.26],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_19",
+          "position": [-401.156, 68.2633, 121.221],
+          "radius": 2,
+          "team": 2
+        },
+        {
+          "name": "spawnpoit_20",
+          "position": [-385.34, 58.1186, 122.421],
+          "radius": 2,
+          "team": 2
+        }
+      ],
+      "statics": [
+        {
+          "name": "block_01",
+          "position": [-421.078, -33.7635, 131.056],
+          "rotation": [0, 0, -1, 0.755884],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_02",
+          "position": [-413.726, -20.4433, 130.941],
+          "rotation": [0, 0, -1, 90.8927],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_03",
+          "position": [-413.988, -3.64535, 130.941],
+          "rotation": [0, 0, -1, 90.8927],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_04",
+          "position": [-413.399, 25.4207, 132.056],
+          "rotation": [0, 0, -1, 90.8927],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_05",
+          "position": [-535.068, -35.2674, 131.056],
+          "rotation": [0, 0, -1, 0.755884],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_07",
+          "position": [-548.501, 26.5405, 131.54],
+          "rotation": [0, 0, 1, 90.1619],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_08",
+          "position": [-548.557, 6.74074, 131.54],
+          "rotation": [0, 0, 1, 90.1619],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_09",
+          "position": [-548.648, -25.8591, 131.54],
+          "rotation": [0, 0, 1, 90.1619],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_10",
+          "position": [-461.474, -34.2965, 131.056],
+          "rotation": [0, 0, -1, 0.755884],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_12",
+          "position": [-424.057, 41.1566, 131.54],
+          "rotation": [0, 0, 1, 179.726],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_13",
+          "position": [-457.657, 40.9956, 131.54],
+          "rotation": [0, 0, 1, 179.726],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_14",
+          "position": [-538.056, 40.6111, 131.54],
+          "rotation": [0, 0, 1, 179.726],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_15",
+          "position": [-443.594, 6.15377, 149.94],
+          "rotation": [0, 0, -1, 90.8927],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_16",
+          "position": [-485.966, 8.07031, 149.94],
+          "rotation": [0, 0, 1, 89.589],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_17",
+          "position": [-464.81, -5.07131, 149.94],
+          "rotation": [0, 0, -1, 0.362616],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_18",
+          "position": [-464.618, 19.504, 149.94],
+          "rotation": [0, 0, 1, 180.116],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_19",
+          "position": [-412.983, 72.8554, 114.28],
+          "rotation": [0.00016673, 0.164252, 0.986418, 180.115],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_20",
+          "position": [-441.983, 72.9144, 114.28],
+          "rotation": [0.00016673, 0.164252, 0.986418, 180.115],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_21",
+          "position": [-474.583, 72.9808, 114.28],
+          "rotation": [0.00016673, 0.164252, 0.986418, 180.115],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_22",
+          "position": [-510.383, 73.0536, 114.28],
+          "rotation": [0.00016673, 0.164252, 0.986418, 180.115],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_23",
+          "position": [-549.783, 73.1338, 114.28],
+          "rotation": [0.00016673, 0.164252, 0.986418, 180.115],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_24",
+          "position": [-546.898, -65.7578, 114.437],
+          "rotation": [-0.999999, 0.000218695, 0.00132609, 18.9076],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_25",
+          "position": [-517.898, -65.7705, 114.437],
+          "rotation": [-0.999999, 0.000218695, 0.00132609, 18.9076],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_26",
+          "position": [-485.298, -65.785, 114.437],
+          "rotation": [-0.999999, 0.000218695, 0.00132609, 18.9076],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_27",
+          "position": [-449.498, -65.8009, 114.437],
+          "rotation": [-0.999999, 0.000218695, 0.00132609, 18.9076],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_28",
+          "position": [-410.098, -65.8184, 114.437],
+          "rotation": [-0.999999, 0.000218695, 0.00132609, 18.9076],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_29",
+          "position": [-579.589, 37.1933, 114.419],
+          "rotation": [-0.158514, 0.162175, 0.973947, 92.8196],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_30",
+          "position": [-580.333, 4.60147, 114.419],
+          "rotation": [-0.158514, 0.162175, 0.973947, 92.8196],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_31",
+          "position": [-581.15, -31.1893, 114.419],
+          "rotation": [-0.158514, 0.162175, 0.973947, 92.8196],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_32",
+          "position": [-381.463, 36.215, 114.512],
+          "rotation": [-0.162275, -0.162074, -0.973344, 91.4769],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_33",
+          "position": [-381.505, 2.21485, 114.512],
+          "rotation": [-0.162275, -0.162074, -0.973344, 91.4769],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": "block_34",
+          "position": [-381.549, -33.3851, 114.512],
+          "rotation": [-0.162275, -0.162074, -0.973344, 91.4769],
+          "scale": [1.5, 1, 1],
+          "shape": "scene/station_blocks.dts"
+        },
+        {
+          "name": null,
+          "position": [-482.998, 4.235, 96.649],
+          "rotation": [1, 0, 0, 0],
+          "scale": [1, 1, 1],
+          "shape": "scene/station_part.dts"
+        }
+      ],
+      "useCataclysm": false,
+      "water": []
+    },
     "world_3": {
       "dbIndex": 3,
       "generation": 1,
@@ -8465,7 +9360,7 @@
       "minSpeed": 1
     }
   },
-  "schemaVersion": 9,
+  "schemaVersion": 10,
   "weapons": {
     "AssaultRifle": {
       "ammo": {

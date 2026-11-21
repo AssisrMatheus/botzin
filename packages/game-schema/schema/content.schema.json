@@ -912,6 +912,13 @@
           "description": "The sky disables wind (`Sky.noWind`).",
           "type": "boolean"
         },
+        "physicalZones": {
+          "description": "`PhysicalZone` volumes in file order (schema v10, T-239): low-gravity or force volumes read by\n`ShapeBase::updateContainer` (`bin:0x4c2d30`) and `GuiTrajectoryHud` (`bin:0x4e70b0`); absent (and omitted\nwhen written) for a map without any.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhysicalZone"
+          }
+        },
         "replicators": {
           "description": "`fxShapeReplicator` objects in file order (schema v9, T-230): shapes the game places itself from a seed. The\nsim places those with `interactions` (they collide); absent (and omitted when written) for a map without any.",
           "type": "array",
@@ -944,12 +951,19 @@
           }
         },
         "terrain": {
-          "description": "How the terrain block sits in the world (schema v3).",
-          "$ref": "#/$defs/TerrainDef"
+          "description": "How the terrain block sits in the world (schema v3); omitted for an interior-only map (schema v10, T-239).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerrainDef"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "terrainFile": {
-          "description": "Terrain file, relative to the mission.",
-          "type": "string"
+          "description": "Terrain file, relative to the mission; omitted for an interior-only map (schema v10, T-239).",
+          "type": ["string", "null"]
         },
         "useCataclysm": {
           "description": "The water-rise mode (`useCataclism`).",
@@ -970,8 +984,6 @@
         "nameKey",
         "generation",
         "missionArea",
-        "terrainFile",
-        "terrain",
         "skyWind",
         "noWind",
         "useCataclysm",
@@ -1084,6 +1096,91 @@
       },
       "additionalProperties": false,
       "required": ["class", "fields", "children"]
+    },
+    "PhysicalZone": {
+      "description": "A `PhysicalZone`: a polyhedral volume that scales gravity or velocity or adds a steady force to overlapping\n`ShapeBase` objects (`PhysicalZone::PhysicalZone`, `bin:0x49d500`; `ShapeBase::physicalZoneFind`, `bin:0x4c2c50`;\nschema v10, T-239).",
+      "type": "object",
+      "properties": {
+        "appliedForce": {
+          "description": "`appliedForce` (`PhysicalZone+0x258..0x260`): force added to `ShapeBase::mAppliedForce` while inside\n(`bin:0x4c2c95..0x4c2cc5`; constructor default `[0, 0, 0]`, `bin:0x49d532..0x49d550`).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "gravityMod": {
+          "description": "`gravityMod` (`PhysicalZone+0x254`): multiplies `ShapeBase::mGravityMod` while inside\n(`bin:0x4c2c83..0x4c2c8f`; constructor default `1.0`, `bin:0x49d55b`).",
+          "type": "number",
+          "format": "float"
+        },
+        "name": {
+          "description": "Object name, when the mission names it.",
+          "type": ["string", "null"]
+        },
+        "polyhedron": {
+          "description": "`polyhedron`: origin, then three edge vectors, in object space.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "float"
+            },
+            "maxItems": 3,
+            "minItems": 3
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "position": {
+          "description": "Zone position in world units.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "rotation": {
+          "description": "Rotation as Torque's axis and angle: `x y z` of the axis, then the angle in degrees.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "scale": {
+          "description": "Zone scale per axis.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "velocityMod": {
+          "description": "`velocityMod` (`PhysicalZone+0x250`): velocity scale (constructor default `1.0`, `bin:0x49d565`).",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "position",
+        "rotation",
+        "scale",
+        "polyhedron",
+        "velocityMod",
+        "gravityMod",
+        "appliedForce"
+      ]
     },
     "PlayersPerClientRule": {
       "description": "The bots-per-client option.",

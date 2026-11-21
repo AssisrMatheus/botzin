@@ -5,7 +5,7 @@
 use botzin_dts_collision::fixture::BoxShape;
 use botzin_terrain::CELLS;
 
-use crate::docs::{DeriveError, Originals, shape_keys};
+use crate::docs::{DeriveError, Originals, map_has_terrain, shape_keys};
 
 /// The MVP content pack.
 pub const CONTENT: &str = include_str!("../../../packages/game-schema/fixtures/content.mvp.json");
@@ -53,9 +53,15 @@ pub fn originals_of(map_id: &str) -> Result<Originals, DeriveError> {
         })
         .collect();
 
+    let terrain_bytes = if map_has_terrain(CONTENT.as_bytes(), map_id)? {
+        terrain()
+    } else {
+        Vec::new()
+    };
+
     Ok(Originals {
         content: CONTENT.as_bytes().to_vec(),
-        terrain: terrain(),
+        terrain: terrain_bytes,
         shapes,
     })
 }

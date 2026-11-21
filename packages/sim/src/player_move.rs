@@ -492,6 +492,8 @@ fn step_selected(
                     coverage: 0.0,
                     drag: def.armor.drag,
                     buoyancy: 0.0,
+                    gravity_mod: 1.0,
+                    applied_force: [0.0; 3],
                 },
                 None,
             ),

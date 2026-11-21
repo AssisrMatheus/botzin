@@ -16,13 +16,14 @@ use crate::block::{Block, Datablocks, parse};
 use crate::error::ImportError;
 
 /// Classes the simulation's content already holds (see [`crate::mission`]) and the wrappers around them.
-const SIMULATION_CLASSES: [&str; 6] = [
+const SIMULATION_CLASSES: [&str; 7] = [
     "SimGroup",
     "ScriptObject",
     "TerrainBlock",
     "SpawnSphere",
     "Trigger",
     "TSStatic",
+    "PhysicalZone",
 ];
 /// The scripts whose datablocks the objects name: `environment.cs` (precipitation, lightning), `audioProfiles.cs`,
 /// `chimneyfire.cs` (the `ParticleEmitterNode` chain and some `StaticShapeData`) and `fxdata.cs` (particles, actors,
@@ -230,15 +231,17 @@ pub fn environment(imp: &mut Importer<'_>, stem: &str) -> Result<MapEnvironment,
         .ok_or_else(|| ImportError::Inconsistent(format!("{path} has no MissionInfo")))?;
     let track = info.text("track")?;
     imp.record_line(&format!("{base}/track"), &track.path, track.line);
-    // The terrain's `detailTexture`, when the `TerrainBlock` sets one (`swamp.mis` sets none: no default is invented).
-    let terrain = crate::mission::terrain_block(root, stem)?;
-    let terrain_detail_texture = terrain.field("detailTexture").map(|field| {
-        imp.record_line(
-            &format!("{base}/terrainDetailTexture"),
-            &terrain.path,
-            field.line,
-        );
-        field.value.clone()
+    // The terrain's `detailTexture`, when the mission has a `TerrainBlock` that sets one (`swamp.mis` sets none,
+    // `world_2.mis` has no terrain: no default is invented).
+    let terrain_detail_texture = crate::mission::terrain_block(root).and_then(|terrain| {
+        terrain.field("detailTexture").map(|field| {
+            imp.record_line(
+                &format!("{base}/terrainDetailTexture"),
+                &terrain.path,
+                field.line,
+            );
+            field.value.clone()
+        })
     });
     Ok(MapEnvironment {
         objects,

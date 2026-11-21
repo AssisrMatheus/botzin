@@ -277,6 +277,7 @@ impl ProjectileStep for BallisticFlight {
             now,
             area: Some(mission_bounds(&map.mission_area)),
             wind: wind_vector(&state.wind),
+            map,
         };
         let mut removed = ctx.take_removed();
         let mut index = 0;
@@ -351,13 +352,15 @@ impl ProjectileStep for BallisticFlight {
 
 /// What every projectile of one tick shares.
 #[derive(Clone, Copy)]
-struct TickContext {
+struct TickContext<'a> {
     /// The tick's simulation time.
     now: SimMs,
     /// The `MissionArea` the counter clamp reads.
     area: Option<MissionBounds>,
     /// The wind vector.
     wind: Vec3,
+    /// The current map (for `PhysicalZone` gravity lookup, T-239).
+    map: &'a botzin_game_schema::content::MapDef,
 }
 
 /// One tick of one launched projectile (`Projectile::processTick`, `bin:0x4b5a90`): the counter, the
@@ -367,7 +370,7 @@ fn tick_projectile(
     ctx: &Ctx<'_>,
     state: &MatchState,
     mut current: ProjectileState,
-    shared: &TickContext,
+    shared: &TickContext<'_>,
 ) -> Result<(Advance, Option<u32>), SimError> {
     let def = &ctx
         .content
@@ -380,7 +383,12 @@ fn tick_projectile(
     let tick_ms = ctx.content.ruleset.tick_ms;
     let lifetime = def.lifetime_ms / tick_ms;
     let arming = def.arming_delay_ms / tick_ms;
-    let TickContext { now, area, wind } = *shared;
+    let TickContext {
+        now,
+        area,
+        wind,
+        map,
+    } = *shared;
 
     if let Some(at) = current.exploded_at_ms {
         let counter = next_counter(current.counter, lifetime, area, current.position);
@@ -396,9 +404,18 @@ fn tick_projectile(
         ));
     }
     let ballistic = def.is_ballistic;
+    // `Projectile` inherits `ShapeBase`: `Projectile::processTick` (`bin:0x4b5d71`) multiplies gravity by
+    // `mGravityMod` (`+0x6ac`), updated by `ShapeBase::updateContainer` (`bin:0x4b59b7`, `Projectile::buildPolyList`
+    // `bin:0x4b1f10`). `HYPOTHESIS` (T-239): evaluated at `current.position` on every tick (the original starts at
+    // `1.0` in `ShapeBase::ShapeBase` `bin:0x4c2053` and updates at the end of tick 1 in `simulate`).
+    let gravity_scale = if ballistic {
+        crate::hazard::physical_zone_gravity_mod(map, current.position)
+    } else {
+        GRAVITY_SCALE
+    };
     let env = TickEnvironment {
         gravity_modifier: if ballistic { def.gravity_mod } else { 0.0 },
-        gravity_scale: GRAVITY_SCALE,
+        gravity_scale,
         gravity_reduction: GRAVITY_REDUCTION,
         wind_modifier: if ballistic { def.wind_mod } else { 0.0 },
         wind,

@@ -79,7 +79,7 @@ fn map(pack: &ContentPack) -> Check<&MapDef> {
 
 /// The parsed `world_4.ter` (`maps.world_4.terrainFile`, `M:62 terrainFile = "./world_4.ter"`).
 fn ter(pack: &ContentPack) -> Check<botzin_terrain::Terrain> {
-    let file = &map(pack)?.terrain_file;
+    let file = map(pack)?.terrain_file.as_deref().ok_or("no terrainFile")?;
     let bytes = fs::read(root().join("work/assets/data/missions").join(file))?;
 
     Ok(botzin_terrain::parse(&bytes)?)
@@ -230,18 +230,19 @@ fn ground_heights_are_the_ter_samples_over_the_mission_area() -> Check<()> {
     let block = mission_object(&mission()?, "TerrainBlock(Terrain)")?;
     let area = mission_object(&mission()?, "MissionArea(MissionArea)")?;
 
-    assert_eq!(floats(&block, "position")?, map.terrain.position.to_vec());
+    let terrain_def = map.terrain.as_ref().ok_or("no terrain")?;
+    assert_eq!(floats(&block, "position")?, terrain_def.position.to_vec());
     assert_eq!(
         floats(&block, "squareSize")?,
-        vec![f32::from(map.terrain.square_size)]
+        vec![f32::from(terrain_def.square_size)]
     );
     assert_eq!(floats(&area, "Area")?, map.mission_area.area.to_vec());
     assert_eq!(floats(&area, "bottom")?, vec![map.mission_area.bottom]);
-    assert_eq!(map.terrain_file, "world_4.ter");
+    assert_eq!(map.terrain_file.as_deref(), Some("world_4.ter"));
     let parsed = ter(&pack)?;
     let world = terrain(&pack)?;
-    let [origin_x, origin_y, _] = map.terrain.position;
-    let size = f32::from(map.terrain.square_size);
+    let [origin_x, origin_y, _] = terrain_def.position;
+    let size = f32::from(terrain_def.square_size);
     let [area_x, area_y, width, height] = map.mission_area.area;
     let first = |start: f32, origin: f32| (start - origin) / size;
     let (columns, rows) = (54_u16, 58_u16);
@@ -298,8 +299,9 @@ fn the_empty_squares_are_holes_outside_the_mission_area() -> Check<()> {
     let pack = content()?;
     let map = map(&pack)?;
     let world = terrain(&pack)?;
-    let [origin_x, origin_y, _] = map.terrain.position;
-    let size = f32::from(map.terrain.square_size);
+    let terrain_def = map.terrain.as_ref().ok_or("no terrain")?;
+    let [origin_x, origin_y, _] = terrain_def.position;
+    let size = f32::from(terrain_def.square_size);
     let [area_x, area_y, width, height] = map.mission_area.area;
     let centre = |square: u32| -> Check<(f32, f32)> {
         Ok((
@@ -310,10 +312,10 @@ fn the_empty_squares_are_holes_outside_the_mission_area() -> Check<()> {
     let mut holes = 0;
 
     assert_eq!(
-        map.terrain.empty_squares,
+        terrain_def.empty_squares,
         [99_744, 443_522, 443_778, 444_034]
     );
-    for run in &map.terrain.empty_squares {
+    for run in &terrain_def.empty_squares {
         let (offset, count) = (run & 0xffff, run >> 16);
 
         for square in offset..offset + count {

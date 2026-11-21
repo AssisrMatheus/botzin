@@ -12,5 +12,8 @@ export const DEFAULT_MAP_ID = 'world_1';
 export const parseMapId = (raw: null | string) => {
   const stem = raw?.trim() ?? '';
 
+  // Preserve the mission's canonical key in the setup, replay and published folder paths.
+  if (stem.toLowerCase() === 'islands') return 'Islands';
+
   return /^\w+$/.test(stem) ? stem : DEFAULT_MAP_ID;
 };

@@ -265,6 +265,9 @@ fn fixture_value() -> Check<serde_json::Value> {
     let mut maps = serde_json::Map::new();
 
     for (id, map) in &pack.maps {
+        let Some(terrain) = &map.terrain else {
+            continue;
+        };
         let path = root().join(format!("work/assets/data/missions/{id}.ter"));
         let ter = botzin_terrain::parse(&fs::read(path)?)?;
         let world = TerrainWorld::from_content(&ter, map)?;
@@ -290,7 +293,7 @@ fn fixture_value() -> Check<serde_json::Value> {
         }
         let _ = maps.insert(
             id.clone(),
-            serde_json::json!({ "squareSize": map.terrain.square_size, "water": blocks }),
+            serde_json::json!({ "squareSize": terrain.square_size, "water": blocks }),
         );
     }
     Ok(serde_json::Value::Object(maps))

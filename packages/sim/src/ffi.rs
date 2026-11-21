@@ -193,21 +193,26 @@ fn warn(title: &str, detail: &str) {
     botzin_log::logger::warn("sim.ffi", title, &[Value::from(detail)]);
 }
 
-/// The static world of `map` over `terrain`, and the shapes every client's replicators create ([`Run::replicas`]). `shapes`
-/// is the optional blob of original DTS files ([`ShapeLibrary::from_blob`]): empty means no statics and no replicas.
+/// The static world of `map` over optional `terrain`, and the shapes every client's replicators create
+/// ([`Run::replicas`]). `shapes` is the optional blob of original DTS files ([`ShapeLibrary::from_blob`]): empty means
+/// no statics, interiors or replicas.
 fn static_world(
-    terrain: TerrainWorld,
+    terrain: Option<TerrainWorld>,
     map: &botzin_game_schema::content::MapDef,
     shapes: &[u8],
 ) -> Result<(StaticsWorld, Vec<f32>), u32> {
     if shapes.is_empty() {
-        return Ok((StaticsWorld::terrain_only(terrain), Vec::new()));
+        let world = terrain.map_or_else(
+            || StaticsWorld::empty(map.mission_area),
+            StaticsWorld::terrain_only,
+        );
+        return Ok((world, Vec::new()));
     }
     let library = ShapeLibrary::from_blob(shapes).map_err(|error| {
         warn("shape files rejected", &error.to_string());
         STATICS
     })?;
-    let world = StaticsWorld::from_content(terrain, map, &library).map_err(|error| {
+    let world = StaticsWorld::from_content_optional(terrain, map, &library).map_err(|error| {
         warn("statics rejected", &error.to_string());
         STATICS
     })?;
@@ -223,6 +228,37 @@ fn static_world(
     ));
 
     Ok((world, replicas))
+}
+
+/// Parses and places the map's terrain when the map declares one, or enforces that the terrain buffer is empty for
+/// an interior-only map (T-239).
+fn build_terrain(
+    terrain: &[u8],
+    map: &botzin_game_schema::content::MapDef,
+) -> Result<Option<TerrainWorld>, u32> {
+    if map.terrain.is_some() {
+        if terrain.is_empty() {
+            warn("terrain rejected", "empty terrain bytes for terrain map");
+            return Err(TERRAIN);
+        }
+        let parsed = parse(terrain).map_err(|error| {
+            warn("terrain rejected", &error.to_string());
+            TERRAIN
+        })?;
+        let world = TerrainWorld::from_content(&parsed, map).map_err(|error| {
+            warn("terrain does not fit the map", &error.to_string());
+            TERRAIN
+        })?;
+        Ok(Some(world))
+    } else if terrain.is_empty() {
+        Ok(None)
+    } else {
+        warn(
+            "terrain rejected",
+            "unexpected terrain bytes for interior-only map",
+        );
+        Err(TERRAIN)
+    }
 }
 
 /// Builds the match from the documents; the failure is the code to report. `shapes` is the optional blob of
@@ -248,15 +284,8 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         warn("unknown map", &document.map_id);
         SETUP_RULE
     })?;
-    let parsed = parse(terrain).map_err(|error| {
-        warn("terrain rejected", &error.to_string());
-        TERRAIN
-    })?;
-    let world = TerrainWorld::from_content(&parsed, map).map_err(|error| {
-        warn("terrain does not fit the map", &error.to_string());
-        TERRAIN
-    })?;
-    let (world, replicas) = static_world(world, map, shapes)?;
+    let terrain_world = build_terrain(terrain, map)?;
+    let (world, replicas) = static_world(terrain_world, map, shapes)?;
     let config = MatchConfig {
         map_id: document.map_id,
         settings: document.settings,
@@ -1156,7 +1185,7 @@ impl Session {
         } else {
             run.world
                 .terrain()
-                .cast_ray(from, to)
+                .and_then(|terrain| terrain.cast_ray(from, to))
                 .map(|hit| (hit.t, hit.normal))
         };
         let (t, normal) = hit.unwrap_or((-1.0, [0.0; 3]));
@@ -1195,7 +1224,7 @@ impl Session {
     pub fn cast_terrain_ray(&self, from: [f32; 3], to: [f32; 3]) -> f32 {
         self.run
             .as_ref()
-            .and_then(|run| run.world.terrain().cast_ray(from, to))
+            .and_then(|run| run.world.terrain()?.cast_ray(from, to))
             .map_or(-1.0, |hit| hit.t)
     }
 
@@ -1205,7 +1234,7 @@ impl Session {
     pub fn cast_terrain_ray_normal(&self, from: [f32; 3], to: [f32; 3], axis: u32) -> f32 {
         self.run
             .as_ref()
-            .and_then(|run| run.world.terrain().cast_ray(from, to))
+            .and_then(|run| run.world.terrain()?.cast_ray(from, to))
             .and_then(|hit| hit.normal.get(axis as usize).copied())
             .unwrap_or(0.0)
     }

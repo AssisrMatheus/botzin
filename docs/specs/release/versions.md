@@ -62,7 +62,7 @@ A file belongs to exactly one of the three:
 - **A sim release holds only data derived for the simulation**, never an original or converted game file: the validator
   runs the sim release (INV-RELEASE-001) and may hold only derived data (INV-NET-010), and original files are never
   published (INV-ORIGINALS-005). The release holds what `tooling/sim-derive` writes for the validator: `terrain.ter`
-  with only its heights, `shapes.blob` with only collision documents, and the content pack, each proved equal to the
+  with only its heights (zero bytes when the map has no terrain block), `shapes.blob` with only collision documents, and the content pack, each proved equal to the
   original by `sim-derive` before it is written ([`tooling/index.md`](../../../tooling/index.md#sim-derive)). The
   match feeds the sim the original `.ter` from `/__dev/` today ([`../game/shell.md`](../game/shell.md#simulation-loop));
   feeding it the derived documents is a task (T-372).

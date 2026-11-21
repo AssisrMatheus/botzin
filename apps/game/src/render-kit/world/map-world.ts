@@ -12,7 +12,7 @@ import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
 import type { Disposer } from '../../engine/disposer.ts';
 import type { TextureSelections } from '../../engine/ktx-textures.ts';
 import type { RenderStack } from '../stack/render-stack.ts';
-import type { MapEnvironment } from './map-environment.ts';
+import type { MapEnvironment, MapTerrain } from './map-environment.ts';
 
 import { selectedTexture } from '../../engine/ktx-textures.ts';
 import { disposeShapeResources } from '../shapes/shape-template.ts';
@@ -39,10 +39,8 @@ export type MapWorld = Readonly<{
   interiors: Exclude<Awaited<ReturnType<typeof loadInteriors>>, Error>;
   /** The map's statics (T-064). */
   statics: Exclude<Awaited<ReturnType<typeof loadStatics>>, Error>;
-  /** The terrain block. */
-  terrain: Awaited<ReturnType<typeof createTerrainMesh>>;
-  /** The terrain's baked light, or the neutral lumel on a map without one. */
-  terrainLightmap: Texture;
+  /** The terrain block, when the mission places one. */
+  terrain: Awaited<ReturnType<typeof createTerrainMesh>> | undefined;
   /**
    * The world's per-frame work for a camera: the terrain's triangles at the original's chunk level of detail (T-112), the
    * statics' detail levels (T-108) and the sky and water around the eye at the water clock. `view` holds the
@@ -80,7 +78,7 @@ export type MapWorldInputs = {
   /** The projected shadows' receiver node the terrain and the interiors multiply in (T-216, T-324). */
   readonly shadowReceiver?: Node<'vec3'>;
   /** The map's terrain heights, alpha maps and material names. */
-  readonly terrainData: TerrainData;
+  readonly terrainData: TerrainData | undefined;
 };
 
 /** Thrown into a `MapWorld` load when a part of the world could not be built. */
@@ -92,23 +90,15 @@ export class MapWorldError extends Error {
 const asError = (error: unknown) =>
   error instanceof Error ? error : new MapWorldError(String(error));
 
-/**
- * Builds a map's world with a render stack's lighting and fog. Everything it loads is registered with `disposer`, so the
- * scene's teardown frees it; on an error, what was built so far is freed by the same disposer.
- */
-// spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
-export const loadMapWorld = async (
-  stack: Pick<RenderStack, 'fog' | 'lighting'>,
+/** Loads the terrain mesh and its material layers when the mission owns a terrain block. */
+const loadMapTerrain = async (
+  { fog, lighting }: Pick<RenderStack, 'fog' | 'lighting'>,
   disposer: Disposer,
-  inputs: MapWorldInputs
-): Promise<Error | MapWorld> => {
-  const { environment: mapEnvironment, terrainData } = inputs;
-  const { fog, lighting } = stack;
-  const { ktx, loadTexture, map, selections } = inputs;
-  const placement = {
-    position: mapEnvironment.terrain.position,
-    squareSize: mapEnvironment.terrain.squareSize
-  };
+  inputs: MapWorldInputs,
+  placement: MapTerrain,
+  terrainData: TerrainData
+) => {
+  const { loadTexture, map, selections } = inputs;
   const terrainTextures = new Map<string, Texture>();
 
   disposer.add(() => {
@@ -163,8 +153,8 @@ export const loadMapWorld = async (
 
   // `TerrainBlock.detailTexture` (`~/data/terrains/detail1` on world_1, `lavadetail` on world_4), from the map's content
   // (T-224); the engine loads the `.jpg` (T-099). A mission that sets none (`swamp.mis`) has no detail texture and no
-  // detail pass (`mapEnvironment.terrain.detailTexture`, `map-environment.ts`).
-  const detailPath = mapEnvironment.terrain.detailTexture;
+  // detail pass (`placement.detailTexture`, `map-environment.ts`).
+  const detailPath = placement.detailTexture;
   const detailTexture =
     detailPath === undefined
       ? undefined
@@ -190,11 +180,40 @@ export const loadMapWorld = async (
     inputs.shadowReceiver
   );
 
+  return terrain;
+};
+
+/**
+ * Builds a map's world with a render stack's lighting and fog. Everything it loads is registered with `disposer`, so the
+ * scene's teardown frees it; on an error, what was built so far is freed by the same disposer.
+ */
+// spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
+export const loadMapWorld = async (
+  stack: Pick<RenderStack, 'fog' | 'lighting'>,
+  disposer: Disposer,
+  inputs: MapWorldInputs
+): Promise<Error | MapWorld> => {
+  const { environment: mapEnvironment, terrainData } = inputs;
+  const { fog, lighting } = stack;
+  const { ktx, loadTexture, map, selections } = inputs;
+  const placement = mapEnvironment.terrain;
+
+  if ((placement === undefined) !== (terrainData === undefined))
+    return new MapWorldError(
+      'terrain placement and height field must be supplied together'
+    );
+
+  const terrain =
+    placement === undefined || terrainData === undefined
+      ? undefined
+      : await loadMapTerrain(stack, disposer, inputs, placement, terrainData);
+  if (terrain instanceof Error) return terrain;
+
   // The sky and the river (T-087): TSL node materials, textures from the local asset pack.
   const environment = await loadEnvironment({
     environment: mapEnvironment,
     fog,
-    heights: terrainData.heights,
+    heights: terrainData?.heights,
     loadTexture,
     previewLayers: inputs.previewLayers,
     selections,
@@ -225,11 +244,14 @@ export const loadMapWorld = async (
     map,
     ktx,
     lighting,
-    {
-      hazeOnly: inputs.interiorHazeOnly,
-      model: fog,
-      terrain: terrainHeightRange(terrainData.heights)
-    },
+    // Stock SceneGraph::buildFogTexture (sceneGraph.cc:216–285) fills its height table only with a terrain block.
+    terrainData === undefined
+      ? undefined
+      : {
+          hazeOnly: inputs.interiorHazeOnly,
+          model: fog,
+          terrain: terrainHeightRange(terrainData.heights)
+        },
     inputs.shadowReceiver
   ).catch(asError);
 
@@ -239,14 +261,17 @@ export const loadMapWorld = async (
   });
 
   /** The terrain's height under a Torque `(x, y)`. */
-  const heightAt = (x: number, y: number) =>
-    terrainHeightAt(
-      terrainData.heights,
-      placement.squareSize,
-      placement.position,
-      x,
-      y
-    );
+  const heightAt =
+    terrainData === undefined || placement === undefined
+      ? undefined
+      : (x: number, y: number) =>
+          terrainHeightAt(
+            terrainData.heights,
+            placement.squareSize,
+            placement.position,
+            x,
+            y
+          );
 
   // A shape standing on an interior takes the interior's vertex light, not the terrain's (T-288, `interior-ambient.ts`).
   // The ambient ray of an `Actor` also tests the terrain height (`getLightingAmbientColor`, mask 0xc, T-284).
@@ -260,12 +285,11 @@ export const loadMapWorld = async (
     interiors,
     statics,
     terrain,
-    terrainLightmap,
     /** The terrain's level of detail, the statics' levels, the sky and water around the eye. */
     update: (camera, clock, view) => {
       // A camera that did not move leaves the terrain's triangles. The scale is `dglProjectRadius(1, 1)` of the scene
       // pass: its height over `2 tan(fov / 2)`.
-      terrain.lod?.update(
+      terrain?.lod?.update(
         camera.position,
         (view[WORLD_CANVAS_HEIGHT] ?? 0) /
           (2 * Math.tan((camera.fov * Math.PI) / 360))

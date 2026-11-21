@@ -138,8 +138,8 @@ fn sim_binds_terrain_and_shapes_to_the_manifest() -> Result<(), String> {
     if other_shapes == shapes {
         return Err("the altered blob equals the derived one".into());
     }
-    derived(&other_terrain, &shapes)?;
-    derived(&terrain, &other_shapes)?;
+    derived(&other_terrain, &shapes, true)?;
+    derived(&terrain, &other_shapes, true)?;
     for (file, altered, kept) in [
         ("terrain.ter", &other_terrain, &terrain),
         ("shapes.blob", &other_shapes, &shapes),

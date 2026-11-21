@@ -136,7 +136,9 @@ mod native {
         fn cast_hit(&self, from: [f32; 3], to: [f32; 3]) -> Option<WorldHit> {
             let hit = self.inner.cast_hit(from, to)?;
             let is_static = match self.inner {
-                World::Full(world) => world.terrain().cast_hit(from, to) != Some(hit),
+                World::Full(world) => {
+                    world.terrain().and_then(|t| t.cast_hit(from, to)) != Some(hit)
+                }
                 World::Flat(_) => false,
             };
             self.hits.borrow_mut().push((hit, is_static));

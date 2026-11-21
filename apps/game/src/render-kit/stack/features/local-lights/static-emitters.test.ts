@@ -175,6 +175,8 @@ describe.skipIf(!present)(
 
       if (environment instanceof Error) throw environment;
 
+      if (environment.terrain === undefined)
+        throw new Error('world_4 has no terrain');
       const { position, squareSize } = environment.terrain;
       const lights = mapEmittersOf({
         /** The terrain height under a Torque (x, y). */

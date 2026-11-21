@@ -53,11 +53,7 @@ export type HudDeps = Readonly<{
   camera: PerspectiveCamera;
   chat: HudChat;
   /** The terrain's height field, the nameplates' occlusion test (T-158). */
-  field: Readonly<{
-    heights: Parameters<typeof terrainBlocks>[0]['heights'];
-    origin: Parameters<typeof terrainBlocks>[0]['origin'];
-    squareSize: number;
-  }>;
+  field: Parameters<typeof terrainBlocks>[0] | undefined;
   /** The overlay layers the output stage composites, bottom first: the nameplates, the wind arrow, the radar (T-374). */
   layers: readonly [OverlayLayer, OverlayLayer, OverlayLayer];
   renderer: WebGPURenderer;
@@ -247,7 +243,9 @@ export const createHud = async (
   // One field for the match: the plates' occlusion test runs per plate per frame (T-158).
   const plates = parts.createNameplates(
     font,
-    (from, to) => terrainBlocks(field, from, to),
+    field === undefined
+      ? undefined
+      : (from, to) => terrainBlocks(field, from, to),
     visibleDistance
   );
 

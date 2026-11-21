@@ -24,8 +24,8 @@ synopsis: content-import <generate|check|facts> [--root <repo>] [--out <file>]
 - --root <repo>   repository root (default: found from the current directory)
 - --out <file>    output file of generate; refused outside work/ unless it is the committed fixture
 
-Reads work/scripts/decompiled (the decompiled scripts and every mission of MissionList; a mission with no
-TerrainBlock, world_2, is refused and reported, T-239) and work/unpacked/botzin.patch.exe.
+Reads work/scripts/decompiled (the decompiled scripts and every mission of MissionList, including interior-only
+missions without a TerrainBlock, T-239) and work/unpacked/botzin.patch.exe.
 Last line of output is PASS or FAIL. Exit code 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
 Diagnostics go to stderr through botzin-log (docs/architecture/logging.md): BOTZIN_LOG=info or =debug shows them.
 ";

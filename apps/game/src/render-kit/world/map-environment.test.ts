@@ -40,8 +40,10 @@ const environmentOf = (mapId: string) => {
   const environment = readMapEnvironment(content, mapId);
 
   if (environment instanceof Error) throw environment;
+  if (environment.terrain === undefined)
+    throw new Error(`${mapId} unexpectedly has no terrain`);
 
-  return environment;
+  return { ...environment, terrain: environment.terrain };
 };
 
 describe('world_1 read from the content equals its cited constants', () => {
@@ -861,7 +863,7 @@ describe('every map of the content reads (T-224)', () => {
     (content as { maps: Record<string, unknown> }).maps
   ).sort();
 
-  test('the content holds the nine terrain missions', () => {
+  test('the content holds all ten missions', () => {
     expect(maps).toEqual([
       'Islands',
       'deadcolony',
@@ -869,10 +871,25 @@ describe('every map of the content reads (T-224)', () => {
       'metalworld_2',
       'swamp',
       'world_1',
+      'world_2',
       'world_3',
       'world_4',
       'world_5'
     ]);
+  });
+
+  test('the interior-only mission loads its own sky and scenery without terrain', () => {
+    const space = readMapEnvironment(content, 'world_2');
+
+    if (space instanceof Error) throw space;
+    expect(space.terrain).toBeUndefined();
+    expect(terrainRoute(space)).toBeUndefined();
+    expect(space.waters).toEqual([]);
+    expect(space.sky.materialList).toBe('data/skies/sky_cosmo.dml');
+    expect(space.sky.renderBottomTexture).toBe(true);
+    expect(space.staticShapes.map((item) => item.shape)).toContain(
+      '~/data/shapes/scene/station_part1.dts'
+    );
   });
 
   test('WaterBlock is optional and every block is read', () => {
@@ -920,7 +937,7 @@ describe('every map of the content reads (T-224)', () => {
 
     expect(environment instanceof Error).toBe(false);
     expect(
-      environment instanceof Error ? 0 : environment.terrain.detailTexture
+      environment instanceof Error ? 0 : environment.terrain?.detailTexture
     ).toBeUndefined();
   });
 });

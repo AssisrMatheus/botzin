@@ -145,7 +145,7 @@ fn the_derived_world_answers_like_the_original() {
     let terrain_bytes = fs::read(
         root()
             .join("work/assets/data/missions")
-            .join(&map.terrain_file),
+            .join(map.terrain_file.as_deref().unwrap()),
     )
     .unwrap();
     let keys = blob_keys(CONTENT.as_bytes(), "metalworld_2").unwrap();
@@ -214,7 +214,7 @@ fn the_derived_world_answers_like_the_original() {
 /// validates every replay over the derived documents with both engines. `shipped` is the number of blob entries
 /// expected.
 #[cfg(not(target_arch = "wasm32"))]
-fn check_interior_map(map_id: &str, terrain: &str, shipped: usize) {
+fn check_interior_map(map_id: &str, terrain: Option<&str>, shipped: usize) {
     use botzin_validator::docs::{Documents, sha256_hex};
     use botzin_validator::engine::NativeEngine;
     use botzin_validator::host::{WasmEngine, WasmModule};
@@ -222,6 +222,7 @@ fn check_interior_map(map_id: &str, terrain: &str, shipped: usize) {
     use botzin_validator::validate::validate;
     use botzin_validator::verdict::Verdict;
 
+    use crate::docs::derive_for_map;
     use crate::record::{record, record_wasm};
     use crate::verify::verify_terrain;
 
@@ -241,16 +242,19 @@ fn check_interior_map(map_id: &str, terrain: &str, shipped: usize) {
             (key, bytes)
         })
         .collect();
+    let terrain_bytes = terrain.map_or_else(Vec::new, |file| {
+        fs::read(root().join("work/assets/data/missions").join(file)).unwrap()
+    });
     let originals = Originals {
         content,
-        terrain: fs::read(root().join("work/assets/data/missions").join(terrain)).unwrap(),
+        terrain: terrain_bytes,
         shapes,
     };
-    let derived = derive(&originals).unwrap();
+    let derived = derive_for_map(&originals, map_id).unwrap();
 
     assert_eq!(
         verify_terrain(&originals.terrain, &derived.terrain).unwrap(),
-        256 * 256
+        if terrain.is_some() { 256 * 256 } else { 0 }
     );
     let blob = decode_blob(&derived.shapes).unwrap();
 
@@ -313,7 +317,7 @@ fn check_interior_map(map_id: &str, terrain: &str, shipped: usize) {
 #[test]
 #[ignore = "reads the original DIF and TER files from work/ (git-ignored)"]
 fn metalworld_2_derives_and_its_replays_validate() {
-    check_interior_map("metalworld_2", "metalworld_2.ter", 2);
+    check_interior_map("metalworld_2", Some("metalworld_2.ter"), 2);
 }
 
 /// T-228 for `deadcolony`: eight scaled interiors (`bda`, `bdb`, `bdc`, `bdd`; scale 0.5 to 1), two `TSStatic`s, and (T-230)
@@ -323,5 +327,136 @@ fn metalworld_2_derives_and_its_replays_validate() {
 #[test]
 #[ignore = "reads the original DIF, DTS and TER files from work/ (git-ignored)"]
 fn deadcolony_derives_and_its_replays_validate() {
-    check_interior_map("deadcolony", "deadcolony.ter", 7);
+    check_interior_map("deadcolony", Some("deadcolony.ter"), 7);
+}
+
+/// T-239: interior-only maps omit `terrain` and `terrainFile`, derive an empty `terrain.ter` hashed in the manifest,
+/// refuse non-empty terrain bytes, and terrain maps refuse empty terrain bytes.
+#[test]
+fn interior_only_map_derives_empty_terrain_and_refuses_mismatch() {
+    use botzin_validator::docs::sha256_hex;
+
+    use crate::docs::{derive_for_map, map_has_terrain};
+    use crate::verify::verify_terrain;
+
+    assert!(map_has_terrain(CONTENT.as_bytes(), "world_1").unwrap());
+    assert!(!map_has_terrain(CONTENT.as_bytes(), "world_2").unwrap());
+    assert_eq!(verify_terrain(b"", b"").unwrap(), 0);
+    assert!(verify_terrain(b"", b"x").is_err());
+    assert!(verify_terrain(b"x", b"").is_err());
+
+    let space = crate::synthetic::originals_of("world_2").unwrap();
+    assert_eq!(space.terrain.len(), 0);
+    let derived = derive_for_map(&space, "world_2").unwrap();
+    assert_eq!(derived.terrain.len(), 0);
+    let empty_hash = sha256_hex(b"");
+    assert_eq!(derived.manifest.terrain.source_sha256, empty_hash);
+    assert_eq!(derived.manifest.terrain.sha256, empty_hash);
+
+    // Interior-only map rejects non-empty terrain bytes.
+    let bad_space = Originals {
+        content: space.content.clone(),
+        terrain: crate::synthetic::terrain(),
+        shapes: space.shapes.clone(),
+    };
+    assert!(derive_for_map(&bad_space, "world_2").is_err());
+
+    // Terrain map rejects empty terrain bytes.
+    let mut bad_world_1 = crate::synthetic::originals().unwrap();
+    bad_world_1.terrain.clear();
+    assert!(derive_for_map(&bad_world_1, "world_1").is_err());
+}
+
+/// T-239 for `world_2` (native engine): derives `spacemap.dif`, `station_blocks.dts` and `station_part.dts` with an
+/// empty `terrain.ter`, verifies every collision document, records a 4000-tick match on native peers and validates both
+/// replays over the derived documents (does not require a rebuilt `botzin_sim.wasm`).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "reads the original DIF and DTS files from work/ (git-ignored)"]
+fn world_2_derives_and_its_native_replays_validate() {
+    use botzin_validator::docs::{Documents, sha256_hex};
+    use botzin_validator::engine::NativeEngine;
+    use botzin_validator::replay::decode_replay;
+    use botzin_validator::validate::validate;
+    use botzin_validator::verdict::Verdict;
+
+    use crate::docs::derive_for_map;
+    use crate::record::record;
+    use crate::verify::{verify_shape, verify_terrain};
+
+    let content = CONTENT.as_bytes().to_vec();
+    let shapes: Vec<(String, Vec<u8>)> = blob_keys(&content, "world_2")
+        .unwrap()
+        .into_iter()
+        .map(|key| {
+            let dir = if is_interior_key(&key) {
+                "interiors"
+            } else {
+                "shapes"
+            };
+            let from = root().join("work/assets/data").join(dir);
+            let bytes = fs::read(crate::cli::original_path(&from, &key)).unwrap();
+
+            (key, bytes)
+        })
+        .collect();
+    let originals = Originals {
+        content,
+        terrain: Vec::new(),
+        shapes,
+    };
+    let derived = derive_for_map(&originals, "world_2").unwrap();
+
+    assert_eq!(derived.terrain.len(), 0);
+    assert_eq!(
+        verify_terrain(&originals.terrain, &derived.terrain).unwrap(),
+        0
+    );
+    let blob = decode_blob(&derived.shapes).unwrap();
+
+    assert_eq!(blob.len(), 3);
+    for (key, bytes) in &originals.shapes {
+        if is_interior_key(key) {
+            assert!(verify_interior(bytes, &blob[key]).unwrap() > 0, "{key}");
+        } else {
+            assert!(verify_shape(bytes, &blob[key]).unwrap() > 0, "{key}");
+        }
+    }
+    let build = sha256_hex(b"world_2-native-build");
+    let ticks = 4000;
+    let native = record(&originals, "world_2", &build, [2, 3], ticks).unwrap();
+
+    assert_eq!(native.hashes[0].len(), ticks as usize);
+    assert_eq!(native.hashes[0], native.hashes[1]);
+    let docs = Documents {
+        content: &derived.content,
+        terrain: &derived.terrain,
+        shapes: &derived.shapes,
+    };
+    for replay in &native.replays {
+        assert!(
+            decode_replay(replay)
+                .unwrap()
+                .setup
+                .contains(r#""mapId":"world_2""#)
+        );
+        let verdict = validate(
+            &mut NativeEngine::new(&build),
+            &derived.manifest,
+            &docs,
+            replay,
+        );
+
+        assert!(matches!(verdict, Verdict::Valid(_)), "{verdict}");
+    }
+}
+
+/// T-239 for `world_2`: one `InteriorInstance` (`spacemap.dif`), 33 `TSStatic`s (`station_blocks.dts`,
+/// `station_part.dts`), no terrain (`terrain.ter` empty), `KillTrigger(DeepSpace)` and `PhysicalZone(gravityMod 0.4)`.
+/// Runs native and `.wasm` peers and validates with both engines (requires `botzin_sim.wasm` built with schema v10).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "reads the original DIF and DTS files from work/ (git-ignored)"]
+fn world_2_derives_and_its_replays_validate() {
+    check_interior_map("world_2", None, 3);
 }

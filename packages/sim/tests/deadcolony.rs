@@ -78,7 +78,7 @@ fn terrain(pack: &ContentPack) -> Check<TerrainWorld> {
     let bytes = fs::read(
         root()
             .join("work/assets/data/missions")
-            .join(&map.terrain_file),
+            .join(map.terrain_file.as_deref().ok_or("no terrainFile")?),
     )?;
 
     Ok(TerrainWorld::from_content(
@@ -233,18 +233,19 @@ fn the_content_places_the_terrain_and_the_area_from_the_mission() -> Check<()> {
     let area = mission_object(&text, "MissionArea(MissionArea)")?;
     let sky = mission_object(&text, "Sky(Sky)")?;
 
-    assert_eq!(floats(&block, "position")?, map.terrain.position.to_vec());
+    let terrain = map.terrain.as_ref().ok_or("no terrain")?;
+    assert_eq!(floats(&block, "position")?, terrain.position.to_vec());
     assert_eq!(
         floats(&block, "squareSize")?,
-        vec![f32::from(map.terrain.square_size)]
+        vec![f32::from(terrain.square_size)]
     );
     assert!(!block.contains_key("emptySquares"));
-    assert_eq!(map.terrain.empty_squares.len(), 0);
+    assert_eq!(terrain.empty_squares.len(), 0);
     assert_eq!(
         block.get("terrainFile").map(String::as_str),
         Some("./deadcolony.ter")
     );
-    assert_eq!(map.terrain_file, "deadcolony.ter");
+    assert_eq!(map.terrain_file.as_deref(), Some("deadcolony.ter"));
     assert_eq!(floats(&area, "Area")?, map.mission_area.area.to_vec());
     assert_eq!(floats(&area, "bottom")?, vec![map.mission_area.bottom]);
     assert_eq!(

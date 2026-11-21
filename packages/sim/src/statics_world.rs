@@ -186,11 +186,13 @@ impl ShapeLibrary {
     }
 }
 
-/// The terrain plus the statics.
+/// The static collision world: optional terrain, `TSStatic`s, `InteriorInstance`s and mission area.
 #[derive(Clone, Debug)]
 pub struct StaticsWorld {
-    /// The terrain object.
-    terrain: TerrainWorld,
+    /// The terrain object, or `None` for an interior-only map (T-239).
+    terrain: Option<TerrainWorld>,
+    /// The mission area for [`WorldQuery::inside_mission_area`].
+    area: botzin_game_schema::content::MissionArea,
     /// The `TSStatic` objects in mission-file order, then the shapes of the server's `fxShapeReplicator`s (T-230).
     statics: Vec<StaticObject>,
     /// The polygons of each static's collision mesh in world space, with the box around them, in the same order.
@@ -246,25 +248,63 @@ fn build_faces(statics: &[StaticObject]) -> Vec<StaticFaces> {
 }
 
 impl StaticsWorld {
-    /// A world of the terrain alone (no statics).
+    /// A world of the terrain alone (no statics or interiors).
     #[must_use]
     pub const fn terrain_only(terrain: TerrainWorld) -> Self {
+        let area = terrain.area();
+
         Self {
-            terrain,
+            terrain: Some(terrain),
+            area,
             statics: Vec::new(),
             faces: Vec::new(),
             interiors: Vec::new(),
         }
     }
 
-    /// Places every static of `map` with its transform from the content.
+    /// An empty world with no terrain, statics or interiors (no fictitious collision, T-239).
+    #[must_use]
+    pub const fn empty(area: botzin_game_schema::content::MissionArea) -> Self {
+        Self {
+            terrain: None,
+            area,
+            statics: Vec::new(),
+            faces: Vec::new(),
+            interiors: Vec::new(),
+        }
+    }
+
+    /// Places every static and interior of `map` over `terrain` with its transform from the content.
     ///
     /// # Errors
     ///
-    /// [`StaticsError::MissingShape`] when a static's shape is not in `shapes`, and
-    /// [`StaticsError::Placement`] for an unusable transform.
+    /// [`StaticsError::MissingShape`] when a static's shape is not in `shapes`, [`StaticsError::MissingInterior`]
+    /// when an interior is not in `shapes`, and [`StaticsError::Placement`] for an unusable transform.
     pub fn from_content(
         terrain: TerrainWorld,
+        map: &MapDef,
+        shapes: &ShapeLibrary,
+    ) -> Result<Self, StaticsError> {
+        Self::from_content_optional(Some(terrain), map, shapes)
+    }
+
+    /// Places every static and interior of an interior-only `map` with no terrain (T-239).
+    ///
+    /// # Errors
+    ///
+    /// [`StaticsError`] when a static shape or interior is missing or a transform cannot be placed.
+    pub fn without_terrain(map: &MapDef, shapes: &ShapeLibrary) -> Result<Self, StaticsError> {
+        Self::from_content_optional(None, map, shapes)
+    }
+
+    /// Places every static and interior of `map` with optional `terrain` (T-239).
+    ///
+    /// # Errors
+    ///
+    /// [`StaticsError::MissingShape`] when a static's shape is not in `shapes`, [`StaticsError::MissingInterior`]
+    /// when an interior is not in `shapes`, and [`StaticsError::Placement`] for an unusable transform.
+    pub fn from_content_optional(
+        terrain: Option<TerrainWorld>,
         map: &MapDef,
         shapes: &ShapeLibrary,
     ) -> Result<Self, StaticsError> {
@@ -317,8 +357,13 @@ impl StaticsWorld {
 
         // The shapes the server's `fxShapeReplicator`s make when added (T-230) collide like any `TSStatic`; they follow the
         // mission's own statics in `statics`.
-        let replicas =
-            crate::replicator::server_replicas(map, &terrain, &statics, &interiors, shapes)?;
+        let replicas = crate::replicator::server_replicas(
+            map,
+            terrain.as_ref(),
+            &statics,
+            &interiors,
+            shapes,
+        )?;
 
         for (fields, set) in map.replicators.iter().zip(&replicas) {
             let Some(shape) = shapes.get(&fields.shape) else {
@@ -340,6 +385,7 @@ impl StaticsWorld {
 
         Ok(Self {
             terrain,
+            area: map.mission_area,
             statics,
             faces,
             interiors,
@@ -358,19 +404,22 @@ impl StaticsWorld {
         &self.statics
     }
 
-    /// The terrain object.
+    /// The terrain object, or `None` for an interior-only map (T-239).
     #[must_use]
-    pub const fn terrain(&self) -> &TerrainWorld {
-        &self.terrain
+    pub const fn terrain(&self) -> Option<&TerrainWorld> {
+        self.terrain.as_ref()
     }
 
-    /// `Container::castRay`: the hit with the smallest `t` over the terrain and every static; the terrain is
-    /// first, then the statics in file order, and only a strictly smaller `t` replaces the earlier hit.
-    /// The terrain's normal is its triangle plane; a static's is its hull plane in the shape's own space, as the
-    /// engine dispatches it (`StaticHit::normal`).
+    /// `Container::castRay`: the hit with the smallest `t` over the terrain (when present), every static and every
+    /// interior; terrain is first, then statics and interiors in file order, and only a strictly smaller `t` replaces
+    /// the earlier hit. The terrain's normal is its triangle plane; a static's is its hull plane in the shape's own
+    /// space, as the engine dispatches it (`StaticHit::normal`).
     #[must_use]
     pub fn cast(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
-        let mut best = self.terrain.cast_hit(from, to);
+        let mut best = self
+            .terrain
+            .as_ref()
+            .and_then(|terrain| terrain.cast_hit(from, to));
 
         for object in &self.statics {
             if let Some(hit) = object.cast_ray(from, to)
@@ -400,16 +449,19 @@ impl StaticsWorld {
 }
 
 impl WorldQuery for StaticsWorld {
-    /// The terrain's masks.
+    /// The terrain's masks, or empty for an interior-only map.
     fn fluid_masks(&self) -> &[crate::fluid_mask::FluidMask] {
-        self.terrain.fluid_masks()
+        self.terrain.as_ref().map_or(&[], TerrainWorld::fluid_masks)
     }
 
-    /// The terrain's triangles, then the polygons of every static whose box meets the query box (T-049).
+    /// The terrain's triangles (when present), then the polygons of every static and interior whose box meets the
+    /// query box (T-049, T-228, T-239).
     fn collision_polygons(&self, min: Vec3, max: Vec3) -> Option<Vec<CollisionPoly>> {
         let mut polys = Vec::new();
 
-        self.terrain.collision_polys(min, max, &mut polys);
+        if let Some(terrain) = &self.terrain {
+            terrain.collision_polys(min, max, &mut polys);
+        }
         for faces in &self.faces {
             let apart = (0..3).any(|axis| {
                 faces.min.get(axis) > max.get(axis) || faces.max.get(axis) < min.get(axis)
@@ -432,14 +484,16 @@ impl WorldQuery for StaticsWorld {
         Some(polys)
     }
 
-    /// Visits terrain and static faces without copying their vertices.
+    /// Visits terrain (when present), static and interior faces without copying their vertices.
     fn visit_collision_faces(
         &self,
         min: Vec3,
         max: Vec3,
         visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
     ) -> Option<()> {
-        self.terrain.visit_collision_polys(min, max, visit);
+        if let Some(terrain) = &self.terrain {
+            terrain.visit_collision_polys(min, max, visit);
+        }
         for faces in &self.faces {
             let apart = (0..3).any(|axis| {
                 faces.min.get(axis) > max.get(axis) || faces.max.get(axis) < min.get(axis)
@@ -456,7 +510,7 @@ impl WorldQuery for StaticsWorld {
         Some(())
     }
 
-    /// The first terrain or static surface the segment meets.
+    /// The first terrain, static or interior surface the segment meets.
     fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
         self.cast(from, to)
     }
@@ -464,19 +518,27 @@ impl WorldQuery for StaticsWorld {
     /// Coverage excludes `TSStatic` (`bin:0x4e20b7`) but not interiors: the mask names `InteriorObjectType`
     /// (`script:base/server/radiusDamage.cs:27`) and an `InteriorInstance` has it (`bin:0x58bf09`).
     fn cast_coverage(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
-        self.cast_interiors(from, to, self.terrain.cast_hit(from, to))
+        let ground = self
+            .terrain
+            .as_ref()
+            .and_then(|terrain| terrain.cast_hit(from, to));
+
+        self.cast_interiors(from, to, ground)
     }
 
-    /// See [`TerrainWorld`].
+    /// `HYPOTHESIS` rectangle test, see [`crate::world::in_area_rect`].
     fn inside_mission_area(&self, position: Vec3) -> bool {
-        self.terrain.inside_mission_area(position)
+        crate::world::in_area_rect(&self.area, position)
     }
 
-    /// The terrain's height, or an interior's highest surface under `(x, y)` when that is higher: the flight seam
-    /// asks about the ground, and a static is not ground. `HYPOTHESIS` for the interiors, see
+    /// The terrain's height (when present), or an interior's highest surface under `(x, y)` when that is higher: the
+    /// flight seam asks about the ground, and a static is not ground. `HYPOTHESIS` for the interiors, see
     /// [`InteriorObject::top_height`].
     fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
-        let ground = self.terrain.ground_height(x, y);
+        let ground = self
+            .terrain
+            .as_ref()
+            .and_then(|terrain| terrain.ground_height(x, y));
 
         self.interiors
             .iter()

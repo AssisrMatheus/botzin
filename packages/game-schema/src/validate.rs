@@ -132,20 +132,62 @@ pub fn validate_content(content: &ContentPack) -> Result<(), Vec<ValidationError
                 "team out of range",
             );
         }
+        validate_map(&mut c, id, map);
+    }
+    c.finish()
+}
+
+/// Checks the map's terrain, collision placements and physical zones.
+fn validate_map(c: &mut Checker, id: &str, map: &crate::content::MapDef) {
+    c.check(
+        map.terrain.is_some() == map.terrain_file.is_some(),
+        &format!("/maps/{id}/terrain"),
+        "terrain and terrainFile must both be present or both be omitted",
+    );
+    if let Some(terrain_file) = &map.terrain_file {
         c.check(
-            map.terrain.square_size > 0,
+            !terrain_file.is_empty(),
+            &format!("/maps/{id}/terrainFile"),
+            "must not be empty",
+        );
+    }
+    if let Some(terrain) = &map.terrain {
+        c.check(
+            terrain.square_size > 0,
             &format!("/maps/{id}/terrain/squareSize"),
             "must be positive",
         );
-        for (i, shape) in map.statics.iter().enumerate() {
-            c.check(
-                !shape.shape.is_empty() && shape.scale.iter().all(|s| *s > 0.0),
-                &format!("/maps/{id}/statics/{i}"),
-                "needs a shape and a positive scale",
-            );
-        }
+    } else {
+        c.check(
+            map.water.is_empty(),
+            &format!("/maps/{id}/water"),
+            "water blocks require terrain",
+        );
     }
-    c.finish()
+    for (i, shape) in map.statics.iter().enumerate() {
+        c.check(
+            !shape.shape.is_empty() && shape.scale.iter().all(|s| *s > 0.0),
+            &format!("/maps/{id}/statics/{i}"),
+            "needs a shape and a positive scale",
+        );
+    }
+    for (i, interior) in map.interiors.iter().enumerate() {
+        c.check(
+            !interior.interior.is_empty() && interior.scale.iter().all(|s| *s > 0.0),
+            &format!("/maps/{id}/interiors/{i}"),
+            "needs an interior and a positive scale",
+        );
+    }
+    for (i, zone) in map.physical_zones.iter().enumerate() {
+        c.check(
+            zone.scale.iter().all(|s| s.is_finite() && *s > 0.0)
+                && zone.velocity_mod.is_finite()
+                && zone.gravity_mod.is_finite()
+                && zone.applied_force.iter().all(|f| f.is_finite()),
+            &format!("/maps/{id}/physicalZones/{i}"),
+            "needs a positive finite scale and finite modifiers",
+        );
+    }
 }
 
 /// Validates a match state against the content pack it names.

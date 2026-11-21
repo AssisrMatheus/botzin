@@ -282,9 +282,10 @@ fn buoyancy(container: &Container, run_surface: bool, body: &mut Body) {
     if lift == 0.0 || (!heavy && is_zero(body.velocity) && run_surface) {
         return;
     }
-    // `mGravityMod` is 1: no map has a `PhysicalZone`.
-    body.velocity[2] =
-        store(f64::from(body.velocity[2]) - f64::from(lift) * f64::from(GRAVITY) * 1.0 * TICK_SEC);
+    body.velocity[2] = store(
+        f64::from(body.velocity[2])
+            - f64::from(lift) * f64::from(GRAVITY) * f64::from(container.gravity_mod) * TICK_SEC,
+    );
 }
 
 /// The speed caps, the buoyancy and the drag after the velocity step (`bin:0x4ac670`, stock `player.cc:1609`):
@@ -342,7 +343,12 @@ pub(crate) fn update_move(
         look(params, body, input);
     }
     let desired = desired_move(body, params, input);
-    let gravity = [0.0, 0.0, store(f64::from(GRAVITY) * 1.0 * TICK_SEC)];
+    // `bin:0x4acc61..0x4acc7b`: `mGravity * mGravityMod * TickSec`.
+    let gravity = [
+        0.0,
+        0.0,
+        store(f64::from(GRAVITY) * f64::from(params.container.gravity_mod) * TICK_SEC),
+    ];
     let contact = find_contact(world, params, body.position, scratch)?;
 
     // `findContact` enters a kill volume the box is in; `Armor::Damage` disables the bot on the spot, so the jump
@@ -392,7 +398,18 @@ pub(crate) fn update_move(
     } else {
         body.jump_surface_last_contact = body.jump_surface_last_contact.saturating_add(1);
     }
-    // `acc += (mAppliedForce / mMass) * TickSec` adds zero without physical zones.
+    // `bin:0x4ad391..0x4ad3fb`: `acc += (mAppliedForce / mMass) * TickSec` when a `PhysicalZone` applies a force.
+    if params
+        .container
+        .applied_force
+        .iter()
+        .any(|force| *force != 0.0)
+    {
+        for (change, force) in acc.iter_mut().zip(params.container.applied_force) {
+            let delta = store(f64::from(force) / f64::from(params.armor.mass) * TICK_SEC);
+            *change = store(f64::from(*change) + f64::from(delta));
+        }
+    }
     for (component, change) in body.velocity.iter_mut().zip(acc) {
         *component = store(f64::from(*component) + f64::from(change));
     }

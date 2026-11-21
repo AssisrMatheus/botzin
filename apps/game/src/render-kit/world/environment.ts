@@ -22,11 +22,11 @@ import {
   applyPackColorSpace,
   selectedTexture
 } from '../../engine/ktx-textures.ts';
+import { liquidKindOf } from '../stack/features/liquids/liquid-params.ts';
 import { skyCloudParams } from '../stack/sky-cloud-params.ts';
 import { cloudLayerCount } from '../stack/sky-cloud-rules.ts';
 import { createSky, realFogColor } from '../stack/sky.ts';
 import { skyManifestRoute } from './map-environment.ts';
-import { liquidKindOf } from '../stack/features/liquids/liquid-params.ts';
 import {
   buildDepthMaps,
   emptySquareMask,
@@ -141,7 +141,7 @@ export const loadEnvironment = async ({
   /** The one fog model (`world-fog.ts`), shared with the scene's `fogNode`. */
   readonly fog: FogModel;
   /** The terrain's raw heights (`TerrainData.heights`), which the water's depth maps read. */
-  readonly heights: Uint16Array;
+  readonly heights: Uint16Array | undefined;
   readonly loadTexture: (url: string) => Promise<Texture>;
   /**
    * Cloud layers to load before the lever registry installs (the `skyClouds.preview` lever of a debug page, which the
@@ -151,6 +151,9 @@ export const loadEnvironment = async ({
   readonly selections: TextureSelections;
   readonly sunDirection: readonly [number, number, number];
 }) => {
+  if (waterDescs.length > 0 && (terrain === undefined || heights === undefined))
+    return new EnvironmentError('water requires a terrain height field');
+
   const manifestText = await fetchDevText(skyManifestRoute(skyDesc));
 
   if (manifestText instanceof Error) {
@@ -289,12 +292,16 @@ export const loadEnvironment = async ({
   // A map with no `WaterBlock` (`deadcolony`) draws no water; every other block gets its own mesh, material and bounds.
   const waters: ReturnType<typeof createWater>[] = [];
   // The terrain under the water, for the Modern liquids' metric depth texture (T-461; built only when a level asks).
-  const empty = emptySquareMask(terrain.emptySquares);
-  /** The terrain height at a fluid-space point. */
-  const bedHeight = (x: number, y: number) =>
-    terrainHeightAt(heights, empty, x, y, terrain.squareSize);
+  const empty =
+    terrain === undefined ? undefined : emptySquareMask(terrain.emptySquares);
 
   for (const desc of waterDescs) {
+    if (terrain === undefined || heights === undefined || empty === undefined)
+      break;
+
+    /** The terrain height at a fluid-space point. */
+    const bedHeight = (x: number, y: number) =>
+      terrainHeightAt(heights, empty, x, y, terrain.squareSize);
     const surface = waterTextures.get(desc.surfaceTexture);
 
     if (surface === undefined) {
@@ -309,12 +316,7 @@ export const loadEnvironment = async ({
         blocks: fluidAcceptedBlocks(heights, desc, terrain.squareSize),
         // The single-texture path (`UseDepthMask 0`) builds no depth maps.
         depthMaps: desc.useDepthMap
-          ? buildDepthMaps(
-              heights,
-              empty,
-              desc,
-              terrain.squareSize
-            )
+          ? buildDepthMaps(heights, empty, desc, terrain.squareSize)
           : undefined,
         // T-461: water, acid (metalworld_2's green block) or lava, for the Modern liquids.
         kind: liquidKindOf(desc.liquidType, desc.surfaceTexture),
@@ -376,12 +378,12 @@ export const loadEnvironment = async ({
         water?.setEye(camera);
       }
     },
+    /** The Modern liquid hook of every block (T-461). */
+    liquids: waters.map((water) => water.liquid),
     objects: [
       sky.group,
       ...waters.map((water) => water.mesh)
     ] satisfies Object3D[],
-    /** The Modern liquid hook of every block (T-461). */
-    liquids: waters.map((water) => water.liquid),
     /** What the reflection feature attaches (T-459): the sky its cube renders, and every block's reflection hook. */
     reflections: {
       sky: [sky.group] satisfies Object3D[],

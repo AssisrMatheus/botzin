@@ -38,6 +38,11 @@ type Start = {
     readonly life: string;
     readonly position: readonly number[];
   }[];
+  readonly contents: readonly {
+    actual: unknown;
+    expected: unknown;
+    kind: string;
+  }[];
   readonly spawnsBelow: boolean;
   readonly surface: null | number;
 };
@@ -59,7 +64,8 @@ const waitFor = async (browser: Browser, expression: string, what: string) => {
 
 /** The checks of one map's match, from a mission stem such as `Islands`. */
 export const mapMatchChecks =
-  (map: string) => async (browser: Browser, url: string) => {
+  (map: string, urlMap = map) =>
+  async (browser: Browser, url: string) => {
     const checks: MapMatchCheck[] = [];
     /** Records one check. */
     const add = (name: string, ok: boolean, detail: string) => {
@@ -69,27 +75,64 @@ export const mapMatchChecks =
     await browser.run(['set', 'viewport', '1280', '720']);
     await browser.run([
       'open',
-      `${url}?match&debug&clock=manual&bots=2&map=${map}`
+      `${url}?match&debug&clock=manual&bots=2&map=${urlMap}`
     ]);
     await waitFor(browser, READY, `the match on ${map}`);
-    add(`?map=${map} loads and the match is ready`, true, 'hud-status ready');
+    add(
+      `?map=${urlMap} loads and the match is ready`,
+      true,
+      'hud-status ready'
+    );
 
     const start = await browser.evaluate<Start>(`(async () => {
       const content = await (await fetch('/__dev/content.json')).json();
       const mapDef = content.maps[${JSON.stringify(map)}];
+      const { datablocks, objects } = content.environments[${JSON.stringify(map)}];
       const water = mapDef.water[0];
-      // A map may have no WaterBlock (deadcolony, T-238): nothing to stay above.
+      const match = window.botzin.match;
+      const sceneObjects = match.sceneObjects().items;
+      const geometry = match.mapGeometry();
+      const byClass = (name) => objects.filter((object) => object.class === name);
+      const expectedShapes = byClass('StaticShape').map((object) =>
+        datablocks.find((block) =>
+          block.class === 'StaticShapeData' && block.name === object.fields.dataBlock
+        )?.fields.shapeFile?.replace(/^~[/]data[/]shapes[/]/u, '')
+      ).sort();
+      // A map may have no WaterBlock: nothing to stay above.
       return {
         area: mapDef.missionArea.area,
         bots: window.botzin.sim.bots(),
+        contents: [
+          { kind: 'terrain', actual: geometry.terrain, expected: mapDef.terrain !== undefined },
+          { kind: 'sky', actual: geometry.sky, expected: byClass('Sky').length },
+          { kind: 'water blocks', actual: geometry.waters, expected: mapDef.water.length },
+          { kind: 'foliage', actual: match.foliage().length > 0, expected: byClass('fxFoliageReplicator').length > 0 },
+          { kind: 'statics', actual: match.statics().length, expected: mapDef.statics.length },
+          { kind: 'interiors', actual: match.interiors().length, expected: mapDef.interiors?.length ?? 0 },
+          { kind: 'movies', actual: sceneObjects.filter((item) => item.class === 'Actor').length, expected: byClass('Movie').length },
+          { kind: 'static scenery', actual: sceneObjects.filter((item) => item.class === 'StaticShape').map((item) => item.shape).sort(), expected: expectedShapes },
+          { kind: 'particle emitter nodes', actual: window.botzin.resources().worldEmitters?.nodes ?? 0, expected: byClass('ParticleEmitterNode').length },
+          { kind: 'precipitation systems', actual: match.precipitation().length, expected: byClass('Precipitation').length },
+          { kind: 'lightning systems', actual: match.lightning().length, expected: byClass('Lightning').length }
+        ],
         // Every spawn sphere under the surface (world_3, T-236): the match is played under the water.
         spawnsBelow: water !== undefined && mapDef.spawns.length > 0 &&
           mapDef.spawns.every((s) => s.position[2] < water.position[2] + water.scale[2]),
         surface: water === undefined ? null : water.position[2] + water.scale[2]
       };
     })()`);
-    const bots = start?.bots ?? [];
-    const [areaX = 0, areaY = 0, width = 0, height = 0] = start?.area ?? [];
+    if (start === undefined)
+      throw new Error('the page returned no map contents');
+
+    for (const { actual, expected, kind } of start.contents) {
+      add(
+        `loads the mission's ${kind}`,
+        JSON.stringify(actual) === JSON.stringify(expected),
+        JSON.stringify({ actual, expected })
+      );
+    }
+    const bots = start.bots;
+    const [areaX = 0, areaY = 0, width = 0, height = 0] = start.area;
     const perClient = new Map<null | number, number>();
 
     for (const bot of bots) {
@@ -113,15 +156,15 @@ export const mapMatchChecks =
           x <= areaX + width &&
           y >= areaY &&
           y <= areaY + height &&
-          (start?.spawnsBelow === true
+          (start.spawnsBelow
             ? z < (start.surface ?? Infinity)
-            : z > (start?.surface ?? -Infinity))
+            : z > (start.surface ?? -Infinity))
         );
       }),
       JSON.stringify({
-        area: start?.area,
-        spawnsBelow: start?.spawnsBelow,
-        surface: start?.surface
+        area: start.area,
+        spawnsBelow: start.spawnsBelow,
+        surface: start.surface
       })
     );
 

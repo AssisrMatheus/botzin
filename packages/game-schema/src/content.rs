@@ -459,10 +459,12 @@ pub struct MapDef {
     pub mission_type: Option<u8>,
     /// The play area.
     pub mission_area: MissionArea,
-    /// Terrain file, relative to the mission.
-    pub terrain_file: String,
-    /// How the terrain block sits in the world (schema v3).
-    pub terrain: TerrainDef,
+    /// Terrain file, relative to the mission; omitted for an interior-only map (schema v10, T-239).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain_file: Option<String>,
+    /// How the terrain block sits in the world (schema v3); omitted for an interior-only map (schema v10, T-239).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain: Option<TerrainDef>,
     /// The sky's wind before the server overwrites it.
     pub sky_wind: Vec3,
     /// The sky disables wind (`Sky.noWind`).
@@ -486,6 +488,11 @@ pub struct MapDef {
     /// sim places those with `interactions` (they collide); absent (and omitted when written) for a map without any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replicators: Vec<ShapeReplicator>,
+    /// `PhysicalZone` volumes in file order (schema v10, T-239): low-gravity or force volumes read by
+    /// `ShapeBase::updateContainer` (`bin:0x4c2d30`) and `GuiTrajectoryHud` (`bin:0x4e70b0`); absent (and omitted
+    /// when written) for a map without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub physical_zones: Vec<PhysicalZone>,
 }
 
 /// The mission's `TerrainBlock` placement: the fields of the object that the `.ter` file does not hold (schema v3).
@@ -544,6 +551,32 @@ pub struct KillVolume {
     pub polyhedron: [Vec3; 4],
     /// Damage type dealt.
     pub damage_type: String,
+}
+
+/// A `PhysicalZone`: a polyhedral volume that scales gravity or velocity or adds a steady force to overlapping
+/// `ShapeBase` objects (`PhysicalZone::PhysicalZone`, `bin:0x49d500`; `ShapeBase::physicalZoneFind`, `bin:0x4c2c50`;
+/// schema v10, T-239).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PhysicalZone {
+    /// Object name, when the mission names it.
+    pub name: Option<String>,
+    /// Zone position in world units.
+    pub position: Vec3,
+    /// Rotation as Torque's axis and angle: `x y z` of the axis, then the angle in degrees.
+    pub rotation: [f32; 4],
+    /// Zone scale per axis.
+    pub scale: Vec3,
+    /// `polyhedron`: origin, then three edge vectors, in object space.
+    pub polyhedron: [Vec3; 4],
+    /// `velocityMod` (`PhysicalZone+0x250`): velocity scale (constructor default `1.0`, `bin:0x49d565`).
+    pub velocity_mod: f32,
+    /// `gravityMod` (`PhysicalZone+0x254`): multiplies `ShapeBase::mGravityMod` while inside
+    /// (`bin:0x4c2c83..0x4c2c8f`; constructor default `1.0`, `bin:0x49d55b`).
+    pub gravity_mod: f32,
+    /// `appliedForce` (`PhysicalZone+0x258..0x260`): force added to `ShapeBase::mAppliedForce` while inside
+    /// (`bin:0x4c2c95..0x4c2cc5`; constructor default `[0, 0, 0]`, `bin:0x49d532..0x49d550`).
+    pub applied_force: Vec3,
 }
 
 /// A `WaterBlock`.

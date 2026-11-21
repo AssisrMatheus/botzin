@@ -130,16 +130,16 @@ mod native {
         );
     }
 
-    /// T-224: the maps are the `MissionList` entries with a terrain, and `world_2` is refused naming T-239.
+    /// T-224 / T-239: every `MissionList` entry is imported, including interior-only `world_2`.
     #[test]
     #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
-    fn every_mission_list_stem_is_imported_but_world_2() {
+    fn every_mission_list_stem_is_imported() {
         let sources = sources();
         let list = sources.text("base/missionList.cs").unwrap();
         let stems = crate::mission::stems(list).unwrap();
         assert_eq!(stems.len(), 10);
         let imported = import(&sources).unwrap();
-        let mut expected: Vec<&String> = stems.iter().filter(|s| *s != "world_2").collect();
+        let mut expected: Vec<&String> = stems.iter().collect();
         expected.sort();
         let got: Vec<&String> = imported.content.maps.keys().collect();
         assert_eq!(got, expected);
@@ -147,18 +147,16 @@ mod native {
             imported.content.environments.keys().collect::<Vec<_>>(),
             expected
         );
-        let [(stem, reason)] = imported.refused.as_slice() else {
-            panic!("one refused mission expected: {:?}", imported.refused);
-        };
-        assert_eq!(stem, "world_2");
         assert!(
-            reason.contains("TerrainBlock") && reason.contains("T-239"),
-            "{reason}"
+            imported.refused.is_empty(),
+            "no mission should be refused: {:?}",
+            imported.refused
         );
     }
 
-    /// T-224: a mission with no `emptySquares` has no holes (`deadcolony`), and a `TerrainBlock` with no
-    /// `detailTexture` has none in the content (`swamp`): no default is invented.
+    /// T-224 / T-239: a mission with no `emptySquares` has no holes (`deadcolony`), a `TerrainBlock` with no
+    /// `detailTexture` has none in the content (`swamp`), and an interior-only mission (`world_2`) omits `terrain`,
+    /// `terrainFile` and `terrainDetailTexture` while importing its interior, statics, kill volume and physical zone.
     #[test]
     #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn optional_terrain_fields_stay_absent() {
@@ -166,10 +164,22 @@ mod native {
         let imported = import(&sources).unwrap();
         let content = &imported.content;
         assert_eq!(
-            content.maps["deadcolony"].terrain.empty_squares,
+            content.maps["deadcolony"]
+                .terrain
+                .as_ref()
+                .unwrap()
+                .empty_squares,
             Vec::<u32>::new()
         );
-        assert_eq!(content.maps["world_1"].terrain.empty_squares.len(), 4);
+        assert_eq!(
+            content.maps["world_1"]
+                .terrain
+                .as_ref()
+                .unwrap()
+                .empty_squares
+                .len(),
+            4
+        );
         assert_eq!(content.environments["swamp"].terrain_detail_texture, None);
         assert_eq!(
             content.environments["world_4"]
@@ -183,9 +193,25 @@ mod native {
                 .as_deref(),
             Some("~/data/terrains/detail1")
         );
+        let space = &content.maps["world_2"];
+        assert!(space.terrain.is_none());
+        assert!(space.terrain_file.is_none());
+        assert_eq!(content.environments["world_2"].terrain_detail_texture, None);
+        assert_eq!(space.spawns.len(), 20);
+        assert_eq!(space.statics.len(), 33);
+        assert_eq!(space.interiors.len(), 1);
+        assert_eq!(space.interiors[0].interior, "spacemap.dif");
+        assert_eq!(space.kill_volumes.len(), 1);
+        assert_eq!(space.kill_volumes[0].damage_type, "DeepSpace");
+        assert_eq!(space.physical_zones.len(), 1);
+        assert!((space.physical_zones[0].gravity_mod - 0.4).abs() < 1.0e-6);
+        let space_json: Value = serde_json::to_value(space).unwrap();
+        let space_obj = space_json.as_object().unwrap();
+        assert!(!space_obj.contains_key("terrain"));
+        assert!(!space_obj.contains_key("terrainFile"));
     }
 
-    /// T-224: every datablock an object names is captured, with the chain it names in turn.
+    /// T-224 / T-239: every datablock an object names is captured, with the chain it names in turn.
     #[test]
     #[ignore = "reads the decompiled scripts and the unpacked executable from work/ (git-ignored)"]
     fn particle_actor_lightning_and_shape_datablocks_are_captured() {
@@ -212,7 +238,18 @@ mod native {
         }
         let water_world = datablocks("world_3");
         assert!(water_world.contains(&("ParticleData".to_owned(), "Bubbles".to_owned())));
-        assert!(!imported.content.environments.contains_key("world_2"));
+        let space = datablocks("world_2");
+        for pair in [
+            ("ParticleEmitterNodeData", "ExaustSmokeEmitterNode"),
+            ("ParticleEmitterData", "ExaustSmokeEmitter"),
+            ("ParticleData", "ExaustSmoke"),
+            ("StaticShapeData", "station_part1"),
+        ] {
+            assert!(
+                space.contains(&(pair.0.to_owned(), pair.1.to_owned())),
+                "world_2 lacks {pair:?}: {space:?}"
+            );
+        }
     }
 
     /// The 34 `TSStatic` shapes of `world_1` are imported, in file order, with the five unnamed ones kept.

@@ -80,7 +80,7 @@ fn terrain(pack: &ContentPack) -> Check<TerrainWorld> {
     let bytes = fs::read(
         root()
             .join("work/assets/data/missions")
-            .join(&map.terrain_file),
+            .join(map.terrain_file.as_deref().ok_or("no terrainFile")?),
     )?;
 
     Ok(TerrainWorld::from_content(
@@ -209,24 +209,25 @@ fn the_content_places_the_terrain_and_the_area_from_the_mission() -> Check<()> {
     let block = mission_object(&text, "TerrainBlock(Terrain)")?;
     let area = mission_object(&text, "MissionArea(MissionArea)")?;
 
-    assert_eq!(floats(&block, "position")?, map.terrain.position.to_vec());
+    let terrain_def = map.terrain.as_ref().ok_or("no terrain")?;
+    assert_eq!(floats(&block, "position")?, terrain_def.position.to_vec());
     assert_eq!(
         floats(&block, "squareSize")?,
-        vec![f32::from(map.terrain.square_size)]
+        vec![f32::from(terrain_def.square_size)]
     );
     assert_eq!(
         block.get("emptySquares").map(String::as_str),
         Some("99744 443522 443778 444034")
     );
     assert_eq!(
-        map.terrain.empty_squares,
+        terrain_def.empty_squares,
         [99_744, 443_522, 443_778, 444_034]
     );
     assert_eq!(
         block.get("terrainFile").map(String::as_str),
         Some("./metalworld_2.ter")
     );
-    assert_eq!(map.terrain_file, "metalworld_2.ter");
+    assert_eq!(map.terrain_file.as_deref(), Some("metalworld_2.ter"));
     assert_eq!(floats(&area, "Area")?, map.mission_area.area.to_vec());
     assert_eq!(floats(&area, "bottom")?, vec![map.mission_area.bottom]);
     assert!(map.statics.is_empty(), "the mission has no TSStatic");

@@ -302,3 +302,67 @@ fn mapping_totals_are_pinned() {
         ]
     );
 }
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// T-239: an interior-only map omits both `terrain` and `terrainFile`, a half-present terrain or water without
+/// terrain is rejected, and `physicalZones` round-trips and validates.
+fn interior_only_map_omits_terrain_and_validates_physical_zones() {
+    use crate::content::PhysicalZone;
+
+    let mut content: ContentPack = parse_exact(CONTENT);
+    let mut interior = content.maps["world_1"].clone();
+    interior.terrain = None;
+    interior.terrain_file = None;
+    interior.water.clear();
+    interior.physical_zones.push(PhysicalZone {
+        name: None,
+        position: [-754.0, 273.4, -158.2],
+        rotation: [1.0, 0.0, 0.0, 0.0],
+        scale: [600.0, 600.0, 600.0],
+        polyhedron: [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ],
+        velocity_mod: 1.0,
+        gravity_mod: 0.4,
+        applied_force: [0.0, 0.0, 0.0],
+    });
+    let json: Value = serde_json::to_value(&interior).unwrap();
+    let object = json.as_object().unwrap();
+    assert!(!object.contains_key("terrain"));
+    assert!(!object.contains_key("terrainFile"));
+    assert!(object.contains_key("physicalZones"));
+
+    let mut env = content.environments["world_1"].clone();
+    env.terrain_detail_texture = None;
+    let _ = content.maps.insert("interior_test".to_owned(), interior);
+    let _ = content.environments.insert("interior_test".to_owned(), env);
+    assert_eq!(validate_content(&content), Ok(()));
+
+    let mut half = content.clone();
+    half.maps.get_mut("interior_test").unwrap().terrain_file = Some("world_1.ter".to_owned());
+    let errors = validate_content(&half).unwrap_err();
+    assert!(errors.iter().any(|e| e.at == "/maps/interior_test/terrain"));
+
+    let mut wet = content.clone();
+    wet.maps.get_mut("interior_test").unwrap().water = content.maps["world_1"].water.clone();
+    let errors = validate_content(&wet).unwrap_err();
+    assert!(errors.iter().any(|e| e.at == "/maps/interior_test/water"));
+
+    let mut bad_zone = content;
+    bad_zone
+        .maps
+        .get_mut("interior_test")
+        .unwrap()
+        .physical_zones[0]
+        .scale[0] = 0.0;
+    let errors = validate_content(&bad_zone).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.at == "/maps/interior_test/physicalZones/0")
+    );
+}

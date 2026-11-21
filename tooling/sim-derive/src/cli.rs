@@ -8,7 +8,9 @@ use std::process::ExitCode;
 use botzin_log::logger;
 use botzin_validator::docs::sha256_hex;
 
-use crate::docs::{Derived, Originals, blob_keys, derive, encode_blob, is_interior_key};
+use crate::docs::{
+    Derived, Originals, blob_keys, derive_for_map, encode_blob, is_interior_key, map_has_terrain,
+};
 use crate::interior::verify_interior;
 use crate::record::{record, record_wasm};
 use crate::synthetic;
@@ -20,7 +22,7 @@ pub const HELP: &str = "\
 # sim-derive: derive the validator's simulation-only data from the original files (T-135)
 
 synopsis:
-  sim-derive derive --content <json> --terrain <.ter> --shapes-dir <dir> [--interiors-dir <dir>] --out <dir>
+  sim-derive derive --content <json> [--terrain <.ter>] --shapes-dir <dir> [--interiors-dir <dir>] --out <dir>
                     [--map world_1]
   sim-derive fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>]
                      [--map world_1]
@@ -29,6 +31,8 @@ derive    reduces the terrain to its heights and each static's DTS to its Collis
           against the originals (heights equal, hull planes bit for bit, 4000 casts per shape), and writes
           manifest.json, content.json, terrain.ter and shapes.blob into --out (keep it under work/: the original
           shapes' hull data is original-derived, INV-ORIGINALS-002 applies to your copy, never commit it).
+          For an interior-only map (T-239, no `terrain` in content.json), omit `--terrain`: an empty 0-byte
+          `terrain.ter` is written and hashed. For a terrain map, `--terrain` is required and non-empty.
           A map with `interiors` (T-228) also reduces each `.dif` (read from --interiors-dir, default --shapes-dir)
           to its collision document (BSP, hulls, bins) and checks tables, polygons, hull queries and casts.
 fixtures  records a two-peer match of <n> ticks through the FFI session with the T-134 recorder, derives the
@@ -123,14 +127,38 @@ fn originals(options: &Options) -> Result<Originals, String> {
     if options.synthetic {
         return synthetic::originals_of(&options.map).map_err(|error| error.to_string());
     }
-    let (Some(content), Some(terrain), Some(dir)) =
-        (&options.content, &options.terrain, &options.shapes_dir)
-    else {
-        return Err(
-            "--content, --terrain and --shapes-dir are required (or --synthetic)".to_owned(),
-        );
+    let (Some(content_path), Some(dir)) = (&options.content, &options.shapes_dir) else {
+        return Err("--content and --shapes-dir are required (or --synthetic)".to_owned());
     };
-    let content = read(content)?;
+    let content = read(content_path)?;
+    let has_terrain = map_has_terrain(&content, &options.map).map_err(|error| error.to_string())?;
+    let terrain = if has_terrain {
+        let path = options
+            .terrain
+            .as_deref()
+            .ok_or_else(|| format!("--terrain is required for terrain map {}", options.map))?;
+        let bytes = read(path)?;
+
+        if bytes.is_empty() {
+            return Err(format!(
+                "--terrain file is empty for terrain map {}",
+                options.map
+            ));
+        }
+        bytes
+    } else if let Some(path) = options.terrain.as_deref() {
+        let bytes = read(path)?;
+
+        if !bytes.is_empty() {
+            return Err(format!(
+                "--terrain must be omitted or empty for interior-only map {}",
+                options.map
+            ));
+        }
+        bytes
+    } else {
+        Vec::new()
+    };
     let shapes = blob_keys(&content, &options.map)
         .map_err(|error| error.to_string())?
         .into_iter()
@@ -147,14 +175,18 @@ fn originals(options: &Options) -> Result<Originals, String> {
 
     Ok(Originals {
         content,
-        terrain: read(terrain)?,
+        terrain,
         shapes,
     })
 }
 
 /// Derives and checks the documents; the report lines.
-fn derive_checked(originals: &Originals, lines: &mut Vec<String>) -> Result<Derived, String> {
-    let derived = derive(originals).map_err(|error| error.to_string())?;
+fn derive_checked(
+    originals: &Originals,
+    map_id: &str,
+    lines: &mut Vec<String>,
+) -> Result<Derived, String> {
+    let derived = derive_for_map(originals, map_id).map_err(|error| error.to_string())?;
     let heights = verify_terrain(&originals.terrain, &derived.terrain)?;
     let blob =
         crate::docs::decode_blob(&derived.shapes).ok_or("derived shape blob does not decode")?;
@@ -249,7 +281,7 @@ fn run_derive(options: &Options) -> Result<Vec<String>, String> {
         format!("# sim-derive derive: map {}", options.map),
         String::new(),
     ];
-    let derived = derive_checked(&originals, &mut lines)?;
+    let derived = derive_checked(&originals, &options.map, &mut lines)?;
 
     write_documents(out, &derived)?;
     lines.push(format!("wrote {}", out.display()));
@@ -278,7 +310,7 @@ fn run_fixtures(options: &Options) -> Result<Vec<String>, String> {
         format!("# sim-derive fixtures: {} ticks", options.ticks),
         String::new(),
     ];
-    let derived = derive_checked(&originals, &mut lines)?;
+    let derived = derive_checked(&originals, &options.map, &mut lines)?;
 
     write_documents(&out.join("docs"), &derived)?;
     let seed = [2, 3];

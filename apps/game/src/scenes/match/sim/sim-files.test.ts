@@ -1,12 +1,11 @@
 // The match's boot files (`sim-files.ts`): what is fetched and how often, and the named error of each missing or
 // wrong-typed part. The io is a counted fake; the content is the committed fixture.
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 import type { ClientRelease } from '../../../engine/versions/release-files.ts';
 import type { SimFileIo, SimFilePart } from './sim-files.ts';
 
+import fixture from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
 import { IntegrityError } from '../../../engine/versions/integrity.ts';
 import { ReleaseFileError } from '../../../engine/versions/release-files.ts';
 import { loadSimFiles, SimFileError } from './sim-files.ts';
@@ -18,11 +17,7 @@ const DEV_CLIENT: ClientRelease = {
   client: 'dev'
 };
 
-const ROOT = join(import.meta.dir, '../../../../../..');
-const CONTENT = readFileSync(
-  join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'),
-  'utf8'
-);
+const CONTENT = JSON.stringify(fixture);
 
 /** The routes `loadSimFiles('world_1')` reads, by the part each carries. */
 const ROUTES: Record<Exclude<SimFilePart, 'release'>, string> = {
@@ -103,7 +98,7 @@ describe('the boot files of a match', () => {
     expect(fetched.toSorted()).toEqual(Object.values(ROUTES).toSorted());
     expect(new Set(fetched).size).toBe(fetched.length);
     expect(files.contentText).toBe(CONTENT);
-    expect(files.mapEnvironment.terrain.terrainFile).toBe('world_1.ter');
+    expect(files.mapEnvironment.terrain?.terrainFile).toBe('world_1.ter');
     expect(files.keys.bots.length).toBeGreaterThan(0);
   });
 
@@ -114,9 +109,9 @@ describe('the boot files of a match', () => {
     if (files instanceof Error) throw files;
     expect(instantiated()).toBe(2);
     // The first instance read the map's own file (the shape), the second the environment's (alpha maps, materials).
-    expect(files.terrainData.materials).toEqual(['material2']);
-    expect(files.terrainData.alphaMaps).toEqual([new Uint8Array([2])]);
-    expect(files.terrainData.flags).toEqual(files.terrainFile);
+    expect(files.terrainData?.materials).toEqual(['material2']);
+    expect(files.terrainData?.alphaMaps).toEqual([new Uint8Array([2])]);
+    expect(files.terrainData?.flags).toEqual(files.terrainFile);
     expect(files.terrainFile).toEqual(new Uint8Array([ROUTES.terrain.length]));
     expect(files.simBytes).toEqual(new Uint8Array([ROUTES.sim.length]));
     expect(files.shapeBlob).toEqual(new Uint8Array([ROUTES.shapes.length]));
@@ -131,6 +126,55 @@ describe('the boot files of a match', () => {
       { bytes: ROUTES.terrain.length, instance: 1 },
       { bytes: ROUTES['terrain materials'].length, instance: 2 }
     ]);
+  });
+
+  test('an interior-only map requires an empty terrain document and skips the terrain module and materials', async () => {
+    const map = {
+      missionArea: { area: [0, 0, 32, 32] },
+      statics: [],
+      water: []
+    };
+    const source = fixture.environments.world_1;
+    const environment = {
+      objects: source.objects.filter(
+        (object) => object.class === 'Sky' || object.class === 'Sun'
+      )
+    };
+    const contentText = JSON.stringify({
+      ...fixture,
+      environments: { interior: environment },
+      maps: { interior: map }
+    });
+    const route = '/sim/dev/interior';
+    const { fetched, instantiated, io } = fakeIo({
+      [route + '/content.json']: contentText,
+      [route + '/terrain.ter']: new Uint8Array()
+    });
+    const files = await loadSimFiles('interior', 'dev', io);
+
+    if (files instanceof Error) throw files;
+    expect(files.mapEnvironment.terrain).toBeUndefined();
+    expect(files.terrainData).toBeUndefined();
+    expect(files.terrainFile).toHaveLength(0);
+    expect(instantiated()).toBe(0);
+    expect(fetched.toSorted()).toEqual(
+      [
+        '/sim.wasm',
+        route + '/content.json',
+        route + '/shapes.blob',
+        route + '/terrain.ter'
+      ].toSorted()
+    );
+    const unexpectedTerrain = fakeIo({
+      [route + '/content.json']: contentText
+    });
+    expect(
+      await loadSimFiles('interior', 'dev', unexpectedTerrain.io)
+    ).toMatchObject({
+      name: 'SimFileError',
+      part: 'terrain',
+      problem: 'wrong-type'
+    });
   });
 
   for (const part of PARTS) {

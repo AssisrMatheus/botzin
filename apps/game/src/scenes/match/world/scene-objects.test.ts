@@ -213,6 +213,37 @@ const fakeModel = (probe: readonly number[]) => {
   return model;
 };
 
+// spec: docs/specs/game/scenes/match.md#world-and-boot
+test('each static scenery placement clones the model for its own shape', () => {
+  const [first, second] = WORLD_1_STATIC_SHAPES;
+
+  const railing = new Group();
+  const sign = new Group();
+  railing.name = 'railing mesh';
+  sign.name = 'sign mesh';
+  const objects = createMatchSceneObjects(
+    {
+      shapes: new Map([
+        ['scene/railing.dts', { clips: [], model: railing }],
+        ['scene/sign.dts', { clips: [], model: sign }]
+      ])
+    },
+    {
+      actors: [],
+      movie: undefined,
+      shapes: [
+        { ...first, shape: 'scene/railing.dts' },
+        { ...second, shape: 'scene/sign.dts' }
+      ]
+    }
+  );
+
+  expect(
+    objects.group.children.map((holder) => holder.children[0]?.name)
+  ).toEqual(['railing mesh', 'sign mesh']);
+  objects.dispose();
+});
+
 describe.skipIf(!present)('world_1.mis objects against the port scene', () => {
   // Bun runs a skipped describe's body too, so the read waits for the data to be there.
   const mission = present ? missionObjects(readFileSync(MISSION, 'utf8')) : [];
@@ -364,7 +395,9 @@ describe.skipIf(!present)('world_1.mis objects against the port scene', () => {
           rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
         })
       },
-      outdoor: { clips: [clip], model: fakeModel(probe) }
+      shapes: new Map([
+        ['scene/outdoor.dts', { clips: [clip], model: fakeModel(probe) }]
+      ])
     });
 
     objects.group.updateMatrixWorld(true);
@@ -441,7 +474,9 @@ describe.skipIf(!present)('world_1.mis objects against the port scene', () => {
             rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1]
           })
         },
-        outdoor: { clips: [clip], model: fakeModel(probe) }
+        shapes: new Map([
+          ['scene/outdoor.dts', { clips: [clip], model: fakeModel(probe) }]
+        ])
       });
     /** The mover node's x of the first outdoorflash shape. */
     const moverX = (objects: ReturnType<typeof sceneAt>) =>
@@ -498,7 +533,7 @@ test('outdoor rays animate without shadow casting while the panel frame casts an
     new VectorKeyframeTrack('ray_left.position', [0, 1], [0, 0, 0, 10, 0, 0])
   ]);
   const objects = createMatchSceneObjects({
-    outdoor: { clips: [clip], model }
+    shapes: new Map([['scene/outdoor.dts', { clips: [clip], model }]])
   });
   const renderer = { shadowMap: { enabled: false } } as WebGPURenderer;
   const lighting = createSceneLighting(renderer, WORLD_1_SUN);
@@ -622,7 +657,9 @@ describe('movie poses in scene axes', () => {
       ],
       blimp: { clips: [], model: model('blimp') },
       movie,
-      outdoor: { clips: [], model: model('outdoor') }
+      shapes: new Map([
+        ['scene/outdoor.dts', { clips: [], model: model('outdoor') }]
+      ])
     });
 
     expect(freed).toEqual([]);

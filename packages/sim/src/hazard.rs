@@ -74,7 +74,7 @@
 //! covered by up to 0.7 (T-191); [`update_container`] gives it the drag and buoyancy of `updateContainer` (T-198).
 
 use botzin_game_schema::common::Vec3;
-use botzin_game_schema::content::{ArmorDef, KillVolume, MapDef, WaterBlock};
+use botzin_game_schema::content::{ArmorDef, KillVolume, MapDef, PhysicalZone, WaterBlock};
 
 use crate::damage_model::WorldBox;
 use crate::fluid_mask::FluidMask;
@@ -92,10 +92,9 @@ fn at(vector: Vec3, axis: usize) -> f32 {
     vector.get(axis).copied().unwrap_or_default()
 }
 
-/// The world-space box of a kill volume: the eight polyhedron corners, scaled, then moved to the position.
-#[must_use]
-pub fn kill_volume_box(volume: &KillVolume) -> WorldBox {
-    let [origin, edge_x, edge_y, edge_z] = volume.polyhedron;
+/// The world-space box of a Torque polyhedron volume: the eight corners, scaled, then moved to `position`.
+fn polyhedron_box(position: Vec3, scale: Vec3, polyhedron: [Vec3; 4]) -> WorldBox {
+    let [origin, edge_x, edge_y, edge_z] = polyhedron;
     let mut min = [f32::INFINITY; 3];
     let mut max = [f32::NEG_INFINITY; 3];
 
@@ -107,7 +106,7 @@ pub fn kill_volume_box(volume: &KillVolume) -> WorldBox {
                 + weight(2) * at(edge_y, axis)
                 + weight(4) * at(edge_z, axis);
 
-            local * at(volume.scale, axis) + at(volume.position, axis)
+            local * at(scale, axis) + at(position, axis)
         });
 
         for axis in 0..3 {
@@ -118,6 +117,50 @@ pub fn kill_volume_box(volume: &KillVolume) -> WorldBox {
         }
     }
     WorldBox { min, max }
+}
+
+/// The world-space box of a kill volume: the eight polyhedron corners, scaled, then moved to the position.
+#[must_use]
+pub fn kill_volume_box(volume: &KillVolume) -> WorldBox {
+    polyhedron_box(volume.position, volume.scale, volume.polyhedron)
+}
+
+/// The world-space box of a `PhysicalZone` (`PhysicalZone::testObject`, `bin:0x49d0c0`, T-239).
+///
+/// `HYPOTHESIS`: axis-aligned like [`kill_volume_box`]; `world_2.mis:787` has `rotation = "1 0 0 0"` (angle 0).
+#[must_use]
+pub fn physical_zone_box(zone: &PhysicalZone) -> WorldBox {
+    polyhedron_box(zone.position, zone.scale, zone.polyhedron)
+}
+
+/// Whether a point lies inside (or on the boundary of) an axis-aligned `PhysicalZone`.
+#[must_use]
+pub fn point_in_physical_zone(zone: &PhysicalZone, point: Vec3) -> bool {
+    let bounds = physical_zone_box(zone);
+
+    (0..3).all(|axis| {
+        let value = at(point, axis);
+
+        value >= at(bounds.min, axis) && value <= at(bounds.max, axis)
+    })
+}
+
+/// The product of `gravityMod` over every `PhysicalZone` of `map` containing `point`, or `1.0` when none does
+/// (`ShapeBase::physicalZoneFind`, `bin:0x4c2c83..0x4c2c8f`; `GuiTrajectoryHud`, `bin:0x4e70b0`).
+#[must_use]
+pub fn physical_zone_gravity_mod(map: &MapDef, point: Vec3) -> f32 {
+    if map.physical_zones.is_empty() {
+        return 1.0;
+    }
+    let mut gravity_mod = 1.0_f32;
+
+    for zone in &map.physical_zones {
+        if point_in_physical_zone(zone, point) {
+            gravity_mod =
+                crate::collide::store(f64::from(zone.gravity_mod) * f64::from(gravity_mod));
+        }
+    }
+    gravity_mod
 }
 
 /// `Trigger::testObject` for an axis-aligned trigger and a player box: some face of `player` survives the clip
@@ -266,7 +309,8 @@ pub fn water_coverage(
 }
 
 /// What `ShapeBase::updateContainer` (`bin:0x4c2d30`, stock `shapeBase.cc:1280`) leaves in a player for the next
-/// `updateMove`: `mWaterCoverage` (`+0x69c`), `mDrag` (`+0x68c`) and `mBuoyancy` (`+0x690`).
+/// `updateMove`: `mWaterCoverage` (`+0x69c`), `mDrag` (`+0x68c`), `mBuoyancy` (`+0x690`), `mGravityMod` (`+0x6ac`)
+/// and `mAppliedForce` (`+0x6a0..+0x6a8`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Container {
     /// The share of the box under the surface, `0..=1`.
@@ -275,21 +319,30 @@ pub struct Container {
     pub drag: f32,
     /// `mBuoyancy`: 0, or `(water density / datablock density) x coverage` from a coverage of 0.1.
     pub buoyancy: f32,
+    /// `mGravityMod` (`+0x6ac`): 1, multiplied by each overlapping active `PhysicalZone::mGravityMod`
+    /// (`bin:0x4c2d63`, `bin:0x4c2c83..0x4c2c8f`; T-239).
+    pub gravity_mod: f32,
+    /// `mAppliedForce` (`+0x6a0..+0x6a8`): `[0, 0, 0]`, summed with each overlapping active
+    /// `PhysicalZone::mAppliedForce` (`bin:0x4c2d6b..0x4c2d77`, `bin:0x4c2c95..0x4c2cc5`; T-239).
+    pub applied_force: Vec3,
 }
 
 /// `ShapeBase::updateContainer` (`bin:0x4c2d30`) for a player whose datablock is `armor` and whose world box is
-/// `shape`, with `waterFind` (`bin:0x4c2b20`) for every block of `map`. Returns the container and the liquid type of
-/// the block that set the coverage (`mLiquidType`, `+0x694`).
+/// `shape`, with `waterFind` (`bin:0x4c2b20`) for every water block and `physicalZoneFind` (`bin:0x4c2c50`) for
+/// every `PhysicalZone` of `map`. Returns the container and the liquid type of the block that set the coverage
+/// (`mLiquidType`, `+0x694`).
 ///
-/// - The drag starts as the datablock's (`[+0x26c]+0x6c`), the buoyancy and the coverage as 0.
-/// - Each block whose test point holds the shape ([`water_coverage`]) writes the coverage, its viscosity
+/// - The drag starts as the datablock's (`[+0x26c]+0x6c`), the buoyancy and the coverage as 0, `mGravityMod` as 1
+///   (`bin:0x4c2d63`) and `mAppliedForce` as `[0, 0, 0]` (`bin:0x4c2d6b..0x4c2d77`).
+/// - Each `PhysicalZone` overlapping `shape` (`PhysicalZone::testObject`, `bin:0x49d0c0`, identical `ClippedPolyList`
+///   clip to `Trigger::testObject`) multiplies `mGravityMod` by its `gravityMod` (`bin:0x4c2c83..0x4c2c8f`) and adds
+///   its `appliedForce` (`bin:0x4c2c95..0x4c2cc5`).
+/// - Each water block whose test point holds the shape ([`water_coverage`]) writes the coverage, its viscosity
 ///   (`+0x514`), density (`+0x510`) and liquid type (`+0x50c`) to statics, so the last such block wins
 ///   (`HYPOTHESIS`: the container visits the blocks in mission order; every shipped map with player water has one).
 /// - From a coverage of 0.1 (`f32` compared with the double `0.10000000149` at `bin:0x71c838`): `mDrag = drag x
 ///   viscosity x coverage` and `mBuoyancy = (density / datablock density (+0x70)) x coverage`, each one x87
 ///   expression stored once as `f32` (`bin:0x4c2df7..0x4c2e13`).
-///
-/// `mGravityMod` stays 1 and `mAppliedForce` 0: no map has a `PhysicalZone`.
 #[must_use]
 pub fn update_container<'a>(
     map: &'a MapDef,
@@ -297,6 +350,18 @@ pub fn update_container<'a>(
     armor: &ArmorDef,
     shape: &WorldBox,
 ) -> (Container, Option<&'a str>) {
+    let mut gravity_mod = 1.0_f32;
+    let mut applied_force = [0.0_f32; 3];
+
+    for zone in &map.physical_zones {
+        if box_in_volume(shape, &physical_zone_box(zone)) {
+            gravity_mod =
+                crate::collide::store(f64::from(zone.gravity_mod) * f64::from(gravity_mod));
+            for (sum, force) in applied_force.iter_mut().zip(zone.applied_force) {
+                *sum = crate::collide::store(f64::from(*sum) + f64::from(force));
+            }
+        }
+    }
     let mut found = None;
 
     for (index, block) in map.water.iter().enumerate() {
@@ -309,6 +374,8 @@ pub fn update_container<'a>(
             coverage: 0.0,
             drag: armor.drag,
             buoyancy: 0.0,
+            gravity_mod,
+            applied_force,
         };
 
         return (dry, None);
@@ -317,6 +384,8 @@ pub fn update_container<'a>(
         coverage,
         drag: armor.drag,
         buoyancy: 0.0,
+        gravity_mod,
+        applied_force,
     };
 
     if f64::from(coverage) >= f64::from(MIN_WATER_COVERAGE) {

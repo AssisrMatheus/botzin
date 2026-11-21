@@ -9,8 +9,8 @@
 //! - the fixed tick and gravity: constants of the unpacked executable, by virtual address ([`exe`]).
 //!
 //! The maps are every entry of `MissionList` (`base/missionList.cs`, [`mission::stems`]): a mission is added by data,
-//! and no map name appears in the code. A mission with no `TerrainBlock` (`world_2`) is refused with
-//! [`ImportError::NoTerrain`] and listed in [`Imported::refused`].
+//! and no map name appears in the code. A mission without a `TerrainBlock` (an interior-only map, T-239) omits
+//! `terrain` and `terrainFile` in its map record and `terrainDetailTexture` in its environment.
 //!
 //! Three kinds of value have no source and are declared, not read: the selection of MVP content
 //! ([`MVP_BOTS`], [`MVP_WEAPONS`]), values the code leaves out (an absent field takes the
@@ -44,8 +44,10 @@ pub use sources::Sources;
 
 /// Version of the content schema these values are written for (v2 added `maps.*.statics`, v3 `maps.*.terrain`, v4 `environments`,
 /// v5 the music track and audio profiles, v6 `environments.*.terrainDetailTexture`, every `MissionList` map and the
-/// particle, lightning, actor and static-shape datablocks, T-224, v7 `WaterBlock.waveMagnitude` and `removeWetEdges`, T-227, v8 `maps.*.interiors`, T-228, v9 `maps.*.replicators`, T-230).
-pub const SCHEMA_VERSION: u32 = 9;
+/// particle, lightning, actor and static-shape datablocks, T-224, v7 `WaterBlock.waveMagnitude` and `removeWetEdges`, T-227,
+/// v8 `maps.*.interiors`, T-228, v9 `maps.*.replicators`, T-230, v10 optional `maps.*.terrain`/`terrainFile` for
+/// interior-only maps and `maps.*.physicalZones`, T-239).
+pub const SCHEMA_VERSION: u32 = 10;
 /// Identifies this content pack; a match state names the pack it runs against.
 pub const CONTENT_VERSION: &str = "mvp-1";
 /// Bots in the MVP pack, by original datablock name (`research/game-rules.md`, "MVP content").
@@ -88,7 +90,7 @@ pub struct Imported {
     pub content: ContentPack,
     /// The origin of every value read from the sources, in the order they were read.
     pub facts: Vec<Fact>,
-    /// The missions of `MissionList` that were not imported, as `(stem, reason)`: those with no `TerrainBlock`.
+    /// Missions of `MissionList` that were not imported, as `(stem, reason)`; empty now every mission class imports.
     pub refused: Vec<(String, String)>,
 }
 
@@ -198,19 +200,14 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
     }
     let mut maps = BTreeMap::new();
     let mut environments = BTreeMap::new();
-    let mut refused = Vec::new();
+    let refused = Vec::new();
     for stem in mission::stems(sources.text("base/missionList.cs")?)? {
-        match mission::map(&mut importer, &stem) {
-            Ok(map) => {
-                let _previous = maps.insert(stem.clone(), map);
-                let _previous = environments.insert(
-                    stem.clone(),
-                    environment::environment(&mut importer, &stem)?,
-                );
-            }
-            Err(error @ ImportError::NoTerrain { .. }) => refused.push((stem, error.to_string())),
-            Err(error) => return Err(error),
-        }
+        let map = mission::map(&mut importer, &stem)?;
+        let _previous = maps.insert(stem.clone(), map);
+        let _previous = environments.insert(
+            stem.clone(),
+            environment::environment(&mut importer, &stem)?,
+        );
     }
     let field_items = field_items::field_items(&mut importer)?;
     Ok(Imported {

@@ -8,8 +8,8 @@ use std::process::ExitCode;
 use botzin_log::logger;
 use frame_compare::{
     CellOptions, CellsReport, CompareError, Frame, KeyColour, Options, Rect, Report, cell_overlay,
-    compare, compare_cells, decode_png, decode_image, encode_png, look, mask_overlay, percent, region,
-    side_by_side,
+    compare, compare_cells, decode_image, decode_png, encode_png, look, mask_overlay, percent,
+    region, side_by_side,
 };
 
 /// Usage text printed for `--help` and after an argument error.
@@ -572,11 +572,14 @@ fn run_look(args: &[String], cwd: &Path) -> Result<Vec<String>, String> {
         format!("PASS frame-compare: {} rectangles measured", rects.len()),
         format!("# frame-compare look: {}", path.display()),
         String::new(),
-        "| Rectangle | p1 | p5 | p50 | p95 | p99 | Mean | Saturation | Local contrast | Below 32 |".into(),
+        "| Rectangle | p1 | p5 | p50 | p95 | p99 | Mean | Saturation | Local contrast | Below 32 |"
+            .into(),
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".into(),
     ];
     for text in rects {
-        let (name, rect_text) = text.split_once('=').unwrap_or((text.as_str(), text.as_str()));
+        let (name, rect_text) = text
+            .split_once('=')
+            .unwrap_or((text.as_str(), text.as_str()));
         let rect = Rect::parse(rect_text).map_err(|e| e.to_string())?;
         let s = look(&frame, rect).map_err(|e| e.to_string())?;
         let [p1, p5, p50, p95, p99] = s.percentiles;

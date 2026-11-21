@@ -79,9 +79,9 @@ export type SimFiles = Readonly<{
   shapeBlob: Uint8Array<ArrayBuffer>;
   /** The simulation module's bytes. */
   simBytes: Uint8Array<ArrayBuffer>;
-  /** The map's terrain: the shape and height field of its own file, the alpha maps and materials of the environment's. */
-  terrainData: TerrainData;
-  /** The map's `.ter` bytes, which the simulation reads. */
+  /** The height field, alpha maps and materials of a map with terrain. */
+  terrainData: TerrainData | undefined;
+  /** The map's `.ter` bytes, or an empty document on an interior-only map. */
   terrainFile: Uint8Array<ArrayBuffer>;
 }>;
 
@@ -227,6 +227,40 @@ const loadReleased = async (
   return { content, shapes, sim: simBytes, terrain } as ReleasedFiles;
 };
 
+/** Uses separate WASM instances for the height field's LOD state and the visual materials. */
+const loadTerrainData = async (
+  io: SimFileIo,
+  terrainFile: Uint8Array<ArrayBuffer>,
+  moduleFetched: unknown,
+  materialsFetched: unknown
+) => {
+  const terrainModule = asBytes('terrain module', moduleFetched);
+  const materialsFile = asBytes('terrain materials', materialsFetched);
+
+  if (terrainModule instanceof Error) return terrainModule;
+  if (materialsFile instanceof Error) return materialsFile;
+
+  const [shapeModule, materialsModule] = await Promise.all([
+    io.loadTerrainWasm(terrainModule),
+    io.loadTerrainWasm(terrainModule)
+  ]);
+
+  if (shapeModule instanceof Error) return shapeModule;
+  if (materialsModule instanceof Error) return materialsModule;
+
+  const shape = shapeModule.loadTerrain(terrainFile);
+  if (shape instanceof Error) return shape;
+
+  const materials = materialsModule.loadTerrain(materialsFile);
+  if (materials instanceof Error) return materials;
+
+  return {
+    ...shape,
+    alphaMaps: materials.alphaMaps,
+    materials: materials.materials
+  };
+};
+
 /**
  * Fetches the files of `map`'s match: the content document and the simulation module, then (once the environment is read
  * from the content) the terrain, the shapes, the terrain module and the environment's own terrain file. A route is
@@ -275,45 +309,47 @@ export const loadSimFiles = async (
   if (mapEnvironment instanceof Error)
     return new SimFileError('content', 'wrong-type', mapEnvironment.message);
 
-  const [terrainFetched, shapesFetched, moduleFetched, materialsFetched] =
-    await Promise.all([
-      released === undefined
-        ? io.fetchBytes(`${simRoute}/terrain.ter`)
-        : released.terrain,
-      released === undefined
-        ? io.fetchBytes(`${simRoute}/shapes.blob`)
-        : released.shapes,
-      io.fetchBytes(TERRAIN_MODULE_ROUTE),
-      io.fetchBytes(terrainRoute(mapEnvironment))
-    ]);
+  const route = terrainRoute(mapEnvironment);
+  const [
+    terrainFetched,
+    shapesFetched,
+    terrainModuleFetched,
+    materialsFetched
+  ] = await Promise.all([
+    released === undefined
+      ? io.fetchBytes(`${simRoute}/terrain.ter`)
+      : released.terrain,
+    released === undefined
+      ? io.fetchBytes(`${simRoute}/shapes.blob`)
+      : released.shapes,
+    route === undefined ? undefined : io.fetchBytes(TERRAIN_MODULE_ROUTE),
+    route === undefined ? undefined : io.fetchBytes(route)
+  ]);
   const terrainFile = asBytes('terrain', terrainFetched);
   const shapeBlob = asBytes('shapes', shapesFetched);
   const simBytes = asBytes('sim', simFetched);
-  const terrainModule = asBytes('terrain module', moduleFetched);
-  const materialsFile = asBytes('terrain materials', materialsFetched);
 
   if (terrainFile instanceof Error) return terrainFile;
   if (shapeBlob instanceof Error) return shapeBlob;
   if (simBytes instanceof Error) return simBytes;
-  if (terrainModule instanceof Error) return terrainModule;
-  if (materialsFile instanceof Error) return materialsFile;
+  if (route === undefined && terrainFile.length !== 0)
+    return new SimFileError(
+      'terrain',
+      'wrong-type',
+      'expected an empty document for a map without terrain'
+    );
 
-  // Each terrain file gets its own instance of the module: the map's own file carries the level-of-detail state.
-  const [shapeModule, materialsModule] = await Promise.all([
-    io.loadTerrainWasm(terrainModule),
-    io.loadTerrainWasm(terrainModule)
-  ]);
+  const terrainData =
+    route === undefined
+      ? undefined
+      : await loadTerrainData(
+          io,
+          terrainFile,
+          terrainModuleFetched,
+          materialsFetched
+        );
 
-  if (shapeModule instanceof Error) return shapeModule;
-  if (materialsModule instanceof Error) return materialsModule;
-
-  const terrainShape = shapeModule.loadTerrain(terrainFile);
-
-  if (terrainShape instanceof Error) return terrainShape;
-
-  const terrainMaterials = materialsModule.loadTerrain(materialsFile);
-
-  if (terrainMaterials instanceof Error) return terrainMaterials;
+  if (terrainData instanceof Error) return terrainData;
 
   let keys: ContentKeys;
 
@@ -336,11 +372,7 @@ export const loadSimFiles = async (
     mapEnvironment,
     shapeBlob,
     simBytes,
-    terrainData: {
-      ...terrainShape,
-      alphaMaps: terrainMaterials.alphaMaps,
-      materials: terrainMaterials.materials
-    },
+    terrainData,
     terrainFile
   };
 };
