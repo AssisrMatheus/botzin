@@ -41,6 +41,10 @@ import {
   localLightParamsOf
 } from './features/local-lights/params.ts';
 import {
+  type ParticleSetup,
+  particleSetupOf
+} from './features/particles/particle-params.ts';
+import {
   type ReflectionSetup,
   reflectionSetupOf
 } from './features/reflection-params.ts';
@@ -49,9 +53,18 @@ import {
   type SunShadowParams,
   sunShadowParamsOf
 } from './features/sun-shadow-params.ts';
+import {
+  type TextureFilterSetup,
+  textureFilterSetupOf
+} from './features/texture-filter-params.ts';
+import {
+  type VolumetricsSetup,
+  volumetricsSetupOf
+} from './features/volumetrics/volumetric-params.ts';
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
 import { cameraTasteOf, type LensSetup, lensSetupOf } from './lens-setup.ts';
 import { type ResolveSetup, resolveSetupOf } from './resolve-setup.ts';
+import { viewDistanceOf } from './view-distance.ts';
 import { type FogSetup, fogSetupOf } from './world-fog-layers.ts';
 
 /** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
@@ -88,6 +101,8 @@ export type GraphicsTarget = {
   readonly setLocalLights?: (
     lights: LocalLightParams | undefined
   ) => Error | undefined;
+  /** The Modern particles and the map's weather of the resolved Particle quality (T-465). */
+  readonly setParticles?: (setup: ParticleSetup) => Error | undefined;
   /** The water and material reflections of the resolved Reflection quality (T-459), where the target has them. */
   readonly setReflections?: (setup: ReflectionSetup) => Error | undefined;
   /** The resolve and render scale (T-456), where the target has them. */
@@ -101,6 +116,14 @@ export type GraphicsTarget = {
   ) => Error | undefined;
   /** Writes the sun shadow's tuning (the `shadows` levers, T-454). */
   readonly setShadowTuning?: (values: Partial<ShadowTuning>) => void;
+  /** Texture filtering of the resolved level (T-465), where the target has a scene to walk. */
+  readonly setTextureFiltering?: (
+    setup: TextureFilterSetup
+  ) => Error | undefined;
+  /** View distance (T-465): the far plane, the haze and the sky times the scale, where the target owns them. */
+  readonly setViewDistance?: (scale: number) => Error | undefined;
+  /** The volumetrics (T-462): the volumetric shadow map, the shafts stage and the fog volume. */
+  readonly setVolumetrics?: (setup: VolumetricsSetup) => Error | undefined;
   /** The sun shadow's tuning now. */
   readonly shadowTuning?: () => Readonly<ShadowTuning>;
 };
@@ -213,9 +236,31 @@ export const createGraphicsSettings = ({
       id: 'liquids'
     },
     {
+      /** The volumetrics (T-462): after the clouds (whose shadow they read), before the fog (which reads their volume). */
+      apply: ({ params }) =>
+        target.setVolumetrics?.(volumetricsSetupOf(params)),
+      id: 'volumetrics'
+    },
+    {
       /** The Modern fog. */
       apply: ({ params }) => target.setFog?.(fogSetupOf(params)),
       id: 'fog'
+    },
+    {
+      /** The Modern particles and weather (T-465): after the frame, whose pre-pass depth the soft fade and splashes read. */
+      apply: ({ params }) => target.setParticles?.(particleSetupOf(params)),
+      id: 'particles'
+    },
+    {
+      /** View distance (T-465): after the fog, whose mission haze it scales. */
+      apply: ({ params }) => target.setViewDistance?.(viewDistanceOf(params)),
+      id: 'viewDistance'
+    },
+    {
+      /** Texture filtering (T-465): independent of every other step. */
+      apply: ({ params }) =>
+        target.setTextureFiltering?.(textureFilterSetupOf(params)),
+      id: 'textureFiltering'
     },
     {
       /** The resolve and the render scale. */

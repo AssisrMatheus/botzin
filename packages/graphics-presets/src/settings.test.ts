@@ -58,6 +58,7 @@ const ENUM_ORDER: Readonly<Record<string, readonly ParamValue[]>> = {
   'lighting.model': ['baked', 'realtime'],
   'lights.mode': ['classic', 'pool', 'buffer'],
   'liquids.acidLava': ['classic', 'modern'],
+  'particles.level': [...LEVELS],
   'reflections.water': [
     'classic',
     'sky',

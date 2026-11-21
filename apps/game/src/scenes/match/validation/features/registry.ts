@@ -79,6 +79,8 @@ export const featureModules = {
   lights: () => import('./lights.ts'),
   /** A lake over a sloping bed with a pole and a wading bot, and acid and lava pools (the Modern liquids phase, T-461). */
   liquids: () => import('./liquids.ts'),
+  /** A checkered ground, a wall, smoke and fire cutting into them and the map's rain (the particles phase, T-465). */
+  particles: () => import('./particles.ts'),
   /** Still water under a bright sky, a pole, a bot and metal and glass on the shore (the Modern reflection phase, T-459). */
   reflect: () => import('./reflect.ts'),
   /** Thin high-contrast geometry and alpha-tested grilles against the sky, with a camera pan lever (T-456, anti-aliasing). */
@@ -86,7 +88,9 @@ export const featureModules = {
   /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
   shadows: () => import('./shadows.ts'),
   /** Open sky over a flat ground and a tall column under the map's sun (the Modern sky and clouds phase, T-460). */
-  sky: () => import('./sky.ts')
+  sky: () => import('./sky.ts'),
+  /** A slatted roof over a plane: sheets of sunlight through the slots in the fog (the volumetrics phase, T-462). */
+  volumetrics: () => import('./volumetrics.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */

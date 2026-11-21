@@ -106,7 +106,16 @@ A feature may also return `check()`, a frame check it runs on itself; the seam e
 valley with a water body, and two rows of black probe panels at 120 to 420 m, at 6 m and 70 m; its check reads each
 panel's centre from a 960-pixel-wide frame and compares it with the CPU evaluator of the level drawn (within 4 levels
 per channel), and checks the fog grows with distance and, under a height term, thins on the high row. Poses
-`sightline` and `valley`.
+`sightline` and `valley`. At Volumetrics `high` and `ultra` (the fog volume, T-462) the reference is a 64-step CPU march
+over the layers a fully lit volume cell draws (`volumetric-params.ts` `volumeLitLayers`), the volumetric shadow map is
+forced lit and the drifting noise and the beam medium are off while 60 real frames settle the history, and a probe
+passes within 8 levels of the reference or between the references one slice nearer and one slice farther (the volume
+resolves a layer's hard start only to its slice); the measured colour need not grow with distance there (the beams vary
+it with the angle to the sun), the reference's fraction must. `volumetrics` (T-462, [`volumetrics.md`](../../../modern-rendering/volumetrics.md#volumetrics-as-built-t-462))
+is a slatted roof 30 m over a plane under the map's sun; its check reads a band of rows below the horizon with the
+volumetric shadow map as built and forced all-lit (`volumetrics.forceLit`, 60 real frames each) and passes when the
+frame is not flat, the band differs by at least 1.5 levels and its spread is at least 1 level larger. Poses `under`
+and `across`.
 
 `reflect` (T-459, [`reflections.md`](../../../modern-rendering/reflections.md#reflections-as-built-t-459)): a still water
 body (the Classic water material, single-texture path, no waves) under a bright camera-centred gradient dome, a lakebed,
@@ -116,6 +125,12 @@ and a shore shelf with a red 8 m pole, a yellow box, the match's bot, a `metalpl
 mirror pixel and the end of its red run within 8 rows of the mirrored top (at the levels that march; none elsewhere), no
 black pixel and no row step above 6 levels in the bottom 6 % and the side columns of the water, and each reflective
 material's luminance against the same frame with `materialAmount` 0 (sphere at least 1 level, pane 3; none in Classic).
+
+`particles` (T-465, [`time-of-day-weather.md`](../../../modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465)):
+an unlit mipmapped checker ground 400 by 2000 m (the texture filtering check toward the horizon), a wall, a smoke column
+(inverse-alpha) and a fire (additive) drawn by the real particle layer over records the scene writes each frame, and,
+with `&map=iceland`, the map's rain through the match's `RainHost` shape. Poses `emitters`, `horizon` and `rain`. The
+harness stages it under another map as `feature:particles@iceland`.
 
 `resolve` (T-456): the anti-aliasing worst cases against the sky, unlit so every lighting level draws them alike:
 two poles and twelve wires 1 to 6 cm thick (sub-pixel at the `far` pose), eight bars 2 to 30 degrees off the
@@ -212,7 +227,9 @@ flow: each mix is set over all-classic (a `"levers"` key goes to `levers.setMany
 (default 64, so a temporal history converges), each pose is taken as `<pose>.<mix>.png` with the edge measure
 (`edgeStats`: pixels whose luma step to the right or lower neighbour is above 150 of 255, a full jump an anti-aliased
 edge spreads over two or more pixels), then `perf.<mix>.json`; a mix with `limitFps` is judged by its fps (within 5 %
-of its target) instead of the GPU record. `--port N` pins the dev server's port.
+of its target) instead of the GPU record. `--port N` pins the dev server's port. Every scene ends with one
+`WEBGPU-ERRORS <scene>: <n>` line (T-462): how many of the console check's problems (below) are uncaptured GPU errors,
+which three's `onError` logs; the console check's verdict is the one that fails the scene.
 
 `--variants FILE` (T-457, `modern-variants.ts`) measures several settings mixes in the same boot: the file is a JSON list
 of `{ name, settings?, levers? }`; for each, after the scene's own frames and snapshot, the harness resets every lever,
@@ -227,12 +244,14 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 - `apps/game/src/scenes/match/validation/poses.ts` the sink's layout and poses
 - `apps/game/src/scenes/match/validation/levers.ts` the `sink` lever group
 - `apps/game/src/scenes/match/validation/feature.ts` the feature stage
+- `apps/game/src/scenes/match/validation/apply-pose.ts` placing a feature camera at a pose
 - `apps/game/src/scenes/match/validation/features/registry.ts` the feature registry
 - `apps/game/src/scenes/match/validation/features/caster.ts` the example feature
 - `apps/game/src/scenes/match/validation/features/shadows.ts` the sun shadow phase's feature
 - `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
 - `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature and its frame check
 - `apps/game/src/scenes/match/validation/features/reflect.ts` the reflection feature scene
+- `apps/game/src/scenes/match/validation/features/particles.ts` the particles, texture filtering and view distance feature scene
 - `apps/game/src/scenes/match/validation/features/resolve.ts` the anti-aliasing feature (T-456)
 - `apps/game/src/scenes/match/validation/features/ambient.ts` the ambient feature and its frame check (T-458)
 - `apps/game/src/scenes/match/validation/features/lens.ts` the output and lens feature (T-457)

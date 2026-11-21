@@ -84,7 +84,7 @@ const stage = () => {
 };
 
 describe('the Volumetrics levels (quality-tiers.md, fog.md "Parameters")', () => {
-  test('classic is the original fog; low and medium the two evaluators; high and ultra fall back to the march', () => {
+  test('classic is the original fog; low and medium the two evaluators; high and ultra ask for the fog volume (T-462)', () => {
     expect(levelSetup('classic')).toEqual(CLASSIC_FOG);
     expect(levelSetup('low')).toEqual({
       evaluator: 'closed-form',
@@ -99,13 +99,13 @@ describe('the Volumetrics levels (quality-tiers.md, fog.md "Parameters")', () =>
       requested: 'march'
     });
     expect(levelSetup('high')).toEqual({
-      evaluator: 'march',
+      evaluator: 'volume',
       maxLayers: 4,
       model: 'layers',
       requested: 'volume'
     });
     expect(levelSetup('ultra')).toEqual({
-      evaluator: 'march',
+      evaluator: 'volume',
       maxLayers: 6,
       model: 'layers',
       requested: 'volume'

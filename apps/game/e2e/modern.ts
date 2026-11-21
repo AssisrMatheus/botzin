@@ -484,9 +484,12 @@ const runMixes = async (
   return results;
 };
 
+/** A console problem that is a WebGPU validation error (three's `onError` text, Chrome's own). */
+const GPU_ERROR = /GPUValidationError|WebGPU.*error|uncaptured GPU error/iu;
+
 /**
  * The page's console and page errors since it opened, kept as `<dir>/console.json`; any console error, WebGPU warning
- * or page error fails the scene (`modern-console.ts`).
+ * or page error fails the scene (`modern-console.ts`). It also prints T-462's `WEBGPU-ERRORS <scene>: <n>` line.
  */
 const consoleVerdict = async (
   browser: Browser,
@@ -498,6 +501,10 @@ const consoleVerdict = async (
     const errors = parseErrors(await browser.run(['errors', '--json']));
     const problems = consoleProblems(messages, errors);
 
+    // T-462's summary line, kept for its readers: the problems that are WebGPU validation errors.
+    console.log(
+      `WEBGPU-ERRORS ${label}: ${String(problems.filter((problem) => GPU_ERROR.test(problem)).length)}`
+    );
     writeFileSync(
       join(dir, 'console.json'),
       `${JSON.stringify({ errors, messages, problems }, undefined, 1)}\n`
@@ -526,12 +533,14 @@ const runScene = async (
   scene: { kind: string; name: string }
 ) => {
   const results: Result[] = [];
-  const label = `${scene.kind}-${scene.name}`;
+  const label = `${scene.kind}-${scene.name.replace('@', '-')}`;
   const dir = join(out, label);
+  // T-465: `feature:<name>@<map>` stages a feature under another map's Sun, Sky and weather.
+  const [featureName = '', featureMap] = scene.name.split('@');
   const query =
     scene.kind === 'sink'
       ? `?match&debug&inspector&sink&map=${scene.name}`
-      : `?match&debug&inspector&feature=${scene.name}`;
+      : `?match&debug&inspector&feature=${featureName}${featureMap === undefined ? '' : `&map=${featureMap}`}`;
   const seam = scene.kind === 'sink' ? 'sink' : 'feature';
   const browser = createBrowser();
   let sky: Image | undefined;
@@ -578,7 +587,6 @@ const runScene = async (
           )
         ))
       );
-
       return { results, sky, skyPose };
     }
     const frames: {

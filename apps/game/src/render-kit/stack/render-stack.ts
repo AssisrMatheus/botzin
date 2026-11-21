@@ -6,6 +6,7 @@ import type { GraphicsPreset } from '@botzin/graphics-presets/preset';
 import {
   type Camera,
   NoColorSpace,
+  type Object3D,
   RenderTarget,
   type Scene,
   UnsignedByteType,
@@ -21,6 +22,7 @@ import type { FogSky } from './world-fog.ts';
 import { WORLD_1_SKY } from '../world/world-environment.ts';
 import { FEATURES } from './features/registry.ts';
 import { createPipeline } from './pipeline.ts';
+import { scaledHaze, viewDistance } from './view-distance.ts';
 
 /** A scene's render stack. */
 // spec: docs/specs/game/engine/render-kit.md#same-preset-same-pixels
@@ -50,10 +52,20 @@ export type RenderStack = {
   /** Draws one frame to the canvas. */
   readonly render: () => void;
   /**
+   * Scales `objects` (the sky group, centred on the camera) with the view distance (T-465); returns the detach, which
+   * puts their scale back to 1.
+   */
+  readonly scaleWithView: (objects: readonly Object3D[]) => () => void;
+  /**
    * Draws the fog a resolved Volumetrics level asks for (T-455): Classic's, or the Modern layers over the lighting's sun.
    * The graphics settings call it with `fogSetupOf( params )`; it never runs per frame.
    */
   readonly setFog: (setup: FogSetup) => Error | undefined;
+  /**
+   * Applies View distance (T-465, `view-distance.ts`): the far plane, the haze's start and end and the scaled objects,
+   * all times `scale` of the mission's. Never per frame; scale 1 on a stack never scaled touches nothing.
+   */
+  readonly setViewDistance: (scale: number) => Error | undefined;
 };
 
 /** What the stack draws with: the page's one renderer, and the scene's own scene, camera and disposer. */
@@ -125,6 +137,7 @@ export const createRenderStack = (
 
   const pipeline = createPipeline({
     camera,
+    fogUniforms: fog.model.modern.uniforms,
     lighting,
     preset,
     renderer,
@@ -132,6 +145,28 @@ export const createRenderStack = (
   });
   const disposePipeline = disposer.add(() => {
     pipeline.dispose();
+  });
+  // The rain's near-ground fog gain (T-465) goes into the Modern fog's layers.
+  pipeline.particles.setFogGainHook((gain) => {
+    fog.model.modern.setRainGain(gain);
+  });
+  // View distance (T-465): the far plane and the mission haze it scales, read once, before any change.
+  const viewed = camera as Camera & {
+    far?: number;
+    updateProjectionMatrix?: () => void;
+  };
+  const baseFar = typeof viewed.far === 'number' ? viewed.far : undefined;
+  const missionSky = environment.sky ?? WORLD_1_SKY;
+  const missionHaze = {
+    color: missionSky.fogColor,
+    distance: environment.fogStart ?? missionSky.fogDistance,
+    visibleDistance: missionSky.visibleDistance
+  };
+  const scaled = new Set<Object3D>();
+
+  viewDistance.scale = 1;
+  disposer.add(() => {
+    viewDistance.scale = 1;
   });
 
   return {
@@ -180,7 +215,38 @@ export const createRenderStack = (
     render: () => {
       pipeline.render();
     },
-    /** Draws the fog a Volumetrics level asks for, over the lighting's sun. */
-    setFog: (setup) => fog.setModel(setup, lighting.sun)
+    /** Registers objects that scale with the view distance; returns the detach. */
+    scaleWithView: (objects) => {
+      for (const object of objects) {
+        scaled.add(object);
+        object.scale.setScalar(viewDistance.scale);
+      }
+
+      return () => {
+        for (const object of objects) {
+          scaled.delete(object);
+          object.scale.setScalar(1);
+        }
+      };
+    },
+    /** Draws the fog a Volumetrics level asks for, over the lighting's sun; `high`/`ultra` read the built fog volume (T-462). */
+    setFog: (setup) =>
+      fog.setModel(setup, lighting.sun, pipeline.volumetrics.volume()?.lookup),
+    // spec: docs/modern-rendering/quality-tiers.md#texture-filtering-and-view-distance-as-built-t-465
+    /** Applies a View distance scale (see the type). */
+    setViewDistance: (scale) => {
+      if (scale === viewDistance.scale) return undefined;
+      viewDistance.scale = scale;
+      if (baseFar !== undefined) {
+        viewed.far = baseFar * scale;
+        viewed.updateProjectionMatrix?.();
+      }
+
+      fog.model.setFog(scaledHaze(missionHaze, scale));
+
+      for (const object of scaled) object.scale.setScalar(scale);
+
+      return undefined;
+    }
   };
 };

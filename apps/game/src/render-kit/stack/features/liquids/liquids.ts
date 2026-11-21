@@ -238,6 +238,11 @@ const createInstance = (
   };
 
   return {
+    /** The FFT cascades, for the feature scene's check (GPU against the CPU reference). */
+    cascades,
+    /** Whether the frame input the hooks were built over is still the frame's (a frame change rebuilds them). */
+    depthIsCurrent: () =>
+      !plan.refraction || inputs.get('prePassDepth') === depth,
     /** The built pieces and their sizes. */
     describe: () => ({
       cascades:
@@ -249,6 +254,7 @@ const createInstance = (
               n: cascades.n,
               roundRobin: cascades.roundRobin
             },
+      caustics: plan.caustics,
       depthSource: depth === undefined ? 'bed' : 'pre-pass',
       foam: plan.foam,
       frames,
@@ -258,7 +264,6 @@ const createInstance = (
         ripples === undefined
           ? null
           : { size: ripples.size, stamps: stampsTaken, steps: stepsRun },
-      caustics: plan.caustics,
       seconds,
       surfaces: parts.map((part) => ({
         kind: part.surface.kind,
@@ -277,9 +282,6 @@ const createInstance = (
       ripples?.dispose();
       foam.dispose();
     },
-    /** Whether the frame input the hooks were built over is still the frame's (a frame change rebuilds them). */
-    depthIsCurrent: () =>
-      !plan.refraction || inputs.get('prePassDepth') === depth,
     /** The once-a-frame work, before the scene pass: the bake, the spectrum, the cascades, the ripples, the uniforms. */
     frame: () => {
       const now = performance.now();
@@ -316,8 +318,6 @@ const createInstance = (
         );
       }
     },
-    /** The FFT cascades, for the feature scene's check (GPU against the CPU reference). */
-    cascades,
     /** Render resources owned: the cascades' four textures and two buffers, the ripple buffer, the foam, the beds. */
     ownedResources: () =>
       (cascades === undefined ? 0 : 6) +

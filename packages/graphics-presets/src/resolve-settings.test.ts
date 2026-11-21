@@ -51,12 +51,13 @@ describe('the settings resolver', () => {
     expect(result.report).toEqual([]);
   });
 
-  test('a setting whose feature is not built is accepted, resolved and reported as not built', () => {
-    // Shadow quality is built since T-454, clouds quality since T-460; texture filtering is not yet (wave C).
+  test('with every setting built (T-465 closed the last), a high mix reports no not-built setting', () => {
+    // Shadow quality since T-454, Clouds quality since T-460, GI quality's probes since the probe GI phase, Particle
+    // quality since T-465: the not-built report has no real setting left to name.
     const result = resolved({
       bloomIntensity: 0.5,
-      shadowQuality: 'high',
-      textureFiltering: 'high'
+      giQuality: 'high',
+      shadowQuality: 'high'
     });
 
     expect(result.params['shadows.cascades']).toBe(3);
@@ -64,9 +65,9 @@ describe('the settings resolver', () => {
       model: 'realtime',
       shadows: { cascades: 3, mapSize: 2048 }
     });
-    expect(result.report).toEqual([
-      { kind: 'not-built', setting: 'textureFiltering', value: 'high' }
-    ]);
+    expect(result.report.filter((entry) => entry.kind === 'not-built')).toEqual(
+      []
+    );
   });
 
   test('apply to all sets every setting to that level; a missing setting takes the fallback', () => {

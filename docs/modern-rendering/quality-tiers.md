@@ -44,31 +44,31 @@ version of this page had are folded in (ADR 0050 Decision 2): local lights into 
 Volumetrics quality, weather and extra GPU particles into Particle quality, Effects into Bloom intensity and Particle
 quality, Render scale into Target resolution and Dynamic resolution.
 
-| Control  | Setting (id)                                 | Drives                                                                                                             | `classic`                                                    | `low` to `ultra`                                                                                                        | Built                                        | Phase               |
-| -------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------- |
-| Check    | Dynamic resolution (`dynamicResolution`)     | `dynamicResolution.enabled`: the controller of `dynamic-resolution.md`                                             | off (canvas size)                                            | on, on, on, off (ultra renders at a fixed 100% so TRAA keeps its history); bounds 0.5 to 1, the controller's own levers | **every value**                              | T-456               |
-| Check    | Limit fps (`limitFps`)                       | `frame.limitFps`: caps the frame rate at Target fps                                                                | off (display rate)                                           | on at low (power), off above                                                                                            | **every value**                              | T-456               |
-| Check    | Chromatic aberration (`chromaticAberration`) | `lens.chromaticAberration` (the `lens` stage in `display`, T-457)                                                  | off                                                          | taste: off at every level                                                                                               | **every value**                              | T-457               |
-| Check    | Lens distortion (`lensDistortion`)           | `lens.distortion` (`display` stage)                                                                                | off                                                          | taste: off at every level                                                                                               | **every value**                              | T-457               |
-| Slider   | Target resolution (`targetResolution`)       | `render.scale`, 0.5 to 1 of the output, when Dynamic resolution is off                                             | 1                                                            | 0.77, 0.87, 1, 1 (FSR 1 upscales below 1 at low and medium)                                                             | **every value**                              | T-456               |
-| Slider   | Target fps (`targetFps`)                     | `frame.targetFps`, 30 to 240 (capped at the display's refresh rate)                                                | 60 (read by nothing at `classic`)                            | 30, 60, 60, 75 (the owner's 70 to 80 target)                                                                            | **every value**                              | T-456               |
-| Slider   | Camera FOV (`cameraFov`)                     | `camera.horizontalFov`, 70 to 110 degrees                                                                          | 90 (`bin:0x56d73a`, ADR 0018 Decision 3)                     | taste: 90                                                                                                               | **every value**                              | T-457               |
-| Slider   | Camera shake (`cameraShake`)                 | `camera.shakeScale`, 0 to 1 (`effects.shakeScale` today)                                                           | 1 (the original's shake)                                     | taste: 1                                                                                                                | **every value**                              | T-457               |
-| Slider   | Motion blur amount (`motionBlur`)            | `motionBlur.amount`, 0 to 1 (own TSL stage, not r187 `MotionBlur.js`; needs MRT velocity)                          | 0                                                            | taste: 0                                                                                                                | **every value**                              | T-457               |
-| Slider   | Resample sharpness (`resampleSharpness`)     | `aa.sharpness`, 0 to 1: RCAS's linear constant, stops = -log2(value)                                               | 0 (no resample pass)                                         | 0.87 at every level (the reference's 0.2 stops)                                                                         | **every value**                              | T-456               |
-| Slider   | Bloom intensity (`bloomIntensity`)           | `bloom.intensity`, 0 to 2: selective bloom's strength; 0 is no bloom stage                                         | 0                                                            | taste: 1 (`modern.json`)                                                                                                | **every value**                              | T-132               |
-| Slider   | View distance (`viewDistance`)               | `view.distanceScale`, 0.5 to 2 times the mission's `visibleDistance` (culling, LOD, far plane; the fog look stays) | 1                                                            | 0.75, 1, 1.25, 1.5                                                                                                      | `classic`                                    | T-465               |
-| Dropdown | Anti-aliasing (`antiAliasing`)               | `render.msaaSamples`, `aa.kind` (`resolve` or `display` stage), `aa.upscale`                                       | MSAA 4 in the scene pass                                     | MSAA 4 + FSR 1; MSAA 4 + SMAA + FSR 1; TAAU; TRAA                                                                       | **every value**                              | T-456               |
-| Dropdown | Depth effects (`depthEffects`)               | `dof.kind`, `dof.scale` (r187 `DepthOfFieldNode.js`)                                                               | off                                                          | off; gaussian at half size; bokeh at half size; bokeh at full size                                                      | **every level**                              | T-457               |
-| Dropdown | Texture filtering (`textureFiltering`)       | `textures.filter`, `textures.anisotropy` (capped by `renderer.getMaxAnisotropy()`)                                 | each material's Classic filter (anisotropy 1, trilinear off) | trilinear x1; x4; x8; x16                                                                                               | `classic`                                    | T-465               |
-| Dropdown | Shadow quality (`shadowQuality`)             | `lighting.model`, sun cascades, map size, distance, fade, filter, terrain horizon, contact shadows, local lights   | baked lighting, no shadow maps, the Classic lights           | the "Shadows and local lights" table                                                                                    | `classic`                                    | T-453, T-454, T-463 |
-| Dropdown | Liquid quality (`liquidQuality`)             | water level, wave cascades, FFT size, ripples, grid, caustics; acid and lava                                       | the original's water, acid and lava                          | the [`water.md`](water.md) levels; acid and lava Modern from low                                                        | `classic`                                    | T-461               |
-| Dropdown | Reflection quality (`reflectionQuality`)     | the water reflection technique, scale, steps, planar, sky cube                                                     | the original's water reflection                              | sky cube; screen march; pyramid march; pyramid march + planar                                                           | `classic`                                    | T-459               |
-| Dropdown | AO quality (`aoQuality`)                     | `ao.kind`, scale, samples, multi-bounce                                                                            | off                                                          | off; SSAO 8; GTAO 16; GTAO 32 (SSAO when AA is not temporal)                                                            | `classic`                                    | T-458               |
-| Dropdown | GI quality (`giQuality`)                     | ambient model, terrain sky visibility, probe GI                                                                    | the mission Sun's flat ambient and the baked lightmap        | hemisphere; SH + sky visibility; + probes 8 m; + probes 4 m                                                             | `classic`                                    | T-458, T-464        |
-| Dropdown | Volumetrics quality (`volumetricsQuality`)   | fog model and evaluator, layers, fog volume, light shafts, volumetric shadow                                       | the original's fog and bans                                  | closed-form layers; march + shafts; fog volume; larger volume with lamps and noise                                      | `classic`, `low`, `medium` (fog; shafts not) | T-455, T-462        |
-| Dropdown | Clouds quality (`cloudsQuality`)             | the cloud technique (owner, 2026-11-20: its own setting)                                                           | the map's painted skybox and the original's cloud layers     | baked cloud layer; layer march; slab map; per-pixel cloud march                                                         | `classic`, `low`, `medium`                   | T-460               |
-| Dropdown | Particle quality (`particleQuality`)         | extra GPU particles, rain technique and counts, splashes, ripple stamps, puddles, lightning flash                  | the original's emitters and precipitation                    | the "Particles and weather" table                                                                                       | `classic`                                    | T-465               |
+| Control  | Setting (id)                                 | Drives                                                                                                             | `classic`                                                    | `low` to `ultra`                                                                                                        | Built                            | Phase               |
+| -------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------- |
+| Check    | Dynamic resolution (`dynamicResolution`)     | `dynamicResolution.enabled`: the controller of `dynamic-resolution.md`                                             | off (canvas size)                                            | on, on, on, off (ultra renders at a fixed 100% so TRAA keeps its history); bounds 0.5 to 1, the controller's own levers | **every value**                  | T-456               |
+| Check    | Limit fps (`limitFps`)                       | `frame.limitFps`: caps the frame rate at Target fps                                                                | off (display rate)                                           | on at low (power), off above                                                                                            | **every value**                  | T-456               |
+| Check    | Chromatic aberration (`chromaticAberration`) | `lens.chromaticAberration` (the `lens` stage in `display`, T-457)                                                  | off                                                          | taste: off at every level                                                                                               | **every value**                  | T-457               |
+| Check    | Lens distortion (`lensDistortion`)           | `lens.distortion` (`display` stage)                                                                                | off                                                          | taste: off at every level                                                                                               | **every value**                  | T-457               |
+| Slider   | Target resolution (`targetResolution`)       | `render.scale`, 0.5 to 1 of the output, when Dynamic resolution is off                                             | 1                                                            | 0.77, 0.87, 1, 1 (FSR 1 upscales below 1 at low and medium)                                                             | **every value**                  | T-456               |
+| Slider   | Target fps (`targetFps`)                     | `frame.targetFps`, 30 to 240 (capped at the display's refresh rate)                                                | 60 (read by nothing at `classic`)                            | 30, 60, 60, 75 (the owner's 70 to 80 target)                                                                            | **every value**                  | T-456               |
+| Slider   | Camera FOV (`cameraFov`)                     | `camera.horizontalFov`, 70 to 110 degrees                                                                          | 90 (`bin:0x56d73a`, ADR 0018 Decision 3)                     | taste: 90                                                                                                               | **every value**                  | T-457               |
+| Slider   | Camera shake (`cameraShake`)                 | `camera.shakeScale`, 0 to 1 (`effects.shakeScale` today)                                                           | 1 (the original's shake)                                     | taste: 1                                                                                                                | **every value**                  | T-457               |
+| Slider   | Motion blur amount (`motionBlur`)            | `motionBlur.amount`, 0 to 1 (own TSL stage, not r187 `MotionBlur.js`; needs MRT velocity)                          | 0                                                            | taste: 0                                                                                                                | **every value**                  | T-457               |
+| Slider   | Resample sharpness (`resampleSharpness`)     | `aa.sharpness`, 0 to 1: RCAS's linear constant, stops = -log2(value)                                               | 0 (no resample pass)                                         | 0.87 at every level (the reference's 0.2 stops)                                                                         | **every value**                  | T-456               |
+| Slider   | Bloom intensity (`bloomIntensity`)           | `bloom.intensity`, 0 to 2: selective bloom's strength; 0 is no bloom stage                                         | 0                                                            | taste: 1 (`modern.json`)                                                                                                | **every value**                  | T-132               |
+| Slider   | View distance (`viewDistance`)               | `view.distanceScale`, 0.5 to 2 times the mission's `visibleDistance` (culling, LOD, far plane; the fog look stays) | 1                                                            | 0.75, 1, 1.25, 1.5                                                                                                      | **every value**                  | T-465               |
+| Dropdown | Anti-aliasing (`antiAliasing`)               | `render.msaaSamples`, `aa.kind` (`resolve` or `display` stage), `aa.upscale`                                       | MSAA 4 in the scene pass                                     | MSAA 4 + FSR 1; MSAA 4 + SMAA + FSR 1; TAAU; TRAA                                                                       | **every value**                  | T-456               |
+| Dropdown | Depth effects (`depthEffects`)               | `dof.kind`, `dof.scale` (r187 `DepthOfFieldNode.js`)                                                               | off                                                          | off; gaussian at half size; bokeh at half size; bokeh at full size                                                      | **every level**                  | T-457               |
+| Dropdown | Texture filtering (`textureFiltering`)       | `textures.filter`, `textures.anisotropy` (capped by `renderer.getMaxAnisotropy()`)                                 | each material's Classic filter (anisotropy 1, trilinear off) | trilinear x1; x4; x8; x16                                                                                               | **every level**                  | T-465               |
+| Dropdown | Shadow quality (`shadowQuality`)             | `lighting.model`, sun cascades, map size, distance, fade, filter, terrain horizon, contact shadows, local lights   | baked lighting, no shadow maps, the Classic lights           | the "Shadows and local lights" table                                                                                    | `classic`                        | T-453, T-454, T-463 |
+| Dropdown | Liquid quality (`liquidQuality`)             | water level, wave cascades, FFT size, ripples, grid, caustics; acid and lava                                       | the original's water, acid and lava                          | the [`water.md`](water.md) levels; acid and lava Modern from low                                                        | `classic`                        | T-461               |
+| Dropdown | Reflection quality (`reflectionQuality`)     | the water reflection technique, scale, steps, planar, sky cube                                                     | the original's water reflection                              | sky cube; screen march; pyramid march; pyramid march + planar                                                           | `classic`                        | T-459               |
+| Dropdown | AO quality (`aoQuality`)                     | `ao.kind`, scale, samples, multi-bounce                                                                            | off                                                          | off; SSAO 8; GTAO 16; GTAO 32 (SSAO when AA is not temporal)                                                            | `classic`                        | T-458               |
+| Dropdown | GI quality (`giQuality`)                     | ambient model, terrain sky visibility, probe GI                                                                    | the mission Sun's flat ambient and the baked lightmap        | hemisphere; SH + sky visibility; + probes 8 m; + probes 4 m                                                             | `classic`                        | T-458, T-464        |
+| Dropdown | Volumetrics quality (`volumetricsQuality`)   | fog model and evaluator, layers, fog volume, light shafts, volumetric shadow                                       | the original's fog and bans                                  | closed-form layers; march + shafts; fog volume; larger volume with lamps and noise                                      | **every level**                  | T-455, T-462        |
+| Dropdown | Clouds quality (`cloudsQuality`)             | the cloud technique (owner, 2026-11-20: its own setting)                                                           | the map's painted skybox and the original's cloud layers     | baked cloud layer; layer march; slab map; per-pixel cloud march                                                         | `classic`, `low`, `medium`       | T-460               |
+| Dropdown | Particle quality (`particleQuality`)         | extra GPU particles, rain technique and counts, splashes, ripple stamps, puddles, lightning flash                  | the original's emitters and precipitation                    | the "Particles and weather" table                                                                                       | **every level** (as built below) | T-465               |
 
 Weather is the map's own (iceland's rain, swamp's and deadcolony's lightning): Particle quality only chooses how well
 a map's weather is drawn, and on a map without weather nothing is built at any level. **Reduce flashing** is an
@@ -219,10 +219,13 @@ no material term: the Classic water and shapes draw as before.
 
 The volume's range is the map's view range, a look value of the map, not a level.
 
-**As built (T-455):** `low` and `medium` draw the layer fog ([`fog.md`](fog.md#the-modern-fog-as-built)); `high` and
-`ultra` resolve to `fog.evaluator: volume`, which falls back to the `medium` march (with their layer caps) until the fog
-volume is built, and the fog feature reports the fallback. `fog.marchSteps` is not in the level file: it is the
-`fog.marchSteps` lever (default 12). Light shafts (`shafts.*`) and `volumetricShadow.mapSize` are not built.
+**As built (T-455, T-462):** `low` and `medium` draw the layer fog ([`fog.md`](fog.md#the-modern-fog-as-built)); `medium`
+adds the volumetric shadow map (512) and the screen-march shafts; `high` and `ultra` build the shadow map (1024) and
+the froxel fog volume, which every material's fog reads and which carries the shafts
+([`volumetrics.md`](volumetrics.md#volumetrics-as-built-t-462)); on a device without compute the fog draws the march
+and reports the fallback. `fog.marchSteps` is not in the level file: it is
+the `fog.marchSteps` lever (default 12). Measured on the `volumetrics` feature scene at 2560x1440: frame p50 over `low`
++0.25 ms (`medium`), +0.06 ms (`high`), +0.70 ms (`ultra`).
 
 ### Clouds ([`clouds.md`](clouds.md)), Clouds quality
 
@@ -260,20 +263,67 @@ scene depth, so the resolver derives the pre-pass at scale 0.5 for those levels 
 
 ### Particles and weather ([`time-of-day-weather.md`](time-of-day-weather.md)), Particle quality
 
-| Parameter                      | `classic` | `low`       | `medium`  | `high`    | `ultra`       |
-| ------------------------------ | --------- | ----------- | --------- | --------- | ------------- |
-| `particles.gpuExtra`           | —         | 0           | 0.5       | 1         | 1             |
-| `weather.rain`                 | `classic` | `composite` | `streaks` | `streaks` | `streaks+far` |
-| `weather.drops`                | —         | —           | 8,000     | 20,000    | 40,000        |
-| `weather.splashes`             | —         | —           | —         | 1,024     | 4,096         |
-| `weather.rippleStampsPerFrame` | —         | —           | 32        | 64        | 64            |
-| `weather.puddles`              | —         | —           | —         | `screen`  | `screen`      |
-| `weather.flashMap`             | —         | —           | 128       | 256       | 512           |
-| `weather.flashLights`          | —         | —           | 2         | 2         | 2             |
-| `weather.flashInFogVolume`     | no        | no          | no        | yes       | yes           |
+| Parameter                      | `classic` | `low`     | `medium`  | `high`    | `ultra`       |
+| ------------------------------ | --------- | --------- | --------- | --------- | ------------- |
+| `particles.gpuExtra`           | —         | 0         | 0.5       | 1         | 1             |
+| `weather.rain`                 | `classic` | `streaks` | `streaks` | `streaks` | `streaks+far` |
+| `weather.drops`                | —         | 3,000     | 8,000     | 20,000    | 40,000        |
+| `weather.wetGround`            | no        | no        | yes       | yes       | yes           |
+| `weather.splashes`             | —         | —         | —         | 1,024     | 4,096         |
+| `weather.rippleStampsPerFrame` | —         | —         | 32        | 64        | 64            |
+| `weather.puddles`              | —         | —         | —         | `screen`  | `screen`      |
+| `weather.flashMap`             | —         | —         | 128       | 256       | 512           |
+| `weather.flashLights`          | —         | —         | 2         | 2         | 2             |
+| `weather.flashInFogVolume`     | no        | no        | no        | yes       | yes           |
 
 `particles.gpuExtra` is the share of the extra GPU-only particles drawn over the original's records (ADR 0017 item 4).
 GPU skinning (T-465) is not a level: it draws the same image faster.
+
+T-465 adds three rows the level files carry: `particles.level` (the level itself, so the feature knows what it
+builds), `particles.lit` (`false` at `classic`, `true` from `low`) and `particles.soft` (the soft fade in metres: none at
+`classic` and `low`, 1, 1.5 and 2 from `medium`). A soft level or a splash pool derives the pre-pass at scale 0.5
+(`derive`). As built, see [`time-of-day-weather.md`](time-of-day-weather.md#particles-and-weather-as-built-t-465).
+Round 2 of T-465 changed two rows: **`low` is a cheaper streak variant** (3,000 of the map's drops) instead of the
+composite, which measured about 0.7 ms at 2560x1440 (three full-screen blended sheets under MSAA 4), more than every
+streak level; the composite stays the `compute-unusable` fallback and Ultra's far sheet. And `weather.wetGround` is new
+(wet ground on a rain map from `medium`). Only the flash in the fog volume is not built (`flash-in-volume-needs-fog-volume`
+turns it off while no fog volume exists).
+
+### Texture filtering and view distance as built (T-465)
+
+**Texture filtering.** `classic` touches no texture. A Modern level walks the scene's materials once (their texture
+properties and the texture nodes of their node graphs, each shared node once), and every _world_ texture (a sampled
+image with mips and a linear magnification; never a render target, depth or storage texture, and never one without
+mips or with a nearest filter) gets `LinearMipmapLinearFilter` and the level's anisotropy capped by
+`renderer.getMaxAnisotropy()` (16 on the host). WebGPU accepts anisotropy only when the min, mag and mipmap filters are
+all linear (r187 `WebGPUTextureUtils.js:187-191`), so the level sets trilinear with it. Each texture's own filter and
+anisotropy are kept and put back at `classic`. r187 rebuilds a sampler when the texture's version moves
+(`Sampler.update`, `Bindings.js:575-585`), so a change bumps `needsUpdate` once per texture (one re-upload on a settings
+change, never per frame). Materials added after the change (a bot that spawns, an effect's first use) are picked up by
+a sweep every 60 frames while a Modern level is on, which walks only materials it has not seen at that level.
+**Mip bias: nothing replaces it, by decision (T-465).** A WebGPU sampler has no LOD bias (`GPUSamplerDescriptor` has
+`lodMinClamp`, `lodMaxClamp` and `maxAnisotropy` only), so a bias would be a `textureSampleBias` (TSL
+`texture().bias()`) in each world material's own graph. The case that would want one is a temporal upscale (TAAU, FSR 1
+at render scale below 1), where a negative bias of `log2( scale )` restores texture detail lost to the smaller render;
+Texture filtering's anisotropy already recovers most of it at grazing angles, the temporal resolve sharpens the rest
+(RCAS), and a per-material bias would touch every Classic material's graph for a gain no frame has asked for. If a
+render-scale level later shows mip blur, the bias goes into the material where it shows, through `texture().bias()`
+driven by the render scale, not into the sampler.
+
+**View distance.** The mission's `Sky.visibleDistance` is three things in the original: the far plane
+(`GameProcessCameraQuery`, `bin:0x4840e0`, stored at `0x484162`), the end of the distance haze (`SceneState::getHaze`,
+`bin:0x5cd630`) and the sky box's radius (`Sky::calcPoints`, `sky.cc:1162`). A farther far plane alone would draw
+nothing more (the haze is whole at the old far plane) and a nearer one would clip the sky box, so the scale moves all
+three: the far plane, the haze's start and end (the fog keeps its colour and curve over a longer or shorter span: the
+"fog look stays" of the table, read as its shape, not its metres) and the sky group, scaled about the camera it follows
+so the box, its fog bans and the cloud layers keep their angles on screen. The fog volumes are height bands with their
+own distances and stay. The sink's `fog` levers apply on top of the scaled haze. At scale 1 (`classic`, `medium`)
+nothing is touched. The terrain draws its whole grid and shapes choose detail by screen size, so there is no distance
+LOD to scale yet (T-112 when it lands).
+
+Code: `features/texture-filter-params.ts`, `features/texture-filtering.ts`, `view-distance.ts`, `render-stack.ts`
+(`setViewDistance`, `scaleWithView`). Frames: `?feature=particles` pose `horizon` (the checker's far rows), T-465's
+Attempt log.
 
 ## Dependencies and fallbacks
 
@@ -397,3 +447,6 @@ await window.botzin.levers.set('graphics.aoQuality', 'medium');
 - `apps/game/src/render-kit/stack/graphics-levers.ts` the `graphics` lever group
 - `apps/game/src/debug/graphics-commands.ts` `window.botzin.graphics`
 - `apps/game/src/render-kit/stack/resolve-setup.ts` what the six resolve and resolution settings ask of the frame
+- `apps/game/src/render-kit/stack/features/texture-filter-params.ts` Texture filtering as data (T-465)
+- `apps/game/src/render-kit/stack/features/texture-filtering.ts` the texture filtering feature (T-465)
+- `apps/game/src/render-kit/stack/view-distance.ts` View distance as data and the live scale (T-465)
