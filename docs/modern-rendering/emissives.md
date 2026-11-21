@@ -303,9 +303,12 @@ scan (`work/t-463/gen/gen-weapon-decisions.test.ts`) and are content:
   `lightEndColor`, `lightStartRadius` to `lightEndRadius`, over `lifetimeMS`) where it has one, else a flash of its first
   particle's `colors[0]` fading to zero over `lifetimeMS` at the `localLights.flashRadius` look value (6). A missing
   `lifetimeMS` is the stock default 1000 ms (`HYPOTHESIS`, labelled per row).
-- **Effect particle:** `gainClass` `trail` for a projectile's trail particles (the `WeaponBolt*` particles, whatever
-  their texture), `smoke` for the smoke, vapour and bubble textures of explosions, `fire` for the rest (flame, fire,
-  spark, lens). Owner answer 4 (smoke does not bloom) is kept by the smoke class's low gain.
+- **Effect particle:** `gainClass` from its datablock (`emissive-scan.ts` `gainClassOf`, pinned by the test against the
+  colour keys re-read from the script): `trail` for a particle of a projectile's own `particleEmitter`; `fire` when a
+  colour key is saturated and bright (saturation at least 0.6, largest channel at least 0.5); `smoke` otherwise (grey,
+  dust, vapour). The scan reads `colors["0"]`-style keys and `emitter["0"]` since round 2 (before, the quoted index was
+  dropped: no colour key and no explosion `emitter[n]` was read, so every flash was white and 81 particles were missed);
+  119 effect particles: 45 fire, 61 smoke, 13 trail.
 
 **The paths.** The port draws SingleCannon's projectile, trail and explosions (T-150) and every other weapon's
 projectile as a plain ball with no explosion; each gets what exists of it:
@@ -315,8 +318,16 @@ projectile as a plain ball with no explosion; each gets what exists of it:
   name, which survives `Material.clone()` (a node in `userData` did not: `clone` copies it through JSON, and the
   attachment's build failed with `bNode.getNodeType is not a function`).
 - Particle layers take their datablock's class (`particleEmissionOf`): `fire`, `trail`, `smoke` from the effect rows;
-  `plume` for the other emitting particles (world emitters). Their linear colour times the class's gain reaches the
-  `emissive` attachment of the scene pass or of the additive pass (both blend it like the material).
+  `plume` for the other emitting particles (world emitters). In the scene pass their linear colour times the class's
+  gain, divided by the emitter's expected overdraw (the square root of the particle lifetime over the ejection period,
+  1 to 16), reaches the `emissive` attachment. In the exact additive pass (ADR 0022) the bloom input is derived from the
+  pass's own sum (`additive-pass.ts` `bloomInput`: its linear light over `emissive.additiveThreshold`, times
+  `additiveGain`), with no second target.
+- Modern draws a smoke particle at `emissive.smokeSceneGain` of its colour, so smoke stays darker than the fire, and
+  compresses the additive sum's luminance above `emissive.additiveKnee` (hue kept, a dense core turning partly white),
+  then caps the composite by its largest channel instead of clipping each channel: stacked additive sprites keep their
+  hue. The original's framebuffer clips per channel, which is why its SingleCannon explosion is a white blob; Classic
+  (every setting `classic`) keeps that exactly (the uniforms are 1 and 0 there).
 - Lights: SingleCannon's projectile and explosions submit their datablock lights (T-463 attempt 1); every other weapon's
   ball submits its projectile light (`driver.ts`), and its impact starts its explosion's light
   (`scenes/match/explosion-flashes.ts`, 16 fixed slots, from the tick's `explosion` event).
@@ -324,11 +335,16 @@ projectile as a plain ball with no explosion; each gets what exists of it:
   multiplied by the fog's transmittance (pitfall 1).
 - The bloom input passes a soft knee, `x / (1 + luminance(x) / emissive.knee)`, so a pile of emitters approaches a
   ceiling instead of washing the frame white.
-- The additive pass now draws once per pipeline render (`markFresh`): with bloom on, bloom's quads read its `emissive`
-  attachment and three.js drew the pass again for each of them (measured: two draws a frame).
+- The additive pass draws once per pipeline render (`markFresh`): bloom's quads read it, and three.js drew the pass
+  again for each of them (measured: two draws a frame).
+- Cost, world_1 sink `fx` pose with the held trail (worst case), 2560x1440: the additive pass's emissive MRT (attempt 3)
+  took the frame from 2.07 to 6.06 ms at bloom 1; with the bloom input derived from the sum the additive pass is 1.1 to
+  2.2 ms at every bloom level (it varies with the explosion's phase) and bloom adds its own 0.17 ms
+  (`work/t-463/weapons/mixes4/`).
 
 **Gains** (`emissive` levers, look values for the look agent to balance): `gain` 1, `effectGain` 2, `trailGain` 0.6,
-`smokeGain` 0.15, `plumeGain` 0.3, `knee` 4, `lavaGain` 4; `localLights.flashRadius` 6.
+`smokeGain` 0, `smokeSceneGain` 0.45, `plumeGain` 0.3, `additiveKnee` 0.3, `additiveThreshold` 0.35, `additiveGain` 1,
+`knee` 4, `lavaGain` 4; `localLights.flashRadius` 6.
 
 **Validation scene.** Every sink holds a static projectile and a looping explosion (`sink-fx.ts`,
 [`validation.md`](../specs/game/scenes/validation.md#the-kitchen-sink-scene)), framed by the `fx` pose.

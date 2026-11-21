@@ -199,3 +199,25 @@ bound in a match, and `sky.elevationOffset` -40/-60 darkened the sink only mildl
 shown clearly; the additive pass's emissive attachment costs +3.6 ms in the worst case (a half-resolution emissive pass
 for particles is the next step); other weapons' explosions draw no shape or particles in the port (T-150 scope), only
 their light; the match-shot frames predate the trail gain and `markFresh`.
+
+### Attempt 3, round 2 (re-architect, 2026-11-20): explosion hue, cost, fx pose, dusk
+
+**White-out causes.** (1) The original's framebuffer clips the additive sum per channel (`min(1, d + S)`), so stacked
+blue-violet smoke8, brown smoke3 and orange fire2 of `SingleCannonExplosion` (fxdata.cs keys) clip to white; Classic keeps
+this, Modern now compresses the sum's luminance above `emissive.additiveKnee` (hue kept) and caps the composite by its
+largest channel. (2) The scan dropped every `colors["0"]` and `emitter["0"]` field (quoted index), so classes came from
+names and every flash was white; fixed, 119 effect particles classed by colour keys (test re-reads the keys). (3) Smoke
+was self-lit: `smokeGain` 0, Modern smoke drawn at `smokeSceneGain` 0.45. (4) Scene-pass particle emission is divided by
+the emitter's expected overdraw.
+
+**Cost.** The additive pass's emissive MRT is gone; bloom reads a threshold of the pass's own sum. World_1 sink `fx`,
+held trail, 2560x1440: before 2.07 to 6.06 ms (bloom 0 to 1); after `mixes4` frame p50 2.79 / 2.65 / 1.96 ms at bloom
+0 / 0.5 / 1 (additive pass 1.1 to 2.2 ms by explosion phase, bloom 0.17 ms).
+
+**Frames (viewed, 0 console errors each)** `work/t-463/weapons/`: `r4-day-b1-held.png`, `r4-dusk-b1-held.png`,
+`r4-day-b05-held.png`, `r4-dusk-b05-held.png` (+ `-particles`), match `r4-match-flight.png`, `r4-match-explosion.png`.
+Dusk = `sky.elevationOffset` -40, `sky.sunIntensity` 0.15, `ambientIntensity` 0.12, `sunColour` #ff8a50.
+
+**Open.** The match-shot explosion still has a bright near-white puff on top and the falling trail is a pale column;
+the dusk explosion light patch on the ground is visible only as an orange tint at the fire's base, not on the bot
+(radius 6 m from the datablock).

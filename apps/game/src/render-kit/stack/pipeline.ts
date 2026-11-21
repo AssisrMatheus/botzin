@@ -51,7 +51,10 @@ import {
   type SkyHost
 } from './features/clouds/clouds.ts';
 import { depthPyramidFeature } from './features/depth-pyramid.ts';
-import { softKnee } from './features/emissive/emissive-output.ts';
+import {
+  setModernEffectLook,
+  softKnee
+} from './features/emissive/emissive-output.ts';
 import {
   type FrameView,
   type FrameViewInputs,
@@ -688,6 +691,7 @@ export const createPipeline = ({
       for (const old of retired) old.dispose();
       retired = [];
       bloom?.dispose();
+      setModernEffectLook(false);
       sunShadows?.detach();
       sunShadows?.dispose();
       clouds?.dispose();
@@ -955,7 +959,7 @@ export const createPipeline = ({
         bloom = undefined;
         // The graph no longer reads the emissive attachment: drop it before the next draw.
         chain.feature.setEmissive(false);
-        chain.additive.setEmissive(false);
+        setModernEffectLook(false);
         inputs.delete('emissive');
         inputs.delete('particleEmissive');
         // The render objects three built for the MRT context go once a Classic frame has drawn (ADR 0018 Decision 5).
@@ -967,12 +971,12 @@ export const createPipeline = ({
         });
       } else {
         chain.feature.setEmissive(true);
-        chain.additive.setEmissive(true);
+        setModernEffectLook(true);
         inputs.set(
           'emissive',
           chain.feature.scenePass.getTextureNode('emissive')
         );
-        inputs.set('particleEmissive', chain.additive.emissive());
+        inputs.set('particleEmissive', chain.additive.sum());
         // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
         // Bloom blurs the scene's emissive plus the additive particles' (pitfall 3): an emitting particle in the exact
         // accumulation (ADR 0022) is outside the scene pass's MRT.
@@ -982,7 +986,7 @@ export const createPipeline = ({
             emissive: softKnee(
               chain.feature.scenePass
                 .getTextureNode('emissive')
-                .add(chain.additive.emissive())
+                .add(chain.additive.bloomInput())
             )
           },
           features.bloom
@@ -993,7 +997,7 @@ export const createPipeline = ({
           bloom.dispose();
           bloom = previousBloom;
           chain.feature.setEmissive(previousBloom !== undefined);
-          chain.additive.setEmissive(previousBloom !== undefined);
+          setModernEffectLook(previousBloom !== undefined);
           if (previousBloom === undefined) {
             inputs.delete('emissive');
             inputs.delete('particleEmissive');

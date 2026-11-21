@@ -74,10 +74,14 @@ const filesUnder = (dir: string, extension: string): string[] => {
 const fieldsOf = (body: string) => {
   const fields: Record<string, string> = {};
 
-  for (const match of body.matchAll(/^\s*([A-Za-z_][\w[\]]*)\s*=\s*"?([^";]*)"?\s*;/gmu)) {
-    const [, key, value] = match;
+  // An indexed field is written `colors["0"]` or `emitter[0]`; both become `colors[0]` (T-463: the quoted form was
+  // dropped, so no particle colour key and no explosion `emitter[n]` was read).
+  for (const match of body.matchAll(/^\s*([A-Za-z_]\w*)(?:\[\s*"?(\w+)"?\s*\])?\s*=\s*"?([^";]*)"?\s*;/gmu)) {
+    const [, name, index, value] = match;
 
-    if (key !== undefined && value !== undefined) fields[key.toLowerCase()] = value.trim();
+    if (name !== undefined && value !== undefined) {
+      fields[(index === undefined ? name : `${name}[${index}]`).toLowerCase()] = value.trim();
+    }
   }
 
   return fields;
@@ -249,6 +253,25 @@ const weaponEffectRows = (datablocks: readonly Datablock[]): ScanRow[] => {
   }
 
   const particles = new Set<string>();
+  // The particles of a projectile's own trail emitters (`particleEmitter`, `particleWaterEmitter`).
+  const trails = new Set<string>();
+
+  for (const block of datablocks) {
+    const kind = block.kind.toLowerCase();
+
+    if (kind !== 'projectiledata' && kind !== 'guidedprojectiledata') continue;
+
+    for (const field of ['particleemitter', 'particlewateremitter']) {
+      const emitter = byName.get((block.fields[field] ?? '').toLowerCase());
+
+      for (const particle of particleNames(emitter?.fields.particles)) {
+        const found = byName.get(particle.toLowerCase());
+
+        if (found !== undefined) trails.add(found.name);
+      }
+    }
+  }
+
   /** Walks what a block starts, collecting the particles. */
   const walk = (name: string | undefined, seen: Set<string>) => {
     const block = name === undefined ? undefined : byName.get(name.toLowerCase());
@@ -299,7 +322,13 @@ const weaponEffectRows = (datablocks: readonly Datablock[]): ScanRow[] => {
     const block = byName.get(name.toLowerCase());
 
     if (block !== undefined) {
-      rows.push({ class: 'effect-particle', evidence: block.evidence, fields: block.fields, id: `effect-particle:${block.name}`, maps: [] });
+      rows.push({
+        class: 'effect-particle',
+        evidence: block.evidence,
+        fields: { ...block.fields, trail: trails.has(block.name) ? '1' : '0' },
+        id: `effect-particle:${block.name}`,
+        maps: []
+      });
     }
   }
 
@@ -405,3 +434,30 @@ export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
 /** The ids of rows the decisions do not decide (the completeness check; a planted row must appear here). */
 export const undecided = (rows: readonly ScanRow[], decided: Readonly<Record<string, unknown>>) =>
   rows.filter((row) => !Object.hasOwn(decided, row.id)).map((row) => row.id);
+
+/** The colour keys of a `ParticleData` (`colors[0..3]`, r g b a), as the scan's fields hold them. */
+const colourKeysOf = (fields: Readonly<Record<string, string>>) =>
+  [0, 1, 2, 3]
+    .map((index) => fields[`colors[${String(index)}]`])
+    .filter((value): value is string => value !== undefined)
+    .map((value) => value.split(/\s+/u).map(Number));
+
+/**
+ * A weapon effect particle's gain class, from its datablock (T-463): `trail` for a projectile's own trail particle; `fire`
+ * when a colour key is a saturated, bright colour (saturation at least 0.6 and its largest channel at least 0.5: an
+ * emitted flame, spark or glow); `smoke` otherwise (grey, white, dust and vapour ramps, lit by the explosion, not
+ * self-lit). Read from the colour keys, never from a name or texture.
+ */
+// spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+export const gainClassOf = (fields: Readonly<Record<string, string>>): 'fire' | 'smoke' | 'trail' => {
+  if (fields.trail === '1') return 'trail';
+
+  const fire = colourKeysOf(fields).some(([r = 0, g = 0, b = 0]) => {
+    const high = Math.max(r, g, b);
+    const low = Math.min(r, g, b);
+
+    return high >= 0.5 && (high - low) / high >= 0.6;
+  });
+
+  return fire ? 'fire' : 'smoke';
+};

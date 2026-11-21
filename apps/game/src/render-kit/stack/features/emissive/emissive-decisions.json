@@ -91,6 +91,16 @@
       "evidence": "script:server/fxdata.cs:935",
       "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
     },
+    "effect-particle:BulletBuildingBricks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_building.cs:29",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
     "effect-particle:BulletBuildingDust": {
       "colour": "particle colour ramp",
       "consumers": [
@@ -98,8 +108,18 @@
       ],
       "emits": true,
       "evidence": "script:server/fx/bulletImpact_building.cs:59",
-      "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletBuildingSpray": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_building.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:BulletDirtDust": {
       "colour": "particle colour ramp",
@@ -108,8 +128,38 @@
       ],
       "emits": true,
       "evidence": "script:server/fx/bulletImpact_dirt.cs:59",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletDirtRocks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_dirt.cs:29",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletDirtSpray": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_dirt.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletMetalFlare": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_metal.cs:55",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:BulletMetalSmoke": {
       "colour": "particle colour ramp",
@@ -118,8 +168,28 @@
       ],
       "emits": true,
       "evidence": "script:server/fx/bulletImpact_metal.cs:83",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletMetalSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_metal.cs:1",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:BulletMetalSparks2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_metal.cs:27",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:BulletRockDust": {
       "colour": "particle colour ramp",
@@ -128,8 +198,48 @@
       ],
       "emits": true,
       "evidence": "script:server/fx/bulletImpact_rock.cs:59",
-      "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletRockRocks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_rock.cs:29",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletRockSpray": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_rock.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletWaterSplash": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_water.cs:31",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:BulletWaterSpray": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_water.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:BulletWaterVapor": {
       "colour": "particle colour ramp",
@@ -139,7 +249,17 @@
       "emits": true,
       "evidence": "script:server/fx/bulletImpact_water.cs:61",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture watervapor: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:FenceSparkParticle": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:FlakSmoke": {
       "colour": "particle colour ramp",
@@ -148,8 +268,38 @@
       ],
       "emits": true,
       "evidence": "script:server/fx/explosion_flak.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:FlakSmoke2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_flak.cs:32",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:FlakSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_flak.cs:63",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:FragFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:160",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:FragSmoke": {
       "colour": "particle colour ramp",
@@ -159,7 +309,47 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_frag.cs:129",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:FragSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:97",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:FragSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:31",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:FragSubSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:64",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GenericLargeFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:129",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:GenericLargeSmoke": {
       "colour": "particle colour ramp",
@@ -169,7 +359,47 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_genericLarge.cs:98",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GenericLargeSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:64",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GenericLargeSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:1",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GenericLargeSubSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:31",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GenericMediumFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:130",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:GenericMediumSmoke": {
       "colour": "particle colour ramp",
@@ -179,7 +409,47 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_genericMedium.cs:99",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GenericMediumSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:67",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GenericMediumSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:1",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GenericMediumSubSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:34",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GenericSmallFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:130",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:GenericSmallSmoke": {
       "colour": "particle colour ramp",
@@ -189,7 +459,77 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_genericSmall.cs:99",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GenericSmallSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:67",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GenericSmallSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:1",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GenericSmallSubSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:34",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMajorBlast1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMajorBlast2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:37",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMajorBlast3": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:73",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMajorDirt": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:174",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:GroundMajorDust": {
       "colour": "particle colour ramp",
@@ -199,7 +539,97 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_groundmajor.cs:204",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke02: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMajorFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:141",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GroundMajorPoint": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:236",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GroundMajorRocks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:109",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMinorBlast1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMinorBlast2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:37",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMinorDirt": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:73",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMinorPoint": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:233",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:GroundMinorSubDust": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:172",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:GroundMinorSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:105",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:GroundMinorVolume": {
       "colour": "particle colour ramp",
@@ -209,7 +639,7 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_groundminor.cs:202",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:HeavyDamageSmokeParticle": {
       "colour": "particle colour ramp",
@@ -219,7 +649,57 @@
       "emits": true,
       "evidence": "script:server/player.cs:12",
       "gainClass": "trail",
-      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
+    },
+    "effect-particle:MolotovDebrisBurst": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:31",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:MolotovFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:123",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:MolotovPoint": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:179",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:MolotovSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:92",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:MolotovSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:61",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:MolotovVolume": {
       "colour": "particle colour ramp",
@@ -229,7 +709,87 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_molotov.cs:152",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:TargetDebrisFire": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/debris_target.cs:1",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:TargetDebrisSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/debris_target.cs:34",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:TargetMajorBlast": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:TargetMajorPoint": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:191",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:TargetMajorSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:126",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:TargetMajorSubDirt": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:97",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:TargetMajorSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:37",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:TargetMajorSubSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:67",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:TargetMajorVolume": {
       "colour": "particle colour ramp",
@@ -239,7 +799,27 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_targetmajor.cs:160",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:TargetMinorBlast": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:TargetMinorFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:168",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:TargetMinorSmoke": {
       "colour": "particle colour ramp",
@@ -249,7 +829,77 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_targetminor.cs:137",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:TargetMinorSparks": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:103",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:TargetMinorSubFireball": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:37",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:TargetMinorSubSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:70",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WaterMajorBlast1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_watermajor.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WaterMajorBlast2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_watermajor.cs:37",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WaterMajorSpray1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_watermajor.cs:73",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WaterMajorSpray2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_watermajor.cs:105",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:WaterMajorVolume": {
       "colour": "particle colour ramp",
@@ -259,7 +909,47 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_watermajor.cs:137",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture watervapor: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WaterMinorBlast1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_waterminor.cs:1",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WaterMinorBlast2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_waterminor.cs:37",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WaterMinorSpray1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_waterminor.cs:73",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WaterMinorSpray2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_waterminor.cs:105",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:WaterMinorVolume": {
       "colour": "particle colour ramp",
@@ -269,7 +959,7 @@
       "emits": true,
       "evidence": "script:server/fx/explosion_waterminor.cs:137",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture watervapor: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:WeaponBoltParticle1": {
       "colour": "particle colour ramp",
@@ -279,7 +969,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:182",
       "gainClass": "trail",
-      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticle2": {
       "colour": "particle colour ramp",
@@ -288,8 +978,8 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:268",
-      "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz1: fire, at emissive.effectGain"
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticle2Fast": {
       "colour": "particle colour ramp",
@@ -298,8 +988,8 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:212",
-      "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz1: fire, at emissive.effectGain"
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticle3": {
       "colour": "particle colour ramp",
@@ -309,7 +999,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:301",
       "gainClass": "trail",
-      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticle4": {
       "colour": "particle colour ramp",
@@ -319,7 +1009,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:334",
       "gainClass": "trail",
-      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticle5": {
       "colour": "particle colour ramp",
@@ -329,7 +1019,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:366",
       "gainClass": "trail",
-      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticle6": {
       "colour": "particle colour ramp",
@@ -339,7 +1029,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:399",
       "gainClass": "trail",
-      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticle7": {
       "colour": "particle colour ramp",
@@ -349,7 +1039,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:432",
       "gainClass": "trail",
-      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticle8": {
       "colour": "particle colour ramp",
@@ -359,7 +1049,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:465",
       "gainClass": "trail",
-      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticleFastBlack": {
       "colour": "particle colour ramp",
@@ -368,8 +1058,8 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:255",
-      "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz1: fire, at emissive.effectGain"
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBoltParticleFastBlue": {
       "colour": "particle colour ramp",
@@ -378,8 +1068,8 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:246",
-      "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz1: fire, at emissive.effectGain"
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
     },
     "effect-particle:WeaponBubbleParticle1": {
       "colour": "particle colour ramp",
@@ -388,8 +1078,18 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:573",
-      "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture bubble: smoke, at the low emissive.smokeGain"
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: a projectile's trail particle, at emissive.trailGain"
+    },
+    "effect-particle:WeaponDebrisSpark1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:609",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:WeaponExplosionBubble1": {
       "colour": "particle colour ramp",
@@ -399,7 +1099,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:1739",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture bubble: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:WeaponExplosionFire1": {
       "colour": "particle colour ramp",
@@ -409,7 +1109,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:960",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:WeaponExplosionFire2": {
       "colour": "particle colour ramp",
@@ -419,7 +1119,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:996",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture fire1: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:WeaponExplosionFire3": {
       "colour": "particle colour ramp",
@@ -429,7 +1129,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:1030",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture fire: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:WeaponExplosionFire4": {
       "colour": "particle colour ramp",
@@ -439,7 +1139,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:1061",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture fire: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "effect-particle:WeaponExplosionFire5": {
       "colour": "particle colour ramp",
@@ -449,7 +1149,47 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:1097",
       "gainClass": "fire",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture fire: fire, at emissive.effectGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionSmoke1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1201",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WeaponExplosionSmoke11": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1566",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionSmoke12": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1603",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WeaponExplosionSmoke2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1238",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:WeaponExplosionSmoke3": {
       "colour": "particle colour ramp",
@@ -459,7 +1199,7 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:1275",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke4: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
     },
     "effect-particle:WeaponExplosionSmoke4": {
       "colour": "particle colour ramp",
@@ -469,7 +1209,77 @@
       "emits": true,
       "evidence": "script:server/fxdata.cs:1312",
       "gainClass": "smoke",
-      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke: smoke, at the low emissive.smokeGain"
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WeaponExplosionSmoke5": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1349",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WeaponExplosionSmoke6": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1386",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WeaponExplosionSmoke7": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1418",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionSmoke8": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1455",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionSmoke9": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1492",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: smoke: grey, dust or vapour colour keys, near-zero emissive.smokeGain (lit by the explosion, not self-lit)"
+    },
+    "effect-particle:WeaponExplosionSparks1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1640",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionWaterSparks1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1721",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); class from its datablock's colour keys: fire: a saturated bright colour key, at emissive.effectGain"
     },
     "explosion-light:AssaultPistolWaterExplosion": {
       "consumers": [
@@ -1501,7 +2311,7 @@
       }
     },
     "explosion:AssaultPistolExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericMediumSmoke colors[0] (script:server/fx/explosion_genericMedium.cs:99)",
       "consumers": [
         "bloom",
         "local-light"
@@ -1518,9 +2328,9 @@
         "flash": true,
         "lifetimeMs": 100,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.8,
+          0.7
         ],
         "startRadius": 0
       },
@@ -1679,7 +2489,7 @@
       "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:BulletBuildingExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: BulletBuildingDust colors[0] (script:server/fx/bulletImpact_building.cs:59)",
       "consumers": [
         "bloom",
         "local-light"
@@ -1696,16 +2506,16 @@
         "flash": true,
         "lifetimeMs": 65,
         "startColour": [
-          1,
-          1,
-          1
+          0.4,
+          0.38,
+          0.36
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:BulletDirtExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: BulletDirtDust colors[0] (script:server/fx/bulletImpact_dirt.cs:59)",
       "consumers": [
         "bloom",
         "local-light"
@@ -1722,16 +2532,16 @@
         "flash": true,
         "lifetimeMs": 65,
         "startColour": [
-          1,
-          1,
-          1
+          0.5,
+          0.4,
+          0.3
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:BulletMetalExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: BulletMetalSmoke colors[0] (script:server/fx/bulletImpact_metal.cs:83)",
       "consumers": [
         "bloom",
         "local-light"
@@ -1748,16 +2558,16 @@
         "flash": true,
         "lifetimeMs": 65,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.85,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:BulletRockExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: BulletRockDust colors[0] (script:server/fx/bulletImpact_rock.cs:59)",
       "consumers": [
         "bloom",
         "local-light"
@@ -1774,16 +2584,16 @@
         "flash": true,
         "lifetimeMs": 65,
         "startColour": [
-          1,
-          1,
-          1
+          0.4,
+          0.38,
+          0.36
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:BulletWaterExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: BulletWaterVapor colors[0] (script:server/fx/bulletImpact_water.cs:61)",
       "consumers": [
         "bloom",
         "local-light"
@@ -1885,7 +2695,7 @@
       "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:DualCannonG2Explosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMajorVolume colors[0] (script:server/fx/explosion_targetmajor.cs:160)",
       "consumers": [
         "bloom",
         "local-light"
@@ -1903,8 +2713,8 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
@@ -2014,7 +2824,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:FlakExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: FlakSmoke colors[0] (script:server/fx/explosion_flak.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2031,16 +2841,16 @@
         "flash": true,
         "lifetimeMs": 50,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.7,
+          0.4
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:FragExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: FragSmoke colors[0] (script:server/fx/explosion_frag.cs:129)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2057,16 +2867,16 @@
         "flash": true,
         "lifetimeMs": 80,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.8,
+          0.7
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:FragSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: FragSubFireball colors[0] (script:server/fx/explosion_frag.cs:31)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2084,15 +2894,15 @@
         "lifetimeMs": 80,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:FragSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: FragSubFireball colors[0] (script:server/fx/explosion_frag.cs:31)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2110,15 +2920,15 @@
         "lifetimeMs": 80,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericLargeExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericLargeSmoke colors[0] (script:server/fx/explosion_genericLarge.cs:98)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2135,16 +2945,16 @@
         "flash": true,
         "lifetimeMs": 100,
         "startColour": [
-          1,
-          1,
-          1
+          0.4,
+          0.3,
+          0.2
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericLargeSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericLargeSubFireball colors[0] (script:server/fx/explosion_genericLarge.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2162,15 +2972,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericLargeSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericLargeSubFireball colors[0] (script:server/fx/explosion_genericLarge.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2188,15 +2998,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericMediumExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericMediumSmoke colors[0] (script:server/fx/explosion_genericMedium.cs:99)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2213,16 +3023,16 @@
         "flash": true,
         "lifetimeMs": 100,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.8,
+          0.7
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericMediumSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericMediumSubFireball colors[0] (script:server/fx/explosion_genericMedium.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2240,15 +3050,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericMediumSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericMediumSubFireball colors[0] (script:server/fx/explosion_genericMedium.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2266,15 +3076,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericSmallExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericSmallSmoke colors[0] (script:server/fx/explosion_genericSmall.cs:99)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2291,16 +3101,16 @@
         "flash": true,
         "lifetimeMs": 80,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.8,
+          0.7
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericSmallSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericSmallSubFireball colors[0] (script:server/fx/explosion_genericSmall.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2318,15 +3128,15 @@
         "lifetimeMs": 80,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GenericSmallSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericSmallSubFireball colors[0] (script:server/fx/explosion_genericSmall.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2344,8 +3154,8 @@
         "lifetimeMs": 80,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
@@ -2454,7 +3264,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:GroundMajorExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GroundMajorDust colors[0] (script:server/fx/explosion_groundmajor.cs:204)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2471,16 +3281,16 @@
         "flash": true,
         "lifetimeMs": 120,
         "startColour": [
-          1,
-          1,
-          1
+          0.8,
+          0.7,
+          0.6
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GroundMajorSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GroundMajorBlast1 colors[0] (script:server/fx/explosion_groundmajor.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2498,15 +3308,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GroundMajorSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GroundMajorFireball colors[0] (script:server/fx/explosion_groundmajor.cs:141)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2524,15 +3334,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GroundMajorSubExplosion3": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GroundMajorFireball colors[0] (script:server/fx/explosion_groundmajor.cs:141)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2550,15 +3360,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GroundMinorExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GroundMinorVolume colors[0] (script:server/fx/explosion_groundminor.cs:202)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2576,15 +3386,15 @@
         "lifetimeMs": 120,
         "startColour": [
           1,
-          1,
-          1
+          0.8,
+          0.6
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GroundMinorSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GroundMinorBlast1 colors[0] (script:server/fx/explosion_groundminor.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2602,15 +3412,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GroundMinorSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GroundMinorSubFireball colors[0] (script:server/fx/explosion_groundminor.cs:105)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2628,15 +3438,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:GroundMinorSubExplosion3": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GroundMinorSubFireball colors[0] (script:server/fx/explosion_groundminor.cs:105)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2654,8 +3464,8 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
@@ -2738,7 +3548,7 @@
       "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightDualCannonG2Explosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMinorSmoke colors[0] (script:server/fx/explosion_targetminor.cs:137)",
       "consumers": [
         "bloom",
         "local-light"
@@ -2756,8 +3566,8 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.8,
+          0.6
         ],
         "startRadius": 0
       },
@@ -3020,7 +3830,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:LightSubFlakCannonMainExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: FlakSmoke colors[0] (script:server/fx/explosion_flak.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3037,16 +3847,16 @@
         "flash": true,
         "lifetimeMs": 50,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.7,
+          0.4
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:LightSubFlakCannonSubExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericMediumSmoke colors[0] (script:server/fx/explosion_genericMedium.cs:99)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3063,9 +3873,9 @@
         "flash": true,
         "lifetimeMs": 100,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.8,
+          0.7
         ],
         "startRadius": 0
       },
@@ -3098,7 +3908,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:LightVulcanGunExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: BulletMetalSmoke colors[0] (script:server/fx/bulletImpact_metal.cs:83)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3115,9 +3925,9 @@
         "flash": true,
         "lifetimeMs": 65,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.85,
+          0.8
         ],
         "startRadius": 0
       },
@@ -3201,7 +4011,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:MolotovDebrisExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: MolotovDebrisBurst colors[0] (script:server/fx/explosion_molotov.cs:31)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3218,9 +4028,9 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.8,
+          0.7
         ],
         "startRadius": 0
       },
@@ -3228,7 +4038,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:MolotovExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: MolotovVolume colors[0] (script:server/fx/explosion_molotov.cs:152)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3245,8 +4055,8 @@
         "flash": true,
         "lifetimeMs": 100,
         "startColour": [
-          1,
-          1,
+          0,
+          0,
           1
         ],
         "startRadius": 0
@@ -3254,7 +4064,7 @@
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:MolotovSubExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: MolotovSparks colors[0] (script:server/fx/explosion_molotov.cs:61)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3272,8 +4082,8 @@
         "lifetimeMs": 80,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
@@ -3331,7 +4141,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:RespawnTeleportExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionSmoke8 colors[0] (script:server/fxdata.cs:1455)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3348,9 +4158,9 @@
         "flash": true,
         "lifetimeMs": 2000,
         "startColour": [
-          1,
-          1,
-          1
+          0.36,
+          0.36,
+          0.56
         ],
         "startRadius": 0
       },
@@ -3561,7 +4371,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:SubFlakCannonMainExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: FlakSmoke colors[0] (script:server/fx/explosion_flak.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3578,16 +4388,16 @@
         "flash": true,
         "lifetimeMs": 50,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.7,
+          0.4
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:SubFlakCannonSubExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: GenericLargeSmoke colors[0] (script:server/fx/explosion_genericLarge.cs:98)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3604,9 +4414,9 @@
         "flash": true,
         "lifetimeMs": 100,
         "startColour": [
-          1,
-          1,
-          1
+          0.4,
+          0.3,
+          0.2
         ],
         "startRadius": 0
       },
@@ -3639,7 +4449,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:TargetMajorExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMajorVolume colors[0] (script:server/fx/explosion_targetmajor.cs:160)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3657,15 +4467,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:TargetMajorSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMajorSubFireball colors[0] (script:server/fx/explosion_targetmajor.cs:37)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3683,15 +4493,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:TargetMajorSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMajorSubFireball colors[0] (script:server/fx/explosion_targetmajor.cs:37)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3709,15 +4519,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:TargetMajorSubExplosion3": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMajorSubSmoke colors[0] (script:server/fx/explosion_targetmajor.cs:67)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3735,15 +4545,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:TargetMajorSubExplosion4": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMajorSubDirt colors[0] (script:server/fx/explosion_targetmajor.cs:97)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3760,16 +4570,16 @@
         "flash": true,
         "lifetimeMs": 100,
         "startColour": [
-          1,
-          1,
-          1
+          0.8,
+          0.7,
+          0.6
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:TargetMinorExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMinorSmoke colors[0] (script:server/fx/explosion_targetminor.cs:137)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3787,15 +4597,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.8,
+          0.6
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:TargetMinorSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMinorBlast colors[0] (script:server/fx/explosion_targetminor.cs:1)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3813,15 +4623,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:TargetMinorSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMinorSubFireball colors[0] (script:server/fx/explosion_targetminor.cs:37)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3839,15 +4649,15 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:TargetMinorSubExplosion3": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: TargetMinorSubFireball colors[0] (script:server/fx/explosion_targetminor.cs:37)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3865,8 +4675,8 @@
         "lifetimeMs": 100,
         "startColour": [
           1,
-          1,
-          1
+          0.9,
+          0.8
         ],
         "startRadius": 0
       },
@@ -3899,7 +4709,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:VulcanGunExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: BulletMetalSmoke colors[0] (script:server/fx/bulletImpact_metal.cs:83)",
       "consumers": [
         "bloom",
         "local-light"
@@ -3916,9 +4726,9 @@
         "flash": true,
         "lifetimeMs": 65,
         "startColour": [
-          1,
-          1,
-          1
+          0.9,
+          0.85,
+          0.8
         ],
         "startRadius": 0
       },
@@ -4002,7 +4812,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WaterMajorExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WaterMajorVolume colors[0] (script:server/fx/explosion_watermajor.cs:137)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4028,7 +4838,7 @@
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WaterMinorExplosion": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WaterMinorVolume colors[0] (script:server/fx/explosion_waterminor.cs:137)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4054,7 +4864,7 @@
       "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponDebrisExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponDebrisSpark1 colors[0] (script:server/fxdata.cs:609)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4071,9 +4881,9 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
-          1
+          0.8,
+          0.2,
+          0
         ],
         "startRadius": 0
       },
@@ -4081,7 +4891,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WeaponSubExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionSmoke1 colors[0] (script:server/fxdata.cs:1201)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4098,9 +4908,9 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
-          1
+          0.56,
+          0.36,
+          0.26
         ],
         "startRadius": 0
       },
@@ -4108,7 +4918,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WeaponSubExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionSmoke1 colors[0] (script:server/fxdata.cs:1201)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4125,9 +4935,9 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
-          1
+          0.56,
+          0.36,
+          0.26
         ],
         "startRadius": 0
       },
@@ -4135,7 +4945,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WeaponSubExplosion3": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionSmoke8 colors[0] (script:server/fxdata.cs:1455)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4152,9 +4962,9 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
-          1
+          0.36,
+          0.36,
+          0.56
         ],
         "startRadius": 0
       },
@@ -4162,7 +4972,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WeaponSubExplosion4": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionSmoke8 colors[0] (script:server/fxdata.cs:1455)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4179,9 +4989,9 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
-          1
+          0.36,
+          0.36,
+          0.56
         ],
         "startRadius": 0
       },
@@ -4189,7 +4999,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WeaponSubExplosion5": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionSmoke11 colors[0] (script:server/fxdata.cs:1566)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4206,9 +5016,9 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
-          1
+          0.36,
+          0.36,
+          0.56
         ],
         "startRadius": 0
       },
@@ -4216,7 +5026,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WeaponSubExplosion6": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionSmoke11 colors[0] (script:server/fxdata.cs:1566)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4233,9 +5043,9 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
-          1
+          0.36,
+          0.36,
+          0.56
         ],
         "startRadius": 0
       },
@@ -4243,7 +5053,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WeaponSubWaterExplosion1": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionBubble1 colors[0] (script:server/fxdata.cs:1739)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4260,8 +5070,8 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
+          0.7,
+          0.8,
           1
         ],
         "startRadius": 0
@@ -4270,7 +5080,7 @@
       "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "explosion:WeaponSubWaterExplosion2": {
-      "colour": "none in the data: white",
+      "colour": "particle colour: WeaponExplosionBubble1 colors[0] (script:server/fxdata.cs:1739)",
       "consumers": [
         "bloom",
         "local-light"
@@ -4287,8 +5097,8 @@
         "flash": true,
         "lifetimeMs": 1000,
         "startColour": [
-          1,
-          1,
+          0.7,
+          0.8,
           1
         ],
         "startRadius": 0
