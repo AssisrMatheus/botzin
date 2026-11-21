@@ -5,6 +5,7 @@ import {
   anchoredAmbient,
   anchoredSunColour,
   librarySunAngles,
+  sameDirection,
   sunDiscVisible,
   transmittanceToSun
 } from './sky-time-math.ts';
@@ -120,5 +121,22 @@ describe("the library sun's raw angles (ADR 0025 R8)", () => {
         expect(back[axis]).toBeCloseTo((toSun[axis] ?? 0) / length, 9);
       }
     }
+  });
+});
+
+// spec: docs/modern-rendering/time-of-day-weather.md#15-fog-follows-the-sky-anchored-to-the-mission
+describe('the mission sun matched within an ulp (T-460 fix: the sky-to-fog tint stays exactly 1)', () => {
+  test('the swamp sink sun, normalised again, is the mission sun', () => {
+    // Measured on the swamp sink: the scene's sun and the mission's differ in the last bit of z.
+    expect(
+      sameDirection(
+        [-1.2060416625018979e-16, 0.1736481776669303, -0.9848077530122082],
+        [-1.2060416625018979e-16, 0.1736481776669303, -0.9848077530122081]
+      )
+    ).toBe(true);
+  });
+
+  test('a lever-moved sun is not', () => {
+    expect(sameDirection([0, 0.18, -0.98], [0, 0.17, -0.98])).toBe(false);
   });
 });

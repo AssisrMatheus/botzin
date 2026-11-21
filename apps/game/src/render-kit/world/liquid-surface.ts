@@ -8,22 +8,21 @@ import type { Node } from 'three/webgpu';
 
 import type { LiquidReflection } from './liquid-reflection.ts';
 
-/** The Modern model a block takes: water, acid (a water block with an acid surface, metalworld_2) or lava. */
-export type LiquidKind = 'acid' | 'lava' | 'water';
-
 /** What the Classic material hands a Modern hook. */
 export type LiquidClassicNodes = {
-  /** The Classic composed colour, linear, premultiplied by `coverage`. */
-  readonly premultiplied: Node<'vec3'>;
   readonly coverage: Node<'float'>;
-  /** The Classic block haze, 0..1 (0 under the Modern fog, which fogs the output itself). */
-  readonly haze: Node<'float'>;
-  /** The fog colour, linear. */
-  readonly fogLinear: Node<'vec3'>;
   /** 1 while the eye is above the surface, 0 below. */
   readonly eyeAbove: Node<'float'>;
+  /** The fog colour, linear. */
+  readonly fogLinear: Node<'vec3'>;
+  /** The Classic block haze, 0..1 (0 under the Modern fog, which fogs the output itself). */
+  readonly haze: Node<'float'>;
   /** The Classic vertex position (the original's waves and eye warp applied), scene axes. */
   readonly position: Node<'vec3'>;
+  /** The Classic composed colour, linear, premultiplied by `coverage`. */
+  readonly premultiplied: Node<'vec3'>;
+  /** The Classic surface textures alone, linear and unpremultiplied: no specular, environment or haze pass (T-461). */
+  readonly surface: Node<'vec3'>;
 };
 
 /** What a Liquid quality level gives a block's material. */
@@ -38,6 +37,9 @@ export type LiquidHook = {
   /** The vertex position (scene axes); unset keeps the Classic one. */
   readonly position?: (classic: LiquidClassicNodes) => Node<'vec3'>;
 };
+
+/** The Modern model a block takes: water, acid (a water block with an acid surface, metalworld_2) or lava. */
+export type LiquidKind = 'acid' | 'lava' | 'water';
 
 /** A block the liquids feature hands its hook to. */
 export type LiquidSurface = {

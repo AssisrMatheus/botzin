@@ -1712,6 +1712,36 @@ creates"; the Modern features live beside the other stack features).
 | Sky-to-fog hook                | After a lever moves the sun and the sky has re-baked, the horizon is read back once more; the Modern fog's base colour is multiplied by the new horizon over the mission's (`horizonTint`, `tintFogLook`, `ModernFog.setSkyTint`), exactly 1 at the mission's own sun, reset when the clouds go                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | The tint follows the whole horizon band, not per-layer heights                                                                                                                                                                                                                                                                                                                                                                                         |
 | Storm hook                     | `clouds.flash` adds a flash term in the cloud light (T-465 drives it)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | No flash map or strike positions                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
+**Fixes after the wave-B validator (2026-11-20, `work/t-450/fix-b/`):**
+
+- **Anchor first, then the sun.** The sky stays at the mission's sun until its anchor is measured there
+  (`modern-sky.ts`), and is hidden until then (the scene's background shows). Before, the first frame could re-aim it
+  at a lever-moved sun, or measure the sky-to-fog tint, ahead of the anchor: the horizon read the library's raw sky
+  (about 25 times the mission's fog), the tint clamped to 4 and the Modern fog washed the swamp to white; which won the
+  race depended on the order the settings changed in. The mission's sun is matched within 1e-6 per component
+  (`sameDirection`: the scene's sun differs from it by an ulp).
+- **The library's shader warm-up runs one pass at a time.** Its constructor ran five `renderer.compileAsync` calls at
+  once, and r187 keeps one `_precompilationState` per renderer, so a yielding compile left the transmittance table's
+  pipeline built against the wrong target (the sky drew black after `levers.reset()`). `withoutLibraryWarmUp` and
+  `warmUp` compile the three tables in turn, page-wide. The horizon readback for the tint starts in its own task, never inside a
+  render: started from `frame`, which runs within the pipeline's render, its probe draw reset the render target, and a
+  frame read into a target (the harness's scene stats) got nothing.
+- **The clouds take the horizon's colour.** The bans' fog colour over the dome (`fogColour`, never written before: grey
+  0.6 on every map) is the map's horizon times the sky-to-fog tint, and the side and down ambient take the tint's hue
+  (`tintHue`, time-of-day-weather.md 2.3); at a 3-degree sun every cloud pixel's R/B is 1.735 against 0.966 at
+  60 degrees (`work/t-450/fix-b/b2-check.log`).
+- **Owner look note ("closer to the WoW reference frames", 2026-11-20).** Above the horizon band (4 to 40 degrees) the
+  sky eases from the per-channel anchor to the horizon's luminance ratio alone (`zenithGainOf`), so the zenith keeps
+  the atmosphere's saturated blue while the horizon still meets the fog; the cloud's sky light falls to half at its
+  base (`light`, an occlusion by height), so sun-lit tops in the sun's colour stand over grey undersides instead of
+  flat white blobs.
+- **Medium's march caps its step at 120 m** (up to 48 steps on a grazing ray, `MEDIUM_MAX_STEP`), and the cirrus reads
+  its own footprint: without a temporal resolve the per-pixel jitter over steps hundreds of metres long drew fine
+  hatching on cloud edges (world_4).
+- **The frame check** pools nine ground patches 1 km apart (`features/sky.ts`; one 500 m patch read all clear or all
+  shadow by where the clouds were: shadowed share 0.163 at the map's coverage, 0.970 at 0.75) and scores dusk over
+  every cloud pixel again (attempt 1 had moved it to the brightest quarter after a FAIL).
+
 Measured on the `?feature=sky` scene, 2560x1440, RTX 3070 (`work/t-460/`):
 
 | Run (`feature:sky`, `shadowQuality` medium) | Frame checks (`check-low.log`, `check-medium.log`)                                                                                                                                        | One-time GPU rows (ms)                                                                                                     | Scene pass, `overview`, 240 frames (ms, p50 / mean) |

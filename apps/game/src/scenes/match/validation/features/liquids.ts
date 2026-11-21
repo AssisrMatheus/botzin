@@ -56,6 +56,9 @@ const POSES = {
   shore: { eye: [0, -14, 5], target: [0, 22, -1] }
 } as const;
 
+/** The caustic probe's pose (Torque axes): 10 m from the shallow bed at (-14, 10), looking down at it (T-461 fix). */
+const CAUSTIC_POSE = { eye: [-14, 2, 5], target: [-14, 10, -1.5] } as const;
+
 /** The check frame's width; its height follows the camera's aspect. */
 const CHECK_WIDTH = 960;
 
@@ -464,6 +467,8 @@ export const feature: FeatureDefinition = {
     const clock = { seconds: 0 };
     const projected = new Vector3();
     let wading = true;
+    // The wading clock: the scene's seconds while wading, held while the check has stopped it.
+    let wadeSeconds = 0;
     let lastStamp = 0;
     /** A Torque point's pixel in a `width` x `height` frame of the current camera. */
     const pixelOf = (
@@ -685,27 +690,35 @@ export const feature: FeatureDefinition = {
             !drawn.refraction ||
             boxDifference(base, unrefracted, width, lakeBox) >= 0.3
         };
-        // Caustics: the bed's contrast with and without them, near the eye (about 3.6 m deep, 10 m out), where the
-        // check's frame resolves the cascades that focus them; farther out the footprint fade smooths them away.
-        const causticBox = boxAround([2, -4, 0], 40, width, height);
+        // Caustics: the bed's contrast with and without them on the shallow bed the oracle names (T-461 fix): 1.5 m deep
+        // at Torque (-14, 10), seen from 10 m (`CAUSTIC_POSE`) so the frame resolves the short cascades that focus them,
+        // clear of the pole and the bot. Attempt 1 had moved the box to the mid-depth bed 10 m from the shore pose
+        // (3.6 m deep); from the shore pose the shallow bed is 24 m out, where the footprint fade smooths them away.
+        applyPose(camera, CAUSTIC_POSE);
+        camera.updateMatrixWorld();
+
+        const causticBox = boxAround([-14, 10, 0], 40, width, height);
         const strength = liquidTuning.causticStrength;
+        const lit = await frame(width, height);
 
         liquidTuning.causticStrength = 0;
 
         const plain = await frame(width, height);
 
         liquidTuning.causticStrength = strength;
+        applyPose(camera, POSES.shore);
+        camera.updateMatrixWorld();
 
-        const withCaustics = boxStats(base, width, causticBox);
+        const withCaustics = boxStats(lit, width, causticBox);
         const withoutCaustics = boxStats(plain, width, causticBox);
         const caustics = {
           contrast: round(
             withCaustics.deviation / Math.max(withoutCaustics.deviation, 1e-3)
           ),
-          difference: round(boxDifference(base, plain, width, causticBox)),
+          difference: round(boxDifference(lit, plain, width, causticBox)),
           ok:
             drawn.caustics !== true ||
-            (boxDifference(base, plain, width, causticBox) >= 1 &&
+            (boxDifference(lit, plain, width, causticBox) >= 1 &&
               withCaustics.deviation >= withoutCaustics.deviation * 1.05)
         };
 
@@ -848,12 +861,17 @@ export const feature: FeatureDefinition = {
           water.setEye(camera.position);
         }
 
-        const x = WADE.x + Math.sin(seconds * 0.6) * WADE.swing;
+        // T-461 fix: the bot holds still while the check has stopped the wading. It kept walking, so the check's frozen
+        // frame pairs differed around it and its moving refraction and reflection read as foam with the threshold out
+        // of reach (0.22 to 0.41 % of the lake at Ultra, in pixels whose foam-free pair differed too).
+        if (wading) wadeSeconds = seconds;
+
+        const x = WADE.x + Math.sin(wadeSeconds * 0.6) * WADE.swing;
         const floor = groundAt(x, WADE.y);
 
         bot.holder.position.copy(scene3([x, WADE.y, floor]));
         bot.holder.rotation.y =
-          Math.cos(seconds * 0.6) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+          Math.cos(wadeSeconds * 0.6) >= 0 ? Math.PI / 2 : -Math.PI / 2;
         // A step stamp every 0.25 s while wading (water.md section 11: radius 0.6 m, strength by speed).
         if (wading && seconds - lastStamp >= 0.25) {
           lastStamp = seconds;

@@ -63,7 +63,11 @@ import {
 } from './clouds-volume.ts';
 import { createModernSky } from './modern-sky.ts';
 import { createSkySh } from './sky-sh.ts';
-import { anchoredAmbient, anchoredSunColour } from './sky-time-math.ts';
+import {
+  anchoredAmbient,
+  anchoredSunColour,
+  tintHue
+} from './sky-time-math.ts';
 
 /** The clouds' `lighting` contribution id. */
 export const CLOUD_SHADOW_ID = 'cloud-shadows';
@@ -177,10 +181,16 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
   // The cube draws Low's layer at every level (clouds.md section 9: stable, never Ultra's per-pixel output).
   const cubeLayer = createCloudDome(bake.cloudMap, 'layer', u);
   const sky = createModernSky({
-    ...(host.fogTint === undefined ? {} : { onHorizonTint: host.fogTint }),
     groundHeight: host.groundHeight,
     horizon: host.horizon,
     missionToSun,
+    /** The sky-to-fog hook, also the clouds' ambient hue (T-460 fix). */
+    onHorizonTint: (tint) => {
+      tintHue(tint, horizonHue);
+      writeLight();
+      writeFogColour(tint);
+      host.fogTint?.(tint);
+    },
     renderer
   });
   /** The cloud shadow at a world point (section 8): the ground's, and the fog volume's cells (T-462). */
@@ -248,6 +258,25 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     classic.clouds = false;
   }
 
+  // The horizon's hue (`tintHue` of the sky-to-fog tint), 1 until the sky measures a lever-moved sun's horizon.
+  const horizonHue: [number, number, number] = [1, 1, 1];
+  const hueVector = new Vector3();
+
+  /**
+   * The bans' fog colour over the clouds (T-460 fix): the map's horizon (`Sky.fogColor`, linear) times the sky-to-fog
+   * tint, the colour the Modern fog and the Classic bans draw there. It was never written, so every map's clouds faded
+   * to the uniform's grey 0.6 at the horizon, and dusk clouds there stayed grey-white.
+   */
+  const writeFogColour = (tint: readonly [number, number, number]) => {
+    u.fogColour.value.set(
+      host.horizon[0] * tint[0],
+      host.horizon[1] * tint[1],
+      host.horizon[2] * tint[2]
+    );
+  };
+
+  writeFogColour([1, 1, 1]);
+
   /** Writes the anchored sun colours and ambient for the current sun (load and lighting changes only). */
   const writeLight = () => {
     const base = anchoredSunColour(
@@ -271,8 +300,14 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     u.sunBase.value.set(...base);
     u.sunTop.value.set(...top);
     u.ambUp.value.set(...ambient.up);
-    u.ambSide.value.set(...ambient.side);
-    u.ambDown.value.set(...ambient.down);
+    // T-460 fix: the side and down ambient take the horizon's hue (time-of-day-weather.md 2.3), so at a low sun the
+    // bases warm with the horizon; exactly the mission's at its own sun (the hue is 1 there).
+    u.ambSide.value
+      .set(...ambient.side)
+      .multiply(hueVector.set(...horizonHue));
+    u.ambDown.value
+      .set(...ambient.down)
+      .multiply(hueVector.set(...horizonHue));
   };
 
   /** Re-bakes when the sun or a shape lever changed; re-renders every cube face after. */

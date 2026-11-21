@@ -47,10 +47,38 @@ describe('the sky frame checks (T-460)', () => {
     const shaded = image(10, 10, (x) =>
       x < 5 ? [60, 60, 50] : [120, 120, 100]
     );
-    const ratios = shadowRatios(shaded, lit);
+    const ratios = shadowRatios([[shaded, lit]]);
 
     expect(ratios.p5).toBeCloseTo(0.5, 2);
     expect(ratios.shadowed).toBe(0.5);
+  });
+
+  // T-460 fix: the check pools its ground patches, so one clear patch beside a shadowed one gives the mean share.
+  test('pooled patches give the share over all of them', () => {
+    const lit = image(10, 10, () => [120, 120, 100]);
+    const shaded = image(10, 10, (x) =>
+      x < 5 ? [60, 60, 50] : [120, 120, 100]
+    );
+
+    expect(
+      shadowRatios([
+        [shaded, lit],
+        [lit, lit]
+      ]).shadowed
+    ).toBe(0.25);
+  });
+
+  // T-460 fix: the dusk region is every cloud pixel, so a warm, dim cloud base counts as much as a white top.
+  test('red over blue weighs every cloud pixel', () => {
+    const background = image(4, 1, () => [80, 110, 180]);
+    const mixed = image(4, 1, (x) =>
+      x < 2 ? [250, 250, 250] : [200, 120, 100]
+    );
+
+    expect(cloudRedOverBlue(mixed, background)).toBeCloseTo(
+      (250 * 2 + 200 * 2) / (250 * 2 + 100 * 2),
+      12
+    );
   });
 
   test('band colour, red over blue, and the band rows of a level horizon', () => {

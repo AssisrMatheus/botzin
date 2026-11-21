@@ -214,3 +214,45 @@ export const horizonTint = (
   Math.min(4, Math.max(0, now[1] / Math.max(mission[1], 1e-6))),
   Math.min(4, Math.max(0, now[2] / Math.max(mission[2], 1e-6)))
 ];
+
+/**
+ * Whether two unit toward-sun vectors are the same sun (T-460 fix): every component within 1e-6. The scene's sun is
+ * normalised again each frame, so it can differ from the mission's by an ulp; the sky-to-fog tint at the mission's sun
+ * must be exactly 1, never a readback.
+ */
+// spec: docs/modern-rendering/time-of-day-weather.md#15-fog-follows-the-sky-anchored-to-the-mission
+export const sameDirection = (
+  a: readonly [number, number, number],
+  b: readonly [number, number, number]
+) =>
+  Math.abs(a[0] - b[0]) <= 1e-6 &&
+  Math.abs(a[1] - b[1]) <= 1e-6 &&
+  Math.abs(a[2] - b[2]) <= 1e-6;
+
+/**
+ * The hue of the sky-to-fog tint (T-460 fix): the tint over its own luminance, so a cloud ambient times it takes the
+ * horizon's colour shift and keeps its level (`anchoredAmbient` sets the level). Exactly 1 at the mission's sun.
+ * time-of-day-weather.md 2.3: `side` is the horizon's colour and `down` its bounce, so at a low sun the bases warm
+ * with the horizon while `up` keeps the zenith's blue.
+ */
+// spec: docs/modern-rendering/time-of-day-weather.md#23-ambient-by-height-in-the-cloud
+export const tintHue = (
+  tint: Rgb,
+  out: [number, number, number] = [1, 1, 1]
+): [number, number, number] => {
+  const level = luminance(tint);
+
+  if (level <= 1e-6) {
+    out[0] = 1;
+    out[1] = 1;
+    out[2] = 1;
+
+    return out;
+  }
+
+  out[0] = tint[0] / level;
+  out[1] = tint[1] / level;
+  out[2] = tint[2] / level;
+
+  return out;
+};

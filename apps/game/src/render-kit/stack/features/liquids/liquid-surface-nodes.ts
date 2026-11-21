@@ -37,6 +37,8 @@ import {
   sin,
   smoothstep,
   sqrt,
+  sRGBTransferEOTF,
+  sRGBTransferOETF,
   tanh,
   texture,
   uniform,
@@ -68,7 +70,7 @@ import { WATER_IOR } from './water-reference.ts';
 
 /** The uniforms every surface of a built level reads, written once a frame from the `liquids` tuning and the sun. */
 export const createLiquidUniforms = () => ({
-  absorption: uniform(new Vector3(0.45, 0.09, 0.06)),
+  absorption: uniform(new Vector3(0.45, 0.14, 0.08)),
   acidAbsorption: uniform(0.6),
   acidGlow: uniform(0.15),
   acidTint: uniform(new Vector3(0.36, 0.85, 0.16)),
@@ -80,12 +82,14 @@ export const createLiquidUniforms = () => ({
   foamEdge: uniform(0.5),
   foamScale: uniform(6),
   foamShallowDepth: uniform(0.8),
+  foamShoreBand: uniform(4),
   foamShoreSpacing: uniform(0.6),
   foamStrength: uniform(1),
   heightScale: uniform(1),
   lavaCrust: uniform(0.55),
   lavaFlow: uniform(0.25),
   lavaGlow: uniform(2.5),
+  lavaScale: uniform(40),
   lowSlope: uniform(0.06),
   phaseG: uniform(0.5),
   refractionScale: uniform(0.005),
@@ -129,6 +133,16 @@ const rotate = (v: Node<'vec2'>, c: Node<'float'>, s: Node<'float'>) =>
 /** An antialiased step: a one-pixel ramp around `edge`, at any distance (research/foam.md). */
 const aastep = (edge: Node<'float'>, x: Node<'float'>) => {
   const w = max(fwidth(x).mul(0.7), 1e-4);
+
+  return smoothstep(edge.sub(w), edge.add(w), x);
+};
+
+/** The bed depth texture's texels a side (`liquids.ts` `BED_SIZE`). */
+const BED_TEXELS = 512;
+
+/** A step whose ramp is at least `minimum` wide (and a pixel at any distance): soft foam edges (owner, 2026-11-20). */
+const softstep = (edge: Node<'float'>, x: Node<'float'>, minimum: number) => {
+  const w = max(fwidth(x).mul(0.7), minimum);
 
   return smoothstep(edge.sub(w), edge.add(w), x);
 };
@@ -327,6 +341,7 @@ export const createSurfaceHook = (
     return sum;
   };
 
+  /** The water and acid colour node over the Classic nodes and the reflection hook. */
   const colour = (
     classic: LiquidClassicNodes,
     reflection: LiquidReflection | undefined
@@ -392,6 +407,7 @@ export const createSurfaceHook = (
       // The water's thickness along the view ray: the pre-pass depth behind it, or the bed's metric depth.
       const viewZ = positionView.z.negate();
       const rayScale = length(positionView).div(max(viewZ, 1e-4));
+      /** The scene's view-space depth at a screen uv, from the pre-pass. */
       const sceneZ = (at: Node<'vec2'>) =>
         depth === undefined
           ? float(0)
@@ -401,6 +417,7 @@ export const createSurfaceHook = (
               cameraFar
             ).negate();
       const bedMetres = texture(bed, bedUv(xz.x, xz.y)).r.max(0);
+      /** The water's thickness along the view ray behind a screen uv: the scene depth, else the bed's. */
       const thicknessAt = (at: Node<'vec2'>) =>
         depth === undefined
           ? bedMetres.div(max(toEye.y, 0.08))
@@ -477,11 +494,34 @@ export const createSurfaceHook = (
                 texture(pattern, at.mul(0.62).add(0.37))
               )
             : texture(pattern, at);
+        // The horizontal distance from the waterline, from the bed's depth and its slope (central differences of the
+        // bed depth texture, two of its texels apart and at least 1 m): on a shallow flat the depth stays small for tens
+        // of metres, so the depth alone drew a band that wide (owner, 2026-11-20). The shore foam fades out over
+        // `foamShoreBand` metres of it.
+        const step = Math.max(
+          1,
+          (2 * Math.max(region.sizeX, region.sizeY)) / BED_TEXELS
+        );
+        /** The bed's depth `dx`, `dz` metres from this point. */
+        const bedAt = (dx: number, dz: number) =>
+          texture(bed, bedUv(xz.x.add(dx), xz.y.add(dz))).r.max(0);
+        const slope = max(
+          length(
+            vec2(
+              bedAt(step, 0).sub(bedAt(-step, 0)),
+              bedAt(0, step).sub(bedAt(0, -step))
+            )
+          ).div(2 * step),
+          0.005
+        );
+        const fromShore = bedMetres.div(slope);
         // A shallow depth of 0 means no shore foam: `smoothstep` with equal edges is undefined in WGSL.
         const shore = pow(
           smoothstep(max(u.foamShallowDepth, 1e-3), 0, verticalDepth),
           2
-        ).mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
+        )
+          .mul(smoothstep(max(u.foamShoreBand, 1e-3), 0, fromShore))
+          .mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
         const bands =
           plan.foam === 'layers'
             ? aastep(
@@ -503,11 +543,25 @@ export const createSurfaceHook = (
                 .add(pow(whitecap, 1.5).mul(fields.g))
                 .add(pow(whitecap, 4.5).mul(fields.b))
             : whitecap.mul(fields.g);
+        // T-461 look fix: the shore term leans on the pattern's walls (holes in the cells) instead of a floor of 0.6, so
+        // the shore foam is solid only at the waterline and a broken lace beyond it that thins out as the water deepens
+        // (gone by about 0.3 m at the default shallow depth); the bands are cut by the pattern too. It drew a wide, solid
+        // white band on the swamp's gentle shores (`validator-wave-b/swamp-bisect-sheet.png`).
         const field = crest
-          .add(shore.mul(fields.g.mul(0.4).add(0.6)))
-          .add(bands.mul(0.5));
-        const shape = aastep(u.foamEdge, field).mul(u.foamStrength).min(1);
-        const core = aastep(u.foamEdge.add(u.foamCore), field);
+          .add(shore.mul(fields.g.mul(0.8).add(0.65)))
+          .add(bands.mul(fields.r).mul(0.6));
+        // Soft and see-through (owner, 2026-11-20: it read as a white net): 0.8 at the waterline and on full
+        // whitecaps, 0.5 where they thin out, and the cell edges ramp over at least 0.08 of the field instead of a pixel.
+        const opacity = mix(
+          float(0.5),
+          float(0.8),
+          max(shore, whitecap.min(1))
+        );
+        const shape = softstep(u.foamEdge, field, 0.08)
+          .mul(u.foamStrength)
+          .min(1)
+          .mul(opacity);
+        const core = softstep(u.foamEdge.add(u.foamCore), field, 0.08);
         const light = u.ambient.add(
           u.sunColour.mul(aastep(float(0), dot(normal, u.sunDirection)))
         );
@@ -555,9 +609,11 @@ const lavaHook = (
   const { pattern, u } = context;
   /** The crust and crack fields at the fragment. */
   const fields = () => {
+    // T-461 look fix: the pattern in world units (`lavaScale` metres a tile), so the plates read as plates at the
+    // map's scale; at 8 m a tile world_4's lava read as a fine bright net.
     const p = waveFrame(positionWorld.xz)
-      .div(8)
-      .sub(vec2(u.time.mul(u.lavaFlow).div(8), 0));
+      .div(u.lavaScale)
+      .sub(vec2(u.time.mul(u.lavaFlow).div(u.lavaScale), 0));
     const a = texture(pattern, p);
     const b = texture(pattern, p.mul(0.62).add(vec2(0.31, 0.17)));
     const walls = max(a.r, b.g.mul(0.8));
@@ -572,24 +628,40 @@ const lavaHook = (
 
     return { crust, pulse };
   };
-  /** The Classic colour as the melt, linear and unpremultiplied. */
-  const melt = (classic: LiquidClassicNodes) =>
-    classic.premultiplied.div(max(classic.coverage, 1e-4));
+  /**
+   * The Classic surface textures as the melt, linear (T-461 look fix: without the Classic specular and environment
+   * passes, whose white highlights glowed as blue-white specks once the cracks took the melt as their emissive).
+   */
+  const melt = (classic: LiquidClassicNodes) => classic.surface;
+  /**
+   * Molten rock is opaque (T-461 look fix): the Classic coverage, three times over and clamped, keeps the soft edge at
+   * the shore and covers the rest. At the Classic coverage the lit ground under the block showed through the plates,
+   * which read orange-tan instead of dark, and its texture's cracks drew grey lines across them.
+   */
+  const opacity = (classic: LiquidClassicNodes) =>
+    classic.coverage.mul(3).clamp(0, 1);
 
   return {
+    /** The lava's colour: dark crust plates over the melt, hazed as the Classic passes are, opaque inside. */
     colour: (classic) =>
       Fn(() => {
         const { crust } = fields();
         const molten = melt(classic);
         const surfaceColour = mix(molten, molten.mul(0.12), crust);
+        const covered = opacity(classic);
 
-        return vec4(
-          mix(surfaceColour, classic.fogLinear, classic.haze).mul(
-            classic.coverage
-          ),
-          classic.coverage
-        );
+        // The Classic haze blends in the encoded domain, as the original's pass 6 does (`water.ts`): blended in linear
+        // light, world_4's dense orange fog lifted the dark crust to orange (T-461 look fix). 0 under the Modern fog.
+        // The declarations type the transfer functions as `Node`; their bodies are vec3 in, vec3 out (as `water.ts`).
+        const encodedSurface = sRGBTransferOETF(surfaceColour) as Node<'vec3'>;
+        const encodedFog = sRGBTransferOETF(classic.fogLinear) as Node<'vec3'>;
+        const hazed = sRGBTransferEOTF(
+          mix(encodedSurface, encodedFog, classic.haze)
+        ) as Node<'vec3'>;
+
+        return vec4(hazed.mul(covered), covered);
       })(),
+    /** The molten cracks' glow (the MRT `emissive` attachment, bloom and the local lights). */
     emissive: (classic) =>
       Fn(() => {
         const { crust, pulse } = fields();
@@ -599,7 +671,7 @@ const lavaHook = (
           .mul(u.lavaGlow)
           .mul(pulse)
           .mul(classic.haze.oneMinus())
-          .mul(classic.coverage);
+          .mul(opacity(classic));
       })()
   };
 };

@@ -155,3 +155,39 @@ sink-metalworld_2/liquid.ultra.png` (acid: green, refracted pillar, foam ring) a
   `lavaCrust`/pattern scale, owner review); match splashes not routed to `pipeline.liquids.stamp`; level switches
   releasing GPU memory not measured; camera-following grid, bicubic normals, variance mips and the underside not
   built (water.md departures); Classic suite and e2e not run (batch boundary); world_1 sink at Modern levels not viewed.
+
+### Fix pass B (re-architect, 2026-11-20) — wave-B validator defects and owner look note
+
+Worktree `work/wt/modern-fix-b`; evidence `work/t-450/fix-b/`, port 4372, adapter nvidia/ampere.
+
+- **Ultra foam with the threshold out of reach (0.22 to 0.41 %, bound 0.2 %): fixed, bound unchanged.** Reproduced in
+  the full five-level sequence (`l1`, `l2`; ultra alone passed, `l0`). Not foam: an in-page probe (`l5`) showed the
+  counted pixels changed between the two frozen frames with the foam term off too (base minus foam-free -45 LSB). The
+  wading bot kept walking after the check stopped the wading, and its moving refraction and reflection counted as foam.
+  The bot now holds still while the wading is stopped (`features/liquids.ts`, `wadeSeconds`); a Jacobian clamp tried
+  on the way did not change it and was reverted. `l6`, `l7`, `l8`, `l10`: foam off 0 at every level.
+- **Caustic probe on the shallow bed:** Torque (-14, 10), 1.5 m deep, seen from 10 m (`CAUSTIC_POSE`); from the shore
+  pose that bed is 24 m out and the footprint fade hid the caustics (contrast 1.0). Contrast 1.11 to 1.37 (bound 1.05).
+- **Shore foam look:** solid only at the waterline, a broken lace of the pattern's walls beyond it, semi-transparent
+  (0.85 to 0.45) and gone by about 0.3 m of depth; swamp `swamp-foam.png` (before / after), `item5-after.png`.
+- **Lava look:** the pattern in world units (`lavaScale` 40 m a tile, plates of about 5 m), the melt from the Classic
+  surface textures alone (`LiquidClassicNodes.surface`, no specular or environment pass: the blue-white specks), opaque
+  inside the shore edge, the Classic haze blended in the encoded domain (dark plates under Classic fog, `lv.png`).
+  Under the Modern fog the plates still take world_4's orange in-scatter (fog look, not this phase).
+- **Water compute only where read:** `surfaceReadsWaves`; world_4 at Liquid `ultra` lists no `water *` pass (was
+  0.53 ms of means, `lw4/sink-world_4/perf.liq-ultra.json`); swamp unchanged (0.40 ms).
+- **Owner look note:** deeper defaults, absorption 0.45 / 0.14 / 0.08 per metre, scatter `#0e4650`.
+- **Oracle 4 on this tree (`l10`):** `PASS modern summary 10/10`, every `check.<level>.json` `pass: true` (ultra: foam
+  shore 12.0 %, off 0; caustics 1.109). Final re-run after the look note, `l11`: `PASS modern summary 10/10`, ultra foam shore 12.4 %, off 0, caustics 1.308, red/blue deep 0.646 vs shallow 1.009.
+- **Unverified:** the lava under the Modern fog at the owner's eye; match splashes; level-switch memory.
+
+### Fix pass B, follow-up on the merge with `modern-rendering` 9282f745 (re-architect, 2026-11-20)
+
+- Conflicts kept both sides: `water.ts` (the upstream reflection `object: mesh` and HUD hiding; this side's
+  `surface` lava input), `validation/features/liquids.ts` (`applyPose` from `../apply-pose.ts`; the held bot and the
+  shallow caustic probe). T-465's rain and splash stamps are kept.
+- Shore foam narrowed and softened (owner): it fades over `foamShoreBand` (4 m) of distance from the waterline (the
+  bed's depth over its slope) as well as by depth, opacity 0.5 to 0.8, cell edges ramp over at least 0.08 of the field;
+  the sun glint path is kept. Swamp at all-`ultra`: `work/t-450/fix-b/q-max-sheet.png`.
+- Merged-tree smoke (port 4372, nvidia/ampere): liquids oracle `q-liq` 11/11 (medium shore 3.7 %, ultra 5.0 %, foam
+  off 0, caustics 1.10), 0 console errors; swamp and world_1 all-`ultra` `q-max` 6/6, 0 console errors.

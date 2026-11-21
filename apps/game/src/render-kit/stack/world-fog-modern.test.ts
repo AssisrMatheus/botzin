@@ -228,6 +228,58 @@ describe('the fog feature', () => {
     feature.dispose();
   });
 
+  // spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
+  // T-455 guard (validator mutation M6): the sky backdrop, hidden in Classic, is drawn and fogged under the Modern fog;
+  // kept hidden, world_4's hard horizon line comes back, and the frame-level oracle did not see it.
+  test('the sky backdrop is shown and fogged under the Modern fog and hidden again in Classic', () => {
+    const feature = fogFeature.create(SWAMP);
+    const scene = new Scene();
+    const backdrop = markModernFog(new MeshBasicNodeMaterial(), 'sky-backdrop');
+
+    backdrop.visible = false;
+    backdrop.fog = false;
+    scene.add(new Mesh(new PlaneGeometry(1, 1), backdrop));
+    feature.install(scene);
+
+    for (const level of ['low', 'medium'] as const) {
+      feature.setModel(levelSetup(level), SUN);
+      expect(backdrop.visible).toBe(true);
+      expect(backdrop.fog).toBe(true);
+      feature.setModel(CLASSIC_FOG, SUN);
+      expect(backdrop.visible).toBe(false);
+      expect(backdrop.fog).toBe(false);
+    }
+
+    feature.dispose();
+  });
+
+  // T-460 fix: the sky built after the fog level (Clouds after Volumetrics) is fogged as one built before it.
+  test('a marked part added while the Modern fog draws is fogged at once, and put back by Classic', () => {
+    for (const order of ['fog-first', 'sky-first'] as const) {
+      const feature = fogFeature.create(SWAMP);
+      const scene = new Scene();
+      const sky = markModernFog(new MeshBasicNodeMaterial(), 'sky');
+      const mesh = new Mesh(new PlaneGeometry(1, 1), sky);
+
+      sky.fog = false;
+      feature.install(scene);
+      if (order === 'sky-first') scene.add(mesh);
+      feature.setModel(levelSetup('medium'), SUN);
+      if (order === 'fog-first') scene.add(mesh);
+      expect(sky.fog).toBe(true);
+      // Removed (its material may be shared with parts still drawn), it stays fogged until Classic puts it back.
+      scene.remove(mesh);
+      expect(sky.fog).toBe(true);
+      feature.setModel(CLASSIC_FOG, SUN);
+      expect(sky.fog).toBe(false);
+      // Back in Classic, a part added stays as built.
+      scene.remove(mesh);
+      scene.add(mesh);
+      expect(sky.fog).toBe(false);
+      feature.dispose();
+    }
+  });
+
   test('the levers tune the layers and the underwater switch writes values only', () => {
     const feature = fogFeature.create(SWAMP);
     const { modern } = feature.model;

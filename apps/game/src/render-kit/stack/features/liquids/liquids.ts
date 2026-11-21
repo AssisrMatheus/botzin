@@ -106,6 +106,17 @@ export const buildBedDepth = (surface: LiquidSurface) => {
   return texture;
 };
 
+/**
+ * Whether a block's Modern hook reads the FFT cascades and the ripple field: water always, acid when the level draws
+ * acid and lava with the Modern model; lava never (its hook reads only the foam pattern, `lavaHook`).
+ */
+// spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+export const surfaceReadsWaves = (
+  surface: Pick<LiquidSurface, 'kind'>,
+  plan: Pick<LiquidPlan, 'modernAcidLava'>
+) =>
+  surface.kind === 'water' || (surface.kind === 'acid' && plan.modernAcidLava);
+
 /** One built level. */
 type LiquidsInstance = ReturnType<typeof createInstance>;
 
@@ -117,8 +128,12 @@ const createInstance = (
   surfaces: readonly LiquidSurface[]
 ) => {
   const { camera, inputs, renderer, sun } = context;
+  // T-461 fix: the FFT cascades and the ripple field feed only the water and acid hooks (lava reads the foam pattern),
+  // so a map whose blocks are all lava (world_4) builds and runs neither: its 0.4 ms of water compute was spent for
+  // nothing.
+  const waves = surfaces.some((surface) => surfaceReadsWaves(surface, plan));
   const cascades =
-    plan.fft === null
+    plan.fft === null || !waves
       ? undefined
       : createWaveCascades({
           lengths: plan.fft.lengths,
@@ -126,7 +141,9 @@ const createInstance = (
           roundRobin: plan.fft.roundRobin
         });
   const ripples =
-    plan.ripples === null ? undefined : createRippleField(plan.ripples);
+    plan.ripples === null || !waves
+      ? undefined
+      : createRippleField(plan.ripples);
   const foam = createFoamPattern(FOAM_CELLS);
   const u = createLiquidUniforms();
   const depth = plan.refraction
@@ -190,12 +207,14 @@ const createInstance = (
     u.foamEdge.value = tuning.foamEdge;
     u.foamScale.value = tuning.foamScale;
     u.foamShallowDepth.value = tuning.foamShallowDepth;
+    u.foamShoreBand.value = tuning.foamShoreBand;
     u.foamShoreSpacing.value = tuning.foamShoreSpacing;
     u.foamStrength.value = tuning.foamStrength;
     u.heightScale.value = tuning.heightScale;
     u.lavaCrust.value = tuning.lavaCrust;
     u.lavaFlow.value = tuning.lavaFlow;
     u.lavaGlow.value = tuning.lavaGlow;
+    u.lavaScale.value = tuning.lavaScale;
     u.lowSlope.value = tuning.lowSlope;
     u.phaseG.value = tuning.phaseG;
     u.refractionScale.value = tuning.refractionScale;

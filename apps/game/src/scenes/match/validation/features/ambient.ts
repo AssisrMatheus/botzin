@@ -11,7 +11,7 @@ import {
 //   1. sky visibility and the static sun shadow read back from the GPU at fixed texels agree with the CPU reference
 //      (the same rays through three-mesh-bvh's CPU tree, `ambient-grid.ts`);
 //   2. in the frame, the crease bottom and the ground under the overhang are darker than the open ground, and with
-//      screen-space AO the ground at a prop's base darkens against open ground by at least 2 % (`gtao`) or 1 % (`ssao`) more than without
+//      screen-space AO the ground at a prop's base darkens against open ground by at least 2 % (`gtao` or `ssao`) more than without
 //      (`ambient.aoIntensity` 0); the crease's AO on/off ratios are reported too.
 // `describe()` gives the harness's probes (crease bottom inside, open ground outside). Torque axes in the poses.
 // spec: docs/modern-rendering/global-illumination.md#ambient-as-built-t-458
@@ -442,9 +442,10 @@ export const feature: FeatureDefinition = {
         const contactOn = ratioOf(on.contact, 'contact');
         const contactOff = ratioOf(off.contact, 'contact');
         // Only with screen-space AO built: the ground at a prop's base loses more against open ground with it than without
-        // (screen-space AO is the contact term; the 16 m crease is sky visibility's scale): 2 % with `gtao`, 1 % with
-        // `ssao` (8 samples, half resolution, its own blur: a weaker contact term at the node's default strength).
-        const aoMargin = described.ao?.kind === 'gtao' ? 0.02 : 0.01;
+        // (screen-space AO is the contact term; the 16 m crease is sky visibility's scale): 2 %, `gtao` and `ssao` alike
+        // (the bar set before the run; T-458 had lowered `ssao` to 1 % after measuring 1.79 %, the wave-B validator
+        // measured 2.53 % and restored it).
+        const aoMargin = 0.02;
         const aoBites =
           described.ao === null ||
           (contactOn !== null &&

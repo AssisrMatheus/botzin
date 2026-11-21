@@ -13,9 +13,21 @@
 // spec: docs/modern-rendering/time-of-day-weather.md#14-the-sky-adr-0025-with-its-reviews-conditions
 import { Sky } from '@pmndrs/sky';
 import {
+  cameraPosition,
+  mix,
+  normalize,
+  positionWorld,
+  smoothstep,
+  uniform,
+  vec3,
+  vec4
+} from 'three/tsl';
+import {
   FloatType,
   type Material,
   type Mesh,
+  type Node,
+  type NodeMaterial,
   PerspectiveCamera,
   RenderTarget,
   Scene,
@@ -24,10 +36,17 @@ import {
 } from 'three/webgpu';
 
 import { markModernFog } from '../../world-fog-layers-node.ts';
-import { horizonTint, librarySunAngles } from './sky-time-math.ts';
+import {
+  horizonTint,
+  librarySunAngles,
+  sameDirection
+} from './sky-time-math.ts';
 
 /** `Sky.update`'s options, shared so a call allocates nothing (ADR 0025 R6: omitting it allocates per call). */
 const SHARED_OPTS = {};
+
+/** One of the library's lookup-table passes: its pipeline compiles without blocking. */
+type LibraryPass = { readonly compileAsync: () => Promise<unknown> };
 
 /** The library sky as the port uses it: the members it reads (the library ships loose `any` types). */
 type LibrarySky = {
@@ -36,9 +55,11 @@ type LibrarySky = {
       scale?: number;
       showSunDisc?: boolean;
     }) => Mesh;
+    readonly multiScatterLUT: LibraryPass;
     readonly setSkyLuminanceFactor: (factor: readonly number[]) => void;
+    readonly skyViewLUT: LibraryPass;
+    readonly transmittanceLUT: LibraryPass;
   };
-  readonly compileAsync: () => Promise<void>;
   readonly dispose: () => void;
   readonly needsUpdate: boolean;
   readonly setSunDirection: (sun: {
@@ -48,6 +69,83 @@ type LibrarySky = {
   }) => unknown;
   readonly setTurbidity: (value: number) => unknown;
   readonly update: (camera: PerspectiveCamera, options: object) => unknown;
+};
+
+/**
+ * Builds the library sky without its constructor's shader warm-up (T-460 fix). That warm-up runs five
+ * `renderer.compileAsync` calls at once (`SkyAtmosphereBaker._compileAll`, `Promise.all`), and r187's `compileAsync`
+ * keeps one `_precompilationState` per renderer: when a compile yields (`Renderer.js` `yieldPreCompile`, a busy main
+ * thread), another's `_finishPreCompile` clears it and a pipeline is built against the wrong target. Measured on the
+ * feature sky after `levers.reset()`: "Cannot destructure property 'useFrameBufferTarget' of
+ * 'this._precompilationState'", then "Async render pipeline creation failed (renderPipeline_TransmittanceLUT): ...
+ * 'format' ... undefined"; the transmittance table never drew, the anchor read 0 (or a quarter of the real horizon)
+ * and the sky drew black. The constructor starts the warm-up only when `renderer.compileAsync` is a function, so it is
+ * hidden for that synchronous call; {@link warmUp} compiles the passes one at a time instead.
+ */
+const withoutLibraryWarmUp = <T>(renderer: WebGPURenderer, build: () => T) => {
+  const target = renderer as unknown as Record<string, unknown>;
+
+  Object.defineProperty(target, 'compileAsync', {
+    configurable: true,
+    value: undefined,
+    writable: true
+  });
+
+  try {
+    return build();
+  } finally {
+    delete target.compileAsync;
+  }
+};
+
+/** Every sky warm-up in the page, one after another, so no two `compileAsync` calls overlap (above). */
+let warmUps: Promise<unknown> = Promise.resolve();
+
+/**
+ * Compiles the library's three lookup-table passes one at a time, after any other sky's warm-up. A failed compile is
+ * dropped: the pass then compiles on its first bake, synchronously, as the cube capture does.
+ */
+const warmUp = (sky: LibrarySky) => {
+  const { multiScatterLUT, skyViewLUT, transmittanceLUT } = sky.baker;
+  const next = warmUps.then(async () => {
+    for (const pass of [transmittanceLUT, multiScatterLUT, skyViewLUT]) {
+      await Promise.resolve()
+        .then(() => pass.compileAsync())
+        .catch(() => undefined);
+    }
+  });
+
+  warmUps = next;
+
+  return next;
+};
+
+/** Where the sky eases from the anchored horizon to the zenith's own colour: sines of 4 and 40 degrees. */
+const ZENITH_BAND = [
+  Math.sin((4 * Math.PI) / 180),
+  Math.sin((40 * Math.PI) / 180)
+] as const;
+
+/**
+ * The zenith's gain over the per-channel anchor: the luminance-only anchor (the mission horizon's luminance over the
+ * raw horizon's) divided by each channel's anchor, capped at 8 (a channel the mission's fog has none of stays dark:
+ * world_4's orange sky keeps no blue).
+ */
+// spec: docs/modern-rendering/clouds.md#sky-and-clouds-as-built
+export const zenithGainOf = (
+  raw: readonly [number, number, number],
+  horizon: readonly [number, number, number],
+  anchor: readonly [number, number, number]
+): Vector3 => {
+  /** Rec. 709 luminance. */
+  const luma = (c: readonly [number, number, number]) =>
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const ratio = luma(horizon) / Math.max(luma(raw), 1e-6);
+  /** One channel's gain. */
+  const gain = (channel: 0 | 1 | 2) =>
+    anchor[channel] <= 1e-6 ? 1 : Math.min(8, ratio / anchor[channel]);
+
+  return new Vector3(gain(0), gain(1), gain(2));
 };
 
 /** The elevation, degrees, of the horizon band the anchor measures. */
@@ -75,10 +173,14 @@ export const createModernSky = ({
   onHorizonTint,
   renderer
 }: ModernSkyOptions) => {
-  const sky = new Sky(renderer, {
-    cubeSize: 16,
-    enableAerialPerspective: false
-  }) as unknown as LibrarySky;
+  const sky = withoutLibraryWarmUp(
+    renderer,
+    () =>
+      new Sky(renderer, {
+        cubeSize: 16,
+        enableAerialPerspective: false
+      }) as unknown as LibrarySky
+  );
   const mesh = sky.baker.createSkyMesh({ showSunDisc: true });
   const camera = new PerspectiveCamera(10, 4, 1, 1e7);
   const last = new Vector3(Number.NaN, Number.NaN, Number.NaN);
@@ -87,8 +189,35 @@ export const createModernSky = ({
   // An object, so the async bake sees a `dispose` that ran while it awaited the compile.
   const life = { disposed: false };
   let anchor: readonly [number, number, number] = [1, 1, 1];
+  // Set once the anchor is measured: the sky-to-fog tint is measured only after it.
+  let anchored = false;
 
+  // The zenith's own colour (owner, 2026-11-20: "make it closer to the WoW reference frames"; the sky read washed). The
+  // anchor sets each channel so the horizon is the mission's fog colour, and the same per-channel factor greyed the
+  // whole dome. Above the horizon band the factor eases to the horizon's luminance ratio alone (`zenithGain`, one
+  // channel at a time over the per-channel anchor), so the zenith keeps the atmosphere's saturated blue while the
+  // horizon still meets the fog. The band up to 4 degrees, which the anchor and the tint measure, is unchanged. The
+  // material is the library's one, shared by every mesh of this sky (the probe, the cube's).
+  const zenithGain = uniform(new Vector3(1, 1, 1));
+  const skyMaterial = mesh.material as unknown as NodeMaterial;
+  const libraryColour = skyMaterial.colorNode as unknown as Node<'vec4'>;
+  const up = normalize(positionWorld.sub(cameraPosition)).y;
+
+  skyMaterial.colorNode = vec4(
+    libraryColour.rgb.mul(
+      mix(
+        vec3(1, 1, 1),
+        zenithGain,
+        smoothstep(ZENITH_BAND[0], ZENITH_BAND[1], up)
+      )
+    ),
+    libraryColour.a
+  );
   mesh.name = 'modern-sky';
+  // Hidden until the anchor is measured (T-460 fix): before it the library's raw sky is ~25x the mission's horizon and
+  // drew white for the frames the warm-up and the readback take; hidden, the scene's background (the map's fog colour)
+  // shows instead.
+  mesh.visible = false;
   // The sky is never fogged at its distance (the maps fog at 500 m); the fog bans draw over it, as over the sky box.
   (mesh.material as unknown as { fog: boolean }).fog = false;
   // T-455 attempt 3: under the Modern fog it is fogged as the Classic sky box is (`sky`: all of the fog at and below the
@@ -179,6 +308,9 @@ export const createModernSky = ({
       raw[2] * anchor[2]
     ];
     sky.baker.setSkyLuminanceFactor(anchor);
+    zenithGain.value.copy(zenithGainOf(raw, horizon, anchor));
+    anchored = true;
+    mesh.visible = true;
   };
   // A lever-moved sun's horizon is measured once its bake has finished; the tint goes to `onHorizonTint`.
   let tintPending = false;
@@ -187,7 +319,7 @@ export const createModernSky = ({
   aim(missionToSun[0], missionToSun[1], missionToSun[2]);
 
   const ready = (async () => {
-    await sky.compileAsync();
+    await warmUp(sky);
 
     if (life.disposed) return;
 
@@ -220,6 +352,11 @@ export const createModernSky = ({
      * changed, or while the library still has a bake pending. A steady sky makes no library call.
      */
     frame: (toSun: Vector3, turbidity: number) => {
+      // T-460 fix: the sky stays at the mission's sun until the anchor is measured there. Re-aimed earlier (a sky built
+      // with a lever-moved sun, or the first frame beating the compile), the anchor took the moved sun's horizon as
+      // the mission's: the dusk sky was anchored as bright as the mission's, and the sky-to-fog tint read 1.
+      if (!anchored) return;
+
       const moved = aim(toSun.x, toSun.y, toSun.z);
 
       if (turbidity !== lastTurbidity) {
@@ -235,6 +372,10 @@ export const createModernSky = ({
       if (moved) tintPending = true;
 
       // The sky-to-fog hook: the new horizon over the mission's, exactly 1 at the mission's own sun (no readback).
+      // T-460 fix: it runs only after the anchor (above; a horizon measured before it is the library's raw sky, ~25x
+      // the mission's fog, which clamped the tint to 4 and washed the swamp to white whenever the first frame beat the
+      // anchor), and the mission's sun is matched within a tolerance (the scene's sun, normalised again, differs from it
+      // by an ulp).
       if (
         tintPending &&
         !tintBusy &&
@@ -243,18 +384,20 @@ export const createModernSky = ({
       ) {
         tintPending = false;
 
-        if (
-          toSun.x === missionToSun[0] &&
-          toSun.y === missionToSun[1] &&
-          toSun.z === missionToSun[2]
-        ) {
+        if (sameDirection([toSun.x, toSun.y, toSun.z], missionToSun)) {
           onHorizonTint([1, 1, 1]);
         } else {
           tintBusy = true;
-          void measureHorizon().then((now) => {
-            tintBusy = false;
-            if (!life.disposed) onHorizonTint(horizonTint(now, missionHorizon));
-          });
+          // In its own task, never inside a render (T-460 fix): `frame` runs within the pipeline's render, and the
+          // probe's draw there reset the render target, so a frame read into a target (the harness's scene stats)
+          // got nothing.
+          setTimeout(() => {
+            void measureHorizon().then((now) => {
+              tintBusy = false;
+              if (!life.disposed)
+                onHorizonTint(horizonTint(now, missionHorizon));
+            });
+          }, 0);
         }
       }
     },
