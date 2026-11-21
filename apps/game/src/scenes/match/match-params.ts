@@ -104,11 +104,13 @@ export const bindToneLevers = (binder: EngineLevers) =>
 export const bindMatchLevers = (binder: EngineLevers) => [
   // T-151: the camera's distances and constants; the camera reads `cameraParams` each frame.
   binder.bind(cameraLevers, {
+    blimpHeight: cell(cameraParams, 'blimpHeight'),
+    blimpPitch: cell(cameraParams, 'blimpPitch'),
+    blimpStep: cell(cameraParams, 'blimpStep'),
     botMaxDist: cell(cameraParams, 'botMaxDist'),
     botMinDist: cell(cameraParams, 'botMinDist'),
     botOrbitRotPitch: cell(cameraParams, 'botOrbitRotPitch'),
     cameraRadius: cell(cameraParams, 'cameraRadius'),
-    cameraSpeed: cell(cameraParams, 'cameraSpeed'),
     collisionAdjust: cell(cameraParams, 'collisionAdjust'),
     headDecay: cell(cameraParams, 'headDecay'),
     itemMaxDist: cell(cameraParams, 'itemMaxDist'),
@@ -118,7 +120,8 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     orbitFollowLerp: cell(cameraParams, 'orbitFollowLerp'),
     orbitMaxDist: cell(cameraParams, 'orbitMaxDist'),
     orbitMinDist: cell(cameraParams, 'orbitMinDist'),
-    orbitRotPitch: cell(cameraParams, 'orbitRotPitch')
+    orbitRotPitch: cell(cameraParams, 'orbitRotPitch'),
+    zoomSpeedMs: cell(cameraParams, 'zoomSpeedMs')
   }),
   // T-150: SingleCannon's effects; the effects read `effectsParams` each frame.
   binder.bind(effectsLevers, {

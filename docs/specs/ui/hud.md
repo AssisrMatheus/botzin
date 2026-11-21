@@ -342,6 +342,14 @@ the `snapshots:parity` call; the entries whose element draws [digit glyphs](#dig
   keys, no Solid diagnostic logged at mount); `hud-rules.test.ts`; `scenes/match/hud-events.test.ts` (one event per change, none per tick).
 - `apps/storybook`: the stories as Bun tests, the coverage test, `hud-parity.test.ts`.
 
+## Keyboard shortcuts
+
+The match attaches the TanStack keyboard profile when it starts. F1 opens the shortcut list and Escape release opens the menu. Both give their dialog exclusive keyboard ownership. The message field suspends match shortcuts while it is open. Closing an overlay restores the previous scope. Pressing a binding in the list starts the recorder. Enter commits a chord or sequence, Backspace clears it, and Escape cancels recording. Conflicting bindings leave the previous assignment in place. Labels and modifier hints follow the user's platform.
+
+The list includes recording and playback shortcuts. Playback activates an exclusive scope that suspends the match menu.
+
+The [keyboard decision](../../adr/0058-match-keyboard-shortcuts.md) describes the Solid integration. The [control inventory](../../research/controls.md) lists the shipped defaults.
+
 ## Covers
 
 - `packages/ui/src/hud/` the eleven elements, their recipes, geometry (per locale), tests and cases
@@ -359,3 +367,5 @@ the `snapshots:parity` call; the entries whose element draws [digit glyphs](#dig
 - `apps/game/bunfig.dom.toml` the DOM preload for the containers' tests
 - `apps/storybook/src/stories/ui/hud/` the elements' stories
 - `apps/storybook/src/snapshots/hud-parity.ts` the parity plan
+- `apps/game/src/shell/shortcuts/` the keyboard profile and editor
+- `apps/game/src/match-shortcuts.dom.test.tsx` the match device and HUD integration

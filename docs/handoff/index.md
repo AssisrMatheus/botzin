@@ -10,3 +10,7 @@ Latest: [playable bot roster](2026-11-21-playable-bot-presentation.md); before i
 [Modern shoreline foam](2026-11-21-shoreline-foam.md) records the per-map liquid settings and their visual review.
 
 [Swamp trees at the waterline](2026-11-21-swamp-tree-water.md) records the cutout fix and asset rebuild.
+
+[Robot selection inputs](2026-11-21-robot-selection-inputs.md) records the Tab, tray and camera target integration.
+
+[Match keyboard](2026-11-21-match-keyboard.md) records the original action maps, browser bindings and validation.

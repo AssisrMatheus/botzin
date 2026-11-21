@@ -17,6 +17,7 @@ import type { LiveKey, LiveText } from './live-text.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { clockText, powerText, TICK_DIGITS, writeDigits } from './live-text.ts';
+import { useHotkey } from './shortcuts/bindings.ts';
 
 /** Everything the HUD shows. */
 export type PureHudProps = {
@@ -346,20 +347,7 @@ const DebugPanels = (props: PureHudProps) => {
   const [open, setOpen] = createSignal(false);
 
   // F9 toggles the panels; the listener goes with the panels.
-  onSettled(() => {
-    /** F9 toggles the panels. */
-    const onKey = (event: KeyboardEvent) => {
-      if (event.code === 'F9') {
-        setOpen((value) => !value);
-      }
-    };
-
-    window.addEventListener('keydown', onKey);
-
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  });
+  onSettled(() => useHotkey('F9', () => setOpen((value) => !value), window));
 
   return (
     <div class={open() ? 'debug open' : 'debug'}>

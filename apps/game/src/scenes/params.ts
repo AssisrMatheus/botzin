@@ -69,6 +69,8 @@ export type MatchDebugParams = {
 // spec: docs/specs/game/scenes/match.md#params
 export type MatchParams = BaseSceneParams & {
   readonly debug: MatchDebugParams;
+  /** A recording slot on this browser, when opening a demo. */
+  readonly demo?: string;
   /** The mission stem of the map (`world_1`, `iceland`): the port's `$Game::Mission.file`. */
   readonly map: string;
   /** The room to host or join, or null for a local hot-seat match. */

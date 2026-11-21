@@ -16,6 +16,7 @@ import { AtlasesContext } from '@botzin/ui/atlases';
 import { LocaleContext } from '@botzin/ui/locale';
 import { MessagesContext } from '@botzin/ui/messages';
 import { GameRoot } from '@botzin/ui/root';
+import { getHotkeyManager } from '@tanstack/hotkeys';
 import { createMemo, Show, untrack } from 'solid-js';
 
 import type { GameBus } from '../game-bus.ts';
@@ -23,6 +24,10 @@ import type { GameBus } from '../game-bus.ts';
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { getLocale } from '../../../__generated__/paraglide/runtime.js';
 import { createBusSignal } from '../bus-signals.ts';
+import { appHotkeys } from '../shortcuts/app-hotkeys.ts';
+import { loadCustomHotkeys, saveCustomHotkeys } from '../shortcuts/bindings.ts';
+import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
+import { ShortcutOverlay } from '../shortcuts/ShortcutOverlay.tsx';
 import { AimDirectionContainer } from './AimDirectionContainer.tsx';
 import { Anchored } from './Anchored.tsx';
 import { createHudAtlases } from './atlases.ts';
@@ -75,7 +80,8 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
      * @param direction up, down, or back to 1
      */
     zoomKeys: (direction) => {
-      bus.dispatch({ direction, type: 'hud/step-scale' });
+      if (getHotkeyManager().isScopeActive('global'))
+        bus.dispatch({ direction, type: 'hud/step-scale' });
     }
   });
   const box = createMemo(() => {
@@ -156,7 +162,15 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
                   <Anchored name="GameLeaderboard">
                     <LeaderboardContainer bus={bus} />
                   </Anchored>
-                  <ChatContainer bus={bus} />
+                  <HotkeysProvider
+                    scope="match"
+                    appHotkeys={appHotkeys}
+                    customHotkeys={loadCustomHotkeys()}
+                    onCustomHotkeysChange={saveCustomHotkeys}
+                  >
+                    <ShortcutOverlay />
+                    <ChatContainer bus={bus} />
+                  </HotkeysProvider>
                   <Anchored name="AimDirection">
                     <AimDirectionContainer bus={bus} />
                   </Anchored>

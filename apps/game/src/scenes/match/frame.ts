@@ -29,6 +29,8 @@ import { MAX_FRAME_MS } from './sim/sim-loop.ts';
 export type FrameDeps = Readonly<{
   camera: PerspectiveCamera;
   cells: MatchCells;
+  /** The playback-only time multiplier. */
+  demoSpeed?: (() => number) | undefined;
   /** Torque's `ParticleEngine::windVelocity` and the cannon's view of the camera. */
   driver: Pick<MatchDriver, 'holderOf' | 'place' | 'step' | 'stepTime'>;
   effects: Pick<SingleCannonEffects, 'render'> | undefined;
@@ -221,31 +223,33 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
       (info.time[FRAME_DELTA_S] ?? 0) * 1000,
       MAX_FRAME_MS
     );
+    const demoSpeed = deps.demoSpeed?.();
+    const elapsed = demoSpeed === undefined ? delta : delta * demoSpeed;
     const milliseconds = (info.time[FRAME_ELAPSED_S] ?? 0) * 1000;
 
-    // The chase camera eases in and out of first person at `cameraSpeed` per second (`mCameraPos`).
+    // Advance the lens before sampling the next Move, so mouse sensitivity follows the rendered FOV.
     rig.update(info);
     // The animation clock (`animationSeconds`, `water-clock.ts`) written inline as two stores: a call with double arguments
     // boxes each one and its result (T-400). Only the manual clock reads the fed time, from the driver's cell: `stats()`
     // builds an object.
-    if (manualClock) {
+    if (manualClock || demoSpeed !== undefined) {
       cells.clock.seconds = (simLoop.fedMs()?.[0] ?? 0) / 1000;
     } else {
       cells.clock.seconds = milliseconds / 1000;
     }
 
     profile?.simStart();
-    if (!manualClock && !cells.paused) {
+    if (!manualClock && !cells.paused && demoSpeed !== 0) {
       // A rollback match runs on its own timer (`pump`), not on the draw rate.
       if (deps.local) {
-        simLoop.time.deltaMs = delta;
+        simLoop.time.deltaMs = elapsed;
         simLoop.advance();
       }
 
-      driver.stepTime.seconds = delta / 1000;
+      driver.stepTime.seconds = elapsed / 1000;
       driver.step();
 
-      cells.clock.deltaMs = delta;
+      cells.clock.deltaMs = elapsed;
       matchEffects.advanceFrom(cells.clock, simLoop.latest());
     }
 

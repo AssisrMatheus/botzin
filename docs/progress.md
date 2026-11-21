@@ -8,6 +8,8 @@ _Last updated: 2026-11-21_
 
 T-486 recovered the ten registered bots and verified all five mixed-class pairings on the RTX 3070. [Playable bot roster](handoff/2026-11-21-playable-bot-presentation.md).
 
+T-485 completed the match keyboard map, camera and spectator controls, browser demos and shortcut editor. [Keyboard handoff](handoff/2026-11-21-match-keyboard.md).
+
 T-484 completed all 23 registered weapons and four engineering items. Independent validation passed for the normal match client. [Weapon handoff](handoff/2026-11-21-original-weapons.md).
 
 All ten missions now load in development. See the [map loading handoff](handoff/2026-11-21-map-loading.md).
@@ -29,9 +31,9 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 84    |
+| Open    | 85    |
 | Blocked | 0     |
-| Done    | 347   |
+| Done    | 350   |
 
 ## Queued
 

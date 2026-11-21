@@ -1529,6 +1529,12 @@
           "format": "uint32",
           "minimum": 0
         },
+        "spectatedBot": {
+          "description": "The camera's bot target when the turn client's selected bot changed without changing its control object.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
         "turnClient": {
           "description": "`$Game::TurnClient` as an index into `playingOrder`.",
           "type": ["integer", "null"],
@@ -1540,6 +1546,13 @@
           "description": "`$Game::TurnNum`.",
           "type": "integer",
           "format": "uint32",
+          "minimum": 0
+        },
+        "verdictPlayerClient": {
+          "description": "The client whose Player control survives the verdict until the mission ends.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
           "minimum": 0
         }
       },

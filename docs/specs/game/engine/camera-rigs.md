@@ -38,6 +38,17 @@ makes the next draw show the state with no blend from the tick before and puts t
 `onCameraChange` fires once when the projection (fov or aspect) differs from what listeners last heard: a viewport
 change, the zoomed FOV of first person, a dev camera released; never when nothing changed.
 
+## Held views
+
+`routeLook` reads the held first-person, blimp and free-look flags with the same Move as the mouse deltas. First person
+sets the chase distance fraction to zero on that Move. Blimp advances a separate fraction on each Move and the rig
+interpolates its lift and pitch at the snapshot fraction. An observer camera can rise without changing its target or
+passing its orbit input to a bot. Free look on a controlled bot turns the rendered head and preserves simulation aim.
+
+`update` advances the horizontal FOV towards the binding's requested value. It reports the current FOV through
+`controls.setCameraFov` when supplied, so mouse sensitivity uses the same value as the lens. `fit` uses that current
+horizontal FOV when recomputing the projection for a new viewport.
+
 ## Rigs
 
 | Rig       | Used by                                                      | Today                                                        |

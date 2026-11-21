@@ -271,3 +271,11 @@ describe('readPageParams', () => {
     ).not.toBeNull();
   });
 });
+
+// spec: docs/specs/game/scenes/match.md#recording-and-demo-playback
+test('a saved demo URL boots the match scene without requiring ?match', () => {
+  expect(
+    readPageParams({ hash: '', search: '?demo=demo001' }).match?.demo
+  ).toBe('demo001');
+  expect(readPageParams({ hash: '', search: '' }).match).toBeNull();
+});

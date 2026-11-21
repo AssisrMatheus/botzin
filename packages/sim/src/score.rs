@@ -8,7 +8,7 @@ use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{MatchState, RunStage, TurnPhase};
 use botzin_log::Value;
 
-use crate::access::{bot, client, client_mut};
+use crate::access::{bot, client, client_mut, turn_client_id};
 use crate::error::SimError;
 use crate::events::TickEventKind;
 use crate::rng::{self, Stream};
@@ -260,6 +260,13 @@ pub fn check_game_state(
         return Ok(());
     };
 
+    // `checkGameState` cancels the clock without replacing the Player control object (`game.cs:1300-1312`).
+    // A cancelled clock here means `processStageEnd` already handed control to the camera, or `nextTurn`
+    // has yet to call `controlPlayer` for the new turn client (`game.cs:195-231`).
+    state.turn.verdict_player_client = turn_client_id(state).filter(|&id| {
+        state.schedules.end_turn.is_some()
+            && crate::players::player_control_object(state, id).is_some()
+    });
     cancel_clock(&mut state.schedules);
     state.schedules.end_mission = Some(deadline(now, ctx.content.ruleset.delays_ms.end)?);
     state.run_stage = RunStage::Over;

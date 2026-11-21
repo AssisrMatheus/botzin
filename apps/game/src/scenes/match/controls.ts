@@ -4,7 +4,18 @@
 // binary matches stock, `docs/research/controls.md`). This module only maps devices to input values and quantises
 // them like `Move::clamp` does before the send; every rule (turn gate, pitch limits, jump, trigger) stays in the Rust
 // sim (INV-STRUCTURE-005, INV-NET-008).
+import { getHotkeyManager } from '@tanstack/hotkeys';
+
 import type { ClientInput } from './sim/tick-inputs.ts';
+
+import {
+  appHotkeys,
+  type CommandId,
+  DEMO_PLAYBACK_SCOPE,
+  DEMO_RECORDING_SCOPE
+} from '../../shell/shortcuts/app-hotkeys.ts';
+import { useHotkey } from '../../shell/shortcuts/bindings.ts';
+import { toggleFullscreen } from '../../shell/shortcuts/global-commands.ts';
 
 /** The input fields a device produces; the client id is added per client. */
 export type ControlSample = Omit<ClientInput, 'clientId'>;
@@ -79,14 +90,14 @@ export const tabPlayersSlot = 255;
 
 /**
  * `equipSlot` base of `commandToServer('playGr', "<nn>")` (`GESTURE_SLOT_BASE` in `packages/sim/src/players.rs`): gesture
- * `n` (1 to 10) travels as `gestureSlotBase + n`. The original's `ctrl 1`..`ctrl 0` binds (`default.bind.cs:609-618`) are replaced by
- * the chat commands `/1`..`/10` (T-181, owner decision 2026-11-09), which call `gesture`.
+ * `n` (1 to 10) travels as `gestureSlotBase + n`. The shortcut profile dispatches the original gesture commands directly. The browser also supports
+ * the chat aliases `/1`..`/10` (T-181), which call `gesture`.
  */
 export const gestureSlotBase = 234;
 
 /** The physical key code; synthetic events (remote automation) may leave it empty, so the key text stands in. */
 const codeOf = (event: KeyboardEvent) => {
-  if (event.code !== '') {
+  if (event.code) {
     return event.code;
   }
   if (/^[a-z]$/iu.test(event.key)) {
@@ -103,10 +114,12 @@ const codeOf = (event: KeyboardEvent) => {
 export const createControls = ({
   mouseSensitivity = defaultControlPrefs.mouseSensitivity,
   prefs = defaultControlPrefs,
+  tray,
   trayCount = 1
 }: {
   readonly mouseSensitivity?: number;
   readonly prefs?: ControlPrefs;
+  readonly tray?: () => readonly { readonly mounted: boolean }[];
   /** Number of tray entries `changeWeapon` cycles (`ClientInv.getCount()`). */
   readonly trayCount?: number;
 } = {}) => {
@@ -118,14 +131,14 @@ export const createControls = ({
   // The doubles live in a typed-array cell: a captured `let` holding a double is a new heap number per write (T-331).
   // Slot 0 is the accumulated yaw, 1 the pitch, 2 the field of view.
   const cell = new Float64Array([0, 0, prefs.defaultFov]);
+  // The rendered horizontal FOV changes per frame while zooming.
+  const cameraFov = new Float64Array(1);
   let jumpCount = 0;
   let prevJumpCount = 0;
   let fireCount = 0;
   let prevFireCount = 0;
-  let firstPersonKey = false;
-  let firstPersonMouse = false;
-  let blimpKey = false;
-  let blimpMouse = false;
+  let firstPerson = false;
+  let blimp = false;
   let freeLook = false;
   let trajectoryMode: 0 | 1 | 2 = 0;
   // `PlayGui::onWake` pushes `PlayerListGui` (`playGui.cs:31`): the list starts open.
@@ -151,24 +164,32 @@ export const createControls = ({
    */
   const mouseAmount = (value: number) =>
     value *
-    ((firstPersonKey || firstPersonMouse ? (cell[2] ?? 0) : prefs.defaultFov) /
+    (((cameraFov[0] ?? 0) > 0
+      ? (cameraFov[0] ?? 0)
+      : firstPerson
+        ? (cell[2] ?? 0)
+        : prefs.defaultFov) /
       90) *
-    (firstPersonKey || firstPersonMouse ? 0.002 : 0.005) *
+    (firstPerson ? 0.002 : 0.005) *
     mouseSensitivity;
 
   /** `equipItem(slot)` (`default.bind.cs` `bindCmd` 1..0). */
   const equip = (slot: number) => {
+    cell[2] = prefs.defaultFov;
     mounted = slot;
     pendingEquip = slot;
   };
 
   /** `changeWeapon(%val)` wrap rule (`default.bind.cs` `changeWeapon`). */
   const changeWeapon = (delta: number) => {
-    if (delta > 0) {
-      equip(mounted + 1 > trayCount - 1 ? 0 : mounted + 1);
-    } else {
-      equip(mounted - 1 < 0 ? trayCount - 1 : mounted - 1);
-    }
+    const entries = tray?.();
+    const index = entries?.findIndex((entry) => entry.mounted) ?? mounted;
+    const count = entries?.length ?? trayCount;
+    equip(
+      index < 0 || count === 0
+        ? 0
+        : (index + (delta > 0 ? 1 : -1) + count) % count
+    );
   };
 
   /** Key handler; returns true when the binding consumed the key. */
@@ -188,10 +209,10 @@ export const createControls = ({
         right = value;
         return true;
       case 'KeyE':
-        firstPersonKey = down;
+        firstPerson = down;
         return true;
       case 'KeyQ':
-        blimpKey = down;
+        blimp = down;
         return true;
       case 'KeyR':
         if (down) {
@@ -231,7 +252,7 @@ export const createControls = ({
         if (slot < 0) {
           return false;
         }
-        // Ctrl+digit is not bound: the browser reserves it, and gestures are the chat commands `/1`..`/10` (T-181).
+        // Modified shortcuts dispatch separately through the profile and must never equip a slot.
         if (ctrl) {
           return false;
         }
@@ -248,9 +269,9 @@ export const createControls = ({
     if (index === 0) {
       fireCount += 1;
     } else if (index === 1) {
-      firstPersonMouse = down;
+      firstPerson = down;
     } else if (index === 2) {
-      blimpMouse = down;
+      blimp = down;
     }
   };
 
@@ -306,8 +327,8 @@ export const createControls = ({
 
   /** The camera and HUD toggles. */
   const view = (): ViewState => {
-    shown.blimp = blimpKey || blimpMouse;
-    shown.firstPerson = firstPersonKey || firstPersonMouse;
+    shown.blimp = blimp;
+    shown.firstPerson = firstPerson;
     shown.fov = cell[2] ?? 0;
     shown.freeLook = freeLook;
     shown.playerList = playerList;
@@ -323,59 +344,184 @@ export const createControls = ({
    */
   const attach = (
     target: HTMLElement | Window = window,
-    pointer?: HTMLElement
+    pointer?: HTMLElement,
+    screenshot?: () => void
   ) => {
-    /** The key event handler: keydown and keyup of a bound key. */
-    const onKey = (event: Event) => {
-      const keyEvent = event as KeyboardEvent;
-      if (keyEvent.code === 'Escape' && event.type === 'keydown') {
-        // The browser releases the lock on Escape itself; this makes it explicit and also covers synthetic keys.
-        if (document.pointerLockElement !== null) {
-          document.exitPointerLock();
-        }
-
-        return;
-      }
+    /**
+     * Legacy automation sends a code alone to the window. Deliver that edge from the focused
+     * element, as a keyboard would, so command matching sees the key and its normal propagation path.
+     */
+    const completeKey = (event: Event) => {
+      const input = event as KeyboardEvent;
+      if (input.isTrusted || input.key !== '' || !input.code) return;
+      const code = input.code;
+      const logical =
+        code === 'Space'
+          ? ' '
+          : code.replace(/^Key(?=[A-Z]$)|^Digit(?=\d$)/u, '');
+      const keyName = /^Key[A-Z]$/u.test(code)
+        ? logical.toLowerCase()
+        : logical;
+      const origin = document.activeElement ?? document.body;
+      event.stopImmediatePropagation();
+      origin.dispatchEvent(
+        new KeyboardEvent(input.type, {
+          altKey: input.altKey,
+          bubbles: true,
+          cancelable: true,
+          code,
+          ctrlKey: input.ctrlKey,
+          key: keyName,
+          metaKey: input.metaKey,
+          repeat: input.repeat,
+          shiftKey: input.shiftKey
+        })
+      );
+    };
+    target.addEventListener('keydown', completeKey, true);
+    target.addEventListener('keyup', completeKey, true);
+    const held = new Map<string, string>();
+    const buttons = new Set<number>();
+    const manager = getHotkeyManager();
+    const stops: (() => void)[] = [];
+    for (const id of Object.keys(appHotkeys) as CommandId[]) {
+      const { scope } = appHotkeys[id];
       if (
-        !keyEvent.repeat &&
-        key(codeOf(keyEvent), event.type === 'keydown', keyEvent.ctrlKey)
-      ) {
-        keyEvent.preventDefault();
+        scope === DEMO_PLAYBACK_SCOPE ||
+        scope === DEMO_RECORDING_SCOPE ||
+        [
+          'Escape',
+          'F1',
+          'F9',
+          'KeyU',
+          'KeyY',
+          'PageDown',
+          'PageUp',
+          'sheetTop'
+        ].includes(id)
+      )
+        continue;
+      stops.push(
+        useHotkey(
+          id,
+          (event) => {
+            if (id === 'fullscreen') {
+              toggleFullscreen();
+            } else if (id === 'screenshot') {
+              screenshot?.();
+            } else if (id.startsWith('gesture')) {
+              gesture(Number(id.slice(7)) || 10);
+            } else if (!held.has(codeOf(event))) {
+              key(id, true);
+              held.set(codeOf(event), id);
+            }
+          },
+          target,
+          id === 'fullscreen' ? 'keyup' : 'keydown'
+        )
+      );
+    }
+    /** Release the action started by this physical key even if modifiers or focus changed. */
+    const onRelease = (event: Event) => {
+      const code = codeOf(event as KeyboardEvent);
+      const action = held.get(code);
+      if (action !== undefined) {
+        held.delete(code);
+        key(action, false);
       }
+    };
+    /** A lost keyup or opening a modal must never leave movement or a trigger held. */
+    const reset = () => {
+      for (const action of held.values()) key(action, false);
+      held.clear();
+      buttons.clear();
+      prevJumpCount = jumpCount;
+      fireCount = 0;
+      prevFireCount = 0;
+      blimp = false;
+      firstPerson = false;
+      cell[0] = 0;
+      cell[1] = 0;
+    };
+    const scope = manager.scopes.subscribe(() => {
+      if (!manager.isScopeActive('global')) reset();
+    });
+    /** Escape releases pointer lock before the menu opens on release. */
+    const onEscape = (event: Event) => {
+      if (
+        (event as KeyboardEvent).code === 'Escape' &&
+        document.pointerLockElement != null
+      )
+        document.exitPointerLock();
     };
     /** The relative mouse motion handler. */
     const onMove = (event: Event) => {
       const mouse = event as MouseEvent;
+      if (!manager.isScopeActive('global')) return;
       mouseMove(mouse.movementX, mouse.movementY);
     };
     /** The mouse button handler. */
     const onButton = (event: Event) => {
       const mouse = event as MouseEvent;
-      button(mouse.button, event.type === 'mousedown');
+      if (
+        !manager.isScopeActive('global') ||
+        (pointer && mouse.target !== pointer && event.type === 'mousedown')
+      )
+        return;
+      const down = event.type === 'mousedown';
+      if (down) {
+        if (buttons.has(mouse.button)) return;
+        buttons.add(mouse.button);
+      } else if (!buttons.delete(mouse.button)) {
+        return;
+      }
+      // Torque Win32 winWindow.cc:760-776 numbers right before middle; DOM numbers middle before right.
+      const torqueButton =
+        mouse.button === 2 ? 1 : mouse.button === 1 ? 2 : mouse.button;
+      button(torqueButton, down);
     };
     /** The wheel handler. */
     const onWheel = (event: Event) => {
+      if (!manager.isScopeActive('global')) return;
       wheel((event as WheelEvent).deltaY);
     };
     /** A click on the pointer element takes the lock (a user gesture); the click still counts as a button press. */
     const onLock = () => {
-      if (pointer !== undefined && document.pointerLockElement !== pointer) {
+      if (
+        manager.isScopeActive('global') &&
+        pointer !== undefined &&
+        document.pointerLockElement !== pointer &&
+        typeof pointer.requestPointerLock === 'function'
+      ) {
         // A refusal (no gesture, a headless browser) is not an error: the mouse then works unlocked as before.
         void Promise.resolve(pointer.requestPointerLock()).catch(() => 0);
       }
     };
+    /** The right button holds first person without opening the browser menu. */
+    const onContextMenu = (event: Event) => {
+      event.preventDefault();
+    };
+    pointer?.addEventListener('contextmenu', onContextMenu);
     pointer?.addEventListener('mousedown', onLock);
-    target.addEventListener('keydown', onKey);
-    target.addEventListener('keyup', onKey);
+    target.addEventListener('keydown', onEscape);
+    target.addEventListener('blur', reset);
+    target.addEventListener('keyup', onRelease, true);
     target.addEventListener('mousemove', onMove);
     target.addEventListener('mousedown', onButton);
     target.addEventListener('mouseup', onButton);
     target.addEventListener('wheel', onWheel);
 
     return () => {
+      pointer?.removeEventListener('contextmenu', onContextMenu);
       pointer?.removeEventListener('mousedown', onLock);
-      target.removeEventListener('keydown', onKey);
-      target.removeEventListener('keyup', onKey);
+      target.removeEventListener('keydown', completeKey, true);
+      target.removeEventListener('keyup', completeKey, true);
+      target.removeEventListener('keydown', onEscape);
+      target.removeEventListener('blur', reset);
+      for (const stop of stops) stop();
+      scope.unsubscribe();
+      reset();
+      target.removeEventListener('keyup', onRelease, true);
       target.removeEventListener('mousemove', onMove);
       target.removeEventListener('mousedown', onButton);
       target.removeEventListener('mouseup', onButton);
@@ -383,5 +529,18 @@ export const createControls = ({
     };
   };
 
-  return { attach, button, gesture, key, mouseMove, sample, view, wheel };
+  return {
+    attach,
+    button,
+    gesture,
+    key,
+    mouseMove,
+    sample,
+    /** Supplies the actual horizontal FOV while the camera zoom interpolates. */
+    setCameraFov: (degrees: number) => {
+      cameraFov[0] = degrees;
+    },
+    view,
+    wheel
+  };
 };

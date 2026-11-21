@@ -6,6 +6,7 @@ import type { ContentKeys } from '@botzin/snapshot/snapshot';
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import type { RayCast, Vec3 } from '../camera-rig.ts';
+import type { CaptureFrame } from '../demo/recording.ts';
 import type {
   NetSession,
   SimDocuments,
@@ -39,8 +40,12 @@ export type SimDriver = Pick<
 
 /** What {@link createSimLoop} is made from. */
 export type SimLoopOptions = {
+  /** Captures a live tick frame when a recording is running. */
+  readonly capture?: CaptureFrame | undefined;
   /** Builds the driver; the tests stand in a recording one. */
   readonly createDriver?: typeof createDriver;
+  /** Builds a recorded frame source in place of the live tick driver. */
+  readonly createPlayback?: ((session: SimSession) => SimDriver) | undefined;
   /** The documents every start of the match is made from. */
   readonly files: Omit<SimDocuments, 'setup'>;
   /**
@@ -84,7 +89,9 @@ type Caster = Pick<
 // spec: docs/specs/game/scenes/match.md#the-sim-loop
 /** Creates the loop. Nothing runs until `start`. */
 export const createSimLoop = ({
+  capture,
   createDriver = createTickDriver,
+  createPlayback,
   files,
   inputs,
   keys,
@@ -139,12 +146,15 @@ export const createSimLoop = ({
       return refused;
     }
 
-    driver = createDriver({
-      inputs: inputs((buffer) => session?.trajectory(buffer) ?? 0),
-      keys,
-      onTick,
-      session: created
-    });
+    driver =
+      createPlayback?.(created) ??
+      createDriver({
+        capture,
+        inputs: inputs((buffer) => session?.trajectory(buffer) ?? 0),
+        keys,
+        onTick,
+        session: created
+      });
 
     const first = driver.latest();
 
@@ -196,7 +206,7 @@ export const createSimLoop = ({
     }
 
     // `Math.min(x, MAX)` as a comparison, the same result for a finite `x`: the builtin boxes its arguments in Maglev code (T-400).
-    if (time.deltaMs > MAX_FRAME_MS) {
+    if (createPlayback === undefined && time.deltaMs > MAX_FRAME_MS) {
       time.deltaMs = MAX_FRAME_MS;
     }
 

@@ -35,7 +35,8 @@ not contain it (checked: `dist` has no `__dev` string).
   hydrates, and converts them to params: the page's own switches (`debug`, `inspector`, `manualClock`) and, for
   `?match`, the match's params, test knobs and debug switches included
   ([the match scene](scenes/match.md#params)). Every lobby choice keeps its own reading rule; the page holds no match
-  rule beyond reading text into values.
+  rule beyond reading text into values. The `?demo=<name>` route starts the match scene in
+  [saved-demo playback](scenes/match.md#recording-and-demo-playback).
 - `_page.ts` `createPage(window)` is the page's capabilities, injected into the engine: `replace(url)` (a version
   reload), `shareRoom(credentials)` (a host's room into the fragment, INV-NET-003), `writeScene(name, query, history)`
   (the active scene into the address bar, the fragment kept byte for byte), `onHide(listener)`, and the query and

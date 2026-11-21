@@ -484,8 +484,6 @@ pub fn equip_inputs(
     inputs: &botzin_game_schema::input::TickInputs,
     now: u32,
 ) -> Result<(), crate::error::SimError> {
-    use crate::access::turn_client_id;
-    use botzin_game_schema::state::TurnPhase;
     for input in &inputs.inputs {
         let Some(slot) = input.equip_slot else {
             continue;
@@ -514,12 +512,7 @@ pub fn equip_inputs(
             }
             continue;
         }
-        if turn_client_id(state) != Some(input.client_id)
-            || !matches!(state.turn.phase, TurnPhase::Starting | TurnPhase::Active)
-        {
-            continue;
-        }
-        let Some(id) = crate::players::controlled_bot(state, input.client_id) else {
+        let Some(id) = crate::players::player_control_object(state, input.client_id) else {
             continue;
         };
         equip_item(state, ctx, id, slot, now)?;
@@ -551,17 +544,7 @@ pub fn equip_item(
     else {
         return Ok(());
     };
-    let weapon_id = bot
-        .inventory
-        .iter()
-        .filter(|entry| entry.count > 0 && content.weapons.contains_key(&entry.item))
-        .nth(usize::from(slot))
-        .and_then(|entry| {
-            content
-                .weapons
-                .get_key_value(&entry.item)
-                .map(|(key, _)| key.as_str())
-        });
+    let weapon_id = crate::tray::weapon_slots(content, bot).nth(usize::from(slot));
     // An empty tray entry unequips (script:base/server/player.cs:1436, Player::equipItem).
     let pose = if let Some(id) = weapon_id {
         let weapon = content

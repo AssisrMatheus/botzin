@@ -16,6 +16,7 @@
     "@botzin/ui-behaviours": "workspace:*",
     "@pmndrs/sky": "0.6.0",
     "@solidjs/web": "2.0.3",
+    "@tanstack/hotkeys": "0.33.0",
     "@ui-sdk/core": "0.1.0-beta.10",
     "astro": "^7.4.13",
     "solid-js": "2.0.3",

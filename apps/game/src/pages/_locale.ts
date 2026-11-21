@@ -4,7 +4,10 @@
 // (`_page-locale.ts`, in the browser); the root page (`index.astro`) applies the redirect rule below. The rule is pure:
 // storage and the browser's languages come in as arguments.
 
-import type { Locale } from '../../__generated__/paraglide/runtime.js';
+import {
+  getLocale,
+  type Locale
+} from '../../__generated__/paraglide/runtime.js';
 
 /**
  * The URL segment of each locale: `/en/` and `/br/` (the owner's segment for Brazilian Portuguese). The `satisfies`
@@ -132,3 +135,13 @@ export const rememberLocale = (
     // Storage is optional: without it, `/` falls back to the browser's languages next time.
   }
 };
+
+/** The locale's landing page, under the client's release base. */
+export const localeHomeUrl = () => {
+  const base = import.meta.env.BASE_URL.replace(/\/?$/u, '/');
+
+  return `${base}${LOCALE_SEGMENTS[getLocale()]}/`;
+};
+
+/** The recordings list for the currently selected language. */
+export const recordingsUrl = () => `${localeHomeUrl()}recordings/`;

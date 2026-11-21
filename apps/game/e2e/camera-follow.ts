@@ -185,3 +185,154 @@ export const cameraFollowChecks = async (browser: Browser, url: string) => {
 
   return checks;
 };
+
+/** Exercises the keyboard profile through the live two-bot match and its modal HUD. */
+export const matchKeyboardChecks = async (
+  browser: Browser,
+  url: string
+): Promise<FollowCheck[]> => {
+  await browser.run(['open', url + '?match&debug&clock=manual&bots=2']);
+  await waitFor(browser, READY, 'the match with two owned robots');
+  /** Reads the target and elevation from the displayed simulation tick. */
+  const observe = async () => {
+    await sample(browser, 2);
+    return browser.evaluate<{ bot: number; height: number }>(
+      '({bot: window.botzin.match.snapshot().camera.follow, height: window.botzin.match.cameraState().positionTorque[2]})'
+    );
+  };
+  // The pre-turn spawn camera stays on its original target even when the player switches selection.
+  await browser.evaluate(
+    "for (let i = 0; i < 500 && window.botzin.match.snapshot().hud.phase !== 'active'; i++) window.botzin.match.advance(32)"
+  );
+  await waitFor(
+    browser,
+    "window.botzin.match.snapshot().hud.phase === 'active'",
+    'the acting player to receive control'
+  );
+  const first = await observe();
+  await browser.run(['press', 'Tab']);
+  const second = await observe();
+  await browser.run(['press', 'F1']);
+  const opened = await browser.evaluate<boolean>(
+    "document.querySelector('dialog[open]') !== null"
+  );
+  await browser.run(['press', 'Tab']);
+  const inDialog = await observe();
+  await browser.run(['press', 'Escape']);
+  await browser.run(['keydown', 'q']);
+  for (let tick = 0; tick < 18; tick += 1)
+    await browser.evaluate('window.botzin.match.advance(32)');
+  const raised = await observe();
+  await browser.run(['keyup', 'q']);
+  for (let tick = 0; tick < 18; tick += 1)
+    await browser.evaluate('window.botzin.match.advance(32)');
+  const lowered = await observe();
+  // Read the downloaded PNG inside the fresh browser session without writing to the user's Downloads.
+  await browser.evaluate(`{
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = async function () {
+      if (!this.download.endsWith('.png')) return click.call(this);
+      HTMLAnchorElement.prototype.click = click;
+      const bytes = await (await fetch(this.href)).arrayBuffer();
+      const decoder = new ImageDecoder({data: bytes, type: 'image/png'});
+      const {image} = await decoder.decode();
+      const format = {format: 'RGBA'};
+      const pixels = new Uint8Array(image.allocationSize(format));
+      await image.copyTo(pixels, format);
+      const colors = new Uint32Array(pixels.buffer);
+      const visible = colors.some((pixel) => pixel !== colors[0]);
+      image.close();
+      decoder.close();
+      document.body.dataset.keyboardScreenshot = visible ? this.download : 'blank';
+
+    };
+  }`);
+  const modifier = (await browser.evaluate<boolean>(
+    '/Mac/u.test(navigator.platform)'
+  ))
+    ? 'Meta'
+    : 'Control';
+  await browser.run(['press', modifier + '+s']);
+  await waitFor(
+    browser,
+    'document.body.dataset.keyboardScreenshot',
+    'the screenshot download'
+  );
+  const screenshot = await browser.evaluate<string>(
+    'document.body.dataset.keyboardScreenshot'
+  );
+  await browser.run(['press', 'F3']);
+  await browser.evaluate(
+    'for (let i = 0; i < 12; i++) window.botzin.match.advance(32)'
+  );
+  await browser.run(['press', 'F4']);
+  await waitFor(
+    browser,
+    '/demo[0-9]{3}/u.test(document.body.innerText)',
+    'the recording save message'
+  );
+  const library = await browser.evaluate<string>(
+    "new URL('recordings/', location.href).href"
+  );
+  if (!library) throw new Error('the recordings route could not be resolved');
+  await browser.run(['open', library]);
+  await waitFor(
+    browser,
+    "document.querySelector('#recordings a')",
+    'the saved recording in the library'
+  );
+  const recorded = await browser.evaluate<string>(
+    "document.querySelector('#recordings a')?.textContent"
+  );
+  const replay = await browser.evaluate<string>(
+    "document.querySelector('#recordings a')?.href"
+  );
+  if (!replay) throw new Error('the recording has no playback link');
+  await browser.run(['open', replay + '&debug&clock=manual']);
+  await waitFor(browser, READY, 'the saved demo to load');
+  const replayBot = await browser.evaluate<number>(
+    'window.botzin.match.snapshot().camera.follow'
+  );
+  await browser.run(['press', 'Escape']);
+  await waitFor(
+    browser,
+    "!new URLSearchParams(location.search).has('demo')",
+    'Escape to leave playback'
+  );
+  return [
+    {
+      detail: String(screenshot),
+      name: 'Mod+S saves the rendered match as a numbered PNG',
+      ok: /^screenshot_[0-9]{3}-00001\.png$/u.test(screenshot ?? '')
+    },
+    {
+      detail: JSON.stringify({ recorded, replayBot }),
+
+      name: 'F3 and F4 save a playable recording to the library',
+      ok: /^demo[0-9]{3}$/u.test(recorded ?? '') && replayBot === lowered?.bot
+    },
+    {
+      detail: JSON.stringify({ first, second }),
+      name: 'Tab changes the owned robot',
+      ok:
+        first?.bot !== undefined &&
+        second?.bot !== undefined &&
+        first.bot !== second.bot
+    },
+    {
+      detail: JSON.stringify({ inDialog, opened }),
+      name: 'the F1 sheet keeps Tab out of the simulation',
+      ok: !!opened && second?.bot === inDialog?.bot
+    },
+    {
+      detail: JSON.stringify({ lowered, raised, second }),
+      name: 'holding and releasing Q raises and restores the camera',
+      ok:
+        raised !== undefined &&
+        lowered !== undefined &&
+        second !== undefined &&
+        raised.height > second.height + 140 &&
+        Math.abs(lowered.height - second.height) < 2
+    }
+  ];
+};

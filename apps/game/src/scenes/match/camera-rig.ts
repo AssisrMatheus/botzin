@@ -29,11 +29,13 @@ import { PROJECTILE_CAMERA } from './data/weapon-presentation.ts';
 
 /** The camera values (the lever group `camera`, `renderer/camera-params.ts`). */
 export type CameraParams = {
+  readonly blimpHeight: number;
+  readonly blimpPitch: number;
+  readonly blimpStep: number;
   readonly botMaxDist: number;
   readonly botMinDist: number;
   readonly botOrbitRotPitch: number;
   readonly cameraRadius: number;
-  readonly cameraSpeed: number;
   readonly collisionAdjust: number;
   readonly headDecay: number;
   readonly itemMaxDist: number;
@@ -44,6 +46,7 @@ export type CameraParams = {
   readonly orbitMaxDist: number;
   readonly orbitMinDist: number;
   readonly orbitRotPitch: number;
+  readonly zoomSpeedMs: number;
 };
 
 /**
@@ -68,6 +71,9 @@ export const LOOK_LIMIT = 1.4;
 export const ORBIT_MAX_PITCH = 1.3962;
 /** The orbit pull-in ray is `2.5` times the distance (HYPOTHESIS: stock `Camera::validateEyePoint`). */
 const ORBIT_RAY_SCALE = 2.5;
+/** ShapeBaseData's horizontal FOV bounds, shared by the bot and Observer (`bin:0x4c9249..0x4c9268`). */
+const MIN_CAMERA_FOV = 5;
+const MAX_CAMERA_FOV = 120;
 
 /** Clamps `value` to `-limit..limit`. */
 const clamp = (value: number, limit: number) =>
@@ -98,7 +104,13 @@ export const thirdPersonPose = (
   params: CameraParams,
   cast: RayCast,
   scratch: { end: Vec3; vec: Vec3 },
-  input: { elevation: number; eye: Vec3; pos: number; yaw: number },
+  input: {
+    blimp?: number;
+    elevation: number;
+    eye: Vec3;
+    pos: number;
+    yaw: number;
+  },
   out: CameraPose
 ) => {
   const { end, vec } = scratch;
@@ -112,13 +124,16 @@ export const thirdPersonPose = (
   out.forward[2] = Math.sin(input.elevation);
 
   const distance = (params.botMaxDist - params.botMinDist) * input.pos;
+  // ShapeBase's camera transform (`bin:0x4c9fb0`) tilts the output, while the pull-back direction stays on the eye axis.
+  const blimp = input.pos === 0 ? 0 : (input.blimp ?? 0);
+  const height = blimp * params.blimpHeight;
 
   vec[0] = -out.forward[0] * distance;
   vec[1] = -out.forward[1] * distance;
   vec[2] = -out.forward[2] * distance;
   end[0] = eye[0] + vec[0];
   end[1] = eye[1] + vec[1];
-  end[2] = eye[2] + vec[2];
+  end[2] = eye[2] + height + vec[2];
   out.position[0] = end[0];
   out.position[1] = end[1];
   out.position[2] = end[2];
@@ -131,11 +146,26 @@ export const thirdPersonPose = (
     return out;
   }
 
-  cast.into(eye, end, rayCells);
+  if (blimp !== 0) {
+    forwardOf(
+      input.yaw,
+      input.elevation - blimp * params.blimpPitch,
+      out.forward
+    );
+  }
+
+  // The chase ray starts at the raised pivot too (`bin:0x4ca1de..0x4ca289`). Reuse the output position as scratch.
+  out.position[0] = eye[0];
+  out.position[1] = eye[1];
+  out.position[2] = eye[2] + height;
+  cast.into(out.position, end, rayCells);
 
   const t = rayCells[0] ?? -1;
 
   if (t < 0) {
+    out.position[0] = end[0];
+    out.position[1] = end[1];
+    out.position[2] = end[2];
     return out;
   }
 
@@ -151,7 +181,8 @@ export const thirdPersonPose = (
   // Unrolled: an indexed read with `?? 0` is a tagged value, which boxes the double (T-331).
   out.position[0] = fraction === 0 ? eye[0] : eye[0] + vec[0] * fraction;
   out.position[1] = fraction === 0 ? eye[1] : eye[1] + vec[1] * fraction;
-  out.position[2] = fraction === 0 ? eye[2] : eye[2] + vec[2] * fraction;
+  out.position[2] =
+    fraction === 0 ? eye[2] : eye[2] + height + vec[2] * fraction;
 
   return out;
 };
@@ -352,7 +383,7 @@ export const createCameraDirector = () => {
       // A client that does not hold the turn never gets the chase camera: its control object is the camera, which
       // `controlObject` puts in orbit mode 2 on the acting bot at `nextTurn` (`game.cs:1040-1062`, `focusOnObject`
       // `game.cs:850-856`; `docs/research/waiting-player.md` section 1, T-178).
-      if (waiting && mode === 'bot') {
+      if ((waiting || phase === 'pending') && mode === 'bot') {
         mode = 'botOrbit';
       }
 
@@ -394,13 +425,14 @@ export const createModeReadout = () => {
 /** The look a camera mode that keeps the bot still gives the simulation. */
 const NO_LOOK = { pitch: 0, yaw: 0 } as const;
 
-/** The cells of `rig.sample(alpha)`: the eye elevation, head yaw, orbit elevation, orbit yaw and third-person fraction. */
+/** The cells of `rig.sample()`: head and orbit angles, bot distance and blimp fraction. */
 export const SAMPLE_EYE_ELEVATION = 0;
 export const SAMPLE_HEAD_YAW = 1;
 export const SAMPLE_ORBIT_ELEVATION = 2;
 export const SAMPLE_ORBIT_YAW = 3;
 export const SAMPLE_POS = 4;
-const SAMPLE_CELLS = 5;
+export const SAMPLE_BLIMP = 5;
+const SAMPLE_CELLS = 6;
 
 /** Creates the camera state: the head, the orbit angles and the third-person fraction. */
 export const createCameraRig = (params: CameraParams) => {
@@ -416,7 +448,11 @@ export const createCameraRig = (params: CameraParams) => {
   let controlledTurn: number | undefined;
   let orbiting: null | number = null;
   // The third-person fraction lives in a field: a captured `let` double is a new heap number per write, and a typed-array read needs `?? 0`, which boxes it (T-331, T-340).
-  const pos = { value: 0 };
+  const pos = { value: 1 };
+  const botBlimp = new Map<number, { current: number; previous: number }>();
+  const noBotBlimp = { current: 0, previous: 0 };
+  const orbitBlimp = { current: 0, previous: 0 };
+  let blimp = noBotBlimp;
   /** The cells {@link sample} writes, one array per rig. */
   const sampleCells = new Float64Array(SAMPLE_CELLS);
   /** The tick fraction {@link sample} reads, written by the caller: a plain number field (no argument, which would be boxed, and no typed-array read, whose `?? 0` boxes in Maglev; T-340, T-400). */
@@ -426,6 +462,7 @@ export const createCameraRig = (params: CameraParams) => {
   const attach = (target: RigTarget) => {
     if (target.kind === 'other') {
       controlled = null;
+      blimp = orbitBlimp;
 
       if (orbiting !== target.id) {
         orbiting = target.id;
@@ -437,6 +474,7 @@ export const createCameraRig = (params: CameraParams) => {
         // A cut: the new orbit does not blend from the old angles.
         orbitPrev.yaw = orbit.yaw;
         orbitPrev.elevation = orbit.elevation;
+        blimp.previous = blimp.current;
       }
 
       return;
@@ -444,13 +482,32 @@ export const createCameraRig = (params: CameraParams) => {
 
     orbiting = null;
 
-    if (controlled !== target.id || controlledTurn !== target.turn) {
+    if (
+      controlled !== target.id ||
+      controlledTurn !== target.turn ||
+      blimp === orbitBlimp
+    ) {
       controlled = target.id;
       controlledTurn = target.turn;
       head.yaw = 0;
       head.elevation = target.pitch;
       head.prevYaw = 0;
       head.prevElevation = target.pitch;
+
+      // ShapeBase owns the blimp fraction. A change of robot cuts to that robot's last view.
+      const id = target.id;
+
+      if (id === null) {
+        blimp = noBotBlimp;
+      } else {
+        const saved = botBlimp.get(id);
+
+        blimp = saved ?? { current: 0, previous: 0 };
+        if (saved === undefined) {
+          botBlimp.set(id, blimp);
+        }
+      }
+      blimp.previous = blimp.current;
     }
   };
 
@@ -466,9 +523,17 @@ export const createCameraRig = (params: CameraParams) => {
   const route = (
     target: RigTarget,
     look: { readonly pitch: number; readonly yaw: number },
-    freeLook: boolean
+    freeLook: boolean,
+    firstPerson = false,
+    blimpHeld = false
   ) => {
     attach(target);
+    // ShapeBase::processTick (`bin:0x4cd8ea..0x4cd9a9`): E sets mCameraPos in one move, Q ramps a separate fraction.
+    pos.value = firstPerson ? 0 : 1;
+    blimp.previous = blimp.current;
+    const step = blimpHeld ? params.blimpStep : -params.blimpStep;
+
+    blimp.current = Math.min(1, Math.max(0, Math.fround(blimp.current + step)));
 
     if (target.kind === 'other') {
       orbitPrev.yaw = orbit.yaw;
@@ -517,29 +582,11 @@ export const createCameraRig = (params: CameraParams) => {
     }
 
     head.yaw *= params.headDecay;
-    head.elevation += (target.pitch - head.elevation) * params.headDecay;
+    const aim = clamp(target.pitch - look.pitch, LOOK_LIMIT);
+
+    head.elevation += (aim - head.elevation) * params.headDecay;
 
     return look;
-  };
-
-  /** Moves the third-person fraction towards 1 (or 0 in first person) by `cameraSpeed` per second. */
-  const advance = (seconds: number, firstPerson: boolean) => {
-    const current = pos.value;
-
-    pos.value = firstPerson
-      ? Math.max(0, current - params.cameraSpeed * seconds)
-      : Math.min(1, current + params.cameraSpeed * seconds);
-
-    return pos.value;
-  };
-
-  /** {@link advance} with the seconds in `seconds[0]`: no double crosses the call (T-340, rest of P3). */
-  const advanceCell = (seconds: Float64Array, firstPerson: boolean) => {
-    const current = pos.value;
-
-    pos.value = firstPerson
-      ? Math.max(0, current - params.cameraSpeed * (seconds[0] ?? 0))
-      : Math.min(1, current + params.cameraSpeed * (seconds[0] ?? 0));
   };
 
   /**
@@ -551,11 +598,12 @@ export const createCameraRig = (params: CameraParams) => {
     head.prevElevation = head.elevation;
     orbitPrev.yaw = orbit.yaw;
     orbitPrev.elevation = orbit.elevation;
+    blimp.previous = blimp.current;
     pos.value = firstPerson ? 0 : 1;
   };
 
   /**
-   * The five tick-fraction readouts in one call, written into {@link RigSample} cells: the getters below return doubles,
+   * The tick-fraction readouts in one call, written into the rig's cells: the getters below return doubles,
    * which are heap numbers when the call is not inlined into the draw loop (T-331). Same formulas, same values.
    */
   const sample = () => {
@@ -570,13 +618,13 @@ export const createCameraRig = (params: CameraParams) => {
     sampleCells[SAMPLE_ORBIT_YAW] =
       orbitPrev.yaw + (orbit.yaw - orbitPrev.yaw) * alpha;
     sampleCells[SAMPLE_POS] = pos.value;
+    sampleCells[SAMPLE_BLIMP] =
+      blimp.previous + (blimp.current - blimp.previous) * alpha;
 
     return sampleCells;
   };
 
   return {
-    advance,
-    advanceCell,
     attach,
     /** The eye's elevation at tick fraction `alpha`. */
     eyeElevation: (alpha: number) =>
@@ -624,7 +672,10 @@ export type MatchRigDeps = {
   readonly controlledProjectiles?: ReadonlySet<string>;
   /** The original's key and mouse bindings: first person, the zoomed FOV. */
   readonly controls: {
+    /** Publishes the current lens FOV for the mouse sensitivity script. */
+    readonly setCameraFov?: (fov: number) => void;
     readonly view: () => {
+      readonly blimp: boolean;
       readonly firstPerson: boolean;
       readonly fov: number;
       readonly freeLook: boolean;
@@ -663,8 +714,6 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   /** The camera's head, orbit and third-person state (T-151). */
   const state = createCameraRig(params);
 
-  state.advance(1, false);
-
   const director = createCameraDirector();
   /** The mode with the turn of the snapshot it was computed from, read as one (T-188). */
   const readout = createModeReadout();
@@ -687,24 +736,24 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   };
   /** The horizontal FOV last given to the camera, in degrees. */
   const applied = { horizontal: cameraTaste.horizontalFov };
+  /** The original's animated `$cameraFov`, separate from the stored zoom preference. */
+  const lens = { horizontal: cameraTaste.horizontalFov };
   const eyeTorque: Vec3 = [0, 0, 0];
   const eyeScene = new Vector3();
   /** The point the camera looks at, refilled by `placeCamera`. */
   const lookTarget = new Vector3();
   const centerTorque: Vec3 = [0, 0, 0];
   // The rig inputs, refilled each frame (T-158).
-  const chaseInput = { elevation: 0, eye: eyeTorque, pos: 0, yaw: 0 };
+  const chaseInput = { blimp: 0, elevation: 0, eye: eyeTorque, pos: 0, yaw: 0 };
   const orbitInput = {
     center: centerTorque,
     distance: 0,
     elevation: 0,
     yaw: 0
   };
-  /** The frame's seconds, clamped as the sim's delta: a cell, so no double crosses the call to `advanceCell` (rest of P3). */
-  const stepCell = new Float64Array(1);
   /** The fov and aspect the listeners were last told about. */
   const announced = new Float64Array(2);
-  let listeners: (() => void)[] = [];
+  let listeners: readonly (() => void)[] = [];
   let projectileCamera: (typeof PROJECTILE_CAMERA)[string];
   let focus: null | number = null;
   /** The camera `?debug&camera=` or `match.camera()` froze (T-096), in Torque coordinates; `null` follows the match. */
@@ -723,7 +772,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     announced[0] = camera.fov;
     announced[1] = camera.aspect;
 
-    for (const listener of [...listeners]) {
+    for (const listener of listeners) {
       listener();
     }
   };
@@ -738,8 +787,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
 
     camera.aspect = size.deviceWidth / size.deviceHeight;
     // spec: docs/modern-rendering/lens-effects.md#camera-fov-and-camera-shake
-    applyMatchFov(camera, cameraTaste.horizontalFov);
-    applied.horizontal = cameraTaste.horizontalFov;
+    applyMatchFov(camera, lens.horizontal);
+    applied.horizontal = lens.horizontal;
     announce();
   };
 
@@ -866,17 +915,28 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   const routeLook = (
     snapshot: RenderSnapshot,
     sample: { readonly pitch: number; readonly yaw: number }
-  ) => state.route(rigTarget(snapshot), sample, controls.view().freeLook);
+  ) => {
+    const view = controls.view();
+
+    return state.route(
+      rigTarget(snapshot),
+      sample,
+      view.freeLook,
+      view.firstPerson,
+      view.blimp
+    );
+  };
 
   /** Puts the three.js camera at a Torque pose. */
-  const placeCamera = (pose: CameraPose) => {
+  const placeCamera = (pose: CameraPose, pastVertical: boolean) => {
     // Torque `(x, y, z)` to scene `(x, z, -y)`, as `toScene`, without its array.
     const px = pose.position[0];
     const py = pose.position[2];
     const pz = -pose.position[1];
 
     // WHY: field stores and `lookAt(Vector3)`, not `set(a, b, c)`/`lookAt(a, b, c)`: a call that is not inlined boxes each double (T-330).
-    camera.up.set(0, 1, 0);
+    // The blimp can pitch past vertical. Keep the same roll as Rz(yaw) * Rx(pitch) on both sides of the pole.
+    camera.up.set(0, pastVertical ? -1 : 1, 0);
     camera.position.x = px;
     camera.position.y = py;
     camera.position.z = pz;
@@ -902,8 +962,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   /**
    * The match camera. A bot is followed by the own-turn chase camera (`ShapeBase::getCameraTransform`, `bin:0x4bcc30`):
    * behind the eye along the eye's aim, pulled in by a ray, or the eye itself in first person. A projectile is followed
-   * by the orbit camera. The debug `focus` keeps its fixed offset. The horizontal FOV is 90 degrees, or the zoomed
-   * `CurrentFOV` while first person is held (`setFirstPerson`, `default.bind.cs:253`).
+   * by the orbit camera. The debug `focus` keeps its fixed offset. The blimp applies to either live camera path, and
+   * the active horizontal lens comes from `update`.
    */
   const frame = (snapshot: RenderSnapshot) => {
     if (devCamera !== null) {
@@ -929,12 +989,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       return;
     }
 
-    const view = controls.view();
-    // `e` does nothing for a waiting client (T-178, `HYPOTHESIS` for the zoom: no bot is controlled).
-    const horizontal =
-      view.firstPerson && !waitingClient(snapshot)
-        ? view.fov
-        : cameraTaste.horizontalFov;
+    const horizontal = lens.horizontal;
 
     // Set on a change only, so the Inspector's camera field (a dev tool) keeps a value it sets.
     if (horizontal !== applied.horizontal) {
@@ -946,6 +1001,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
 
     if (focus !== null && holder !== undefined) {
       camera.position.copy(holder.position).add(CAMERA_OFFSET);
+      camera.up.set(0, 1, 0);
       camera.lookAt(
         holder.position.x,
         holder.position.y + LOOK_HEIGHT,
@@ -960,6 +1016,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     }
 
     state.attach(target);
+    let pastVertical = false;
 
     if (target.kind === 'bot' && holder !== undefined) {
       holder.updateMatrixWorld(true);
@@ -970,8 +1027,13 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       const cells = state.sample();
 
       chaseInput.elevation = cells[SAMPLE_EYE_ELEVATION] ?? 0;
+      chaseInput.blimp = cells[SAMPLE_BLIMP] ?? 0;
       chaseInput.pos = cells[SAMPLE_POS] ?? 0;
       chaseInput.yaw = holder.rotation.y + (cells[SAMPLE_HEAD_YAW] ?? 0);
+      pastVertical =
+        chaseInput.pos !== 0 &&
+        chaseInput.elevation - chaseInput.blimp * params.blimpPitch <
+          -Math.PI / 2;
       thirdPersonPose(params, rayCast, cameraScratch, chaseInput, cameraPose);
       // `renderFirstPerson = "0"` (`player.cs:582`): the controlled bot is not drawn from its own eye.
       holder.visible &&= cells[SAMPLE_POS] !== 0;
@@ -998,7 +1060,13 @@ export const createMatchRig = (deps: MatchRigDeps) => {
 
       const cells = state.sample();
 
-      orbitInput.elevation = cells[SAMPLE_ORBIT_ELEVATION] ?? 0;
+      // Camera::validateEyePoint (`bin:0x47a606`, `0x47a6d1`) pitches the ray with the blimp view and raises its centre.
+      const blimp = cells[SAMPLE_BLIMP] ?? 0;
+
+      centerTorque[2] += blimp * params.blimpHeight;
+      orbitInput.elevation =
+        (cells[SAMPLE_ORBIT_ELEVATION] ?? 0) - blimp * params.blimpPitch;
+      pastVertical = orbitInput.elevation < -Math.PI / 2;
       orbitInput.yaw = cells[SAMPLE_ORBIT_YAW] ?? 0;
       // `max - min` of the orbited object's datablock: the bot (player.cs:586), an item (item.cs:182), the projectile.
       orbitInput.distance =
@@ -1011,7 +1079,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       orbitPose(params, rayCast, cameraScratch, orbitInput, cameraPose);
     }
 
-    placeCamera(cameraPose);
+    placeCamera(cameraPose, pastVertical);
 
     // An explosion shakes the control object's render transform only in first person (`Player::interpolateTick`,
     // `player.cc:1176`: `connection->isFirstPerson()`, `mCameraPos == 0`), so a chase camera does not shake.
@@ -1047,7 +1115,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     frame,
     /** Calls `listener` once each time the camera's projection changes; returns the unsubscribe. */
     onCameraChange: (listener: () => void) => {
-      listeners.push(listener);
+      listeners = [...listeners, listener];
 
       return () => {
         listeners = listeners.filter((entry) => entry !== listener);
@@ -1085,12 +1153,32 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     },
     /** The head, orbit and third-person state, for the debug seam. */
     state,
-    /** Once per frame, before the sim: the chase camera eases in and out of first person (`mCameraPos`). */
+    /** Once per frame, before the sim: advances the zoom lens towards the requested FOV. */
     update: (info: FrameInfo) => {
-      // The loop's delta clamped as the sim's: a longer gap is a stall, not play time. Read from the loop's cell.
-      stepCell[0] =
-        Math.min((info.time[FRAME_DELTA_S] ?? 0) * 1000, maxFrameMs) / 1000;
-      state.advanceCell(stepCell, controls.view().firstPerson);
+      const view = controls.view();
+      const target = view.firstPerson
+        ? Math.max(MIN_CAMERA_FOV, Math.min(view.fov, MAX_CAMERA_FOV))
+        : cameraTaste.horizontalFov;
+
+      if (lens.horizontal === target) {
+        return;
+      }
+
+      // GameUpdateCameraFov (bin:0x4833a0, 0x483403..0x483453): 90 degrees per zoomSpeed milliseconds.
+      const delta = Math.min(
+        (info.time[FRAME_DELTA_S] ?? 0) * 1000,
+        maxFrameMs
+      );
+      const step =
+        params.zoomSpeedMs === 0 || delta <= 0
+          ? Infinity
+          : (90 * delta) / params.zoomSpeedMs;
+
+      lens.horizontal =
+        lens.horizontal > target
+          ? Math.max(target, lens.horizontal - step)
+          : Math.min(target, lens.horizontal + step);
+      controls.setCameraFov?.(lens.horizontal);
     }
   };
 };
