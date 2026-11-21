@@ -133,7 +133,7 @@ the cause of any FAIL.
 ## Models
 
 A strong oracle lets the cheaper agent do the bulk of the work. Run `re-analyst` (Sonnet or Codex) inside the loop
-([`agent-loop.md`](agent-loop.md)) first. Escalate to `re-architect` (Opus) when a task hits the retry cap, or to
+([`agent-loop.md`](agent-loop.md)) first. Escalate to `re-architect` when a task hits the retry cap, or to
 design an oracle, not to get a better-sounding answer on a task that has no oracle.
 
 ## Sources

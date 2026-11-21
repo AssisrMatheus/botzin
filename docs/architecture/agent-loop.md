@@ -24,9 +24,9 @@ The task file is the main channel. A subagent's final report is a draft. What co
 - **Orchestrator:** the main session. It picks the task, runs or checks the oracle, records the result and moves the
   file. It does the work itself when the work shares its context, and delegates the rest
   ([Main loop first](#main-loop-first)).
-- **Worker:** `re-analyst` (Sonnet or Codex) or `re-explorer`, used for a self-contained piece of work. It makes one
+- **Worker:** `re-analyst` or `re-explorer`, used for a self-contained piece of work. It makes one
   attempt on one task.
-- **Validator:** an Opus `re-architect` with fresh context. It checks a finished task against its spec and oracle and
+- **Validator:** a `re-architect` with fresh context. It checks a finished task against its spec and oracle and
   never validates work it did ([`validation.md`](validation.md)).
 - **Oracle:** the check named in the task ([`validation.md`](validation.md)). It decides PASS or FAIL.
 - **Escalation:** `re-architect`, for tasks at the retry cap and for tasks without an oracle.

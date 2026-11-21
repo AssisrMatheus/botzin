@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 
 const lines = [
+  'For T3 Code delegation, use live provider eligibility, the picker and task-based model selection in AGENTS.md "T3 Code delegation".',
   'Hooks in this repository (.claude/hooks/, AGENTS.md "Jobs"):',
   '- Every edit is formatted at once (Prettier, rustfmt). Linting, typecheck and tests of what you edited run when you mark a task completed and when you stop; a failure comes back to you. Do not run those checks yourself at the end.',
   '- Heavy commands (cargo, e2e harnesses, pnpm and turbo suites, bun test, servers, Proton) are moved into botzin.slice with a time limit; any failure exits 2 with a one-line reason. Run them plainly: no systemd-run, no flock for memory, no waiting loops.',

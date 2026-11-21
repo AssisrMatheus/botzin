@@ -192,14 +192,28 @@ cmd_cancel() {
   echo "cancelled $1"
 }
 
-# Coin flip between Codex and Sonnet. CODEX_AGENT_PICK=codex or =sonnet forces one (for example while Codex is
-# over its spend cap).
+# The caller supplies provider families eligible in the current T3 Code environment.
 cmd_pick() {
-  case "${CODEX_AGENT_PICK:-random}" in
-    codex) echo codex ;;
-    sonnet) echo sonnet ;;
-    *) ((RANDOM % 2)) && echo codex || echo sonnet ;;
-  esac
+  local provider
+  local -a eligible=()
+  for provider in "$@"; do
+    case "$provider" in
+      codex | antigravity | claude) ;;
+      *) die "unknown T3 Code provider: $provider" ;;
+    esac
+    case " ${eligible[*]} " in
+      *" $provider "*) ;;
+      *) eligible+=("$provider") ;;
+    esac
+  done
+  (( ${#eligible[@]} > 0 )) || die "pick needs eligible providers from orchestrator_capabilities"
+
+  # A sample range divisible by the candidate count gives each provider equal odds.
+  local count=${#eligible[@]} draw
+  local limit=$((32768 - 32768 % count))
+  draw=$RANDOM
+  while (( draw >= limit )); do draw=$RANDOM; done
+  printf '%s\n' "${eligible[draw % count]}"
 }
 
 case "${1:-help}" in
@@ -213,7 +227,7 @@ codex-agent.sh wait <name> [timeout-s]                                         b
 codex-agent.sh result <name>                                                   final message of the last turn
 codex-agent.sh log <name> [lines]                                              raw JSONL events
 codex-agent.sh cancel <name>                                                   stop a running turn
-codex-agent.sh pick                                                            codex or sonnet, at random (CODEX_AGENT_PICK=codex|sonnet forces one)
+codex-agent.sh pick <eligible-provider>...                     randomly print codex, antigravity or claude from the supplied list
 
 Codex always runs with --dangerously-bypass-approvals-and-sandbox (--yolo).
 Every brief and message gets a footer asking Codex to keep working until the scope is done and to end with

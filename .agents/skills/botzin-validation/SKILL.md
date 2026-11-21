@@ -1,6 +1,6 @@
 ---
 name: botzin-validation
-description: Decide whether Botzin work is done. Covers who does what (owner, orchestrator, worker, oracle, validator), how to write a task's oracle, the Opus re-architect validator pass, run records, frame comparisons with the original (the cell rule, frame-compare) and golden re-blesses. Use it when writing or choosing an oracle, acting as a validator, judging a READY FOR VALIDATION report, reusing or computing a run record, comparing port frames with the original, or deciding whether a check, golden or tolerance may change. Use it for any question about whether a piece of work passes or may close.
+description: Decide whether Botzin work is done. Covers who does what (owner, orchestrator, worker, oracle, validator), how to write a task's oracle, the independent re-architect validator pass, run records, frame comparisons with the original (the cell rule, frame-compare) and golden re-blesses. Use it when writing or choosing an oracle, acting as a validator, judging a READY FOR VALIDATION report, reusing or computing a run record, comparing port frames with the original, or deciding whether a check, golden or tolerance may change. Use it for any question about whether a piece of work passes or may close.
 ---
 
 # Botzin validation
@@ -17,7 +17,7 @@ rules. This skill is the procedure.
 | **Orchestrator**  | the main session                     | Files tasks with oracles, briefs, collects reports, sends work to validators, commits      | Analyses or writes the code; validates its own judgement  |
 | **Worker**        | `re-analyst`, `re-explorer`, Codex   | One attempt on one task; runs the oracle; writes the Attempt log entry                     | Edits its oracle; ticks a box without check output; moves task files; commits |
 | **Oracle**        | a command or a recorded observation  | Prints PASS or FAIL on its first line, then what to fix                                    | Depends on anyone reading the agent's reasoning           |
-| **Validator**     | a fresh Opus `re-architect`          | Re-checks diff, evidence, run records and frames; appends "Validation"; PASS or FAIL       | Validates work it wrote; fixes the work                   |
+| **Validator**     | a fresh `re-architect`          | Re-checks diff, evidence, run records and frames; appends "Validation"; PASS or FAIL       | Validates work it wrote; fixes the work                   |
 | **Escalation**    | `re-architect`                       | Takes tasks at 3/3, designs oracles, writes ADRs                                            | Changes an invariant                                      |
 
 A task closes only on a validator's PASS. The worker never closes its own task, and the orchestrator's reading of a
@@ -73,7 +73,7 @@ Batch small tasks into one validator. Keep the scope narrow: verify the oracle, 
 nothing beyond.
 
 ```markdown
-### Validation (YYYY-MM-DD, Opus re-architect) - PASS | FAIL
+### Validation (YYYY-MM-DD, provider/model re-architect) - PASS | FAIL
 
 - **Citations.** What you opened (tool, binary copy, address or script line) and whether it matches.
 - **Oracle.** The command or record (`work/runs/<key>/<suite>.result`), its first line, and whether the record is

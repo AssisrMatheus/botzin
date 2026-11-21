@@ -2,7 +2,7 @@
 
 The `/loop` prompt for an orchestrator session. It merges the first three loop prompts (2026-10-30 and 2026-11-07),
 which kept tasks small, checked once and never polled, with the last three (2026-11-11 and 2026-11-12), which added the
-Opus validator, owner review and the closing suites. The job rules (memory, locks, waiting, run records, GPU) live in
+independent validator, owner review and the closing suites. The job rules (memory, locks, waiting, run records, GPU) live in
 [`AGENTS.md`](../../AGENTS.md) "Jobs", so a prompt can never carry a stale copy of them.
 
 To start a session, fill in `JOB` and `DONE`, then pass everything inside the fence as the `/loop` argument.
@@ -33,15 +33,16 @@ EACH ITERATION
 2. Collect finished workers. Their report is a draft; the task file, the run records and the diff are the record.
    Check the diff against the invariants and "a worker never edits its own oracle", then send the task to its
    validator (VALIDATION). On the validator's PASS: commit, move the task to done/, findings to docs/research/. On
-   FAIL: send the same worker back with the exact gap (SendMessage keeps its context). At 3/3 attempts: blocked/, then
+   FAIL: brief a fix attempt with the exact gap and the prior evidence. At 3/3 attempts: blocked/, then
    re-architect.
 3. Plan. When the queue does not move JOB forward, file tasks from docs/tasks/template.md: one function, format or
    module each, with a PASS/FAIL oracle, dependencies and write paths. Split anything bigger: a map is a parent task
    with children, never one task.
 4. Do or dispatch. Chained work on the same files or data you do yourself. Self-contained, parallel pieces go to up to
-   four agents at once, validators included, in the background, on disjoint write paths: Sonnet re-analyst (Codex only
-   when I say it has credits); re-explorer for read-only lookups; Opus re-architect for validators, ADRs and tasks at
-   3/3. Every return uses the shared shape in agent-loop.md.
+   four agents at once, validators included, with disjoint write paths. Follow the botzin-orchestrator skill's
+   Dispatch section for live T3 Code provider selection, task complexity, model and effort. Use re-explorer for
+   read-only lookups, re-analyst for focused analysis and ports, and re-architect for validators, ADRs and tasks
+   at 3/3. Every return uses the shared shape in agent-loop.md.
 5. Record. Update docs/progress.md (Running table, counts, one short bullet per change) and docs/tasks/index.md.
    Route or answer docs/mail/orchestrator.md, then delete what you handled.
 6. Pace. Never poll. Agents and background jobs notify you when they end; schedule only a fallback wakeup of 1800 s.
@@ -58,7 +59,7 @@ dispatch, tick Done-when only from check output, update every doc and index it c
 VALIDATION
 - Rules come only from the original's code and data, cited; unverified is HYPOTHESIS. Validate with headless Rust and
   Bun tests; a played match is a milestone check only. Visual parity passes at 95%; sim values stay exact.
-- Every task ends with one Opus re-architect validator: it checks the diff and the cited evidence, views every frame
+- Every task ends with one fresh re-architect validator: it checks the diff and the cited evidence, views every frame
   the oracle compares, uses every valid run record, and re-runs only what the records cannot answer. Batch small tasks
   into one validator. It appends a "Validation" entry to the Attempt log. A worker never validates its own task.
 - Reject a loosened tolerance that hides a real difference. Change an oracle only when the evidence moved, with the
@@ -81,8 +82,7 @@ MESSAGES. Agents talk through files: docs/mail/T-NNN.md is each task's append-on
 T-NNN: <subject>", docs/mail/index.md); docs/mail/orchestrator.md holds requests to you. Lasting conclusions go to docs/research/,
 docs/adr/ or a spec.
 
-TOKEN RULES. rg, sed -n ranges and tooling/ tools over whole files; large outputs to files. Haiku for lookups, Sonnet
-for analysis and ports, Opus only for validators, architecture and reviews. Verify nothing beyond the oracle, the diff
+TOKEN RULES. rg, sed -n ranges and tooling/ tools over whole files; large outputs to files. Verify nothing beyond the oracle, the diff
 and the cited evidence. If your context grows long, write the handoff and tell me to restart.
 
 END OF SESSION. Write docs/handoff/YYYY-MM-DD-<topic>.md: what landed (task ids, run records, commits), what is still

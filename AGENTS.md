@@ -383,16 +383,16 @@ Each agent exists twice, with the same instructions: `.claude/agents/<name>.md` 
 `model`, so they use the project default `gpt-6.1-terra` (`.codex/config.toml`); `sandbox_mode` in them is ignored by Codex, so `re-explorer` is
 read-only by instruction only.
 
-### Sonnet or Codex
+### T3 Code delegation
 
-`re-analyst` work goes either to the Sonnet subagent or to a Codex agent. The user may name one; otherwise pick
-with `.claude/scripts/codex-agent.sh pick` (a coin flip; `CODEX_AGENT_PICK=codex` or `=sonnet` forces one) and say
-which you got. Both get the same brief: the task file, the
-invariants that apply, the evidence rules, and the exact scope. Codex reads this `AGENTS.md` on its own and has the
-`rea` MCP server registered. Start a Codex brief with "Act as the `re-analyst` agent in `.codex/agents/re-analyst.toml`." so it takes the role
-itself rather than spawning a child agent. You review either one's output the same way before it lands.
+When a task needs a subagent, use the hook-enabled T3 Code environment and follow the
+[dispatch skill](.agents/skills/botzin-orchestrator/SKILL.md#dispatch). Check live provider capabilities and known
+usage first, run `.claude/scripts/codex-agent.sh pick <eligible-provider>...`, then choose the model and effort for
+the task. Use `delegate_task` with the exact provider instance and model, including for same-provider work.
+An explicit user choice takes precedence. Pass the role, scope and evidence rules in the brief. Keep the fresh
+validator and the normal oracle checks.
 
-### Codex agents
+### Standalone Codex agents outside T3 Code
 
 Use `.claude/scripts/codex-agent.sh` (run it with no arguments for help). Each run is a named Codex thread whose
 files live in `work/codex/<name>/`, and its turns run detached in the background:

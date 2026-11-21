@@ -27,7 +27,13 @@ export const codex = (mode: string, event: PortableEvent) => {
   const input = event.tool_input ?? {};
   if (mode === 'start') {
     startSession();
-    return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'SessionStart',
+        additionalContext:
+          'For T3 Code delegation, follow AGENTS.md "T3 Code delegation" for live provider selection, model and effort.'
+      }
+    };
   }
   if (mode === 'pre') {
     const { command, error } = shellPolicy(event, 'codex');
@@ -92,7 +98,13 @@ export const antigravity = (mode: string, raw: AntigravityEvent) => {
 
   if (mode === 'start') {
     startSession();
-    return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'SessionStart',
+        additionalContext:
+          'For T3 Code delegation, follow AGENTS.md "T3 Code delegation" for live provider selection, model and effort.'
+      }
+    };
   }
   if (mode === 'pre') {
     const { command, error } = shellPolicy(

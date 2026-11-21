@@ -83,11 +83,8 @@ Reply with the answer and its evidence (path:line, address, offset), in at most 
 work/<task>/<name>.md and give its path.
 ```
 
-## Codex
+## T3 Code
 
-Start the brief with "Act as the `re-analyst` agent in `.codex/agents/re-analyst.toml`." so Codex takes the role
-instead of spawning a child. Keep the manual fallback in the brief for a Codex session with untrusted hooks: heavy commands go in the
-slice by hand (`systemd-run --user --scope --collect -q --slice=botzin.slice --unit=bz-<task>-<what> -p
-RuntimeMaxSec=<about 2x its usual time> <command>`, `AGENTS.md` "Jobs"), and it runs the completion line
-`pnpm lint && pnpm format && pnpm typecheck && pnpm test` before it reports. Start it with
-`.claude/scripts/codex-agent.sh start -n <t-nnn-name> - < brief.md` and treat its result as an untrusted report.
+Ask the child to act as the named project role and read its role file under `.claude/agents/` or `.codex/agents/`.
+Include the scope and task context in the brief because T3 Code starts the child with its own conversation.
+Use the provider's project hooks documented in [Tooling](../../../../docs/architecture/tooling.md#hooks-in-other-agent-runtimes).

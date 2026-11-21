@@ -1,6 +1,6 @@
 ---
 name: botzin-orchestrator
-description: Run a Botzin orchestrator session, the /loop that picks tasks, briefs re-analyst, re-explorer and re-architect agents, sends finished work to an Opus validator, commits each task, and keeps progress.md, the mail and the handoff current. Use it whenever a Botzin task or parent task should be driven forward by agents, or uncommitted work landed, suites run, an owner review prepared or a session handed off, even if nobody says "orchestrator".
+description: Run a Botzin orchestrator session, the /loop that picks tasks, briefs re-analyst, re-explorer and re-architect agents, sends finished work to an independent validator, commits each task, and keeps progress.md, the mail and the handoff current. Use it whenever a Botzin task or parent task should be driven forward by agents, or uncommitted work landed, suites run, an owner review prepared or a session handed off, even if nobody says "orchestrator".
 ---
 
 # Botzin orchestrator
@@ -56,7 +56,7 @@ What the hooks cannot do is yours: run records instead of re-runs, and the real 
 2. **Collect finished workers.** Their report is a draft; the task file, the run records and the diff are the record.
    Check the diff against the invariants and "a worker never edits its own oracle", then send the task to its
    validator (`botzin-validation`). On PASS: commit, move the task to `done/`, findings to `docs/research/`. On FAIL:
-   send the same worker back with the exact gap (SendMessage keeps its context). At 3/3 attempts: `blocked/`, then
+   brief a fix attempt with the exact gap and the prior evidence. At 3/3 attempts: `blocked/`, then
    `re-architect`.
 3. **Plan.** When the queue does not move `JOB` forward, file tasks from `docs/tasks/template.md` (`botzin-docs`):
    one function, format or module each, with a PASS/FAIL oracle, dependencies and write paths. A map is a parent task
@@ -71,21 +71,44 @@ What the hooks cannot do is yours: run records instead of re-runs, and the real 
 
 ## Dispatch
 
-| Work                                                  | `subagent_type`                                                   |
-| ----------------------------------------------------- | ----------------------------------------------------------------- |
-| Lookups, inventories, string or xref searches         | `re-explorer` (Haiku)                                             |
-| Analysis and ports: one function, format or module    | `re-analyst` (Sonnet), or Codex when the user says it has credits |
-| Validators, ADRs, tasks at 3/3                        | `re-architect` (Opus)                                             |
+For each needed T3 Code subagent, including a fresh validator:
 
-- When Codex has credits and the user has not named Sonnet or Codex, `.claude/scripts/codex-agent.sh pick` chooses;
-  say which you got. Codex runs go through that script (`AGENTS.md` "Codex agents").
-- No `model` argument: the agent file pins it, and the hook refuses one. Never `general-purpose` or a fork for task
-  work.
+1. Call `orchestrator_capabilities` before the first delegation in the thread and reuse its result as the runtime
+   directs. Require `canRunChildTask` and, across providers, `canRunCrossProviderChildTask`. Exclude instances known
+   to be out of usage. Capability flags establish launch eligibility. If T3 Code has no quota signal, usage is unknown
+   until a launch reports a limit. Include Claude automatically whenever discovery reports an eligible Claude instance.
+   If the user changes provider settings, start selection with capabilities from the updated environment when
+   the runtime permits a refresh. Honor explicit provider, model and effort requests and report unavailable targets.
+2. Decide which families can cover the scope using their advertised models. Pass the eligible families to
+   `.claude/scripts/codex-agent.sh pick`. Normalize driver `claudeAgent` to `claude`. Use `codex` and `antigravity`
+   for their corresponding drivers. The picker gives each family one entry even when several instances qualify.
+3. After the draw, choose the exact model and advertised effort for the work. Use the most capable matching model
+   available in that family where the work demands it.
+
+   | Work | Codex | Antigravity | Claude |
+   | --- | --- | --- | --- |
+   | Coding from a clear example, bounded lookups | Sol | Neon | Sonnet |
+   | Orchestration, independent validation, coding without an example or direction | Astra | Opus if advertised | Opus |
+   | Large orchestration or open-ended research | Astra | | Fable |
+
+   Prefer medium effort for example-led work, high for hard implementation and independent validation, and xhigh
+   for large orchestration or research. Use the closest supported setting when the preferred one is missing. A
+   focused three.js port or reverse-engineering task with a known evidence path can use the first row. Unresolved
+   engine behavior or broad evidence synthesis can call for the higher rows.
+
+4. Say which provider and model you selected. Call `delegate_task` with `target.providerInstanceId`, `target.model`
+   and the advertised effort option in `target.options`. Use the role instructions for `re-explorer` (read-only
+   lookups), `re-analyst` (focused analysis and ports), or `re-architect` (architecture and fresh validation) in the
+   brief. Follow the runtime's continuation instructions. On a quota error, exclude the affected instance and redraw
+   from the remaining eligible families for automatic routing. Report an unavailable explicitly requested target.
+   If no eligible family remains, report the blocker.
+
+[T3 Code capability discovery and delegation](https://github.com/pingdotgg/t3code/blob/main/docs/orchestration-v2/orchestrator-mcp-server.md#tool-surface)
+
 - Two workers whose checks read the same frames (Classic, MVP) run their full suites one after the other.
 - Briefs: [`references/briefs.md`](references/briefs.md). At most 25 lines, paths and never pasted contents. Name
   the spec or ADR the work follows (`pnpm --filter @botzin/doc-links start refs <path>` finds it), so the worker
   cites it in code and updates it when the change touches covered code.
-- When a worker's job ended and it did not react, wake it with SendMessage.
 - Record who did each attempt ("main loop" or the agent and model) in its Attempt log entry, so the session can
   measure which kind of work does better in the main loop and move one kind at a time.
 
@@ -95,8 +118,7 @@ The main session's cache lives an hour; subagents get five minutes. A cache hit 
 
 - Keep the model, effort, fast mode and tool set the same for the whole session. Changing any of them recomputes
   everything.
-- Edits to `AGENTS.md` apply only after `/clear`, `/compact` or a restart; tell running workers by SendMessage.
-- Continue a worker with SendMessage rather than a fresh agent: it reuses the cache its last run warmed.
+- Reload the session instructions after editing `AGENTS.md`. Use the updated instructions in subsequent briefs.
 - Briefs open with the same fixed block ([`references/briefs.md`](references/briefs.md)), so agents briefed in the
   same turn share a prefix.
 - Token rules from the prompt: `rg`, `sed -n` ranges and `tooling/` tools over whole files; large outputs to files.
