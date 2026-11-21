@@ -97,6 +97,10 @@ export const createLightShafts = (
   const shadowStrength = uniform(tuning.shadowStrength);
   const sunScatter = uniform(tuning.sunScatter);
   const beamAnisotropy = uniform(tuning.beamAnisotropy);
+  const beamMedium = uniform(tuning.beamMedium);
+  const beamScatter = uniform(tuning.beamScatter);
+  const beamLobe = uniform(tuning.beamLobe);
+  const beamReach = uniform(tuning.shadowRange);
   const jitter = uniform(0);
   const texel = uniform(new Vector2(1, 1));
   const toSun = uniform(new Vector3(0, 1, 0));
@@ -131,6 +135,9 @@ export const createLightShafts = (
       // The in-scatter weight of the shadowed steps: the share of the fog's light the casters take away.
       const shadowed = float(0).toVar();
       const transmittance = float(1).toVar();
+      // The shaft medium's lit path (`volumetrics.beamMedium`, T-450 fix wave): optically thin, so its in-scatter is its
+      // density times the lit length, through the map fog's transmittance.
+      const beamLit = float(0).toVar();
 
       Loop(
         { condition: '<', end: stepCount, start: int(0), type: 'int' },
@@ -160,12 +167,24 @@ export const createLightShafts = (
 
           illumination.addAssign(visible.mul(weight));
           shadowed.addAssign(float(1).sub(visible).mul(weight));
+          beamLit.addAssign(
+            visible
+              .mul(transmittance)
+              .mul(step)
+              .mul(
+                beamMedium.mul(
+                  float(1).sub(
+                    t.sub(beamReach.mul(0.7)).div(beamReach.mul(0.3)).clamp(0, 1)
+                  )
+                )
+              )
+          );
           transmittance.mulAssign(keep);
         }
       );
 
       // The march's length (km) rides along for the depth-aware blur.
-      return vec4(illumination, shadowed, length.mul(0.001), 1);
+      return vec4(illumination, shadowed, length.mul(0.001), beamLit);
     })();
 
   /**
@@ -189,7 +208,7 @@ export const createLightShafts = (
       const centre = min(toDepth, range).mul(0.001);
       // A 3x3 tent over the mask's texels, each tap weighted by how close its march length is to this pixel's: the
       // jitter's blur that stops at depth edges (volumetrics.md, step 4: bilateral blur, depth-aware composite).
-      const sum = vec2(0).toVar();
+      const sum = vec3(0).toVar();
       const total = float(0).toVar();
 
       for (const [dx, dy, w] of TAPS) {
@@ -198,7 +217,7 @@ export const createLightShafts = (
           tap.z.sub(centre).abs().div(centre.mul(0.08).add(0.002)).negate()
         ).mul(w);
 
-        sum.addAssign(tap.xy.mul(close));
+        sum.addAssign(tap.xyw.mul(close));
         total.addAssign(close);
       }
 
@@ -225,9 +244,16 @@ export const createLightShafts = (
               .mul(float(1).sub(shadowAmbient))
               .add(sunTerm.mul(shadowStrength));
       const lit = min(sampled.x, maxDensity);
+      // The shaft medium's beams: the sun through the beam lobe on its lit path (nothing where the casters shade it).
+      const beams = sunColour
+        .mul(phaseNode(mu, beamLobe))
+        .mul(beamScatter)
+        .mul(sampled.z);
       const shafted = vec4(
         max(
-          colour.rgb.add(gain.mul(lit).sub(loss.mul(sampled.y)).mul(density)),
+          colour.rgb.add(
+            gain.mul(lit).sub(loss.mul(sampled.y)).add(beams).mul(density)
+          ),
           vec3(0)
         ),
         colour.a
@@ -292,6 +318,10 @@ export const createLightShafts = (
       shadowStrength.value = tuning.shadowStrength;
       sunScatter.value = tuning.sunScatter;
       beamAnisotropy.value = tuning.beamAnisotropy;
+      beamMedium.value = tuning.beamMedium;
+      beamScatter.value = tuning.beamScatter;
+      beamLobe.value = tuning.beamLobe;
+      beamReach.value = tuning.shadowRange;
       jitter.value = goldenJitter(frameIndex);
       toSun.value.copy(sun.position).normalize();
       renderer.getDrawingBufferSize(size);

@@ -52,9 +52,16 @@ export type LensStage = {
 export const LENS_ORDER = { dof: 1, lens: 10, motionBlur: 2 } as const;
 
 /** The render targets each depth-of-field node owns (r187 node sources), besides any input copy. */
+/**
+ * The view depths, as shares of the camera's far plane, over which a pixel turns from scene to sky for the bokeh depth of
+ * field (the cleared depth reads the far plane; T-450 fix wave).
+ */
+export const SKY_DEPTH_SHARE = [0.98, 0.995] as const;
+
 export const DOF_TARGETS = {
-  // `DepthOfFieldNode` `_CoCRT`, `_CoCBlurredRT`, `_blur64RT`, `_blur16NearRT`, `_blur16FarRT`, `_compositeRT`.
-  bokeh: 6,
+  // `DepthOfFieldNode` `_CoCRT`, `_CoCBlurredRT`, `_blur64RT`, `_blur16NearRT`, `_blur16FarRT`, `_compositeRT`, plus the
+  // sky's `GaussianBlurNode` `_horizontalRT`, `_verticalRT` (T-450 fix wave).
+  bokeh: 8,
   // `GaussianBlurNode` `_horizontalRT`, `_verticalRT`.
   gaussian: 2
 } as const;
@@ -182,16 +189,36 @@ export const createDofStage = (
       const bokehScale = uniform(lensParams.dofBokehScale).onFrameUpdate(
         () => lensParams.dofBokehScale
       );
+      // The sky and its clouds are at infinity (the cleared depth, view Z = -far): r187's bokeh gathers their bright
+      // patches into its kernel's shape at full CoC (pill-shaped clouds on world_4 at `ultra`, T-450 final validator).
+      // They leave the bokeh (CoC 0 there) and take the half-size Gaussian instead, which keeps them soft and shapeless.
+      const sky = smoothstep(
+        far.mul(SKY_DEPTH_SHARE[0]),
+        far.mul(SKY_DEPTH_SHARE[1]),
+        (context.viewZ() as Node<'float'>).negate()
+      );
       const node = dof(
         input,
-        band.negate(),
+        band.mul(float(1).sub(sky)).negate(),
         0,
         1,
         bokehScale
       );
 
       node.name = 'dof';
-      owned.push({ part: node, targets: DOF_TARGETS.bokeh });
+      owned.push({ part: node, targets: DOF_TARGETS.bokeh - DOF_TARGETS.gaussian });
+
+      const skyRadius = uniform(lensParams.dofRadius).onFrameUpdate(
+        () => lensParams.dofRadius
+      );
+      // A quarter of the output size: the sky is smooth (about 0.3 GPU ms at 2560x1440 at half or a quarter, its
+      // horizontal pass reads the full-size input; T-450 fix wave, `work/t-450/fix-a/w3-w4-dof2`).
+      const skyBlur = gaussianBlur(input, skyRadius, 4, {
+        resolutionScale: setup.scale / 4
+      });
+
+      skyBlur.name = 'dof: sky';
+      owned.push({ part: skyBlur, targets: DOF_TARGETS.gaussian });
 
       // The near field's CoC blur (`DepthOfFieldNode.js:199`, a Gaussian at the CoC's full size) only feeds the blur-size
       // `_CoCBlurredRT`, so it runs at that size too: 0.6 ms at 2560x1440 at full size (T-457 attempt 2).
@@ -219,7 +246,11 @@ export const createDofStage = (
         };
       }
 
-      return node;
+      return mix(
+        node as unknown as Node<'vec4'>,
+        skyBlur,
+        sky.mul(smoothstep(0, 1, band.abs()))
+      );
     }),
     /** The technique and its scale. */
     describe: () => ({ kind: setup.kind, scale: setup.scale }),

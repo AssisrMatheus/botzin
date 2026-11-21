@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { parseDevCamera } from '../../../renderer/dev-camera.ts';
-import { poseText, SINK_POSES, sinkLayout } from './poses.ts';
+import { poseText, SINK_POSES, sinkLayout, sunwardEye } from './poses.ts';
 
 /** A flat ground at z = 10 everywhere. */
 const flat = () => 10;
@@ -81,5 +81,42 @@ describe('the sink layout', () => {
     expect(layout.explosion[2]).toBe(5);
     expect(poseText([-0.001, 0, 0], [1, 1, 1])).toBe('0.00,0.00,0.00;1.00,1.00,1.00;90h');
     expect(Object.values(layout.poses).join(' ')).not.toContain('-0.00');
+  });
+});
+
+describe('the sunward pose (T-450 fix wave)', () => {
+  // spec: docs/specs/game/scenes/validation.md#the-kitchen-sink-scene
+  test('stands on the far side of the caster from the sun, where the line to the sun crosses it at 0.6 of its height', () => {
+    /**
+     *
+     */
+    /** Flat ground at 0 m. */
+    const flat = () => 0;
+    const caster = { base: 0, centre: [0, 0] as const, height: 20, name: 'rib' };
+    const { eye, pitch, toward } = sunwardEye([50, 50, 0], flat, 0, 30, caster);
+    const back = (20 * 0.6 - 1.8) / Math.tan((30 * Math.PI) / 180);
+
+    // Sun due north (azimuth 0): the eye is south of the caster and stepped 0.3 of the distance across, at 1.8 m.
+    expect(toward[0]).toBeCloseTo(0, 6);
+    expect(toward[1]).toBeCloseTo(1, 6);
+    expect(eye[1]).toBeCloseTo(-back, 6);
+    expect(Math.abs(eye[0])).toBeCloseTo(back * 0.3, 6);
+    expect(eye[2]).toBeCloseTo(1.8, 6);
+    expect(pitch).toBeCloseTo((18 * Math.PI) / 180, 6);
+  });
+
+  test('without a caster, 12 m on the far side of the bot from the sun; a sun past 90 degrees is seen the other way', () => {
+    /**
+     *
+     */
+    /** Flat ground at 0 m. */
+    const flat = () => 0;
+
+    expect(sunwardEye([0, 0, 0], flat, 0, 25).eye).toEqual([
+      expect.closeTo(0, 6),
+      expect.closeTo(-12, 6),
+      expect.closeTo(1.8, 6)
+    ]);
+    expect(sunwardEye([0, 0, 0], flat, 0, 170).toward[1]).toBeCloseTo(-1, 6);
   });
 });

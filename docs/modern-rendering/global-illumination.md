@@ -633,6 +633,24 @@ per channel ([`ambient-occlusion.md`](ambient-occlusion.md#as-built-t-458)); a T
 (the method form is `mixElement`), so the port writes `mix( a, b, t )`; `three-mesh-bvh` 0.9.18's `.d.ts` omits
 `rayStruct` and `wgslTagFn`, which its `webgpu` entry exports.
 
+### AO on the sun and the sky's lower half (T-450 fix wave, 2026-11-21)
+
+- **AO micro-shadow.** Screen-space AO also bounds the sun term: `getShadow` takes `saturate( NoL / sqrt( 1 - ao ) )`
+  (Filament's `computeMicroShadowing`, after Chan 2018), blended in by `ambient.aoDirect` (1). The AO's visibility is
+  read as a cone of open directions around the normal; the sun lower over the surface than the cone is hidden. Since
+  T-467 cut the ambient to 0.3 of the mission level, AO on the ambient alone moved the prop's base by about 1 %; with the
+  micro-shadow the `ambient` scene's contact reads 8.1 % (GTAO) and 6.3 % (SSAO) against open ground
+  (`work/t-450/fix-a/w3-t458-final-*`).
+- **Why the two AO modes read the same.** `DEFAULT_AMBIENT_TUNING` (the record the controller starts from) kept
+  `aoIntensity` 1 after T-467 raised the lever to 2, so a page that never reset its levers drew half the AO the levers
+  reported, and at a sun-lit contact point the AO's share of the luma rounded to the same 8-bit step in both modes. The
+  record is now the levers' own defaults.
+- **The static sun shadow inside the cascades** fades in only across their end (95 % to 110 % of `shadows.distance`):
+  under the `min` its texels drew a saw-tooth over the cascades' edges (`lighting-shadows.md`).
+- **The sky SH's lower half.** The `ambient` scene's check reads the sky SH the ambient reads (with Clouds above
+  `classic`) and holds a down-facing normal's irradiance to 0.15 to 0.6 of an up-facing one's (0.26 and 0.28 measured;
+  the sky's own lower half there, the validator's mutation M10, reads 0.004 and fails).
+
 ## Probe GI as built (T-464)
 
 Built by T-464 on GI quality `high` and `ultra` ([ADR 0054](../adr/0054-probe-gi-storage-and-gather.md): SH9 irradiance on

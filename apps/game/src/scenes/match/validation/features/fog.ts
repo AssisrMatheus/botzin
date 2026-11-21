@@ -50,12 +50,13 @@ const CHECK_WIDTH = 960;
 const PROBE_TOLERANCE = 4;
 
 /**
- * The fog volume's probes (T-462): its cells are metres deep at these distances and half floats, so it is held to a
- * fine CPU march (64 steps) within 8 levels; frames drawn first so the 0.95 history settles (0.95^60 < 5 %).
+ * The fog volume's probes (T-462) are held to the same tolerance and rules as the march's (the final validator ruled the
+ * looser 8-level bound and the one-slice bracket weak, T-450 fix wave), against a fine CPU march (64 steps) of a fully
+ * lit volume; frames drawn first so the 0.95 history settles: 120 frames, 0.95^120 = 0.2 % of the state before the check
+ * (60 left 4.6 %, which read 11 levels on swamp's high row at `ultra`, `work/t-450/fix-a/w3-fog-swamp`).
  */
-const VOLUME_TOLERANCE = 8;
 const VOLUME_REFERENCE_STEPS = 64;
-const VOLUME_SETTLE_FRAMES = 60;
+const VOLUME_SETTLE_FRAMES = 120;
 
 /** The ground's height (Torque z) at Torque y: the plateau, a straight drop, the valley floor at 0. */
 const groundHeight = (y: number) =>
@@ -218,7 +219,8 @@ export const feature: FeatureDefinition = {
         const height = Math.round(width / camera.aspect);
         // `high` and `ultra` read the fog volume (T-462): its reference is the CPU march of a fully lit volume
         // (`evaluateVolumeLit`), so the check forces the volumetric shadow map lit, turns the drifting noise off and lets
-        // the history settle over real frames first, with the beam medium off (the reference has no air); it restores
+        // the history settle over real frames first, with the beam media off (`airDensity`, `beamMedium`: the reference
+        // has no air); it restores
         // them after.
         const volume = drawn.evaluator === 'volume';
         const kept = { ...volumetricTuning };
@@ -227,6 +229,7 @@ export const feature: FeatureDefinition = {
           volumetricTuning.forceLit = true;
           volumetricTuning.noiseAmount = 0;
           volumetricTuning.airDensity = 0;
+          volumetricTuning.beamMedium = 0;
           for (let index = 0; index < VOLUME_SETTLE_FRAMES; index += 1) {
             await new Promise((resolve) => requestAnimationFrame(resolve));
           }
@@ -296,49 +299,6 @@ export const feature: FeatureDefinition = {
               Math.abs(value - (measured[channel] ?? 0))
             )
           );
-          // The volume resolves a layer's hard start only to its slice (T-462): a probe also passes when it lies
-          // between the reference one slice nearer and one slice farther (`bracket`), each channel within the tolerance.
-          const bracket = volume
-            ? (() => {
-                const grid = stack.pipeline.volumetrics.describe().volume?.grid;
-                const slices = grid?.[2] ?? 64;
-                const reach =
-                  volumetricTuning.range > 0
-                    ? volumetricTuning.range
-                    : look.range;
-                const s = slices * Math.cbrt(t / reach);
-                const slice =
-                  reach * (((s + 1) / slices) ** 3 - (s / slices) ** 3);
-                const ends = [t - slice, t + slice].map((at) =>
-                  evaluateVolumeLit(
-                    layers,
-                    eye,
-                    d,
-                    Math.max(at, 0),
-                    look.range,
-                    sun,
-                    {
-                      anisotropy: volumetricTuning.beamAnisotropy,
-                      scatter: volumetricTuning.sunScatter
-                    },
-                    VOLUME_REFERENCE_STEPS
-                  ).inscatter.map((value) =>
-                    Math.round(Math.min(1, linearToSrgb(value)) * 255)
-                  )
-                );
-
-                return [0, 1, 2].every((channel) => {
-                  const a = ends[0]?.[channel] ?? 0;
-                  const b = ends[1]?.[channel] ?? 0;
-                  const m = measured[channel] ?? 0;
-
-                  return (
-                    m >= Math.min(a, b) - VOLUME_TOLERANCE &&
-                    m <= Math.max(a, b) + VOLUME_TOLERANCE
-                  );
-                });
-              })()
-            : false;
 
           return {
             distance: probe.distance,
@@ -346,8 +306,7 @@ export const feature: FeatureDefinition = {
             fraction: 1 - fog.transmittance,
             height: probe.height,
             measured,
-            ok:
-              worst <= (volume ? VOLUME_TOLERANCE : PROBE_TOLERANCE) || bracket,
+            ok: worst <= PROBE_TOLERANCE,
             pixel: [Math.round(x), Math.round(y)],
             worst
           };
@@ -401,9 +360,7 @@ export const feature: FeatureDefinition = {
           pass:
             results.every((result) => result.ok) &&
             growsWithDistance &&
-            // The volume's beams vary the colour with the angle to the sun, so a farther probe may read darker; its
-            // probes are held to the reference instead (T-462).
-            (volume || measuredGrows) &&
+            measuredGrows &&
             (!heightTerm || thinnerHigh),
           probes: results,
           size: [width, height],
