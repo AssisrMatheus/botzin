@@ -176,8 +176,8 @@ bit as before. The scene's own group `sink` holds `sink.pose` (a pose name, or `
 `sink.explode` and `sink.strike`: flags that read `false`, and writing `true` fires once.
 
 **The static weapon effects** (T-463, owner 2026-11-20, `scenes/match/validation/sink-fx.ts`): every sink holds a
-projectile in space 4 m to the bot's right and 2.5 m up, flying in place along the layout's `flight` (across the `fx`
-pose's view), and replays an explosion on the ground beside it on a loop. Both go through the match's own paths: the
+projectile in space 5 m to one side of the bot and 2.5 m up, flying in place at 10 m/s along the layout's `flight`
+(towards the bot, so its trail streams away and stays short), and replays an explosion on the ground beside it on a loop. Both go through the match's own paths: the
 projectile is one more entity of the still snapshot (`still-sim.ts` `setExtraEntities`), so the driver draws its shape
 (SingleCannon) or ball (another weapon) and submits its light, and the effects' triggers start and feed its trail from
 the snapshots the sink hands them every 32 ms of render time; the explosion is the tick event an impact raises
@@ -185,7 +185,7 @@ the snapshots the sink hands them every 32 ms of render time; the explosion is t
 `sink.projectile` and `sink.explosion` (on or off), `sink.weapon` (any of the 28 weapons of the original's datablocks;
 the bot's mounted weapon by default), `sink.explosionPeriod` (seconds per loop, 3) and `sink.explosionPhase` (-1 runs;
 0 to 1 replays the explosion and steps every effect to that share of the period, then holds the effects' frame clock
-for a capture). The `fx` pose frames both and is one of the harness's sink poses.
+for a capture). The `fx` pose frames both, the projectile on the left, the explosion on the right and the bot between them, and is one of the harness's sink poses.
 
 ## Measurement
 
@@ -228,6 +228,17 @@ cloud-shadow ratio pooled over the nine ground patches, the horizon band against
 `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
 
+Under `--mixes` on a sink, every mix whose Shadow quality builds a sun shadow also runs the sink's sun-shadow guard
+(`sink.shadowCheck()`, `validation/shadow-probe.ts`; T-450 wave-B shadow fix). The sun is set through the `sky`
+levers (`elevationOffset`, `azimuthOffset`, put back after) to 45, 60 and 75 degrees at the mission's azimuth and at
+120 and 240 degrees from it, nine readings of which the darkest counts: the missions' low suns, and a ridge on one side,
+can leave the ground around the bot unlit with or without a caster (an elevation past 90, swamp's 170, is reached
+from the far side). For each, the camera looks down at the bot from across the sun's direction and the frame is read
+with the bots shown and again with their materials hidden (the match's driver sets the holders' own visibility every
+frame); within 4 m of the drawn bot's feet, off its own pixels, the darkest ratio of the two is the bot's shadow. The
+scene fails when it is above 0.8 (the bot casts no shadow that reads); `shadow.<mix>.json` and `shadow.<mix>.png` (the
+check's own view) are kept.
+
 Every scene also keeps its page's console (T-450 wave-B fix, `modern-console.ts`): after the scene, `agent-browser console
 --json` and `errors --json` go to `<scene>/console.json` with the problems found, and one verdict fails the scene on any
 console `error` (three.js reports an uncaptured WebGPU error as one: `WebGPURenderer: Uncaptured WebGPU
@@ -236,7 +247,10 @@ harness logs `modern-harness: mix <name>` into the page console before each mix,
 marker (`[mix r+traa] error: ...`).
 
 `--mixes 'name=<json>|name=<json>'` (T-456) runs several settings mixes in one page instead of the pose and trigger
-flow: each mix is set over all-classic (a `"levers"` key goes to `levers.setMany`), `--mix-settle` frames are drawn
+flow: each mix starts from the lever defaults (`levers.reset`, T-467: a mix never inherits the one before it) and is set
+over all-classic (a `"levers"` key goes to `levers.setMany`); the harness waits for the Modern lighting to settle (the
+ambient's BVH built, its rebake scheduler idle with nothing pending, the probe GI baked: `LIGHTING_SETTLED`, T-467; at
+once in Classic), as it also does after each pose of the pose flow, then `--mix-settle` frames are drawn
 (default 64, so a temporal history converges), each pose is taken as `<pose>.<mix>.png` with the edge measure
 (`edgeStats`: pixels whose luma step to the right or lower neighbour is above 150 of 255, a full jump an anti-aliased
 edge spreads over two or more pixels), then `perf.<mix>.json`; a mix with `limitFps` is judged by its fps (within 5 %
@@ -277,5 +291,6 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 - `apps/game/e2e/modern.ts` the harness
 - `apps/game/e2e/modern-frames.ts` the harness's frame numbers
 - `apps/game/e2e/modern-console.ts` the harness's console check (T-450 wave-B fix)
+- `apps/game/src/scenes/match/validation/shadow-probe.ts` the sink's sun-shadow guard points (T-450 wave-B shadow fix)
 - `apps/game/src/scenes/match/validation/scene-stats.ts` the scene's HUD-free frame numbers (T-450 wave-B fix)
 - `apps/game/e2e/modern-variants.ts` the harness's variants (T-457)

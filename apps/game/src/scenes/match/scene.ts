@@ -33,6 +33,7 @@ import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { ADDITIVE_LAYER } from '../../render-kit/stack/features/additive-pass.ts';
 import { markSelfLit } from '../../render-kit/stack/features/emissive/emissive-output.ts';
 import { bindGraphicsLevers } from '../../render-kit/stack/graphics-levers.ts';
+import { selectMapLook } from '../../render-kit/stack/modern-look.ts';
 import { fluidRegion } from '../../render-kit/world/water-depth.ts';
 import { cameraParams } from '../../renderer/camera-params.ts';
 import { bindRenderer } from '../../renderer/renderer-binding.ts';
@@ -285,6 +286,8 @@ export const composeMatch = async (
 
   // The content, the simulation module, the terrain and the shapes, each fetched once (`sim-files.ts`).
   const files = await modules.loadSimFiles(map, data.params.versions.sim);
+  // T-467: the map's Modern look row, before the world and its lighting are built (Classic never reads it).
+  selectMapLook(map);
 
   if (files instanceof Error) return fail(files);
 

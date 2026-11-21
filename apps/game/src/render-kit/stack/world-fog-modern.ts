@@ -5,6 +5,7 @@
 // spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
 import type { FogSky } from './world-fog.ts';
 
+import { activeLook } from './modern-look.ts';
 import { createLayerFogUniforms } from './world-fog-layers-node.ts';
 import {
   type FogLayerTuning,
@@ -39,7 +40,7 @@ export const createModernFog = (sky: FogSky) => {
   let submerged = false;
   // The sky's horizon tint (T-460): 1 unless the Modern sky reports a lever-moved sun.
   let skyTint: Rgb = [1, 1, 1];
-  let look: FogLook = seedFogLook(sky);
+  let look: FogLook = seedFogLook(sky, { look: activeLook.fog });
   /** Reseeds from the mission values, applies the tuning and writes the active list into the uniforms. */
   const apply = () => {
     look = tuneFogLook(
@@ -52,7 +53,7 @@ export const createModernFog = (sky: FogSky) => {
             : { fogVolumes: sky.fogVolumes }),
           visibleDistance: mission.visibleDistance
         },
-        { skyAffect: tuning.skyAffect }
+        { look: activeLook.fog, skyAffect: tuning.skyAffect }
       ),
       rainGain === 0
         ? tuning
@@ -63,9 +64,19 @@ export const createModernFog = (sky: FogSky) => {
     uniforms.skyAffect.value = look.skyAffect;
     uniforms.horizonBlend.value = tuning.horizonBlend;
     uniforms.setMarchSteps(tuning.marchSteps);
+    lookVersion = activeLook.version;
   };
+  /** The `activeLook.version` the layers were seeded from (T-467). */
+  let lookVersion = -1;
 
   apply();
+  // T-467: a `look` lever (or a map's look) moved: reseed once, on the frame that draws the fog (two compares, nothing
+  // allocated otherwise; the uniform's value is the one `apply` wrote).
+  uniforms.skyAffect.onFrameUpdate(() => {
+    if (activeLook.version !== lookVersion) apply();
+
+    return look.skyAffect;
+  });
 
   return {
     /** The layer slots a node must unroll so the map's list and the underwater list both fit without a rebuild. */

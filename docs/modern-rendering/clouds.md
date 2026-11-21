@@ -1061,6 +1061,51 @@ match's sun, and the High and Ultra sun-space map is baked for it at load
 stop-gap that darkens the baked terrain by `mix( 1, ambientShare, 1 - T )` was considered and rejected: it changes a
 Classic-owned material and approximates a term the lightmap does not separate.
 
+#### Ground cloud shadows
+
+T-467 (owner, 2026-11-21: "Clouds should never put the whole map in shadow, even on ultra. If so, we must fake floor
+cloud shapes that follow the sky clouds' shapes, speed and direction"). It was happening: a Beer transmittance through
+the layer went to 0 under any cloud at the maps' low suns (iceland 15, swamp 10 degrees), and at their coverages (0.75,
+0.8) the whole playfield sat in cloud shadow, so the bot's own sun shadow vanished (the shadow guard's shadowed / lit
+0.93 on iceland, 0.36 to 0.41 with the clouds off).
+
+**How shipped engines do it.** The ground's cloud shadow is a light function or light cookie: a cloud mask projected
+along the sun and scrolled with the clouds, multiplied into the directional light, with an explicit strength. Unreal's
+light functions "project the shadows of moving clouds across a level"
+([light functions](https://dev.epicgames.com/documentation/en-us/unreal-engine/using-light-functions-in-unreal-engine)),
+and its directional light carries `cloud_shadow_on_surface_strength` and `cloud_shadow_strength` over the volumetric
+clouds' shadow map ([directional lights](https://dev.epicgames.com/documentation/en-us/unreal-engine/directional-lights-in-unreal-engine),
+[volumetric clouds](https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-cloud-component-in-unreal-engine));
+users who saw "the landscape black" with cloud shadows on lower that strength to about 0.5
+([forum](https://forums.unrealengine.com/t/enabling-cloud-shadows-volumetric-clouds-makes-the-landscape-look-black/477857)).
+HDRP's cloud layer builds its shadow texture and assigns it as the main light's cookie, with a `shadowMultiplier`
+opacity ([cloud layer](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@16.0/manual/cloud-layer-volume-override-reference.html)).
+Stylised top-down games pan a mask texture in world space and set coverage by offsetting its threshold
+([Unreal forum](https://forums.unrealengine.com/t/fake-shadows-from-clouds-on-top-down-terrain-on-mobile-how/68693),
+[Godot forum](https://forum.godotengine.org/t/how-to-make-texture-stretch-in-direction-of-light/138203)).
+
+**What the port does** (`clouds-dome.ts` `cloudShadowNode`, `clouds-params.ts` `groundShadowEdge`): the same light
+function at every Clouds level. The mask is the sky's own cloud map read at the sun-projected point through the sky's
+two-phase scroll, so the patches have the visible clouds' shapes and drift with their wind direction and speed. Its
+threshold is decoupled from the sky's coverage by an authored curve: the shaded share of the ground is
+`min( shadowShareMax, shadowShareSlope x coverage )` (coverage 0 shades nothing, 0.5 shades 0.3, full cover shades
+0.5), and the density threshold that leaves that share is `1 - share / coverage` (the map's density taken as spread
+evenly inside the clouds). The edge is soft over `shadowSoftness` of density, and a patch takes at most
+`shadowStrength` 0.55 of the sun, so shaded ground still shows the objects' own sun shadows. An overcast map reads as
+a dimmer, more diffuse sun through its look row (`modern-look.ts`: swamp's `sunGain` 1.1 and `cloudLight` 0.45), not
+a black-out. The fog volume's cells keep the slab's shadow at Ultra.
+
+| Lever                    | Default | Meaning                                                                 |
+| ------------------------ | ------- | ----------------------------------------------------------------------- |
+| `clouds.shadowShareMax`  | 0.5     | the most of the ground a cloud shadow covers, whatever the coverage     |
+| `clouds.shadowShareSlope`| 0.6     | the ground's shaded share per unit of coverage, below the cap           |
+| `clouds.shadowSoftness`  | 0.15    | half the edge width, in cloud-map density                               |
+| `clouds.shadowStrength`  | 0.55    | the most of the sun a patch removes (was 0.75)                          |
+
+Check: `clouds-params.test.ts` (every coverage 0 to 1 and every map's keeps at least 40 % of the ground sunlit; a
+shadow never takes the whole sun). Not built: a frame check that two frames seconds apart shift by wind x dt (the mask
+reads the sky's own scroll uniforms, so it moves with them by construction).
+
 ### 9. The sky cube feed
 
 The sky cube is a shared resource of the reflections and GI pages, created by M-08 (64 to 128 per face, half float,

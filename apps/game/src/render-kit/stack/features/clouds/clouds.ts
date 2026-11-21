@@ -26,6 +26,7 @@ import {
 import type { LightingContribution } from '../../lighting-contributions.ts';
 import type { LightingDesc } from '../../scene-lighting.ts';
 
+import { activeLook } from '../../modern-look.ts';
 import { skyLookParams } from '../../sky-look.ts';
 import {
   type MutableSkyBans,
@@ -52,6 +53,7 @@ import {
 import {
   type CloudsParams,
   cloudsTuning,
+  groundShadowEdge,
   mapCoverage,
   TILE_METRES
 } from './clouds-params.ts';
@@ -198,7 +200,9 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     noise === undefined
       ? cloudShadowNode(bake.cloudMap, u, point)
       : slabShadowNode(bake.cloudMap, noise.volume, u, point);
-  const shadow = shadowAt(positionWorld);
+  // T-467: the ground takes the layer map's light-function mask at every level (the slab's at Ultra too), so the ground
+  // looks alike across levels; the fog volume's cells keep `shadowAt`.
+  const shadow = cloudShadowNode(bake.cloudMap, u, positionWorld);
   // The sky cube (clouds.md section 9): the sky and the clouds, one face a frame; no PMREM, a box-filtered mip chain.
   const cube = new CubeRenderTarget(params.cubeSize, {
     generateMipmaps: true,
@@ -347,20 +351,23 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
 
   /** Reads the live levers into the uniforms (field stores; a changed value only). */
   const writeLevers = () => {
-    u.ambientGain.value = cloudsTuning.ambientGain;
+    // T-467: the map look's cloud light (a storm's dark undersides) scales both gains.
+    u.ambientGain.value = cloudsTuning.ambientGain * activeLook.cloudLight;
     u.base.value = cloudsTuning.base;
     u.flash.value = cloudsTuning.flash;
     u.g0.value = cloudsTuning.phaseG0;
     u.g1.value = cloudsTuning.phaseG1;
     u.phaseMix.value = cloudsTuning.phaseMix;
     u.shadowStrength.value = cloudsTuning.shadowStrength;
+    u.shadowEdge.value = groundShadowEdge(bakedCoverage, cloudsTuning);
+    u.shadowSoftness.value = cloudsTuning.shadowSoftness;
     u.sigma.value = cloudsTuning.density * 0.01;
     u.skyAffect.value = cloudsTuning.skyAffect;
     u.steps.value =
       current.kind === 'layer-march'
         ? cloudsTuning.steps
         : cloudsTuning.steps * 2;
-    u.sunGain.value = cloudsTuning.sunGain;
+    u.sunGain.value = cloudsTuning.sunGain * activeLook.cloudLight;
     u.thickness.value = cloudsTuning.thickness;
   };
 

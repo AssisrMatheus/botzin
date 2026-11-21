@@ -54,7 +54,7 @@ import type * as BakesModule from './ambient-bakes.ts';
 import type * as ProbeBakesModule from './probe-gi-bakes.ts';
 import type * as BvhModule from './static-bvh.ts';
 
-import { modernLookParams } from '../modern-look.ts';
+import { activeLook } from '../modern-look.ts';
 import { createAmbientGrid, type TerrainBlock } from './ambient-grid.ts';
 import {
   type AmbientSetup,
@@ -258,8 +258,16 @@ export const createAmbient = (context: AmbientContext) => {
    * also scales the interim hemisphere; the probes' sun bounce is not scaled by it.
    */
   // spec: docs/modern-rendering/reference-frame.md#look-calibration
-  const skyLevel = () => tuning.intensity * modernLookParams.ambient;
+  const skyLevel = () => tuning.intensity * activeLook.ambient;
   const intensity = uniform(skyLevel());
+  // T-467: the anchor's hue mix and the ground bounce of the map's look (`MAP_LOOKS`), read each frame.
+  const ambientHue = uniform(activeLook.ambientHue).onFrameUpdate(
+    () => activeLook.ambientHue
+  );
+  const groundBounceValue = new Vector3();
+  const groundBounce = uniform(groundBounceValue).onFrameUpdate(() =>
+    groundBounceValue.set(...activeLook.groundBounce)
+  );
   const bend = uniform(0);
   const shShown = new Float64Array(27);
   const shPrevious = new Float64Array(27);
@@ -303,8 +311,8 @@ export const createAmbient = (context: AmbientContext) => {
   /** The last lighting seen, to turn a lever's change into an event (6 compares a frame, nothing allocated). */
   const seen = {
     ambient: new Vector3(-1, -1, -1),
-    /** The Modern look's ambient level (T-467): a change is an `AmbientLook` event, as the `ambient` levers' are. */
-    lookAmbient: -1,
+    /** The Modern look's version (T-467): a change is an `AmbientLook` event, as the `ambient` levers' are. */
+    lookVersion: -1,
     /** The sky SH projections seen (`skyShRuns`): a new one is a `SkyLook` event. */
     skyShRuns: 0,
     sun: new Vector3(),
@@ -543,7 +551,14 @@ export const createAmbient = (context: AmbientContext) => {
         return max(vec3(0), sum);
       };
       const up = at(float(0), float(1), float(0));
-      const level = hemiSky.div(max(up, vec3(1e-4)));
+      // T-467: per channel the anchor greys the sky to the mission ambient's hue; by luminance it keeps the sky's own
+      // (the shade's cool fill); `ambientHue` mixes the two.
+      const luma = vec3(0.2126, 0.7152, 0.0722);
+      const level = mix(
+        hemiSky.div(max(up, vec3(1e-4))),
+        vec3(dot(hemiSky, luma).div(max(dot(up, luma), 1e-4))),
+        ambientHue
+      );
 
       if (setup?.model === 'hemisphere') {
         const down = at(float(0), float(-1), float(0));
@@ -664,7 +679,12 @@ export const createAmbient = (context: AmbientContext) => {
             .div(max(occlusion ?? float(1), float(1e-3)));
     const probed =
       probe === undefined ? sky : mix(sky, probe.irradiance, probe.weight);
-    const irradiance = bounce === undefined ? probed : probed.add(bounce);
+    // T-467: the map look's ground bounce on down-facing normals (an acid lake's green, the magma's orange under the
+    // overhangs), irradiance, so the lighting model's albedo / pi takes it as it takes the sky's.
+    const lit = probed.add(
+      groundBounce.mul(Math.PI).mul(max(normalWorld.y.negate(), 0))
+    );
+    const irradiance = bounce === undefined ? lit : lit.add(bounce);
     const sunTerm = staticSunNode();
     const sun = lighting.sun;
     const contributions: LightingContribution[] = [
@@ -1055,7 +1075,7 @@ export const createAmbient = (context: AmbientContext) => {
       ambient.r !== seen.ambient.x ||
       ambient.g !== seen.ambient.y ||
       ambient.b !== seen.ambient.z ||
-      modernLookParams.ambient !== seen.lookAmbient
+      activeLook.version !== seen.lookVersion
     ) {
       mask |= LightingInput.AmbientLook;
       intensity.value = skyLevel();
@@ -1070,7 +1090,7 @@ export const createAmbient = (context: AmbientContext) => {
     seen.sunColor.set(colour.r, colour.g, colour.b);
     seen.sunIntensity = lighting.sun.intensity;
     seen.ambient.set(ambient.r, ambient.g, ambient.b);
-    seen.lookAmbient = modernLookParams.ambient;
+    seen.lookVersion = activeLook.version;
 
     return mask;
   };

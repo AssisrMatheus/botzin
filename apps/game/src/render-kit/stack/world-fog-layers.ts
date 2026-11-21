@@ -98,6 +98,29 @@ const SEED_SUN = { anisotropy: 0.6, sunWeight: 0.25 } as const;
 // spec: docs/modern-rendering/fog.md#where-it-lives
 const VOLUME_EDGE_FALLOFF = 2;
 
+/** The map look's fog values the seed reads (`modern-look.ts` `MapLook.fog`). */
+export type FogLookValues = Readonly<{
+  saturation: number;
+  valleyDensity: number;
+  valleyDepth: number;
+  valleyFalloff: number;
+  valleyStart: number;
+  volumeDensity: number;
+}>;
+
+/** A linear colour pushed from its Rec. 709 luminance by `amount` (held at 0); 1 is the colour itself. */
+const saturated = (colour: Rgb, amount: number): Rgb => {
+  if (amount === 1) return colour;
+
+  const grey = 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2];
+
+  return [
+    Math.max(0, grey + (colour[0] - grey) * amount),
+    Math.max(0, grey + (colour[1] - grey) * amount),
+    Math.max(0, grey + (colour[2] - grey) * amount)
+  ];
+};
+
 /** sRGB-encoded to linear, one channel. */
 export const srgbToLinear = (value: number) =>
   value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -150,9 +173,14 @@ export const underwaterLayers = (range: number): readonly FogLayer[] => [
 // spec: docs/modern-rendering/fog.md#where-it-lives
 export const seedFogLook = (
   sky: FogSeedSky,
-  options: Readonly<{ fogStart?: number; skyAffect?: number }> = {}
+  options: Readonly<{
+    fogStart?: number;
+    /** The map's Modern look (T-467, `modern-look.ts` `MapLook.fog`); absent: the mission's fog alone. */
+    look?: Readonly<FogLookValues>;
+    skyAffect?: number;
+  }> = {}
 ): FogLook => {
-  const ambient = linearOf(sky.fogColor);
+  const ambient = saturated(linearOf(sky.fogColor), options.look?.saturation ?? 1);
   const start = options.fogStart ?? sky.fogDistance;
   const span = Math.max(sky.visibleDistance - start, 1);
   const distance: FogLayer = {
@@ -175,7 +203,10 @@ export const seedFogLook = (
       ...SEED_SUN,
       ceiling: volume.maxHeight,
       ceilingFalloff: VOLUME_EDGE_FALLOFF,
-      density: (1 / volume.visibleDistance) * volume.percentage,
+      density:
+        (1 / volume.visibleDistance) *
+        volume.percentage *
+        (options.look?.volumeDensity ?? 1),
       floor: volume.minHeight,
       floorFalloff: VOLUME_EDGE_FALLOFF,
       growth: 0,
@@ -184,8 +215,31 @@ export const seedFogLook = (
       sunTint: [1, 1, 1]
     }));
 
+  // T-467: the valley haze, the owner's "thicker and coloured where it adds depth": a layer of the fog's colour that
+  // starts beyond a typical shot and lies below the eye (heights from the camera), so the playfield stays clear and the
+  // far valleys and the terrain under the horizon fill with the map's colour.
+  const look = options.look;
+  const valley: FogLayer[] =
+    look === undefined || look.valleyDensity <= 0
+      ? []
+      : [
+          {
+            ambient,
+            ...SEED_SUN,
+            ceiling: -look.valleyDepth,
+            ceilingFalloff: look.valleyFalloff,
+            density: look.valleyDensity,
+            floor: 0,
+            floorFalloff: 0,
+            growth: 0,
+            relativeToCamera: true,
+            start: look.valleyStart,
+            sunTint: [1, 1, 1]
+          }
+        ];
+
   return {
-    layers: [distance, ...volumes].slice(0, MAX_FOG_LAYERS),
+    layers: [distance, ...volumes, ...valley].slice(0, MAX_FOG_LAYERS),
     range: sky.visibleDistance,
     skyAffect: options.skyAffect ?? 0.35,
     underwater: underwaterLayers(sky.visibleDistance)

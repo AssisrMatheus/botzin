@@ -227,6 +227,29 @@ const waitFor = async (
   throw new Error(`timed out waiting for ${what}`);
 };
 
+/**
+ * The page expression that is true once the Modern lighting has settled (T-467): the ambient's static BVH built, its
+ * rebake scheduler idle with nothing pending, and the probe GI baked. True at once when no Modern ambient is built
+ * (Classic), so a Classic frame waits for nothing.
+ */
+// spec: docs/specs/game/scenes/validation.md#the-harness
+const LIGHTING_SETTLED = `(() => { const d = window.botzin.match?.pipeline?.(); const a = d?.ambient; if (a === undefined) return true; const s = a.scheduler; return a.bvh !== 'building' && s.state === 'idle' && s.pending === 0 && (a.probes === null || a.probes.ready); })()`;
+
+/** The longest wait for the lighting to settle: a GI rebake at `ultra` takes a few seconds on the host. */
+const LIGHTING_TIMEOUT_MS = 90_000;
+
+/**
+ * Waits until the Modern lighting has settled (`LIGHTING_SETTLED`), then draws `count` frames so the rebake's blend and
+ * a temporal resolve converge. Without it a frame is taken before the probe GI has baked (darker, with a dark probe
+ * block on iceland: T-467).
+ */
+// spec: docs/specs/game/scenes/validation.md#the-harness
+const settleLighting = async (browser: Browser, count: number) => {
+  await drawFrames(browser, 2);
+  await waitFor(browser, LIGHTING_SETTLED, 'the lighting to settle', LIGHTING_TIMEOUT_MS);
+  await drawFrames(browser, count);
+};
+
 /** Waits until the page has drawn `count` more frames (the perf probe's CPU window counts them). */
 const drawFrames = async (
   browser: Browser,
@@ -366,7 +389,9 @@ const runMixes = async (
       `console.info(${JSON.stringify(`modern-harness: mix ${mix.name}`)})`
     );
     const report = await browser.evaluate<unknown>(
-      `(() => { window.botzin.graphics.applyToAll('classic'); return window.botzin.graphics.setMany(${JSON.stringify(mixSettings)}); })()`
+      // T-467: every mix starts from the lever defaults, so a mix never inherits the levers of the one before it.
+      // `reset` is asynchronous (it writes every lever, `graphics.*` included): awaited, or it lands after the settings.
+      `(async () => { await window.botzin.levers.reset(); window.botzin.graphics.applyToAll('classic'); return window.botzin.graphics.setMany(${JSON.stringify(mixSettings)}); })()`
     );
 
     if (typeof report === 'object' && report !== null && 'error' in report) {
@@ -400,7 +425,7 @@ const runMixes = async (
       await browser.evaluate(
         `window.botzin.${seam}.setPose(${JSON.stringify(pose)})`
       );
-      await drawFrames(browser, mixSettle);
+      await settleLighting(browser, mixSettle);
 
       const shot = await shoot(
         browser,
@@ -413,6 +438,35 @@ const runMixes = async (
       shots.push(
         `${pose} hard ${String(edges.hardEdges)} (${(edges.hardShare * 100).toFixed(3)}%) meanStep ${edges.meanStep.toFixed(3)} ${lumaText(shot)}`
       );
+    }
+
+    if (seam === 'sink') {
+      // The sun-shadow guard (T-450 wave-B shadow fix): the ground in the bot's shadow against the ground beside it, at
+      // the `bot` pose; `shadow.<mix>.json` and one verdict whenever a sun shadow is built.
+      await browser.evaluate("window.botzin.sink.setPose('bot')");
+      await drawFrames(browser, SETTLE_FRAMES);
+
+      const shadow = await browser.evaluate<null | {
+        pass?: boolean;
+        ratio?: number;
+      }>(
+        'window.botzin.sink.shadowCheck?.(true).then((result) => JSON.parse(JSON.stringify(result))) ?? null'
+      );
+
+      if (shadow !== null && shadow !== undefined) {
+        // The check's own view, kept for a look, then the pose back.
+        await shoot(browser, join(dir, `shadow.${mix.name}.png`));
+        await browser.evaluate("window.botzin.sink.setPose('bot')");
+        writeFileSync(
+          join(dir, `shadow.${mix.name}.json`),
+          `${JSON.stringify(shadow, undefined, 1)}\n`
+        );
+        results.push({
+          detail: `ratio ${String(shadow.ratio?.toFixed(3))}; see ${join(dir, `shadow.${mix.name}.json`)}`,
+          item: `${label} ${mix.name}: the bot's sun shadow reads darker than the ground beside it`,
+          ok: shadow.pass === true
+        });
+      }
     }
 
     if (seam === 'feature') {
@@ -609,7 +663,7 @@ const runScene = async (
 
       if (refused !== null && refused !== undefined)
         throw new Error(`pose ${pose}: ${refused}`);
-      await drawFrames(browser, SETTLE_FRAMES);
+      await settleLighting(browser, SETTLE_FRAMES);
 
       const shot = await shoot(browser, join(dir, `${pose}.png`), seam);
 

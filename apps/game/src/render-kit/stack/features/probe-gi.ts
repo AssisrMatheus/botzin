@@ -18,6 +18,7 @@ import type { TerrainBlock } from './ambient-grid.ts';
 import type * as ProbeBakesModule from './probe-gi-bakes.ts';
 import type { StaticBvh } from './static-bvh.ts';
 
+import { activeLook } from '../modern-look.ts';
 import { type RebakeEntry, type RebakeScheduler } from './lighting-rebake.ts';
 import {
   DEFAULT_GI_TUNING,
@@ -130,6 +131,8 @@ export const createProbeGi = (context: ProbeGiContext) => {
     buffers.rays.needsUpdate = true;
 
     if (sky.skySh !== undefined) {
+      // T-467: the map look's ambient hue, as the sky ambient anchors it (`ambient.ts`).
+      bakes.values.skyHue.value = activeLook.ambientHue;
       bakes.skyFromSh(renderer, sky.skySh, [
         sky.upTarget[0] * sky.intensity,
         sky.upTarget[1] * sky.intensity,

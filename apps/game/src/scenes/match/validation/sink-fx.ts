@@ -45,8 +45,8 @@ const TICK_MS = 32;
 /** The held projectile's id: out of the simulation's range. */
 const PROJECTILE_ID = 9_000_001;
 
-/** The held projectile's apparent speed along the layout's `flight`, metres per second (a cannon shot's order). */
-const SPEED = 40;
+/** The held projectile's apparent speed along the layout's `flight`, metres per second: low, so its trail stays short. */
+const SPEED = 10;
 
 /** Creates the static effects over the sink's layout points. */
 // spec: docs/specs/game/scenes/validation.md#the-kitchen-sink-scene

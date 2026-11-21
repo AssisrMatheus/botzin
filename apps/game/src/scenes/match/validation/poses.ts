@@ -27,8 +27,8 @@ export type SinkLayout = Readonly<{
   /** Where a triggered explosion goes: on the ground 8 m behind the bot, seen from the `bot` pose. */
   explosion: Point;
   /**
-   * The static weapon effects (T-463, owner 2026-11-20): a held projectile 4 m to the bot's right and 2.5 m up, and a
-   * looping explosion on the ground 6 m further to the right, clear of the trail, framed by the `fx` pose; the projectile flies along `flight`
+   * The static weapon effects (T-463, owner 2026-11-20): a held projectile 5 m to one side of the bot and 2.5 m up, and a
+   * looping explosion on the ground 5 m to the other side, framed by the `fx` pose (projectile left, explosion right); the projectile flies along `flight`
    * (a unit vector across the pose's view, so its trail streams sideways).
    */
   fx: Readonly<{ explosion: Point; flight: Point; projectile: Point }>;
@@ -149,27 +149,30 @@ export const sinkLayout = ({
           liquidTarget[2]
         ];
   const skyTarget: Point = [bx + sx * 200, by + sy * 200, head[2] + 25];
+  // From the `fx` eye (on the sun's side, facing the bot) the bot's +r side is on the left: the projectile there, the
+  // explosion on the right, the bot between them for scale.
   const fxProjectile: Point = [
-    bx + rx * 4,
-    by + ry * 4,
-    above(bx + rx * 4, by + ry * 4, bz + 2.5, 2.5)
+    bx + rx * 5,
+    by + ry * 5,
+    above(bx + rx * 5, by + ry * 5, bz + 2.5, 2.5)
   ];
-  const fxExplosion = onGround(bx + rx * 10 - sx * 2, by + ry * 10 - sy * 2);
+  const fxExplosion = onGround(bx - rx * 5, by - ry * 5);
   const fxMiddle: Point = [
     (fxProjectile[0] + fxExplosion[0]) / 2,
     (fxProjectile[1] + fxExplosion[1]) / 2,
     (fxProjectile[2] + fxExplosion[2]) / 2
   ];
   const fxEye: Point = [
-    fxMiddle[0] + sx * 18,
-    fxMiddle[1] + sy * 18,
-    above(fxMiddle[0] + sx * 18, fxMiddle[1] + sy * 18, fxMiddle[2] + 5)
+    fxMiddle[0] + sx * 16,
+    fxMiddle[1] + sy * 16,
+    above(fxMiddle[0] + sx * 16, fxMiddle[1] + sy * 16, fxMiddle[2] + 5)
   ];
 
   return {
     emitter,
     explosion,
-    fx: { explosion: fxExplosion, flight: [rx, ry, 0], projectile: fxProjectile },
+    // The projectile flies towards the bot, so its trail streams away to the left, out of the explosion's way.
+    fx: { explosion: fxExplosion, flight: [-rx, -ry, 0], projectile: fxProjectile },
     poses: {
       bot: poseText(botEye, chest),
       emitter: poseText(emitterEye, [ex, ey, ez + 2]),

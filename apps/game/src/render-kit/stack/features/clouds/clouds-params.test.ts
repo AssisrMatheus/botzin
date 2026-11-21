@@ -6,6 +6,9 @@ import {
   cloudsLevers,
   cloudsNeedRebuild,
   cloudsParamsOf,
+  groundShadowEdge,
+  groundShadowShare,
+  MAP_COVERAGE,
   mapCoverage
 } from './clouds-params.ts';
 
@@ -62,5 +65,30 @@ describe('the clouds levers', () => {
     expect(mapCoverage('swamp', 0.45)).toBe(0.8);
     expect(mapCoverage('world_1', 0.45)).toBe(0.45);
     expect(mapCoverage(undefined, 0.45)).toBe(0.45);
+  });
+});
+
+// spec: docs/modern-rendering/clouds.md#ground-cloud-shadows
+describe('the ground cloud shadow remap (T-467)', () => {
+  const tuning = cloudsLevers.defaults;
+
+  test('a clear sky shades nothing; coverage 0.5 shades 0.3 of the ground; the cap holds at full cover', () => {
+    expect(groundShadowShare(0, tuning)).toBe(0);
+    expect(groundShadowShare(0.5, tuning)).toBeCloseTo(0.3, 12);
+    expect(groundShadowShare(1, tuning)).toBeCloseTo(tuning.shadowShareMax, 12);
+    expect(groundShadowEdge(Number.NaN, tuning)).toBe(2);
+  });
+
+  test('at every coverage, and at every map coverage, at least 40 % of the ground stays sunlit', () => {
+    for (let step = 0; step <= 100; step += 1) {
+      expect(1 - groundShadowShare(step / 100, tuning)).toBeGreaterThanOrEqual(0.4);
+    }
+    for (const coverage of Object.values(MAP_COVERAGE)) {
+      expect(1 - groundShadowShare(coverage, tuning)).toBeGreaterThanOrEqual(0.4);
+    }
+  });
+
+  test('a shadow never takes the whole sun', () => {
+    expect(tuning.shadowStrength).toBeLessThan(1);
   });
 });

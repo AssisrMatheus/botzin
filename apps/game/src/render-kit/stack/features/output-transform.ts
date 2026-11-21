@@ -7,6 +7,7 @@
 import { clamp, dot, mix, pow, uniform, vec3, vec4 } from 'three/tsl';
 import { type Node } from 'three/webgpu';
 
+import { activeLook } from '../modern-look.ts';
 import { lottesCoefficients, toneParams } from './tone-params.ts';
 
 /** Rec. 709 luminance weights (the saturation's grey). */
@@ -15,8 +16,9 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const;
 /** Builds the Modern transform: one function over the `output` stage's colour, with its uniforms made once. */
 // spec: docs/adr/0051-modern-output-transform.md#decision
 export const createModernOutput = () => {
+  // T-467: the map look's exposure bias in stops over the shared exposure (one exposure per place, as the reference).
   const exposure = uniform(toneParams.exposure).onFrameUpdate(
-    () => toneParams.exposure
+    () => toneParams.exposure * 2 ** activeLook.exposureBias
   );
   const saturation = uniform(toneParams.saturation).onFrameUpdate(
     () => toneParams.saturation

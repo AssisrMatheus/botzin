@@ -68,7 +68,23 @@ export const emissiveLevers = defineLevers(
     },
     smokeGain: {
       cite: 'the smoke, vapour and bubble particles of a weapon effect, over the gain: emissive so they keep their colour in the bloom input, low so a smoke column does not bloom (owner answer 4); look value',
-      number: [0.15, 0, 4, 0.05]
+      number: [0, 0, 4, 0.01]
+    },
+    smokeSceneGain: {
+      cite: 'Modern only: the drawn colour of a weapon effect\'s smoke particle, as a share of its datablock colour, so smoke stays darker than the fire it surrounds (T-463, owner 2026-11-20); Classic draws the datablock colour; look value',
+      number: [0.45, 0, 1, 0.05]
+    },
+    additiveKnee: {
+      cite: 'Modern only: the encoded luminance above which the additive particles\' sum rolls off, hue kept, instead of clipping per channel to white (T-463, owner 2026-11-20); 0 is the original\'s min(1, d + S); look value',
+      number: [0.3, 0, 1, 0.05]
+    },
+    additiveThreshold: {
+      cite: 'the linear light of the additive particles\' sum below which they do not reach bloom (T-463: their bloom input is derived from the sum, no second target); look value',
+      number: [0.35, 0, 2, 0.05]
+    },
+    additiveGain: {
+      cite: 'the additive particles\' bloom input over the threshold, times this (T-463); look value',
+      number: [1, 0, 8, 0.05]
     },
     trailGain: {
       cite: "a projectile's trail particles (its `particleEmitter`), over the gain: a trail is a dense pile of additive particles the original already saturates to white (T-154), so it glows lower than the fire; look value",
@@ -107,6 +123,30 @@ const CLASS_GAINS = {
 // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
 export const emissionGainOf = (kind: keyof typeof CLASS_GAINS): Node<'float'> =>
   CLASS_GAINS[kind];
+
+/** Whether the Modern effect look is on (bloom built): the additive knee and the smoke's scene gain apply only then. */
+let modernLook = false;
+
+/** Turns the Modern effect look on or off (the pipeline, with bloom; T-463). Classic keeps it off. */
+// spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+export const setModernEffectLook = (on: boolean) => {
+  modernLook = on;
+};
+
+/** The additive pass's and the particle layers' tuning uniforms (T-463), refreshed once a frame. */
+const EFFECT_TUNING = {
+  additiveGain: uniform(emissiveLevers.defaults.additiveGain).onFrameUpdate(() => emissiveTuning.additiveGain),
+  additiveKnee: uniform(0).onFrameUpdate(() => (modernLook ? emissiveTuning.additiveKnee : 0)),
+  additiveThreshold: uniform(emissiveLevers.defaults.additiveThreshold).onFrameUpdate(
+    () => emissiveTuning.additiveThreshold
+  ),
+  smokeScene: uniform(1).onFrameUpdate(() => (modernLook ? emissiveTuning.smokeSceneGain : 1))
+} as const;
+
+/** The tuning uniforms as float nodes. */
+// spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+export const emissionTuningNodes = () =>
+  EFFECT_TUNING as unknown as Readonly<Record<keyof typeof EFFECT_TUNING, Node<'float'>>>;
 
 /** The knee uniform. */
 const knee = uniform(emissiveLevers.defaults.knee).onFrameUpdate(() => emissiveTuning.knee);

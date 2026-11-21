@@ -185,7 +185,8 @@ describe('the fog feature', () => {
       expect(feature.describe()).toEqual({
         evaluator: 'march',
         fallback: 'the fog volume is not built: the march draws the layers',
-        layers: 2,
+        // The seeded distance and volume layers, plus the map look's valley haze (T-467).
+        layers: 3,
         model: 'layers',
         requested: 'volume',
         submerged: false

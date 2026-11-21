@@ -60,6 +60,7 @@ import type { EmissionClass } from '../stack/features/emissive/emissive-decision
 
 import {
   emissionGainOf,
+  emissionTuningNodes,
   markEmittedColour
 } from '../stack/features/emissive/emissive-output.ts';
 import { markModernParticle } from '../stack/features/particles/particle-mark.ts';
@@ -129,6 +130,7 @@ export const whiteTexture = () => {
 export const createParticleLayer = ({
   capacity,
   emission,
+  overdraw = 1,
   lazy = false,
   map,
   name,
@@ -145,6 +147,12 @@ export const createParticleLayer = ({
    * is on. Nothing changes in Classic.
    */
   readonly emission?: EmissionClass;
+  /**
+   * The emitter's expected overdraw (T-463): how many of its particles stack on a pixel, from its datablocks (the square
+   * root of the particle lifetime over the ejection period, 1 to 16). The emitted colour is divided by it, so a dense
+   * emitter glows like a sparse one instead of summing to white.
+   */
+  readonly overdraw?: number;
   /** A layer that is rarely used sleeps while it holds no particle: no advance, no record copy, until something emits (T-184). */
   readonly lazy?: boolean;
   readonly map: Texture;
@@ -245,13 +253,20 @@ export const createParticleLayer = ({
   const modulated = sample.rgb.mul(tint.rgb);
   const linear = sRGBTransferEOTF(modulated) as Node<'vec3'>;
 
+  const drawnColour = useInverseAlpha ? linear : mix(linear, modulated, encodedAdditive);
+
+  // Modern (T-463, owner 2026-11-20): a weapon effect's smoke is drawn at `emissive.smokeSceneGain` of its colour, so
+  // it stays darker than the fire; the uniform is 1 in every Classic mix, so Classic draws the datablock colour.
   material.colorNode = vec4(
-    useInverseAlpha ? linear : mix(linear, modulated, encodedAdditive),
+    emission === 'smoke' ? drawnColour.mul(emissionTuningNodes().smokeScene) : drawnColour,
     sample.a.mul(tint.a)
   );
   // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
   if (emission !== undefined) {
-    markEmittedColour(material, linear.mul(emissionGainOf(emission)));
+    markEmittedColour(
+      material,
+      linear.mul(emissionGainOf(emission)).div(Math.min(16, Math.max(1, overdraw)))
+    );
   }
   material.transparent = true;
   material.depthWrite = false;

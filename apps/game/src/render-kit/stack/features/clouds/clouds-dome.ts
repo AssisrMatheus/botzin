@@ -68,8 +68,11 @@ export const createCloudUniforms = () => ({
   jumpB: uniform(new Vector2()),
   phaseMix: uniform(0.5),
   pixelAngle: uniform(0.001),
+  /** T-467: the ground shadow's density threshold (`groundShadowEdge`) and its edge half-width. */
+  shadowEdge: uniform(2),
   shadowFade: uniform(1),
-  shadowStrength: uniform(0.75),
+  shadowSoftness: uniform(0.15),
+  shadowStrength: uniform(0.55),
   sigma: uniform(0.01),
   skyAffect: uniform(1),
   sphereHeight: uniform(1),
@@ -442,6 +445,7 @@ export const createCloudDome = (
   };
 };
 
+
 /**
  * The cloud shadow at a world point on the ground (section 8): the column the sun ray crosses at mid-layer, read at a
  * coarse mip (about 32 m of blur), `mix( 1, exp( -sigma R G thickness / l.y ), strength )`, faded out with a low sun.
@@ -456,15 +460,18 @@ export const cloudShadowNode = (
   const mid = u.base.add(u.thickness.mul(0.5));
   const at = point.xz.add(u.toSun.xz.mul(mid.sub(point.y).div(ly)));
   const tap = twoPhaseTap(map, at, float(2), u);
-  const density = smoothstep(0.05, 0.6, tap.r);
-  const transmittance = u.sigma
-    .mul(density)
-    .mul(tap.g)
-    .mul(u.thickness)
-    .div(ly)
-    .min(64)
-    .negate()
-    .exp();
+  // T-467 (owner, 2026-11-21: "clouds should never put the whole map in shadow"; clouds.md "Ground cloud shadows"): a
+  // light function, as shipped engines project cloud shadows (Unreal's light function and cloud shadow strength, HDRP's
+  // cloud layer cookie). The mask is the sky's own cloud map at the sun-projected point, so the patches have the
+  // clouds' shapes and drift with their wind; its threshold (`shadowEdge`, from `groundShadowEdge`) leaves only the
+  // authored share of the ground in shadow at any coverage, and `shadowStrength` caps what a patch takes from the sun.
+  // A Beer transmittance through the layer went to 0 under any cloud at the maps' low suns and, at their coverages
+  // (iceland 0.75, swamp 0.8), shaded the whole playfield: the bot's own shadow vanished (shadowed / lit 0.93).
+  const mask = smoothstep(
+    u.shadowEdge.sub(u.shadowSoftness),
+    u.shadowEdge.add(u.shadowSoftness),
+    tap.r
+  );
 
-  return mix(float(1), transmittance, u.shadowStrength.mul(u.shadowFade));
+  return float(1).sub(mask.mul(u.shadowStrength).mul(u.shadowFade));
 };
