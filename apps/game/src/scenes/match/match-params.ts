@@ -22,6 +22,10 @@ import {
   toneParams
 } from '../../render-kit/stack/features/tone-params.ts';
 import {
+  modernLookLevers,
+  modernLookParams
+} from '../../render-kit/stack/modern-look.ts';
+import {
   skyCloudLevers,
   skyCloudParams
 } from '../../render-kit/stack/sky-cloud-params.ts';
@@ -59,6 +63,7 @@ export const MATCH_LEVER_GROUPS: readonly string[] = [
   sunFlareLevers.name,
   bloomLevers.name,
   toneLevers.name,
+  modernLookLevers.name,
   gradeLevers.name,
   lensLevers.name,
   radarLevers.name
@@ -169,6 +174,12 @@ export const bindMatchLevers = (binder: EngineLevers) => [
   }),
   // The Modern output (ADR 0051) and its look development: the curve and the colour grade read these each frame.
   bindToneLevers(binder),
+  // T-467: the Modern sun look; the scene lighting reads `modernLookParams` each frame.
+  binder.bind(modernLookLevers, {
+    ambient: cell(modernLookParams, 'ambient'),
+    sunGain: cell(modernLookParams, 'sunGain'),
+    sunSaturation: cell(modernLookParams, 'sunSaturation')
+  }),
   binder.bind(gradeLevers, {
     enabled: cell(gradeParams, 'enabled'),
     lut: cell(gradeParams, 'lut'),

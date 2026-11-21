@@ -7,13 +7,17 @@
 // spec: docs/modern-rendering/reflections.md#reflective-materials
 import {
   cameraPosition,
+  diffuseColor,
   dot,
   float,
+  max,
+  mix,
   normalWorld,
   positionWorld,
   reflect,
   renderGroup,
-  uniform
+  uniform,
+  vec3
 } from 'three/tsl';
 import {
   type Material,
@@ -64,6 +68,9 @@ const CLASS_UNIFORMS = Object.fromEntries(
     roughness: UniformNode<'float', number>;
   }
 >;
+
+/** T-467: the share of the albedo's hue every material reflection takes (`reflections.albedoTint`). */
+const ALBEDO_TINT = uniform(0.7).setGroup(renderGroup);
 
 let source: MaterialReflectionSource | undefined;
 const tracked = new Set<Material>();
@@ -121,8 +128,13 @@ export const withMaterialReflection = (
   const fresnel = float(MATERIAL_F0).add(
     float(1 - MATERIAL_F0).mul(cosTheta.oneMinus().pow(5))
   );
+  // T-467: the reflection takes the albedo's hue by `albedoTint` (the albedo over its brightest channel, so the paint's
+  // colour without its darkness), as painted and plated metal reflect in their own colour rather than a grey sheen.
+  const albedo = diffuseColor.rgb;
+  const hue = albedo.div(max(max(albedo.r, albedo.g), max(albedo.b, 0.05)));
   const term = source
     .radiance(direction, roughness, source.screen)
+    .mul(mix(vec3(1), hue, ALBEDO_TINT))
     .mul(fresnel.mul(amount));
 
   return lit.add(visibility === undefined ? term : term.mul(visibility));
@@ -153,6 +165,7 @@ export const updateClassUniforms = (tuning: Readonly<ReflectionTuning>) => {
     target.amount.value = values.amount;
     target.roughness.value = values.roughness;
   }
+  ALBEDO_TINT.value = tuning.albedoTint;
 };
 
 /** The scratch record of {@link updateClassUniforms}. */

@@ -113,8 +113,8 @@ export const ambientLevers = defineLevers(
   'ambient',
   {
     aoIntensity: {
-      cite: 'screen-space AO strength: `pow( ao, intensity )` (ambient-occlusion.md "Parameters", SSAONode `intensity`, GTAONode `scale`). T-458 look value',
-      number: [1, 0, 2, 0.05]
+      cite: 'screen-space AO strength: `pow( ao, intensity )` (ambient-occlusion.md "Parameters", SSAONode `intensity`, GTAONode `scale`). T-467 look value: 2 (was 1); the reference runs ASSAO at power 3 (capture-lighting-shadows-ao.md section 3)',
+      number: [2, 0, 4, 0.05]
     },
     aoRadius: {
       cite: 'screen-space AO world radius, metres (ambient-occlusion.md "Parameters"); Botzin props are metre-scale, a bot about 2 m. T-458 look value',

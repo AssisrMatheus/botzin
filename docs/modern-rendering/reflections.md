@@ -327,17 +327,19 @@ weapon, station, plate, bridge and ship textures). Each class has a lever for it
 
 | Class               | Materials                                                                              | Amount | Roughness | Why                                                                     |
 | ------------------- | -------------------------------------------------------------------------------------- | ------ | --------- | ----------------------------------------------------------------------- |
-| `painted-metal`     | the bots (`player`, `BOT_G202`), weapons, drones, pickups, `dirigible`                 | 0.25   | 0.35      | clean painted metal panels with bare trim                               |
-| `plated-metal`      | `metalplate1/3/4/5`, `station`, `METWALL*`, `MRC_METWALL*`, `WALL_METAL_GREY`, `RIVETBOX`, `GROUND_METAL_01`, `GROUND_GRID`, `METAL_PLATEDARK`, `METAL_STITCH`, `METSUP01`, `M_BARRELSIDE` | 0.30   | 0.25      | smooth plates and panels                                                |
-| `painted-structure` | `pipe1`, `platform`, `chimney`, `CONTAINER_BROWN`                                      | 0.12   | 0.55      | dull scuffed paint over metal                                           |
+| `painted-metal`     | the bots (`player`, `BOT_G202`), weapons, drones, pickups, `dirigible`                 | 0.15   | 0.50      | clean painted metal panels with bare trim; a soft sheen that keeps team colours readable (T-467, was 0.25, 0.35) |
+| `plated-metal`      | `metalplate1/3/4/5`, `station`, `METWALL*`, `MRC_METWALL*`, `WALL_METAL_GREY`, `RIVETBOX`, `GROUND_METAL_01`, `GROUND_GRID`, `METAL_PLATEDARK`, `METAL_STITCH`, `METSUP01`, `M_BARRELSIDE` | 0.35   | 0.55      | smooth plates and panels: broad, rough, tinted (T-467, was 0.30, 0.25)   |
+| `painted-structure` | `pipe1`, `platform`, `chimney`, `CONTAINER_BROWN`                                      | 0.10   | 0.65      | dull scuffed paint over metal (T-467, was 0.12, 0.55)                   |
 | `worn-metal`        | `ironbridge`, `steelship`, `metalplate2`, `metalrods`, `RUSTY_PLATES`, `CRUSTDOOR2`, `OLDPAINT1`, weapon `debris` | 0.02   | 0.95      | rust and weathering: matte but for a faint, rough sky tint (the owner's brief: worn or rusted metal matte or nearly so) |
 | `glass`             | `WIND-OWA`, `WIND-OWB`, `WINDOWS_METAL_GREEN`                                          | 0.60   | 0.05      | window panes; transparency untouched (the term only adds light)         |
-| `env-mapped`        | DTS materials without `NeverEnvMap` and no row (`wale`, `skins\base.lmale`)             | 0.20   | 0.30      | the original's own hint: a wet or painted sheen                         |
+| `env-mapped`        | DTS materials without `NeverEnvMap` and no row (`wale`, `skins\base.lmale`)             | 0.15   | 0.45      | the original's own hint: a wet or painted sheen (T-467, was 0.20, 0.30) |
 | `matte`             | rock, wood, bones, foliage, brick, concrete, terrain, effects                          | 0      | —         | hand-painted diffuse                                                    |
 
-The term is `F x amount x reflection( R, roughness )` added to the lit colour before the fog, with Schlick `F0 = 0.04`
-(paint and glass): head-on a `painted-metal` surface adds 1 % of what it reflects and at grazing angles 25 %, so nothing
-reads as chrome. A self-fogging interior fades the term by its per-vertex haze like its lit colour.
+The term is `F x amount x reflection( R, roughness ) x mix( 1, hue, albedoTint )` added to the lit colour before the
+fog, with Schlick `F0 = 0.04` (paint and glass) and `hue` the albedo over its brightest channel: head-on a
+`painted-metal` surface adds under 1 % of what it reflects and at grazing angles 15 %, so nothing reads as chrome, and
+with `reflections.albedoTint` 0.7 (T-467, owner 2026-11-20: "broad, rough, tinted reflections that keep the albedo's
+colour") the reflection takes the paint's colour rather than a grey sky sheen. Only glass and the liquids stay sharp. A self-fogging interior fades the term by its per-vertex haze like its lit colour.
 
 **Per level.**
 

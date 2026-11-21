@@ -211,7 +211,8 @@ plan above, this section is the record.
   off. The seed (`seedFogLook`): the distance layer in the mission's `fogColor` from its fog distance with the density
   that leaves 1 % transmittance at the visible distance (the far plane stays hidden, as the Classic ramp's 1 does
   there); one layer per live fog volume, floor and ceiling at its heights, density `1 / visibleDistance x percentage`,
-  soft edges 0.25 per metre, coloured by `fogColor`. The volumes' `fogVolumeColor` is not read: nothing the original
+  edges soft over about half a metre (2 per metre; T-467: 0.25 veiled a bot standing just above a volume, as on
+  swamp), coloured by `fogColor`. The volumes' `fogVolumeColor` is not read: nothing the original
   draws reads it (`world-fog-volumes.ts` `FOG_VOLUME_COLOUR_USED`, `bin:0x5e00f0`), which answers the `HYPOTHESIS` of
   [`time-of-day-weather.md`](time-of-day-weather.md) 4.6. Seeds: world_1 one layer (its storm volume is at 0); swamp a
   second layer 10 to 41 m; world_4 one at 190 to 197 m; metalworld_2 one at 0 to 20 m.
