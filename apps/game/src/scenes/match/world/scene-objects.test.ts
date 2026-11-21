@@ -12,10 +12,13 @@ import {
   MeshBasicMaterial,
   Object3D,
   Vector3,
-  VectorKeyframeTrack
+  VectorKeyframeTrack,
+  type WebGPURenderer
 } from 'three/webgpu';
 
+import { createSceneLighting } from '../../../render-kit/stack/scene-lighting.ts';
 import { placeStatic } from '../../../render-kit/world/static-view.ts';
+import { WORLD_1_SUN } from '../../../render-kit/world/world-environment.ts';
 import { createMatchSceneObjects } from './match-scene-objects.ts';
 import { movieMatrix } from './movie-pose.ts';
 import {
@@ -470,6 +473,63 @@ describe.skipIf(!present)('world_1.mis objects against the port scene', () => {
       }
     }
   );
+});
+
+// spec: docs/modern-rendering/emissives.md#outdoor-panel
+test('outdoor rays animate without shadow casting while the panel frame casts and its light stays fixed', () => {
+  const model = new Group();
+  for (const name of [
+    'checkpoints',
+    'advertise',
+    'ray_left',
+    'ray_right',
+    'fxscan'
+  ]) {
+    const material = new MeshBasicMaterial({
+      transparent: name !== 'checkpoints'
+    });
+    material.name = name;
+    const mesh = new Mesh(new BoxGeometry(10, 5, 1), material);
+    mesh.name = name;
+    model.add(mesh);
+  }
+  const clip = new AnimationClip(STATIC_SHAPE_AMBIENT, 1, [
+    new VectorKeyframeTrack('ray_left.position', [0, 1], [0, 0, 0, 10, 0, 0])
+  ]);
+  const objects = createMatchSceneObjects({
+    outdoor: { clips: [clip], model }
+  });
+  const renderer = { shadowMap: { enabled: false } } as WebGPURenderer;
+  const lighting = createSceneLighting(renderer, WORLD_1_SUN);
+  const frame = objects.group.getObjectByName('checkpoints');
+  const ray = objects.group.getObjectByName('ray_left');
+  const positions = objects.staticEmitters.map(
+    ({ position }) => [...position] as const
+  );
+
+  lighting.register(objects.group, { cast: true, receive: true });
+  for (const enabled of [true, false, true]) {
+    lighting.setShadows(enabled);
+    expect(frame?.castShadow).toBe(enabled);
+    for (const effect of ['advertise', 'ray_left', 'ray_right', 'fxscan']) {
+      expect(objects.group.getObjectByName(effect)?.castShadow).toBe(false);
+    }
+  }
+  objects.update(0);
+  const firstX = ray?.position.x;
+  objects.update(0.5);
+  expect(ray?.position.x).not.toBe(firstX);
+  expect(objects.staticEmitters).toHaveLength(WORLD_1_STATIC_SHAPES.length);
+  expect(objects.staticEmitters.map(({ position }) => position)).toEqual(
+    positions
+  );
+  expect(
+    objects.staticEmitters.every(
+      ({ cutoff, intensity }) => intensity > 0 && cutoff > 0
+    )
+  ).toBe(true);
+  objects.dispose();
+  lighting.dispose();
 });
 
 describe('movie poses in scene axes', () => {

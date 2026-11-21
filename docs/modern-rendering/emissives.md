@@ -275,8 +275,7 @@ come from the decisions, which the test re-reads from the scripts. The look valu
   not in view at the poses tried); the plumes are.
 - The look of a dense red plume at Bloom intensity 1 (the `world_4` `emitter` pose, inside a plume, washes the frame
   toward white) is a tuning question for T-466 (`emissive.gain`, `bloom.*`).
-- Level-limited sources (`advertise`, the acid): owner answer 3 ties them to High and Ultra, but no setting carries
-  those levels for them (Bloom intensity is a slider), so they do not emit yet. Question for T-466.
+- The acid's emission is pending. The outdoor panel uses [Shadow quality](#outdoor-panel).
 - Probe GI (T-464) and the fog in-scatter (T-462): their inputs are published, nothing consumes them.
 - Oracle 3 (Classic readback, memory three times) and oracle 5 (`test:perf`) are left to the batch run; oracle 4 is
   covered for the attachment (lava above the floor, smoke and ground below) by the `lights` scene's check, not for GI,
@@ -387,6 +386,17 @@ for probes, Local lights, Fog and volumetrics, Reflections).
    as [T-222](../tasks/open/T-222-item-pulsing-light.md), which checks the binary first.
 6. **Muzzle flash:** not now. Recorded as a later idea: the original has none (no `stateEmitter` in any weapon), so a
    Modern muzzle flash would be an addition, not a port, and needs an owner decision before any task.
+
+## Outdoor panel
+
+The Green Land Studios panel uses the `advertise` material in `outdoor.dts`. At High and Ultra Shadow quality it
+feeds selective bloom and contributes one steady light per placement through the Modern local-light buffer. The
+light sits at the face's world-space centre. Its colour and bright texel share come from `advertise.png` using the
+same luminance mask as lava. Its reach uses the face diagonal times the static emitter reach factor, and its
+intensity uses the diagonal times the bright texel share.
+
+The opaque `checkpoints` mesh casts the panel's sun shadow. The translucent face, scan line, and side rays render
+with their existing materials and animation. These surfaces are excluded from shadow passes.
 
 ## Covers
 

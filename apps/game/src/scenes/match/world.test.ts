@@ -325,6 +325,7 @@ const rig = (events: Events, failing?: Failing) => {
                 events.push('-sceneObjects');
               },
               group: group('sceneObjects'),
+              staticEmitters: [],
               /** Fake: update. */
               updateFrom: (cells: Float64Array, cell: number) => {
                 events.push('sceneObjects.update');

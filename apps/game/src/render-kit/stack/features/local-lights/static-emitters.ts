@@ -7,7 +7,10 @@
 // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
 import type { StaticEmitter } from './pool.ts';
 
-import { EMISSIVE_DECISIONS, glowOfDecision } from '../emissive/emissive-decisions.ts';
+import {
+  EMISSIVE_DECISIONS,
+  glowOfDecision
+} from '../emissive/emissive-decisions.ts';
 
 /** Linear luminance over which a texel glows (emissives.md step 3, the lights scene's lava mask): a look value. */
 export const GLOW_MASK = 0.35;
@@ -27,7 +30,10 @@ const linear = (byte: number) => {
 
 /** The glow of a decoded RGBA8 image (sRGB bytes): its texels over the mask, their mean linear colour and share. */
 // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
-export const glowOf = (rgba: Uint8Array | Uint8ClampedArray, mask = GLOW_MASK): Glow => {
+export const glowOf = (
+  rgba: Uint8Array | Uint8ClampedArray,
+  mask = GLOW_MASK
+): Glow => {
   let r = 0;
   let g = 0;
   let b = 0;
@@ -48,7 +54,10 @@ export const glowOf = (rgba: Uint8Array | Uint8ClampedArray, mask = GLOW_MASK): 
 
   return count === 0
     ? { colour: [0, 0, 0], share: 0 }
-    : { colour: [r / count, g / count, b / count], share: count / Math.max(1, texels) };
+    : {
+        colour: [r / count, g / count, b / count],
+        share: count / Math.max(1, texels)
+      };
 };
 
 /** Torque `(x, y)` to the terrain height under it (`interior-ambient.ts` `terrainHeightAt`, periodic block). */
@@ -199,7 +208,38 @@ export const liquidRowOf = (block: LiquidBlock) =>
 
 /** Whether a decision feeds the local lights and has a recorded glow. */
 const lightingGlow = (id: string) =>
-  EMISSIVE_DECISIONS[id]?.consumers.includes('local-light') === true ? glowOfDecision(id) : undefined;
+  EMISSIVE_DECISIONS[id]?.consumers.includes('local-light') === true
+    ? glowOfDecision(id)
+    : undefined;
+
+/** Mean linear colour and bright share from the original panel's advertise.png at GLOW_MASK. */
+// spec: docs/modern-rendering/emissives.md#outdoor-panel
+const SHAPE_GLOWS: Readonly<Partial<Record<string, Glow>>> = {
+  'shape-material:scene/outdoor.glb#advertise': {
+    colour: [0.95309498, 0.9747699, 0.92353374],
+    share: 0.401123046875
+  }
+};
+
+/** Turns a shape material's recorded glow and world-space bounds into a steady light. */
+// spec: docs/modern-rendering/emissives.md#outdoor-panel
+export const shapeEmitterOf = (
+  source: string,
+  position: StaticEmitter['position'],
+  span: number
+): StaticEmitter | undefined => {
+  const glow = SHAPE_GLOWS[source];
+
+  if (glow === undefined || span <= 0) return undefined;
+
+  return {
+    colour: glow.colour,
+    cutoff: span * STATIC_EMITTER_LAYOUT.reach,
+    intensity: span * glow.share,
+    position,
+    source
+  };
+};
 
 /** The map data the static emitters are placed from. */
 export type MapEmitterInputs = Readonly<{
@@ -241,7 +281,10 @@ export const mapEmittersOf = (inputs: MapEmitterInputs): StaticEmitter[] => {
     if (glow === undefined || alpha === undefined) continue;
 
     // The lava's glow is the reference of intensity 1; a map without lava measures the layer against itself.
-    const base = reference ?? glowOfDecision('liquid:Lava:~/data/textures/lavapool') ?? glow;
+    const base =
+      reference ??
+      glowOfDecision('liquid:Lava:~/data/textures/lavapool') ??
+      glow;
 
     emitters.push(
       ...layerEmittersOf(

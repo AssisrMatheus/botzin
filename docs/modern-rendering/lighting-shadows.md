@@ -152,11 +152,11 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
 
 ### 3. Filtering
 
-| `shadows.filter` | What it is                                                                                                                                                                                                                                                             | Cost per shaded fragment         | Needs                                |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
+| `shadows.filter` | What it is                                                                                                                                                                                                                                                                                            | Cost per shaded fragment         | Needs                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
 | `pcf`            | 24 hardware 2x2 comparison taps (16 before the T-450 fix wave) on a fixed Vogel disc of the cascade's radius (no per-pixel rotation, T-454 attempt 3; r187's own 5-tap rotated `PCFShadowMap`, `three-shadow-filter` `ShadowFilterNode.js:72-108`, drew a static dither), through `shadow.filterNode` | 16 taps                          | The port writes the filter node      |
-| `pcf-wide`       | The same fixed disc with 32 taps, for the wider radii of 2048 maps (the first 3x3 grid, `castano-witness`, stair-stepped at 17 texels)                                                                                                                                 | 32 taps                          | The port writes the filter node      |
-| `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size, all on fixed discs                                                                                                 | 24 search loads + 32 filter taps | Nothing (no rotated taps to average) |
+| `pcf-wide`       | The same fixed disc with 32 taps, for the wider radii of 2048 maps (the first 3x3 grid, `castano-witness`, stair-stepped at 17 texels)                                                                                                                                                                | 32 taps                          | The port writes the filter node      |
+| `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size, all on fixed discs                                                                                                                                | 24 search loads + 32 filter taps | Nothing (no rotated taps to average) |
 
 - `shadows.softness` is the disc radius in **world units**, converted per cascade to texels, so the penumbra has
   the same width on both sides of a cascade split (`mjp-shadows`: match kernel width in world space).
@@ -423,6 +423,7 @@ never casts or receives under any root: the sun flare, whose material reads the 
 shadow pass three.js still evaluates a caster's colour for its alpha, so the flare copied a shadow map into the shared
 frame texture every frame, a `copyFramebufferToTexture` format error and a white frame at Volumetrics `high` with Shadow
 quality `low` (T-450 fix wave, the final validator's ranked defect 1).
+The [outdoor panel's translucent effects](emissives.md#outdoor-panel) also use this flag.
 
 **Filters.** Every filter samples one fixed Vogel disc (`sqrt( ( i + 0.5 ) / n )` out at `i` golden angles), the same
 rotation for every pixel and every frame (T-454 attempt 3). `pcf` is 24 hardware 2x2 comparisons on that disc of the
@@ -578,6 +579,8 @@ same synchronization scope`), the buffer stayed black and no event light reached
   lava's (0.0099 against 0.0260, both recomputed from the textures by the test). `world_4`: 1,584 lava lights and 25
   hot rock lights; the selection scans them every frame for the level's static budget. The `lights` scene places its own
   four over its lava patch.
+- **Outdoor panels** add one steady light per placement at High and Ultra Shadow quality. The light uses the face
+  bounds and its [recorded texture glow](emissives.md#outdoor-panel).
 - **Transparents** (particles, water) take no local light; the light buffer is published as the frame input
   `localLights` and the static emitters as `pipeline.localLights.statics()` for probe GI and the fog volume.
 

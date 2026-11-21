@@ -18,6 +18,7 @@ import {
   Box3,
   Group,
   Matrix4,
+  Mesh,
   type Object3D,
   type PerspectiveCamera,
   type Texture,
@@ -25,6 +26,7 @@ import {
 } from 'three/webgpu';
 
 import type { ClipSampler } from '../../../render-kit/animation/clip-sampler.ts';
+import type { StaticEmitter } from '../../../render-kit/stack/features/local-lights/pool.ts';
 import type { SceneLighting } from '../../../render-kit/stack/scene-lighting.ts';
 import type {
   FlareDesc,
@@ -48,6 +50,8 @@ import {
   disposeShapeResources,
   loadConvertedShape
 } from '../../../render-kit/shapes/shape-template.ts';
+import { shapeEmitterOf } from '../../../render-kit/stack/features/local-lights/static-emitters.ts';
+import { SHADOWLESS } from '../../../render-kit/stack/scene-lighting.ts';
 import { markFogOrigin } from '../../../render-kit/stack/world-fog-shapes.ts';
 import {
   createMissionWall,
@@ -425,6 +429,7 @@ export const createMatchSceneObjects = (
     return [{ holder, movie: actor.movie, pose: poseTarget() }];
   });
   const { outdoor } = assets;
+  const staticEmitters: StaticEmitter[] = [];
   const shapes =
     outdoor === undefined
       ? []
@@ -453,6 +458,36 @@ export const createMatchSceneObjects = (
           model.rotation.y = Math.PI;
           holder.add(model);
           group.add(holder);
+
+          // spec: docs/modern-rendering/emissives.md#outdoor-panel
+          holder.updateMatrixWorld(true);
+          model.traverse((node) => {
+            if (!(node instanceof Mesh)) return;
+
+            const mesh = node as Mesh;
+            const { geometry, material } = mesh;
+            const materials = Array.isArray(material) ? material : [material];
+
+            if (materials.every((material) => material.transparent)) {
+              node.userData[SHADOWLESS] = true;
+            }
+            if (!node.visible || Array.isArray(material)) return;
+
+            const source = `shape-material:${entry.shape.replace(/\.dts$/i, '.glb')}#${material.name}`;
+            if (geometry.boundingBox === null) geometry.computeBoundingBox();
+            const bounds = geometry.boundingBox;
+
+            if (bounds === null) return;
+
+            const center = node.localToWorld(bounds.getCenter(new Vector3()));
+            const span = bounds
+              .getSize(new Vector3())
+              .multiply(node.getWorldScale(new Vector3()))
+              .length();
+            const emitter = shapeEmitterOf(source, center.toArray(), span);
+
+            if (emitter !== undefined) staticEmitters.push(emitter);
+          });
 
           const clip = outdoor.clips.find(
             (candidate) => candidate.name === STATIC_SHAPE_AMBIENT
@@ -779,6 +814,7 @@ export const createMatchSceneObjects = (
     failure: lastFailure,
     group,
     hold,
+    staticEmitters,
     update,
     updateFrom,
     warm

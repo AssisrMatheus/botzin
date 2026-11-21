@@ -732,8 +732,9 @@ export const createMatchWorld = async (
   // T-463: the map's static emitters (lava blocks, hot rock), placed once from the emissive decisions; read every frame
   // by the Modern local lights from Shadow quality `low` up, never in Classic (lighting-shadows.md "Local lights as built").
   // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
-  pipeline.localLights.setStatics(
-    mapEmittersOf({
+  pipeline.localLights.setStatics([
+    ...sceneObjects.staticEmitters,
+    ...mapEmittersOf({
       /** The terrain height under a Torque (x, y). */
       heightAt: (x, y) =>
         terrainHeightAt(
@@ -754,7 +755,7 @@ export const createMatchWorld = async (
         squareSize: mapEnvironment.terrain.squareSize
       }
     })
-  );
+  ]);
   scope.add(() => {
     pipeline.localLights.setStatics([]);
   });

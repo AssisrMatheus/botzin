@@ -17,6 +17,7 @@ import {
   lavaEmittersOf,
   layerEmittersOf,
   mapEmittersOf,
+  shapeEmitterOf,
   STATIC_EMITTER_LAYOUT
 } from './static-emitters.ts';
 
@@ -27,11 +28,43 @@ const CONTENT = join(ROOT, 'packages/game-schema/fixtures/content.mvp.json');
 const LAVA_PNG = join(ASSETS, 'textures/lavapool.png');
 const HOT_ROCK_PNG = join(ASSETS, 'terrains/hotrock.png');
 const WORLD_4 = join(ASSETS, 'missions/world_4.ter');
+const PANEL_PNG = join(
+  ROOT,
+  'originals/game/base/data/shapes/scene/advertise.png'
+);
+
+// spec: docs/modern-rendering/emissives.md#outdoor-panel
+test.skipIf(!existsSync(PANEL_PNG))(
+  'the panel light uses the colour and bright share of advertise.png',
+  () => {
+    const image = decodePng(readFileSync(PANEL_PNG));
+    const rgba = new Uint8Array(image.width * image.height * 4);
+
+    for (let texel = 0; texel < image.width * image.height; texel += 1) {
+      rgba.set(image.data.subarray(texel * 3, texel * 3 + 3), texel * 4);
+      rgba[texel * 4 + 3] = 255;
+    }
+
+    const measured = glowOf(rgba);
+    const light = shapeEmitterOf(
+      'shape-material:scene/outdoor.glb#advertise',
+      [1, 2, 3],
+      10
+    );
+
+    expect(light?.intensity ?? 0).toBeCloseTo(10 * measured.share, 7);
+    for (const [index, value] of measured.colour.entries()) {
+      expect(light?.colour[index] ?? 0).toBeCloseTo(value, 7);
+    }
+  }
+);
 
 describe('glowOf', () => {
   test('averages the linear colour of the texels over the mask and counts their share', () => {
     // One white texel (luminance 1), one black, one mid-grey under the mask (sRGB 128: linear 0.216).
-    const glow = glowOf(new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255, 128, 128, 128, 255]));
+    const glow = glowOf(
+      new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255, 128, 128, 128, 255])
+    );
 
     expect(glow.colour).toEqual([1, 1, 1]);
     expect(glow.share).toBeCloseTo(1 / 3, 9);
@@ -62,7 +95,9 @@ describe('lavaEmittersOf', () => {
   });
 
   test('another liquid places nothing', () => {
-    expect(lavaEmittersOf([{ ...block, liquidType: 'OceanWater' }], () => 0, glow)).toEqual([]);
+    expect(
+      lavaEmittersOf([{ ...block, liquidType: 'OceanWater' }], () => 0, glow)
+    ).toEqual([]);
   });
 });
 
@@ -84,74 +119,98 @@ describe('layerEmittersOf', () => {
     // A 256 m block at a 32 m step: 8 x 8 cells, the 2 x 2 in the corner covered.
     expect(lights).toHaveLength(4);
     expect(lights.every((light) => light.intensity === 0.5)).toBe(true);
-    expect(lights[0]?.position).toEqual([16, 5 + STATIC_EMITTER_LAYOUT.lift, -16]);
+    expect(lights[0]?.position).toEqual([
+      16,
+      5 + STATIC_EMITTER_LAYOUT.lift,
+      -16
+    ]);
   });
 });
 
-const present = [LAVA_PNG, HOT_ROCK_PNG, WORLD_4, WASM, CONTENT].every((file) => existsSync(file));
+const present = [LAVA_PNG, HOT_ROCK_PNG, WORLD_4, WASM, CONTENT].every((file) =>
+  existsSync(file)
+);
 
-describe.skipIf(!present)("world_4's glow and emitters, from the original's files", () => {
-  test('the decisions record the glow the textures give (derived, not painted)', () => {
-    for (const [id, file] of [
-      ['liquid:Lava:~/data/textures/lavapool', LAVA_PNG],
-      ['terrain-material:hotrock', HOT_ROCK_PNG]
-    ] as const) {
-      // The decoder gives RGB; the glow reads RGBA.
-      const image = decodePng(new Uint8Array(readFileSync(file)));
-      const rgba = new Uint8Array(image.width * image.height * 4);
+describe.skipIf(!present)(
+  "world_4's glow and emitters, from the original's files",
+  () => {
+    test('the decisions record the glow the textures give (derived, not painted)', () => {
+      for (const [id, file] of [
+        ['liquid:Lava:~/data/textures/lavapool', LAVA_PNG],
+        ['terrain-material:hotrock', HOT_ROCK_PNG]
+      ] as const) {
+        // The decoder gives RGB; the glow reads RGBA.
+        const image = decodePng(new Uint8Array(readFileSync(file)));
+        const rgba = new Uint8Array(image.width * image.height * 4);
 
-      for (let texel = 0; texel < image.width * image.height; texel += 1) {
-        rgba.set(image.data.subarray(texel * 3, texel * 3 + 3), texel * 4);
-        rgba[texel * 4 + 3] = 255;
-      }
+        for (let texel = 0; texel < image.width * image.height; texel += 1) {
+          rgba.set(image.data.subarray(texel * 3, texel * 3 + 3), texel * 4);
+          rgba[texel * 4 + 3] = 255;
+        }
 
-      const measured = glowOf(rgba, GLOW_MASK);
-      const recorded = glowOfDecision(id);
+        const measured = glowOf(rgba, GLOW_MASK);
+        const recorded = glowOfDecision(id);
 
-      expect(recorded).toBeDefined();
-      expect(recorded?.share ?? 0).toBeCloseTo(measured.share, 5);
-      for (const [index, value] of measured.colour.entries()) {
-        expect(recorded?.colour[index] ?? 0).toBeCloseTo(value, 5);
-      }
-    }
-  });
-
-  test('the lava and hot rock lights over the real terrain', async () => {
-    const wasm = await loadTerrainWasm(new Uint8Array(readFileSync(WASM)));
-
-    if (wasm instanceof Error) throw wasm;
-
-    const terrain = wasm.loadTerrain(readFileSync(WORLD_4));
-
-    if (terrain instanceof Error) throw terrain;
-
-    const environment = readMapEnvironment(JSON.parse(readFileSync(CONTENT, 'utf8')), 'world_4');
-
-    if (environment instanceof Error) throw environment;
-
-    const { position, squareSize } = environment.terrain;
-    const lights = mapEmittersOf({
-      /** The terrain height under a Torque (x, y). */
-      heightAt: (x, y) => terrainHeightAt(terrain.heights, squareSize, position, x, y),
-      liquids: environment.waters,
-      terrain: {
-        alphaMaps: terrain.alphaMaps,
-        materials: terrain.materials,
-        origin: [position[0], position[1]],
-        squareSize
+        expect(recorded).toBeDefined();
+        expect(recorded?.share ?? 0).toBeCloseTo(measured.share, 5);
+        for (const [index, value] of measured.colour.entries()) {
+          expect(recorded?.colour[index] ?? 0).toBeCloseTo(value, 5);
+        }
       }
     });
-    const lava = lights.filter((light) => light.source.startsWith('liquid:'));
-    const rock = lights.filter((light) => light.source === 'terrain-material:hotrock');
 
-    expect(terrain.materials.some((path) => path.endsWith('hotrock'))).toBe(true);
-    // Both lava blocks show somewhere, and the large one is mostly under the terrain (emissives.md "Not built").
-    expect(lava.length).toBeGreaterThan(0);
-    expect(lava.length).toBeLessThan((2048 / 32) ** 2 / 2);
-    expect(rock.length).toBeGreaterThan(0);
-    expect(rock.every((light) => light.intensity > 0 && light.intensity <= 0.0099 / 0.026 + 1e-3)).toBe(true);
-    // The selection scans every static emitter each frame: keep the list small enough for that.
-    expect(lights.length).toBeLessThan(2048);
-    console.log(`world_4 static emitters: ${String(lava.length)} lava, ${String(rock.length)} hot rock`);
-  });
-});
+    test('the lava and hot rock lights over the real terrain', async () => {
+      const wasm = await loadTerrainWasm(new Uint8Array(readFileSync(WASM)));
+
+      if (wasm instanceof Error) throw wasm;
+
+      const terrain = wasm.loadTerrain(readFileSync(WORLD_4));
+
+      if (terrain instanceof Error) throw terrain;
+
+      const environment = readMapEnvironment(
+        JSON.parse(readFileSync(CONTENT, 'utf8')),
+        'world_4'
+      );
+
+      if (environment instanceof Error) throw environment;
+
+      const { position, squareSize } = environment.terrain;
+      const lights = mapEmittersOf({
+        /** The terrain height under a Torque (x, y). */
+        heightAt: (x, y) =>
+          terrainHeightAt(terrain.heights, squareSize, position, x, y),
+        liquids: environment.waters,
+        terrain: {
+          alphaMaps: terrain.alphaMaps,
+          materials: terrain.materials,
+          origin: [position[0], position[1]],
+          squareSize
+        }
+      });
+      const lava = lights.filter((light) => light.source.startsWith('liquid:'));
+      const rock = lights.filter(
+        (light) => light.source === 'terrain-material:hotrock'
+      );
+
+      expect(terrain.materials.some((path) => path.endsWith('hotrock'))).toBe(
+        true
+      );
+      // Both lava blocks show somewhere, and the large one is mostly under the terrain (emissives.md "Not built").
+      expect(lava.length).toBeGreaterThan(0);
+      expect(lava.length).toBeLessThan((2048 / 32) ** 2 / 2);
+      expect(rock.length).toBeGreaterThan(0);
+      expect(
+        rock.every(
+          (light) =>
+            light.intensity > 0 && light.intensity <= 0.0099 / 0.026 + 1e-3
+        )
+      ).toBe(true);
+      // The selection scans every static emitter each frame: keep the list small enough for that.
+      expect(lights.length).toBeLessThan(2048);
+      console.log(
+        `world_4 static emitters: ${String(lava.length)} lava, ${String(rock.length)} hot rock`
+      );
+    });
+  }
+);

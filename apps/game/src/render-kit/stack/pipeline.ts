@@ -53,6 +53,7 @@ import {
 import { depthPyramidFeature } from './features/depth-pyramid.ts';
 import {
   setModernEffectLook,
+  setShapeEmissionLevel,
   softKnee
 } from './features/emissive/emissive-output.ts';
 import {
@@ -707,6 +708,7 @@ export const createPipeline = ({
       retired = [];
       bloom?.dispose();
       setModernEffectLook(false);
+      setShapeEmissionLevel('classic');
       sunShadows?.detach();
       sunShadows?.dispose();
       clouds?.dispose();
@@ -1228,10 +1230,12 @@ export const createPipeline = ({
      * Decision 5); `undefined` (Classic) builds none.
      */
     // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
-    setLocalLights: (next: LocalLightParams | undefined) => {
+    setLocalLights: (next: LocalLightParams | undefined, level = 'classic') => {
       const result = localLights.set(next);
 
       if (result instanceof Error) return result;
+      localLights.setStaticLevel(level);
+      setShapeEmissionLevel(level);
       retired.push(...result);
 
       const buffer = localLights.input();

@@ -85,6 +85,8 @@ Every part registers its release with one disposer; `dispose` runs them last cre
 releases what was built and returns the error. The foliage billboards' geometry and material and the loaded models of
 the scene objects (the dirigible, the outdoor shapes, the actors) are freed with the world (T-390); before, they stayed on
 the device after a reload. A map without an optional part builds without it and draws no placeholder.
+The scene objects also supply steady [outdoor panel lights](../../../modern-rendering/emissives.md#outdoor-panel)
+to the world's static emitter list.
 The world's part of a frame is three calls the body makes at the places it always made them: `update` (the map world, the
 scene objects, the drops), `syncFilter` (the underwater stage) and `finish` (the tone grade, then the projected shadows).
 The map world takes its numbers through the `WORLD_*` cells of `render-kit/world/world-view-cells.ts` (the canvas height,

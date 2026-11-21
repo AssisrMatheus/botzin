@@ -1,18 +1,3 @@
-// The Modern local lights on the GPU (T-463, lighting-shadows.md "5. Local lights", "Local lights as built"). Each frame
-// the frame's submissions (`pool.ts`, written by the effects, the items and a feature scene) and the static emitters are
-// reduced to the level's slots by the steal rule, then reach the materials one of two ways:
-//
-// - `pool` (Shadow quality `low`, no pre-pass): a fixed set of three.js `PointLight`s, created once per level and never
-//   added or removed while it lasts; an idle one has intensity 0, so a shot never changes the light set or a shader
-//   (lighting-shadows.md oracle addition 5). Lit materials take them through three.js's own per-light path.
-// - `buffer` (`medium` and up): the light buffer. One instanced draw of screen rectangles, one per active light,
-//   bounding its sphere, adds `colour x N.L x falloff` from the pre-pass depth and normal into a half-float target before
-//   the scene pass; the scene pass's opaque materials read it at their pixel as irradiance through the `lighting` seam's
-//   `getGI` (slot `gi`), so a light appearing changes no material. Diffuse only, as the reference.
-//
-// Both paths use one falloff, r187 `getDistanceAttenuation` (`pool.ts` `distanceAttenuation`), so they agree up to the
-// light buffer's resolution. Nothing exists at Shadow quality `classic`: the producers keep the Classic lights.
-// spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
 import {
   cameraFar,
   cameraNear,
@@ -59,6 +44,22 @@ import {
 
 import type { LightingContribution } from '../../lighting-contributions.ts';
 
+// The Modern local lights on the GPU (T-463, lighting-shadows.md "5. Local lights", "Local lights as built"). Each frame
+// the frame's submissions (`pool.ts`, written by the effects, the items and a feature scene) and the static emitters are
+// reduced to the level's slots by the steal rule, then reach the materials one of two ways:
+//
+// - `pool` (Shadow quality `low`, no pre-pass): a fixed set of three.js `PointLight`s, created once per level and never
+//   added or removed while it lasts; an idle one has intensity 0, so a shot never changes the light set or a shader
+//   (lighting-shadows.md oracle addition 5). Lit materials take them through three.js's own per-light path.
+// - `buffer` (`medium` and up): the light buffer. One instanced draw of screen rectangles, one per active light,
+//   bounding its sphere, adds `colour x N.L x falloff` from the pre-pass depth and normal into a half-float target before
+//   the scene pass; the scene pass's opaque materials read it at their pixel as irradiance through the `lighting` seam's
+//   `getGI` (slot `gi`), so a light appearing changes no material. Diffuse only, as the reference.
+//
+// Both paths use one falloff, r187 `getDistanceAttenuation` (`pool.ts` `distanceAttenuation`), so they agree up to the
+// light buffer's resolution. Nothing exists at Shadow quality `classic`: the producers keep the Classic lights.
+// spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+import { EMISSIVE_DECISIONS, emitsAt } from '../emissive/emissive-decisions.ts';
 import {
   type LocalLightParams,
   localLightTuning,
@@ -143,7 +144,8 @@ class LightBuffer {
   private readonly mesh: Mesh;
   private readonly scene = new Scene();
   private readonly size = new Vector2();
-  private state: ReturnType<typeof RendererUtils.resetRendererState> | undefined;
+  private state:
+    ReturnType<typeof RendererUtils.resetRendererState> | undefined;
   private readonly target: RenderTarget;
 
   /** Builds the draw over the pre-pass inputs. */
@@ -198,7 +200,9 @@ class LightBuffer {
     // r187 `resetRendererState` saves into the state it is given, or a new one on the first frame.
     this.state = RendererUtils.resetRendererState(
       renderer,
-      this.state as unknown as ReturnType<typeof RendererUtils.resetRendererState>
+      this.state as unknown as ReturnType<
+        typeof RendererUtils.resetRendererState
+      >
     );
     renderer.getDrawingBufferSize(this.size);
 
@@ -225,11 +229,18 @@ class LightBuffer {
   private buildMaterial({ depth, normal }: LightBufferInputs) {
     const material = new MeshBasicNodeMaterial();
     const lights = this.uniforms.node;
-    const centre = lights.element(instanceIndex.mul(2)) as unknown as Node<'vec4'>;
-    const tint = lights.element(instanceIndex.mul(2).add(1)) as unknown as Node<'vec4'>;
+    const centre = lights.element(
+      instanceIndex.mul(2)
+    ) as unknown as Node<'vec4'>;
+    const tint = lights.element(
+      instanceIndex.mul(2).add(1)
+    ) as unknown as Node<'vec4'>;
     const view = cameraViewMatrix.mul(vec4(centre.xyz, 1)).xyz;
     const radius = centre.w;
-    const front = vec3(view.xy.add(positionGeometry.xy.mul(radius)), view.z.add(radius));
+    const front = vec3(
+      view.xy.add(positionGeometry.xy.mul(radius)),
+      view.z.add(radius)
+    );
     const clip = cameraProjectionMatrix.mul(vec4(front, 1));
     // The quad sits mid-depth (z = w / 2) so neither clip plane cuts it; there is no depth test.
     const placed = vec4(clip.xy, clip.w.mul(0.5), clip.w);
@@ -242,17 +253,34 @@ class LightBuffer {
       select(covering, vec4(positionGeometry.xy, 0.5, 1), placed)
     );
 
-    const lightView = varying(view, 'vLocalLightView') as unknown as Node<'vec3'>;
-    const lightCutoff = varying(radius, 'vLocalLightCutoff') as unknown as Node<'float'>;
-    const lightColour = varying(tint.rgb, 'vLocalLightColour') as unknown as Node<'vec3'>;
+    const lightView = varying(
+      view,
+      'vLocalLightView'
+    ) as unknown as Node<'vec3'>;
+    const lightCutoff = varying(
+      radius,
+      'vLocalLightCutoff'
+    ) as unknown as Node<'float'>;
+    const lightColour = varying(
+      tint.rgb,
+      'vLocalLightColour'
+    ) as unknown as Node<'vec3'>;
     const decay = this.decay;
 
     material.colorNode = Fn(() => {
-      const raw = projectionDepth(depth.sample(screenUV).r, cameraNear, cameraFar);
+      const raw = projectionDepth(
+        depth.sample(screenUV).r,
+        cameraNear,
+        cameraFar
+      );
 
       isBackgroundDepth(raw).discard();
 
-      const surface = getViewPosition(screenUV, raw, cameraProjectionMatrixInverse);
+      const surface = getViewPosition(
+        screenUV,
+        raw,
+        cameraProjectionMatrixInverse
+      );
       const toLight = lightView.sub(surface);
       const distance = toLight.length();
       const n = normal.sample(screenUV).xyz.normalize();
@@ -286,7 +314,18 @@ export const createLocalLights = (context: LocalLightsContext) => {
   const scratch = createSelectionScratch();
   const eye: [number, number, number] = [0, 0, 0];
   let params: LocalLightParams | undefined;
+  let placed: readonly StaticEmitter[] = [];
   let statics: readonly StaticEmitter[] = [];
+  let staticLevel = 'classic';
+
+  /** Keeps the eligible emitters when the map or Shadow quality changes. */
+  const refreshStatics = () => {
+    statics = placed.filter(
+      (light) =>
+        EMISSIVE_DECISIONS[light.source]?.levels === undefined ||
+        emitsAt(light.source, staticLevel)
+    );
+  };
   let pool: PointLight[] = [];
   let buffer: LightBuffer | undefined;
   /** The static share the pool was built with (a change rebuilds it). */
@@ -474,11 +513,19 @@ export const createLocalLights = (context: LocalLightsContext) => {
 
         const at = slot * FLOATS_PER_LIGHT;
 
-        light.position.set(packed[at] ?? 0, packed[at + 1] ?? 0, packed[at + 2] ?? 0);
+        light.position.set(
+          packed[at] ?? 0,
+          packed[at + 1] ?? 0,
+          packed[at + 2] ?? 0
+        );
         light.distance = packed[at + 3] ?? 0;
         light.decay = localLightTuning.decay;
         // The packed colour already holds the intensity: the light's own intensity is 1.
-        light.color.setRGB(packed[at + 4] ?? 0, packed[at + 5] ?? 0, packed[at + 6] ?? 0);
+        light.color.setRGB(
+          packed[at + 4] ?? 0,
+          packed[at + 5] ?? 0,
+          packed[at + 6] ?? 0
+        );
         light.intensity = 1;
       }
     },
@@ -523,9 +570,16 @@ export const createLocalLights = (context: LocalLightsContext) => {
 
       return retired;
     },
+    /** Changes the eligibility of level-limited static emitters. */
+    setStaticLevel: (level: string) => {
+      if (level === staticLevel) return;
+      staticLevel = level;
+      refreshStatics();
+    },
     /** Replaces the static emitters (a map's lava, a feature scene's patch); the list is read every frame. */
     setStatics: (next: readonly StaticEmitter[]) => {
-      statics = next;
+      placed = next;
+      refreshStatics();
     },
     /** The static emitters now (probe GI and the fog volume, later phases of T-450, read them). */
     statics: () => statics

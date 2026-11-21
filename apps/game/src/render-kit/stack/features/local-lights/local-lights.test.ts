@@ -9,6 +9,7 @@ import { SETTINGS } from '@botzin/graphics-presets/settings';
 import { describe, expect, test } from 'bun:test';
 import {
   HalfFloatType,
+  MeshBasicMaterial,
   PCFShadowMap,
   PerspectiveCamera,
   PointLight,
@@ -20,8 +21,15 @@ import { WORLD_1_SUN } from '../../../world/world-environment.ts';
 import { createGraphicsSettings } from '../../graphics-settings.ts';
 import { createPipeline } from '../../pipeline.ts';
 import { createSceneLighting } from '../../scene-lighting.ts';
+import { selfLitOf } from '../emissive/emissive-output.ts';
 import { LOCAL_LIGHTS_ID } from './local-lights.ts';
-import { localLightParamsOf, localLightsNeedRebuild, localLightTuning, slotBudgetOf } from './params.ts';
+import {
+  localLightParamsOf,
+  localLightsNeedRebuild,
+  localLightTuning,
+  slotBudgetOf
+} from './params.ts';
+import { shapeEmitterOf } from './static-emitters.ts';
 
 /** A renderer as far as the pipeline reads it without drawing. */
 const fakeRenderer = () =>
@@ -42,24 +50,34 @@ const stage = () => {
 
   scene.add(...lighting.objects);
 
-  const pipeline = createPipeline({ camera, lighting, preset: classic, renderer, scene });
+  const pipeline = createPipeline({
+    camera,
+    lighting,
+    preset: classic,
+    renderer,
+    scene
+  });
   const settings = createGraphicsSettings({ target: pipeline });
 
   return { lighting, pipeline, scene, settings };
 };
 
 /** The point lights in a scene. */
-const pointLights = (scene: Scene) => scene.children.filter((child) => child instanceof PointLight).length;
+const pointLights = (scene: Scene) =>
+  scene.children.filter((child) => child instanceof PointLight).length;
 
 /** The Shadow quality level file. */
-const shadowQuality = SETTINGS.find((setting) => setting.id === 'shadowQuality');
+const shadowQuality = SETTINGS.find(
+  (setting) => setting.id === 'shadowQuality'
+);
 
 describe('Shadow quality levels: lights.* (shadowQuality.json)', () => {
   test('classic builds none; low the pool of 4; medium, high, ultra the buffer of 8, 16, 32', () => {
-    if (shadowQuality === undefined) throw new Error('shadowQuality is missing');
+    if (shadowQuality === undefined)
+      throw new Error('shadowQuality is missing');
 
-    const params = (['classic', 'low', 'medium', 'high', 'ultra'] as const).map((level) =>
-      localLightParamsOf(shadowQuality.levels[level])
+    const params = (['classic', 'low', 'medium', 'high', 'ultra'] as const).map(
+      (level) => localLightParamsOf(shadowQuality.levels[level])
     );
 
     expect(params).toEqual([
@@ -70,16 +88,65 @@ describe('Shadow quality levels: lights.* (shadowQuality.json)', () => {
       { maxLocal: 32, mode: 'buffer' }
     ]);
     expect(localLightsNeedRebuild(params[2], params[3])).toBe(true);
-    expect(localLightsNeedRebuild(params[3], { maxLocal: 16, mode: 'buffer' })).toBe(false);
+    expect(
+      localLightsNeedRebuild(params[3], { maxLocal: 16, mode: 'buffer' })
+    ).toBe(false);
   });
 
   test('the slot budget: the static share of the events, two strike slots on the buffer only', () => {
-    expect(slotBudgetOf({ maxLocal: 4, mode: 'pool' }, 0.5)).toEqual({ events: 4, lightning: 0, statics: 2 });
-    expect(slotBudgetOf({ maxLocal: 32, mode: 'buffer' }, 0.5)).toEqual({ events: 32, lightning: 2, statics: 16 });
+    expect(slotBudgetOf({ maxLocal: 4, mode: 'pool' }, 0.5)).toEqual({
+      events: 4,
+      lightning: 0,
+      statics: 2
+    });
+    expect(slotBudgetOf({ maxLocal: 32, mode: 'buffer' }, 0.5)).toEqual({
+      events: 32,
+      lightning: 2,
+      statics: 16
+    });
   });
 });
 
 describe('the local lights in the pipeline', () => {
+  // spec: docs/modern-rendering/emissives.md#outdoor-panel
+  test('the outdoor panel feeds the light buffer and bloom at high and ultra only', () => {
+    const { lighting, pipeline, settings } = stage();
+    const emitter = shapeEmitterOf(
+      'shape-material:scene/outdoor.glb#advertise',
+      [1, 2, 3],
+      10
+    );
+    const material = new MeshBasicMaterial({ name: 'advertise' });
+    const weight = selfLitOf(material);
+
+    if (
+      emitter === undefined ||
+      typeof weight !== 'object' ||
+      !('value' in weight)
+    ) {
+      throw new Error('outdoor emission is missing');
+    }
+    pipeline.localLights.setStatics([emitter]);
+    for (const level of [
+      'classic',
+      'low',
+      'medium',
+      'high',
+      'ultra',
+      'classic'
+    ] as const) {
+      const emits = level === 'high' || level === 'ultra';
+
+      expect(settings.set('shadowQuality', level) instanceof Error).toBe(false);
+      pipeline.localLights.frame();
+      expect(pipeline.localLights.packed().count).toBe(emits ? 1 : 0);
+      expect(weight.value).toBe(emits ? 1 : 0);
+    }
+    material.dispose();
+    pipeline.dispose();
+    lighting.dispose();
+  });
+
   test('all-classic builds nothing and the producers keep the Classic lights', () => {
     const { lighting, pipeline, scene, settings } = stage();
     const before = pipeline.describe();
@@ -100,13 +167,24 @@ describe('the local lights in the pipeline', () => {
 
     expect(settings.set('shadowQuality', 'low') instanceof Error).toBe(false);
     expect(lighting.localLights.active).toBe(true);
-    expect(pointLights(scene)).toBe(4 + Math.round(4 * localLightTuning.staticShare));
-    expect((pipeline.describe().lightingContributions ?? []).some((entry) => entry.id === LOCAL_LIGHTS_ID)).toBe(false);
+    expect(pointLights(scene)).toBe(
+      4 + Math.round(4 * localLightTuning.staticShare)
+    );
+    expect(
+      (pipeline.describe().lightingContributions ?? []).some(
+        (entry) => entry.id === LOCAL_LIGHTS_ID
+      )
+    ).toBe(false);
     expect(pipeline.frameInputs.get('localLights')).toBeUndefined();
 
-    expect(settings.set('shadowQuality', 'medium') instanceof Error).toBe(false);
+    expect(settings.set('shadowQuality', 'medium') instanceof Error).toBe(
+      false
+    );
     expect(pointLights(scene)).toBe(0);
-    expect(pipeline.describe().lightingContributions).toContainEqual({ id: LOCAL_LIGHTS_ID, slot: 'gi' });
+    expect(pipeline.describe().lightingContributions).toContainEqual({
+      id: LOCAL_LIGHTS_ID,
+      slot: 'gi'
+    });
     expect(pipeline.frameInputs.list()).toContain('localLights');
     expect(pipeline.ownedResources()['local-lights']).toBe(1);
     pipeline.dispose();
@@ -144,7 +222,9 @@ describe('the local lights in the pipeline', () => {
       expect(lighting.localLights.active).toBe(false);
     }
 
-    expect(pipeline.describe().lightingContributions).toEqual(before.lightingContributions);
+    expect(pipeline.describe().lightingContributions).toEqual(
+      before.lightingContributions
+    );
     pipeline.dispose();
     lighting.dispose();
   });

@@ -101,7 +101,8 @@ export type GraphicsTarget = {
   readonly setLiquids?: (setup: LiquidSetup) => Error | undefined;
   /** The Modern local lights of the resolved Shadow quality (T-463); `undefined` keeps the Classic lights. */
   readonly setLocalLights?: (
-    lights: LocalLightParams | undefined
+    lights: LocalLightParams | undefined,
+    level: string
   ) => Error | undefined;
   /** The Modern particles and the map's weather of the resolved Particle quality (T-465). */
   readonly setParticles?: (setup: ParticleSetup) => Error | undefined;
@@ -220,8 +221,14 @@ export const createGraphicsSettings = ({
     },
     {
       /** The Modern local lights (T-463): after the frame, whose pre-pass the light buffer reads, and the ambient's `getGI`. */
-      apply: ({ params }) =>
-        target.setLocalLights?.(localLightParamsOf(params)),
+      apply: ({ params, settings }) => {
+        const level = settings.shadowQuality;
+
+        return target.setLocalLights?.(
+          localLightParamsOf(params),
+          isLevel(level) ? level : 'classic'
+        );
+      },
       id: 'lights'
     },
     {

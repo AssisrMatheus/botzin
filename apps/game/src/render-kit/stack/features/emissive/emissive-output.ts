@@ -33,7 +33,7 @@ import {
   isLayerFogNode,
   layerFogTransmittance
 } from '../../world-fog-layers-node.ts';
-import { EMISSIVE_DECISIONS } from './emissive-decisions.ts';
+import { EMISSIVE_DECISIONS, emitsAt } from './emissive-decisions.ts';
 
 /** The `userData` key of a self-lit mark. */
 export const SELF_LIT = 'botzinSelfLit';
@@ -47,15 +47,15 @@ export const emissiveLevers = defineLevers(
   'emissive',
   {
     additiveGain: {
-      cite: 'the additive particles\' bloom input over the threshold, times this (T-463); look value (T-467: 0.4, was 1: the SingleCannon puff\'s p95 246 to 227, its datablock blue kept instead of a white bloom)',
+      cite: "the additive particles' bloom input over the threshold, times this (T-463); look value (T-467: 0.4, was 1: the SingleCannon puff's p95 246 to 227, its datablock blue kept instead of a white bloom)",
       number: [0.4, 0, 8, 0.05]
     },
     additiveKnee: {
-      cite: 'Modern only: the encoded luminance above which the additive particles\' sum rolls off, hue kept, instead of clipping per channel to white (T-463, owner 2026-11-20); 0 is the original\'s min(1, d + S); look value',
+      cite: "Modern only: the encoded luminance above which the additive particles' sum rolls off, hue kept, instead of clipping per channel to white (T-463, owner 2026-11-20); 0 is the original's min(1, d + S); look value",
       number: [0.3, 0, 1, 0.05]
     },
     additiveThreshold: {
-      cite: 'the linear light of the additive particles\' sum below which they do not reach bloom (T-463: their bloom input is derived from the sum, no second target); look value',
+      cite: "the linear light of the additive particles' sum below which they do not reach bloom (T-463: their bloom input is derived from the sum, no second target); look value",
       number: [0.35, 0, 2, 0.05]
     },
     effectGain: {
@@ -75,7 +75,7 @@ export const emissiveLevers = defineLevers(
       number: [4, 0, 16, 0.1]
     },
     plumeGain: {
-      cite: 'the other emitting particles (the world emitters\' plumes, `MagmaSmoke`, `VolcanoSmoke`), over the gain: a dense plume at 1 washed world_4\'s emitter view toward white (T-463); look value',
+      cite: "the other emitting particles (the world emitters' plumes, `MagmaSmoke`, `VolcanoSmoke`), over the gain: a dense plume at 1 washed world_4's emitter view toward white (T-463); look value",
       number: [0.3, 0, 4, 0.05]
     },
     smokeGain: {
@@ -83,7 +83,7 @@ export const emissiveLevers = defineLevers(
       number: [0, 0, 4, 0.01]
     },
     smokeSceneGain: {
-      cite: 'Modern only: the drawn colour of a weapon effect\'s smoke particle, as a share of its datablock colour, so smoke stays darker than the fire it surrounds (T-463, owner 2026-11-20); Classic draws the datablock colour; look value',
+      cite: "Modern only: the drawn colour of a weapon effect's smoke particle, as a share of its datablock colour, so smoke stays darker than the fire it surrounds (T-463, owner 2026-11-20); Classic draws the datablock colour; look value",
       number: [0.45, 0, 1, 0.05]
     },
     trailGain: {
@@ -93,7 +93,8 @@ export const emissiveLevers = defineLevers(
   },
   {
     scope: 'presentation',
-    source: 'apps/game/src/render-kit/stack/features/emissive/emissive-output.ts'
+    source:
+      'apps/game/src/render-kit/stack/features/emissive/emissive-output.ts'
   }
 );
 
@@ -109,11 +110,21 @@ const gain = uniform(emissiveLevers.defaults.gain).onFrameUpdate(
 
 /** The per-class gains, refreshed from the levers once a frame (T-463). */
 const CLASS_GAINS = {
-  effect: uniform(emissiveLevers.defaults.effectGain).onFrameUpdate(() => emissiveTuning.effectGain),
-  fire: uniform(emissiveLevers.defaults.effectGain).onFrameUpdate(() => emissiveTuning.effectGain),
-  plume: uniform(emissiveLevers.defaults.plumeGain).onFrameUpdate(() => emissiveTuning.plumeGain),
-  smoke: uniform(emissiveLevers.defaults.smokeGain).onFrameUpdate(() => emissiveTuning.smokeGain),
-  trail: uniform(emissiveLevers.defaults.trailGain).onFrameUpdate(() => emissiveTuning.trailGain)
+  effect: uniform(emissiveLevers.defaults.effectGain).onFrameUpdate(
+    () => emissiveTuning.effectGain
+  ),
+  fire: uniform(emissiveLevers.defaults.effectGain).onFrameUpdate(
+    () => emissiveTuning.effectGain
+  ),
+  plume: uniform(emissiveLevers.defaults.plumeGain).onFrameUpdate(
+    () => emissiveTuning.plumeGain
+  ),
+  smoke: uniform(emissiveLevers.defaults.smokeGain).onFrameUpdate(
+    () => emissiveTuning.smokeGain
+  ),
+  trail: uniform(emissiveLevers.defaults.trailGain).onFrameUpdate(
+    () => emissiveTuning.trailGain
+  )
 } as const;
 
 /**
@@ -135,21 +146,31 @@ export const setModernEffectLook = (on: boolean) => {
 
 /** The additive pass's and the particle layers' tuning uniforms (T-463), refreshed once a frame. */
 const EFFECT_TUNING = {
-  additiveGain: uniform(emissiveLevers.defaults.additiveGain).onFrameUpdate(() => emissiveTuning.additiveGain),
-  additiveKnee: uniform(0).onFrameUpdate(() => (modernLook ? emissiveTuning.additiveKnee : 0)),
-  additiveThreshold: uniform(emissiveLevers.defaults.additiveThreshold).onFrameUpdate(
-    () => emissiveTuning.additiveThreshold
+  additiveGain: uniform(emissiveLevers.defaults.additiveGain).onFrameUpdate(
+    () => emissiveTuning.additiveGain
   ),
-  smokeScene: uniform(1).onFrameUpdate(() => (modernLook ? emissiveTuning.smokeSceneGain : 1))
+  additiveKnee: uniform(0).onFrameUpdate(() =>
+    modernLook ? emissiveTuning.additiveKnee : 0
+  ),
+  additiveThreshold: uniform(
+    emissiveLevers.defaults.additiveThreshold
+  ).onFrameUpdate(() => emissiveTuning.additiveThreshold),
+  smokeScene: uniform(1).onFrameUpdate(() =>
+    modernLook ? emissiveTuning.smokeSceneGain : 1
+  )
 } as const;
 
 /** The tuning uniforms as float nodes. */
 // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
 export const emissionTuningNodes = () =>
-  EFFECT_TUNING as unknown as Readonly<Record<keyof typeof EFFECT_TUNING, Node<'float'>>>;
+  EFFECT_TUNING as unknown as Readonly<
+    Record<keyof typeof EFFECT_TUNING, Node<'float'>>
+  >;
 
 /** The knee uniform. */
-const knee = uniform(emissiveLevers.defaults.knee).onFrameUpdate(() => emissiveTuning.knee);
+const knee = uniform(emissiveLevers.defaults.knee).onFrameUpdate(
+  () => emissiveTuning.knee
+);
 
 /**
  * The soft knee of the bloom input (T-463): `x / ( 1 + luminance( x ) / knee )`, so many overlapping emitters approach a
@@ -192,14 +213,27 @@ export const markEmittedColour = (material: Material, colour: Node<'vec3'>) => {
 };
 
 /**
- * The converted shapes' material names whose decision limits them to some levels (owner answer 3: the `advertise`
- * panel); no setting carries those levels yet, so they do not emit (emissives.md "Emissive pass as built").
+ * The shape materials whose bloom output follows their decision's Shadow quality levels.
  */
-const LEVEL_LIMITED = new Set(
+const LEVEL_LIMITED = new Map(
   Object.entries(EMISSIVE_DECISIONS)
-    .filter(([id, decision]) => id.startsWith('shape-material:') && decision.levels !== undefined)
-    .map(([id]) => id.slice(id.indexOf('#') + 1))
+    .filter(
+      ([id, decision]) =>
+        id.startsWith('shape-material:') && decision.levels !== undefined
+    )
+    .map(
+      ([id]) =>
+        [id.slice(id.indexOf('#') + 1), { id, weight: uniform(0) }] as const
+    )
 );
+
+/** Updates level-limited shape emission at the same settings boundary as the local lights. */
+// spec: docs/modern-rendering/emissives.md#outdoor-panel
+export const setShapeEmissionLevel = (level: string) => {
+  for (const { id, weight } of LEVEL_LIMITED.values()) {
+    weight.value = emitsAt(id, level) ? 1 : 0;
+  }
+};
 
 /** Whether a converted DTS material carries a flag (`extras.dts.dtsFlagNames`, kept in `userData` by the glTF loader). */
 const hasDtsFlag = (material: Material, flag: string) => {
@@ -213,7 +247,9 @@ const hasDtsFlag = (material: Material, flag: string) => {
  * draws self-illuminated or additive (the 19 `shape-material` rows of the decisions all emit by those flags, but the
  * level-limited ones), else none.
  */
-export const selfLitOf = (material: Material): Node<'float'> | number | undefined => {
+export const selfLitOf = (
+  material: Material
+): Node<'float'> | number | undefined => {
   const mark = (material.userData as Record<string, unknown>)[SELF_LIT];
 
   if (typeof mark === 'number') return mark;
@@ -221,37 +257,51 @@ export const selfLitOf = (material: Material): Node<'float'> | number | undefine
   if (typeof mark === 'string' && Object.hasOwn(CLASS_GAINS, mark)) {
     return CLASS_GAINS[mark as keyof typeof CLASS_GAINS];
   }
-  if (typeof mark === 'object' && mark !== null && (mark as { isNode?: boolean }).isNode === true) {
+  if (
+    typeof mark === 'object' &&
+    mark !== null &&
+    (mark as { isNode?: boolean }).isNode === true
+  ) {
     return mark as Node<'float'>;
   }
 
-  if (LEVEL_LIMITED.has(material.name)) return undefined;
+  const limited = LEVEL_LIMITED.get(material.name);
 
-  return hasDtsFlag(material, 'selfIlluminating') || hasDtsFlag(material, 'additive') ? 1 : undefined;
+  if (limited !== undefined) return limited.weight;
+
+  return hasDtsFlag(material, 'selfIlluminating') ||
+    hasDtsFlag(material, 'additive')
+    ? 1
+    : undefined;
 };
 
 /** The node the scene pass's MRT writes as `emissive`, resolved per material at shader build. */
 // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
 export const emissiveOutputNode = (): Node =>
   (
-    Fn((builder: { readonly fogNode?: unknown; readonly material: Material }) => {
-      const material = builder.material;
-      const colour = (material.userData as Record<string, unknown>)[EMITTED_COLOUR] as
-        | Node<'vec3'>
-        | undefined;
-      const mark = selfLitOf(material);
-      const base: Node<'vec3'> =
-        colour === undefined
-          ? mark === undefined
-            ? emissive
-            : diffuseColor.rgb.mul(mark).mul(gain)
-          : colour.mul(gain);
-      const fogged =
-        (material as { readonly fog?: boolean }).fog === true &&
-        isLayerFogNode(builder.fogNode)
-          ? base.mul(layerFogTransmittance)
-          : base;
+    Fn(
+      (builder: {
+        readonly fogNode?: unknown;
+        readonly material: Material;
+      }) => {
+        const material = builder.material;
+        const colour = (material.userData as Record<string, unknown>)[
+          EMITTED_COLOUR
+        ] as Node<'vec3'> | undefined;
+        const mark = selfLitOf(material);
+        const base: Node<'vec3'> =
+          colour === undefined
+            ? mark === undefined
+              ? emissive
+              : diffuseColor.rgb.mul(mark).mul(gain)
+            : colour.mul(gain);
+        const fogged =
+          (material as { readonly fog?: boolean }).fog === true &&
+          isLayerFogNode(builder.fogNode)
+            ? base.mul(layerFogTransmittance)
+            : base;
 
-      return vec4(fogged, diffuseColor.a);
-    }) as unknown as () => Node
+        return vec4(fogged, diffuseColor.a);
+      }
+    ) as unknown as () => Node
   )();
