@@ -15,6 +15,8 @@ export type LookRgb = readonly [number, number, number];
 
 /** One map's Modern look (authored values; reference-frame.md "Look calibration", per map). */
 export type MapLook = Readonly<{
+  /** Below the horizon, how dark the sky's ray gets toward the nadir (1 = as the fog paints it): an abyss under the map. */
+  abyssShade: number;
   /** The sky part of the ambient against the mission's `Sun.ambient` (1 = the Classic balance). */
   ambient: number;
   /**
@@ -58,6 +60,7 @@ export type MapLook = Readonly<{
  * its grey, the sky ambient 0.3 with most of the sky's hue, the valley haze beyond 150 m.
  */
 export const DEFAULT_MAP_LOOK: MapLook = {
+  abyssShade: 1,
   ambient: 0.3,
   ambientHue: 0.8,
   cloudLight: 1,
@@ -95,6 +98,8 @@ export const MAP_LOOKS: Readonly<
   // Acid (`metalworld_2.mis`: fog (0.4, 0.7, 0.4), ambient (0.2, 0.25, 0.2)): the lake below lights the undersides
   // green; the zenith keeps the map's green, darker than the haze at the horizon.
   metalworld_2: {
+    // The void below the platforms darkens toward the nadir: depth instead of a flat green wall.
+    abyssShade: 0.3,
     ambient: 0.4,
     // The bot stands inside the mission's three green fog volumes (0 to 60 m): at the seed the playfield is a flat green
     // wall; 0.4 keeps the mood and reads the platforms and their shadows.
@@ -205,6 +210,7 @@ const resolvedFrom: Record<string, number> = {};
 
 /** The resolved look (module state, as the lever params are): the active map's row times the levers. */
 export const activeLook: ActiveLook = {
+  abyssShade: 1,
   ambient: 0,
   ambientHue: 0,
   cloudLight: 0,
@@ -230,6 +236,7 @@ const resolve = () => {
   const p = modernLookParams;
   const row = activeRow;
 
+  activeLook.abyssShade = row.abyssShade;
   activeLook.ambient = row.ambient * p.ambient;
   activeLook.ambientHue = row.ambientHue;
   activeLook.cloudLight = row.cloudLight * p.cloudLight;

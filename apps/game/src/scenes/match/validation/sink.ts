@@ -50,6 +50,12 @@ const log = createLogger().scope('sink');
 /** The map whose emitter datablock a map without world emitters borrows for the sink's looping emitter. */
 const EMITTER_DONOR_MAP = 'swamp';
 
+/**
+ * Frames the shadow guard draws after a view or scene change before it reads (T-467): enough for a temporal resolve's
+ * history (TRAA, TAAU) to let go of the last image.
+ */
+const GUARD_HISTORY_FRAMES = 32;
+
 /** What the sink reads of the match's debug seam (`scenes/match/debug-seam.ts`). */
 type MatchSeam = {
   readonly camera: (value: null | string) => null | string;
@@ -322,6 +328,40 @@ export const composeSink = async (
   const probeWorld = new Vector3();
   const sunAt = new Vector3();
   const targetAt = new Vector3();
+  /**
+   * Whether the Modern lighting has settled (T-467): the ambient's static BVH built, its rebake scheduler idle with
+   * nothing pending, the probe GI baked; true at once with no Modern ambient. The harness waits on the same condition
+   * (`e2e/modern.ts` `LIGHTING_SETTLED`).
+   */
+  // spec: docs/specs/game/scenes/validation.md#the-harness
+  const lightingSettled = () => {
+    const ambient = (
+      world.stack.pipeline.describe() as {
+        ambient?: {
+          bvh: unknown;
+          probes: null | { ready: boolean };
+          scheduler: { pending: number; state: string };
+        };
+      }
+    ).ambient;
+
+    if (ambient === undefined) return true;
+
+    return (
+      ambient.bvh !== 'building' &&
+      ambient.scheduler.state === 'idle' &&
+      ambient.scheduler.pending === 0 &&
+      (ambient.probes === null || ambient.probes.ready)
+    );
+  };
+  /** Draws frames until the lighting has settled (at most `limit` frames), then `after` more (a temporal history). */
+  const settle = async (after: number, limit = 900) => {
+    await nextFrames(2);
+    for (let drawn = 0; drawn < limit && !lightingSettled(); drawn += 4) {
+      await nextFrames(4);
+    }
+    await nextFrames(after);
+  };
   /** Resolves after `count` animation frames (the engine draws one each). */
   const nextFrames = (count: number) =>
     new Promise<void>((resolve) => {
@@ -440,8 +480,9 @@ export const composeSink = async (
               ? Math.max(-120, elevation - mission)
               : offset + elevation - elevationNow
           );
-          // The cascades refit and the ambient's sun event land over a few frames.
-          await nextFrames(12);
+          // T-467: the moved sun rebakes the static sun shadow, the sky ambient and the probes over many frames; reading
+          // before they settle measured the old sun's static shadow (the same settings read 0.74 to 0.94).
+          await settle(GUARD_HISTORY_FRAMES);
 
           const reading = await measureShadow(keepView && index === total);
 
@@ -502,7 +543,8 @@ export const composeSink = async (
 
     if (typeof refused === 'string') return { pass: false, why: refused };
 
-    await nextFrames(8);
+    // A temporal resolve (TRAA, TAAU) carries the last view in its history for a few dozen frames.
+    await nextFrames(GUARD_HISTORY_FRAMES);
     world.camera.updateMatrixWorld();
 
     const shadowedAt = pixelOf(points.shadowed, width, height);
@@ -544,12 +586,13 @@ export const composeSink = async (
       if (top.visible && !bots.includes(top)) bots.push(top);
     });
     for (const material of botMaterials.keys()) material.visible = false;
-    await nextFrames(3);
+    await nextFrames(GUARD_HISTORY_FRAMES);
     await world.stack.readFrame(width, height, 0);
 
     const bare = await world.stack.readFrame(width, height, 0);
 
     for (const [material, visible] of botMaterials) material.visible = visible;
+    await nextFrames(GUARD_HISTORY_FRAMES);
 
     const unshadowed = lumaAround(bare, width, height, ...shadowedAt);
     // The search: within 4 m of the drawn bot's feet, off its own pixels (a box 0.8 m around it, 2.3 m tall).

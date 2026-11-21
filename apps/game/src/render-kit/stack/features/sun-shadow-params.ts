@@ -112,8 +112,8 @@ export const shadowLevers = defineLevers(
       number: [0.002, 0, 0.02, 0.0005]
     },
     contactDistance: {
-      cite: 'contact shadows: the march length toward the sun, metres; under 1 m (r187 SSSNode.js header). T-454 look value',
-      number: [0.6, 0.05, 1, 0.05]
+      cite: 'contact shadows: the march length toward the sun, metres (r187 SSSNode.js header suggests under 1 m). T-467 look value: 0.95 (was 0.6), the most under the r187 limit of 1 m that darkens under-object contact on the sinks (1.2 measured world_1 p5 54 to 50, no haloing at the bot pose)',
+      number: [0.95, 0.05, 1, 0.05]
     },
     contactFade: {
       cite: 'contact shadows: view distance, metres, at which the contact term has faded out (from 60 % of it); a contact is only visible near the eye, and far away the march meets depth-precision noise. T-454 look value',

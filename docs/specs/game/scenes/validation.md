@@ -237,7 +237,11 @@ from the far side). For each, the camera looks down at the bot from across the s
 with the bots shown and again with their materials hidden (the match's driver sets the holders' own visibility every
 frame); within 4 m of the drawn bot's feet, off its own pixels, the darkest ratio of the two is the bot's shadow. The
 scene fails when it is above 0.8 (the bot casts no shadow that reads); `shadow.<mix>.json` and `shadow.<mix>.png` (the
-check's own view) are kept.
+check's own view) are kept. After each sun it waits for the lighting to settle (the same condition as the harness's
+`LIGHTING_SETTLED`: the moved sun rebakes the static sun shadow, the sky ambient and the probes) and before each read it
+draws 32 frames so a temporal resolve's history lets go of the last view (T-467: without them the same settings read
+0.74 to 0.94; with them within 0.001). The harness starts the guard and polls its result from the page, since it runs
+longer than one evaluation may take.
 
 Every scene also keeps its page's console (T-450 wave-B fix, `modern-console.ts`): after the scene, `agent-browser console
 --json` and `errors --json` go to `<scene>/console.json` with the problems found, and one verdict fails the scene on any
