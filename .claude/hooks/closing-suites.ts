@@ -19,7 +19,13 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { alive, BLOCK, closesUnit as closes, ROOT, CLOSING_RUN as RUNNING } from './lib.ts';
+import {
+  alive,
+  BLOCK,
+  closesUnit as closes,
+  ROOT,
+  CLOSING_RUN as RUNNING
+} from './lib.ts';
 
 /** One closing suite: where it runs, its time limit in seconds, and whether a pass means exit 0 or a caught FAIL. */
 type Suite = {
@@ -179,7 +185,8 @@ const runSuite = (suite: Suite): { line: string; pass: boolean } => {
   const code = out.status ?? -1;
   // Exit 3 is an invalid run and 4 a lock timeout: neither a pass nor a FAIL.
   const invalid = code === 3 || code === 4 || code === 137;
-  const pass = !invalid && (suite.expectFail === true ? code !== 0 : code === 0);
+  const pass =
+    !invalid && (suite.expectFail === true ? code !== 0 : code === 0);
   const verdict = invalid ? 'INVALID' : pass ? 'PASS' : 'FAIL';
   return {
     line: `${verdict} ${suite.name}${suite.expectFail === true ? ' (control, must fail)' : ''}: exit ${String(code)}; ${summary}`,
@@ -191,8 +198,14 @@ const head = git(['rev-parse', 'HEAD']);
 const plan = process.argv.includes('--plan');
 if (head === '') process.exit(0);
 mkdirSync(STATE, { recursive: true });
+if (process.argv.includes('--baseline')) {
+  if (!existsSync(LAST_HEAD)) writeFileSync(LAST_HEAD, head, { flag: 'ax' });
+  process.exit(0);
+}
 // `--plan --from <rev>` checks another range without touching the saved HEAD.
-const from = plan ? process.argv[process.argv.indexOf('--from') + 1] : undefined;
+const from = plan
+  ? process.argv[process.argv.indexOf('--from') + 1]
+  : undefined;
 const last =
   plan && process.argv.includes('--from') && from !== undefined
     ? git(['rev-parse', from])
@@ -203,7 +216,8 @@ if (last === head && !plan) process.exit(0);
 if (!plan) writeFileSync(LAST_HEAD, head);
 // The first time, only remember HEAD: history before the hook existed is not re-run.
 if (last === '') {
-  if (plan) console.log('No HEAD seen yet: the next commit is the first one checked.');
+  if (plan)
+    console.log('No HEAD seen yet: the next commit is the first one checked.');
   process.exit(0);
 }
 

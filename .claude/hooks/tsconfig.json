@@ -12,5 +12,5 @@
     "types": ["bun"],
     "verbatimModuleSyntax": true
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../../.omp/extensions/*.ts", "../../.pi/extensions/*.ts"]
 }

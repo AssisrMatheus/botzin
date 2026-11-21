@@ -1,14 +1,92 @@
 {
   "hooks": {
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" codex compact",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" codex edit",
+            "timeout": 120,
+            "type": "command"
+          }
+        ],
+        "matcher": "^apply_patch$"
+      },
+      {
+        "hooks": [
+          {
+            "async": true,
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" codex closing",
+            "timeout": 14400,
+            "type": "command"
+          }
+        ],
+        "matcher": "^Bash$"
+      }
+    ],
     "PreToolUse": [
       {
         "hooks": [
           {
-            "command": "bun -e \"const p=require('node:path'),f=require('node:fs');let d=process.cwd();while(!f.existsSync(p.join(d,'.claude','hooks','codex-bash.ts'))&&p.dirname(d)!==d)d=p.dirname(d);await import(p.join(d,'.claude','hooks','codex-bash.ts'))\"",
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" codex pre",
+            "timeout": 10,
             "type": "command"
           }
         ],
-        "matcher": "Bash"
+        "matcher": "^Bash$"
+      },
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" codex agent",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "^spawn_agent$"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" codex start",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" codex stop",
+            "timeout": 3600,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" codex stop",
+            "timeout": 3600,
+            "type": "command"
+          }
+        ]
       }
     ]
   }

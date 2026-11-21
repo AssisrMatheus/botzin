@@ -86,7 +86,7 @@ work/<task>/<name>.md and give its path.
 ## Codex
 
 Start the brief with "Act as the `re-analyst` agent in `.codex/agents/re-analyst.toml`." so Codex takes the role
-instead of spawning a child. Codex has no hooks, so its brief carries what they would do: heavy commands go in the
+instead of spawning a child. Keep the manual fallback in the brief for a Codex session with untrusted hooks: heavy commands go in the
 slice by hand (`systemd-run --user --scope --collect -q --slice=botzin.slice --unit=bz-<task>-<what> -p
 RuntimeMaxSec=<about 2x its usual time> <command>`, `AGENTS.md` "Jobs"), and it runs the completion line
 `pnpm lint && pnpm format && pnpm typecheck && pnpm test` before it reports. Start it with

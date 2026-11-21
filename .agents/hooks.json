@@ -1,0 +1,52 @@
+{
+  "botzin": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" agy edit",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "^(write_to_file|replace_file_content|multi_replace_file_content)$"
+      },
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" agy closing",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "^run_command$"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" agy pre",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "^run_command$"
+      }
+    ],
+    "SessionStart": [
+      {
+        "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" agy start",
+        "timeout": 10,
+        "type": "command"
+      }
+    ],
+    "Stop": [
+      {
+        "command": "bun -e \"const p=require('node:path'),f=require('node:fs'),[client,mode]=process.argv.slice(1),e=await Bun.stdin.json();for(let d of [process.cwd(),...(client==='agy'?e.workspacePaths??[]:[])]){while(!f.existsSync(p.join(d,'.claude','hooks','native.ts'))&&p.dirname(d)!==d)d=p.dirname(d);const h=p.join(d,'.claude','hooks','native.ts');if(f.existsSync(h))(await import(require('node:url').pathToFileURL(h).href)).runNative(client,mode,e)}console.log('{}')\" agy stop",
+        "timeout": 3600,
+        "type": "command"
+      }
+    ]
+  }
+}

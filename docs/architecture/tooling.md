@@ -128,6 +128,65 @@ run once, at the end of a task or turn, and only for the files the agent itself 
   `node_modules/.bin/tsc -p .claude/hooks`, `node_modules/.bin/bun lint --no-script --no-ignore --max-warnings 0 .claude/hooks/*.ts`
   and `node_modules/.bin/bun fmt --ignore-path .gitignore .claude/hooks`.
 
+## Hooks in other agent runtimes
+
+The runtime adapters call the existing hook commands under `.claude/hooks/`. The shared shell policy refuses
+the same unsafe commands, applies the project's rtk rewrite and wraps heavy work through `job.ts`. Each client
+keeps its own permissions. The edit hooks format and track writes made through native edit tools. Code written
+by a shell command or an eval host API outside a native edit tool needs the normal manual formatting and checks.
+
+| Runtime                                                   | Native project configuration                                   | Edit and end-of-work hooks                                                                                                                       |
+| --------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code                                               | [`.claude/settings.json`](../../.claude/settings.json)         | Edit formatting, task and stop gates, and background closing suites that can wake the agent                                                      |
+| Codex, including the T3 Codex provider                    | [`.codex/hooks.json`](../../.codex/hooks.json)                 | `apply_patch` formatting, both gates at `Stop` and `SubagentStop`, and asynchronous closing suites with feedback on an active or subsequent turn |
+| Antigravity App, CLI, IDE and the T3 Antigravity provider | [`.agents/hooks.json`](../../.agents/hooks.json)               | Native file edit formatting, both gates on a completed idle turn, and background closing suites whose saved feedback is read at stop             |
+| Oh My Pi                                                  | [`.omp/extensions/botzin.ts`](../../.omp/extensions/botzin.ts) | Native edit formatting, shell and graph hooks, both gates after the agent ends, and background closing suites                                    |
+| Pi, including the T3 Pi provider                          | [`.pi/extensions/botzin.ts`](../../.pi/extensions/botzin.ts)   | Native edit formatting, shell hooks, both gates after the agent ends, and background closing suites                                              |
+
+Codex requires the workspace to be trusted and prompts for changed command hooks in `/hooks`. Open a new session
+after updating hooks or provider feature flags. Review the changed hook fingerprints in the same Codex home used
+by the T3 provider. Antigravity CLI exposes its loaded configuration through `/hooks`. Stock Pi loads project
+extensions and skills once the project is trusted via `/trust`. Oh My Pi discovers its project extension and
+skills at startup. Use `omp acp` as a **Local ACP command** in T3 for Oh My Pi, whose protocol is separate
+from the stock Pi provider. See [Codex hooks](https://learn.chatgpt.com/docs/hooks),
+[Antigravity hooks](https://antigravity.google/docs/hooks),
+[Oh My Pi extensions](https://github.com/can1357/oh-my-pi/blob/main/docs/extensions.md),
+[Pi extensions](https://docs.pi.dev/latest/extensions) and
+[T3 local ACP providers](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-acp.md).
+
+The non-Claude clients lack Claude's `TaskCompleted` event, so they run that check with their end-of-work gate.
+Codex and Pi only observe tool calls that reach their native hook dispatch. Oh My Pi's host eval APIs can bypass
+tool hooks, so use native tool dispatch for operations that need the shell policy or edit formatter. Antigravity
+and the Pi integrations do not automatically reawaken an idle T3 thread when a closing suite ends. Closing
+results remain under `work/runs/` and the adapter surfaces the summary on a later stop. The Git hooks apply to
+all clients.
+
+## Code mode and T3 Code
+
+[`.codex/config.toml`](../../.codex/config.toml) enables Code Mode and makes it the default tool surface in this
+repository, including T3 Codex app-server sessions. For a provider that supplies its own CLI overrides, the
+equivalent launch arguments are `-c features.code_mode.enabled=true -c features.code_mode_only=true`. Native
+nested Bash and `apply_patch` calls still run the project hooks. Pi starts with `+codemode` and
+`codemode.mode = "only"`; Oh My Pi's JavaScript `eval` is enabled in project settings.
+See [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-sample),
+[Codex nested tool hooks](https://learn.chatgpt.com/docs/hooks#tool-calls-from-code-mode),
+[Pi Codemode](https://docs.pi.dev/latest/codemode) and
+[Oh My Pi eval](https://github.com/can1357/oh-my-pi/blob/main/docs/tools/eval.md).
+
+Claude Code requires `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in its user settings or terminal environment and
+interactive first-use confirmation. Claude ignores the variable in project settings. Anthropic limits Code Mode
+to interactive terminals with supported models, so T3's Claude SDK provider uses Claude's normal tools. For
+Claude-in-Chrome timing, start a separate terminal session with the variable set to `0`. Antigravity ACP has no
+documented equivalent project setting. OpenClaw's Code Mode is a separate gateway setting. See
+[Claude Code Mode](https://code.claude.com/docs/en/code-mode) and
+[OpenClaw Code Mode](https://docs.openclaw.ai/tools/code-mode/configuration).
+
+For same-provider, inherited-settings children in T3, use the provider's native child launch and wait tools.
+For durable background work, another provider, custom settings or a worktree, use T3's `delegate_task` and follow
+its returned `next` instruction. On Codex, call these tools through Code Mode when they are listed there, and use
+the native tool when T3 exposes it directly. Children load the hooks and preferences from their own checkout.
+See [T3 orchestration tools](https://github.com/pingdotgg/t3code/blob/main/docs/orchestration-v2/orchestrator-mcp-server.md).
+
 ## Agent token tools: rtk and graphify
 
 Two tools cut the tokens agents spend on command output and code search. Agents and people use the repository exactly
@@ -170,12 +229,8 @@ summaries kept, noise dropped).
 - Claude Code: `pre-bash.ts` is the only hook that rewrites Bash commands, so the rtk form and the `job.ts` slice
   wrapper compose (`cargo test` runs as `rtk cargo test` inside the slice). A background command is left raw: its log is
   read while it runs. `post-tool.ts` passes results to rtk's post-tool processor.
-- Codex: [`.codex/hooks.json`](../../.codex/hooks.json) runs `.claude/hooks/codex-bash.ts`, which asks rtk's Claude Code
-  processor (rtk's own Codex processor skips the pipeline's passthrough rules) and answers in Codex's form. Codex
-  rewrites only the command; it cannot replace a tool's output. Interactive Codex asks once to trust the project hook
-  (approve it once per machine; until then interactive sessions, and likely the Codex plugin's, run without it, so
-  agents prefix `rtk` themselves as `AGENTS.md` says); `codex-agent.sh` runs pass `--dangerously-bypass-hook-trust`, as
-  they already pass `--yolo`.
+- Codex, Antigravity, Oh My Pi and Pi: their native shell hooks forward the shared command rewrite. Claude is the
+  only configured client that also routes completed tool results through rtk's post-tool processor.
 - Prompt cache: every transform depends only on the output itself, so the same output always reads the same, and
   nothing is added to `AGENTS.md` or the session-start text per call.
 - When filtered output is not enough: `rtk recall <hash>` (the hint is printed in the output), or rerun the command as
@@ -197,10 +252,8 @@ links between files, the ADR and task ids they cite), and the keys of JSON and T
   Codex always runs with `--yolo` (owner rule, `AGENTS.md` "Codex agents"), which lets it call these tools without a
   prompt; a sandboxed run (`-s read-only`, no approvals) refuses MCP calls. Codex starts MCP servers and hooks in the
   session directory, which may be a subdirectory, so `.codex/config.toml` and `.codex/hooks.json` launch through a Bun
-  one-liner that walks up to the repository root first (a relative `bun .claude/hooks/codex-bash.ts` failed there with
-  "Module not found", and Codex then ran the command unrewritten).
-- Codex gets no graphify `PreToolUse` advice (Codex rejects extra context on that hook, so graphify's own Codex hook is a
-  no-op); `AGENTS.md`, the agent files and the MCP tools carry it. `codex-bash.ts` still starts the stale-graph rebuild.
+  one-liner that walks up to the repository root first. The native hooks refresh a stale graph at session start.
+  Codex and Oh My Pi can receive graphify's pre-tool advisory context. All clients can use the graphify CLI.
 - [`.graphifyignore`](../../.graphifyignore) keeps `originals/` out: graphify would parse its TorqueScript `.cs` files as
   C#. What the prose of a doc says (its concepts and rationale), and images and PDFs, need an LLM pass (the `graphify`
   skill, `/graphify . --update`), which is not automatic.

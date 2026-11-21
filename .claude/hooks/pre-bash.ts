@@ -5,13 +5,7 @@
 // compact form (`git status` to `rtk git status`); this is the only hook that rewrites Bash commands, so the rtk form
 // and the slice wrapper compose instead of racing.
 import { rtkHook } from './agent-tools.ts';
-import {
-  block,
-  closingSuitesRunning,
-  readEvent,
-  reply,
-  ROOT
-} from './lib.ts';
+import { block, closingSuitesRunning, readEvent, reply, ROOT } from './lib.ts';
 
 /** A refused pattern and what the agent should do instead. */
 type Rule = { reason: string; test: (command: string) => boolean };
@@ -140,7 +134,11 @@ const already =
 const heavy = already
   ? undefined
   : HEAVY.find((entry) => entry.test.test(command));
-const background = input.run_in_background === true;
+const runtime = process.argv[2] ?? 'claude';
+const autoBackground = runtime === 'codex' || runtime === 'agy';
+const background =
+  input.run_in_background === true ||
+  (autoBackground && heavy?.name === 'server');
 const mode = (event as { permission_mode?: string }).permission_mode ?? '';
 const bypass = mode === 'bypassPermissions';
 
@@ -226,7 +224,11 @@ if (heavy === undefined) process.exit(0);
 
 if (heavy.name === 'server' && !background) {
   block([
-    'Command refused: a server never ends; start it with run_in_background: true and stop it when you are done.'
+    runtime === 'omp'
+      ? 'Command refused: start long-lived servers with the bash tool’s async or service option.'
+      : runtime === 'pi'
+        ? 'Command refused: start long-lived servers in a separately managed terminal or scope.'
+        : 'Command refused: a server never ends; start it with run_in_background: true and stop it when you are done.'
   ]);
 }
 
@@ -234,7 +236,7 @@ if (heavy.name === 'server' && !background) {
 // the agent gets the exit-2 reason instead of a silent kill.
 const toolLimit = Math.floor(Number(input.timeout ?? 120_000) / 1000) - 10;
 const limit =
-  background || heavy.timeout === 0
+  background || autoBackground || heavy.timeout === 0
     ? heavy.timeout
     : Math.max(30, Math.min(heavy.timeout, toolLimit));
 const label = command.replace(/\s+/g, ' ').slice(0, 120);

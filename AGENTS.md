@@ -379,7 +379,7 @@ never by problem type; every return uses one shape
 | Architecture, ADRs, tasks blocked after 3 attempts | `re-architect` | Opus | xhigh |
 
 Each agent exists twice, with the same instructions: `.claude/agents/<name>.md` for Claude Code and
-`.codex/agents/<name>.toml` for Codex. **Change one, change the other in the same commit**, except for lines about checks the Claude Code hooks run: Codex has only the rtk rewrite hook (`.codex/hooks.json`), so its files keep them. Codex files set no
+`.codex/agents/<name>.toml` for Codex. **Change one, change the other in the same commit**, except for lines about checks the Claude Code hooks run: The [runtime hook matrix](docs/architecture/tooling.md#hooks-in-other-agent-runtimes) lists which checks the clients run. Codex files set no
 `model`, so they use the project default `gpt-6.1-terra` (`.codex/config.toml`); `sandbox_mode` in them is ignored by Codex, so `re-explorer` is
 read-only by instruction only.
 
@@ -430,13 +430,28 @@ $S cancel t-004-dts
 
 ## Skills
 
-Project skills live in `.agents/skills/<name>/` (Codex reads them there); `.claude/skills/<name>` is a symlink to each.
+Codex, Antigravity, Oh My Pi and Pi discover project skills in `.agents/skills/<name>/`. Claude Code reads the
+corresponding `.claude/skills/<name>` symlinks. T3 Code uses the active provider’s skill discovery.
 A new skill gets its symlink in the same commit. They hold procedure and link to the docs for facts:
 `botzin-orchestrator` (the loop, briefs, commits, suites, owner review), `botzin-validation` (roles, oracles, the
 validator pass, run records, frames), `botzin-docs` (tasks, ADRs, specs, research, invariants, handoffs),
 `botzin-mail` (inboxes, Attempt log, replies), `graphify` (third-party: the code graph and its LLM pass over docs), `ui-sdk`
 (third-party, vercel-labs/ui: building with `@ui-sdk/solid` and `@ui-sdk/core`), `botzin-browser` (real-GPU agent-browser behind other windows),
 `botzin-best-practices`, `botzin-architecture` and `botzin-reverse-engineering`.
+
+## Code mode and T3 Code
+
+The project enables Codex Code Mode in `.codex/config.toml`, Pi Codemode in `.pi/settings.json`, and JavaScript eval
+in `.omp/config.yml`. Use the nested agent tools for shell commands and file edits so their normal hooks run.
+The [runtime setup](docs/architecture/tooling.md#code-mode-and-t3-code) covers Claude's terminal opt-in and the T3
+provider paths.
+
+In T3 Code, follow its injected orchestration instructions. For a same-provider child with inherited settings,
+call the provider's native spawn tool through Code Mode when exposed there, or directly when the provider exposes
+it directly. Wait for that child through the native wait tool. For a background child, a different provider,
+custom settings or an isolated worktree, use T3's `delegate_task` through the code tool surface when available.
+Check `orchestrator_capabilities` before the first durable delegation and follow the returned `next` instruction.
+Use the project agent files and briefs for the role, evidence, graph and oracle requirements.
 
 ## Documentation
 

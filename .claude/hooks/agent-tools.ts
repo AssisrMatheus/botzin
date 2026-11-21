@@ -14,9 +14,11 @@ const LIMIT = 3000;
 /** The fields of a tool's hook reply that these hooks read. */
 export type ToolReply = {
   hookSpecificOutput?: {
+    additionalContext?: string;
     permissionDecision?: string;
     updatedInput?: Record<string, unknown>;
   };
+  reason?: string;
 };
 
 /**
