@@ -120,7 +120,12 @@ export type RainMode =
 /** Modern flake presentation over the original atlas. Classic restores the recovered quad. */
 export type SnowLook = {
   readonly contact: Node<'float'>;
-  readonly seconds: Node<'float'>;
+  readonly powderGrainSize: Node<'float'>;
+  readonly powderLifetime: Node<'float'>;
+  readonly powderLift: Node<'float'>;
+  readonly powderOpacity: Node<'float'>;
+  readonly powderSpread: Node<'float'>;
+  readonly powderWindResponse: Node<'float'>;
   readonly sizeSpread: Node<'float'>;
   readonly sway: Node<'float'>;
 };
@@ -163,6 +168,12 @@ export const createParticles = (context: ParticlesContext) => {
   let setup: ParticleSetup = CLASSIC_PARTICLES;
   let rain: RainHost | undefined;
   const snow = new Set<(look?: SnowLook) => void>();
+  const powderGrainSize = uniform(particleTuning.snowPowderGrainSize);
+  const powderLifetime = uniform(particleTuning.snowPowderLifetime);
+  const powderLift = uniform(particleTuning.snowPowderLift);
+  const powderOpacity = uniform(particleTuning.snowPowderOpacity);
+  const powderSpread = uniform(particleTuning.snowPowderSpread);
+  const powderWindResponse = uniform(particleTuning.snowPowderWindResponse);
   const sizeSpread = uniform(particleTuning.snowSizeSpread);
   const sway = uniform(particleTuning.snowSway);
   let depth: TextureNode | undefined;
@@ -242,7 +253,12 @@ export const createParticles = (context: ParticlesContext) => {
             depth === undefined || setup.soft === 0
               ? float(1)
               : softFade(depth),
-          seconds,
+          powderGrainSize,
+          powderLifetime,
+          powderLift,
+          powderOpacity,
+          powderSpread,
+          powderWindResponse,
           sizeSpread,
           sway
         };
@@ -671,6 +687,12 @@ export const createParticles = (context: ParticlesContext) => {
       setIfChanged(softDistance, setup.soft * particleTuning.softDistance);
       setIfChanged(sunShare, particleTuning.litSunShare);
       setIfChanged(rainOpacity, particleTuning.rainOpacity);
+      setIfChanged(powderGrainSize, particleTuning.snowPowderGrainSize);
+      setIfChanged(powderLifetime, particleTuning.snowPowderLifetime);
+      setIfChanged(powderLift, particleTuning.snowPowderLift);
+      setIfChanged(powderOpacity, particleTuning.snowPowderOpacity);
+      setIfChanged(powderSpread, particleTuning.snowPowderSpread);
+      setIfChanged(powderWindResponse, particleTuning.snowPowderWindResponse);
       setIfChanged(sizeSpread, particleTuning.snowSizeSpread);
       setIfChanged(sway, particleTuning.snowSway);
       setIfChanged(rainWidth, particleTuning.rainWidth);

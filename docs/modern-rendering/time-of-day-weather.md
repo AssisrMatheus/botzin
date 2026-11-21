@@ -829,7 +829,12 @@ resets the wind history. Torque positions become scene coordinates as `(x, z, -y
 reconstructs the soft white spots from the four atlas rows' measured centres, widths and peak alpha.
 The owner-requested Modern size spread and sway are artistic choices. Faster flakes draw larger and
 wander less. Depth testing hides flakes behind bots and terrain, and levels with soft particles fade
-them at the opaque surface. Snow attaches no liquid weather effects.
+them at the opaque surface. At every Modern level the same compute dispatch detects a crossing of the
+map's checkerboard terrain triangles before the box wraps. It excludes holes and submerged ground.
+Each landing leaves three depth-tested powder grains in a small wind-biased fan for 360 ms. Each grain
+follows the underlying slope as it spreads. Classic releases the receiver and landing pool.
+Restart clears the landing records before the first draw of the new match. The particle levers tune lifetime
+(seconds), spread and peak lift (metres), initial grain radius (metres), drift per unit of wind, and opacity.
 
 **Rain.** The streaks are the map's own `Precipitation` rule (`HeavyRain`: speeds, masses, wind, drop size) moved by
 the stock rule's compute (`scenes/match/world/precipitation.ts`) with the level's count in a 40 m box; the scene builds
@@ -884,7 +889,7 @@ without velocity"). Not measured on a frame yet.
 
 **Levers** (`particles` group, `particle-params.ts`): `emberGravity`, `emberLife`, `emberSize`, `emberSpeed`,
 `flashGain`, `flashLightIntensity`, `flashMapGain`, `holdStrike`, `litSunShare`, `puddleCoverage`, `rainFogGain`,
-`rainOpacity`, `rainWidth`, `reduceFlashing`, `snowSizeSpread`, `snowSway`, `softDistance`, `strikeNow` (starts one flash envelope) and `wetness`.
+`rainOpacity`, `rainWidth`, `reduceFlashing`, `snowPowderGrainSize`, `snowPowderLifetime`, `snowPowderLift`, `snowPowderOpacity`, `snowPowderSpread`, `snowPowderWindResponse`, `snowSizeSpread`, `snowSway`, `softDistance`, `strikeNow` (starts one flash envelope) and `wetness`.
 Scene: `?feature=particles` (`&map=iceland` for its snow; `e2e/modern.ts --scenes feature:particles@iceland`); the
 thunderstorm sink (`sink:swamp`) strikes through its `strike` lever.
 
@@ -1091,6 +1096,8 @@ ADR 0024 (the frame layout version) are touched by M-19; `compute-and-threads.md
 reduction, the rain simulation and the flash map; `references.md` gains this page's research note and ADR 0025.
 
 ## Covers
+
+- `apps/game/src/scenes/match/world/snow-powder.ts` draws the Modern snow landings.
 
 - `apps/game/src/scenes/match/world/snow-wind.ts` integrates match wind between draws.
 

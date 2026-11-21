@@ -450,7 +450,20 @@ export const createMatchWorld = async (
     if (rule.doCollision) {
       log.warn('precipitation collision is not drawn (T-196)', { map });
     }
-    const drops = parts.createPrecipitation(rule, dropTexture);
+    const snowGround = rule.snow
+      ? {
+          heights: terrainData.heights,
+          terrain: mapEnvironment.terrain,
+          waters: mapEnvironment.waters
+        }
+      : undefined;
+    const drops = parts.createPrecipitation(
+      rule,
+      dropTexture,
+      undefined,
+      undefined,
+      snowGround
+    );
 
     precipitation.push(drops);
     if (rule.snow) snow.push(drops);

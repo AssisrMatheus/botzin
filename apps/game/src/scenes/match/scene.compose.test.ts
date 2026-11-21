@@ -110,6 +110,7 @@ const bed = (options: Options = {}) => {
     })
   };
   const world = {
+    precipitation: [],
     ...releasable('world'),
     botModel: {
       /** The create handler of this fake or option. */

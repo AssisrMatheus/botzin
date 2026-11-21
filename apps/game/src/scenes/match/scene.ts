@@ -818,6 +818,7 @@ export const composeMatch = async (
       // A match over the network has no restart: the other peer would not follow (`simLoop.reset` does nothing).
       simLoop.reset(() => {
         ticks.clear();
+        for (const drops of matchWorld.precipitation) drops.resetLandings();
         matchWorld.plantLeak(scene);
       });
     },

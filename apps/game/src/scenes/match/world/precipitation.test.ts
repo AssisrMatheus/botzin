@@ -209,7 +209,20 @@ describe('the stock rule, CPU half', () => {
 
 describe('the drops as drawn', () => {
   test('one instanced draw of 1500 drops, a node material the Classic audit accepts, client only', () => {
-    const drops = createPrecipitation(rule, new Texture());
+    const environment = readMapEnvironment(content, 'iceland');
+    if (environment instanceof Error) throw environment;
+    const drops = createPrecipitation(
+      rule,
+      new Texture(),
+      undefined,
+      undefined,
+      {
+        heights: new Uint16Array(256 * 256),
+        terrain: environment.terrain,
+        waters: environment.waters
+      }
+    );
+    expect(drops.mesh.children).toHaveLength(0);
     const material = drops.mesh.material;
 
     expect(drops.count).toBe(1500);
@@ -227,14 +240,22 @@ describe('the drops as drawn', () => {
 
     drops.setSnowLook({
       contact: float(1),
-      seconds: float(0),
+      powderGrainSize: float(0.085),
+      powderLifetime: float(0.36),
+      powderLift: float(0.18),
+      powderOpacity: float(0.9),
+      powderSpread: float(0.36),
+      powderWindResponse: float(0.018),
       sizeSpread: float(0.55),
       sway: float(0.45)
     });
     expect(material.positionNode).not.toBe(classicPosition);
     expect(material.opacityNode).not.toBe(classicOpacity);
     expect(material.depthTest).toBe(true);
+    const powder = drops.mesh.getObjectByName('snow:powder');
+    expect(powder).toBeDefined();
     drops.setSnowLook();
+    expect(drops.mesh.children).toHaveLength(0);
     expect(material.positionNode).toBe(classicPosition);
     expect(material.opacityNode).toBe(classicOpacity);
     drops.dispose();

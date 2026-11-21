@@ -20,7 +20,7 @@ _Last updated: 2026-11-21_
 | ------- | ----- |
 | Open    | 84    |
 | Blocked | 0     |
-| Done    | 346   |
+| Done    | 347   |
 
 ## Queued
 
@@ -347,3 +347,4 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   through rebake entry 7, port-own per-frame allocation cut, ADR 0056 (Ultra GI rebake budget). Open for the owner:
   the batched validator, the independent reviews of ADRs 0050 to 0056, and the look items in T-450 "Milestone state".
 - 2026-11-21: **T-480 done.** Iceland snow tracks live sim wind in Classic and modern. GPU readback passed through a wind reversal on the RTX 3070.
+- 2026-11-21: **T-481 done.** Modern snow releases wind-carried powder on exposed terrain. RTX 3070 contact, occlusion, tuning and restart checks passed.

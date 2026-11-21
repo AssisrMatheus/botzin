@@ -205,6 +205,30 @@ export const particleLevers = defineLevers(
       cite: 'accessibility (time-of-day-weather.md 4.4 D10): every flash a smooth pulse of at least 0.3 s, its lift capped at 0.08 and at most 3 a second; off by default (owner)',
       flag: false
     },
+    snowPowderGrainSize: {
+      cite: 'T-481 Modern snow landing initial grain radius in metres',
+      number: [0.085, 0.005, 0.4, 0.005]
+    },
+    snowPowderLifetime: {
+      cite: 'T-481 Modern snow landing grain lifetime in seconds',
+      number: [0.36, 0.04, 1.5, 0.01]
+    },
+    snowPowderLift: {
+      cite: 'T-481 Modern snow landing peak lift above the resting grain, metres',
+      number: [0.18, 0, 1, 0.01]
+    },
+    snowPowderOpacity: {
+      cite: 'T-481 Modern snow landing grain opacity, zero hides the powder',
+      number: [0.9, 0, 1, 0.05]
+    },
+    snowPowderSpread: {
+      cite: 'T-481 Modern snow landing radial travel in metres',
+      number: [0.36, 0, 2, 0.01]
+    },
+    snowPowderWindResponse: {
+      cite: 'T-481 Modern snow landing drift in metres per unit of clamped wind',
+      number: [0.018, 0, 0.1, 0.001]
+    },
     snowSizeSpread: {
       cite: 'T-480 authored Modern snow size spread around the mission dropSize, weighted by fall speed',
       number: [0.55, 0, 0.95, 0.05]

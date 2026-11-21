@@ -26,6 +26,7 @@
 // same drops (owner rule: random effects are accepted on code and data parity). Presentation only: nothing here feeds
 // the simulation (INV-STRUCTURE-005), and nothing is allocated per frame.
 import {
+  all,
   array,
   ceil,
   cos,
@@ -73,6 +74,8 @@ import {
 
 import type { SnowLook } from '../../../render-kit/stack/features/particles/particles.ts';
 import type { PrecipitationDesc } from '../../../render-kit/world/map-environment.ts';
+
+import { createSnowPowder, type SnowGround } from './snow-powder.ts';
 
 /** T-465: how the Modern streaks look (the particle feature's lit colour, opacity and width share). */
 export type ModernRainLook = {
@@ -236,7 +239,8 @@ export const createPrecipitation = (
   rule: PrecipitationDesc,
   dropTexture: Texture,
   seed = PRECIPITATION_SEED,
-  modern?: ModernRainLook
+  modern?: ModernRainLook,
+  ground?: SnowGround
 ) => {
   const { count, look, motion } = fillDrops(rule, seed);
   const geometry = new InstancedBufferGeometry();
@@ -278,81 +282,132 @@ export const createPrecipitation = (
   const lookState = storage(lookBuffer, 'vec4', count);
 
   // `processTick` scaled to the frame: move, then wrap x, y and z in that order; a drop under the box spawns again.
-  const step = Fn(() => {
-    const drop = motionState.element(instanceIndex);
-    const info = lookState.element(instanceIndex);
-    const position = drop.xyz.toVar();
-    const speed = drop.w.toVar();
-    const mass = info.x.toVar();
-    const tile = info.y.toVar();
-    const phase = info.z.toVar();
-    const respawns = info.w.toVar();
+  const allowLanding = uniform(0);
+  const snowSeconds = uniform(0);
+  /** Lateral displacement shared by the Modern flake centre and its ground contact. */
+  const drift = (
+    speed: Node<'float'>,
+    phase: Node<'float'>,
+    mass: Node<'float'>,
+    seconds: Node<'float'>,
+    look: SnowLook
+  ) => {
+    const weight = speed
+      .sub(rule.minSpeed)
+      .div(Math.max(rule.maxSpeed - rule.minSpeed, Number.EPSILON))
+      .clamp();
+    const wave = seconds.add(phase);
+    const sway = vec3(sin(wave), cos(wave), 0)
+      .mul(weight.oneMinus())
+      .mul(look.sway);
+    return rule.useTurbulence
+      ? sway.add(
+          vec3(sin(phase), cos(phase), 0).mul(rule.maxTurbulence).div(mass)
+        )
+      : sway;
+  };
+  /** Builds the stock move and wrap, optionally detecting Modern snow contact during the move. */
+  const makeStep = (
+    powder?: ReturnType<typeof createSnowPowder>,
+    look?: SnowLook
+  ) =>
+    Fn(() => {
+      const drop = motionState.element(instanceIndex);
+      const info = lookState.element(instanceIndex);
+      const position = drop.xyz.toVar();
+      const speed = drop.w.toVar();
+      const mass = info.x.toVar();
+      const tile = info.y.toVar();
+      const phase = info.z.toVar();
+      const respawns = info.w.toVar();
 
-    if (rule.useTurbulence) {
-      phase.addAssign(ticks.mul(rule.turbulenceSpeed));
-    }
+      if (rule.useTurbulence) {
+        phase.addAssign(ticks.mul(rule.turbulenceSpeed));
+      }
 
-    position.addAssign(
-      snowTravel === undefined
-        ? wind.div(mass).mul(ticks)
-        : snowTravel.div(mass)
-    );
-    position.z.subAssign(speed.mul(ticks));
+      position.addAssign(
+        snowTravel === undefined
+          ? wind.div(mass).mul(ticks)
+          : snowTravel.div(mass)
+      );
+      position.z.subAssign(speed.mul(ticks));
 
-    If(position.x.lessThan(boxMin.x), () => {
-      position.x.addAssign(
-        width.mul(ceil(boxMin.x.sub(position.x).div(width)))
-      );
-    }).ElseIf(position.x.greaterThan(boxMax.x), () => {
-      position.x.subAssign(
-        width.mul(ceil(position.x.sub(boxMax.x).div(width)))
-      );
-    });
-    If(position.y.lessThan(boxMin.y), () => {
-      position.y.addAssign(
-        width.mul(ceil(boxMin.y.sub(position.y).div(width)))
-      );
-    }).ElseIf(position.y.greaterThan(boxMax.y), () => {
-      position.y.subAssign(
-        width.mul(ceil(position.y.sub(boxMax.y).div(width)))
-      );
-    });
-    If(position.z.lessThan(boxMin.z), () => {
-      // `spawnDrop` in its draw order, keyed by the drop and how often it has spawned.
-      const base = uint(instanceIndex)
-        .mul(8)
-        .add(uint(respawns).mul(uint(count * 8)))
-        .add(uint(seed));
-      /** The `n`th draw of this respawn, in [0, 1). */
-      const draw = (n: number) => hash(base.add(n));
+      if (powder !== undefined && look !== undefined) {
+        const dt = ticks.mul(TICK_MS / 1000);
+        const inside = all(position.greaterThanEqual(boxMin)).and(
+          all(position.lessThanEqual(boxMax))
+        );
+        const before = drop.xyz.add(
+          drift(speed, info.z, mass, snowSeconds.sub(dt), look)
+        );
+        const after = position.add(
+          drift(speed, phase, mass, snowSeconds, look)
+        );
+        powder.collide(
+          before,
+          after,
+          dt,
+          inside.and(allowLanding.greaterThan(0))
+        );
+      }
 
-      speed.assign(
-        draw(0)
-          .mul(rule.maxSpeed - rule.minSpeed)
-          .add(rule.minSpeed)
-      );
-      position.x.assign(draw(1).mul(width).sub(width.div(2)).add(boxMin.x));
-      position.y.assign(draw(2).mul(width).sub(width.div(2)).add(boxMin.y));
-      tile.assign(floor(draw(3).mul(TILE_SCALE)));
-      phase.assign(draw(4).mul(Math.PI * 2));
-      mass.assign(
-        draw(5)
-          .mul(rule.maxMass - rule.minMass)
-          .add(rule.minMass)
-      );
-      respawns.addAssign(1);
-      position.z.addAssign(
-        height.mul(ceil(boxMin.z.sub(position.z).div(height)))
-      );
-    }).ElseIf(position.z.greaterThan(boxMax.z), () => {
-      position.z.subAssign(
-        height.mul(ceil(position.z.sub(boxMax.z).div(height)))
-      );
-    });
+      If(position.x.lessThan(boxMin.x), () => {
+        position.x.addAssign(
+          width.mul(ceil(boxMin.x.sub(position.x).div(width)))
+        );
+      }).ElseIf(position.x.greaterThan(boxMax.x), () => {
+        position.x.subAssign(
+          width.mul(ceil(position.x.sub(boxMax.x).div(width)))
+        );
+      });
+      If(position.y.lessThan(boxMin.y), () => {
+        position.y.addAssign(
+          width.mul(ceil(boxMin.y.sub(position.y).div(width)))
+        );
+      }).ElseIf(position.y.greaterThan(boxMax.y), () => {
+        position.y.subAssign(
+          width.mul(ceil(position.y.sub(boxMax.y).div(width)))
+        );
+      });
+      If(position.z.lessThan(boxMin.z), () => {
+        // `spawnDrop` in its draw order, keyed by the drop and how often it has spawned.
+        const base = uint(instanceIndex)
+          .mul(8)
+          .add(uint(respawns).mul(uint(count * 8)))
+          .add(uint(seed));
+        /** The `n`th draw of this respawn, in [0, 1). */
+        const draw = (n: number) => hash(base.add(n));
 
-    drop.assign(vec4(position, speed));
-    info.assign(vec4(mass, tile, phase, respawns));
-  })().compute(count);
+        speed.assign(
+          draw(0)
+            .mul(rule.maxSpeed - rule.minSpeed)
+            .add(rule.minSpeed)
+        );
+        position.x.assign(draw(1).mul(width).sub(width.div(2)).add(boxMin.x));
+        position.y.assign(draw(2).mul(width).sub(width.div(2)).add(boxMin.y));
+        tile.assign(floor(draw(3).mul(TILE_SCALE)));
+        phase.assign(draw(4).mul(Math.PI * 2));
+        mass.assign(
+          draw(5)
+            .mul(rule.maxMass - rule.minMass)
+            .add(rule.minMass)
+        );
+        respawns.addAssign(1);
+        position.z.addAssign(
+          height.mul(ceil(boxMin.z.sub(position.z).div(height)))
+        );
+      }).ElseIf(position.z.greaterThan(boxMax.z), () => {
+        position.z.subAssign(
+          height.mul(ceil(position.z.sub(boxMax.z).div(height)))
+        );
+      });
+
+      drop.assign(vec4(position, speed));
+      info.assign(vec4(mass, tile, phase, respawns));
+    })().compute(count);
+
+  const step = makeStep();
+  let powder: ReturnType<typeof createSnowPowder> | undefined;
 
   // `renderPrecip` per drop, in Torque axes, then mapped to the scene's `(x, z, -y)`.
   const drawnMotion = storage(motionBuffer, 'vec4', count).toReadOnly();
@@ -446,6 +501,7 @@ export const createPrecipitation = (
   const stockOpacity = material.opacityNode;
   /** Switches only the drawing of this pool. Positions, wind and respawn draws stay continuous across level changes. */
   const setSnowLook = (look?: SnowLook) => {
+    clearPowder();
     if (look === undefined) {
       if (material.positionNode === stockPosition) return;
       material.positionNode = stockPosition;
@@ -457,30 +513,39 @@ export const createPrecipitation = (
         .sub(rule.minSpeed)
         .div(Math.max(rule.maxSpeed - rule.minSpeed, Number.EPSILON))
         .clamp();
-      const phase = look.seconds.add(info.z);
-      const offset = vec3(sin(phase), cos(phase), 0)
-        .mul(weight.oneMinus())
-        .mul(look.sway);
+      if (ground !== undefined && rule.snow) {
+        powder = createSnowPowder(
+          ground,
+          geometry,
+          count,
+          wind,
+          eyeRight,
+          eyeUp,
+          look
+        );
+        mesh.add(powder.mesh);
+        computeList[0] = makeStep(powder, look);
+      }
+      const offset = drift(drop.w, info.z, dropMass, snowSeconds, look);
       const radius = size.mul(weight.mul(2).sub(1).mul(look.sizeSpread).add(1));
-      const flake = drawn
+      const flake = drop.xyz
         .add(offset)
         .add(eyeRight.mul(corner.x.mul(radius)))
         .add(eyeUp.mul(corner.y.mul(radius)));
       material.positionNode = vec3(flake.x, flake.z, flake.y.negate());
-      // White dot coverage fit to rain.png's four atlas rows: alpha-weighted centre and
-      // radial standard deviation (texels within a 32 px tile), and mean peak alpha.
+      // Gaussian width (texels within a 32 px tile) and peak alpha fitted to each rain.png atlas row.
       const profile = varying(
         array([
-          vec4(15.6, 25.45, 2.19, 0.57),
-          vec4(15.64, 26.23, 2.24, 0.8),
-          vec4(16.13, 26.53, 2.29, 0.92),
-          vec4(15.73, 25.14, 2.4, 0.96)
+          vec2(2.19, 0.57),
+          vec2(2.24, 0.8),
+          vec2(2.29, 0.92),
+          vec2(2.4, 0.96)
         ]).element(int(row))
       );
-      const local = varying(vec2(1).sub(corner).mul(16));
-      const delta = local.sub(profile.xy).div(profile.z);
+      // Centre the fitted atlas profile on the simulated contact point.
+      const delta = varying(corner.mul(16)).div(profile.x);
       material.opacityNode = exp(dot(delta, delta).mul(-0.5))
-        .mul(profile.w)
+        .mul(profile.y)
         .mul(look.contact);
     }
     material.needsUpdate = true;
@@ -495,6 +560,14 @@ export const createPrecipitation = (
   mesh.renderOrder = 999;
 
   const computeList = [step];
+  /** Restore the original compute dispatch and release the contact receiver on a quality change. */
+  const clearPowder = () => {
+    if (powder === undefined) return;
+    computeList[0]?.dispose();
+    computeList[0] = step;
+    powder.dispose();
+    powder = undefined;
+  };
   const scratch = new Vector3();
   const eyeNow: MutableVec3 = [0, 0, 0];
   const eyeBefore: MutableVec3 = [0, 0, 0];
@@ -548,6 +621,8 @@ export const createPrecipitation = (
     eyeBefore[1] = eyeNow[1];
     eyeBefore[2] = eyeNow[2];
 
+    snowSeconds.value = seconds;
+    allowLanding.value = still ? 0 : 1;
     ticks.value = (elapsed * 1000) / TICK_MS;
     wind.value.set(windNow[0], windNow[1], windNow[2]);
     if (snowTravel !== undefined) {
@@ -585,6 +660,7 @@ export const createPrecipitation = (
 
   /** Frees the geometry (with the state buffers), the material, the compute node and the drop texture. */
   const dispose = () => {
+    clearPowder();
     geometry.dispose();
     material.dispose();
     step.dispose();
@@ -592,7 +668,14 @@ export const createPrecipitation = (
     if (modern === undefined) dropTexture.dispose();
   };
 
-  return { count, describe, dispose, mesh, setSnowLook, update };
+  /** Clears pending landings at the match boundary. The next step starts a new motion segment. */
+  const resetLandings = () => {
+    if (powder === undefined) return;
+    powder.reset();
+    lastSeconds = undefined;
+  };
+
+  return { count, describe, dispose, mesh, resetLandings, setSnowLook, update };
 };
 
 /** One drawn `Precipitation`. */
