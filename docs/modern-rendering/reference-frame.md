@@ -238,6 +238,15 @@ the horizon's radiance (`sky-sh.ts`; the cube draws no sun disc, so no second su
 playfield at the maps' coverages and low suns; the ground now takes a light-function mask with a capped share
 ([`clouds.md`](clouds.md) "Ground cloud shadows").
 
+**Round 3.** The shadow guard (`validation/sink.ts` `shadowCheck`) waits for the lighting to settle after each sun it
+sets and for a temporal history to clear (32 frames) before each read: the same settings read 0.377 and 0.378 where they
+read 0.74 to 0.94. Values: `shadows.contactDistance` 0.95 (was 0.6; under the r187 limit of 1 m), metalworld_2
+`abyssShade` 0.3 (the fog's in-scatter on a downward ray darkens toward the nadir: `world-fog-layers-node.ts`), the
+weapons' `emissive.effectGain` 1.2 (was 2) and `emissive.additiveGain` 0.4 (was 1): the SingleCannon puff stops blooming
+to white and keeps its datablock blue. Tried and left: AO radius 2 and intensity 3 (no measurable change at the sinks),
+`localLights.gain` 8 at dusk (the burst's light falls behind a ridge at the `fx` pose), `volumetrics.sunScatter` 4 with
+`beamAnisotropy` 0.85 (glare that floods the sky, no shafts: nothing occludes the sun at world_1's sky pose).
+
 **What still differs, and whose it is.** The swamp's water foam field clips to white under the stronger sun, and its
 cloud sky stays pale (the clouds and liquids phase owns `features/clouds/`, `features/liquids/` and `sky.ts`).
 metalworld_2's frame is dominated by its green sky and fog (mission fog (0.4, 0.7, 0.4)). Missing cast shadows are

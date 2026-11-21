@@ -134,3 +134,41 @@ settle after the sun moves (shadows agent). Darks (item 5): the shade now takes 
 were not swept (the guard's noise hid their effect). world_4's row is unmeasured. The moving-patch frame check (two
 frames shift by wind x dt) is not built; the mask moves by construction. metalworld_2's below-horizon green is the
 Modern fog painting the sky; the zenith gradient shows only looking up.
+
+### Attempt 3 (re-architect, 2026-11-21): round 3, stable guard, darks, abyss, effects, god rays, GPU
+
+**Guard made stable.** `sink.shadowCheck` waits for the lighting to settle after each of its nine suns (the harness's
+condition) and draws 32 frames before each read (a temporal history); the harness starts it and polls the result (it
+outlasts one evaluation). Same settings: 0.377 and 0.378 (were 0.74 to 0.94).
+
+**Result** (`work/t-467/proof4/`, real GPU, 2560x1440, fx off; ultra bot pose luma p5 / p50 / saturation):
+
+| Sink         | p5 / p50 / sat (r2 → r3)   | Guard ultra / medium / low | GPU frame p50 / p95 (ultra) |
+| ------------ | -------------------------- | -------------------------- | --------------------------- |
+| world_1      | 50/114/.33 → 29/104/.36    | 0.339 / 0.191 / 0.196      | 5.94 / 6.52 ms              |
+| swamp        | 63/82/.30 → 63/81/.30      | 0.568 / 0.454 / 0.450      | 7.23 / 7.47 ms              |
+| metalworld_2 | 52/145/.40 → 44/147/.39    | 0.285 / 0.263 / 0.271      | 9.30 / 9.70 ms              |
+| iceland      | 122/174/.05 → 121/173/.05  | 0.522 / 0.381 / 0.385      | 7.08 / 7.27 ms              |
+
+Reference park p5 23, vista 38. world_1's darks now come from the baked terrain shadow on its foreground slope, which
+the earlier frames took before the static sun shadow had baked. All under the 12.5 to 14.3 ms budget. The two `low` FAILs
+are the harness's fps judgement (the level caps at 30), not the look.
+
+**Changed.** `shadows.contactDistance` 0.95 (was 0.6; a test holds it under r187's 1 m); metalworld_2 `abyssShade` 0.3 (the
+fog's in-scatter darkens on downward rays: `world-fog-layers-node.ts`); `emissive.effectGain` 1.2 (was 2) and
+`emissive.additiveGain` 0.4 (was 1): the SingleCannon puff p95 246 to 227, its datablock blue kept (it is plasma, not
+fire: orange would invent a colour the data does not have).
+
+**Tried and left** (no measurable gain or worse): AO radius 2 / intensity 3; `look.ambient` x0.7 at ultra (the probes
+carry the shade); `localLights.gain` 8 at dusk (the burst's light lands behind a ridge at the `fx` pose: unverified);
+god rays (`volumetrics.sunScatter` 4, `beamAnisotropy` 0.85: a white glare over the sky and no shafts at world_1's sky
+pose, nothing occluding the sun; left at the defaults, a `sunward` pose was not added).
+
+**Not done.** The cloud-shadow wind check (two frames shift by wind x dt): not built; the mask reads the sky's own scroll
+uniforms. metalworld_2's below-horizon view is still mostly flat green at the bot pose (the abyss only darkens toward the
+nadir). world_4's row measured once (p1 11, saturation 0.64, lava blooms), not swept.
+
+Sheets (viewed): `work/t-467/sheet-r3-before-after-ref.png` (r2 | r3 | reference), `sheet-r3-fx-day-dusk.png` (before
+gains | after, day top, dusk bottom), `sheet-r3-sunward.png`. All-classic `feature:caster` pixel-identical before and
+after round 3 (`classic3-before/`, `classic3-after/`). Tests 2002 pass, ESLint clean on the edited files, doc-links PASS.
+No dev server or browser session of this task is left running.

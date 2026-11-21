@@ -235,6 +235,9 @@ const waitFor = async (
 // spec: docs/specs/game/scenes/validation.md#the-harness
 const LIGHTING_SETTLED = `(() => { const d = window.botzin.match?.pipeline?.(); const a = d?.ambient; if (a === undefined) return true; const s = a.scheduler; return a.bvh !== 'building' && s.state === 'idle' && s.pending === 0 && (a.probes === null || a.probes.ready); })()`;
 
+/** The longest the shadow guard may take: nine suns, each settling the lighting (T-467). */
+const SHADOW_GUARD_TIMEOUT_MS = 300_000;
+
 /** The longest wait for the lighting to settle: a GI rebake at `ultra` takes a few seconds on the host. */
 const LIGHTING_TIMEOUT_MS = 90_000;
 
@@ -446,12 +449,21 @@ const runMixes = async (
       await browser.evaluate("window.botzin.sink.setPose('bot')");
       await drawFrames(browser, SETTLE_FRAMES);
 
+      // T-467: the guard settles the lighting after each of its nine suns, longer than one evaluation may take: it is
+      // started, and its result polled from the page.
+      await browser.evaluate(
+        "(() => { window.__botzinShadow = undefined; const run = window.botzin.sink.shadowCheck?.(true); if (run === undefined) { window.__botzinShadow = null; return true; } run.then((result) => { window.__botzinShadow = result === null ? null : JSON.parse(JSON.stringify(result)); }, (error) => { window.__botzinShadow = { pass: false, why: String(error) }; }); return true; })()"
+      );
+      await waitFor(
+        browser,
+        'window.__botzinShadow !== undefined',
+        'the shadow guard',
+        SHADOW_GUARD_TIMEOUT_MS
+      );
       const shadow = await browser.evaluate<null | {
         pass?: boolean;
         ratio?: number;
-      }>(
-        'window.botzin.sink.shadowCheck?.(true).then((result) => JSON.parse(JSON.stringify(result))) ?? null'
-      );
+      }>('window.__botzinShadow');
 
       if (shadow !== null && shadow !== undefined) {
         // The check's own view, kept for a look, then the pose back.

@@ -30,6 +30,7 @@ import {
   vec3,
   vec4
 } from 'three/tsl';
+import { activeLook } from './modern-look.ts';
 import {
   AdditiveBlending,
   type Color,
@@ -50,6 +51,10 @@ import {
   MAX_FOG_LAYERS,
   SMALL_EXPONENT
 } from './world-fog-layers.ts';
+
+
+/** T-467: the map look's abyss shade (`activeLook.abyssShade`), one shared uniform read each frame. */
+const ABYSS_SHADE = uniform(1).onFrameUpdate(() => activeLook.abyssShade);
 
 /** How a material marks itself for the Modern fog: `userData.modernFog` (userData is not in three's material cache key). */
 export type ModernFogMark =
@@ -453,6 +458,17 @@ export const layerFogNode = (
     // T-463: the emissive attachment reads the transmittance (emissives.md, pitfall 1).
     layerFogTransmittance.assign(transmittance);
 
+    // T-467: the map look's abyss. A ray looking down into the void under the map (metalworld_2's acid abyss) gathers
+    // less sky light in its haze: the in-scatter darkens toward the nadir by `abyssShade`, sky and far geometry alike,
+    // so the view below the platforms reads as depth, brightest at the horizon band, with the platforms below as
+    // silhouettes against it.
+    const abyss = mix(
+      float(1),
+      ABYSS_SHADE,
+      smoothstep(0, 0.5, d.y.negate())
+    );
+    const scattered = light.mul(abyss);
+
     const colour = vec3(output.rgb);
     // A premultiplied surface (`ONE, ONE_MINUS_SRC_ALPHA`: the water) carries its coverage in the colour, so its
     // in-scatter is `L x alpha`: the fog of what lies behind it is already in the frame (T-455 attempt 2: the swamp water
@@ -465,8 +481,8 @@ export const layerFogNode = (
         : material.blending === MultiplyBlending
           ? colour.sub(1).mul(transmittance).add(1)
           : premultiplied
-            ? colour.mul(transmittance).add(light.mul(output.a))
-            : colour.mul(transmittance).add(light);
+            ? colour.mul(transmittance).add(scattered.mul(output.a))
+            : colour.mul(transmittance).add(scattered);
 
     // The sky's share of the fog (`world-fog-layers.ts` `skyFogWeight`): all of it at the horizon, so ground and sky
     // meet in the same fog, easing to `skyAffect` above.
