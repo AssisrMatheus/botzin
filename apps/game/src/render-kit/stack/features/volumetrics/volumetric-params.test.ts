@@ -3,7 +3,9 @@
 // spec: docs/modern-rendering/volumetrics.md#oracle-additions
 import { describe, expect, test } from 'bun:test';
 
+import { evaluateMarch, henyeyGreenstein } from '../../world-fog-layers.ts';
 import {
+  evaluateVolumeLit,
   integrateColumn,
   lampFalloff,
   lookupW,
@@ -152,10 +154,86 @@ describe('the level parameters (quality-tiers.md "Volumetrics")', () => {
 });
 
 describe('lamps', () => {
-  test("the falloff is r187's windowed inverse square with decay 2", () => {
-    expect(lampFalloff(2, 0)).toBeCloseTo(0.25, 12);
-    expect(lampFalloff(2, 4)).toBeCloseTo(0.25 * (1 - 1 / 16) ** 2, 12);
-    expect(lampFalloff(5, 4)).toBe(0);
-    expect(lampFalloff(0, 4)).toBeCloseTo(100, 12);
+  test("the falloff is r187's windowed one at the local lights' decay", () => {
+    expect(lampFalloff(2, 0, 2)).toBeCloseTo(0.25, 12);
+    expect(lampFalloff(2, 4, 2)).toBeCloseTo(0.25 * (1 - 1 / 16) ** 2, 12);
+    expect(lampFalloff(2, 0, 1)).toBeCloseTo(0.5, 12);
+    expect(lampFalloff(5, 4, 1)).toBe(0);
+    expect(lampFalloff(0, 4, 2)).toBeCloseTo(100, 12);
+  });
+});
+
+describe('the lit volume reference (the fog scene, high and ultra)', () => {
+  const layer = {
+    ambient: [0.4, 0.45, 0.5] as const,
+    anisotropy: 0.6,
+    ceiling: 0,
+    ceilingFalloff: 0,
+    density: 0.004,
+    floor: 0,
+    floorFalloff: 0,
+    growth: 0,
+    relativeToCamera: false,
+    start: 0,
+    sunTint: [1, 0.9, 0.8] as const,
+    sunWeight: 0.25
+  };
+  const sun = { color: [1.2, 1.1, 1] as const, direction: [0, 0, -1] as const };
+  const eye = [0, 10, 0] as const;
+  const d = [0, 0, -1] as const;
+
+  test('with no beam it is the per-fragment march', () => {
+    const lit = evaluateVolumeLit(
+      [layer],
+      eye,
+      d,
+      300,
+      800,
+      sun,
+      { anisotropy: 0.8, scatter: 0 },
+      256
+    );
+    const march = evaluateMarch([layer], eye, d, 300, 800, sun, 256);
+
+    expect(lit.transmittance).toBeCloseTo(march.transmittance, 6);
+    for (let c = 0; c < 3; c += 1)
+      expect(lit.inscatter[c] ?? 0).toBeCloseTo(march.inscatter[c] ?? 0, 6);
+  });
+
+  test('the beam adds its lobe times 1 - T toward the sun, in a constant medium', () => {
+    const base = evaluateVolumeLit(
+      [layer],
+      eye,
+      d,
+      300,
+      800,
+      sun,
+      { anisotropy: 0.8, scatter: 0 },
+      256
+    );
+    const beam = evaluateVolumeLit(
+      [layer],
+      eye,
+      d,
+      300,
+      800,
+      sun,
+      { anisotropy: 0.8, scatter: 0.5 },
+      256
+    );
+    const lobe = 0.25 * henyeyGreenstein(1, 0.8) * 0.5;
+
+    for (let c = 0; c < 3; c += 1) {
+      const expected =
+        lobe *
+        (layer.sunTint[c] ?? 0) *
+        (sun.color[c] ?? 0) *
+        (1 - base.transmittance);
+
+      expect((beam.inscatter[c] ?? 0) - (base.inscatter[c] ?? 0)).toBeCloseTo(
+        expected,
+        6
+      );
+    }
   });
 });

@@ -104,3 +104,37 @@ blur); `high` shows slight blockiness at the far ground edge (96x54 cells); the 
 `fog.volumeNoise` (`ultra`) not built. A pre-existing `import/no-cycle` on the registry's `liquids` entry (via
 `validation/feature.ts:35`) is not from this phase. Wiring at merge: `pipeline.volumetrics.setLamps(
 localLights.statics() )` (shape matches T-463's `StaticEmitter`).
+
+### Attempt 2 (re-architect, 2026-11-20, round 2 after the merge of `modern-rendering` 2a2f85e): PARTIAL
+
+1. **Merge.** `pipeline.ts` resolved keeping both sides (imports, `localLights`, `setLocalLights`); a duplicated import
+   in `graphics-levers.ts` removed. The shadow map, noise bake and volume passes run at the top level beside the
+   pre-pass, light buffer, reflection march, sky cube and bounce draws. Merge left uncommitted, nothing staged.
+2. **Lamps.** `pipeline.volumetrics.setLamps( localLights.statics() )` each frame; the volume uses the local lights'
+   `decay` and `gain` times `volumetrics.lampScatter` (6). Dynamic (explosion, projectile) lights not injected: the
+   tiers table assigns only placed lamps and "Lights" forbids short lights in the history. **Not proven:** on world_4
+   (`work/t-462/maps4`, `overview.ultra` against `overview.nolamps`, diff map `work/t-462/w4-lampdiff.png`) the
+   difference sits on the lava surface (its animation), not as a glow in the haze.
+3. **Look.** The `medium` shafts now composite inside the scene stage before the additive particles and the resolve,
+   with a depth-aware 3x3 tent blur; the volume lookup is a cubic B-spline over x and y (a per-pixel jitter was tried
+   and dropped: TRAA's clamp kept it as a cross-hatch); history reprojects the cell centre (a jittered read made the
+   fog creep a slice nearer every frame); a layer's hard start gives its cell the covered share; the beam lobe
+   (`sunScatter` 1, `beamAnisotropy` 0.7) and a beam medium (`airDensity` 0.0015 out to the shadow range) where map fog
+   starts far. Viewed: `work/t-462/final4/feature-volumetrics/*.png`, `maps4/*/sky.*.png`, grids `work/t-462/m3a.png`,
+   `m4.png`. **Not met:** the beams are not "clearly readable" in a side view (the slat scene's `across`) nor on the real
+   maps at default levers; they read as a warm glow toward the sun and darker haze under casters (swamp's tree). A
+   faint cross-hatch still shows in bright haze at `medium`; a stippled patch on world_1's near ground is in the `low`
+   frame too (not the volume: TRAA or contact shadows).
+4. **`fog.volumeNoise`** built (`ultra`): the clouds' tiling noise volume, drifting with the drawn wind.
+5. **Real maps** at `ultra`, Shadow `high`, TRAA: world_1 (also `sky.elevationOffset` -25), swamp, world_4 (`maps4`).
+   The fog scene's check now holds `high`/`ultra` to `evaluateVolumeLit` (64-step CPU march of a fully lit cell,
+   shadow map forced lit, noise and beam medium off, 60 real frames, 8 levels or within the references one slice
+   either side, no "measured grows" rule): world_1 and swamp PASS at `high` and `ultra` (`work/t-462/fogcheck4`);
+   world_4 fails only `thinnerHigh`, as its `medium` march does (pre-existing).
+6. **Smoke** on the merged tree, port 4362: `final4` 8/8 (checks `medium` 10.6, `high` 8.3, `ultra` 8.1 levels), `maps4`
+   15/15, 0 WebGPU validation errors in every run (new `WEBGPU-ERRORS` line in `e2e/modern.ts`; also
+   `feature:<name>@<map>`). Timings in volumetrics.md "Measured (T-462)".
+
+**Remaining:** readable beams at default levers on real maps (needs a stronger side-scatter model or occluders near the
+camera; the current levers trade beams for wash-out); proof of lava lamps in the haze (likely a `lampScatter` far
+above 6, or lamp positions above the lava); the `medium` cross-hatch.

@@ -1,6 +1,8 @@
 # Emissives
 
-> **Status:** Planned (an inventory and a pass to run; nothing here exists in code)
+> **Status:** Partly built (T-463, 2026-11-20): the scan, the decisions, the fogged and self-lit `emissive` attachment, the
+> local lights' sink and static emitters. Not built: particles in bloom, the hot rock mask and lava on `world_4`, the
+> level-limited sources, the probe GI and fog consumers. See "Emissive pass as built (T-463)".
 
 Which things in the game glow, and how a glowing surface feeds the rest of the Modern frame: bloom, indirect light,
 local lights, fog and reflections. Owner request, 2026-11-11, verbatim: "Emissives. Lava, lights, projectiles,
@@ -36,12 +38,12 @@ One definition: an **emissive surface** has a radiance of its own, added to the 
 the `emissive` attachment, and optionally offered to the consumers below. Each consumer is separate and has its own
 quality setting, so a surface can bloom without lighting anything.
 
-### How three.js r186 carries it (read from the installed source)
+### How three.js r187 carries it (read from the installed source)
 
 - **The property.** `emissive` is a `vec3` property node (`PropertyNode.js:188`). `NodeMaterial.setupLighting` assigns
   it from the material's `emissiveNode`, or `materialEmissive` (`emissive x emissiveIntensity x emissiveMap`,
   `MaterialNode.js:218-229`) when the material has an `emissive` colour, and **adds it to the outgoing light after the
-  lighting model** (`NodeMaterial.js:1115-1119`). It never goes through the lights, so by itself it lights nothing.
+  lighting model** (r187 `NodeMaterial.js:1128-1135`; r186 cited 1115-1119). It never goes through the lights, so by itself it lights nothing.
 - **The attachment.** `scenePass.setMRT( mrt( { emissive, output } ) )` writes that property as a second colour
   attachment ([`frame.md`](frame.md), "A sketch of the whole graph"; `features/scene-pass.ts`). It is the value
   **before fog** (fog replaces `output` in `setupFog`, `NodeMaterial.js:1131-1141`; the property is not touched).
@@ -208,6 +210,79 @@ PASS when all of the following hold. None edits an existing oracle.
    (pitfall 1).
 5. **`test:perf`** records each consumer's on-minus-off GPU time per tier, inside the tier's budget.
 
+## Emissive pass as built (T-463)
+
+**Step 1, the scan** (`features/emissive/emissive-scan.ts`, run by its Bun test, never by the app): it reads the
+decompiled server scripts (datablocks, parents merged), the ten missions (objects, nested in groups) and the converted
+shapes' DTS flags (`extras.dts.dtsFlagNames`), and the `.ter` headers, and lists 209 rows of eleven classes: 19 shape
+materials flagged `selfIlluminating` or `additive`, 24 projectile lights (`hasLight 1`), 49 explosion lights, 3 item
+lights, 87 additive particles (`useInvAlpha 0`), 4 liquids (every `WaterBlock` by type and texture, so the acid's
+`water_green` is a row), 1 lightning, the `fxSunLight` flare, 1 `sgUniversalStaticLight`, 7 interiors and 16 terrain
+materials. The inventory's "30 lightColor lines against 28 datablocks" is reconciled: 24 projectile datablocks have
+`hasLight 1`.
+
+**Step 2, the decisions** (`features/emissive/emissive-decisions.json`, content, one entry per row): `emits`, the
+consumers, the colour's source, the levels when limited, the cited evidence, a `hypothesis` where the data is not read
+(interior lights, the item light in the binary, the `wall` weapon, `WeaponG2FlameParticle` by its name). Particles: the
+`explosion`, `spark`, `flame01`, `flame02`, `fire`, `fire1`, `burst`, `lenz`, `lenz1` textures emit (owner answer 4),
+smoke, splash, bubble and `waterblast` do not, and `MagmaSmoke` and `VolcanoSmoke` do (owner answer 1). Lights copy the
+datablock values (colour, radius, ramps, pulse time).
+
+**Step 3, derived not painted.** The attachment's self-lit value is the material's own colour (its texture); the lava's
+static emitters take the mean linear colour of the `lavapool` texels over a luminance mask of 0.35 (the `lights` scene
+reads it at load: 1,704 of 65,536 texels, colour `(0.874, 0.346, 0.008)`); the item, projectile and explosion lights
+come from the decisions, which the test re-reads from the scripts. The look values are levers: `emissive.gain` (1),
+`emissive.lavaGain` (4).
+
+**Step 4, the inputs wired.**
+
+- **The attachment** (`features/emissive/emissive-output.ts`, the scene pass's MRT `emissive` entry, built per
+  material): a lit material's `emissive` property as before; a self-lit material (a converted shape material with the
+  `selfIlluminating` or `additive` flag, or one marked by `markSelfLit`, the lava) writes its own colour times its mark
+  and `emissive.gain` (pitfall 2); under the Modern layer fog the value is times the fog's transmittance at the fragment
+  (`world-fog-layers-node.ts` `layerFogTransmittance`, pitfall 1). The value carries the material's alpha and the
+  attachment blends with the material's own blending (`setBlendMode('emissive', MaterialBlending)`): an MRT entry other
+  than `output` defaults to no blending in r187 (`MRTNode.js:123`), so a translucent or additive emitter overwrote what
+  lay behind it in flat quads (seen on `world_4`, T-463). It exists only while Bloom intensity is above 0, so Classic
+  draws nothing new.
+- **Particles in bloom** (pitfall 3): the particle layers whose datablock emits into bloom
+  (`emissive-decisions.ts` `particleFeedsBloom`, by datablock name: the `particle:*` rows, owner answers 1 and 4) carry
+  their linear colour as an emitted colour (`particle-layer.ts` `emits`, `emissive-output.ts` `markEmittedColour`),
+  since their drawn colour is the encoded value the original blends. In the scene pass they write it to the `emissive`
+  attachment; in the exact additive pass (ADR 0022), which draws them outside the scene pass, the pass writes an
+  `emissive` attachment of its own while bloom is on (`additive-pass.ts` `setEmissive`), and bloom blurs the sum of
+  the two (`bloom.ts` `BloomContext.emissive`, `pipeline.ts` `setFeatures`). The frame view `particleEmissive` shows the
+  second one. Measured on `world_4`'s `emitter` pose (`work/t-463/fix/w4-emitter-pe2.png`, gain 4): the red
+  `MagmaSmoke` and `VolcanoSmoke` plumes, red 87 to 145 of 255 over the view; `emissive.gain` 0 gives 0.
+- **The static emitters** (`pipeline.localLights.setStatics`, read every frame): fixed lights in the local lights' own
+  budget ([`lighting-shadows.md`](lighting-shadows.md#local-lights-as-built-t-463)), placed at load by
+  `static-emitters.ts` from the decisions whose consumers include `local-light` and that record a `glow`: a grid over
+  each `liquid:Lava` block where its surface is above the terrain, and over the `hotrock` layer where it covers the
+  ground (the row's consumers now include `local-light`, T-463). The `glow` (mean linear colour of the texels over a
+  0.35 luminance mask, and their share) is recorded in the decision and recomputed from `lavapool.png` and
+  `hotrock.png` by `static-emitters.test.ts`. Published for probe GI and the fog volume as `pipeline.localLights.statics()`, with the
+  light buffer as the frame input `localLights`.
+- **Local lights** from the effects (projectile, every live explosion) and the field items (`sharedItemLight`: the three
+  `item-light` rows agree, so the frame needs no datablock name; stock `Item::registerLights` pulse).
+
+**Not built** (each needs its owner or a decision):
+
+- `world_4`: the lava surface's own glow in bloom is T-461's (liquids); the `hotrock` veins in bloom need the terrain
+  material (`packages/terrain-view`, outside this milestone's write paths) to carry a per-layer emissive term. The
+  static lights of both are built.
+- The SingleCannon explosion's particles in the bloom input are not seen on a frame (the `world_4` sink's explosion was
+  not in view at the poses tried); the plumes are.
+- The look of a dense red plume at Bloom intensity 1 (the `world_4` `emitter` pose, inside a plume, washes the frame
+  toward white) is a tuning question for T-466 (`emissive.gain`, `bloom.*`).
+- Level-limited sources (`advertise`, the acid): owner answer 3 ties them to High and Ultra, but no setting carries
+  those levels for them (Bloom intensity is a slider), so they do not emit yet. Question for T-466.
+- Probe GI (T-464) and the fog in-scatter (T-462): their inputs are published, nothing consumes them.
+- Oracle 3 (Classic readback, memory three times) and oracle 5 (`test:perf`) are left to the batch run; oracle 4 is
+  covered for the attachment (lava above the floor, smoke and ground below) by the `lights` scene's check, not for GI,
+  fog or the far-field fog falloff.
+- T-457's question (an HDR `emissiveNode` on a `MeshStandardNodeMaterial` draws light blue in the real-time model) was
+  not reproduced or fixed here.
+
 ## Parameters
 
 | Parameter                 | Kind                                  | Start                                          | Notes                                                              |
@@ -237,3 +312,18 @@ for probes, Local lights, Fog and volumetrics, Reflections).
    as [T-222](../tasks/open/T-222-item-pulsing-light.md), which checks the binary first.
 6. **Muzzle flash:** not now. Recorded as a later idea: the original has none (no `stateEmitter` in any weapon), so a
    Modern muzzle flash would be an addition, not a port, and needs an owner decision before any task.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/emissive/emissive-scan.ts` the scan (step 1)
+- `apps/game/src/render-kit/stack/features/emissive/emissive-decisions.json` the decisions (step 2), with the glows
+- `apps/game/src/render-kit/stack/features/emissive/emissive-decisions.ts` reading them: item lights, levels, glows,
+  `particleFeedsBloom`
+- `apps/game/src/render-kit/stack/features/emissive/emissive-output.ts` the attachment's entry, the self-lit and
+  emitted-colour marks and the `emissive` levers
+- `apps/game/src/render-kit/stack/features/scene-pass.ts` the MRT `emissive` entry and its blending
+- `apps/game/src/render-kit/stack/features/additive-pass.ts` the particles' `emissive` attachment
+- `apps/game/src/render-kit/stack/features/bloom.ts` bloom over the summed emissive input
+- `apps/game/src/render-kit/effects/particle-layer.ts` the emitting layers' colour
+- `apps/game/src/render-kit/stack/world-fog-layers-node.ts` `layerFogTransmittance`, `isLayerFogNode`
+- `apps/game/src/render-kit/stack/features/local-lights/static-emitters.ts` the glows and the static emitters

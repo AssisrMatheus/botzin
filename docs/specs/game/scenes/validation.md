@@ -106,7 +106,16 @@ A feature may also return `check()`, a frame check it runs on itself; the seam e
 valley with a water body, and two rows of black probe panels at 120 to 420 m, at 6 m and 70 m; its check reads each
 panel's centre from a 960-pixel-wide frame and compares it with the CPU evaluator of the level drawn (within 4 levels
 per channel), and checks the fog grows with distance and, under a height term, thins on the high row. Poses
-`sightline` and `valley`.
+`sightline` and `valley`. At Volumetrics `high` and `ultra` (the fog volume, T-462) the reference is a 64-step CPU march
+over the layers a fully lit volume cell draws (`volumetric-params.ts` `volumeLitLayers`), the volumetric shadow map is
+forced lit and the drifting noise and the beam medium are off while 60 real frames settle the history, and a probe
+passes within 8 levels of the reference or between the references one slice nearer and one slice farther (the volume
+resolves a layer's hard start only to its slice); the measured colour need not grow with distance there (the beams vary
+it with the angle to the sun), the reference's fraction must. `volumetrics` (T-462, [`volumetrics.md`](../../../modern-rendering/volumetrics.md#volumetrics-as-built-t-462))
+is a slatted roof 30 m over a plane under the map's sun; its check reads a band of rows below the horizon with the
+volumetric shadow map as built and forced all-lit (`volumetrics.forceLit`, 60 real frames each) and passes when the
+frame is not flat, the band differs by at least 1.5 levels and its spread is at least 1 level larger. Poses `under`
+and `across`.
 
 `reflect` (T-459, [`reflections.md`](../../../modern-rendering/reflections.md#reflections-as-built-t-459)): a still water
 body (the Classic water material, single-texture path, no waves) under a bright camera-centred gradient dome, a lakebed,
@@ -202,7 +211,9 @@ flow: each mix is set over all-classic (a `"levers"` key goes to `levers.setMany
 (default 64, so a temporal history converges), each pose is taken as `<pose>.<mix>.png` with the edge measure
 (`edgeStats`: pixels whose luma step to the right or lower neighbour is above 150 of 255, a full jump an anti-aliased
 edge spreads over two or more pixels), then `perf.<mix>.json`; a mix with `limitFps` is judged by its fps (within 5 %
-of its target) instead of the GPU record. `--port N` pins the dev server's port.
+of its target) instead of the GPU record. `--port N` pins the dev server's port. Every scene ends with one
+`WEBGPU-ERRORS <scene>: <n>` line and a verdict that wants 0: the page console's lines for uncaptured GPU errors, which
+three's `onError` logs (T-462).
 
 `--variants FILE` (T-457, `modern-variants.ts`) measures several settings mixes in the same boot: the file is a JSON list
 of `{ name, settings?, levers? }`; for each, after the scene's own frames and snapshot, the harness resets every lever,

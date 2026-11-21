@@ -40,6 +40,21 @@ export const prePassFeature = {
     prePass.setMRT(normals);
     prePass.setResolutionScale(scale);
 
+    // One pre-pass draw per pipeline frame (T-463): it is read by several top-level draws before the pipeline renders
+    // (the light buffer, the reflection march, the screen-space bounce, the contact shadows) and by the frame's graph;
+    // three.js runs a `RENDER` pass once per `renderer.render` that reads it, so each would draw it again. The pipeline
+    // marks it fresh once a frame (`markFresh`), as the scene pass (`scene-pass.ts`).
+    let fresh = true;
+    const drawPrePass = prePass.updateBefore.bind(prePass);
+
+    /** Draws the pre-pass once after each `markFresh`. */
+    prePass.updateBefore = (frame: Parameters<typeof drawPrePass>[0]) => {
+      if (!fresh) return undefined;
+      fresh = false;
+
+      return drawPrePass(frame);
+    };
+
     const depth = prePass.getTextureNode('depth');
     const normal = prePass.getTextureNode('output');
     let disposed = false;
@@ -51,8 +66,21 @@ export const prePassFeature = {
         if (!disposed) prePass.dispose();
         disposed = true;
       },
+      /**
+       * Draws the pre-pass now if it is fresh, at the top level: the pipeline calls it before any pass, so no reader
+       * (the liquids' refraction, a contact or reflection march) ever draws it nested in the scene pass (T-463).
+       */
+      // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+      drawNow: (renderer: Renderer) => {
+        prePass.updateBefore({ renderer } as unknown as Parameters<typeof drawPrePass>[0]);
+      },
       /** The frame inputs it provides: depth and view normal (frame.md, "Buffers"). */
       inputs: { depth, normal },
+      /** Lets the next reader draw the pre-pass (once); the pipeline calls it once a frame. */
+      // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+      markFresh: () => {
+        fresh = true;
+      },
       /** The pass owns one render target until it is disposed. */
       ownedResources: () => (disposed ? 0 : 1),
       prePass,

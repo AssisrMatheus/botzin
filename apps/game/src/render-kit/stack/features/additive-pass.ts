@@ -9,16 +9,33 @@
 // shares its depth texture and does not clear it), so the target holds `S` exactly; the pipeline's scene stage then
 // composites `L(min(1, E(scene) + S))` (`E`, `L`: the sRGB encode and decode). The particle layers keep feeding their
 // encoded colour (`particle-layer.ts`, `encodedAdditive` = 1).
-import { pass, sRGBTransferEOTF, sRGBTransferOETF, vec4 } from 'three/tsl';
+//
+// While bloom is on (T-463, emissives.md "Emissive pass as built"), the pass also writes an MRT `emissive` attachment
+// with the scene pass's per-material entry: the emitting particle layers' linear colour (`particle-layer.ts` `emits`),
+// zero for the others (smoke). Bloom reads it added to the scene pass's own `emissive` (pitfall 3), so the particles
+// that moved out of the scene pass still bloom.
 import {
+  mrt,
+  output,
+  pass,
+  sRGBTransferEOTF,
+  sRGBTransferOETF,
+  vec4
+} from 'three/tsl';
+import {
+  BlendMode,
   type Camera,
   Layers,
+  MaterialBlending,
   type Node,
   type NodeFrame,
   NodeUpdateType,
   type Scene,
+  type Texture,
   Vector2
 } from 'three/webgpu';
+
+import { emissiveOutputNode } from './emissive/emissive-output.ts';
 
 /** The camera layer the additive particle layers draw on while the accumulation is on (the scene pass sees layer 0). */
 export const ADDITIVE_LAYER = 7;
@@ -100,6 +117,9 @@ export const createAdditivePass = ({
 
   const sum = particlePass.getTextureNode();
   let disposed = false;
+  /** The MRT of the emissive attachment, made on first use and kept (three keys render objects by the MRT node). */
+  let emissiveMrt: ReturnType<typeof mrt> | undefined;
+  let emissiveOn = false;
 
   return {
     /** The scene colour with the particles' encoded sum added as the original's framebuffer adds it. */
@@ -122,9 +142,56 @@ export const createAdditivePass = ({
         particlePass.dispose();
       }
     },
+    /** The particles' `emissive` attachment (bloom's second input); only while {@link setEmissive} is on. */
+    // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+    emissive: () => particlePass.getTextureNode('emissive'),
     /** Whether any additive particle is alive this frame; the pass is skipped while none is. */
     setActive: (alive: boolean) => {
       active = alive;
+    },
+    /**
+     * Adds or drops the MRT `emissive` attachment (bloom on or off), at a frame boundary. A dropped attachment is freed
+     * while it is still in the target's list, as the scene pass frees its own (`scene-pass.ts`, T-374).
+     */
+    // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+    setEmissive: (on: boolean) => {
+      if (on === emissiveOn) return;
+
+      emissiveOn = on;
+
+      const target = particlePass.renderTarget;
+      const borrowed = target.depthTexture;
+
+      // The borrowed depth texture is the scene pass's: detached while this target's attachments are rebuilt.
+      target.depthTexture = null;
+      if (on) {
+        // An MRT entry other than `output` defaults to no blending (r187 `MRTNode.js:123`): the particles would overwrite
+        // each other's emission instead of adding it as they add their colour.
+        emissiveMrt ??= mrt({ emissive: emissiveOutputNode(), output }).setBlendMode(
+          'emissive',
+          new BlendMode(MaterialBlending)
+        );
+        particlePass.setMRT(emissiveMrt);
+        particlePass.getTexture('emissive');
+        target.dispose();
+      } else {
+        particlePass.setMRT(null);
+        target.dispose();
+
+        const held = particlePass as unknown as {
+          _textures: Record<string, Texture | undefined>;
+        };
+        const texture = held._textures.emissive;
+
+        if (texture !== undefined) {
+          target.textures.splice(target.textures.indexOf(texture), 1);
+          Reflect.deleteProperty(held._textures, 'emissive');
+          texture.dispose();
+        }
+      }
+      target.depthTexture = borrowed;
+      // The attachment holds nothing yet: draw the pass once even with no particle alive.
+      cleared = false;
     },
     /** Renders once per animation frame (`FRAME`) instead of once per render call, as the scene pass does (T-456). */
     // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456

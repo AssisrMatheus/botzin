@@ -5,6 +5,16 @@
 // spec: docs/modern-rendering/volumetrics.md#volumetrics-as-built-t-462
 import { defineLevers } from '@botzin/levers/schema';
 
+import {
+  type FogLayer,
+  type FogSample,
+  type FogSun,
+  henyeyGreenstein,
+  layerColour,
+  layerSigma,
+  type Vec3
+} from '../../world-fog-layers.ts';
+
 /** What a Volumetrics quality level gives the volumetrics (`quality-tiers.md`, "Volumetrics"). */
 export type VolumetricsSetup = Readonly<{
   /** `fog.volumeGrid`: the froxel grid `[ X, Y, Z ]`, or `null` without the volume. */
@@ -94,7 +104,9 @@ export const volumetricsSetupOf = (
     layers: typeof cap === 'number' && cap >= 1 ? Math.floor(cap) : 1,
     noise: grid !== null && params['fog.volumeNoise'] === true,
     shadowMapSize:
-      shafts !== null && typeof size === 'number' && size >= 64
+      (shafts !== null || grid !== null) &&
+      typeof size === 'number' &&
+      size >= 64
         ? Math.round(size)
         : null,
     shafts,
@@ -130,6 +142,22 @@ export const sameVolumetrics = (
 export const volumetricLevers = defineLevers(
   'volumetrics',
   {
+    airAmbient: {
+      cite: 'the beam medium: share of the first fog layer colour it scatters as ambient (look value)',
+      number: [0.4, 0, 1, 0.01]
+    },
+    airDensity: {
+      cite: 'the beam medium: extinction per metre of the thin haze within the volumetric shadow map reach that carries the shafts (look value; 0 = only the map fog)',
+      number: [0.0015, 0, 0.02, 0.0001]
+    },
+    airScatter: {
+      cite: 'the beam medium: sun colour times the beam lobe it scatters where lit (look value)',
+      number: [1, 0, 8, 0.05]
+    },
+    beamAnisotropy: {
+      cite: 'Henyey-Greenstein g of the beams (sunScatter): a forward lobe, so the beams read toward the sun and the open fog away from it stays the layer fog (look value)',
+      number: [0.7, 0, 0.95, 0.01]
+    },
     forceLit: {
       cite: 'debug: the volumetric shadow map reads all-lit (volumetrics.md oracle 3: with it the shafts vanish)',
       flag: false
@@ -138,13 +166,29 @@ export const volumetricLevers = defineLevers(
       cite: 'fog.volume.jitter: the per-frame jitter of each cell along its slice (blue noise + golden ratio, volumetrics.md)',
       flag: true
     },
+    lamps: {
+      cite: 'debug: placed lamps reach the volume (fog.volumeLamps at ultra); off to compare a frame without them',
+      flag: true
+    },
+    lampScatter: {
+      cite: 'placed lamps in the volume: times the local lights gain (localLights.gain), with their decay (look value; the glow of lava in the haze)',
+      number: [6, 0, 50, 0.1]
+    },
+    noiseAmount: {
+      cite: 'fog.volumeNoise: depth of the drifting noise on the layers density, mean kept (look value)',
+      number: [0.6, 0, 1, 0.01]
+    },
+    noiseScale: {
+      cite: 'fog.volumeNoise: metres one repeat of the drifting noise spans (look value)',
+      number: [90, 10, 500, 1]
+    },
     range: {
       cite: 'fog.volume.range: the far end of the volume, metres; 0 = the map fog range (volumetrics.md "Parameters")',
       number: [0, 0, 5000, 10]
     },
     shadowAmbient: {
       cite: 'share of a fog layer ambient a shadowed cell keeps (the caster hides part of the sky; volumetrics.md: the shadowed side holds darker haze; look value, 1 = no darkening)',
-      number: [0.6, 0, 1, 0.01]
+      number: [0.7, 0, 1, 0.01]
     },
     shadowInterval: {
       cite: 'frames between re-renders of the volumetric shadow map while nothing moved its fit (volumetrics.md: the far cascade cadence)',
@@ -155,20 +199,24 @@ export const volumetricLevers = defineLevers(
       number: [150, 50, 1500, 10]
     },
     shadowStrength: {
-      cite: 'how much a shadowed cell loses of the direct sun lobe, in lobes (1 = physical; look value so shafts read at the seed sun weight)',
-      number: [3, 0, 10, 0.1]
+      cite: 'sun lobes a shadowed cell loses beyond the direct ones it does not get (look value; 0 = only the beams light up)',
+      number: [2, 0, 10, 0.1]
     },
     shaftDensity: {
-      cite: 'shafts.density: strength of the screen-march shafts added in the sun colour (look value, volumetrics.md "Parameters")',
-      number: [0.35, 0, 2, 0.01]
+      cite: 'shafts.density: the strength of the medium shafts, times the volume rule (beams lit, loss shadowed; look value, volumetrics.md "Parameters")',
+      number: [1, 0, 2, 0.01]
     },
     shaftMaxDensity: {
-      cite: 'shafts.maxDensity: brightness cap of the screen-march shafts (look value)',
-      number: [0.5, 0, 1, 0.01]
+      cite: 'shafts.maxDensity: cap on the lit in-scatter share the medium beams take (look value)',
+      number: [1, 0, 1, 0.01]
     },
     shaftRange: {
       cite: 'metres the screen march covers from the camera (clipped to the shadow box; look value)',
       number: [200, 20, 1500, 10]
+    },
+    sunScatter: {
+      cite: 'extra direct-sun lobes a lit cell scatters (the beams, brightest toward the sun; reference-frame.md: soft warm readable beams; look value, 0 = the per-fragment fog colour)',
+      number: [1, 0, 12, 0.01]
     },
     view: {
       cite: 'debug view of the screen-march shafts: 0 the frame, 1 the shafts amount, 2 the sun visibility at the scene depth, 3 the shadow map over the frame (caster or not), 4 whether a caster covers the map texel of the scene point',
@@ -316,15 +364,79 @@ export type VolumeLamp = Readonly<{
 export const LAMP_ANISOTROPY = 0.3;
 
 /**
- * A lamp's in-scatter per unit extinction at `distance` (no phase): r187 `getDistanceAttenuation` with decay 2,
- * `max( d^2, 0.01 )^-1 x saturate( 1 - ( d / cutoff )^4 )^2`, times its intensity (the kernel's falloff).
+ * A lamp's in-scatter per unit extinction at `distance` (no phase): r187 `getDistanceAttenuation`,
+ * `max( d^decay, 0.01 )^-1 x saturate( 1 - ( d / cutoff )^4 )^2`, at the local lights' decay (the kernel's falloff).
  */
-export const lampFalloff = (distance: number, cutoff: number) => {
-  const falloff = 1 / Math.max(distance * distance, 0.01);
+export const lampFalloff = (
+  distance: number,
+  cutoff: number,
+  decay: number
+) => {
+  const falloff = 1 / Math.max(distance ** decay, 0.01);
 
   if (cutoff <= 0) return falloff;
 
   const window = Math.min(1, Math.max(0, 1 - (distance / cutoff) ** 4));
 
   return falloff * window * window;
+};
+
+/**
+ * The fog a fully lit fog volume draws along a ray (`fog-volume.ts` inject at visibility 1, integrate): a fine march of
+ * the layers whose colour is the per-fragment one (`layerColour`) plus `sunScatter` beam lobes of the sun term
+ * `sunWeight x sunTint x sunColour x phase( mu, beamAnisotropy )`. The fog feature scene's reference for `high` and
+ * `ultra` (with the shadow map forced lit and the noise off).
+ */
+// spec: docs/modern-rendering/volumetrics.md#volumetrics-as-built-t-462
+export const evaluateVolumeLit = (
+  layers: readonly FogLayer[],
+  o: Vec3,
+  d: Vec3,
+  t: number,
+  range: number,
+  sun: FogSun,
+  beam: Readonly<{ anisotropy: number; scatter: number }>,
+  steps: number
+): FogSample => {
+  const mu =
+    d[0] * sun.direction[0] + d[1] * sun.direction[1] + d[2] * sun.direction[2];
+  const beamPhase = henyeyGreenstein(mu, beam.anisotropy) * beam.scatter;
+  const length = t / steps;
+  let transmittance = 1;
+  const light: [number, number, number] = [0, 0, 0];
+
+  for (let index = 0; index < steps; index += 1) {
+    const mid = (index + 0.5) * length;
+    const h = o[1] + mid * d[1];
+    let sigma = 0;
+    const source: [number, number, number] = [0, 0, 0];
+
+    for (const layer of layers) {
+      const s = layerSigma(layer, o, mid, h, range);
+      const colour = layerColour(layer, sun, mu);
+
+      sigma += s;
+      for (let c = 0; c < 3; c += 1) {
+        const extra =
+          layer.sunWeight *
+          (layer.sunTint[c] ?? 0) *
+          (sun.color[c] ?? 0) *
+          beamPhase;
+
+        source[c] = (source[c] ?? 0) + s * ((colour[c] ?? 0) + extra);
+      }
+    }
+
+    const keep = Math.exp(-sigma * length);
+    const factor =
+      sigma > 1e-9
+        ? (transmittance * (1 - keep)) / sigma
+        : transmittance * length;
+
+    for (let c = 0; c < 3; c += 1)
+      light[c] = (light[c] ?? 0) + factor * (source[c] ?? 0);
+    transmittance *= keep;
+  }
+
+  return { inscatter: [light[0], light[1], light[2]], transmittance };
 };

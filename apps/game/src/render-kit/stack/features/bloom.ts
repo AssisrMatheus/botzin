@@ -6,11 +6,12 @@ import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
 import { bloomParams } from './bloom-params.ts';
 
-/** What the feature reads: the scene pass it extracts the `emissive` attachment from. */
+/**
+ * What the feature reads: the emissive light to blur, the scene pass's MRT `emissive` attachment plus the additive
+ * particle pass's (T-463, emissives.md "Emissive pass as built").
+ */
 export type BloomContext = {
-  readonly scenePass: {
-    readonly getTextureNode: (name: string) => Node<'vec4'>;
-  };
+  readonly emissive: Node<'vec4'>;
 };
 
 /** The values a preset gives bloom. */
@@ -29,7 +30,7 @@ export const BLOOM_TARGETS = 1 + 2 * 5;
 /** Selective bloom: the `bloom` slot stage over the scene pass's MRT `emissive` attachment (ADR 0018 Decision 2.2). */
 export const bloomFeature = {
   apply: 'rebuild',
-  /** Creates the bloom node over the pass's `emissive` texture; the caller built that pass with MRT `emissive`. */
+  /** Creates the bloom node over the emissive input; the caller built the passes it reads with MRT `emissive`. */
   create: (context: BloomContext, params: BloomParams) => {
     Object.assign(bloomParams, params);
     const strength = uniform(params.strength).onFrameUpdate(
@@ -42,7 +43,7 @@ export const bloomFeature = {
       () => bloomParams.threshold
     );
     const node = bloom(
-      context.scenePass.getTextureNode('emissive'),
+      context.emissive,
       strength,
       radius,
       threshold

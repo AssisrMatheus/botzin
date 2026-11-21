@@ -9,13 +9,18 @@
 import type {
   Camera,
   DirectionalLight,
+  Node,
   Scene,
   WebGPURenderer
 } from 'three/webgpu';
 
-import type { PipelineStage } from '../../pipeline.ts';
+import { float } from 'three/tsl';
+
+import type { StageContext } from '../../pipeline.ts';
 import type { LayerFogUniforms } from '../../world-fog-layers-node.ts';
 
+import { createNoiseVolume } from '../clouds/clouds-volume.ts';
+import { localLightTuning } from '../local-lights/params.ts';
 import {
   createFogVolume,
   type FogVolume,
@@ -38,13 +43,18 @@ import {
 
 /** What the volumetrics read and where their stage goes. */
 export type VolumetricsContext = Readonly<{
-  /** Adds the shafts stage to the pipeline (and rebuilds its graph). */
-  addStage: (stage: PipelineStage) => Error | undefined;
   camera: Camera;
+  /** The frame clock and the drawn wind (the pipeline's `skyFrame`), for the drifting noise. */
+  clock?: () => Readonly<{
+    seconds: number;
+    windSpeed: number;
+    windX: number;
+    windY: number;
+  }>;
   /** The fog's layer uniforms (the render stack's fog model). */
   fog: () => LayerFogUniforms | undefined;
-  /** Removes a stage by id (and rebuilds the graph). */
-  removeStage: (id: string) => Error | undefined;
+  /** Rebuilds the pipeline's graph (the scene stage composites the shafts through {@link composite}). */
+  rebuild: () => void;
   renderer: WebGPURenderer;
   scene: Scene;
   sun: DirectionalLight;
@@ -52,6 +62,8 @@ export type VolumetricsContext = Readonly<{
 
 /** One built level. */
 type Built = {
+  /** The tiling noise volume of `fog.volumeNoise` (`ultra`), baked once. */
+  noise: ReturnType<typeof createNoiseVolume> | undefined;
   shadow: undefined | VolumetricShadow;
   shafts: LightShafts | undefined;
   volume: FogVolume | undefined;
@@ -65,12 +77,15 @@ export const createVolumetrics = (
 ) => {
   let setup: VolumetricsSetup = NO_VOLUMETRICS;
   let built: Built = {
+    noise: undefined,
     shadow: undefined,
     shafts: undefined,
     volume: undefined
   };
   let cloudShadow: undefined | VisibilityAt;
   let lamps: readonly VolumeLamp[] = [];
+  /** Whether the built volume holds the lamps now. */
+  let lampsDrawn = false;
   let flashes: readonly VolumeFlash[] = [];
   let localVolumes: readonly LocalFogVolume[] = [];
   let frameIndex = 0;
@@ -86,10 +101,7 @@ export const createVolumetrics = (
 
   /** Builds the shafts stage over the current shadow map and cloud shadow, replacing any. */
   const buildShafts = (shadow: VolumetricShadow, fog: LayerFogUniforms) => {
-    if (built.shafts !== undefined) {
-      context.removeStage(built.shafts.stage.id);
-      retire(built.shafts);
-    }
+    if (built.shafts !== undefined) retire(built.shafts);
 
     const shafts = createLightShafts(
       {
@@ -107,31 +119,47 @@ export const createVolumetrics = (
     );
 
     built.shafts = shafts;
+    context.rebuild();
 
-    return context.addStage(shafts.stage);
+    return undefined;
   };
 
   /** Drops everything built (to the pipeline's retired list). */
   const drop = () => {
     if (built.shafts !== undefined) {
-      context.removeStage(built.shafts.stage.id);
       retire(built.shafts);
+      built.shafts = undefined;
+      context.rebuild();
     }
 
     if (built.volume !== undefined) retire(built.volume);
+    if (built.noise !== undefined) retire(built.noise);
     if (built.shadow !== undefined) retire(built.shadow);
-    built = { shadow: undefined, shafts: undefined, volume: undefined };
+    built = {
+      noise: undefined,
+      shadow: undefined,
+      shafts: undefined,
+      volume: undefined
+    };
   };
 
   return {
     /** Whether anything is built. */
     active: () => built.shadow !== undefined || built.volume !== undefined,
+    /**
+     * The `medium` shafts over the scene pass's colour (the scene stage calls it before the additive particles and the
+     * resolve); the colour unchanged when no shafts are built.
+     */
+    composite: (colour: Node, scenePass: StageContext['scenePass']) =>
+      built.shafts === undefined
+        ? colour
+        : built.shafts.apply(colour, scenePass),
     /** What a test reads. */
     describe: () => ({
       flashes: flashes.length,
       lamps: setup.lamps ? Math.min(lamps.length, 16) : 0,
       localVolumes: localVolumes.length,
-      notBuilt: setup.noise ? ['fog.volumeNoise'] : [],
+      noise: built.noise !== undefined,
       setup: { ...setup },
       shadow: built.shadow?.describe() ?? null,
       shafts: built.shafts?.describe() ?? null,
@@ -141,15 +169,29 @@ export const createVolumetrics = (
     dispose: () => {
       built.shafts?.dispose();
       built.volume?.dispose();
+      built.noise?.dispose();
       built.shadow?.dispose();
-      built = { shadow: undefined, shafts: undefined, volume: undefined };
+      built = {
+        noise: undefined,
+        shadow: undefined,
+        shafts: undefined,
+        volume: undefined
+      };
       setup = NO_VOLUMETRICS;
     },
     /** Before the scene pass: the shadow map when due, the volume's passes, the shafts' uniforms. */
     frame: () => {
-      if (built.shadow === undefined) return;
-      built.shadow.frame();
-      built.volume?.frame();
+      if (built.shadow === undefined && built.volume === undefined) return;
+      built.shadow?.frame();
+      // Placed lamps reach the volume only at `ultra` (`fog.volumeLamps`) and while the debug switch allows.
+      const lampsOn = setup.lamps && volumetricTuning.lamps;
+
+      if (lampsOn !== lampsDrawn) {
+        lampsDrawn = lampsOn;
+        built.volume?.setLamps(lampsOn ? lamps : []);
+      }
+
+      built.volume?.frame(context.clock?.());
       built.shafts?.frame(frameIndex);
       frameIndex += 1;
     },
@@ -169,44 +211,61 @@ export const createVolumetrics = (
 
       const fog = context.fog();
 
-      if (setup.shadowMapSize === null || fog === undefined) return undefined;
+      if (fog === undefined) return undefined;
 
-      const shadow = createVolumetricShadow(
-        {
-          camera: context.camera,
-          renderer: context.renderer,
-          scene: context.scene,
-          sun: context.sun
-        },
-        setup.shadowMapSize,
-        volumetricTuning
-      );
+      // The shadow map only where shafts need it (`shafts-need-shadows` drops it with Shadow quality `classic`); the
+      // volume is built without it then, its cells all lit.
+      const shadow =
+        setup.shadowMapSize === null
+          ? undefined
+          : createVolumetricShadow(
+              {
+                camera: context.camera,
+                renderer: context.renderer,
+                scene: context.scene,
+                sun: context.sun
+              },
+              setup.shadowMapSize,
+              volumetricTuning
+            );
 
       built.shadow = shadow;
 
       if (setup.grid !== null) {
+        if (setup.noise) {
+          built.noise = createNoiseVolume();
+          built.noise.run(context.renderer);
+        }
+
         const volume = createFogVolume(
           {
             camera: context.camera,
             fog,
             layers: setup.layers,
+            ...(built.noise === undefined ? {} : { noise: built.noise.volume }),
             renderer: context.renderer,
-            shadow: shadow.visibility,
+            shadow: shadow?.visibility ?? (() => float(1)),
             sun: context.sun
           },
           setup.grid,
           setup.history,
-          volumetricTuning
+          volumetricTuning,
+          localLightTuning
         );
 
         volume.setSources({ cloudShadow });
-        volume.setLamps(setup.lamps ? lamps : []);
+        lampsDrawn = setup.lamps && volumetricTuning.lamps;
+        volume.setLamps(lampsDrawn ? lamps : []);
         volume.setFlashes(flashes);
         volume.setLocalVolumes(localVolumes);
         built.volume = volume;
       }
 
-      return setup.shafts === 'march' ? buildShafts(shadow, fog) : undefined;
+      if (setup.shafts === 'march' && shadow !== undefined) {
+        buildShafts(shadow, fog);
+      }
+
+      return undefined;
     },
     /** The cloud shadow the sun's visibility multiplies (T-460); a change rebuilds the passes, not the volumes. */
     setCloudShadow: (next: undefined | VisibilityAt) => {
@@ -234,8 +293,9 @@ export const createVolumetrics = (
      * injects lamps (`fog.volumeLamps`, `ultra`); explosion and projectile lights never come here.
      */
     setLamps: (next: readonly VolumeLamp[]) => {
+      if (next === lamps) return;
       lamps = next;
-      built.volume?.setLamps(setup.lamps ? lamps : []);
+      if (lampsDrawn) built.volume?.setLamps(lamps);
     },
     /** The local fog volumes (at most four), on their owner's clock. */
     setLocalVolumes: (next: readonly LocalFogVolume[]) => {

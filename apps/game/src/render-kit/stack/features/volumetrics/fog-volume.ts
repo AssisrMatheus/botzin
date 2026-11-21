@@ -92,6 +92,8 @@ export type FogVolumeContext = Readonly<{
   fog: LayerFogUniforms;
   /** Layers injected (the level's cap). */
   layers: number;
+  /** The layers' drifting 3D noise (`fog.volumeNoise`, `ultra`): a tiling noise volume, or none. */
+  noise?: Storage3DTexture;
   renderer: WebGPURenderer;
   /** The volumetric shadow map's visibility. */
   shadow: VisibilityAt;
@@ -114,7 +116,8 @@ export const createFogVolume = (
   context: FogVolumeContext,
   grid: readonly [number, number, number],
   history: number,
-  tuning: Readonly<VolumetricTuning>
+  tuning: Readonly<VolumetricTuning>,
+  lampLight: Readonly<{ decay: number; gain: number }> = { decay: 2, gain: 1 }
 ) => {
   const { camera, fog, renderer, sun } = context;
   const [X, Y, Z] = grid;
@@ -148,6 +151,16 @@ export const createFogVolume = (
   const jitterOn = uniform(1);
   const shadowStrength = uniform(tuning.shadowStrength);
   const shadowAmbient = uniform(tuning.shadowAmbient);
+  const sunScatter = uniform(tuning.sunScatter);
+  const beamAnisotropy = uniform(tuning.beamAnisotropy);
+  const airDensity = uniform(tuning.airDensity);
+  const airAmbient = uniform(tuning.airAmbient);
+  const airScatter = uniform(tuning.airScatter);
+  const airReach = uniform(tuning.shadowRange);
+  const noiseDrift = uniform(new Vector3());
+  const noiseScale = uniform(tuning.noiseScale);
+  const noiseAmount = uniform(tuning.noiseAmount);
+
   const sunColour = uniform(sun.color) as unknown as Node<'vec3'>;
   const toSun = uniform(new Vector3(0, 1, 0));
   const flashPositions = uniformArray(
@@ -179,6 +192,9 @@ export const createFogVolume = (
     'vec4'
   );
   const lampCount = uniform(0, 'int');
+  // The local lights' falloff exponent and gain (T-463 `localLights.decay`, `.gain`) times `lampScatter`.
+  const lampDecay = uniform(1);
+  const lampGain = uniform(1);
   const active = fog.slots.slice(0, Math.max(1, context.layers));
 
   /** View distance of slice coordinate `s` (cubic spacing). */
@@ -247,6 +263,8 @@ export const createFogVolume = (
               .fract();
             const offset = mix(float(0.5), noise, jitterOn);
             const distance = sliceDistance(cell.z.toFloat().add(offset));
+            const cellNear = sliceDistance(cell.z.toFloat());
+            const cellFar = sliceDistance(cell.z.toFloat().add(1));
             const point = eye.add(direction.mul(distance)).toVar();
             const visibility = context.shadow(point).toVar();
 
@@ -254,37 +272,90 @@ export const createFogVolume = (
               visibility.mulAssign(sources.cloudShadow(point));
 
             const mu = direction.dot(toSun);
+            // The layers' drifting noise (volumetrics.md "Weather mood"): mean 1, `noiseAmount` deep, moving with the
+            // drawn wind; 1 without the noise volume.
+            const noiseFactor =
+              context.noise === undefined
+                ? float(1)
+                : mix(
+                    float(1),
+                    texture3D(
+                      context.noise,
+                      point.add(noiseDrift).div(noiseScale),
+                      float(0)
+                    ).r.mul(2),
+                    noiseAmount
+                  ).toVar();
             const sigma = float(0).toVar();
             const source = vec3(0).toVar();
 
             for (const slot of active) {
               const { ceilingH, floorH } = heightsNode(slot, eye.y);
-              const density = select(
-                distance.greaterThanEqual(slot.shape.x),
-                slot.shape.y,
-                float(0)
-              )
+              // The share of the cell past the layer's hard start (as the march's segments): a start inside a cell
+              // gives that cell part of its density, not all or nothing at the jittered sample.
+              const density = cellFar
+                .sub(slot.shape.x)
+                .div(max(cellFar.sub(cellNear), 1e-3))
+                .clamp(0, 1)
+                .mul(slot.shape.y)
                 .mul(float(1).add(slot.shape.z.mul(distance)))
-                .mul(exp(exponentNode(slot, point.y, floorH, ceilingH)));
+                .mul(exp(exponentNode(slot, point.y, floorH, ceilingH)))
+                .mul(noiseFactor);
               const sunTerm = vec3(slot.sun).mul(sunColour);
               const phase = phaseNode(mu, slot.anisotropy);
               // The per-fragment colour when lit (fog.md "Sun": zero-mean lobe); where shadowed, the ambient keeps
               // `shadowAmbient` of itself (the sky the caster hides) and `shadowStrength` sun lobes go.
+              // Lit: the per-fragment colour (fog.md "Sun", the zero-mean lobe) plus `sunScatter` lobes of direct sun,
+              // the beams; shadowed: no direct sun, `shadowStrength` lobes less, and `shadowAmbient` of the ambient.
               const colour = max(
                 vec3(slot.ambient)
                   .mul(mix(shadowAmbient, float(1), visibility))
                   .add(sunTerm.mul(phase.sub(ISOTROPIC_PHASE)))
                   .add(
                     sunTerm
-                      .mul(phase)
-                      .mul(shadowStrength)
-                      .mul(visibility.sub(1))
+                      .mul(phaseNode(mu, beamAnisotropy))
+                      .mul(sunScatter)
+                      .mul(visibility)
+                      .sub(
+                        sunTerm
+                          .mul(phase)
+                          .mul(shadowStrength)
+                          .mul(float(1).sub(visibility))
+                      )
                   ),
                 vec3(0)
               );
 
               sigma.addAssign(density);
               source.addAssign(colour.mul(density));
+            }
+
+            // The beam medium (`volumetrics.airDensity`): a thin haze of the first layer's colour within the
+            // volumetric shadow map's reach, fading out over its last 30 %, whose sun scatter through the beam lobe is
+            // what the shadow map carves into readable shafts where the map's own fog starts far from the camera.
+            const first = active[0];
+
+            if (first !== undefined) {
+              const air = airDensity.mul(
+                float(1).sub(
+                  distance
+                    .sub(airReach.mul(0.7))
+                    .div(airReach.mul(0.3))
+                    .clamp(0, 1)
+                )
+              );
+              const airColour = vec3(first.ambient)
+                .mul(airAmbient)
+                .mul(mix(shadowAmbient, float(1), visibility))
+                .add(
+                  sunColour
+                    .mul(phaseNode(mu, beamAnisotropy))
+                    .mul(airScatter)
+                    .mul(visibility)
+                );
+
+              sigma.addAssign(air);
+              source.addAssign(airColour.mul(air));
             }
 
             const local = localVolumes(point);
@@ -304,7 +375,7 @@ export const createFogVolume = (
                 const ratio = d2.div(max(at.w.mul(at.w), 1e-6));
                 const window = float(1).sub(ratio.mul(ratio)).clamp(0, 1);
                 const falloff = float(1)
-                  .div(max(d2, 0.01))
+                  .div(max(d2.pow(lampDecay.mul(0.5)), 0.01))
                   .mul(
                     select(at.w.greaterThan(0), window.mul(window), float(1))
                   );
@@ -312,6 +383,7 @@ export const createFogVolume = (
 
                 source.addAssign(
                   tint.xyz
+                    .mul(lampGain)
                     .mul(falloff)
                     .mul(phaseNode(cosine, float(LAMP_ANISOTROPY)))
                     .mul(sigma)
@@ -320,10 +392,14 @@ export const createFogVolume = (
             );
 
             const current = vec4(source, sigma);
-            // Last frame's cell at this point: its camera's screen position and its slice.
-            const clip = previousViewProjection.mul(vec4(point, 1));
+            // Last frame's cell at this cell's centre (not its jittered sample: a jittered read would blend the next
+            // slice in every frame and let the fog creep toward the camera): its camera's screen position and slice.
+            const centre = eye.add(
+              direction.mul(sliceDistance(cell.z.toFloat().add(0.5)))
+            );
+            const clip = previousViewProjection.mul(vec4(centre, 1));
             const ndc = clip.xy.div(max(clip.w, 1e-6));
-            const back = point.sub(previousEye).length();
+            const back = centre.sub(previousEye).length();
             const uvw = vec3(
               ndc.x.mul(0.5).add(0.5),
               ndc.y.mul(0.5).add(0.5),
@@ -470,7 +546,21 @@ export const createFogVolume = (
      * Writes this frame's camera, sun and look into the uniforms and runs inject then integrate. `fogRange` is the
      * fog's range (`range` lever 0) unless the lever sets one.
      */
-    frame: () => {
+    frame: (
+      clock?: Readonly<{
+        seconds: number;
+        windSpeed: number;
+        windX: number;
+        windY: number;
+      }>
+    ) => {
+      // The noise drifts with the drawn wind (Torque x, y are scene x, -z).
+      if (clock !== undefined) {
+        const travel = clock.seconds * clock.windSpeed;
+
+        noiseDrift.value.set(-clock.windX * travel, 0, clock.windY * travel);
+      }
+
       camera.updateMatrixWorld();
       // Last frame's camera first: the history reprojects into it.
       previousViewProjection.value.copy(viewProjection.value);
@@ -498,6 +588,17 @@ export const createFogVolume = (
       jitter.value = goldenJitter(frame);
       shadowStrength.value = tuning.shadowStrength;
       shadowAmbient.value = tuning.shadowAmbient;
+      sunScatter.value = tuning.sunScatter;
+      beamAnisotropy.value = tuning.beamAnisotropy;
+      airDensity.value = tuning.airDensity;
+      airAmbient.value = tuning.airAmbient;
+      airScatter.value = tuning.airScatter;
+      airReach.value = tuning.shadowRange;
+      lampGain.value = tuning.lampScatter * lampLight.gain;
+      lampDecay.value = lampLight.decay;
+      noiseScale.value = tuning.noiseScale;
+      noiseAmount.value = tuning.noiseAmount;
+
       toSun.value.copy(sun.position).normalize();
 
       const pass = passes[frame % 2];
@@ -522,20 +623,40 @@ export const createFogVolume = (
         .div(max(range, 1e-3))
         .pow(1 / 3)
         .mul(Z);
-      const uvw = vec3(
-        ndc.x.mul(0.5).add(0.5),
-        ndc.y.mul(0.5).add(0.5),
-        s
-          .sub(0.5)
-          .div(Z)
-          .clamp(0.5 / Z, 1 - 0.5 / Z)
-      );
+      const w = s
+        .sub(0.5)
+        .div(Z)
+        .clamp(0.5 / Z, 1 - 0.5 / Z);
+      // Cubic B-spline over x and y in four bilinear taps (Sigg and Hadwiger): the cells' blocks at the frame's far
+      // edge smooth out with no noise, which a temporal resolve's neighbourhood clamp would keep; z stays linear.
+      const size = vec2(X, Y);
+      const coord = vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5))
+        .mul(size)
+        .sub(0.5);
+      const base = coord.floor();
+      const f = coord.sub(base);
+      const f2 = f.mul(f);
+      const f3 = f2.mul(f);
+      const w0 = float(1).sub(f).pow(3).div(6);
+      const w1 = f3.mul(3).sub(f2.mul(6)).add(4).div(6);
+      const w2 = f3.mul(-3).add(f2.mul(3)).add(f.mul(3)).add(1).div(6);
+      const w3 = f3.div(6);
+      const g0 = w0.add(w1);
+      const g1 = w2.add(w3);
+      const h0 = base.sub(1).add(w1.div(g0)).add(0.5).div(size);
+      const h1 = base.add(1).add(w3.div(g1)).add(0.5).div(size);
+      /** One trilinear tap at an x, y position and the slice. */
+      const tap = (x: Node<'float'>, y: Node<'float'>) =>
+        texture3D(integrated, vec3(x, y, w), float(0));
+      const value = tap(h0.x, h0.y)
+        .mul(g0.x.mul(g0.y))
+        .add(tap(h1.x, h0.y).mul(g1.x.mul(g0.y)))
+        .add(tap(h0.x, h1.y).mul(g0.x.mul(g1.y)))
+        .add(tap(h1.x, h1.y).mul(g1.x.mul(g1.y)));
       const inside = clip.w
         .greaterThan(0)
         .and(ndc.x.abs().lessThanEqual(1.02))
         .and(ndc.y.abs().lessThanEqual(1.02));
-      const value = texture3D(integrated, uvw, float(0));
-
       return { inside, light: value.xyz, transmittance: float(1).sub(value.w) };
     },
     /** Sets the live lightning flashes (at most {@link MAX_FLASHES}; the weather phase). Per frame, never in the history. */

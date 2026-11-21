@@ -321,6 +321,27 @@ type ResolveRecord = {
   readonly scenePassSize: { readonly height: number; readonly width: number };
 };
 
+/**
+ * T-462: the WebGPU validation errors the page logged (three's `onError` reports every uncaptured GPU error to the
+ * console), counted from the page's console: one `WEBGPU-ERRORS` line per scene and a verdict that wants 0.
+ */
+const gpuErrorResult = async (browser: Browser, label: string) => {
+  const consoleText = await browser.run(['console']).catch(() => '');
+  const gpuErrors = consoleText
+    .split('\n')
+    .filter((line) =>
+      /GPUValidationError|WebGPU.*error|uncaptured GPU error/iu.test(line)
+    );
+
+  console.log(`WEBGPU-ERRORS ${label}: ${String(gpuErrors.length)}`);
+
+  return {
+    detail: gpuErrors.slice(0, 3).join(' | '),
+    item: `${label}: ${String(gpuErrors.length)} WebGPU validation errors`,
+    ok: gpuErrors.length === 0
+  };
+};
+
 /** The `--mixes` flow (T-456): per mix, frames per pose with the edge measure, then its perf snapshot. */
 const runMixes = async (
   browser: Browser,
@@ -462,7 +483,8 @@ const runScene = async (
   const query =
     scene.kind === 'sink'
       ? `?match&debug&inspector&sink&map=${scene.name}`
-      : `?match&debug&inspector&feature=${scene.name}`;
+      : // `feature:<name>@<map>` (T-462): a feature scene lit and fogged by another map's Sun and Sky.
+        `?match&debug&inspector&feature=${scene.name.replace('@', '&map=')}`;
   const seam = scene.kind === 'sink' ? 'sink' : 'feature';
   const browser = createBrowser();
   let sky: Image | undefined;
@@ -509,6 +531,7 @@ const runScene = async (
           )
         ))
       );
+      results.push(await gpuErrorResult(browser, label));
 
       return { results, sky, skyPose };
     }
@@ -705,6 +728,8 @@ const runScene = async (
         )
       });
     }
+
+    results.push(await gpuErrorResult(browser, label));
   } catch (error) {
     results.push({
       detail: error instanceof Error ? error.message : String(error),

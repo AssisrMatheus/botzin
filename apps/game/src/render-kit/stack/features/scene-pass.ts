@@ -1,6 +1,8 @@
-import { emissive, mrt, output, pass, velocity } from 'three/tsl';
+import { mrt, output, pass, velocity } from 'three/tsl';
 import {
+  BlendMode,
   type Camera,
+  MaterialBlending,
   NodeUpdateType,
   type Renderer,
   type Scene,
@@ -9,6 +11,7 @@ import {
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
+import { emissiveOutputNode } from './emissive/emissive-output.ts';
 import { releaseRenderObjectsOf } from './render-objects.ts';
 
 /** The scene pass's attachments besides `output` (frame.md, "Buffers"). */
@@ -68,6 +71,9 @@ export const scenePassFeature = {
     // render object only when its material or geometry is disposed), so a replaced pass would leave a full set of them
     // behind on every preset switch and the baseline of Decision 5 could not hold.
     const mrts = new Map<string, ReturnType<typeof mrt>>();
+    // The `emissive` entry (T-463, emissives.md "Emissive pass as built"): a lit material's emissive property, a self-lit
+    // material's own colour, fogged by the Modern layer fog's transmittance. One node for every MRT set.
+    const emissive = emissiveOutputNode();
     /** The MRT node of one attachment set, made once. */
     const mrtOf = (set: Attachments) => {
       const key = keyOf(set);
@@ -79,6 +85,9 @@ export const scenePassFeature = {
           ...(set.emissive ? { emissive } : {}),
           ...(set.velocity ? { velocity } : {})
         });
+        // T-463: `emissive` blends with each material's own blending, as `output` does; an MRT entry other than
+        // `output` defaults to none (r187 `MRTNode.js:123`), so a translucent self-lit surface overwrote what lay behind.
+        if (set.emissive) node.setBlendMode('emissive', new BlendMode(MaterialBlending));
         mrts.set(key, node);
       }
 

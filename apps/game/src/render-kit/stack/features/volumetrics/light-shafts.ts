@@ -1,13 +1,12 @@
 // The light shafts of Volumetrics `medium` (T-462; volumetrics.md "Light shafts by shadow-map march"): per pixel, at
 // `shafts.scale` of the frame, the view ray from the camera to the scene depth (clipped to `shaftRange`) is marched in
-// `shafts.steps` jittered steps, one tap of the volumetric shadow map each, weighted by the fog layers' extinction at
-// the step and the transmittance before it, so shafts show where the fog is thick. The result `1 - exp( -illumination )`,
-// capped by `shaftMaxDensity`, is blurred in the composite and added in the sun's colour through the layer's phase; the
-// shadowed steps' share darkens the fog as the volume's shadowed cells do (`shadowAmbient`, `shadowStrength`), since the
-// analytic fog under it is lit everywhere.
-// Built as its own march, not r187 `GodraysNode`: that node reads `light.shadow.map` and `lightShadowMatrix( light )`,
-// which only a shadow-casting light in the scene has (volumetrics.md "The volumetric shadow map"). It runs after the
-// resolve, in the `resolve` slot (order 0.5, before depth of field), so a temporal resolve does not bypass it.
+// `shafts.steps` jittered steps, one tap of the volumetric shadow map each, splitting the fog's in-scatter weight into
+// its lit and shadowed shares. The composite, blurred by a depth-aware 3x3 tent, adds what the fog volume's lit cells
+// gain (`sunScatter` sun lobes) and takes away what its shadowed cells lose (`shadowAmbient`, `shadowStrength`), so
+// `medium` and `high` read alike. It is applied to the scene pass's colour before the additive particles and before
+// the resolve (`pipeline.ts`, the scene stage), so shafts never draw over the additive particles and a temporal resolve
+// averages the jitter. Built as its own march, not r187 `GodraysNode`: that node reads `light.shadow.map` and
+// `lightShadowMatrix( light )`, which only a shadow-casting light in the scene has.
 // spec: docs/modern-rendering/volumetrics.md#volumetrics-as-built-t-462
 import {
   exp,
@@ -37,7 +36,7 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
-import type { PipelineStage, StageContext } from '../../pipeline.ts';
+import type { StageContext } from '../../pipeline.ts';
 import type { VisibilityAt } from './fog-volume.ts';
 
 import {
@@ -48,8 +47,18 @@ import {
 } from '../../world-fog-layers-node.ts';
 import { goldenJitter, type VolumetricTuning } from './volumetric-params.ts';
 
-/** The shafts stage's place in the `resolve` slot: after the resolve (0), before depth of field (1). */
-export const SHAFTS_ORDER = 0.5;
+/** The blur's taps over the mask: offsets in mask texels and tent weights. */
+const TAPS = [
+  [0, 0, 4],
+  [1, 0, 2],
+  [-1, 0, 2],
+  [0, 1, 2],
+  [0, -1, 2],
+  [1, 1, 1],
+  [-1, 1, 1],
+  [1, -1, 1],
+  [-1, -1, 1]
+] as const;
 
 /** What the shafts read. */
 export type LightShaftsContext = Readonly<{
@@ -86,6 +95,8 @@ export const createLightShafts = (
   const view = uniform(0, 'int');
   const shadowAmbient = uniform(tuning.shadowAmbient);
   const shadowStrength = uniform(tuning.shadowStrength);
+  const sunScatter = uniform(tuning.sunScatter);
+  const beamAnisotropy = uniform(tuning.beamAnisotropy);
   const jitter = uniform(0);
   const texel = uniform(new Vector2(1, 1));
   const toSun = uniform(new Vector3(0, 1, 0));
@@ -142,141 +153,124 @@ export const createLightShafts = (
           }
 
           const optical = sigma.mul(step);
-
+          // Hillaire's per-segment in-scatter weight: T x ( 1 - e^-optical ).
+          const keep = exp(optical.negate());
+          const weight = transmittance.mul(float(1).sub(keep));
           const visible = context.shadow(point);
 
-          illumination.addAssign(visible.mul(optical).mul(transmittance));
-          shadowed.addAssign(
-            float(1).sub(visible).mul(optical).mul(transmittance)
-          );
-          transmittance.mulAssign(exp(optical.negate()));
+          illumination.addAssign(visible.mul(weight));
+          shadowed.addAssign(float(1).sub(visible).mul(weight));
+          transmittance.mulAssign(keep);
         }
       );
 
-      return vec4(illumination, shadowed, 0, 1);
+      // The march's length (km) rides along for the depth-aware blur.
+      return vec4(illumination, shadowed, length.mul(0.001), 1);
     })();
 
-  /** The stage: the blurred mask times the in-scatter colour toward the sun, added to the frame. */
-  const stage: PipelineStage = {
-    /** The composite over the previous stage, building the mask's RTT on the first build or a new scene pass. */
-    build: (previous: Node, stageContext: StageContext) => {
-      if (mask === undefined || maskPass !== stageContext.scenePass) {
-        mask?.dispose();
-        mask = rtt(march(stageContext.scenePass), null, null, {
-          resolutionScale: scale
-        });
-        maskPass = stageContext.scenePass;
+  /**
+   * The composite over the scene pass's colour, before the additive particles are composited onto it (so shafts never
+   * draw over them) and before any resolve (a temporal one averages the jitter). Builds the mask's RTT on the first call
+   * or for a new scene pass.
+   */
+  const apply = (previous: Node, scenePass: StageContext['scenePass']) => {
+    if (mask === undefined || maskPass !== scenePass) {
+      mask?.dispose();
+      mask = rtt(march(scenePass), null, null, { resolutionScale: scale });
+      maskPass = scenePass;
+    }
+
+    const source = mask;
+    const colour = previous as Node<'vec4'>;
+
+    return Fn(() => {
+      const ray = rayAt(screenUV);
+      const toDepth = scenePass.getViewZNode().div(min(ray.view.z, -1e-4));
+      const centre = min(toDepth, range).mul(0.001);
+      // A 3x3 tent over the mask's texels, each tap weighted by how close its march length is to this pixel's: the
+      // jitter's blur that stops at depth edges (volumetrics.md, step 4: bilateral blur, depth-aware composite).
+      const sum = vec2(0).toVar();
+      const total = float(0).toVar();
+
+      for (const [dx, dy, w] of TAPS) {
+        const tap = source.sample(screenUV.add(texel.mul(vec2(dx, dy))));
+        const close = exp(
+          tap.z.sub(centre).abs().div(centre.mul(0.08).add(0.002)).negate()
+        ).mul(w);
+
+        sum.addAssign(tap.xy.mul(close));
+        total.addAssign(close);
       }
 
-      const source = mask;
-      const colour = previous as Node<'vec4'>;
+      const sampled = sum.div(max(total, 1e-4));
+      const first = active[0];
+      const mu = ray.world.dot(toSun);
+      // What the volume's cells gain lit and lose shadowed (`fog-volume.ts` inject), on the first layer, weighted by the
+      // lit and shadowed in-scatter: the same look as `high`, on the analytic fog that is lit everywhere.
+      const sunTerm =
+        first === undefined
+          ? vec3(0)
+          : vec3(first.sun).mul(sunColour).mul(phaseNode(mu, first.anisotropy));
+      const gain =
+        first === undefined
+          ? vec3(0)
+          : vec3(first.sun)
+              .mul(sunColour)
+              .mul(phaseNode(mu, beamAnisotropy))
+              .mul(sunScatter);
+      const loss =
+        first === undefined
+          ? vec3(0)
+          : vec3(first.ambient)
+              .mul(float(1).sub(shadowAmbient))
+              .add(sunTerm.mul(shadowStrength));
+      const lit = min(sampled.x, maxDensity);
+      const shafted = vec4(
+        max(
+          colour.rgb.add(gain.mul(lit).sub(loss.mul(sampled.y)).mul(density)),
+          vec3(0)
+        ),
+        colour.a
+      );
+      // Debug views (`volumetrics.view`): 1 the lit and shadowed weights, 2 the sun's visibility at the scene depth,
+      // 3 the shadow map over the frame, 4 whether a caster covers the scene point's texel.
+      const depthPoint = eye.add(ray.world.mul(min(toDepth, range)));
+      const visible = context.shadow(depthPoint);
+      const debugMap =
+        context.shadowDebug === undefined
+          ? vec4(0)
+          : vec4(
+              vec3(
+                context.shadowDebug
+                  .map(screenUV)
+                  .greaterThan(0)
+                  .select(float(1), float(0))
+              ),
+              1
+            );
+      const debugCover =
+        context.shadowDebug === undefined
+          ? vec4(0)
+          : vec4(vec3(context.shadowDebug.depthAt(depthPoint)), 1);
 
-      return Fn(() => {
-        // Five taps over a little more than one mask texel: the dither's blur (volumetrics.md, step 4).
-        const sampled = source
-          .sample(screenUV)
-          .xy.mul(0.4)
-          .add(
-            source.sample(screenUV.add(texel.mul(vec2(1.5, 1.5)))).xy.mul(0.15)
-          )
-          .add(
-            source.sample(screenUV.add(texel.mul(vec2(-1.5, 1.5)))).xy.mul(0.15)
-          )
-          .add(
-            source.sample(screenUV.add(texel.mul(vec2(1.5, -1.5)))).xy.mul(0.15)
-          )
-          .add(
-            source
-              .sample(screenUV.add(texel.mul(vec2(-1.5, -1.5))))
-              .xy.mul(0.15)
-          );
-        const amount = min(
-          float(1).sub(exp(sampled.x.mul(density).negate())),
-          maxDensity
+      return view
+        .equal(1)
+        .select(
+          vec4(sampled.x, sampled.y, 0, 1),
+          view
+            .equal(2)
+            .select(
+              vec4(vec3(visible), 1),
+              view
+                .equal(3)
+                .select(debugMap, view.equal(4).select(debugCover, shafted))
+            )
         );
-        const first = active[0];
-        const mu = rayAt(screenUV).world.dot(toSun);
-        // The sun's colour through the first layer's phase, normalised so an isotropic medium gives the sun colour
-        // (the layer's sun weight scales its zero-mean lobe, not the shafts; `shaftDensity` is their strength).
-        const tint =
-          first === undefined
-            ? vec3(0)
-            : sunColour.mul(phaseNode(mu, first.anisotropy).mul(4 * Math.PI));
-
-        // The shadowed fog loses what the volume's cells lose in shadow (`fog-volume.ts` inject): `1 - shadowAmbient`
-        // of the first layer's ambient and `shadowStrength` of its sun lobe, weighted by the shadowed in-scatter.
-        const loss =
-          first === undefined
-            ? vec3(0)
-            : vec3(first.ambient)
-                .mul(float(1).sub(shadowAmbient))
-                .add(
-                  vec3(first.sun)
-                    .mul(sunColour)
-                    .mul(phaseNode(mu, first.anisotropy))
-                    .mul(shadowStrength)
-                );
-        const shafted = vec4(
-          max(colour.rgb.sub(loss.mul(sampled.y)), vec3(0)).add(
-            max(tint, vec3(0)).mul(amount)
-          ),
-          colour.a
-        );
-        // Debug views (`volumetrics.view`): 1 the shafts' amount, 2 the sun's visibility at the scene depth.
-        const ray = rayAt(screenUV);
-        const depthPoint = eye.add(
-          ray.world.mul(
-            stageContext.scenePass
-              .getViewZNode()
-              .div(min(ray.view.z, -1e-4))
-              .min(range)
-          )
-        );
-        const visible = context.shadow(depthPoint);
-
-        return view
-          .equal(1)
-          .select(
-            vec4(amount, sampled.y, 0, 1),
-            view
-              .equal(2)
-              .select(
-                vec4(vec3(visible), 1),
-                context.shadowDebug === undefined
-                  ? shafted
-                  : view
-                      .equal(3)
-                      .select(
-                        vec4(
-                          vec3(
-                            context.shadowDebug
-                              .map(screenUV)
-                              .greaterThan(0)
-                              .select(float(1), float(0))
-                          ),
-                          1
-                        ),
-                        view
-                          .equal(4)
-                          .select(
-                            vec4(
-                              vec3(context.shadowDebug.depthAt(depthPoint)),
-                              1
-                            ),
-                            shafted
-                          )
-                      )
-              )
-          );
-      })();
-    },
-    enabled: true,
-    id: 'light-shafts',
-    order: SHAFTS_ORDER,
-    slot: 'resolve'
+    })();
   };
 
   return {
+    apply,
     /** What a test reads. */
     describe: () => ({ scale, steps }),
     /** Frees the mask. */
@@ -296,6 +290,8 @@ export const createLightShafts = (
       view.value = tuning.view;
       shadowAmbient.value = tuning.shadowAmbient;
       shadowStrength.value = tuning.shadowStrength;
+      sunScatter.value = tuning.sunScatter;
+      beamAnisotropy.value = tuning.beamAnisotropy;
       jitter.value = goldenJitter(frameIndex);
       toSun.value.copy(sun.position).normalize();
       renderer.getDrawingBufferSize(size);
@@ -303,8 +299,7 @@ export const createLightShafts = (
         1 / Math.max(1, Math.floor(size.x * scale)),
         1 / Math.max(1, Math.floor(size.y * scale))
       );
-    },
-    stage
+    }
   };
 };
 

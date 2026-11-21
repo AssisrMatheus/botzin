@@ -39,6 +39,7 @@ import type { GroundHit } from './interior-ambient.ts';
 
 import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { dtsDiffuse } from './dts-diffuse.ts';
+import { createLocalLightSink } from './features/local-lights/pool.ts';
 import { REALTIME_LIGHT_INTENSITY } from './realtime-lambert.ts';
 import {
   groundColorAtSceneInto,
@@ -213,6 +214,9 @@ export const createSceneLighting = (
   /** The terrain's height at a Torque (x, y), for the ambient ray (`getLightingAmbientColor`, T-284). */
   let terrainHeight: ((x: number, y: number) => number) | undefined;
   const ambientActors = new Map<Object3D, AmbientActor>();
+  // The frame's local light submissions (T-463): producers write here; the Modern local lights read and clear it. While
+  // its `active` flag is false (Shadow quality `classic`) producers keep the Classic lights and submit nothing.
+  const localLights = createLocalLightSink();
   const rayStart = new Vector3();
   const rayGround = { b: 0, g: 0, r: 0 };
 
@@ -610,6 +614,12 @@ export const createSceneLighting = (
       sun.dispose();
     },
     dynamicShapeColor,
+    /**
+     * The frame's local light submissions (T-463, lighting-shadows.md "Local lights as built"): the effects and items
+     * submit their lights here while `active`, and keep the Classic lights otherwise.
+     */
+    // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+    localLights,
     /**
      * Marks the ambient actor `holder` dirty: its transform changed (`SceneObject::setTransform`, stock
      * `sceneObject.cc:577`), so the next draw casts its ray again. A holder that is not registered is ignored.
