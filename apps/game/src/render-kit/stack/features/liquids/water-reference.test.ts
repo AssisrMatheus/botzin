@@ -228,6 +228,7 @@ describe('Liquid quality setup (water.md oracle 4, quality-tiers.md "Liquids")',
   });
 
   test('each level builds its row', () => {
+    /** Builds the liquid plan of one level file. */
     const plan = (level: string) =>
       liquidPlan(liquidSetupOf(LEVELS[level] ?? {}));
     const low = plan('low');

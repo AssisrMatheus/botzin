@@ -46,6 +46,18 @@ export const EMITTED_COLOUR = 'botzinEmittedColour';
 export const emissiveLevers = defineLevers(
   'emissive',
   {
+    additiveGain: {
+      cite: 'the additive particles\' bloom input over the threshold, times this (T-463); look value (T-467: 0.4, was 1: the SingleCannon puff\'s p95 246 to 227, its datablock blue kept instead of a white bloom)',
+      number: [0.4, 0, 8, 0.05]
+    },
+    additiveKnee: {
+      cite: 'Modern only: the encoded luminance above which the additive particles\' sum rolls off, hue kept, instead of clipping per channel to white (T-463, owner 2026-11-20); 0 is the original\'s min(1, d + S); look value',
+      number: [0.3, 0, 1, 0.05]
+    },
+    additiveThreshold: {
+      cite: 'the linear light of the additive particles\' sum below which they do not reach bloom (T-463: their bloom input is derived from the sum, no second target); look value',
+      number: [0.35, 0, 2, 0.05]
+    },
     effectGain: {
       cite: 'weapons\' projectiles, trails and explosions (owner 2026-11-20, emissives.md "Weapons\' projectiles and explosions"): the projectile and explosion shapes, the plain projectile ball and the fire and spark particles, over the gain; look value (T-467: 1.2, was 2: the match explosion bloomed to a white puff under the round-1 sun and exposure)',
       number: [1.2, 0, 16, 0.1]
@@ -73,18 +85,6 @@ export const emissiveLevers = defineLevers(
     smokeSceneGain: {
       cite: 'Modern only: the drawn colour of a weapon effect\'s smoke particle, as a share of its datablock colour, so smoke stays darker than the fire it surrounds (T-463, owner 2026-11-20); Classic draws the datablock colour; look value',
       number: [0.45, 0, 1, 0.05]
-    },
-    additiveKnee: {
-      cite: 'Modern only: the encoded luminance above which the additive particles\' sum rolls off, hue kept, instead of clipping per channel to white (T-463, owner 2026-11-20); 0 is the original\'s min(1, d + S); look value',
-      number: [0.3, 0, 1, 0.05]
-    },
-    additiveThreshold: {
-      cite: 'the linear light of the additive particles\' sum below which they do not reach bloom (T-463: their bloom input is derived from the sum, no second target); look value',
-      number: [0.35, 0, 2, 0.05]
-    },
-    additiveGain: {
-      cite: 'the additive particles\' bloom input over the threshold, times this (T-463); look value (T-467: 0.4, was 1: the SingleCannon puff\'s p95 246 to 227, its datablock blue kept instead of a white bloom)',
-      number: [0.4, 0, 8, 0.05]
     },
     trailGain: {
       cite: "a projectile's trail particles (its `particleEmitter`), over the gain: a trail is a dense pile of additive particles the original already saturates to white (T-154), so it glows lower than the fire; look value",

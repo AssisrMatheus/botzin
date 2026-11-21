@@ -2344,6 +2344,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/assaultpistol.cs:19",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -2359,8 +2360,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:AssaultRifleExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -2395,6 +2395,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/assaultrifle.cs:53",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -2410,8 +2411,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:BoobyTrapExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -2651,6 +2651,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/cyclonepistol.cs:53",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -2666,8 +2667,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:DualCannonExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -2728,6 +2728,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/dualcannong2.cs:19",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -2743,8 +2744,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:DualCannonWaterExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -2754,6 +2754,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/dualcannon.cs:52",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -2769,8 +2770,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:FlakCannonExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -2805,6 +2805,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/flakcannon.cs:50",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -2820,8 +2821,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:FlakExplosion": {
       "colour": "particle colour: FlakSmoke colors[0] (script:server/fx/explosion_flak.cs:1)",
@@ -3194,6 +3194,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/gluepistol.cs:53",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3209,8 +3210,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:GrenadeLauncherExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -3245,6 +3245,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/grenadelauncher.cs:53",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3260,8 +3261,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:GroundMajorExplosion": {
       "colour": "particle colour: GroundMajorDust colors[0] (script:server/fx/explosion_groundmajor.cs:204)",
@@ -3504,6 +3504,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/guidedmissile.cs:52",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3519,8 +3520,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightDualCannonExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -3581,6 +3581,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/lightdualcannong2.cs:19",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3596,8 +3597,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightDualCannonWaterExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -3607,6 +3607,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/lightdualcannon.cs:52",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3622,8 +3623,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightFlakCannonExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -3658,6 +3658,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/lightflakcannon.cs:50",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3673,8 +3674,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightRocketLauncherExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -3709,6 +3709,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/lightrocketlauncher.cs:46",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3724,8 +3725,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightRollingGrenadeExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -3760,6 +3760,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/lightrollinggrenade.cs:53",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3775,8 +3776,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightSniperRifleExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -3811,6 +3811,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/lightsniperrifle.cs:38",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3826,8 +3827,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightSubFlakCannonMainExplosion": {
       "colour": "particle colour: FlakSmoke colors[0] (script:server/fx/explosion_flak.cs:1)",
@@ -3889,6 +3889,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/lightsubflakcannon.cs:27",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3904,8 +3905,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:LightVulcanGunExplosion": {
       "colour": "particle colour: BulletMetalSmoke colors[0] (script:server/fx/bulletImpact_metal.cs:83)",
@@ -3941,6 +3941,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/lightvulcangun.cs:19",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -3956,8 +3957,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:MachineGunExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -3992,6 +3992,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/machinegun.cs:33",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4007,8 +4008,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:MolotovDebrisExplosion": {
       "colour": "particle colour: MolotovDebrisBurst colors[0] (script:server/fx/explosion_molotov.cs:31)",
@@ -4018,6 +4018,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fx/explosion_molotov.cs:209",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4034,8 +4035,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:MolotovExplosion": {
       "colour": "particle colour: MolotovVolume colors[0] (script:server/fx/explosion_molotov.cs:152)",
@@ -4122,6 +4122,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/novagun.cs:38",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4137,8 +4138,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:RespawnTeleportExplosion": {
       "colour": "particle colour: WeaponExplosionSmoke8 colors[0] (script:server/fxdata.cs:1455)",
@@ -4199,6 +4199,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/rocketlauncher.cs:46",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4214,8 +4215,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:RollingGrenadeExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -4250,6 +4250,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/rollinggrenade.cs:53",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4265,8 +4266,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:SingleCannonExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -4301,6 +4301,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/singlecannon.cs:54",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4316,8 +4317,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:SniperRifleExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -4352,6 +4352,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/sniperrifle.cs:38",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4367,8 +4368,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:SubFlakCannonMainExplosion": {
       "colour": "particle colour: FlakSmoke colors[0] (script:server/fx/explosion_flak.cs:1)",
@@ -4430,6 +4430,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/subflakcannon.cs:27",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4445,8 +4446,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:TargetMajorExplosion": {
       "colour": "particle colour: TargetMajorVolume colors[0] (script:server/fx/explosion_targetmajor.cs:160)",
@@ -4690,6 +4690,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/teleportgun.cs:11",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4705,8 +4706,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:VulcanGunExplosion": {
       "colour": "particle colour: BulletMetalSmoke colors[0] (script:server/fx/bulletImpact_metal.cs:83)",
@@ -4742,6 +4742,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/vulcangun.cs:19",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4757,8 +4758,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:WallPistolExplosion": {
       "colour": "datablock lightStartColor to lightEndColor",
@@ -4793,6 +4793,7 @@
       ],
       "emits": true,
       "evidence": "script:server/weapons/wallpistol.cs:37",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4808,8 +4809,7 @@
         ],
         "startRadius": 6
       },
-      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
     },
     "explosion:WaterMajorExplosion": {
       "colour": "particle colour: WaterMajorVolume colors[0] (script:server/fx/explosion_watermajor.cs:137)",
@@ -4871,6 +4871,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:720",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4887,8 +4888,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponSubExplosion1": {
       "colour": "particle colour: WeaponExplosionSmoke1 colors[0] (script:server/fxdata.cs:1201)",
@@ -4898,6 +4898,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:1773",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4914,8 +4915,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponSubExplosion2": {
       "colour": "particle colour: WeaponExplosionSmoke1 colors[0] (script:server/fxdata.cs:1201)",
@@ -4925,6 +4925,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:1778",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4941,8 +4942,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponSubExplosion3": {
       "colour": "particle colour: WeaponExplosionSmoke8 colors[0] (script:server/fxdata.cs:1455)",
@@ -4952,6 +4952,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:1783",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4968,8 +4969,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponSubExplosion4": {
       "colour": "particle colour: WeaponExplosionSmoke8 colors[0] (script:server/fxdata.cs:1455)",
@@ -4979,6 +4979,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:1789",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -4995,8 +4996,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponSubExplosion5": {
       "colour": "particle colour: WeaponExplosionSmoke11 colors[0] (script:server/fxdata.cs:1566)",
@@ -5006,6 +5006,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:1795",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -5022,8 +5023,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponSubExplosion6": {
       "colour": "particle colour: WeaponExplosionSmoke11 colors[0] (script:server/fxdata.cs:1566)",
@@ -5033,6 +5033,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:1801",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -5049,8 +5050,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponSubWaterExplosion1": {
       "colour": "particle colour: WeaponExplosionBubble1 colors[0] (script:server/fxdata.cs:1739)",
@@ -5060,6 +5060,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:1822",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -5076,8 +5077,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "explosion:WeaponSubWaterExplosion2": {
       "colour": "particle colour: WeaponExplosionBubble1 colors[0] (script:server/fxdata.cs:1739)",
@@ -5087,6 +5087,7 @@
       ],
       "emits": true,
       "evidence": "script:server/fxdata.cs:1835",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms",
       "light": {
         "endColour": [
           0,
@@ -5103,8 +5104,7 @@
         ],
         "startRadius": 0
       },
-      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
-      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
     },
     "interior:bda.dif": {
       "consumers": [],
@@ -5229,7 +5229,6 @@
       ],
       "emits": true,
       "evidence": "script:data/missions/world_4.mis:515",
-      "note": "liquidType Lava (owner answer 1); a static emitter: fixed lights placed over the surface at load",
       "glow": {
         "colour": [
           0.874159,
@@ -5238,7 +5237,8 @@
         ],
         "mask": 0.35,
         "share": 0.026001
-      }
+      },
+      "note": "liquidType Lava (owner answer 1); a static emitter: fixed lights placed over the surface at load"
     },
     "liquid:OceanWater:~/data/textures/water2": {
       "consumers": [],
@@ -7463,7 +7463,6 @@
       ],
       "emits": true,
       "evidence": "assets:data/missions/world_4.ter",
-      "note": "the hot rock veins (owner answer 1): a mask from the layer texels at load; static lights over the cells the layer covers, weighted by its opacity and its glowing share over the lava's (T-463)",
       "glow": {
         "colour": [
           0.929508,
@@ -7472,7 +7471,8 @@
         ],
         "mask": 0.35,
         "share": 0.009918
-      }
+      },
+      "note": "the hot rock veins (owner answer 1): a mask from the layer texels at load; static lights over the cells the layer covers, weighted by its opacity and its glowing share over the lava's (T-463)"
     },
     "terrain-material:icecrack": {
       "consumers": [],

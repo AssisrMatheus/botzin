@@ -142,16 +142,27 @@ export const createAdditivePass = ({
     const core = smoothstep(knee.mul(8), knee.mul(32), lum).mul(0.35);
     const kneedSum = mix(scaled, vec3(rolled), core);
 
-    return select(knee.greaterThan(0).and(lum.greaterThan(knee)), kneedSum, encodedSum) as unknown as Node<'vec3'>;
+    return select(knee.greaterThan(0).and(lum.greaterThan(knee)), kneedSum, encodedSum);
   };
 
   return {
+    /**
+     * The particles' bloom input (T-463): the linear light of the kneed sum over `emissive.additiveThreshold`, times
+     * `emissive.additiveGain`; read by bloom beside the scene pass's `emissive` attachment. No second target.
+     */
+    // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+    bloomInput: (): Node<'vec4'> => {
+      const light = sRGBTransferEOTF(kneed(sum.rgb).min(1)) as Node<'vec3'>;
+      const over = max(light.sub(tuning.additiveThreshold), 0).mul(tuning.additiveGain);
+
+      return vec4(over, 1);
+    },
     /** The scene colour with the particles' encoded sum added as the original's framebuffer adds it. */
     composite: (previous: Node) => {
       const scene = previous as Node<'vec4'>;
       const encoded = sRGBTransferOETF(scene.rgb.clamp(0, 1)) as Node<'vec3'>;
 
-      const total = encoded.add(kneed(sum.rgb as Node<'vec3'>));
+      const total = encoded.add(kneed(sum.rgb));
       // Modern: past 1 the colour is scaled down by its largest channel, so the hue survives; Classic clips per channel.
       const capped = select(
         tuning.additiveKnee.greaterThan(0),
@@ -171,19 +182,6 @@ export const createAdditivePass = ({
         particlePass.dispose();
       }
     },
-    /**
-     * The particles' bloom input (T-463): the linear light of the kneed sum over `emissive.additiveThreshold`, times
-     * `emissive.additiveGain`; read by bloom beside the scene pass's `emissive` attachment. No second target.
-     */
-    // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
-    bloomInput: (): Node<'vec4'> => {
-      const light = sRGBTransferEOTF(kneed(sum.rgb as Node<'vec3'>).min(1)) as Node<'vec3'>;
-      const over = max(light.sub(tuning.additiveThreshold), 0).mul(tuning.additiveGain);
-
-      return vec4(over, 1) as unknown as Node<'vec4'>;
-    },
-    /** The encoded sum (the `particleEmissive` frame view). */
-    sum: () => sum,
     /** Lets the next render draw the pass (once); the pipeline calls it before each of its renders (T-463). */
     // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
     markFresh: () => {
@@ -209,7 +207,9 @@ export const createAdditivePass = ({
       particlePass.setResolutionScale(scale);
       (particlePass.options as { samples?: number }).samples = samples;
       particlePass.renderTarget.samples = samples;
-    }
+    },
+    /** The encoded sum (the `particleEmissive` frame view). */
+    sum: () => sum
   };
 };
 

@@ -30,7 +30,6 @@ import {
   vec3,
   vec4
 } from 'three/tsl';
-import { activeLook } from './modern-look.ts';
 import {
   AdditiveBlending,
   type Color,
@@ -43,6 +42,7 @@ import {
   Vector4
 } from 'three/webgpu';
 
+import { activeLook } from './modern-look.ts';
 import {
   type FogLayer,
   HORIZONTAL_DY,
