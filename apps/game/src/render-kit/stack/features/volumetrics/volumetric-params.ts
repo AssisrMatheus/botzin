@@ -191,6 +191,30 @@ export const volumetricLevers = defineLevers(
       cite: 'debug: the volumetric shadow map reads all-lit (volumetrics.md oracle 3: with it the shafts vanish)',
       flag: false
     },
+    godRayAir: {
+      cite: "screen-space god rays (T-467 round 4): extinction per metre of the air a ray's light crosses between the camera and the pixel; the light reaching a pixel at distance d is 1 - e^(-d x this), so the near playfield takes no veil and the beams read over distant ground and sky (look value)",
+      number: [0.01, 0, 0.05, 0.0005]
+    },
+    godRayDecay: {
+      cite: 'screen-space god rays: weight kept per tap along the radial march (GPU Gems 3 ch. 13 `decay`; look value)',
+      number: [0.97, 0.8, 1, 0.005]
+    },
+    godRayDensity: {
+      cite: 'screen-space god rays: share of the way to the sun the march covers (GPU Gems 3 ch. 13 `density`; look value)',
+      number: [0.85, 0.1, 1, 0.01]
+    },
+    godRayIntensity: {
+      cite: "screen-space god rays: the beams' strength over the sun colour (GPU Gems 3 ch. 13 `exposure`; 0 = off; look value)",
+      number: [0.4, 0, 8, 0.05]
+    },
+    godRaySamples: {
+      cite: 'screen-space god rays: taps along the radial march, at a quarter of the resolution, jittered per pixel and per frame (the temporal resolve averages them)',
+      number: [12, 4, 64, 1]
+    },
+    godRaySun: {
+      cite: "screen-space god rays: how fast the light source fades with the sky's screen distance from the sun (per screen height); higher keeps the beams to the sun's neighbourhood instead of the whole sky (look value)",
+      number: [6, 0.5, 20, 0.1]
+    },
     jitter: {
       cite: 'fog.volume.jitter: the per-frame jitter of each cell along its slice (blue noise + golden ratio, volumetrics.md)',
       flag: true
@@ -248,8 +272,8 @@ export const volumetricLevers = defineLevers(
       number: [1, 0, 12, 0.01]
     },
     view: {
-      cite: 'debug view of the screen-march shafts: 0 the frame, 1 the shafts amount, 2 the sun visibility at the scene depth, 3 the shadow map over the frame (caster or not), 4 whether a caster covers the map texel of the scene point',
-      number: [0, 0, 4, 1]
+      cite: 'debug view of the screen-march shafts: 0 the frame, 1 the shafts amount, 2 the sun visibility at the scene depth, 3 the shadow map over the frame (caster or not), 4 whether a caster covers the map texel of the scene point; of the god rays (T-467 round 4): 5 the radial march, 6 the sky mask',
+      number: [0, 0, 6, 1]
     }
   },
   {

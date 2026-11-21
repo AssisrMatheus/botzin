@@ -20,11 +20,12 @@ export const createModernOutput = () => {
   const exposure = uniform(toneParams.exposure).onFrameUpdate(
     () => toneParams.exposure * 2 ** activeLook.exposureBias
   );
+  // T-467 round 4: the map look's output saturation and contrast scales over the shared values.
   const saturation = uniform(toneParams.saturation).onFrameUpdate(
-    () => toneParams.saturation
+    () => toneParams.saturation * activeLook.outputSaturation
   );
   const contrast = uniform(toneParams.contrast).onFrameUpdate(
-    () => toneParams.contrast
+    () => toneParams.contrast * activeLook.contrast
   );
   const shoulder = uniform(toneParams.shoulder).onFrameUpdate(
     () => toneParams.shoulder
@@ -34,21 +35,29 @@ export const createModernOutput = () => {
   );
   // The two derived coefficients, recomputed only when a shape lever changed (no object per frame).
   const shape = { b: 0, c: 1, key: [Number.NaN, 0, 0, 0] };
+  /** The curve's shape inputs with the map's contrast scale (rewritten in place, no object per frame). */
+  const scaled = { contrast: 1, midOut: 0, shoulder: 0, whitePoint: 1 };
   /** Refreshes `shape` when the curve's inputs changed. */
   const refresh = () => {
     const { key } = shape;
+    const contrastNow = toneParams.contrast * activeLook.contrast;
 
     if (
-      key[0] !== toneParams.contrast ||
+      key[0] !== contrastNow ||
       key[1] !== toneParams.shoulder ||
       key[2] !== toneParams.midOut ||
       key[3] !== toneParams.whitePoint
     ) {
-      const next = lottesCoefficients(toneParams);
+      scaled.contrast = contrastNow;
+      scaled.midOut = toneParams.midOut;
+      scaled.shoulder = toneParams.shoulder;
+      scaled.whitePoint = toneParams.whitePoint;
+
+      const next = lottesCoefficients(scaled);
 
       shape.b = next.b;
       shape.c = next.c;
-      key[0] = toneParams.contrast;
+      key[0] = contrastNow;
       key[1] = toneParams.shoulder;
       key[2] = toneParams.midOut;
       key[3] = toneParams.whitePoint;

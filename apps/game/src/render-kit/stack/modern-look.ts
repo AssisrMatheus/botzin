@@ -26,6 +26,11 @@ export type MapLook = Readonly<{
   ambientHue: number;
   /** Multiplies the clouds' sun and sky light (a storm's dark undersides below 1). */
   cloudLight: number;
+  /**
+   * Multiplies `tone.contrast` (the Lottes curve's power, ADR 0051) for this map: above 1 deepens the darks about the
+   * fixed mid-grey (T-467 round 4: the owner's "thicker over washed out").
+   */
+  contrast: number;
   /** Stops added to `tone.exposure` (one exposure per place, as the reference sets it). */
   exposureBias: number;
   /** The fog band and the valley haze (world-fog-layers.ts `seedFogLook`). */
@@ -45,6 +50,21 @@ export type MapLook = Readonly<{
   }>;
   /** Irradiance added from below (linear, down-facing normals): a bright or coloured ground's bounce (acid, lava). */
   groundBounce: LookRgb;
+  /** Multiplies `tone.saturation` for this map (1 = the shared output saturation). */
+  outputSaturation: number;
+  /** Multiplies `gi.intensity`, the probe GI's irradiance, for this map (1 = the shared value). */
+  probeGain: number;
+  /**
+   * The Modern sun's azimuth, degrees (Torque's `Sun.azimuth` convention, `sunDirectionFromAngles`); NaN keeps the
+   * mission's. Read with {@link MapLook.sunElevation}; the `sky` levers' offsets move it as they move the mission's.
+   */
+  sunAzimuth: number;
+  /**
+   * The Modern sun's elevation, degrees; NaN keeps the mission's. An authored look value (T-467 round 4, ADR 0057): the
+   * missions' low suns (10 to 25 degrees) leave most playable slopes facing away or in terrain self-shadow, so the
+   * real-time frame casts few readable shadows. The baked (Classic) lighting always keeps the mission's sun.
+   */
+  sunElevation: number;
   /** The mission's `Sun.color` times this, in the real-time model. */
   sunGain: number;
   /** The sun colour's distance from its own luminance, scaled (1 = the mission's hue as is). */
@@ -64,6 +84,7 @@ export const DEFAULT_MAP_LOOK: MapLook = {
   ambient: 0.3,
   ambientHue: 0.8,
   cloudLight: 1,
+  contrast: 1,
   exposureBias: 0,
   fog: {
     saturation: 1.4,
@@ -74,6 +95,10 @@ export const DEFAULT_MAP_LOOK: MapLook = {
     volumeDensity: 1
   },
   groundBounce: [0, 0, 0],
+  outputSaturation: 1,
+  probeGain: 1,
+  sunAzimuth: Number.NaN,
+  sunElevation: Number.NaN,
   sunGain: 2.2,
   sunSaturation: 1.8,
   zenithHue: 0,
@@ -94,13 +119,29 @@ export const MAP_LOOKS: Readonly<
   // Snow (`iceland.mis`: sun (0.8, 0.8, 0.9) at 15 degrees, ambient 0.4): most snow sees the sky only, so the exposure
   // rises until snow reads white (p50 near 185), not grey.
   // The sky ambient keeps the sky's hue (blue shade); 0.41 keeps the bot's shadow readable (guard 0.6 or less).
-  iceland: { ambient: 0.41, ambientHue: 1, exposureBias: 0.8, sunSaturation: 1.4 },
+  // T-467 round 4: the washed white (p5 121, p99 clipping) was the fill: sky and probe bounce near the sun's level, the
+  // exposure pushing snow into the curve's shoulder where lit and shaded snow both read white. Less fill, a stronger sun
+  // and less exposure: snow still reads white in the sun, the shade reads blue, the bot's shadow reads.
+  iceland: {
+    ambient: 0.16,
+    ambientHue: 1,
+    contrast: 1.15,
+    exposureBias: -0.15,
+    probeGain: 0.5,
+    // ADR 0057: the mission's sun (`iceland.mis`: azimuth 20, elevation 15) grazes the sink's slope; from azimuth -70
+    // at 40 degrees it lights the slope and lays the bot's shadow across it.
+    sunAzimuth: -70,
+    sunElevation: 40,
+    sunGain: 3.5,
+    sunSaturation: 1.4
+  },
   // Acid (`metalworld_2.mis`: fog (0.4, 0.7, 0.4), ambient (0.2, 0.25, 0.2)): the lake below lights the undersides
   // green; the zenith keeps the map's green, darker than the haze at the horizon.
   metalworld_2: {
     // The void below the platforms darkens toward the nadir: depth instead of a flat green wall.
-    abyssShade: 0.3,
+    abyssShade: 0.15,
     ambient: 0.4,
+    contrast: 1.15,
     // The bot stands inside the mission's three green fog volumes (0 to 60 m): at the seed the playfield is a flat green
     // wall; 0.4 keeps the mood and reads the platforms and their shadows.
     fog: { volumeDensity: 0.4 },
@@ -113,6 +154,8 @@ export const MAP_LOOKS: Readonly<
   swamp: {
     ambient: 0.5,
     cloudLight: 0.45,
+    // T-467 round 4: swamp read flat (local contrast 4.4): a deeper curve darkens the foreground shore and keeps the glint.
+    contrast: 1.3,
     exposureBias: -0.65,
     fog: {
       saturation: 2,
@@ -121,11 +164,37 @@ export const MAP_LOOKS: Readonly<
       valleyFalloff: 0.2,
       valleyStart: 120
     },
+    // ADR 0057: the mission's moon sits 10 degrees up in front of the sink's view (elevation 170 from azimuth 180);
+    // raised to 28 on the same bearing it keeps the glint on the water ahead and the storm's low light, and lays the
+    // bot's shadow toward the camera instead of along the ground at grazing.
+    sunAzimuth: 0,
+    sunElevation: 28,
     sunGain: 1.1,
     sunSaturation: 1.2
   },
+  // ADR 0057: the mission's sun (`world_1.mis`: azimuth 240, elevation 25) leaves the sink's slope facing away from it
+  // (N.L -0.08 at the bot's shadow); from azimuth 120 at 40 degrees the shadows of the bot, the rib bones and the skull fall
+  // across the view toward the left and the lit faces turn to the camera (sweep `work/t-467/r4/w1-sweep1.png`).
+  // T-467 round 4: with the slope now sunlit the frame read bright and flat (p5 83, p50 157 against the park's 23 and 51):
+  // a deeper curve and a quarter stop less.
+  world_1: {
+    contrast: 1.25,
+    exposureBias: -0.25,
+    outputSaturation: 1.1,
+    sunAzimuth: 120,
+    sunElevation: 40
+  },
   // Lava (`world_4.mis`): a warm sun over dark rock, the magma's orange bounce on the undersides.
-  world_4: { ambient: 0.25, groundBounce: [0.1, 0.035, 0], sunSaturation: 2 }
+  world_4: {
+    ambient: 0.25,
+    contrast: 1.1,
+    groundBounce: [0.1, 0.035, 0],
+    // ADR 0057: the mission's bearing (`world_4.mis`: azimuth 120, elevation 19) raised to 35 degrees: the island's
+    // casters throw readable shadows on the rock and the lava side stays in the low warm light.
+    sunAzimuth: 120,
+    sunElevation: 35,
+    sunSaturation: 2
+  }
 };
 
 /** The `look` group (development and debug builds only, INV-LEVERS-001): sweeps over the active map's row. */
@@ -214,6 +283,7 @@ export const activeLook: ActiveLook = {
   ambient: 0,
   ambientHue: 0,
   cloudLight: 0,
+  contrast: 1,
   exposureBias: 0,
   fog: {
     saturation: 1,
@@ -224,6 +294,10 @@ export const activeLook: ActiveLook = {
     volumeDensity: 1
   },
   groundBounce: [0, 0, 0],
+  outputSaturation: 1,
+  probeGain: 1,
+  sunAzimuth: Number.NaN,
+  sunElevation: Number.NaN,
   sunGain: 0,
   sunSaturation: 0,
   version: 0,
@@ -240,6 +314,9 @@ const resolve = () => {
   activeLook.ambient = row.ambient * p.ambient;
   activeLook.ambientHue = row.ambientHue;
   activeLook.cloudLight = row.cloudLight * p.cloudLight;
+  activeLook.contrast = row.contrast;
+  activeLook.outputSaturation = row.outputSaturation;
+  activeLook.probeGain = row.probeGain;
   activeLook.exposureBias = row.exposureBias + p.exposureBias;
   activeLook.fog.saturation = row.fog.saturation * p.fogSaturation;
   activeLook.fog.valleyDensity = row.fog.valleyDensity * p.valleyDensity;
@@ -250,6 +327,8 @@ const resolve = () => {
   activeLook.groundBounce[0] = row.groundBounce[0] * p.groundBounce;
   activeLook.groundBounce[1] = row.groundBounce[1] * p.groundBounce;
   activeLook.groundBounce[2] = row.groundBounce[2] * p.groundBounce;
+  activeLook.sunAzimuth = row.sunAzimuth;
+  activeLook.sunElevation = row.sunElevation;
   activeLook.sunGain = row.sunGain * p.sunGain;
   activeLook.sunSaturation = row.sunSaturation * p.sunSaturation;
   activeLook.zenithHue = row.zenithHue;
@@ -327,6 +406,61 @@ export const saturatedInto = (
 
     out[channel] = Math.max(0, grey + (value - grey) * saturation) * gain;
   }
+
+  return out;
+};
+
+/** Azimuth and elevation, degrees, of a Torque light travel direction (the inverse of `sunDirectionFromAngles`). */
+const anglesOf = (direction: readonly [number, number, number]) => {
+  const [x, y, z] = direction;
+  const length = Math.hypot(x, y, z) || 1;
+
+  return {
+    azimuth: (Math.atan2(-x, -y) * 180) / Math.PI,
+    elevation: (Math.asin(Math.min(1, Math.max(-1, -z / length))) * 180) / Math.PI
+  };
+};
+
+/** The highest Modern elevation a lever offset may reach (a sun straight overhead casts no readable shadow). */
+const MODERN_ELEVATION_MAX = 89;
+
+/**
+ * The real-time sun's travel direction (Torque axes) into `out`: the look's authored Modern azimuth and elevation, moved
+ * by however far `current` (the mission's sun as the `sky` levers last set it) sits from `mission` (the map's own sun),
+ * so the levers sweep the Modern sun as they sweep the mission's. With no Modern sun in the look it is `current` as is.
+ * Allocates nothing.
+ */
+// spec: docs/modern-rendering/reference-frame.md#look-calibration
+export const modernSunInto = (
+  out: [number, number, number],
+  mission: readonly [number, number, number],
+  current: readonly [number, number, number],
+  look: Readonly<Pick<MapLook, 'sunAzimuth' | 'sunElevation'>>
+): [number, number, number] => {
+  if (Number.isNaN(look.sunAzimuth) || Number.isNaN(look.sunElevation)) {
+    out[0] = current[0];
+    out[1] = current[1];
+    out[2] = current[2];
+
+    return out;
+  }
+
+  const base = anglesOf(mission);
+  const now = anglesOf(current);
+  const azimuth =
+    ((look.sunAzimuth + now.azimuth - base.azimuth) * Math.PI) / 180;
+  const elevation =
+    (Math.min(
+      MODERN_ELEVATION_MAX,
+      Math.max(-90, look.sunElevation + now.elevation - base.elevation)
+    ) *
+      Math.PI) /
+    180;
+
+  // `sunDirectionFromAngles` (world-environment.ts, stock `sun.cc:88-99`), written in place.
+  out[0] = -Math.cos(elevation) * Math.sin(azimuth);
+  out[1] = -Math.cos(elevation) * Math.cos(azimuth);
+  out[2] = -Math.sin(elevation);
 
   return out;
 };

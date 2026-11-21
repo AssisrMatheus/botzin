@@ -488,6 +488,7 @@ const runMixes = async (
         SHADOW_GUARD_TIMEOUT_MS
       );
       const shadow = await browser.evaluate<null | {
+        caster?: null | { caster?: string; pass?: boolean; ratio?: number };
         pass?: boolean;
         ratio?: number;
       }>('window.__botzinShadow');
@@ -505,6 +506,14 @@ const runMixes = async (
           item: `${label} ${mix.name}: the bot's sun shadow reads darker than the ground beside it`,
           ok: shadow.pass === true
         });
+        // T-467 round 4: the guard's second probe, a building's or a large shape's shadow on the ground.
+        if (shadow.caster !== null && shadow.caster !== undefined) {
+          results.push({
+            detail: `${String(shadow.caster.caster)} ratio ${String(shadow.caster.ratio?.toFixed(3))}`,
+            item: `${label} ${mix.name}: a large caster's sun shadow reads darker than the ground beside it`,
+            ok: shadow.caster.pass === true
+          });
+        }
       }
     }
 

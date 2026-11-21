@@ -89,10 +89,10 @@ export const createLiquidUniforms = () => ({
   foamShoreSpacing: uniform(0.6),
   foamStrength: uniform(1),
   heightScale: uniform(1),
-  lavaCrack: uniform(0.25),
+  lavaCrack: uniform(0.2),
   lavaFlow: uniform(0.25),
-  lavaGlow: uniform(2.5),
-  lavaScale: uniform(6),
+  lavaGlow: uniform(1.6),
+  lavaScale: uniform(9),
   lowSlope: uniform(0.06),
   phaseG: uniform(0.5),
   refractionScale: uniform(0.005),
@@ -711,22 +711,41 @@ const lavaHook = (
     const flowed = waveFrame(positionWorld.xz)
       .sub(vec2(u.time.mul(u.lavaFlow), 0))
       .div(u.lavaScale);
-    const p = flowed.add(
-      vec2(
-        sin(flowed.y.mul(2.3).add(1.3)),
-        sin(flowed.x.mul(2.1).add(4.1))
-      ).mul(0.12)
-    );
+    // T-467 round 4 (owner, coordinator 2026-11-21: "a regular honeycomb"): a stronger two-octave warp makes the plates'
+    // sizes and edges irregular, and a second, finer plate field splits about half the plates (by their own hash) into
+    // smaller ones along thinner cracks, so the crust reads as broken rock of mixed sizes, not a regular net.
+    const p = flowed
+      .add(
+        vec2(
+          sin(flowed.y.mul(0.7).add(1.3)),
+          sin(flowed.x.mul(0.6).add(4.1))
+        ).mul(0.45)
+      )
+      .add(
+        vec2(
+          sin(flowed.y.mul(2.3).add(0.7)),
+          sin(flowed.x.mul(2.1).add(2.9))
+        ).mul(0.12)
+      );
     const plate = plateField(p);
-    const edge = plate.x;
     const id = plate.y;
+    const fine = plateField(p.mul(2.3).add(vec2(17.3, 5.1)));
+    // A split plate takes the finer field's edges at 60 % of the crack's width (a finer crack, in plate units of the coarse
+    // field: the fine field's distances are 2.3 times smaller).
+    const split = smoothstep(0.45, 0.55, id);
+    const edge = min(
+      plate.x,
+      mix(float(8), fine.x.div(2.3).div(0.6), split)
+    );
     const half = u.lavaCrack.div(u.lavaScale).mul(0.5);
     const footprint = fwidth(edge).max(1e-5);
     const sharp = float(1).sub(
       smoothstep(half.sub(footprint), half.add(footprint), edge)
     );
     const far = smoothstep(0.5, 2, footprint.div(half.max(1e-5)));
-    const crack = mix(sharp, half.mul(4).min(1), far);
+    // The far field's mean coverage, halved: at 2 units of edge per unit area the even glow of a distant field washed the
+    // crust orange (T-467 round 4).
+    const crack = mix(sharp, half.mul(2).min(1), far);
     // The crack's hot core: yellow at its middle, orange at its rim (the far field keeps the rim's orange).
     const core = float(1)
       .sub(smoothstep(0, half.max(1e-5), edge))
@@ -742,15 +761,19 @@ const lavaHook = (
     mix(vec3(1, 0.22, 0.02), vec3(1, 0.62, 0.14), core);
   /** The crust: dark red-brown, each plate a little apart from its neighbours (linear). */
   const crustColour = (id: Node<'float'>) =>
-    vec3(0.05, 0.02, 0.012).mul(id.mul(0.5).add(0.75));
+    // T-467 round 4: near-black rock with a red-brown cast (was (0.05, 0.02, 0.012), which the exposure and the haze lifted
+    // to orange), each plate apart from its neighbours by more.
+    vec3(0.022, 0.008, 0.005).mul(id.mul(0.9).add(0.55));
   /**
    * Molten rock is opaque (T-461 look fix): the Classic coverage, six times over and clamped (three left the sand showing
    * through in wedges inside world_4's and the feature's pools, T-450 final validator), keeps the soft edge at
    * the shore and covers the rest. At the Classic coverage the lit ground under the block showed through the plates,
    * which read orange-tan instead of dark, and its texture's cracks drew grey lines across them.
    */
+  // T-467 round 4: six times over still left world_4's lit sand under the block showing through at about half (the plates
+  // read orange-tan with no crack or glow at all: (178, 102, 5) with the cracks, glow and fog off); 24 times over covers.
   const opacity = (classic: LiquidClassicNodes) =>
-    classic.coverage.mul(6).clamp(0, 1);
+    classic.coverage.mul(24).clamp(0, 1);
 
   return {
     /** The lava's colour: dark crust plates over the melt, hazed as the Classic passes are, opaque inside. */

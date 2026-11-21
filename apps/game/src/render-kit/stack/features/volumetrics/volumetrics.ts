@@ -26,6 +26,7 @@ import {
   type FogVolume,
   type VisibilityAt
 } from './fog-volume.ts';
+import { createGodRays, type GodRays } from './god-rays.ts';
 import { createLightShafts, type LightShafts } from './light-shafts.ts';
 import {
   type LocalFogVolume,
@@ -66,6 +67,8 @@ const FLASH_LIFT = 60;
 
 /** One built level. */
 type Built = {
+  /** The screen-space god rays (T-467 round 4), at `medium` and above. */
+  godRays: GodRays | undefined;
   /** The tiling noise volume of `fog.volumeNoise` (`ultra`), baked once. */
   noise: ReturnType<typeof createNoiseVolume> | undefined;
   shadow: undefined | VolumetricShadow;
@@ -81,6 +84,7 @@ export const createVolumetrics = (
 ) => {
   let setup: VolumetricsSetup = NO_VOLUMETRICS;
   let built: Built = {
+    godRays: undefined,
     noise: undefined,
     shadow: undefined,
     shafts: undefined,
@@ -164,10 +168,15 @@ export const createVolumetrics = (
       context.rebuild();
     }
 
+    if (built.godRays !== undefined) {
+      retire(built.godRays);
+      context.rebuild();
+    }
     if (built.volume !== undefined) retire(built.volume);
     if (built.noise !== undefined) retire(built.noise);
     if (built.shadow !== undefined) retire(built.shadow);
     built = {
+      godRays: undefined,
       noise: undefined,
       shadow: undefined,
       shafts: undefined,
@@ -182,13 +191,21 @@ export const createVolumetrics = (
      * The `medium` shafts over the scene pass's colour (the scene stage calls it before the additive particles and the
      * resolve); the colour unchanged when no shafts are built.
      */
-    composite: (colour: Node, scenePass: StageContext['scenePass']) =>
-      built.shafts === undefined
-        ? colour
-        : built.shafts.apply(colour, scenePass),
+    composite: (colour: Node, scenePass: StageContext['scenePass']) => {
+      const shafted =
+        built.shafts === undefined
+          ? colour
+          : built.shafts.apply(colour, scenePass);
+
+      // T-467 round 4: the screen-space god rays over the shafted colour, still before the tone curve.
+      return built.godRays === undefined
+        ? shafted
+        : built.godRays.apply(shafted, scenePass);
+    },
     /** What a test reads. */
     describe: () => ({
       flashes: flashes.length,
+      godRays: built.godRays?.describe() ?? null,
       lamps: setup.lamps ? Math.min(lamps.length, 16) : 0,
       localVolumes: localVolumes.length,
       noise: built.noise !== undefined,
@@ -199,11 +216,13 @@ export const createVolumetrics = (
     }),
     /** Frees everything now (the pipeline's teardown). */
     dispose: () => {
+      built.godRays?.dispose();
       built.shafts?.dispose();
       built.volume?.dispose();
       built.noise?.dispose();
       built.shadow?.dispose();
       built = {
+        godRays: undefined,
         noise: undefined,
         shadow: undefined,
         shafts: undefined,
@@ -225,13 +244,15 @@ export const createVolumetrics = (
 
       built.volume?.frame(context.clock?.());
       built.shafts?.frame(frameIndex);
+      built.godRays?.frame(frameIndex);
       frameIndex += 1;
     },
     /** Live resources this feature owns (textures, passes, stages). */
     ownedResources: () =>
       (built.shadow === undefined ? 0 : 2) +
       (built.volume === undefined ? 0 : 3) +
-      (built.shafts === undefined ? 0 : 1),
+      (built.shafts === undefined ? 0 : 1) +
+      (built.godRays === undefined ? 0 : 1),
     /**
      * Takes this frame's lightning strikes from the weather (the weather phase's `particles.flashes`) into the volume,
      * when the level asks (`weather.flashInFogVolume`, the volume built): each strike's point lifted toward its bolt,
@@ -324,6 +345,15 @@ export const createVolumetrics = (
 
       if (setup.shafts === 'march' && shadow !== undefined) {
         buildShafts(shadow, fog);
+      }
+
+      // T-467 round 4: the god rays at every level that builds a shadow map or a volume (`medium` and above).
+      if (built.shadow !== undefined || built.volume !== undefined) {
+        built.godRays = createGodRays(
+          { camera: context.camera, sun: context.sun },
+          volumetricTuning
+        );
+        context.rebuild();
       }
 
       return undefined;

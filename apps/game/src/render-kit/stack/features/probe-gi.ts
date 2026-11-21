@@ -78,7 +78,10 @@ export const createProbeGi = (context: ProbeGiContext) => {
   let retired: Retired[] = [];
   /** 0 until the load bake shows, then rises to 1 over `blendMs` (no pop from the sky ambient to the probes). */
   const shown = uniform(0);
-  const intensity = uniform(tuning.intensity);
+  // T-467 round 4: the map look's probe gain over `gi.intensity` (a snow map's bounce fill lowered for shadow contrast).
+  const intensity = uniform(tuning.intensity).onFrameUpdate(
+    () => tuning.intensity * activeLook.probeGain
+  );
   const share = uniform(tuning.share);
   const normalBias = uniform(tuning.normalBias);
   let fading = false;
