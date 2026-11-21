@@ -10,7 +10,9 @@ import type { ClientInput } from './sim/tick-inputs.ts';
 
 import {
   appHotkeys,
-  type CommandId
+  type CommandId,
+  DEMO_PLAYBACK_SCOPE,
+  DEMO_RECORDING_SCOPE
 } from '../../shell/shortcuts/app-hotkeys.ts';
 import { useHotkey } from '../../shell/shortcuts/bindings.ts';
 import {
@@ -389,7 +391,10 @@ export const createControls = ({
         : undefined;
     const stops: (() => void)[] = [];
     for (const id of Object.keys(appHotkeys) as CommandId[]) {
+      const { scope } = appHotkeys[id];
       if (
+        scope === DEMO_PLAYBACK_SCOPE ||
+        scope === DEMO_RECORDING_SCOPE ||
         [
           'Escape',
           'F1',

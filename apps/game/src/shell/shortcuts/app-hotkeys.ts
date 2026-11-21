@@ -1,8 +1,46 @@
 // Original match action map: script:base/client/default.bind.cs:580-637. Physical WASD preserves the movement cluster.
 import { defineAppHotkeys } from '@tanstack/hotkeys';
 
+export const DEMO_RECORDING_SCOPE = 'demo-recording';
+export const DEMO_PLAYBACK_SCOPE = 'demo-playback';
+
 /** Stable command ids and defaults used by the match, shortcut editor and persisted overrides. */
 export const appHotkeys = defineAppHotkeys({
+  demoExit: {
+    hotkey: 'Escape',
+    meta: { name: 'port_demo_exit' },
+    scope: DEMO_PLAYBACK_SCOPE
+  },
+  demoFaster: {
+    hotkey: '[NumpadAdd]',
+    meta: { name: 'port_demo_faster' },
+    scope: DEMO_PLAYBACK_SCOPE
+  },
+  demoPause: {
+    hotkey: '[NumpadEnter]',
+    meta: { name: 'port_demo_pause' },
+    scope: DEMO_PLAYBACK_SCOPE
+  },
+  demoResetSpeed: {
+    hotkey: '[NumpadMultiply]',
+    meta: { name: 'port_demo_reset_speed' },
+    scope: DEMO_PLAYBACK_SCOPE
+  },
+  demoSlower: {
+    hotkey: '[NumpadSubtract]',
+    meta: { name: 'port_demo_slower' },
+    scope: DEMO_PLAYBACK_SCOPE
+  },
+  demoStart: {
+    hotkey: 'F3',
+    meta: { name: 'port_demo_start' },
+    scope: DEMO_RECORDING_SCOPE
+  },
+  demoStop: {
+    hotkey: 'F4',
+    meta: { name: 'port_demo_stop' },
+    scope: DEMO_RECORDING_SCOPE
+  },
   Digit0: { hotkey: '0', meta: { name: 'port_weapon_slot' } },
   Digit1: { hotkey: '1', meta: { name: 'port_weapon_slot' } },
   Digit2: { hotkey: '2', meta: { name: 'port_weapon_slot' } },
@@ -13,7 +51,11 @@ export const appHotkeys = defineAppHotkeys({
   Digit7: { hotkey: '7', meta: { name: 'port_weapon_slot' } },
   Digit8: { hotkey: '8', meta: { name: 'port_weapon_slot' } },
   Digit9: { hotkey: '9', meta: { name: 'port_weapon_slot' } },
-  Escape: { hotkey: 'Escape', meta: { name: 'MsgGameHelpOptions' } },
+  Escape: {
+    hotkey: 'Escape',
+    meta: { name: 'MsgGameHelpOptions' },
+    scope: 'match'
+  },
   F1: { hotkey: 'F1', meta: { name: 'MsgGameHelpTitle' } },
   F2: { hotkey: 'F2', meta: { name: 'KeyTogglePlayerList' } },
   F9: { hotkey: 'F9', meta: { name: 'port_debug_panels' } },

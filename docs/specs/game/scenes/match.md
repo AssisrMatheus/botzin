@@ -71,17 +71,19 @@ like every debug switch.
 
 ## Recording and demo playback
 
-F3 starts a recording on key down in an active local or connected rollback match. A second F3 finalizes the current
-recording and starts a new one. F4 finalizes on key down. Scene teardown also finalizes any recording. Saving uses
-IndexedDB on this browser and takes the first free slot from `demo000` through `demo999`. A recording starts at the
-first eligible simulation frame after F3. It captures complete WASM render frames, including their HUD and event
-tails, and ends at 64 MiB if the limit is reached. F4 displays the saved name and recordings page once storage commits.
+The shared keyboard profile defaults to F3 to start recording and F4 to save on key down in an active local or
+connected rollback match. Starting another recording finalizes the current one. Scene teardown also finalizes any
+recording. Saving uses IndexedDB on this browser and takes the first free slot from `demo000` through `demo999`.
+A recording starts at the next eligible simulation frame. It captures complete WASM render frames, including their
+HUD and event tails, and ends at 64 MiB if the limit is reached. Saving displays the name and recordings page once
+storage commits.
 
 The recordings list is at `/en/recordings/` or `/br/recordings/` under the client build's base. Opening a recording
 loads `?demo=<name>` in the normal match scene with the recorded map, setup, versions and client perspective. The
 scene presents the recorded player and object states with the normal renderer. It uses no live gameplay inputs and
 opens no room connection. The normal match loop uses wall time, while a demo's frame and effects clock uses the
-selected playback rate. These controls fire on key release and apply only in the demo:
+selected playback rate. The exclusive playback scope suspends live match shortcuts, including the Escape menu.
+These default bindings fire on key release and can be edited in the match's shortcut sheet:
 
 | Key             | Action                                                                                  |
 | --------------- | --------------------------------------------------------------------------------------- |

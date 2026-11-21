@@ -1,3 +1,12 @@
+import { getHotkeyManager, type Target } from '@tanstack/hotkeys';
+
+import {
+  type CommandId,
+  DEMO_PLAYBACK_SCOPE,
+  DEMO_RECORDING_SCOPE
+} from '../../../shell/shortcuts/app-hotkeys.ts';
+import { useHotkey } from '../../../shell/shortcuts/bindings.ts';
+
 // spec: docs/specs/game/scenes/match.md#recording-and-demo-playback
 /** The original's playback speed table, ordered by its playback index. */
 const SPEEDS = [0, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16] as const;
@@ -47,48 +56,33 @@ type DemoKeys =
 
 /** Attaches only the bindings for this scene, and removes them when its activation ends. */
 // script:base/client/default.bind.cs:630-631 and script:base/client/recordings.cs:56-60
-export const attachDemoKeys = (target: EventTarget, keys: DemoKeys) => {
-  const actions: Readonly<Record<string, () => void>> =
-    'record' in keys
-      ? { F3: keys.record.start, F4: keys.record.stop }
-      : {
-          Escape: keys.playback.exit,
-          /** Numerically increases the speed by one row. */
-          NumpadAdd: () => {
-            keys.playback.speed.step(1);
-          },
-          NumpadEnter: keys.playback.speed.toggle,
-          NumpadMultiply: keys.playback.speed.reset,
-          /** Numerically decreases the speed by one row. */
-          NumpadSubtract: () => {
-            keys.playback.speed.step(-1);
-          }
-        };
-  const trigger = 'record' in keys ? 'keydown' : 'keyup';
-
-  /** Consumes browser defaults only for the current scene's unmodified demo keys. */
-  const handle = (input: Event) => {
-    // Only keydown and keyup are registered below.
-    const event = input as KeyboardEvent;
-    if (
-      event.defaultPrevented ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      !Object.hasOwn(actions, event.code)
-    )
-      return;
-
-    event.preventDefault();
-    if (!event.repeat && event.type === trigger) actions[event.code]?.();
-  };
-
-  target.addEventListener('keydown', handle);
-  target.addEventListener('keyup', handle);
+export const attachDemoKeys = (target: Target, keys: DemoKeys) => {
+  const playback = 'playback' in keys;
+  const actions: Partial<Record<CommandId, () => void>> = !playback
+    ? { demoStart: keys.record.start, demoStop: keys.record.stop }
+    : {
+        demoExit: keys.playback.exit,
+        /** Numerically increases the speed by one row. */
+        demoFaster: () => {
+          keys.playback.speed.step(1);
+        },
+        demoPause: keys.playback.speed.toggle,
+        demoResetSpeed: keys.playback.speed.reset,
+        /** Numerically decreases the speed by one row. */
+        demoSlower: () => {
+          keys.playback.speed.step(-1);
+        }
+      };
+  const deactivate = getHotkeyManager().activateScope(
+    playback ? DEMO_PLAYBACK_SCOPE : DEMO_RECORDING_SCOPE,
+    { exclusive: playback }
+  );
+  const detach = Object.entries(actions).map(([id, action]) =>
+    useHotkey(id as CommandId, action, target, playback ? 'keyup' : 'keydown')
+  );
 
   return () => {
-    target.removeEventListener('keydown', handle);
-    target.removeEventListener('keyup', handle);
+    for (const stop of detach) stop();
+    deactivate();
   };
 };

@@ -346,6 +346,8 @@ the `snapshots:parity` call; the entries whose element draws [digit glyphs](#dig
 
 The match attaches the TanStack keyboard profile when it starts. F1 opens the shortcut list and Escape release opens the menu. Both give their dialog exclusive keyboard ownership. The message field suspends match shortcuts while it is open. Closing an overlay restores the previous scope. Pressing a binding in the list starts the recorder. Enter commits a chord or sequence, Backspace clears it, and Escape cancels recording. Conflicting bindings leave the previous assignment in place. Labels and modifier hints follow the user's platform.
 
+The list includes recording and playback shortcuts. Playback activates an exclusive scope that suspends the match menu.
+
 The [keyboard decision](../../adr/0058-match-keyboard-shortcuts.md) describes the Solid integration. The [control inventory](../../research/controls.md) lists the shipped defaults.
 
 ## Covers
