@@ -737,6 +737,7 @@ export const composeMatch = async (
     log,
     matchEffects,
     simLoop,
+    snowWind: matchWorld.snowWind,
     sound
   });
 

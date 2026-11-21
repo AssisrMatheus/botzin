@@ -26,16 +26,19 @@
 // same drops (owner rule: random effects are accepted on code and data parity). Presentation only: nothing here feeds
 // the simulation (INV-STRUCTURE-005), and nothing is allocated per frame.
 import {
+  array,
   ceil,
   cos,
   cross,
   dot,
+  exp,
   float,
   floor,
   Fn,
   hash,
   If,
   instanceIndex,
+  int,
   materialColor,
   max,
   normalize,
@@ -68,6 +71,7 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type { SnowLook } from '../../../render-kit/stack/features/particles/particles.ts';
 import type { PrecipitationDesc } from '../../../render-kit/world/map-environment.ts';
 
 /** T-465: how the Modern streaks look (the particle feature's lit colour, opacity and width share). */
@@ -188,19 +192,19 @@ export const precipitationBox = (
 };
 
 /**
- * The wind the drops move with (`Precipitation::getWindVelocity`, `bin:0x50c8f0`): the sky's wind negated when the
- * sky's `windEffectPrecipitation` is set, else zero. Written into `target`.
+ * Liquid drops use the original negated sky wind (bin:0x50c8f0). Iceland snow follows the match's horizontal
+ * wind in Torque world axes, as requested for T-480. Both respect windEffectPrecipitation.
  */
 export const precipitationWind = (
-  rule: Pick<PrecipitationDesc, 'windEffect'>,
+  rule: Pick<PrecipitationDesc, 'snow' | 'windEffect'>,
   skyWind: Vec3,
   target: MutableVec3
 ) => {
-  const sign = rule.windEffect ? -1 : 0;
+  const sign = rule.windEffect ? (rule.snow ? 1 : -1) : 0;
 
   target[0] = sign * skyWind[0];
   target[1] = sign * skyWind[1];
-  target[2] = sign * skyWind[2];
+  target[2] = rule.snow ? 0 : sign * skyWind[2];
 };
 
 /** The stock wrap of one axis (`wrapDrop`'s `while` loops, `precipitation.h:185-227`): whole box sizes, no remainder. */
@@ -258,6 +262,7 @@ export const createPrecipitation = (
   // Per frame, Torque axes.
   const ticks = uniform(0);
   const wind = uniform(new Vector3());
+  const snowTravel = rule.snow ? uniform(new Vector3()) : undefined;
   const boxMin = uniform(new Vector3());
   const boxMax = uniform(new Vector3());
   const eye = uniform(new Vector3());
@@ -287,7 +292,11 @@ export const createPrecipitation = (
       phase.addAssign(ticks.mul(rule.turbulenceSpeed));
     }
 
-    position.addAssign(wind.div(mass).mul(ticks));
+    position.addAssign(
+      snowTravel === undefined
+        ? wind.div(mass).mul(ticks)
+        : snowTravel.div(mass)
+    );
     position.z.subAssign(speed.mul(ticks));
 
     If(position.x.lessThan(boxMin.x), () => {
@@ -433,6 +442,50 @@ export const createPrecipitation = (
   material.side = DoubleSide;
   material.forceSinglePass = true;
 
+  const stockPosition = material.positionNode;
+  const stockOpacity = material.opacityNode;
+  /** Switches only the drawing of this pool. Positions, wind and respawn draws stay continuous across level changes. */
+  const setSnowLook = (look?: SnowLook) => {
+    if (look === undefined) {
+      if (material.positionNode === stockPosition) return;
+      material.positionNode = stockPosition;
+      material.opacityNode = stockOpacity;
+    } else {
+      // The mission already samples fall speeds. Slow, light-looking flakes wander further and draw smaller.
+      // The independent stock mass still controls wind response. Phase stays fixed for the life of each flake.
+      const weight = drop.w
+        .sub(rule.minSpeed)
+        .div(Math.max(rule.maxSpeed - rule.minSpeed, Number.EPSILON))
+        .clamp();
+      const phase = look.seconds.add(info.z);
+      const offset = vec3(sin(phase), cos(phase), 0)
+        .mul(weight.oneMinus())
+        .mul(look.sway);
+      const radius = size.mul(weight.mul(2).sub(1).mul(look.sizeSpread).add(1));
+      const flake = drawn
+        .add(offset)
+        .add(eyeRight.mul(corner.x.mul(radius)))
+        .add(eyeUp.mul(corner.y.mul(radius)));
+      material.positionNode = vec3(flake.x, flake.z, flake.y.negate());
+      // White dot coverage fit to rain.png's four atlas rows: alpha-weighted centre and
+      // radial standard deviation (texels within a 32 px tile), and mean peak alpha.
+      const profile = varying(
+        array([
+          vec4(15.6, 25.45, 2.19, 0.57),
+          vec4(15.64, 26.23, 2.24, 0.8),
+          vec4(16.13, 26.53, 2.29, 0.92),
+          vec4(15.73, 25.14, 2.4, 0.96)
+        ]).element(int(row))
+      );
+      const local = varying(vec2(1).sub(corner).mul(16));
+      const delta = local.sub(profile.xy).div(profile.z);
+      material.opacityNode = exp(dot(delta, delta).mul(-0.5))
+        .mul(profile.w)
+        .mul(look.contact);
+    }
+    material.needsUpdate = true;
+  };
+
   const mesh = new Mesh(geometry, material);
 
   mesh.name = 'precipitation';
@@ -446,6 +499,7 @@ export const createPrecipitation = (
   const eyeNow: MutableVec3 = [0, 0, 0];
   const eyeBefore: MutableVec3 = [0, 0, 0];
   const directionNow: MutableVec3 = [0, 0, 0];
+  const travelNow: MutableVec3 = [0, 0, 0];
   const windNow: MutableVec3 = [0, 0, 0];
   const minNow: MutableVec3 = [0, 0, 0];
   const maxNow: MutableVec3 = [0, 0, 0];
@@ -461,7 +515,8 @@ export const createPrecipitation = (
     seconds: number,
     camera: PerspectiveCamera,
     skyWind: Vec3,
-    fovDegrees: number
+    fovDegrees: number,
+    integratedSkyWind?: Vec3
   ) => {
     const elapsed =
       lastSeconds === undefined ? 0 : Math.max(0, seconds - lastSeconds);
@@ -495,6 +550,14 @@ export const createPrecipitation = (
 
     ticks.value = (elapsed * 1000) / TICK_MS;
     wind.value.set(windNow[0], windNow[1], windNow[2]);
+    if (snowTravel !== undefined) {
+      if (integratedSkyWind === undefined)
+        snowTravel.value.copy(wind.value).multiplyScalar(ticks.value);
+      else {
+        precipitationWind(rule, integratedSkyWind, travelNow);
+        snowTravel.value.fromArray(travelNow);
+      }
+    }
     boxMin.value.set(minNow[0], minNow[1], minNow[2]);
     boxMax.value.set(maxNow[0], maxNow[1], maxNow[2]);
     eye.value.set(eyeNow[0], eyeNow[1], eyeNow[2]);
@@ -529,7 +592,7 @@ export const createPrecipitation = (
     if (modern === undefined) dropTexture.dispose();
   };
 
-  return { count, describe, dispose, mesh, update };
+  return { count, describe, dispose, mesh, setSnowLook, update };
 };
 
 /** One drawn `Precipitation`. */

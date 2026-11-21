@@ -57,6 +57,7 @@ export type TickFanoutDeps = Readonly<{
     ReturnType<typeof createSimLoop>,
     'advance' | 'driver' | 'failure' | 'latest' | 'stop' | 'time'
   >;
+  snowWind?: undefined | { onTick: (snapshot: TickReport['snapshot']) => void };
   sound: { handleTick: (report: TickReport) => void };
 }>;
 
@@ -100,6 +101,7 @@ export const createTickFanout = (deps: TickFanoutDeps): TickFanout => {
     events: () => [...netEvents],
     /** Sends a tick's report to the HUD through the bus, and its events to the log and the test seam. */
     onTick: (report: TickReport) => {
+      deps.snowWind?.onTick(report.snapshot);
       sound.handleTick(report);
       matchEffects.onTick(report);
       // The aid's upload and the match HUD's feed (`scenes/match/hud.ts`).

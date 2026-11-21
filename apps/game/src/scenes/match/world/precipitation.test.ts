@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { materialColor } from 'three/tsl';
+import { float, materialColor } from 'three/tsl';
 import { Texture } from 'three/webgpu';
 
 import {
@@ -60,6 +60,7 @@ describe('the precipitation read from the content', () => {
       name: 'Rainz',
       numDrops: 1500,
       rotateWithCamVel: true,
+      snow: true,
       turbulenceSpeed: 0.2,
       useTrueBillboards: false,
       useTurbulence: false,
@@ -170,12 +171,14 @@ describe('the stock rule, CPU half', () => {
     expect(max).toEqual([32.5, 25, 15]);
   });
 
-  test("the wind is the sky's, negated, only with windEffectPrecipitation", () => {
+  test('snow follows horizontal sim wind and liquid drops use the original negated sky wind', () => {
     const wind: [number, number, number] = [9, 9, 9];
 
-    precipitationWind(rule, [0.478338, -2.96162, 0], wind);
+    precipitationWind(rule, [0.478338, -2.96162, 3], wind);
+    expect(wind).toEqual([0.478338, -2.96162, 0]);
+    precipitationWind({ ...rule, snow: false }, [0.478338, -2.96162, 0], wind);
     expect(wind).toEqual([-0.478338, 2.96162, -0]);
-    precipitationWind({ windEffect: false }, [1, 2, 3], wind);
+    precipitationWind({ ...rule, windEffect: false }, [1, 2, 3], wind);
     expect(wind).toEqual([0, 0, 0]);
   });
 
@@ -219,6 +222,21 @@ describe('the drops as drawn', () => {
     expect(material.fog).toBe(true);
     expect(material.transparent).toBe(true);
     expect(material.depthWrite).toBe(false);
+    const classicPosition = material.positionNode;
+    const classicOpacity = material.opacityNode;
+
+    drops.setSnowLook({
+      contact: float(1),
+      seconds: float(0),
+      sizeSpread: float(0.55),
+      sway: float(0.45)
+    });
+    expect(material.positionNode).not.toBe(classicPosition);
+    expect(material.opacityNode).not.toBe(classicOpacity);
+    expect(material.depthTest).toBe(true);
+    drops.setSnowLook();
+    expect(material.positionNode).toBe(classicPosition);
+    expect(material.opacityNode).toBe(classicOpacity);
     drops.dispose();
   });
 });

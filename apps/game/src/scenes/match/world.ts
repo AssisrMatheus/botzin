@@ -70,6 +70,7 @@ import { loadMatchReplicas } from './world/match-replicas.ts';
 import { loadMatchSceneObjects } from './world/match-scene-objects.ts';
 import { createPrecipitation } from './world/precipitation.ts';
 import { createProjectedShadows } from './world/projected-shadow-view.ts';
+import { createSnowWind } from './world/snow-wind.ts';
 
 const log = createLogger().scope('match');
 
@@ -202,6 +203,8 @@ export type MatchWorld = Readonly<{
   >;
   /** Switches to a preset by id (`classic` or `modern`) and returns the active id; a refused switch is logged. */
   setPreset: (id?: string) => string;
+  /** Receives every simulation wind report on maps with snow. */
+  snowWind?: ReturnType<typeof createSnowWind>;
   stack: Stack;
   statics: LoadedWorld['statics'];
   switches: WorldSwitches;
@@ -425,6 +428,8 @@ export const createMatchWorld = async (
   // texture is the datablock's (`rain.webp`); a missing texture leaves the map without drops, it never stops the match.
   const precipitation: Precipitation[] = [];
   // T-465: each Classic rain's rule and drop texture, so a Particle quality level can build the Modern streaks from them.
+  const snow: Precipitation[] = [];
+  const classicRain: Precipitation[] = [];
   const rainSources: { rule: PrecipitationDesc; texture: Texture }[] = [];
 
   scope.add(() => {
@@ -445,8 +450,14 @@ export const createMatchWorld = async (
     if (rule.doCollision) {
       log.warn('precipitation collision is not drawn (T-196)', { map });
     }
-    precipitation.push(parts.createPrecipitation(rule, dropTexture));
-    rainSources.push({ rule, texture: dropTexture });
+    const drops = parts.createPrecipitation(rule, dropTexture);
+
+    precipitation.push(drops);
+    if (rule.snow) snow.push(drops);
+    else {
+      classicRain.push(drops);
+      rainSources.push({ rule, texture: dropTexture });
+    }
   }
 
   // The mission area's wall (T-207, `bin:0x497cc0`): the selected map's `MissionArea`, not a fixed map's.
@@ -628,9 +639,9 @@ export const createMatchWorld = async (
     scope.add(pipeline.particles.attachStorm());
   // T-465: the map's rain as Particle quality draws it: the original's drops at `classic`, else none (the composite) or
   // the same rule as Modern streaks at the level's count, built here and freed on the next mode or the world's end.
-  // The frame below advances whichever drops are drawn (`drawnRain`).
+  // The frame below advances whichever drops are drawn (`drawnPrecipitation`).
   const modernRain: Precipitation[] = [];
-  let drawnRain: readonly Precipitation[] = precipitation;
+  let drawnPrecipitation: readonly Precipitation[] = precipitation;
   /** Frees the Modern streaks. */
   const dropModernRain = () => {
     for (const drops of modernRain) {
@@ -642,6 +653,8 @@ export const createMatchWorld = async (
   };
 
   scope.add(dropModernRain);
+  for (const drops of snow)
+    scope.add(pipeline.particles.attachSnow(drops.setSnowLook));
   if (rainSources.length > 0) {
     const [first] = rainSources;
 
@@ -652,7 +665,7 @@ export const createMatchWorld = async (
         /** Draws the map's rain in the mode Particle quality asks for. */
         setMode: (mode) => {
           dropModernRain();
-          for (const drops of precipitation)
+          for (const drops of classicRain)
             drops.mesh.visible = mode.kind === 'classic';
           if (mode.kind === 'streaks') {
             for (const { rule, texture } of rainSources) {
@@ -668,7 +681,8 @@ export const createMatchWorld = async (
             }
           }
 
-          drawnRain = mode.kind === 'classic' ? precipitation : modernRain;
+          drawnPrecipitation =
+            mode.kind === 'classic' ? precipitation : [...snow, ...modernRain];
 
           return undefined;
         }
@@ -742,6 +756,7 @@ export const createMatchWorld = async (
       stack.fog.modern.setSubmerged(submerged);
     }
   });
+  const snowWind = snow.length > 0 ? createSnowWind() : undefined;
   /** The sky's wind velocity this frame, Torque axes (one array for the match). */
   const skyWind: [number, number, number] = [0, 0, 0];
   /** The map world's view cells (`WORLD_*`), refilled each frame. */
@@ -776,14 +791,16 @@ export const createMatchWorld = async (
       skyWind[1] = windDirection[1] * 0;
       skyWind[2] = windDirection[2] * 0;
     }
+    const snowTravel = snowWind?.draw(snapshot);
     // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
-    for (let index = 0; index < drawnRain.length; index += 1) {
-      drawnRain[index]?.update(
+    for (let index = 0; index < drawnPrecipitation.length; index += 1) {
+      drawnPrecipitation[index]?.update(
         renderer,
         clock.seconds,
         camera,
         skyWind,
-        applied.horizontal
+        applied.horizontal,
+        snowTravel
       );
     }
   };
@@ -816,6 +833,7 @@ export const createMatchWorld = async (
       planted?.(target);
     },
     precipitation,
+    ...(snowWind === undefined ? {} : { snowWind }),
     projectedShadows,
     replicas,
     scene,

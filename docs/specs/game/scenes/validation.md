@@ -135,7 +135,7 @@ material's luminance against the same frame with `materialAmount` 0 (sphere at l
 `particles` (T-465, [`time-of-day-weather.md`](../../../modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465)):
 an unlit mipmapped checker ground 400 by 2000 m (the texture filtering check toward the horizon), a wall, a smoke column
 (inverse-alpha) and a fire (additive) drawn by the real particle layer over records the scene writes each frame, and,
-with `&map=iceland`, the map's rain through the match's `RainHost` shape. Poses `emitters`, `horizon` and `rain`. The
+with `&map=iceland`, the map's snow through the match's flake shader. Poses `emitters`, `horizon` and `rain`. The
 harness stages it under another map as `feature:particles@iceland`.
 
 `resolve` (T-456): the anti-aliasing worst cases against the sky, unlit so every lighting level draws them alike:

@@ -2,7 +2,7 @@
 // checkered ground (a mipmapped canvas texture, so anisotropy shows at grazing angles toward the horizon), a wall, a
 // smoke column (inverse-alpha) and a fire (additive) that both cut into the ground and the wall (the soft-particle
 // check), drawn by the real particle layer (`particle-layer.ts`) over records this scene writes each frame instead of
-// the Rust emitters, and, on a map with `Precipitation` (`&map=iceland`), the map's own rain through the same host the
+// the Rust emitters, and, on a map with `Precipitation` (`&map=iceland`), the map's precipitation through the same host the
 // match uses. The `particles` levers sweep the look; `particles.strikeNow` starts a flash. Torque axes in the poses: the
 // ground is z = 0 around the origin.
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
@@ -237,7 +237,7 @@ export const feature: FeatureDefinition = {
 
     for (const layer of layers) scene.add(layer.mesh);
 
-    // The map's own rain (iceland), through the match's host shape: Classic drops, none, or Modern streaks.
+    // The map's precipitation through the same flake or rain host used by the match.
     const [rainDesc] = environment.precipitation;
     const dropTexture =
       rainDesc === undefined
@@ -265,32 +265,35 @@ export const feature: FeatureDefinition = {
 
       classicRain.push(drops);
       scene.add(drops.mesh);
-      disposer.add(
-        stack.pipeline.particles.attachRain({
-          fallSpeed: (rainDesc.rule.maxSpeed * 1000) / 32,
-          /** Draws the map's rain in the mode Particle quality asks for. */
-          setMode: (mode) => {
-            dropModern();
-            for (const own of classicRain)
-              own.mesh.visible = mode.kind === 'classic';
-            if (mode.kind === 'streaks') {
-              const modern = createPrecipitation(
-                modernRainRule(rainDesc.rule, mode.drops),
-                dropTexture,
-                undefined,
-                mode
-              );
+      if (rainDesc.rule.snow)
+        disposer.add(stack.pipeline.particles.attachSnow(drops.setSnowLook));
+      else
+        disposer.add(
+          stack.pipeline.particles.attachRain({
+            fallSpeed: (rainDesc.rule.maxSpeed * 1000) / 32,
+            /** Draws the map's rain in the mode Particle quality asks for. */
+            setMode: (mode) => {
+              dropModern();
+              for (const own of classicRain)
+                own.mesh.visible = mode.kind === 'classic';
+              if (mode.kind === 'streaks') {
+                const modern = createPrecipitation(
+                  modernRainRule(rainDesc.rule, mode.drops),
+                  dropTexture,
+                  undefined,
+                  mode
+                );
 
-              modernRain.push(modern);
-              scene.add(modern.mesh);
+                modernRain.push(modern);
+                scene.add(modern.mesh);
+              }
+
+              drawnRain = mode.kind === 'classic' ? classicRain : modernRain;
+
+              return undefined;
             }
-
-            drawnRain = mode.kind === 'classic' ? classicRain : modernRain;
-
-            return undefined;
-          }
-        })
-      );
+          })
+        );
     }
 
     const noWind = [0, 0, 0] as const;
@@ -343,16 +346,10 @@ export const feature: FeatureDefinition = {
         fire.step(seconds);
         for (const layer of layers) layer.upload();
         for (const drops of drawnRain)
-          drops.update(
-            renderer,
-            seconds,
-            camera,
-            noWind,
-            90
-          );
+          drops.update(renderer, seconds, camera, noWind, 90);
       }
     };
   },
   description:
-    "a checkered ground, a wall, a smoke column and a fire cutting into them, and the map's rain: Particle quality, texture filtering and view distance (T-465)"
+    "a checkered ground, a wall, a smoke column and a fire cutting into them, and the map's precipitation: Particle quality, texture filtering and view distance (T-465)"
 };

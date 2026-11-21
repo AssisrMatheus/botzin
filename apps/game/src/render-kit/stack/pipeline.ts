@@ -788,6 +788,7 @@ export const createPipeline = ({
     /** The particle feature (T-465): a scene hands it the map's rain (`attachRain`, returns the detach). */
     particles: {
       attachRain: particles.attachRain,
+      attachSnow: particles.attachSnow,
       attachStorm: particles.attachStorm,
       describe: particles.describe,
       setFogGainHook: particles.setFogGainHook

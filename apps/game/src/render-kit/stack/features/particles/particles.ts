@@ -9,7 +9,8 @@
 //   particle soft against the pre-pass depth (Medium up: `alpha x clamp( ( scene z - particle z ) / d )`). They stay
 //   fogged by T-455's mark; which particles feed bloom is the local lights phase's emissive output (`emits`).
 // - **Extra GPU particles** (`embers.ts`): sparks over each additive layer, a share of the pool per level.
-// - **Rain** on a map with `Precipitation`: Low the composite (`rain.ts`), Medium and High the map's rule as streaks
+// - **Snow** uses the mission pool with the flake shader and soft contact where depth is available.
+// - **Liquid rain**: Low the composite (`rain.ts`), Medium and High the map's rule as streaks
 //   at the level's count in a 40 m box (built by the scene through `RainHost`), High the splashes, Ultra both and the
 //   far composite sheet; ripple stamps into the water's ripple field (`pipeline.liquids.stamp`), uniform over the box,
 //   as rain falls uniformly.
@@ -21,6 +22,7 @@
 import {
   cameraFar,
   cameraNear,
+  float,
   perspectiveDepthToViewZ,
   positionView,
   screenUV,
@@ -115,6 +117,14 @@ export type RainMode =
   | { readonly kind: 'classic' }
   | { readonly kind: 'hidden' };
 
+/** Modern flake presentation over the original atlas. Classic restores the recovered quad. */
+export type SnowLook = {
+  readonly contact: Node<'float'>;
+  readonly seconds: Node<'float'>;
+  readonly sizeSpread: Node<'float'>;
+  readonly sway: Node<'float'>;
+};
+
 /** The weather stage's id. */
 export const WEATHER_STAGE = 'weather';
 
@@ -152,6 +162,9 @@ export const createParticles = (context: ParticlesContext) => {
   const { ambient, camera, inputs, renderer, scene, sunColour } = context;
   let setup: ParticleSetup = CLASSIC_PARTICLES;
   let rain: RainHost | undefined;
+  const snow = new Set<(look?: SnowLook) => void>();
+  const sizeSpread = uniform(particleTuning.snowSizeSpread);
+  const sway = uniform(particleTuning.snowSway);
   let depth: TextureNode | undefined;
   const kept = new Map<Material, Kept>();
   let seen = new WeakSet<Material>();
@@ -219,6 +232,20 @@ export const createParticles = (context: ParticlesContext) => {
       .div(softDistance.max(1e-3))
       .clamp(0, 1);
   };
+
+  /** Supplies the shared shader inputs when a snowfall attaches or the pre-pass changes. */
+  const snowLook = (): SnowLook | undefined =>
+    setup.level === 'classic'
+      ? undefined
+      : {
+          contact:
+            depth === undefined || setup.soft === 0
+              ? float(1)
+              : softFade(depth),
+          seconds,
+          sizeSpread,
+          sway
+        };
 
   /** Re-dresses one marked material for the current level. */
   const dress = (material: Material, mark: ParticleMark) => {
@@ -407,11 +434,13 @@ export const createParticles = (context: ParticlesContext) => {
     setup = next;
     if (next.level === 'classic') {
       rain?.setMode({ kind: 'classic' });
+      for (const setLook of snow) setLook();
 
       return undefined;
     }
 
     depth = inputs.get('prePassDepth') as TextureNode | undefined;
+    for (const setLook of snow) setLook(snowLook());
     baseAmbient = ambient.intensity;
     reference.value.set(
       ambient.color.r + sunColour.r * particleTuning.litSunShare,
@@ -479,6 +508,15 @@ export const createParticles = (context: ParticlesContext) => {
         }
       };
     },
+    /** Attaches one flake pool independently of liquid weather objects in the same mission. */
+    attachSnow: (setLook: (look?: SnowLook) => void) => {
+      snow.add(setLook);
+      setLook(snowLook());
+      return () => {
+        snow.delete(setLook);
+        setLook();
+      };
+    },
     /** Tells the feature the map has a `Lightning` (a storm map); returns the detach. */
     attachStorm: () => {
       storm = true;
@@ -497,6 +535,7 @@ export const createParticles = (context: ParticlesContext) => {
       level: setup.level,
       // A map without `Precipitation` attaches no host: its weather builds no rain at any level.
       rain: rain === undefined ? 'none' : setup.rain,
+      snow: snow.size,
       softDepth: depth !== undefined && setup.soft > 0,
       splashes: splashes === undefined ? 0 : setup.splashes,
       storm,
@@ -507,6 +546,8 @@ export const createParticles = (context: ParticlesContext) => {
       undress();
       rain?.setMode({ kind: 'classic' });
       rain = undefined;
+      for (const setLook of snow) setLook();
+      snow.clear();
       flashEvents.reset();
     },
     /**
@@ -630,6 +671,8 @@ export const createParticles = (context: ParticlesContext) => {
       setIfChanged(softDistance, setup.soft * particleTuning.softDistance);
       setIfChanged(sunShare, particleTuning.litSunShare);
       setIfChanged(rainOpacity, particleTuning.rainOpacity);
+      setIfChanged(sizeSpread, particleTuning.snowSizeSpread);
+      setIfChanged(sway, particleTuning.snowSway);
       setIfChanged(rainWidth, particleTuning.rainWidth);
       setIfChanged(
         pixelAngle,

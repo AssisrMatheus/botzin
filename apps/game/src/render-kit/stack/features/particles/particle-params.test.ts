@@ -1,7 +1,15 @@
 // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
 import { resolveSettings } from '@botzin/graphics-presets/resolve-settings';
 import { SettingsError } from '@botzin/graphics-presets/settings';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
+import { texture } from 'three/tsl';
+import {
+  Color,
+  PerspectiveCamera,
+  Scene,
+  Texture,
+  type WebGPURenderer
+} from 'three/webgpu';
 
 import {
   CLASSIC_PARTICLES,
@@ -10,6 +18,7 @@ import {
   modernRainRule,
   particleSetupOf
 } from './particle-params.ts';
+import { createParticles } from './particles.ts';
 
 /** The params of one Particle quality level over all-classic. */
 const paramsAt = (level: string) => {
@@ -84,4 +93,53 @@ describe('Particle quality (T-465)', () => {
     expect(flashEnvelope([0], 0.09)).toBeCloseTo(Math.exp(-1), 6);
     expect(flashEnvelope([0, 0, 0], 0.03)).toBe(1.5);
   });
+});
+
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+test('snow and liquid rain build independent Ultra weather in the same scene', () => {
+  const depth = texture(new Texture());
+  const scene = new Scene();
+  const particles = createParticles({
+    /** Accepts the liquid weather stage. */
+    addStage: () => undefined,
+    ambient: { color: new Color(), intensity: 1 },
+    camera: new PerspectiveCamera(),
+    inputs: {
+      /** Supplies the scene pre-pass texture. */
+      get: () => depth
+    },
+    /** Releases the stage when returning to Classic. */
+    removeStage: () => undefined,
+    renderer: {} as WebGPURenderer,
+    scene,
+    /** No water ripple field in this scene. */
+    stamp: () => false,
+    sunColour: new Color()
+  });
+  particles.attachSnow(() => undefined);
+  particles.set(particleSetupOf(paramsAt('ultra')));
+  expect(particles.describe()).toMatchObject({
+    rain: 'none',
+    snow: 1,
+    splashes: 0,
+    weatherStage: false
+  });
+  const setMode = mock(() => undefined);
+  particles.attachRain({ fallSpeed: 10, setMode });
+  expect(setMode).toHaveBeenCalledWith(
+    expect.objectContaining({ drops: 40000, kind: 'streaks' })
+  );
+  expect(particles.describe()).toMatchObject({
+    rain: 'streaks+far',
+    snow: 1,
+    splashes: 4096,
+    weatherStage: true
+  });
+  expect(scene.getObjectByName('rain:splashes')).toBeDefined();
+  expect(scene.getObjectByName('rain:composite:40')).toBeDefined();
+  particles.set(CLASSIC_PARTICLES);
+  expect(scene.children).toHaveLength(0);
+  expect(particles.ownedResources()).toBe(0);
+  particles.dispose();
+  depth.value.dispose();
 });

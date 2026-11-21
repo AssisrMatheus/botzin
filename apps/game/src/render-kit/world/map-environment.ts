@@ -11,6 +11,7 @@ import type { FlareChannelInput, FlareInput } from '@botzin/movie/movie-wasm';
 import type { SkyFogVolume } from '../stack/sky-state.ts';
 
 import { countFogVolumes } from '../stack/world-fog-volumes.ts';
+import snowAtlases from './snow-atlases.json' with { type: 'json' };
 import { sunDirectionFromAngles } from './world-environment.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
@@ -537,26 +538,34 @@ const readPrecipitation = (
   object: MissionObjectData,
   datablock: MissionObjectData | undefined,
   sky: MissionObjectData
-) => ({
-  boxHeight: numberOr(object, 'boxHeight', 100),
-  boxWidth: numberOr(object, 'boxWidth', 200),
-  doCollision: flagOr(object, 'doCollision', true),
-  dropSize: numberOr(datablock, 'dropSize', 0.5),
-  /** `dropTexture` as the pack names it (`~/data/environment/rain` is `data/environment/rain`). */
-  dropTexture: (fieldText(datablock, 'dropTexture') ?? '').replace(/^~\//, ''),
-  maxMass: numberOr(object, 'maxMass', 0.85),
-  maxSpeed: numberOr(object, 'maxSpeed', 2),
-  maxTurbulence: numberOr(object, 'maxTurbulence', 0.1),
-  minMass: numberOr(object, 'minMass', 0.75),
-  minSpeed: numberOr(object, 'minSpeed', 1.5),
-  name: object.name ?? 'unnamed',
-  numDrops: Math.trunc(numberOr(object, 'numDrops', 5000)),
-  rotateWithCamVel: flagOr(object, 'rotateWithCamVel', true),
-  turbulenceSpeed: numberOr(object, 'turbulenceSpeed', 0.2),
-  useTrueBillboards: flagOr(datablock, 'useTrueBillboards', true),
-  useTurbulence: flagOr(object, 'useTurbulence', false),
-  windEffect: flagOr(sky, 'windEffectPrecipitation', false)
-});
+) => {
+  const dropTexture = (fieldText(datablock, 'dropTexture') ?? '').replace(
+    /^~\//,
+    ''
+  );
+
+  return {
+    boxHeight: numberOr(object, 'boxHeight', 100),
+    boxWidth: numberOr(object, 'boxWidth', 200),
+    doCollision: flagOr(object, 'doCollision', true),
+    dropSize: numberOr(datablock, 'dropSize', 0.5),
+    /** `dropTexture` as the pack names it (`~/data/environment/rain` is `data/environment/rain`). */
+    dropTexture,
+    maxMass: numberOr(object, 'maxMass', 0.85),
+    maxSpeed: numberOr(object, 'maxSpeed', 2),
+    maxTurbulence: numberOr(object, 'maxTurbulence', 0.1),
+    minMass: numberOr(object, 'minMass', 0.75),
+    minSpeed: numberOr(object, 'minSpeed', 1.5),
+    name: object.name ?? 'unnamed',
+    numDrops: Math.trunc(numberOr(object, 'numDrops', 5000)),
+    rotateWithCamVel: flagOr(object, 'rotateWithCamVel', true),
+    snow: snowAtlases.includes(dropTexture),
+    turbulenceSpeed: numberOr(object, 'turbulenceSpeed', 0.2),
+    useTrueBillboards: flagOr(datablock, 'useTrueBillboards', true),
+    useTurbulence: flagOr(object, 'useTurbulence', false),
+    windEffect: flagOr(sky, 'windEffectPrecipitation', false)
+  };
+};
 
 /**
  * One `Lightning` and the `LightningData` it names (T-203). Absent fields keep the stock constructor's values

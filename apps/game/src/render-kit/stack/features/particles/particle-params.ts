@@ -1,6 +1,6 @@
 // The Particle quality part of a resolved settings mix as data (T-465, quality-tiers.md "Particles and weather"): the
 // Modern particle path (soft against the pre-pass depth, lit by the scene's sun and ambient, the additive layers into
-// the bloom input, the extra GPU particles) and the map's own weather drawn at that level (iceland's rain, the storm
+// the bloom input, the extra GPU particles) and the map's own weather drawn at that level (iceland's snow, the storm
 // maps' lightning flashes). `classic` builds nothing. Pure data: it imports no three.js, so Bun tests run it without a
 // GPU.
 // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
@@ -205,6 +205,14 @@ export const particleLevers = defineLevers(
       cite: 'accessibility (time-of-day-weather.md 4.4 D10): every flash a smooth pulse of at least 0.3 s, its lift capped at 0.08 and at most 3 a second; off by default (owner)',
       flag: false
     },
+    snowSizeSpread: {
+      cite: 'T-480 authored Modern snow size spread around the mission dropSize, weighted by fall speed',
+      number: [0.55, 0, 0.95, 0.05]
+    },
+    snowSway: {
+      cite: 'T-480 authored Modern lateral sway in metres for the slowest flake',
+      number: [0.45, 0, 1.5, 0.05]
+    },
     softDistance: {
       cite: "soft particles: scales the level's fade distance (1 = the level file's metres; T-465)",
       number: [1, 0, 8, 0.05]
@@ -214,7 +222,7 @@ export const particleLevers = defineLevers(
       flag: false
     },
     wetness: {
-      cite: 'rain maps: how wet the ground is, 0 to 1 (time-of-day-weather.md 4.3 `w`, 1 on iceland)',
+      cite: 'rain maps: how wet the ground is, 0 to 1 (time-of-day-weather.md 4.3 `w`, 1 at full intensity)',
       number: [1, 0, 1, 0.05]
     }
   },

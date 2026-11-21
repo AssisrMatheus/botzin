@@ -18,9 +18,9 @@ _Last updated: 2026-11-21_
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 75    |
+| Open    | 84    |
 | Blocked | 0     |
-| Done    | 336   |
+| Done    | 346   |
 
 ## Queued
 
@@ -346,3 +346,4 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   `@pmndrs/sky`'s targets, the BVH worker's listeners, the nameplate's screen-anchored registry), the sky's SH blended
   through rebake entry 7, port-own per-frame allocation cut, ADR 0056 (Ultra GI rebake budget). Open for the owner:
   the batched validator, the independent reviews of ADRs 0050 to 0056, and the look items in T-450 "Milestone state".
+- 2026-11-21: **T-480 done.** Iceland snow tracks live sim wind in Classic and modern. GPU readback passed through a wind reversal on the RTX 3070.

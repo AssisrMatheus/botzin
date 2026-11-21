@@ -25,6 +25,7 @@ import type { MatchData } from './resolve.ts';
 import type { SimFiles } from './sim/sim-files.ts';
 import type { MatchWorldInputs, WorldParts } from './world.ts';
 
+import CONTENT from '../../../../../packages/game-schema/fixtures/content.mvp.json';
 import { readMapEnvironment } from '../../render-kit/world/map-environment.ts';
 import {
   WORLD_CANVAS_HEIGHT,
@@ -36,14 +37,6 @@ import {
   MatchWorldError,
   readWorldSwitches
 } from './world.ts';
-
-const ROOT = join(import.meta.dir, '../../../../..');
-const CONTENT: unknown = JSON.parse(
-  readFileSync(
-    join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'),
-    'utf8'
-  )
-);
 
 /** The debug params a test turns; every other switch is off. */
 type DebugParams = Partial<MatchData['params']['debug']>;
@@ -79,13 +72,13 @@ const dataOf = (map: string, debug: DebugParams = {}) =>
   }) as never as MatchData;
 
 /** The files of one map: the real content and environment, with a one-sample height field. */
-const filesOf = (map: string) => {
-  const mapEnvironment = readMapEnvironment(CONTENT, map);
+const filesOf = (map: string, content: unknown = CONTENT) => {
+  const mapEnvironment = readMapEnvironment(content, map);
 
   if (mapEnvironment instanceof Error) throw mapEnvironment;
 
   return {
-    content: CONTENT,
+    content,
     mapEnvironment,
     terrainData: { alphaMaps: [], heights: new Uint16Array(4), materials: [] }
   } as never as SimFiles;
@@ -108,6 +101,7 @@ const rig = (events: Events, failing?: Failing) => {
   const shadowViews: number[] = [];
   const sceneSeconds: number[] = [];
   const dropFovs: number[] = [];
+  const weather: string[] = [];
   const worldViews: Float64Array[] = [];
   const features: unknown[] = [];
   const refuse: { setFeatures: Error | undefined } = { setFeatures: undefined };
@@ -232,7 +226,15 @@ const rig = (events: Events, failing?: Failing) => {
           /** Fake: the particle feature (T-465); attaching the rain returns its detach. */
           particles: {
             /** Fake: attachRain, returning its detach. */
-            attachRain: () => () => undefined,
+            attachRain: () => {
+              weather.push('rain');
+              return () => undefined;
+            },
+            /** Fake: attachSnow, returning its detach. */
+            attachSnow: () => {
+              weather.push('snow');
+              return () => undefined;
+            },
             /** Fake: attachStorm, returning its detach. */
             attachStorm: () => () => undefined
           },
@@ -376,6 +378,7 @@ const rig = (events: Events, failing?: Failing) => {
     refuse,
     sceneSeconds,
     shadowViews,
+    weather,
     worldViews
   };
 };
@@ -397,7 +400,7 @@ const inputsOf = (
     data: dataOf(map, debug),
     debugBuild: false,
     debugPerformance: false,
-    files: filesOf(map),
+    files: more.files ?? filesOf(map),
     gpu: GPU,
     ktx: {},
     manifest: { lightmaps: [] },
@@ -492,12 +495,12 @@ describe('the world is built in the body’s order and released last created fir
     ]);
   });
 
-  test('iceland (rain, no foliage): the drops are built after the replicas and released after the scene objects', async () => {
+  test('iceland (snow, no foliage): the drops are built after the replicas and released after the scene objects', async () => {
     const events: Events = [];
-    const built = await createMatchWorld(
-      inputsOf('iceland'),
-      rig(events).parts
-    );
+    const fakes = rig(events);
+    const built = await createMatchWorld(inputsOf('iceland'), fakes.parts);
+
+    expect(fakes.weather).toEqual(['snow']);
 
     if (built instanceof Error) throw built;
     expect(events).toEqual([
@@ -721,50 +724,81 @@ describe('the world part of a frame', () => {
     const events: Events = [];
     const fakes = rig(events);
     const winds: number[][] = [];
-    const files = filesOf('iceland');
-    const [rule] = files.mapEnvironment.precipitation;
-
-    if (rule === undefined) throw new Error('iceland has no precipitation');
-
-    const built = await createMatchWorld(
-      inputsOf(
-        'iceland',
-        {},
-        {
-          files: {
-            ...files,
-            mapEnvironment: {
-              ...files.mapEnvironment,
-              precipitation: [rule, rule]
-            }
-          }
-        }
-      ),
-      {
-        ...fakes.parts,
-        /** Fake: two drop sets that record the wind they were given. */
-        createPrecipitation: () =>
-          ({
-            /** Fake: describe. */
-            describe: () => ({}),
-            /** Fake: dispose. */
-            dispose: () => undefined,
-            mesh: new Object3D(),
-            /** Fake: update. */
-            update: (
-              _renderer: unknown,
-              _seconds: unknown,
-              _camera: unknown,
-              wind: Iterable<number>
-            ) => {
-              winds.push([...wind]);
-            }
-          }) as never
-      }
+    const environment = CONTENT.environments.iceland;
+    const snow = environment.objects.find(
+      (item) => item.class === 'Precipitation'
     );
+    const atlas = environment.datablocks.find(
+      (item) => item.name === snow?.fields.dataBlock
+    );
+
+    if (!snow || !atlas)
+      throw new Error('missing shipped precipitation fixture');
+
+    const content = {
+      environments: {
+        mixed: {
+          ...environment,
+          datablocks: [
+            { ...atlas, name: 'Flakes' },
+            {
+              ...atlas,
+              fields: {
+                ...atlas.fields,
+                dropTexture: '~/data/environment/deathrain'
+              }
+            }
+          ],
+          objects: [
+            ...environment.objects.filter((item) => item !== snow),
+            {
+              ...snow,
+              fields: { ...snow.fields, dataBlock: 'Flakes' },
+              name: 'Renamed'
+            },
+            snow
+          ]
+        }
+      },
+      maps: { mixed: CONTENT.maps.iceland }
+    };
+    const files = filesOf('mixed', content);
+
+    expect(
+      files.mapEnvironment.precipitation.map(({ rule }) => [
+        rule.name,
+        rule.dropTexture,
+        rule.snow
+      ])
+    ).toEqual([
+      ['Renamed', 'data/environment/rain', true],
+      ['Rainz', 'data/environment/deathrain', false]
+    ]);
+    const built = await createMatchWorld(inputsOf('mixed', {}, { files }), {
+      ...fakes.parts,
+      /** Fake: two drop sets that record the wind they were given. */
+      createPrecipitation: () =>
+        ({
+          /** Fake: describe. */
+          describe: () => ({}),
+          /** Fake: dispose. */
+          dispose: () => undefined,
+          mesh: new Object3D(),
+          /** Fake: update. */
+          update: (
+            _renderer: unknown,
+            _seconds: unknown,
+            _camera: unknown,
+            wind: Iterable<number>
+          ) => {
+            winds.push([...wind]);
+          }
+        }) as never
+    });
 
     if (built instanceof Error) throw built;
     expect(built.precipitation).toHaveLength(2);
+    expect(fakes.weather).toEqual(['snow', 'rain']);
 
     /** Fake: view. */
     const view = () => ({}) as never;
