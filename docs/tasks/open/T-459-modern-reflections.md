@@ -125,3 +125,28 @@ water and shapes exactly.
   horizon band (clouds too blurred at its size and roughness to read on it).
 - **Unverified:** the five-level run on the merged tree (only `ultra` and the Clouds-high base ran), the sinks, the
   Classic suite.
+
+### Wave-B fix (re-architect fix agent, 2026-11-20, worktree `work/wt/modern-fix-a`, base `2a2f85e`)
+
+- **Black scene at `ultra` + TRAA or Ultra DoF: FIXED.** Reproduced on the world_1 sink (`work/t-450/fix-a/repro1-before`,
+  `r+traa` luma 2.3); the new harness console showed 560 `Destroyed texture [2560x1440 RGBA16Float] used in a submit`
+  errors. Cause: r187's reflector rendered the mirrored scene from its `updateBefore`, nested in the scene pass; once the
+  temporal resolve rebuilt the scene pass's attachments the nested render kept submitting the destroyed colour texture.
+  The planar render now runs at the top level in `beforeFrame` (reflector `updateBeforeType` none, every liquid surface
+  hidden through `ReflectiveSurface.object`). That exposed a second fault: the screen-anchored HUD materials' MRT
+  override compiled to an empty WGSL output struct in the reflector's target; they are hidden in the planar render
+  (`hud-velocity.ts` `withoutScreenAnchored`). After: world_1, swamp, metalworld_2 at `r+traa`, `r+dof`, `r+traa+dof`
+  drawn, console clean (`repro1-after3`, `repro1b-after`, `item1-before-after.png`). Every setting at `ultra` on world_1,
+  swamp, metalworld_2 and iceland: `PASS modern summary 12/12` (`allultra2`, `allultra2-sheet.png`); iceland needed the
+  probe GI sky fix (T-464 entry). Swamp at all-`ultra` is washed white: the clouds/fog defect another agent owns.
+- **`medium` mirror 9 rows short: FIXED.** Cause: 12 equal steps put about one step in 24 rows; near the pole's top the
+  step in front of the pole and the next one over the sky behind its top both miss. Added the silhouette-edge test (a
+  step past the depth of the surface under the last step, over something farther, tests the one point where the ray met
+  that depth) to `marchLinear` and the GPU march; CPU test "oracle 1 at `medium`" failed first (4 of 108 rows short for
+  every jitter) and passes now. Feature check: `medium` run end 283 to 290 (predicted 292); all five levels and the CPU
+  oracles 1 to 3 pass (`reflect-before`, `reflect-after`, `item2-medium-pole.png`).
+- **Depth pyramid:** chain stops at a larger side of 8 (`pyramid-size.ts`): sum p50 0.287 to 0.268 ms (metalworld_2),
+  0.282 to 0.268 ms (swamp) at the validator's max mix; the 0.24-0.85 ms level-11 spike does not occur on `2a2f85e`
+  (0.006 ms), so it was not the 1x1 level.
+- **Unverified:** the Classic suite and all-`classic` frame on this tree (Classic draws no reflections; the planar code
+  only runs at `ultra`); a match; frame timing beyond the narrow runs.

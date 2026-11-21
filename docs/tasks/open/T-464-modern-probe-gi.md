@@ -172,3 +172,21 @@ booleans), `quality-tiers.md` (GI notes), `lighting-rebakes.md` (entry 13 as bui
 `ambientSetupOf`, not re-run); the `skySH` sky path (Clouds above classic); restart memory and the allocation profile;
 the bounce under a non-temporal resolve; the 8-storage-buffer count with other wave-C features merged; the bounce's
 look at default intensity 10 (faint) is an owner look call.
+
+### Wave-B fix (re-architect fix agent, 2026-11-20, worktree `work/wt/modern-fix-a`, base `2a2f85e`)
+
+- **Dark blotches at GI `ultra` on real geometry: FIXED.** Reproduced on the world_1 sink (`work/t-450/fix-a/gi-before`).
+  Cause: the static BVH took every mesh under the roots, hidden ones included, so every DTS detail level of every shape
+  entered it overlapped (world_1's skull four times; 303 of 384 scene meshes hidden). The bake now takes only what can
+  draw, once: hidden nodes stay out, and of a shape's detail levels only the most detailed (`bake-geometry.ts`
+  `bakesNode`, test added). After: the skull's blotch gone (`item3-skull-crop.png`, `item3-w1-before-after.png`).
+- **Check strengthened:** relocation clause now also requires the slab's sun-lit top to stay even (darkest of 25 points
+  over the median >= 0.9, set before the run): base 0.986, mutation M1 (gather keeps switched-off probes) 0.835, so M1
+  now fails relocation (`gifeat-base2` all 5 clauses PASS, `gifeat-m1`).
+- **Black frame at GI `ultra` with the Modern sky (iceland, coordinator's report): FIXED.** Bisected: GI `ultra` with any
+  Clouds level above `classic` (`ice1`, `ice2`). The load bake read the clouds' `skySH` before its first projection
+  (empty) and nothing rebaked afterwards; a manual `bakeNow` restored the frame. The bake keeps the Classic sky when the
+  SH is empty, and a new SH projection is a `SkyLook` event that rebakes the probes. Also fixed: the ambient's `retire`
+  called a node's `dispose` detached (`this.dispatchEvent is not a function` thrown from the frame on an AO change).
+- **Unverified:** the GI `high` look with the Modern sky after the rebake (iceland now draws brighter at `ultra`, luma 216
+  against 168 with Clouds `classic`: the Modern sky's SH anchored to the mission, a look the owner may judge); a match.

@@ -22,6 +22,8 @@ import {
 
 import type { TerrainBlock } from './ambient-grid.ts';
 
+import { detailSizeOf } from '../../shapes/shape-detail.ts';
+
 /** Whether a material is a cut-out or see-through: such triangles stay out of the BVH by default. */
 export const isCutout = (material: Material) =>
   material.transparent || material.alphaTest > 0 || !material.depthWrite;
@@ -331,8 +333,41 @@ export type BakeContents = {
 };
 
 /**
+ * Whether a node enters the bake (T-464 wave-B fix): what the frame can draw, once. A hidden node stays out with its
+ * subtree (an effect at rest, the mission-area wall), except a shape's detail levels, which the camera shows one at a
+ * time: of the levels under one parent only the most detailed enters, whichever is shown now, so the bake neither
+ * depends on where the camera was nor holds every level of a shape overlapping (the coarse hulls of world_1's skull,
+ * drawn never near the camera, occluded and darkened the probes around the drawn skull).
+ */
+// spec: docs/modern-rendering/global-illumination.md#0-the-static-bvh
+export const bakesNode = (node: Object3D) => {
+  const size = detailSizeOf(node);
+
+  if (size === undefined) return node.visible;
+
+  const siblings = node.parent?.children ?? [node];
+  let largest = size;
+
+  for (const sibling of siblings) {
+    const other = detailSizeOf(sibling);
+
+    if (other !== undefined && other > largest) largest = other;
+  }
+
+  return size === largest;
+};
+
+/** Visits `root` and its descendants depth first, leaving out each node {@link bakesNode} refuses with its subtree. */
+const walkBaked = (root: Object3D, visit: (node: Object3D) => void) => {
+  if (!bakesNode(root)) return;
+  visit(root);
+  for (const child of root.children) walkBaked(child, visit);
+};
+
+/**
  * Collects the static world into one world-space geometry: the terrain block (when given) and every mesh under
- * `roots`, instanced meshes once per instance. A skinned mesh, points or lines are refused into `skipped` (they move
+ * `roots` the frame can draw ({@link bakesNode}: no hidden node, one detail level per shape), instanced meshes once per
+ * instance. A skinned mesh, points or lines are refused into `skipped` (they move
  * or have no surface). The roots' world matrices must be current.
  */
 // spec: docs/modern-rendering/global-illumination.md#0-the-static-bvh
@@ -367,7 +402,7 @@ export const collectBakeGeometry = ({
 
   for (const root of roots) {
     root.updateWorldMatrix(true, true);
-    root.traverse((node) => {
+    walkBaked(root, (node) => {
       if ('isSkinnedMesh' in node || 'isPoints' in node || 'isLine' in node) {
         contents.skipped.push(node.name || node.type);
 

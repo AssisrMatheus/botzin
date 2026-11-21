@@ -255,6 +255,14 @@ level takes the min and max of a 3x3 block of the last, clamped at the edge, so 
 format is `rg32float`, not RG half-float: WebGPU has no `rg16float` storage format, and half precision flattens a
 perspective depth far away. Levels read the previous level through a read-only storage binding of that one mip
 (r187 `VXGIVolume.js` `MipStorageTexture3DNode` is the same fix in 3D); the reader samples it with `load(...).level()`.
+The chain stops at the last level whose larger side is at least 8 (`pyramid-size.ts` `builtPyramidLevels`, T-450 wave-B
+fix): the smaller levels are a few texels a cell of which spans most of the screen, and each level is one dispatch. The
+texture still allocates the full mip chain; the pyramid march starts at the coarsest built level. Measured at the
+validator's wave-B-max mix with Reflection quality `high` (2560x1440, 300 frames, p50): before, levels 0 to 11 summed
+0.287 ms (metalworld_2) and 0.282 ms (swamp), levels 9 to 11 0.018 ms of it; the 0.24 to 0.85 ms the validator read on
+level 11 (tree `e9f5070`) no longer shows on `2a2f85e` (0.006 ms), where the nested scene-pass draws had moved to the
+top level. After: levels 0 to 8, 0.268 ms on both (`work/t-450/fix-a/pyrmax-before`, `pyrmax-after`): 0.014 to
+0.019 ms and three dispatches less.
 
 **The real-time lighting model.** `lighting.setModel('realtime')` (`scene-lighting.ts`) switches every material kind
 that the original lights:
@@ -465,6 +473,7 @@ Taken from ADR 0018 Decisions 3, 5 and 6, so a feature page lists only what it a
 - `apps/game/src/render-kit/stack/pipeline.ts` `setFrame`, `frameInputs`, `setFrameView`, the overlay layers after `display`
 - `apps/game/src/render-kit/stack/features/pre-pass.ts` the pre-pass
 - `apps/game/src/render-kit/stack/features/depth-pyramid.ts` the min/max depth pyramid
+- `apps/game/src/render-kit/stack/features/pyramid-size.ts` how far its chain goes
 - `apps/game/src/render-kit/stack/features/frame-view.ts` the debug views of the frame inputs
 - `apps/game/src/render-kit/stack/features/render-objects.ts` releasing a dropped MRT context's render objects
 - `apps/game/src/render-kit/stack/features/scene-pass.ts` the scene pass's attachment sets

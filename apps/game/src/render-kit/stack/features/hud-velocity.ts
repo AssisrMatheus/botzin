@@ -53,5 +53,29 @@ export const setVelocityWritten = (on: boolean) => {
   for (const material of still) apply(material);
 };
 
+/** Each registered material's visibility before {@link withoutScreenAnchored} hid it (reused). */
+const wasVisible = new Map<NodeMaterial, boolean>();
+
+/**
+ * Runs `draw` with every screen-anchored material hidden, then restores each one's visibility. A draw from another
+ * camera (the planar reflection, T-459) must not draw them: they are placed on this camera's screen, and their velocity
+ * override names an MRT output (`output`) its single unnamed target does not have, which compiles to an empty WGSL
+ * output struct (T-459 wave-B fix).
+ */
+// spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
+export const withoutScreenAnchored = (draw: () => void) => {
+  for (const material of still) {
+    wasVisible.set(material, material.visible);
+    material.visible = false;
+  }
+
+  try {
+    draw();
+  } finally {
+    for (const [material, visible] of wasVisible) material.visible = visible;
+    wasVisible.clear();
+  }
+};
+
 /** The registered materials now (tests). */
 export const screenAnchoredCount = () => still.size;

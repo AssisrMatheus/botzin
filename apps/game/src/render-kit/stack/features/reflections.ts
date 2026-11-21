@@ -10,13 +10,14 @@
 //  - `screen-hiz`: the same pass walking the min/max depth pyramid (cell-sized steps).
 //  - `screen+planar`: as `screen-hiz`, the miss falling back to a reduced-scale planar render (r187 `reflector()`).
 //
-// The pass and the cube re-render from a node in the water material's graph (`updateBefore`, once a frame), as r187's
-// reflector does: the water is drawn inside the scene pass, after the pre-pass (which the pass's depth read draws first),
-// and before the scene pass's own colour is overwritten, so the pass reads last frame's colour without a copy. The CPU
-// twins of both marches are `reflection-march.ts`.
+// The cube, the march pass and the planar render run once a frame at the pipeline's top level, before the scene pass
+// draws (`beforeFrame`, T-463; the planar render too since the T-459 wave-B fix: nested in the scene pass it submitted
+// destroyed attachments once a temporal resolve rebuilt them), so the pass reads last frame's colour without a copy. The
+// CPU twins of both marches are `reflection-march.ts`.
 // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
 import {
   Break,
+  clamp,
   cubeTexture,
   dot,
   float,
@@ -84,6 +85,8 @@ import {
   setMaterialReflectionSource,
   updateClassUniforms
 } from '../material-reflection.ts';
+import { withoutScreenAnchored } from './hud-velocity.ts';
+import { PYRAMID_MIN_SIDE } from './pyramid-size.ts';
 import {
   CLASSIC_REFLECTIONS,
   type ReflectionPlan,
@@ -414,6 +417,8 @@ const marchFragment = (
         const steps = float(u.maxSteps);
         const jitter = interleavedGradientNoise(screenCoordinate);
         const before = float(0).toVar();
+        // The scene depth under the last sample (1: nothing yet; the start is the water, not in the depth).
+        const beforeScene = float(1).toVar();
         // The steps cover only the part of the ray on screen (`onScreenEnd`): no step is spent past the edge.
         const du = endUv.x.sub(startUv.x);
         const dv = endUv.y.sub(startUv.y);
@@ -456,14 +461,15 @@ const marchFragment = (
             }
           );
 
-          const rayZ = mix(startZ, endZ, t);
+          const rayZ = mix(startZ, endZ, t).toVar();
           // The depth the ray moved since the last sample: a thin surface between two samples still counts.
           const stride = distanceOf(rayZ)
             .sub(distanceOf(mix(startZ, endZ, before)))
             .abs()
             .toVar();
+          const here = sceneDepth(point).toVar();
 
-          If(hitsAt(rayZ, sceneDepth(point), stride), () => {
+          If(hitsAt(rayZ, here, stride), () => {
             // One bisection between the last miss and the hit.
             const middle = before.add(t).mul(0.5);
 
@@ -482,12 +488,46 @@ const marchFragment = (
             Break();
           });
 
+          // The silhouette edge (T-459 wave-B defect 2, `marchLinear`): past the depth of the surface under the last
+          // sample, over something farther: test the one point where the ray met that depth.
+          If(
+            rayZ
+              .greaterThanEqual(beforeScene)
+              .and(endZ.sub(startZ).abs().greaterThan(1e-12)),
+            () => {
+              const cross = clamp(
+                beforeScene.sub(startZ).div(endZ.sub(startZ)),
+                before,
+                t
+              ).toVar();
+
+              If(
+                hitsAt(
+                  mix(startZ, endZ, cross),
+                  sceneDepth(mix(startUv, endUv, cross))
+                ),
+                () => {
+                  hitT.assign(cross);
+                  hit.assign(1);
+                  Break();
+                }
+              );
+            }
+          );
+
           before.assign(t);
+          beforeScene.assign(here);
         });
       } else if (pyramidNode !== undefined) {
         const pyramidTexture = pyramidNode.value;
         const base = vec2(pyramidNode.size(int(0)) as unknown as Node<'ivec2'>);
-        const top = floor(max(base.x, base.y).log2()).toInt().toVar();
+        // The coarsest level the pyramid builds (`builtPyramidLevels`): the chain stops at a larger side of 8.
+        const top = max(
+          floor(max(base.x, base.y).div(PYRAMID_MIN_SIDE).log2()),
+          0
+        )
+          .toInt()
+          .toVar();
         const du = endUv.x.sub(startUv.x);
         const dv = endUv.y.sub(startUv.y);
         const dz = endZ.sub(startZ);
@@ -687,7 +727,8 @@ const createInstance = (
   setup: ReflectionSetup,
   plan: ReflectionPlan,
   sky: readonly Object3D[],
-  planeY: { value: number }
+  planeY: { value: number },
+  surfaces: () => readonly ReflectiveSurface[]
 ): Error | ReflectionInstance => {
   const { camera, inputs, renderer, scene } = context;
   const depthInput =
@@ -746,7 +787,8 @@ const createInstance = (
     marchMaterial === undefined ? undefined : new QuadMesh(marchMaterial);
 
   // Named for the Inspector's per-pass timestamps (`perf.snapshot().gpu.passes`).
-  if (quad !== undefined) quad.name = `reflections: march ${String(plan.march)}`;
+  if (quad !== undefined)
+    quad.name = `reflections: march ${String(plan.march)}`;
 
   if (marchMaterial !== undefined && plan.march !== null) {
     marchMaterial.name = `reflections.march.${plan.march}`;
@@ -764,6 +806,53 @@ const createInstance = (
     plan.planar && setup.planarScale !== null
       ? reflector({ bounces: false, resolutionScale: setup.planarScale })
       : undefined;
+
+  // The planar render is top-level work like the march (T-463): r187's reflector renders the mirrored scene from its
+  // `updateBefore`, which runs nested in the scene pass while a water material draws. Nested there, it re-rendered every
+  // material against the scene pass's own attachments; once the temporal resolve rebuilt those attachments (MSAA off,
+  // MRT velocity) the nested render kept submitting the destroyed colour texture and every frame failed validation
+  // (black scene, T-459 wave-B defect 1). Here it renders in `update`, before the scene pass, with every liquid surface
+  // hidden (the reflector itself hid only the material that triggered it).
+  if (planar !== undefined)
+    planar.reflector.updateBeforeType = NodeUpdateType.NONE;
+
+  /** What the reflector's `updateBefore` hides while it renders: nothing here; the surfaces are hidden around it. */
+  const planarHolder = { visible: true };
+  const planarFrame = {
+    camera,
+    material: planarHolder,
+    renderer,
+    scene
+  } as unknown as NodeFrame;
+  /** The reflector's own render of the mirrored scene (made once: no closure per frame). */
+  const drawPlanar = () => {
+    planar?.reflector.updateBefore(planarFrame);
+  };
+  /** Each surface's visibility before the planar render hid it (reused every frame). */
+  const wasVisible: boolean[] = [];
+  /** Renders the planar reflection with every liquid surface hidden (top level, before the scene pass). */
+  const renderPlanar = () => {
+    if (planar === undefined) return;
+
+    const hidden = surfaces();
+
+    for (let index = 0; index < hidden.length; index += 1) {
+      const object = hidden[index]?.object;
+
+      wasVisible[index] = object?.visible === true;
+      if (object !== undefined) object.visible = false;
+    }
+
+    try {
+      withoutScreenAnchored(drawPlanar);
+    } finally {
+      for (let index = 0; index < hidden.length; index += 1) {
+        const object = hidden[index]?.object;
+
+        if (object !== undefined) object.visible = wasVisible[index] === true;
+      }
+    }
+  };
   const previousViewProjection = new Matrix4();
   const viewProjection = new Matrix4();
   const at = new Vector3();
@@ -790,6 +879,7 @@ const createInstance = (
       planar.target.position.set(0, planeY.value, 0);
       planar.target.rotation.set(-Math.PI / 2, 0, 0);
       planar.target.updateMatrixWorld();
+      renderPlanar();
     }
 
     const every = Math.floor(reflectionTuning.skyRefreshFrames);
@@ -962,7 +1052,7 @@ export const createReflections = (
   const rebuild = (next: ReflectionSetup): Error | undefined => {
     const plan = reflectionPlan(next);
     const built = plan.sky
-      ? createInstance(context, next, plan, sky, planeY)
+      ? createInstance(context, next, plan, sky, planeY, () => surfaces)
       : undefined;
 
     if (built instanceof Error) return built;

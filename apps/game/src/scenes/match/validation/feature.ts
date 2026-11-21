@@ -29,26 +29,13 @@ import { fogColor } from '../../../render-kit/stack/sky.ts';
 import { cameraTaste } from '../../../renderer/camera-taste.ts';
 import {
   applyMatchFarPlane,
-  applyMatchFov,
-  torqueToScene,
-  verticalFov
+  applyMatchFov
 } from '../../../renderer/dev-camera.ts';
 import { loadSimFiles } from '../sim/sim-files.ts';
+import { applyPose } from './apply-pose.ts';
 import { loadFeature } from './features/registry.ts';
-import { type FeaturePose, poseText } from './poses.ts';
-
-/** Places `camera` at a pose: Torque axes to the scene's, the player's horizontal FOV (the original's 90 by default) at the camera's aspect. */
-// spec: docs/specs/game/scenes/validation.md#feature-scenes
-export const applyPose = (camera: PerspectiveCamera, pose: FeaturePose) => {
-  const [x, y, z] = torqueToScene(pose.eye);
-  const [tx, ty, tz] = torqueToScene(pose.target);
-
-  camera.position.set(x, y, z);
-  camera.lookAt(tx, ty, tz);
-  // spec: docs/modern-rendering/lens-effects.md#camera-fov-and-camera-shake
-  camera.fov = verticalFov(cameraTaste.horizontalFov, camera.aspect);
-  camera.updateProjectionMatrix();
-};
+import { poseText } from './poses.ts';
+import { readSceneStats } from './scene-stats.ts';
 
 /** Composes the feature scene the params name over the map's environment. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
@@ -184,6 +171,8 @@ export const composeFeature = async (
           poseText(value.eye, value.target)
         ])
       ),
+    /** The scene's frame numbers without the canvas HUD (`scene-stats.ts`), for the harness's drawn check. */
+    sceneStats: () => readSceneStats(stack, renderer.domElement),
     /** Moves the camera to a named pose; returns why it was refused, or null. */
     setPose: (next: string) => {
       const text = built.poses[next];

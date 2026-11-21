@@ -107,7 +107,12 @@ One `BVHComputeData` per match (ADR 0027 Decisions 2 to 5), wrapped by `static-b
 - **Contents:** the terrain at full resolution (LOD 0, whatever the drawn chunk LOD is; any repeat the renderer
   draws as an instance of the same geometry), interiors (DIF render geometry), and static shapes that never move.
   Never bots, projectiles, items, particles, water or path-animated shapes. Cut-out materials are left out by default
-  (`bake.cutouts`).
+  (`bake.cutouts`). Only what the frame can draw enters, once (`bake-geometry.ts` `bakesNode`, T-464 wave-B fix): a
+  hidden node stays out with its subtree, and of a shape's detail levels (the nodes tagged `dtsDetailSize`, which the
+  camera shows one at a time) only the most detailed enters, whichever is shown when the bake runs. The first build
+  took every level of every shape: world_1's skull entered four times over, its coarse hulls poking through the drawn
+  mesh, so the probes around it traced, relocated and gathered against surfaces never drawn near the camera and the
+  skull's lower face drew a dark blotch at GI quality `ultra` (`work/t-450/fix-a/item3-skull-crop.png`, before left).
 - **Attributes:** `position`, `albedo` (linear mean albedo: the terrain's blended material at its lowest mip per
   vertex, one mean colour per shape material), `emissive` (static emitters, [`emissives.md`](emissives.md)), all
   `vec4f`.
@@ -721,13 +726,27 @@ three irradiance copies 16.5 MB, two bounce scratch copies 11.0 MB, the visibili
 **The frame check** (`validation/features/gi.ts`, T-464 oracle 4; passes at `high` and `ultra`, `work/t-464/smoke6-*`):
 relocation (every probe whose nominal position is inside the closed test box is off or outside it), determinism (the
 target copy of the load bake, of a second one-frame bake and of a chunked rebake at `rebake.frameBudgetMs` 0.25 are
-bitwise equal), colour bleed (this page's oracle 6: a grey witness wall 4 m off the red block's sun-lit face; the
+bitwise equal), the slab's sun-lit top stays even (T-464 wave-B fix: its darkest of a 5 x 5 grid over its median, with
+probes, at least 0.9; the probes inside the slab are off and must take no weight in the gather: the validator's mutation
+M1, the gather keeping switched-off probes, mottled the top and passed every other clause; measured 0.986 here and 0.835
+under M1, `work/t-450/fix-a/gifeat-base2`, `gifeat-m1`), colour bleed (this page's oracle 6: a grey witness wall 4 m off the red block's sun-lit face; the
 red-over-green ratio of its shaded face over the same ratio on the test box's like-facing face rises by at least 0.02
 with probes against `gi.share` 0), no leak (the ground under the slab stays under 0.8 of open ground and the probes lift
 it by less than 30 % over the sky ambient alone), no pop (after a `sky.sunIntensity` change no frame carries more than
 40 % of the change under the slab). The first bleed design measured sunlit ground 1.5 m off the face: the direct sun
 dominates there and the point lies inside one probe spacing, the near field the screen-space bounce covers; it moved
 0.007 at `high`.
+
+**The Modern sky at the load bake (T-450 wave-B fix).** With Clouds quality above `classic` the probe rays' sky comes
+from the clouds' `skySH`, which is empty until the sky cube is whole (six faces, one a frame, after a bake). The load
+bake read it empty: `level = upTarget / max( up, 0.0001 )` times nothing put a black sky into every probe, and nothing
+rebaked them afterwards, so at GI quality `ultra` with any Clouds level iceland's snow drew black under TRAA (luma 19
+without it); a manual rebake gave the right frame. The bake now always uploads the Classic sky coefficients and the
+`skySH` kernel overwrites them only when the SH's up irradiance is above zero; the pipeline reads the clouds' SH
+projection count every 16 frames (`clouds.describe().shRuns`) and the ambient turns a new one into a `SkyLook` event,
+which rebakes the probes over the Modern sky (`work/t-450/fix-a/ice2.log` before, `allultra2-sheet.png` after). The
+ambient's `retire` also called a three.js node's `dispose` detached from it, which threw from the frame on an AO level
+change (`this.dispatchEvent is not a function`); it is now called on the node.
 
 **Not built:** static and event lights at the hits (entry 16, the local-lights phase's light list), the clouds' mean
 transmittance, the transparents' per-vertex read (section 3 "Transparents": water and particles take the sky ambient),

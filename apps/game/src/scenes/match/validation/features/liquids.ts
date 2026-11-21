@@ -32,8 +32,6 @@ import {
 import type { AcceptedBlocks } from '../../../../render-kit/world/water-mask.ts';
 import type { FeatureDefinition } from './registry.ts';
 
-import { applyPose } from '../feature.ts';
-
 import { loadBotModel } from '../../../../render-kit/shapes/shape-template.ts';
 import {
   liquidLevers,
@@ -50,11 +48,12 @@ import {
 } from '../../../../render-kit/world/water.ts';
 import { FLUID_SPACE_OFFSET } from '../../../../render-kit/world/world-environment.ts';
 import { BOT_SHAPE_URL } from '../../world.ts';
+import { applyPose } from '../apply-pose.ts';
 
 /** The scene's poses: the lake from its south shore, the two pools from above the north shore. */
 const POSES = {
-  shore: { eye: [0, -14, 5], target: [0, 22, -1] },
-  pools: { eye: [0, 22, 24], target: [0, 72, 1] }
+  pools: { eye: [0, 22, 24], target: [0, 72, 1] },
+  shore: { eye: [0, -14, 5], target: [0, 22, -1] }
 } as const;
 
 /** The check frame's width; its height follows the camera's aspect. */
@@ -600,8 +599,8 @@ export const feature: FeatureDefinition = {
        */
       check: async () => {
         const drawn = stack.pipeline.liquids.describe() as {
-          caustics?: boolean;
           cascades?: unknown;
+          caustics?: boolean;
           foam?: string;
           level?: string;
           refraction?: boolean;

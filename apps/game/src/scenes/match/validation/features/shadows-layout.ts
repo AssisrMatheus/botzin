@@ -78,3 +78,62 @@ export const probePoints = (toSun: readonly [number, number, number]) => {
     tip
   };
 };
+
+/** The penumbra band's share of the light-to-shadow range cut off at each end. */
+const BAND_MARGIN = 0.15;
+
+/**
+ * The grain of a shadow edge (T-454 wave-B fix): over the pixels of an RGBA frame inside `box` (pixel bounds) whose luma
+ * lies inside the penumbra band, `BAND_MARGIN` of the range in from the lit (`lit`) and shadowed (`shadowed`) lumas, the
+ * mean distance of a pixel's luma from the mean of its four neighbours, over the range. A smooth penumbra is a ramp,
+ * whose four-neighbour mean is the pixel itself: near 0. A disc rotated per pixel by a fixed noise (r187
+ * `PCFShadowFilter`'s way, the grain T-454 attempt 3 removed) gives each pixel a different subset of the edge: a static
+ * dither of several percent of the range.
+ */
+// spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
+export const edgeGrain = (
+  pixels: Uint8Array,
+  width: number,
+  box: Readonly<{ x0: number; x1: number; y0: number; y1: number }>,
+  lit: number,
+  shadowed: number
+) => {
+  const range = lit - shadowed;
+  const low = shadowed + range * BAND_MARGIN;
+  const high = lit - range * BAND_MARGIN;
+  /** Rec. 709 luma of the pixel at (x, y). */
+  const lumaAt = (x: number, y: number) => {
+    const at = (y * width + x) * 4;
+
+    return (
+      0.2126 * (pixels[at] ?? 0) +
+      0.7152 * (pixels[at + 1] ?? 0) +
+      0.0722 * (pixels[at + 2] ?? 0)
+    );
+  };
+  let sum = 0;
+  let count = 0;
+
+  for (let y = Math.max(1, box.y0); y < box.y1 - 1; y += 1) {
+    for (let x = Math.max(1, box.x0); x < Math.min(width - 1, box.x1); x += 1) {
+      const value = lumaAt(x, y);
+
+      if (value <= low || value >= high) continue;
+
+      const around =
+        (lumaAt(x - 1, y) +
+          lumaAt(x + 1, y) +
+          lumaAt(x, y - 1) +
+          lumaAt(x, y + 1)) /
+        4;
+
+      sum += Math.abs(value - around);
+      count += 1;
+    }
+  }
+
+  return {
+    grain: count === 0 || range <= 0 ? null : sum / count / range,
+    pixels: count
+  };
+};

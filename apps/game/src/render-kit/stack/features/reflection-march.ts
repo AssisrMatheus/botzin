@@ -5,6 +5,8 @@
 // right and `v` down in 0..1, `z` the raw perspective depth in 0..1 (WebGPU, not reversed). Pure: no three.js.
 // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
 
+import { PYRAMID_MIN_SIDE } from './pyramid-size.ts';
+
 /** A raw depth buffer: `data[y * width + x]`, row 0 at the top. */
 export type DepthBuffer = {
   readonly data: Float32Array;
@@ -106,7 +108,9 @@ export const onScreenEnd = (start: ScreenPoint, end: ScreenPoint) => {
 /**
  * The `screen` march (reflections.md, "The screen-space march" 4): `steps` equal steps over the on-screen part of
  * `start -> end` ({@link onScreenEnd}), the first offset by `jitter` (0..1) of a step; a sample hits within the thickness plus the depth the ray moved since the last one
- * (so a thin surface between samples is not skipped); at the first hit, one bisection between the last miss and the hit. Depth is affine
+ * (so a thin surface between samples is not skipped); at the first hit, one bisection between the last miss and the hit.
+ * A sample that has passed the depth of the surface under the last sample, over something farther, tests the one point
+ * where the ray met that depth (so the ray is not lost past a surface's silhouette edge between two samples). Depth is affine
  * along a projected line, so interpolating the raw depth in screen space is exact.
  */
 // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
@@ -119,7 +123,10 @@ export const marchLinear = (
   depth: MarchDepth
 ): MarchHit => {
   let previous = 0;
+  // The scene depth under the last sample (1: nothing there yet; the start is the water, not in the depth).
+  let previousScene = 1;
   const span = onScreenEnd(start, end);
+  const dz = end[2] - start[2];
 
   for (let step = 0; step < steps; step += 1) {
     const t = Math.min(1, (step + jitter + 1) / steps) * span;
@@ -130,8 +137,9 @@ export const marchLinear = (
     const stride = Math.abs(
       depth.linearize(z) - depth.linearize(along(start, end, previous)[2])
     );
+    const scene = depthAt(buffer, u, v);
 
-    if (hits(z, depthAt(buffer, u, v), depth, stride)) {
+    if (hits(z, scene, depth, stride)) {
       const middle = (previous + t) / 2;
       const [mu, mv, mz] = along(start, end, middle);
       const refined = hits(mz, depthAt(buffer, mu, mv), depth, stride / 2);
@@ -141,7 +149,23 @@ export const marchLinear = (
       return { hit: true, iterations: step + 1, t: at, u: hu, v: hv };
     }
 
+    // The silhouette edge (T-459 wave-B defect 2): the last sample was in front of a surface and this one is past that
+    // surface's depth but over something farther (its edge lies between them, as at a pole's top). The ray met that
+    // depth at one parameter (raw depth is affine along the screen line); it hit the surface if the surface is there.
+    if (z >= previousScene && dz !== 0) {
+      const cross = Math.min(
+        t,
+        Math.max(previous, (previousScene - start[2]) / dz)
+      );
+      const [cu, cv, cz] = along(start, end, cross);
+
+      if (hits(cz, depthAt(buffer, cu, cv), depth)) {
+        return { hit: true, iterations: step + 1, t: cross, u: cu, v: cv };
+      }
+    }
+
     previous = t;
+    previousScene = scene;
   }
 
   return miss(steps);
@@ -149,11 +173,14 @@ export const marchLinear = (
 
 /**
  * The min/max pyramid of a depth buffer, as the GPU builds it (`depth-pyramid.ts`): level 0 is the depth, each next level
- * half the size (down to 1), each texel the min and max of a 3x3 block of the level below clamped at the edge, so an
+ * half the size (down to a larger side of `minSide`, as the GPU chain stops), each texel the min and max of a 3x3 block of the level below clamped at the edge, so an
  * odd size folds its last row and column in (conservative bounds).
  */
 // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
-export const buildPyramid = (buffer: DepthBuffer): PyramidLevel[] => {
+export const buildPyramid = (
+  buffer: DepthBuffer,
+  minSide = PYRAMID_MIN_SIDE
+): PyramidLevel[] => {
   const levels: PyramidLevel[] = [
     {
       data: buffer.data,
@@ -170,6 +197,9 @@ export const buildPyramid = (buffer: DepthBuffer): PyramidLevel[] => {
 
     const width = Math.max(1, Math.floor(below.width / 2));
     const height = Math.max(1, Math.floor(below.height / 2));
+
+    // The GPU chain stops at a larger side of `minSide` (`depth-pyramid.ts` `builtPyramidLevels`).
+    if (Math.max(width, height) < minSide) break;
     const min = new Float32Array(width * height);
     const max = new Float32Array(width * height);
 

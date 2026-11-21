@@ -4,7 +4,12 @@
 import { describe, expect, test } from 'bun:test';
 import { MeshBasicNodeMaterial, SpriteNodeMaterial } from 'three/webgpu';
 
-import { markScreenAnchored, screenAnchoredCount, setVelocityWritten } from './hud-velocity.ts';
+import {
+  markScreenAnchored,
+  screenAnchoredCount,
+  setVelocityWritten,
+  withoutScreenAnchored
+} from './hud-velocity.ts';
 
 describe('screen-anchored draws write no motion', () => {
   test('the override follows the velocity attachment, three times, and a disposed material is forgotten', () => {
@@ -25,7 +30,10 @@ describe('screen-anchored draws write no motion', () => {
       setVelocityWritten(true);
       expect(bars.mrtNode).not.toBeNull();
       expect(tag.mrtNode).toBe(bars.mrtNode);
-      expect(Object.keys(bars.mrtNode?.outputNodes ?? {}).toSorted()).toEqual(['output', 'velocity']);
+      expect(Object.keys(bars.mrtNode?.outputNodes ?? {}).toSorted()).toEqual([
+        'output',
+        'velocity'
+      ]);
       expect(bars.version).toBeGreaterThan(version);
       setVelocityWritten(false);
       expect(bars.mrtNode).toBeNull();
@@ -34,5 +42,31 @@ describe('screen-anchored draws write no motion', () => {
     bars.dispose();
     tag.dispose();
     expect(screenAnchoredCount()).toBe(before);
+  });
+
+  // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
+  test("another camera's draw (the planar reflection) runs with every screen-anchored material hidden, then restored", () => {
+    const shown = new MeshBasicNodeMaterial();
+    const hidden = new MeshBasicNodeMaterial();
+
+    hidden.visible = false;
+    markScreenAnchored(shown);
+    markScreenAnchored(hidden);
+
+    let during: boolean[] = [];
+
+    withoutScreenAnchored(() => {
+      during = [shown.visible, hidden.visible];
+    });
+    expect(during).toEqual([false, false]);
+    expect([shown.visible, hidden.visible]).toEqual([true, false]);
+    expect(() => {
+      withoutScreenAnchored(() => {
+        throw new Error('draw failed');
+      });
+    }).toThrow('draw failed');
+    expect(shown.visible).toBe(true);
+    shown.dispose();
+    hidden.dispose();
   });
 });

@@ -1,3 +1,5 @@
+import type { ReportEntry } from '@botzin/graphics-presets/resolve-settings';
+
 import { classic } from '@botzin/graphics-presets/preset';
 import { SETTINGS } from '@botzin/graphics-presets/settings';
 import { createRegistry } from '@botzin/levers/registry';
@@ -174,11 +176,12 @@ describe('the graphics lever group and console commands', () => {
 
     // GI high over Classic baked lighting: built since T-464, so its probes are reported adapted off by the rule.
     expect(commands.set('giQuality', 'high')).toContainEqual(
+      // `objectContaining` is typed `any`; it matches one report entry.
       expect.objectContaining({
         kind: 'adapted',
         param: 'gi.kind',
         rule: 'gi-probes-need-realtime-sun'
-      })
+      }) as ReportEntry
     );
     expect(commands.params()['gi.kind']).toBeNull();
     expect(commands.get('giQuality')).toBe('high');

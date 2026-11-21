@@ -87,3 +87,34 @@ test('a shading copy carries each material colour as albedo, the texture mean on
     collectBakeGeometry({ roots: [root] }).geometry.getAttribute('albedo')
   ).toBeUndefined();
 });
+
+// spec: docs/modern-rendering/global-illumination.md#0-the-static-bvh
+test('a shape enters with its most detailed level only, whichever level the camera shows; a hidden mesh stays out (T-464 wave-B fix)', () => {
+  const root = new Group();
+  const shape = new Group();
+  /** One detail level: a group of `boxes` one-material boxes, tagged as the converter tags a level. */
+  const level = (size: number, boxes: number, visible: boolean) => {
+    const group = new Group();
+
+    group.userData = { dtsDetailSize: size, role: 'visual' };
+    group.visible = visible;
+    for (let at = 0; at < boxes; at += 1) {
+      group.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial()));
+    }
+
+    return group;
+  };
+  const hidden = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+
+  hidden.visible = false;
+  // The camera is far: the coarse level (size 2) is shown, the detailed one (size 128) hidden.
+  shape.add(level(128, 3, false), level(32, 2, false), level(2, 1, true));
+  root.add(shape, hidden);
+
+  expect(collectBakeGeometry({ roots: [root] }).contents.triangles).toBe(36);
+
+  // Near: the detailed level shown; the bake is the same.
+  for (const [index, child] of shape.children.entries())
+    child.visible = index === 0;
+  expect(collectBakeGeometry({ roots: [root] }).contents.triangles).toBe(36);
+});

@@ -116,8 +116,7 @@ export const buildStaticBvh = async (
 
   const holder = new Mesh(geometry);
   const shaded =
-    geometry.getAttribute('albedo') !== undefined &&
-    geometry.getAttribute('emissive') !== undefined;
+    geometry.hasAttribute('albedo') && geometry.hasAttribute('emissive');
   const data = new BVHComputeData(holder, {
     attributes: shaded
       ? { albedo: 'vec4f', emissive: 'vec4f', position: 'vec4f' }
