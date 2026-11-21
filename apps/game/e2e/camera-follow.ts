@@ -200,6 +200,15 @@ export const matchKeyboardChecks = async (
       '({bot: window.botzin.match.snapshot().camera.follow, height: window.botzin.match.cameraState().positionTorque[2]})'
     );
   };
+  // The pre-turn spawn camera stays on its original target even when the player switches selection.
+  await browser.evaluate(
+    "for (let i = 0; i < 500 && window.botzin.match.snapshot().hud.phase !== 'active'; i++) window.botzin.match.advance(32)"
+  );
+  await waitFor(
+    browser,
+    "window.botzin.match.snapshot().hud.phase === 'active'",
+    'the acting player to receive control'
+  );
   const first = await observe();
   await browser.run(['press', 'Tab']);
   const second = await observe();
@@ -218,7 +227,51 @@ export const matchKeyboardChecks = async (
   for (let tick = 0; tick < 18; tick += 1)
     await browser.evaluate('window.botzin.match.advance(32)');
   const lowered = await observe();
+  await browser.run(['press', 'F3']);
+  await browser.evaluate(
+    'for (let i = 0; i < 12; i++) window.botzin.match.advance(32)'
+  );
+  await browser.run(['press', 'F4']);
+  await waitFor(
+    browser,
+    '/demo[0-9]{3}/u.test(document.body.innerText)',
+    'the recording save message'
+  );
+  const library = await browser.evaluate<string>(
+    "new URL('recordings/', location.href).href"
+  );
+  if (!library) throw new Error('the recordings route could not be resolved');
+  await browser.run(['open', library]);
+  await waitFor(
+    browser,
+    "document.querySelector('#recordings a')",
+    'the saved recording in the library'
+  );
+  const recorded = await browser.evaluate<string>(
+    "document.querySelector('#recordings a')?.textContent"
+  );
+  const replay = await browser.evaluate<string>(
+    "document.querySelector('#recordings a')?.href"
+  );
+  if (!replay) throw new Error('the recording has no playback link');
+  await browser.run(['open', replay + '&debug&clock=manual']);
+  await waitFor(browser, READY, 'the saved demo to load');
+  const replayBot = await browser.evaluate<number>(
+    'window.botzin.match.snapshot().camera.follow'
+  );
+  await browser.run(['press', 'Escape']);
+  await waitFor(
+    browser,
+    "!new URLSearchParams(location.search).has('demo')",
+    'Escape to leave playback'
+  );
   return [
+    {
+      detail: JSON.stringify({ recorded, replayBot }),
+
+      name: 'F3 and F4 save a playable recording to the library',
+      ok: /^demo[0-9]{3}$/u.test(recorded ?? '') && replayBot === lowered?.bot
+    },
     {
       detail: JSON.stringify({ first, second }),
       name: 'Tab changes the owned robot',

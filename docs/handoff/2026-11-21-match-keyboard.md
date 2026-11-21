@@ -13,3 +13,5 @@ Mod uses Command on macOS and Control on Windows and Linux. Mod+0 resets HUD sca
 ## Verification
 
 The `dev:match-keyboard` browser check switches the live robot with Tab, opens F1, checks that Tab stays inside the dialog, and holds and releases Q through the browser keyboard. Mounted HUD tests cover remapping, conflict rejection, sequences and input release when a dialog takes focus.
+
+The RTX 3070 run saved a recording with F3/F4, opened it from the recordings page, matched its camera target to the recorded robot and exited playback with Escape. The independent review passed all 31 mounted DOM tests, including the editor and chat excluding F3/F4, rejection of conflicting assignments, and immediate rebinding of record start to B.
