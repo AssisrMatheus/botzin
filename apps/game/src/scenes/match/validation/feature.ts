@@ -118,7 +118,11 @@ export const composeFeature = async (
 
   const graphics = createGraphicsSettings({
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
-    target: { ...stack.pipeline, setFog: stack.setFog }
+    target: {
+      ...stack.pipeline,
+      setFog: stack.setFog,
+      setViewDistance: stack.setViewDistance
+    }
   });
 
   // The original clears to the fog colour before it draws the sky box (`sky.cc:619`); the stage has no sky box.

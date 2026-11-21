@@ -34,6 +34,8 @@ export const createModernFog = (sky: FogSky) => {
     visibleDistance: sky.visibleDistance
   };
   let tuning: FogLayerTuning = IDENTITY_TUNING;
+  // T-465: a rain map's near-ground gain while Modern rain draws (time-of-day-weather.md 4.3), 0 otherwise.
+  let rainGain = 0;
   let submerged = false;
   // The sky's horizon tint (T-460): 1 unless the Modern sky reports a lever-moved sun.
   let skyTint: Rgb = [1, 1, 1];
@@ -52,7 +54,9 @@ export const createModernFog = (sky: FogSky) => {
         },
         { skyAffect: tuning.skyAffect }
       ),
-      tuning
+      rainGain === 0
+        ? tuning
+        : { ...tuning, densityScale: tuning.densityScale * (1 + rainGain) }
     );
     look = tintFogLook(look, skyTint);
     uniforms.setLayers(submerged ? look.underwater : look.layers, look.range);
@@ -75,6 +79,16 @@ export const createModernFog = (sky: FogSky) => {
     /** Follows the `fog` levers' mission values (colour, distances): the distance layer is reseeded from them. */
     setMission: (next: MissionFogValues) => {
       mission = next;
+      apply();
+    },
+    /**
+     * The rain's fog gain (T-465): the layers' density times `1 + gain` while a rain map draws Modern rain; 0 restores
+     * them. A value write and a reseed, never per frame (the particle feature calls it on a change).
+     */
+    // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+    setRainGain: (gain: number) => {
+      if (gain === rainGain) return;
+      rainGain = gain;
       apply();
     },
     /** The sky-to-fog hook (T-460): the Modern sky's horizon tint for a lever-moved sun; `[1, 1, 1]` is the mission's. */

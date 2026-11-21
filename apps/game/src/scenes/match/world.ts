@@ -6,7 +6,7 @@
 import type { GraphicsPreset } from '@botzin/graphics-presets/preset';
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import type { WebGPURenderer } from 'three/webgpu';
+import type { Texture, WebGPURenderer } from 'three/webgpu';
 
 import { resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
@@ -15,6 +15,7 @@ import { PerspectiveCamera, Scene } from 'three/webgpu';
 import type { DevManifest } from '../../engine/assets/dev-assets.ts';
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import type { createToneGrade } from '../../render-kit/stack/features/tone-grade.ts';
+import type { PrecipitationDesc } from '../../render-kit/world/map-environment.ts';
 import type { MatchData } from './resolve.ts';
 import type { SimFiles } from './sim/sim-files.ts';
 import type { SceneView } from './world/match-scene-objects.ts';
@@ -33,6 +34,7 @@ import {
 } from '../../render-kit/shapes/shape-template.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../../render-kit/shapes/static-detail.ts';
 import { mapEmittersOf } from '../../render-kit/stack/features/local-lights/static-emitters.ts';
+import { modernRainRule } from '../../render-kit/stack/features/particles/particle-params.ts';
 import {
   createGraphicsSettings,
   type GraphicsSettings,
@@ -346,7 +348,12 @@ export const createMatchWorld = async (
   const graphics = createGraphicsSettings({
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
     // The fog is the stack's (T-455): a Volumetrics level above `classic` draws the Modern layers.
-    target: { ...pipeline, setFog: stack.setFog }
+    // View distance (T-465) is the stack's too: the far plane, the mission haze and the sky it scales.
+    target: {
+      ...pipeline,
+      setFog: stack.setFog,
+      setViewDistance: stack.setViewDistance
+    }
   });
   // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
   const projectedShadows = parts.createProjectedShadows({
@@ -412,6 +419,8 @@ export const createMatchWorld = async (
   // The map's precipitation (T-196): iceland's `Precipitation(Rainz)` (`iceland.mis:640`), none on world_1. Its drop
   // texture is the datablock's (`rain.webp`); a missing texture leaves the map without drops, it never stops the match.
   const precipitation: Precipitation[] = [];
+  // T-465: each Classic rain's rule and drop texture, so a Particle quality level can build the Modern streaks from them.
+  const rainSources: { rule: PrecipitationDesc; texture: Texture }[] = [];
 
   scope.add(() => {
     for (const drops of precipitation) drops.dispose();
@@ -432,6 +441,7 @@ export const createMatchWorld = async (
       log.warn('precipitation collision is not drawn (T-196)', { map });
     }
     precipitation.push(parts.createPrecipitation(rule, dropTexture));
+    rainSources.push({ rule, texture: dropTexture });
   }
 
   // The mission area's wall (T-207, `bin:0x497cc0`): the selected map's `MissionArea`, not a fixed map's.
@@ -595,6 +605,60 @@ export const createMatchWorld = async (
   scope.add(pipeline.reflections.attach(environment.reflections));
   // T-461: the blocks' Modern liquid hooks (none while Classic).
   scope.add(pipeline.liquids.attach({ surfaces: environment.liquids }));
+  // T-465: the sky box, its bans and cloud layers scale with View distance about the camera (scale 1 in Classic).
+  scope.add(stack.scaleWithView(environment.reflections.sky));
+  // T-465: a storm map (a `Lightning`) gets the Modern flash: its map, lights and lift.
+  if (mapEnvironment.lightning.length > 0)
+    scope.add(pipeline.particles.attachStorm());
+  // T-465: the map's rain as Particle quality draws it: the original's drops at `classic`, else none (the composite) or
+  // the same rule as Modern streaks at the level's count, built here and freed on the next mode or the world's end.
+  // The frame below advances whichever drops are drawn (`drawnRain`).
+  const modernRain: Precipitation[] = [];
+  let drawnRain: readonly Precipitation[] = precipitation;
+  /** Frees the Modern streaks. */
+  const dropModernRain = () => {
+    for (const drops of modernRain) {
+      drops.mesh.removeFromParent();
+      drops.dispose();
+    }
+
+    modernRain.length = 0;
+  };
+
+  scope.add(dropModernRain);
+  if (rainSources.length > 0) {
+    const [first] = rainSources;
+
+    scope.add(
+      pipeline.particles.attachRain({
+        // `maxSpeed` is metres per 32 ms tick (`spawnDrop`).
+        fallSpeed: ((first?.rule.maxSpeed ?? 0.5) * 1000) / 32,
+        /** Draws the map's rain in the mode Particle quality asks for. */
+        setMode: (mode) => {
+          dropModernRain();
+          for (const drops of precipitation)
+            drops.mesh.visible = mode.kind === 'classic';
+          if (mode.kind === 'streaks') {
+            for (const { rule, texture } of rainSources) {
+              const drops = parts.createPrecipitation(
+                modernRainRule(rule, mode.drops),
+                texture,
+                undefined,
+                mode
+              );
+
+              modernRain.push(drops);
+              scene.add(drops.mesh);
+            }
+          }
+
+          drawnRain = mode.kind === 'classic' ? precipitation : modernRain;
+
+          return undefined;
+        }
+      })
+    );
+  }
   // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
   lighting.register(terrain.mesh, { cast: true, receive: true });
   lighting.register(statics.group, { cast: true, receive: true });
@@ -697,8 +761,8 @@ export const createMatchWorld = async (
       skyWind[2] = windDirection[2] * 0;
     }
     // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
-    for (let index = 0; index < precipitation.length; index += 1) {
-      precipitation[index]?.update(
+    for (let index = 0; index < drawnRain.length; index += 1) {
+      drawnRain[index]?.update(
         renderer,
         clock.seconds,
         camera,
