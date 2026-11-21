@@ -9,6 +9,7 @@
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import { createLogger } from '@botzin/log/logger';
+import { type Material, type Mesh, type Object3D, Vector3 } from 'three/webgpu';
 
 import type { EngineContext } from '../../../engine/engine.ts';
 import type { SceneContext } from '../../../engine/scenes/scene-definition.ts';
@@ -30,8 +31,16 @@ import { fluidRegion } from '../../../render-kit/world/water-depth.ts';
 import { EFFECT_WEAPON } from '../effect-triggers.ts';
 import { createTickDriver } from '../sim/tick-driver.ts';
 import { bindSinkLevers } from './levers.ts';
-import { SINK_POSES, type SinkLayout, sinkLayout } from './poses.ts';
+import { poseText, SINK_POSES, type SinkLayout, sinkLayout } from './poses.ts';
 import { readSceneStats } from './scene-stats.ts';
+import {
+  darkestRatio,
+  GUARD_SUN_ELEVATIONS_DEG,
+  GUARD_SUN_TURNS_DEG,
+  SHADOW_RATIO_MAX,
+  shadowProbePoints,
+  type TorquePoint
+} from './shadow-probe.ts';
 import { stillDriverOf } from './still-sim.ts';
 
 const log = createLogger().scope('sink');
@@ -260,6 +269,307 @@ export const composeSink = async (
     return null;
   };
 
+  const probe = new Vector3();
+  const probeWorld = new Vector3();
+  const sunAt = new Vector3();
+  const targetAt = new Vector3();
+  /** Resolves after `count` animation frames (the engine draws one each). */
+  const nextFrames = (count: number) =>
+    new Promise<void>((resolve) => {
+      let left = count;
+      /** Counts one frame down. */
+      const tick = () => {
+        left -= 1;
+        if (left <= 0) resolve();
+        else requestAnimationFrame(tick);
+      };
+
+      requestAnimationFrame(tick);
+    });
+  /** A Torque point as pixel coordinates of a `width` x `height` read-back of the current camera, or null off screen. */
+  const pixelOf = (point: TorquePoint, width: number, height: number) => {
+    probe.set(point[0], point[2], -point[1]).project(world.camera);
+
+    const u = (probe.x + 1) / 2;
+    const v = (1 - probe.y) / 2;
+
+    return probe.z > 1 || u < 0 || u > 1 || v < 0 || v > 1
+      ? null
+      : ([u * width, v * height] as const);
+  };
+  /** Rec. 709 luma of the 9 x 9 mean around pixel (x, y) of an RGBA frame. */
+  const lumaAround = (
+    pixels: Uint8Array,
+    width: number,
+    height: number,
+    x: number,
+    y: number
+  ) => {
+    let sum = 0;
+
+    for (let dy = -4; dy <= 4; dy += 1) {
+      for (let dx = -4; dx <= 4; dx += 1) {
+        const px = Math.min(width - 1, Math.max(0, Math.round(x) + dx));
+        const py = Math.min(height - 1, Math.max(0, Math.round(y) + dy));
+        const at = (py * width + px) * 4;
+
+        sum +=
+          0.2126 * (pixels[at] ?? 0) +
+          0.7152 * (pixels[at + 1] ?? 0) +
+          0.0722 * (pixels[at + 2] ?? 0);
+      }
+    }
+
+    return sum / 81;
+  };
+  /**
+   * The sun-shadow guard (`shadow-probe.ts`, T-450 wave-B shadow fix): the ground in the bot's own shadow over the ground
+   * beside it, from the current camera, read back without the HUD at the canvas size; passes at or under
+   * `SHADOW_RATIO_MAX`. With `keepView` the camera stays at the check's view (the caller restores the pose).
+   */
+  // spec: docs/specs/game/scenes/validation.md#the-harness
+  const shadowCheck = async (keepView = false) => {
+    const drawn = world.stack.pipeline.describe() as {
+      shadows?: { cascades?: number };
+    };
+
+    // No sun shadow is built at Shadow quality `classic`: nothing to judge.
+    if ((drawn.shadows?.cascades ?? 0) <= 0) return null;
+
+    // The sun at each of `GUARD_SUN_ELEVATIONS_DEG` for the frame (see `shadow-probe.ts`), put back afterwards.
+    const levers = (
+      globalThis as {
+        botzin?: {
+          levers?: {
+            get: (path: string) => unknown;
+            set: (path: string, value: unknown) => Promise<unknown>;
+          };
+        };
+      }
+    ).botzin?.levers;
+    const offset = Number(levers?.get('sky.elevationOffset') ?? 0);
+    const azimuthOffset = Number(levers?.get('sky.azimuthOffset') ?? 0);
+    /** The sun's elevation now, degrees. */
+    const sunElevation = () => {
+      const toward = world.lighting.sun
+        .getWorldPosition(sunAt)
+        .sub(world.lighting.sun.target.getWorldPosition(targetAt));
+
+      return (
+        (Math.asin(toward.y / (Math.hypot(toward.x, toward.y, toward.z) || 1)) *
+          180) /
+        Math.PI
+      );
+    };
+    const elevationNow = sunElevation();
+
+    // Each guard sun in turn; the darkest reading counts (a placement can hide the shadow at one sun height: on an
+    // interior deck a high sun tucks it under the bot, on world_1's slope a lower one lays it on shaded ground).
+    let darkest: Awaited<ReturnType<typeof measureShadow>> | undefined;
+
+    try {
+      const mission = mapEnvironment.sun.elevation;
+      const total =
+        GUARD_SUN_ELEVATIONS_DEG.length * GUARD_SUN_TURNS_DEG.length;
+      let index = 0;
+
+      for (const turn of GUARD_SUN_TURNS_DEG) {
+        for (const elevation of GUARD_SUN_ELEVATIONS_DEG) {
+          index += 1;
+          // The mission's elevation plus the offset, clamped to 90 (`sky-look.ts` `lightingOf`): an elevation past 90
+          // (swamp's 170, a sun 10 degrees up behind the zenith) is reached from the other side instead, the azimuth
+          // turned by 180 more and the raw elevation brought down to the guard's.
+          const flip = mission > 90 ? 180 : 0;
+
+          await levers?.set(
+            'sky.azimuthOffset',
+            ((azimuthOffset + turn + flip + 540) % 360) - 180
+          );
+          await levers?.set(
+            'sky.elevationOffset',
+            mission > 90
+              ? Math.max(-120, elevation - mission)
+              : offset + elevation - elevationNow
+          );
+          // The cascades refit and the ambient's sun event land over a few frames.
+          await nextFrames(12);
+
+          const reading = await measureShadow(keepView && index === total);
+
+          if (
+            darkest === undefined ||
+            (reading.ratio ?? 1) < (darkest.ratio ?? 1)
+          ) {
+            darkest = reading;
+          }
+        }
+      }
+    } finally {
+      await levers?.set('sky.elevationOffset', offset);
+      await levers?.set('sky.azimuthOffset', azimuthOffset);
+    }
+
+    return darkest;
+  };
+  /** The guard's measure at the sun as it is now (see {@link shadowCheck}). */
+  const measureShadow = async (keepView: boolean) => {
+    // The light travels from its position toward its target (which follows the camera): the direction is the difference.
+    const light = world.lighting.sun;
+    const sun = light
+      .getWorldPosition(sunAt)
+      .sub(light.target.getWorldPosition(targetAt));
+    const length = Math.hypot(sun.x, sun.y, sun.z) || 1;
+    const toSun: TorquePoint = [
+      sun.x / length,
+      -sun.z / length,
+      sun.y / length
+    ];
+    const feet: TorquePoint = [
+      bot.curr.position[0],
+      bot.curr.position[1],
+      groundAt(bot.curr.position[0], bot.curr.position[1])
+    ];
+    const points = shadowProbePoints(feet, toSun, groundAt);
+
+    if (points === undefined) return { pass: false, why: 'the sun is too low' };
+
+    const { height, width } = context.renderer.domElement;
+    // Its own view: above the shadow, off to its side across the sun's direction (the bot never stands between the
+    // camera and its shadow), looking down at it, so no ridge or the bot hides the ground.
+    const horizontal = Math.hypot(toSun[0], toSun[1]) || 1;
+    const sideX = -toSun[1] / horizontal;
+    const sideY = toSun[0] / horizontal;
+    const middle: TorquePoint = [
+      (points.shadowed[0] + points.lit[0]) / 2,
+      (points.shadowed[1] + points.lit[1]) / 2,
+      (points.shadowed[2] + points.lit[2]) / 2
+    ];
+    const refused = seam?.camera(
+      poseText(
+        [middle[0] - sideX * 7, middle[1] - sideY * 7, middle[2] + 9],
+        middle
+      )
+    );
+
+    if (typeof refused === 'string') return { pass: false, why: refused };
+
+    await nextFrames(8);
+    world.camera.updateMatrixWorld();
+
+    const shadowedAt = pixelOf(points.shadowed, width, height);
+    const litAt = pixelOf(points.lit, width, height);
+
+    if (shadowedAt === null || litAt === null) {
+      setPose(pose);
+
+      return { pass: false, points, why: 'a probe is off screen' };
+    }
+
+    await world.stack.readFrame(width, height, 0);
+
+    const pixels = await world.stack.readFrame(width, height, 0);
+    const shadowed = lumaAround(pixels, width, height, ...shadowedAt);
+    const lit = lumaAround(pixels, width, height, ...litAt);
+    // The same ground with the bots hidden: the ratio of the two is the bot's shadow alone, whatever the ground's own
+    // albedo (two different patches of a textured terrain differ more than a faint shadow does). Hidden through their
+    // materials: the match's driver sets the bot holders' own visibility every frame.
+    const bots: Object3D[] = [];
+    const botMaterials = new Map<Material, boolean>();
+
+    world.scene.traverse((node) => {
+      if (!('isSkinnedMesh' in node)) return;
+
+      const mesh = node as unknown as Mesh;
+
+      for (const material of Array.isArray(mesh.material)
+        ? mesh.material
+        : [mesh.material]) {
+        if (!botMaterials.has(material))
+          botMaterials.set(material, material.visible);
+      }
+
+      let top: Object3D = node;
+
+      while (top.parent !== null && top.parent !== world.scene)
+        top = top.parent;
+      if (top.visible && !bots.includes(top)) bots.push(top);
+    });
+    for (const material of botMaterials.keys()) material.visible = false;
+    await nextFrames(3);
+    await world.stack.readFrame(width, height, 0);
+
+    const bare = await world.stack.readFrame(width, height, 0);
+
+    for (const [material, visible] of botMaterials) material.visible = visible;
+
+    const unshadowed = lumaAround(bare, width, height, ...shadowedAt);
+    // The search: within 4 m of the drawn bot's feet, off its own pixels (a box 0.8 m around it, 2.3 m tall).
+    const drawnFeet = bots[0]?.getWorldPosition(probeWorld);
+    const feetT: TorquePoint =
+      drawnFeet === undefined
+        ? feet
+        : [drawnFeet.x, -drawnFeet.z, groundAt(drawnFeet.x, -drawnFeet.z)];
+    /** The pixel box of a Torque box around the feet, from its eight corners. */
+    const boxOf = (reach: number, top: number) => {
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+
+      for (const dx of [-reach, reach]) {
+        for (const dy of [-reach, reach]) {
+          for (const dz of [0, top]) {
+            const at = pixelOf(
+              [feetT[0] + dx, feetT[1] + dy, feetT[2] + dz],
+              width,
+              height
+            );
+
+            if (at === null) continue;
+            x0 = Math.min(x0, at[0]);
+            y0 = Math.min(y0, at[1]);
+            x1 = Math.max(x1, at[0]);
+            y1 = Math.max(y1, at[1]);
+          }
+        }
+      }
+
+      return {
+        x0: Math.floor(x0),
+        x1: Math.ceil(x1),
+        y0: Math.floor(y0),
+        y1: Math.ceil(y1)
+      };
+    };
+    const darkest = darkestRatio(
+      pixels,
+      bare,
+      width,
+      height,
+      boxOf(4, 0),
+      boxOf(0.8, 2.3)
+    );
+    const ratio = darkest.ratio;
+
+    // `keepView`: the harness takes the check's own frame first, then puts the pose back.
+    if (!keepView) setPose(pose);
+
+    return {
+      darkestAt: darkest.at,
+      lit,
+      litAt,
+      pass: ratio <= SHADOW_RATIO_MAX,
+      pointRatio: unshadowed > 0 ? shadowed / unshadowed : 1,
+      points,
+      ratio,
+      ratioMax: SHADOW_RATIO_MAX,
+      shadowed,
+      shadowedAt,
+      sunElevationDeg: (Math.asin(toSun[2]) * 180) / Math.PI,
+      unshadowed
+    };
+  };
+
   const sinkSeam = {
     /** The sink's state: the map, the active pose, the layout and the counts of triggered effects. */
     describe: () => ({
@@ -279,6 +589,8 @@ export const composeSink = async (
     sceneStats: () => readSceneStats(world.stack, context.renderer.domElement),
     /** Points the camera at a named pose, or `match` for the match's own camera; returns why it was refused, or null. */
     setPose,
+    /** The sun-shadow guard under the bot (`shadow-probe.ts`). */
+    shadowCheck,
     strike
   };
 
