@@ -35,6 +35,7 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import { activeLook } from '../../modern-look.ts';
 import { markModernFog } from '../../world-fog-layers-node.ts';
 import {
   horizonTint,
@@ -203,11 +204,17 @@ export const createModernSky = ({
   const libraryColour = skyMaterial.colorNode as unknown as Node<'vec4'>;
   const up = normalize(positionWorld.sub(cameraPosition)).y;
 
+  // T-467: the map look's zenith. `zenithHue` keeps the horizon's (the mission's) hue up the dome instead of the
+  // atmosphere's blue (1 = the per-channel anchor everywhere); `zenithShade` darkens the zenith against the horizon, so
+  // a single-hue sky (metalworld_2's green) reads as a gradient, deep at the top and hazy at the horizon.
+  const zenithHue = uniform(1).onFrameUpdate(() => activeLook.zenithHue);
+  const zenithShade = uniform(1).onFrameUpdate(() => activeLook.zenithShade);
+
   skyMaterial.colorNode = vec4(
     libraryColour.rgb.mul(
       mix(
         vec3(1, 1, 1),
-        zenithGain,
+        mix(zenithGain, vec3(1, 1, 1), zenithHue).mul(zenithShade),
         smoothstep(ZENITH_BAND[0], ZENITH_BAND[1], up)
       )
     ),

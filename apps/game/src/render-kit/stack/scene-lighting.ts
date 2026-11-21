@@ -40,7 +40,7 @@ import type { GroundHit } from './interior-ambient.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { dtsDiffuse } from './dts-diffuse.ts';
 import { createLocalLightSink } from './features/local-lights/pool.ts';
-import { modernLookParams, realtimeSunColourInto } from './modern-look.ts';
+import { activeLook, saturatedInto, syncActiveLook } from './modern-look.ts';
 import { REALTIME_LIGHT_INTENSITY } from './realtime-lambert.ts';
 import {
   groundColorAtSceneInto,
@@ -187,7 +187,7 @@ export const createSceneLighting = (
     new Color()
       .setRGB(...desc.ambient)
       .multiplyScalar(desc.groundShare ?? REALTIME_GROUND_SHARE),
-    REALTIME_LIGHT_INTENSITY * modernLookParams.ambient
+    REALTIME_LIGHT_INTENSITY * activeLook.ambient
   );
   /** Whether the interim hemisphere lights the real-time model (off while the Modern sky ambient feeds `getGI`). */
   let hemisphereOn = true;
@@ -276,19 +276,24 @@ export const createSceneLighting = (
   // real-time model lights with `realtimeSunColourInto( mission, look )`; the baked model keeps the mission's exactly.
   const missionSun: [number, number, number] = [...desc.color];
   const realtimeSun: [number, number, number] = [0, 0, 0];
-  const lookApplied = { sunGain: Number.NaN, sunSaturation: Number.NaN };
+  /** The `activeLook.version` the sun colour was last set from (-1: never). */
+  let lookApplied = -1;
 
   /** Sets the sun light's colour for the model: the mission's under `baked`, the Modern look's under `realtime`. */
   // spec: docs/modern-rendering/reference-frame.md#look-calibration
   const applySunColour = () => {
     if (model === 'realtime') {
-      realtimeSunColourInto(realtimeSun, missionSun, modernLookParams);
+      saturatedInto(
+        realtimeSun,
+        missionSun,
+        activeLook.sunSaturation,
+        activeLook.sunGain
+      );
       sun.color.setRGB(...realtimeSun);
     } else {
       sun.color.setRGB(...missionSun);
     }
-    lookApplied.sunGain = modernLookParams.sunGain;
-    lookApplied.sunSaturation = modernLookParams.sunSaturation;
+    lookApplied = activeLook.version;
   };
 
   // The sun and ambient terms of the DTS shading as uniforms (the dev inspector moves them through `setSunLight`); the
@@ -695,7 +700,7 @@ export const createSceneLighting = (
     setRealtimeHemisphere: (enabled: boolean) => {
       hemisphereOn = enabled;
       hemisphere.intensity = enabled
-        ? REALTIME_LIGHT_INTENSITY * modernLookParams.ambient
+        ? REALTIME_LIGHT_INTENSITY * activeLook.ambient
         : 0;
     },
     setShadows,
@@ -738,15 +743,10 @@ export const createSceneLighting = (
      */
     // spec: docs/modern-rendering/reference-frame.md#look-calibration
     syncLook: () => {
-      if (
-        modernLookParams.sunGain !== lookApplied.sunGain ||
-        modernLookParams.sunSaturation !== lookApplied.sunSaturation
-      ) {
-        applySunColour();
-      }
+      syncActiveLook();
+      if (activeLook.version !== lookApplied) applySunColour();
       if (hemisphereOn) {
-        hemisphere.intensity =
-          REALTIME_LIGHT_INTENSITY * modernLookParams.ambient;
+        hemisphere.intensity = REALTIME_LIGHT_INTENSITY * activeLook.ambient;
       }
     },
     /**

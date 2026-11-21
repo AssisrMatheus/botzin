@@ -217,9 +217,26 @@ the volume read replaces the analytic evaluator), the fog blend (extinction-weig
 | fog volume edge falloff (per m)  | 0.25   | 2      | cause 2                                                                               |
 | `reflections.albedoTint`         | (0)    | 0.7    | metal reflects in its paint's colour ([`reflections.md`](reflections.md) table, retuned) |
 
-**Per map.** One set of values serves every map: the mission's own sun colour, ambient and fog still set each map's
-mood, so the night swamp stays darker than world_1 (a per-map exposure would erase that). The reference sets one
-exposure per place; a later sky-state phase may too (ADR 0051 Consequences).
+**Per map (round 2).** Each map has a row in `modern-look.ts` `MAP_LOOKS` over a default (world_1's calibration);
+the `look` levers scale the active row (1 = the row; `look.exposureBias` adds stops). The match selects the row by
+map name before it builds the world. Values are authored, each answering its mission's own sun, ambient and fog:
+
+| Map          | Sun gain | Sun sat. | Ambient | Ambient hue | Exposure bias | Other                                                                           |
+| ------------ | -------- | -------- | ------- | ----------- | ------------- | ------------------------------------------------------------------------------- |
+| default      | 2.2      | 1.8      | 0.3     | 0.8         | 0             | fog saturation 1.4; valley haze 0.004/m from 150 m, 6 m below the eye           |
+| iceland      | 2.2      | 1.4      | 0.41    | 1           | +0.8          | snow white (p50 174), shadow guard 0.53                                         |
+| swamp        | 1.1      | 1.2      | 0.5     | 0.8         | -0.65         | cloud light 0.45; fog saturation 2; valley haze 0.02/m from 120 m, 4 m below    |
+| metalworld_2 | 2.2      | 1.8      | 0.4     | 0.8         | 0             | ground bounce (0.03, 0.12, 0.04); zenith hue 1, shade 0.45; fog volumes x 0.4   |
+| world_4      | 2.2      | 2        | 0.25    | 0.8         | 0             | ground bounce (0.1, 0.035, 0): not measured (no sink run)                        |
+
+**Round 2 causes (fixed at the source).** (4) The foam took the sun's irradiance through a hard step with no Lambert
+1/pi: about 3 times too bright, 6 times the ground under swamp's 10-degree sun (`liquid-surface-nodes.ts`). (5) The
+sky ambient and the probes' sky anchored the Modern sky's SH to the mission ambient per channel, which greyed the shade;
+`ambientHue` keeps the sky's own hue at the mission's level (`ambient.ts`, `probe-gi-bakes.ts`). (6) The sky SH took
+the cube's bright lower half as a second sky on side and down faces; below the horizon it now takes a ground of 0.25 of
+the horizon's radiance (`sky-sh.ts`; the cube draws no sun disc, so no second sun). (7) Cloud shadows shaded the whole
+playfield at the maps' coverages and low suns; the ground now takes a light-function mask with a capped share
+([`clouds.md`](clouds.md) "Ground cloud shadows").
 
 **What still differs, and whose it is.** The swamp's water foam field clips to white under the stronger sun, and its
 cloud sky stays pale (the clouds and liquids phase owns `features/clouds/`, `features/liquids/` and `sky.ts`).
@@ -229,5 +246,5 @@ valleys, the playfield kept clear) is proposed in T-467's Questions, not built.
 
 ## Covers
 
-- `apps/game/src/render-kit/stack/modern-look.ts` the `look` group and the real-time sun colour
+- `apps/game/src/render-kit/stack/modern-look.ts` the per-map look rows, the `look` levers and the resolved look
 - `apps/game/src/render-kit/stack/scene-lighting.ts` the real-time sun colour and the hemisphere level from the look

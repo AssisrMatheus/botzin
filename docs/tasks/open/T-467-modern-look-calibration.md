@@ -96,3 +96,41 @@ missing cast shadows are another agent's fix. Swamp: the water foam field clips 
 the acid lake that `low` and `medium` show clearly. Per-map fog taste not built (Questions).
 
 READY FOR VALIDATION (look values: owner review of the sheets).
+
+### Attempt 2 (re-architect, 2026-11-21): round 2, per-map looks, shadows, cloud shadows, harness
+
+On `c98a86f4` plus `modern-rendering` `87c0af41` laid over the tree as an uncommitted patch (the shadow guard; the
+merge itself is the orchestrator's: my `e2e/modern.ts` and its spec overlapped it).
+
+**Built.** Per-map look rows (`modern-look.ts` `MAP_LOOKS`, levers as multipliers): sun gain and saturation, ambient
+level and hue, exposure bias, cloud light, ground bounce, zenith hue and shade, fog saturation, valley haze and volume
+density; the match selects the row by map. Fixed at the source: foam lit without Lambert 1/pi and through a hard N.L
+step (swamp's white sheet); the per-channel SH anchor greying the shade; the sky SH's bright lower half lighting side
+and down faces (ground = 0.25 of horizon); cloud shadows shading the whole playfield (a light-function mask with a
+capped share, owner rule 2026-11-21, sources in `clouds.md` "Ground cloud shadows"). Harness: `--mixes` awaits
+`levers.reset()` between mixes (unawaited, it reset `graphics.*` under the next mix: low and medium measured identical,
+the shadow guard returned null, and the sky library's LUT pipeline failed); every frame waits for `LIGHTING_SETTLED`
+(BVH built, rebake scheduler idle, probes ready).
+
+**Result** (`work/t-467/proof3/`, ultra, bot pose, fx off, real GPU; luma p1/p5/p50/p95/p99, mean, saturation, local
+contrast; r1 = attempt 1's frames):
+
+| Sink         | r1 p5 / p50 / sat     | r2 p5 / p50 / sat     | Shadow guard (ultra / medium / low) |
+| ------------ | --------------------- | --------------------- | ----------------------------------- |
+| world_1      | 45 / 106 / 0.35       | 50 / 114 / 0.33       | 0.799 / 0.625 / 0.774 PASS          |
+| swamp        | 105 / 178 / 0.14      | 63 / 82 / 0.30        | 0.590 / 0.452 / 0.451 PASS          |
+| metalworld_2 | 78 / 146 / 0.32       | 52 / 145 / 0.40       | 0.358 PASS                          |
+| iceland      | 85 / 125 / 0.07       | 122 / 174 / 0.05      | 0.534 PASS                          |
+
+Sheets (viewed): `work/t-467/sheet-r2-before-after-ref.png` (r1 | r2 | reference), `sheet-r2-fog-far.png` (far views),
+`sheet-r2-low-medium-ultra.png`. All-classic `feature:caster` front, side and top pixel-identical before and after
+round 2 (`classic2-before/`, `classic2-after/`). Tests 2002 pass; doc-links PASS. The two `low` mixes fail only the
+harness's fps judgement (the low level's frame cap), not a look check.
+
+**Open.** world_1 passes the guard only just (0.799), and the guard is unstable on one setting (0.74 to 0.94 in a
+session): it moves the sun to 45 degrees and reads before the static sun shadow and probes rebake, so its "unshadowed"
+pixel still holds the old static shadow (lit 107, unshadowed 47 to 97). `shadowCheck` should wait for the lighting to
+settle after the sun moves (shadows agent). Darks (item 5): the shade now takes the sky's hue, but AO radius and contact
+were not swept (the guard's noise hid their effect). world_4's row is unmeasured. The moving-patch frame check (two
+frames shift by wind x dt) is not built; the mask moves by construction. metalworld_2's below-horizon green is the
+Modern fog painting the sky; the zenith gradient shows only looking up.

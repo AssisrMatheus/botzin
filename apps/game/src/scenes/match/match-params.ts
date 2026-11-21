@@ -174,11 +174,17 @@ export const bindMatchLevers = (binder: EngineLevers) => [
   }),
   // The Modern output (ADR 0051) and its look development: the curve and the colour grade read these each frame.
   bindToneLevers(binder),
-  // T-467: the Modern sun look; the scene lighting reads `modernLookParams` each frame.
+  // T-467: sweeps over the active map's look row; the scene lighting resolves them each frame (`syncActiveLook`).
   binder.bind(modernLookLevers, {
     ambient: cell(modernLookParams, 'ambient'),
+    cloudLight: cell(modernLookParams, 'cloudLight'),
+    exposureBias: cell(modernLookParams, 'exposureBias'),
+    fogSaturation: cell(modernLookParams, 'fogSaturation'),
+    groundBounce: cell(modernLookParams, 'groundBounce'),
     sunGain: cell(modernLookParams, 'sunGain'),
-    sunSaturation: cell(modernLookParams, 'sunSaturation')
+    sunSaturation: cell(modernLookParams, 'sunSaturation'),
+    valleyDensity: cell(modernLookParams, 'valleyDensity'),
+    zenithShade: cell(modernLookParams, 'zenithShade')
   }),
   binder.bind(gradeLevers, {
     enabled: cell(gradeParams, 'enabled'),

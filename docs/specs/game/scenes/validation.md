@@ -247,7 +247,10 @@ harness logs `modern-harness: mix <name>` into the page console before each mix,
 marker (`[mix r+traa] error: ...`).
 
 `--mixes 'name=<json>|name=<json>'` (T-456) runs several settings mixes in one page instead of the pose and trigger
-flow: each mix is set over all-classic (a `"levers"` key goes to `levers.setMany`), `--mix-settle` frames are drawn
+flow: each mix starts from the lever defaults (`levers.reset`, T-467: a mix never inherits the one before it) and is set
+over all-classic (a `"levers"` key goes to `levers.setMany`); the harness waits for the Modern lighting to settle (the
+ambient's BVH built, its rebake scheduler idle with nothing pending, the probe GI baked: `LIGHTING_SETTLED`, T-467; at
+once in Classic), as it also does after each pose of the pose flow, then `--mix-settle` frames are drawn
 (default 64, so a temporal history converges), each pose is taken as `<pose>.<mix>.png` with the edge measure
 (`edgeStats`: pixels whose luma step to the right or lower neighbour is above 150 of 255, a full jump an anti-aliased
 edge spreads over two or more pixels), then `perf.<mix>.json`; a mix with `limitFps` is judged by its fps (within 5 %

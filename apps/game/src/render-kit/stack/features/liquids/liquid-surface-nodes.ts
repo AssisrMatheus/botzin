@@ -562,9 +562,13 @@ export const createSurfaceHook = (
           .min(1)
           .mul(opacity);
         const core = softstep(u.foamEdge.add(u.foamCore), field, 0.08);
-        const light = u.ambient.add(
-          u.sunColour.mul(aastep(float(0), dot(normal, u.sunDirection)))
-        );
+        // T-467: foam is a Lambert surface like the ground beside it: the sun's irradiance (`u.sunColour` is the light's
+        // colour times intensity pi) times N.L, over pi. It took the full sun through a hard step and no 1/pi, so it
+        // drew about 3 times too bright, and 6 times the ground under swamp's 10-degree sun: a clipped white sheet once
+        // the Modern look raised the sun (reference-frame.md "Look calibration"). The two tones stay the colours below.
+        const light = u.ambient
+          .add(u.sunColour.mul(max(dot(normal, u.sunDirection), 0)))
+          .div(Math.PI);
         const foam = mix(
           vec3(0.6, 0.7, 0.74),
           vec3(0.96, 0.97, 0.98),

@@ -388,6 +388,8 @@ const bakeUniforms = () => ({
   offset: uniform(0, 'uint'),
   range: uniform(192),
   rays: uniform(64, 'uint'),
+  /** T-467: how much the anchored probe sky keeps the sky's own hue (1) over the mission ambient's per channel (0). */
+  skyHue: uniform(0),
   /** For the GPU sky path: the up irradiance the ambient anchors to, over the sky SH's own (computed in the kernel). */
   skyLevel: uniform(new Vector3(1, 1, 1)),
   sunBias: uniform(0.05),
@@ -768,7 +770,7 @@ export const createProbeBakes = (
     skyFromShSource = skySh;
     skyFromSh = tagged(
       `
-    fn bz_probeSkyFromSh( index: u32, upTarget: vec3f ) -> void {
+    fn bz_probeSkyFromSh( index: u32, upTarget: vec3f, hue: f32 ) -> void {
       if ( index > 0u ) {
         return;
       }
@@ -780,7 +782,11 @@ export const createProbeBakes = (
       if ( any( up <= vec3f( 0.0001 ) ) ) {
         return;
       }
-      let level = upTarget / max( up, vec3f( 0.0001 ) );
+      // T-467: per channel the anchor greys the sky to the mission ambient's hue; by luminance it keeps the sky's own
+      // (a cool blue fill in the shade, a green one on metalworld_2); \`hue\` mixes the two (\`look\` row \`ambientHue\`).
+      let luma = vec3f( 0.2126, 0.7152, 0.0722 );
+      let byLuma = dot( upTarget, luma ) / max( dot( up, luma ), 0.0001 );
+      let level = mix( upTarget / max( up, vec3f( 0.0001 ) ), vec3f( byLuma ), hue );
       let basis = array<f32, 9>( ${BASIS.map(f).join(', ')} );
       for ( var k = 0u; k < 9u; k = k + 1u ) {
         $RAYS[ ${String(sky)}u + k ] = vec4f( $SH[ k ].xyz * basis[ k ] * level, 0.0 );
@@ -788,7 +794,7 @@ export const createProbeBakes = (
     }
   `,
       { $RAYS: raysNode, $SH: skySh }
-    )(instanceIndex, values.skyLevel)
+    )(instanceIndex, values.skyLevel, values.skyHue)
       .compute(1, [1])
       .setName('gi: probe sky from skySH');
 

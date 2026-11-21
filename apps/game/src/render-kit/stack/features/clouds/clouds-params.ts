@@ -146,9 +146,21 @@ export const cloudsLevers = defineLevers(
       cite: 'weight of the backward lobe (takram default 0.5)',
       number: [0.5, 0, 1, 0.01]
     },
+    shadowShareMax: {
+      cite: 'the most of the ground a cloud shadow may cover, whatever the coverage (owner, 2026-11-21: clouds never put the whole map in shadow); T-467 look value (clouds.md "Ground cloud shadows")',
+      number: [0.5, 0, 1, 0.01]
+    },
+    shadowShareSlope: {
+      cite: "the ground's shadowed share per unit of sky coverage, before the cap: coverage 0.5 shades 0.3 of the ground; T-467 look value",
+      number: [0.6, 0, 2, 0.01]
+    },
+    shadowSoftness: {
+      cite: "half the width, in cloud-map density, of a ground shadow patch's edge; T-467 look value",
+      number: [0.15, 0.01, 0.5, 0.01]
+    },
     shadowStrength: {
-      cite: 'how much of the sun term a cloud removes on the ground (clouds.md section 8); look value',
-      number: [0.75, 0, 1, 0.01]
+      cite: 'how much of the sun term a cloud shadow removes on the ground, at most (clouds.md section 8): a light-function strength, as Unreal\'s `cloud_shadow_on_surface_strength` and HDRP\'s cloud layer `shadowMultiplier`; T-467: 0.55 (was 0.75), so the sun under a cloud keeps 45 %',
+      number: [0.55, 0, 1, 0.01]
     },
     skyAffect: {
       cite: 'fog-band blend over the clouds at the horizon (fog.md, godot-env fog_sky_affect)',
@@ -196,3 +208,29 @@ export const SHAPE_LEVERS = ['coverage', 'density', 'thickness'] as const;
 
 /** Metres per map tile (clouds.md Conventions: 8 m per texel at 1024²). */
 export const TILE_METRES = 8192;
+
+/**
+ * The ground cloud shadow's remap (T-467, owner 2026-11-21: "clouds should never put the whole map in shadow"; clouds.md
+ * "Ground cloud shadows"): the share of the ground a cloud shadow covers for a sky coverage, `min( shareMax, slope x
+ * coverage )` (coverage 0 to 0, 0.5 to 0.3, 1 to the cap 0.5), and the cloud-map density threshold that leaves about
+ * that share in shadow, `1 - share / coverage` (inside the clouds the map's density is taken as spread evenly from 0 to
+ * 1). Above 1 when the sky is clear: nothing is shaded.
+ */
+// spec: docs/modern-rendering/clouds.md#ground-cloud-shadows
+export const groundShadowEdge = (
+  coverage: number,
+  tuning: Readonly<{ shadowShareMax: number; shadowShareSlope: number }>
+) => {
+  if (!(coverage > 0)) return 2;
+
+  const share = Math.min(tuning.shadowShareMax, tuning.shadowShareSlope * coverage);
+
+  return Math.min(2, Math.max(0, 1 - share / coverage));
+};
+
+/** The ground's shadowed share for a sky coverage under {@link groundShadowEdge}'s assumption (the check's twin). */
+// spec: docs/modern-rendering/clouds.md#ground-cloud-shadows
+export const groundShadowShare = (
+  coverage: number,
+  tuning: Readonly<{ shadowShareMax: number; shadowShareSlope: number }>
+) => coverage * Math.max(0, 1 - Math.min(1, groundShadowEdge(coverage, tuning)));

@@ -60,6 +60,10 @@ export const projectSh = (
   return out;
 };
 
+/** T-467 look value: the sky SH's ground (below the horizon) as a share of the horizon's radiance. */
+// spec: docs/modern-rendering/time-of-day-weather.md#14-the-sky-adr-0025-with-its-reviews-conditions
+export const SKY_GROUND_SHARE = 0.25;
+
 /** Creates the coefficient buffer and the projection over a cube texture. */
 // spec: docs/modern-rendering/time-of-day-weather.md#14-the-sky-adr-0025-with-its-reviews-conditions
 export const createSkySh = (cube: CubeTexture) => {
@@ -77,9 +81,16 @@ export const createSkySh = (cube: CubeTexture) => {
       const x = phi.cos().mul(radius);
       const z = phi.sin().mul(radius);
       // A coarse mip: the SH keeps only the low frequencies anyway.
-      const colour = cubeTexture(cube, vec3(x, y, z))
+      // T-467 (the shadows agent's finding): the cube's lower half is the atmosphere's bright ground haze, and through
+      // the SH it lit down-facing and side surfaces like a second sky, washing out the sun's shadows. Below the horizon
+      // the projection takes a ground instead: the horizon's radiance at that bearing times `SKY_GROUND_SHARE` (the
+      // reference's shaded ground is a quarter to two fifths of its lit ground). The traced bounce is the probes' (GI),
+      // not this. The cube draws no sun disc (`secondMesh`), so the SH carries no second sun.
+      const sky = cubeTexture(cube, vec3(x, y, z)).level(float(3)).rgb;
+      const ground = cubeTexture(cube, vec3(x, float(0.05), z))
         .level(float(3))
-        .rgb.mul(weight);
+        .rgb.mul(SKY_GROUND_SHARE);
+      const colour = y.lessThan(0).select(ground, sky).mul(weight);
       const basis: Node<'float'>[] = [
         float(0.282_095),
         y.mul(0.488_603),
