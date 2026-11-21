@@ -205,8 +205,8 @@ export type ActiveLook = Record<
 };
 
 let activeRow: MapLook = DEFAULT_MAP_LOOK;
-/** The lever values the active look was resolved from (NaN: never). */
-const resolvedFrom: Record<string, number> = {};
+/** The lever values the active look was resolved from, in `resolve`'s order (NaN: never). */
+const resolvedCells = new Float64Array(9).fill(Number.NaN);
 
 /** The resolved look (module state, as the lever params are): the active map's row times the levers. */
 export const activeLook: ActiveLook = {
@@ -255,9 +255,15 @@ const resolve = () => {
   activeLook.zenithHue = row.zenithHue;
   activeLook.zenithShade = row.zenithShade * p.zenithShade;
   activeLook.version += 1;
-  for (const key of Object.keys(p) as (keyof typeof p)[]) {
-    resolvedFrom[key] = p[key];
-  }
+  resolvedCells[0] = p.ambient;
+  resolvedCells[1] = p.cloudLight;
+  resolvedCells[2] = p.exposureBias;
+  resolvedCells[3] = p.fogSaturation;
+  resolvedCells[4] = p.groundBounce;
+  resolvedCells[5] = p.sunGain;
+  resolvedCells[6] = p.sunSaturation;
+  resolvedCells[7] = p.valleyDensity;
+  resolvedCells[8] = p.zenithShade;
 };
 
 resolve();
@@ -275,13 +281,24 @@ export const selectMapLook = (map: string) => {
  */
 export const syncActiveLook = () => {
   const p = modernLookParams;
+  const c = resolvedCells;
 
-  for (const key in p) {
-    if (p[key as keyof typeof p] !== resolvedFrom[key]) {
-      resolve();
+  // Named fields against a typed-array copy: a `for...in` and a keyed read (`p[key]`) boxed each double every frame in
+  // the all-classic match (T-466 allocation gate). The order is `resolve`'s.
+  if (
+    p.ambient !== c[0] ||
+    p.cloudLight !== c[1] ||
+    p.exposureBias !== c[2] ||
+    p.fogSaturation !== c[3] ||
+    p.groundBounce !== c[4] ||
+    p.sunGain !== c[5] ||
+    p.sunSaturation !== c[6] ||
+    p.valleyDensity !== c[7] ||
+    p.zenithShade !== c[8]
+  ) {
+    resolve();
 
-      return true;
-    }
+    return true;
   }
 
   return false;

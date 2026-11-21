@@ -339,6 +339,10 @@ export const createWaveCascades = ({
       displacement.dispose();
       slopes.dispose();
       for (const node of [evolve, rows, columns, assemble]) node.dispose();
+      // r187 frees a storage buffer only on its attribute's own `dispose` (`Attributes.js:75-94`); without these the
+      // FFT and foam buffers (29 MB at `ultra`) stayed after every level change (T-466 memory oracle).
+      fft.value.dispose();
+      foamField.value.dispose();
     },
     fft,
     /**
@@ -367,10 +371,10 @@ export const createWaveCascades = ({
     },
     /** Each cascade's band integral `sum S dk^2`: the height variance the spectrum expects. */
     integrals,
-    lengths,
-    n,
     /** The time each cascade was last evolved to, seconds (`-1`: never). */
     lastSeconds,
+    lengths,
+    n,
     roundRobin,
     slopes,
     spectra,
@@ -496,9 +500,9 @@ export const createRippleField = (size: number) => {
     /** Frees the compute node. */
     dispose: () => {
       step.dispose();
+      // The ripple field's storage buffer, freed with it (T-466 memory oracle).
+      heights.value.dispose();
     },
-    /** The ring buffer the water reads (read-only). */
-    heights: readable,
     /**
      * Runs the steps a frame owes at `stepHz` from the accumulator, the window re-centred on the camera's xz first.
      * Returns the steps run.
@@ -538,6 +542,8 @@ export const createRippleField = (size: number) => {
 
       return steps;
     },
+    /** The ring buffer the water reads (read-only). */
+    heights: readable,
     /** Stamps waiting for the next step. */
     pendingStamps: () => count,
     size,
@@ -595,7 +601,7 @@ export const createFoamPattern = (cells: number) => {
       }
     }
 
-    return { f1, f2, cell: base };
+    return { cell: base, f1, f2 };
   };
 
   const bake = Fn(() => {

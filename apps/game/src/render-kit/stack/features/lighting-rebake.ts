@@ -83,7 +83,7 @@ export const LIGHTING_DEPENDENTS: readonly DependentRow[] = [
     order: 6
   },
   {
-    builtBy: null,
+    builtBy: 'T-466',
     id: 'sky-cube',
     inputs: Sun | Coverage | SkyLook,
     kind: 'gpu',

@@ -37,6 +37,7 @@ import {
   type Scene,
   type TextureNode,
   Vector3,
+  Vector4,
   type WebGPURenderer
 } from 'three/webgpu';
 
@@ -126,6 +127,11 @@ const REDUCED = { cap: 0.08, pulse: 0.4 } as const;
 /** Frames between two sweeps for new particle layers while a Modern level is on. */
 const SWEEP_FRAMES = 60;
 
+
+/** Writes a float uniform only when its value changes (T-466: a store is a heap number per frame, T-340). */
+const setIfChanged = (node: { value: number }, value: number) => {
+  if (node.value !== value) node.value = value;
+};
 /** One re-dressed material's own nodes, put back at `classic`. */
 type Kept = { readonly colorNode: Node | null };
 
@@ -151,6 +157,10 @@ export const createParticles = (context: ParticlesContext) => {
   const kept = new Map<Material, Kept>();
   let seen = new WeakSet<Material>();
   const embers = new Map<ParticleMark, Embers>();
+  /** Runs one ember layer's frame (made once: a `for...of` over the map made an iterator per frame, T-466). */
+  const frameEmber = (made: { frame: (renderer: WebGPURenderer) => void }) => {
+    made.frame(renderer);
+  };
   let composite: ReturnType<typeof createRainComposite> | undefined;
   let splashes: ReturnType<typeof createRainSplashes> | undefined;
   let frames = 0;
@@ -172,9 +182,13 @@ export const createParticles = (context: ParticlesContext) => {
   const eye = new Vector3();
 
   // The live look values, written each frame from the levers and the flash.
-  const seconds = uniform(0);
+  // The clock (`x`) and the flash lift (`y`) live in a `Vector4` field: a double stored into a node's tagged `value`
+  // property is a new heap number per frame (T-340, T-466).
+  const frameValues = new Vector4();
+  const frameUniform = uniform(frameValues);
+  const seconds = frameUniform.x;
   const softDistance = uniform(1);
-  const flashLift = uniform(0);
+  const flashLift = frameUniform.y;
   const sunShare = uniform(particleTuning.litSunShare);
   const rainOpacity = uniform(particleTuning.rainOpacity);
   const rainWidth = uniform(particleTuning.rainWidth);
@@ -479,7 +493,7 @@ export const createParticles = (context: ParticlesContext) => {
     describe: () => ({
       dressed: kept.size,
       embers: [...embers.values()].reduce((sum, made) => sum + made.count, 0),
-      flash: flashLift.value,
+      flash: frameValues.y,
       flashMap: flashMap?.size ?? 0,
       level: setup.level,
       // A map without `Precipitation` attaches no host: its weather builds no rain at any level.
@@ -533,7 +547,7 @@ export const createParticles = (context: ParticlesContext) => {
       const dt = lastNow < 0 ? 0 : Math.min(now - lastNow, 0.1);
 
       frameCells[0] = now;
-      seconds.value = now % 3600;
+      frameValues.x = now % 3600;
       if (particleTuning.strikeNow) {
         particleTuning.strikeNow = false;
         flashEvents.note(now, flashEvents.count);
@@ -549,7 +563,7 @@ export const createParticles = (context: ParticlesContext) => {
 
       frameCells[1] = storm ? scale : 0;
 
-      flashLift.value = lift;
+      frameValues.y = lift;
       ambient.intensity = baseAmbient * (1 + lift);
 
       if (storm) {
@@ -596,9 +610,11 @@ export const createParticles = (context: ParticlesContext) => {
         }
       }
 
-      weatherStageUniforms.flashGain.value = particleTuning.flashMapGain;
-      weatherStageUniforms.puddleCoverage.value = particleTuning.puddleCoverage;
-      weatherStageUniforms.wetness.value = particleTuning.wetness;
+      // Each uniform is written only on a change: a double stored into a uniform's tagged `value` is a new heap number,
+      // and these follow levers that rarely move (T-340, T-466).
+      setIfChanged(weatherStageUniforms.flashGain, particleTuning.flashMapGain);
+      setIfChanged(weatherStageUniforms.puddleCoverage, particleTuning.puddleCoverage);
+      setIfChanged(weatherStageUniforms.wetness, particleTuning.wetness);
 
       const nextFog =
         rain !== undefined && setup.rain !== 'classic'
@@ -609,21 +625,20 @@ export const createParticles = (context: ParticlesContext) => {
         fogGain = nextFog;
         setFogGain?.(nextFog);
       }
-      softDistance.value = setup.soft * particleTuning.softDistance;
-      sunShare.value = particleTuning.litSunShare;
-      rainOpacity.value = particleTuning.rainOpacity;
-      rainWidth.value = particleTuning.rainWidth;
-      pixelAngle.value =
-        (2 * Math.tan((camera.fov * Math.PI) / 360)) /
-        Math.max(1, renderer.domElement.height);
-      emberUniforms.dt.value = dt;
+      setIfChanged(softDistance, setup.soft * particleTuning.softDistance);
+      setIfChanged(sunShare, particleTuning.litSunShare);
+      setIfChanged(rainOpacity, particleTuning.rainOpacity);
+      setIfChanged(rainWidth, particleTuning.rainWidth);
+      setIfChanged(pixelAngle, (2 * Math.tan((camera.fov * Math.PI) / 360)) /
+        Math.max(1, renderer.domElement.height));
+      setIfChanged(emberUniforms.dt, dt);
       emberUniforms.frame.value = (emberUniforms.frame.value + 1) % 65_536;
-      emberUniforms.gravity.value = particleTuning.emberGravity;
-      emberUniforms.life.value = particleTuning.emberLife;
-      emberUniforms.size.value = particleTuning.emberSize;
-      emberUniforms.speed.value = particleTuning.emberSpeed;
+      setIfChanged(emberUniforms.gravity, particleTuning.emberGravity);
+      setIfChanged(emberUniforms.life, particleTuning.emberLife);
+      setIfChanged(emberUniforms.size, particleTuning.emberSize);
+      setIfChanged(emberUniforms.speed, particleTuning.emberSpeed);
 
-      for (const made of embers.values()) made.frame(renderer);
+      embers.forEach(frameEmber);
       composite?.follow(camera);
 
       if (rain !== undefined && setup.rippleStamps > 0) {

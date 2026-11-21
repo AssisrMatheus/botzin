@@ -745,8 +745,12 @@ export const createSceneLighting = (
     syncLook: () => {
       syncActiveLook();
       if (activeLook.version !== lookApplied) applySunColour();
-      if (hemisphereOn) {
-        hemisphere.intensity = REALTIME_LIGHT_INTENSITY * activeLook.ambient;
+      // Written only on a change: a double stored into the light's field every frame boxed in the all-classic match
+      // (T-466 allocation gate).
+      const intensity = REALTIME_LIGHT_INTENSITY * activeLook.ambient;
+
+      if (hemisphereOn && hemisphere.intensity !== intensity) {
+        hemisphere.intensity = intensity;
       }
     },
     /**

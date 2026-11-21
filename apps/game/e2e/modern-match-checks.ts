@@ -118,3 +118,24 @@ export const countersDiffer = (before: Counters, after: Counters) =>
     .filter((key) => before[key] !== after[key])
     .sort()
     .map((key) => `${key} ${String(before[key])} -> ${String(after[key])}`);
+
+/** The share of a box's pixels whose luma rose by more than `level` from `before` to `after` (a glow against its scene). */
+export const brighterShare = (before: Image, after: Image, box: PixelBox, level = 40) => {
+  const { x0, x1, y0, y1 } = clampBox(box, after);
+  let brighter = 0;
+  let total = 0;
+  /** Rec. 709 luma of the pixel at `at`. */
+  const luma = (image: Image, at: number) =>
+    0.2126 * (image.data[at] ?? 0) + 0.7152 * (image.data[at + 1] ?? 0) + 0.0722 * (image.data[at + 2] ?? 0);
+
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const at = (y * after.width + x) * 3;
+
+      total += 1;
+      if (luma(after, at) - luma(before, at) > level) brighter += 1;
+    }
+  }
+
+  return total === 0 ? 0 : brighter / total;
+};

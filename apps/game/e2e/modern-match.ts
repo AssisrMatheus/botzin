@@ -19,7 +19,10 @@
 //           to `classic` and back on all-highest); the counters that grew over the second round trip and the console
 //           problems it added, per setting.
 //
-//   bun run e2e/modern-match.ts --mode shots|motion|memory|leaks [--maps world_1,iceland,swamp] [--size 2560x1440]
+//   skyblend the world_1 kitchen sink (the `sky` levers live there): a `sky.elevationOffset` change must cross the ambient's sky SH (rebake entry 7) over
+//           time: at least two in-between readings, at least 300 ms, ending equal to the clouds' live projection.
+//
+//   bun run e2e/modern-match.ts --mode shots|motion|memory|leaks|skyblend|probe [--maps world_1,iceland,swamp] [--size 2560x1440]
 //     [--port N] [--out DIR] [--timeout 600] [--swiftshader]
 //
 // Output: <out>/<mode>/<map>/*.png and *.json, one `PASS|FAIL <check>` line per check and
@@ -41,6 +44,7 @@ import { consoleProblems, parseConsole, parseErrors } from './modern-console.ts'
 import { frameStats, isDrawn } from './modern-frames.ts';
 import {
   boxDifference,
+  brighterShare,
   brightIn,
   type Counters,
   countersDiffer,
@@ -315,19 +319,23 @@ const runShots = async (server: { url: string }, map: string): Promise<Result[]>
 
     const flying = await browser.evaluate<ShotState>(SHOT_STATE);
     const flight = await shoot(browser, join(dir, 'projectile.png'));
-    const glow =
+    const glowBox =
       flying?.projectile === null || flying?.projectile === undefined
-        ? { count: 0, peak: 0 }
-        : brightIn(flight, around(flying.projectile, flight, Math.round(height / 30)));
+        ? undefined
+        : around(flying.projectile, flight, Math.round(height / 30));
+    const glow = glowBox === undefined ? { count: 0, peak: 0 } : brightIn(flight, glowBox);
+    // The glow against the scene behind it (T-466): an absolute luma bar failed a dark storm map (swamp's peak 181)
+    // whose halo is plain in the frame. The share of the box brighter than before the shot by more than 40 LSB.
+    const lift = glowBox === undefined ? 0 : brighterShare(start, flight, glowBox);
 
     results.push({
-      detail: `fired at step ${String(fired)}; lights drawn ${JSON.stringify(flying?.lights)}; projectile on screen ${JSON.stringify(flying?.projectile)}; bright pixels near it ${String(glow.count)}, peak luma ${glow.peak.toFixed(0)}`,
-      item: `${map}: a shot fires and the projectile glows (a light drawn beyond the ${String(baseLights)} before the shot, bright pixels at it)`,
+      detail: `fired at step ${String(fired)}; lights drawn ${JSON.stringify(flying?.lights)}; projectile on screen ${JSON.stringify(flying?.projectile)}; ${(100 * lift).toFixed(1)} % of its box brighter than before the shot by > 40 LSB; bright pixels ${String(glow.count)}, peak luma ${glow.peak.toFixed(0)}`,
+      item: `${map}: a shot fires and the projectile glows (a light drawn beyond the ${String(baseLights)} before the shot, >= 5 % of its box brightened by > 40 LSB)`,
       ok:
         flying?.projectile !== null &&
         flying?.projectile !== undefined &&
         (flying.lights?.lights ?? 0) > baseLights &&
-        glow.count > 0
+        lift >= 0.05
     });
 
     // The explosion: the first step with an explosion in the effects pool.
@@ -605,22 +613,26 @@ const read = async (browser: Browser, count = 8): Promise<Counters> => {
  * readings (as `mvp.ts` `settle`); returns the reading.
  */
 const settle = async (browser: Browser): Promise<Counters> => {
-  let previous = '';
+  let previous: Counters = {};
   let equal = 0;
+  let moved: string[] = [];
 
   for (let attempt = 0; attempt < 200; attempt += 1) {
     await browser.evaluate('window.botzin.match.advance(1000)');
 
     const reading = await read(browser, 4);
-    const now = JSON.stringify(reading);
+    // Only the gated counters must hold: render objects and uniform groups follow what the frame drew (a storm's
+    // lightning on swamp changes them every few seconds).
+    const now = owned(reading);
     const maxItems = (await browser.evaluate<number>('window.botzin.match.maxItems ?? 0')) ?? 0;
 
-    equal = now === previous ? equal + 1 : 0;
+    moved = countersDiffer(previous, now);
+    equal = moved.length === 0 ? equal + 1 : 0;
     previous = now;
     if (equal >= 4 && (reading.items ?? 0) >= maxItems) return reading;
   }
 
-  throw new Error(`the match did not settle; last ${previous.slice(0, 300)}`);
+  throw new Error(`the match did not settle; still moving: ${moved.slice(0, 8).join('; ')}`);
 };
 
 /**
@@ -768,18 +780,34 @@ const runProbe = async (server: { url: string }, map: string): Promise<Result[]>
   try {
     if (file === undefined) throw new Error('--expression FILE is required');
     await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
-    await browser.run(['open', `${server.url}?match&debug&clock=manual&map=${map}`]);
+    // `--sink`: the kitchen sink on the real clock (the `sky` levers live there), no settle and no restart.
+    const sink = process.argv.includes('--sink');
+
+    await browser.run([
+      'open',
+      `${server.url}?match&debug&${sink ? 'sink' : 'clock=manual'}&map=${map}`
+    ]);
     await browser.run(['set', 'viewport', String(width), String(height)]);
-    await waitFor(browser, `${READY} && window.botzin.live !== undefined`, `the ${map} match`);
-    await settle(browser);
+    await waitFor(
+      browser,
+      sink
+        ? 'window.botzin?.sink !== undefined && window.botzin?.graphics !== undefined && window.botzin?.match?.rebakeState !== undefined'
+        : `${READY} && window.botzin.live !== undefined`,
+      `the ${map} scene`
+    );
+    if (!sink) await settle(browser);
     await applyUltra(browser);
     await browser.evaluate(frames(60));
 
     const before = arg('before');
 
     if (before !== undefined) await browser.evaluate(readFileSync(before, 'utf8'));
-    await browser.evaluate("document.querySelector('[data-testid=hud-reset]').click()");
-    await settle(browser);
+    if (!sink) {
+      await browser.evaluate("document.querySelector('[data-testid=hud-reset]').click()");
+      await settle(browser);
+    } else {
+      await Bun.sleep(4000);
+    }
 
     const value = await browser.evaluate<unknown>(readFileSync(file, 'utf8'));
 
@@ -879,6 +907,92 @@ const runLeaks = async (server: { url: string }, map: string): Promise<Result[]>
 };
 
 
+/** One SH reading: the shown copy and the clouds' live projection, the first coefficient's RGB of each. */
+type ShPair = { live: number[]; shown: number[]; t: number };
+
+/** The largest absolute difference of two coefficient lists. */
+const shGap = (a: readonly number[], b: readonly number[]) =>
+  a.reduce((most, value, index) => Math.max(most, Math.abs(value - (b[index] ?? 0))), 0);
+
+/**
+ * The skyblend mode (T-466, item 5): a `sky` lever's change must not pop the ambient. At all-highest on the real clock,
+ * `sky.elevationOffset` moves by 20 degrees; the shown sky SH (entry 7, `match.ambientRead('skySh')`) must pass through
+ * at least two in-between readings over at least 300 ms after the live projection (`skyShLive`) changed, and end equal
+ * to it.
+ */
+const runSkyBlend = async (server: { url: string }, map: string): Promise<Result[]> => {
+  const results: Result[] = [];
+  const dir = join(out, 'skyblend', map);
+  const browser = createBrowser();
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    // The kitchen sink: the `sky` levers exist there (a match in play changes no sky until the simulation's sky block).
+    await browser.run(['open', `${server.url}?match&debug&sink&map=${map}`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(
+      browser,
+      'window.botzin?.sink !== undefined && window.botzin?.graphics !== undefined && window.botzin?.levers !== undefined && window.botzin?.match?.ambientRead !== undefined',
+      `the ${map} sink`
+    );
+    await applyUltra(browser);
+    await Bun.sleep(4000);
+
+    // The lever moves; the page follows the rebake scheduler's state once per drawn frame and reads both copies back
+    // once it is idle again. No read-back runs during the blend: one there stalled the page, and a blend driven by frame
+    // time then crossed in two frames. The in-between values are the entry's `mix( previous, live, t )`. A refusal
+    // names the lever.
+    const run = await browser.evaluate<{
+      before?: ShPair;
+      blendFrames: number;
+      blendMs: number;
+      entries?: string[];
+      error?: string;
+      samples?: ShPair[];
+    }>(
+      "(async () => { const m = window.botzin.match; const read = async () => ({ live: (await m.ambientRead('skyShLive')) ?? [], shown: (await m.ambientRead('skySh')) ?? [], t: performance.now() }); let quiet = 0; const settleStart = performance.now(); while (quiet < 30 && performance.now() - settleStart < 20000) { await new Promise((r) => requestAnimationFrame(r)); quiet = m.rebakeState() === 'idle' ? quiet + 1 : 0; } const before = await read(); const set = await window.botzin.levers.set('sky.elevationOffset', 20); if (set && set.error) return { error: String(set.error) }; const start = performance.now(); let blendFrames = 0; let blendStart = 0; let blendEnd = 0; let seenBlend = false; while (performance.now() - start < 8000) { await new Promise((r) => requestAnimationFrame(r)); const state = m.rebakeState(); if (state === 'blending') { if (!seenBlend) { seenBlend = true; blendStart = performance.now(); } blendFrames += 1; } else if (seenBlend) { blendEnd = performance.now(); break; } } const last = await read(); return { before, blendFrames, blendMs: blendEnd - blendStart, entries: m.pipeline().ambient?.scheduler?.entries ?? [], samples: [last] }; })()"
+    );
+
+    if (run?.error !== undefined) throw new Error('sky lever refused: ' + run.error);
+
+    const samples: ShPair[] = run?.samples ?? [];
+
+    await browser.evaluate("window.botzin.levers.set('sky.elevationOffset', 0)");
+
+    const before = run?.before ?? { live: [], shown: [], t: 0 };
+    const last = samples.at(-1) ?? before;
+    const scale = Math.max(1e-6, shGap(last.live, before.live));
+    const entries = run?.entries ?? [];
+    const blendFrames = run?.blendFrames ?? 0;
+    const blendMs = run?.blendMs ?? 0;
+
+    writeFileSync(
+      join(dir, 'skyblend.json'),
+      `${JSON.stringify({ before, blendFrames, blendMs, entries, last }, undefined, 1)}\n`
+    );
+    results.push({
+      detail: `before: shown vs live ${shGap(before.shown, before.live).toExponential(2)}; live moved by ${scale.toExponential(2)}; blend ${String(blendFrames)} frames over ${String(Math.round(blendMs))} ms; entries ${entries.join(',')}; end gap ${shGap(last.shown, last.live).toExponential(2)}`,
+      item: `${map}: a sky lever change crosses the ambient's sky SH (entry sky-cube, blend >= 20 frames and >= 300 ms, starts and ends equal to the live SH)`,
+      ok:
+        shGap(before.shown, before.live) <= 1e-4 * Math.max(1, scale) &&
+        scale > 1e-3 &&
+        entries.includes('sky-cube') &&
+        blendFrames >= 20 &&
+        blendMs >= 300 &&
+        shGap(last.shown, last.live) <= 1e-4 * Math.max(1, scale)
+    });
+    results.push(await consoleVerdict(browser, dir, `${map} skyblend`));
+  } catch (error) {
+    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: skyblend run`, ok: false });
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+
+  return results;
+};
+
 /** Runs the mode on every map; prints one line per verdict and the summary line. */
 const main = async () => {
   mkdirSync(out, { recursive: true });
@@ -888,7 +1002,7 @@ const main = async () => {
 
   try {
     for (const map of maps) {
-      const run = mode === 'motion' ? runMotion : mode === 'memory' ? runMemory : mode === 'leaks' ? runLeaks : mode === 'probe' ? runProbe : runShots;
+      const run = mode === 'motion' ? runMotion : mode === 'memory' ? runMemory : mode === 'leaks' ? runLeaks : mode === 'probe' ? runProbe : mode === 'skyblend' ? runSkyBlend : runShots;
 
       results.push(...(await run(server, map)));
     }

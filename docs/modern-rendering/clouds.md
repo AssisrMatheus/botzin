@@ -1812,6 +1812,23 @@ At 75 fps (13.3 ms a frame) Ultra's mean share is about 7 % and High's 3 %: kept
 timestamps are bimodal (most frames read 0.01 ms, one in twenty about 3 ms) while the frame's mean rises by the march's
 mean; a Claude in Chrome timing under load (T-466) should settle the per-frame distribution before steps are cut.
 
+**Memory and frame fixes (T-466, 2026-11-21).** The closing phase's memory oracle (`e2e/modern-match.ts --mode
+memory`) found a Clouds level change leaving GPU memory behind; all of it is freed now:
+
+- The SH's coefficient buffer (`sky-sh.ts`) is disposed with the clouds (r187 frees a storage buffer only on its
+  attribute's own `dispose`).
+- The library's PMREM and its three tables (`modern-sky.ts`): three r187 frees a render target's textures on the
+  target's `dispose` only for a target it has registered, and the library fills its PMREM by compute and may dispose a
+  table before it ever drew it. Each target is registered (`renderer.initRenderTarget`) before `sky.dispose()`.
+- The warm-up (`warmUp`) compiles nothing for a sky disposed while it waited, and frees all three tables again when a
+  compile finishes after the dispose (the sky-view pass samples the other two).
+- r187's `_finishPreCompile` restores the render target that was current when an async compile began: the library's
+  table, which its `compileIntoTarget` sets. A compile finishing between frames left the table as the renderer's target,
+  so the next frame's output was drawn into it; `warmUp` puts the previous target back after each compile.
+- The frame (`clouds.ts`) keeps its clock in a typed-array cell, writes the evolution phases in place
+  (`twoPhaseInto`) and stores a uniform only when its value changed.
+
+
 ## Open questions
 
 1. **Wind source:** answered (owner, 2026-11-10): the gameplay wind, eased (section 5).

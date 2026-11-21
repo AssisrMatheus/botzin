@@ -6,6 +6,7 @@
 /** The keys of `window.botzin.match`, sorted. */
 export const MATCH_SEAM_KEYS: readonly string[] = [
   'advance',
+  'ambientRead',
   'camera',
   'cameraState',
   'capture',
@@ -21,6 +22,7 @@ export const MATCH_SEAM_KEYS: readonly string[] = [
   'loadLut',
   'materialAudit',
   'maxItems',
+  'memoryCensus',
   'performance',
   'performanceFrame',
   'performanceGpuCount',
@@ -32,6 +34,7 @@ export const MATCH_SEAM_KEYS: readonly string[] = [
   'poseState',
   'precipitation',
   'preset',
+  'rebakeState',
   'sceneObjects',
   'sceneTime',
   'screenOf',
@@ -42,7 +45,7 @@ export const MATCH_SEAM_KEYS: readonly string[] = [
   'statics',
   'strike',
   'trajectoryAid',
-  'windArrowPose'
+  'windArrowPose',
 ];
 
 /** The keys of `window.botzin.net`, sorted. */

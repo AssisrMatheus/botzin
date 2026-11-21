@@ -270,13 +270,15 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 ## The match harness (T-466)
 
 `apps/game/e2e/modern-match.ts` checks a real match (not the kitchen sink) at every setting's highest level
-(`graphics.applyToAll('ultra')`), on the real GPU, at `--size` (default 2560x1440), in one of five modes:
+(`graphics.applyToAll('ultra')`), on the real GPU, at `--size` (default 2560x1440), in one of six modes:
 
 - `shots` (default maps world_1, iceland, swamp): the manual clock with the scripted shot (`?clock=manual&script=fire`),
   stepped by `match.advance(96)` with a frame between steps. Frames `start`, `projectile` (three steps after the
   projectile appears, then 24 frames) and `explosion` (the first step with an explosion in the effects pool). The shot
-  passes when the projectile is on screen, the pipeline draws more local lights than before the shot, and its 1/30-height box
-  holds pixels above luma 200 (`brightIn`); the explosion when it draws more local lights than before the shot. A storm
+  passes when the projectile is on screen, the pipeline draws more local lights than before the shot, and at least 5 %
+  of its 1/30-height box is brighter than in the `start` frame by more than 40 LSB (`brighterShare`; an absolute luma bar
+  failed swamp's darker look, whose halo is plain in the frame); the explosion when it draws more local lights than before
+  the shot. A storm
   map (swamp, deadcolony) adds `match.strike` beside the bot and four steps (0.38 s: every bolt past its render delay of
   at most 0.25 s, none faded), and passes when bolt segments are drawn. Every map ends with the console check
   (`modern-console.ts`).
@@ -293,10 +295,21 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
   every field item, at all-highest, then after three HUD restarts (restarts 2 and 3 equal restart 1), then over three
   cycles that take every setting to its highest level and back one by one, then all at once up and back (cycles 2 and 3
   equal cycle 1, whose one-time caches are reported, not gated). Console problems are counted per phase.
+- `skyblend` (T-466, rebake entry 7): the world_1 kitchen sink at all-highest (the `sky` levers live there), 30 idle
+  scheduler frames, then `sky.elevationOffset` +20. The page follows `match.rebakeState()` once per frame with no
+  read-back (a read-back per frame stalled the page and the blend, driven by frame time, crossed in two frames) and
+  reads the shown and live sky SH (`match.ambientRead('skySh' | 'skyShLive')`) before the change and once the
+  scheduler is idle again. PASS: shown equals live before and after, the live SH moved, `sky-cube` is a scheduler
+  entry, and the blend spans at least 20 frames and 300 ms.
 - `leaks` (diagnostic): each setting away and back twice from all-classic (`--base ultra`: from all-highest to
   `classic` and back); the counters that changed over the second round trip and the console problems it added.
 - `probe` (diagnostic): all-highest, the page expression in `--before FILE`, one restart, then `--expression FILE`,
-  printed as `PROBE <json>`.
+  printed as `PROBE <json>`; `--sink` opens the kitchen sink on the real clock instead (no settle, no restart).
+
+The memory mode settles on the gated counters only (render objects and uniform groups follow what was drawn: swamp's
+lightning moves them). Two dev-only seam members serve leak hunts: `match.memoryCensus()` (the textures
+`renderer.info` counted since its first call, by kind, name and size; `memoryCensus(name)` gives their creation stacks)
+and `match.ambientRead(which)` / `match.rebakeState()` (the ambient's buffers and the rebake scheduler's state).
 
 Output under `--out`, by default `work/runs/<key>/modern-match/`: `<mode>/<map>/*.png`, `*.json`, `console.json`, one
 `PASS|FAIL` line per check and `PASS|FAIL modern-match summary: ...`. Lifecycle as every harness (T-281). The pure

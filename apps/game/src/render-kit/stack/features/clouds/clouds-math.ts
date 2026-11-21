@@ -348,16 +348,33 @@ export const windTargetInto = (
 
 /** Two-phase weights at `seconds`; a read's jump offset is a hash of its cycle number (vlachos-2010). */
 // spec: docs/modern-rendering/clouds.md#5-wind-and-evolution
-export const twoPhase = (seconds: number, period: number) => {
+export const twoPhase = (seconds: number, period: number) =>
+  twoPhaseInto(seconds, period, {
+    cycleA: 0,
+    cycleB: 0,
+    weightA: 0,
+    weightB: 0
+  });
+
+/** The two phases' state, written in place by {@link twoPhaseInto}. */
+export type TwoPhase = {
+  cycleA: number;
+  cycleB: number;
+  weightA: number;
+  weightB: number;
+};
+
+/** {@link twoPhase} into `out` (the frame path: nothing allocated, T-466); the same numbers. */
+export const twoPhaseInto = (seconds: number, period: number, out: TwoPhase) => {
   const phaseA = wrap(seconds / period, 1);
   const weightA = 1 - Math.abs(2 * phaseA - 1);
 
-  return {
-    cycleA: Math.floor(seconds / period),
-    cycleB: Math.floor(seconds / period + 0.5),
-    weightA,
-    weightB: 1 - weightA
-  };
+  out.cycleA = Math.floor(seconds / period);
+  out.cycleB = Math.floor(seconds / period + 0.5);
+  out.weightA = weightA;
+  out.weightB = 1 - weightA;
+
+  return out;
 };
 
 /** A cycle's jump offset in tile units, from the same hash as the bake. */
