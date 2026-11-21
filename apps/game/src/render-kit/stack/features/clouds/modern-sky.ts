@@ -47,7 +47,11 @@ import {
 const SHARED_OPTS = {};
 
 /** One of the library's lookup-table passes: its pipeline compiles without blocking. */
-type LibraryPass = { readonly compileAsync: () => Promise<unknown> };
+type LibraryPass = {
+  readonly compileAsync: () => Promise<unknown>;
+  /** The pass's target (`TransmittanceLUT`, `MultiScatterLUT`, `SkyViewLUT` each own one). */
+  readonly renderTarget: RenderTarget;
+};
 
 /** The library sky as the port uses it: the members it reads (the library ships loose `any` types). */
 type LibrarySky = {
@@ -57,6 +61,8 @@ type LibrarySky = {
       showSunDisc?: boolean;
     }) => Mesh;
     readonly multiScatterLUT: LibraryPass;
+    /** The library's PMREM; on WebGPU its target is filled by compute and never bound as a render target. */
+    readonly pmrem: { readonly target: null | RenderTarget };
     readonly setSkyLuminanceFactor: (factor: readonly number[]) => void;
     readonly skyViewLUT: LibraryPass;
     readonly transmittanceLUT: LibraryPass;
@@ -99,6 +105,19 @@ const withoutLibraryWarmUp = <T>(renderer: WebGPURenderer, build: () => T) => {
   }
 };
 
+/**
+ * Frees a library target's textures: three r187 frees them on the target's `dispose` only for a target it has
+ * registered (`Textures.js:222-228`), and the library fills some by compute or disposes them before any draw (T-466).
+ */
+const releaseTarget = (renderer: WebGPURenderer, target: null | RenderTarget) => {
+  if (target === null) return;
+  renderer.initRenderTarget(target);
+  target.dispose();
+};
+
+/** Reads a life record's flag afresh (an `await` may have set it since the last read). */
+const isDisposed = (life: { readonly disposed: boolean }) => life.disposed;
+
 /** Every sky warm-up in the page, one after another, so no two `compileAsync` calls overlap (above). */
 let warmUps: Promise<unknown> = Promise.resolve();
 
@@ -106,13 +125,36 @@ let warmUps: Promise<unknown> = Promise.resolve();
  * Compiles the library's three lookup-table passes one at a time, after any other sky's warm-up. A failed compile is
  * dropped: the pass then compiles on its first bake, synchronously, as the cube capture does.
  */
-const warmUp = (sky: LibrarySky) => {
+const warmUp = (
+  renderer: WebGPURenderer,
+  sky: LibrarySky,
+  life: { readonly disposed: boolean }
+) => {
   const { multiScatterLUT, skyViewLUT, transmittanceLUT } = sky.baker;
   const next = warmUps.then(async () => {
     for (const pass of [transmittanceLUT, multiScatterLUT, skyViewLUT]) {
+      // A sky disposed while its warm-up waited in the queue compiles nothing: a compile of a disposed pass left a
+      // render object of its freed material behind, one `SkyViewLUT` per short-lived Clouds level (T-466).
+      if (life.disposed) return;
+
+      const outer = renderer.getRenderTarget();
+
       await Promise.resolve()
         .then(() => pass.compileAsync())
         .catch(() => undefined);
+      // r187 `_finishPreCompile` restores the render target that was current when the compile began: the library's
+      // table, set by its `compileIntoTarget` for the compile. A compile that finishes between frames left it current,
+      // so the next frame's output drew into the table (and remade a disposed one, T-466): the target is put back.
+      if (renderer.getRenderTarget() === pass.renderTarget)
+        renderer.setRenderTarget(outer);
+      // A compile that finished after the sky's `dispose` made its target, and the tables it samples (the sky view
+      // reads the transmittance and multi-scattering tables), again: all three are freed again (T-466).
+      if (isDisposed(life)) {
+        for (const table of [transmittanceLUT, multiScatterLUT, skyViewLUT])
+          releaseTarget(renderer, table.renderTarget);
+
+        return;
+      }
     }
   });
 
@@ -326,7 +368,7 @@ export const createModernSky = ({
   aim(missionToSun[0], missionToSun[1], missionToSun[2]);
 
   const ready = (async () => {
-    await warmUp(sky);
+    await warmUp(renderer, sky, life);
 
     if (life.disposed) return;
 
@@ -352,6 +394,23 @@ export const createModernSky = ({
     dispose: () => {
       life.disposed = true;
       mesh.removeFromParent();
+
+      // `SkyPmrem.dispose` disposes its render target, and three r187 frees a target's textures on that event only
+      // for a target it has registered (`Textures.js:222-228`; a render-target texture has no `dispose` listener of its
+      // own, `:489`). The library fills its PMREM by compute and never binds the target, so its texture stayed, one
+      // 16x16 cube per Clouds rebuild (T-466 memory oracle): the target is registered, then disposed again.
+      // The tables' targets the same way: a sky disposed before its first bake never bound them (T-466).
+      const { multiScatterLUT, skyViewLUT, transmittanceLUT } = sky.baker;
+      const targets = [
+        sky.baker.pmrem.target,
+        transmittanceLUT.renderTarget,
+        multiScatterLUT.renderTarget,
+        skyViewLUT.renderTarget
+      ];
+
+      // Registered before the library's `dispose` (which disposes each target), so that event frees the textures,
+      // including one the scene pass made by sampling a table the library had not drawn yet.
+      for (const target of targets) if (target !== null) renderer.initRenderTarget(target);
       sky.dispose();
     },
     /**

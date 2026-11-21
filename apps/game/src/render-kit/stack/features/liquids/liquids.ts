@@ -178,8 +178,11 @@ const createInstance = (
   });
   let baked = false;
   let frames = 0;
-  let seconds = 0;
-  let lastNow = -1;
+  // The water's clock (`[0]`, seconds) and the last frame's time (`[1]`, -1 before the first) in typed-array cells: a
+  // double stored in a closure variable is a new heap number per frame (T-466).
+  const clock = new Float64Array([0, -1]);
+  /** The colour lever strings last parsed. */
+  const parsed = { acidTint: '', scatter: '' };
   let stepsRun = 0;
   let stampsTaken = 0;
   const colour: [number, number, number] = [0, 0, 0];
@@ -194,35 +197,42 @@ const createInstance = (
       tuning.absorptionG,
       tuning.absorptionB
     );
-    hexColour(tuning.scatter, colour);
-    u.scatter.value.set(colour[0], colour[1], colour[2]);
-    hexColour(tuning.acidTint, colour);
-    u.acidTint.value.set(colour[0], colour[1], colour[2]);
-    u.acidAbsorption.value = tuning.acidAbsorption;
-    u.acidGlow.value = tuning.acidGlow;
-    u.acidViscosity.value = tuning.acidViscosity;
-    u.causticDepth.value = tuning.causticDepth;
-    u.causticStrength.value = tuning.causticStrength;
-    u.foamCore.value = tuning.foamCore;
-    u.foamEdge.value = tuning.foamEdge;
-    u.foamScale.value = tuning.foamScale;
-    u.foamShallowDepth.value = tuning.foamShallowDepth;
-    u.foamShoreBand.value = tuning.foamShoreBand;
-    u.foamShoreSpacing.value = tuning.foamShoreSpacing;
-    u.foamStrength.value = tuning.foamStrength;
-    u.heightScale.value = tuning.heightScale;
-    u.lavaCrust.value = tuning.lavaCrust;
-    u.lavaFlow.value = tuning.lavaFlow;
-    u.lavaGlow.value = tuning.lavaGlow;
-    u.lavaScale.value = tuning.lavaScale;
-    u.lowSlope.value = tuning.lowSlope;
-    u.phaseG.value = tuning.phaseG;
-    u.refractionScale.value = tuning.refractionScale;
-    u.roughnessBase.value = tuning.roughnessBase;
-    u.shoreFade.value = tuning.shoreFade;
-    u.time.value = seconds;
-    u.windCos.value = Math.cos(tuning.windAngle);
-    u.windSin.value = Math.sin(tuning.windAngle);
+    // The colour levers are strings: parsed only when they change (a parse made strings every frame, T-466).
+    if (tuning.scatter !== parsed.scatter) {
+      parsed.scatter = tuning.scatter;
+      hexColour(tuning.scatter, colour);
+      u.scatter.value.set(colour[0], colour[1], colour[2]);
+    }
+    if (tuning.acidTint !== parsed.acidTint) {
+      parsed.acidTint = tuning.acidTint;
+      hexColour(tuning.acidTint, colour);
+      u.acidTint.value.set(colour[0], colour[1], colour[2]);
+    }
+    setIfChanged(u.acidAbsorption, tuning.acidAbsorption);
+    setIfChanged(u.acidGlow, tuning.acidGlow);
+    setIfChanged(u.acidViscosity, tuning.acidViscosity);
+    setIfChanged(u.causticDepth, tuning.causticDepth);
+    setIfChanged(u.causticStrength, tuning.causticStrength);
+    setIfChanged(u.foamCore, tuning.foamCore);
+    setIfChanged(u.foamEdge, tuning.foamEdge);
+    setIfChanged(u.foamScale, tuning.foamScale);
+    setIfChanged(u.foamShallowDepth, tuning.foamShallowDepth);
+    setIfChanged(u.foamShoreBand, tuning.foamShoreBand);
+    setIfChanged(u.foamShoreSpacing, tuning.foamShoreSpacing);
+    setIfChanged(u.foamStrength, tuning.foamStrength);
+    setIfChanged(u.heightScale, tuning.heightScale);
+    setIfChanged(u.lavaCrust, tuning.lavaCrust);
+    setIfChanged(u.lavaFlow, tuning.lavaFlow);
+    setIfChanged(u.lavaGlow, tuning.lavaGlow);
+    setIfChanged(u.lavaScale, tuning.lavaScale);
+    setIfChanged(u.lowSlope, tuning.lowSlope);
+    setIfChanged(u.phaseG, tuning.phaseG);
+    setIfChanged(u.refractionScale, tuning.refractionScale);
+    setIfChanged(u.roughnessBase, tuning.roughnessBase);
+    setIfChanged(u.shoreFade, tuning.shoreFade);
+    u.time.value = clock[0] ?? 0;
+    setIfChanged(u.windCos, Math.cos(tuning.windAngle));
+    setIfChanged(u.windSin, Math.sin(tuning.windAngle));
     // The real-time sun: toward the light, its colour times intensity; the ambient and fallback sky follow it.
     u.sunDirection.value.copy(sun.position).normalize();
     u.sunColour.value
@@ -283,7 +293,7 @@ const createInstance = (
         ripples === undefined
           ? null
           : { size: ripples.size, stamps: stampsTaken, steps: stepsRun },
-      seconds,
+      seconds: clock[0] ?? 0,
       surfaces: parts.map((part) => ({
         kind: part.surface.kind,
         modern: part.hook !== undefined,
@@ -304,13 +314,17 @@ const createInstance = (
     /** The once-a-frame work, before the scene pass: the bake, the spectrum, the cascades, the ripples, the uniforms. */
     frame: () => {
       const now = performance.now();
+      const lastNow = clock[1] ?? -1;
       const dt =
         lastNow < 0
           ? 0
           : Math.min((now - lastNow) / 1000, 0.25) * liquidTuning.timeScale;
 
-      lastNow = now;
-      seconds += dt;
+      const seconds = (clock[0] ?? 0) + dt;
+
+      clock[1] = now;
+      clock[0] = seconds;
+
       frames += 1;
       writeUniforms(dt);
       if (!baked) {
@@ -352,6 +366,11 @@ const createInstance = (
         strength * liquidTuning.rippleStrength
       ) ?? false
   };
+};
+
+/** Writes a float uniform only when its value changes (T-466: a store is a heap number per frame, T-340). */
+const setIfChanged = (node: { value: number }, value: number) => {
+  if (node.value !== value) node.value = value;
 };
 
 /**

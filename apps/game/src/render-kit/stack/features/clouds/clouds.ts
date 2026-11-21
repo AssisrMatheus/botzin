@@ -46,7 +46,8 @@ import {
   easeWindInto,
   jumpOffset,
   smoothstep,
-  twoPhase,
+  type TwoPhase,
+  twoPhaseInto,
   windTargetInto,
   wrap
 } from './clouds-math.ts';
@@ -123,6 +124,11 @@ export const DEFAULT_SKY_HOST: SkyHost = {
     direction: [0.39, 0.68, -0.42]
   },
   sky: { fogVolumes: [], visibleDistance: 500 }
+};
+
+/** Writes a float uniform only when its value changes (T-466: a store is a heap number per frame, T-340). */
+const setIfChanged = (node: { value: number }, value: number) => {
+  if (node.value !== value) node.value = value;
 };
 
 /** The toward-sun vector of a Torque travel direction (scene-lighting.ts: `sun.position = (-x, -z, y)`). */
@@ -235,7 +241,11 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
   const classicBox = classic?.box ?? true;
   const classicClouds = classic?.clouds ?? true;
   let current = params;
-  let lastSeconds = Number.NaN;
+  // The last frame's clock (NaN: none yet) in a typed-array cell: a double stored in a closure variable is a new heap
+  // number per frame (T-466, `docs/research/hud-allocation.md`).
+  const clockCell = new Float64Array([Number.NaN]);
+  /** The evolution's two phases, written in place each frame. */
+  const phases: TwoPhase = { cycleA: 0, cycleB: 0, weightA: 0, weightB: 0 };
   let frame = 0;
   let bakes = 0;
   let cycleA = Number.NaN;
@@ -462,18 +472,19 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     },
     /** Once per frame, before the render: sun, bake, wind, evolution, bans, the dome at the camera, one cube face. */
     frame: (state: Readonly<SkyFrame>) => {
+      const lastSeconds = clockCell[0] ?? Number.NaN;
       const dt = Number.isNaN(lastSeconds)
         ? 0
         : Math.min(Math.max(state.seconds - lastSeconds, 0), 0.25);
 
-      lastSeconds = state.seconds;
+      clockCell[0] = state.seconds;
       frame += 1;
       toSun.copy(sun.position).normalize();
       sky.frame(toSun, skyLookParams.turbidity);
       writeLevers();
       bakeIfChanged();
       u.toSun.value.copy(toSun);
-      u.shadowFade.value = smoothstep(0, 0.087, toSun.y);
+      setIfChanged(u.shadowFade, smoothstep(0, 0.087, toSun.y));
 
       // The drift eases toward the gameplay wind and is integrated, never recomputed (clouds.md section 5).
       windTargetInto(
@@ -496,7 +507,7 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       );
       u.wind.value.set(offset[0], offset[1]);
 
-      const phases = twoPhase(state.seconds, cloudsTuning.evolvePeriod);
+      twoPhaseInto(state.seconds, cloudsTuning.evolvePeriod, phases);
 
       u.weightA.value = phases.weightA;
 
@@ -518,12 +529,14 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       skyBansInto(host.sky, camera.position, bans);
       const box = skyBox(host.sky.visibleDistance);
 
-      u.banLower.value = bans.lower;
-      u.banUpper.value = bans.upper;
-      u.alphaLower.value = bans.alphaLower;
-      u.alphaUpper.value = bans.alphaUpper;
-      u.boxHalf.value = box.half;
-      u.sphereHeight.value = box.sphereHeight;
+      // Each value is written only on a change: a double stored into a uniform's tagged `value` is a new heap number
+      // (T-340), and these stay the same while the camera's height does (T-466).
+      setIfChanged(u.banLower, bans.lower);
+      setIfChanged(u.banUpper, bans.upper);
+      setIfChanged(u.alphaLower, bans.alphaLower);
+      setIfChanged(u.alphaUpper, bans.alphaUpper);
+      setIfChanged(u.boxHalf, box.half);
+      setIfChanged(u.sphereHeight, box.sphereHeight);
 
       dome.mesh.position.copy(camera.position);
       // Inside the far plane (the maps' is the sky's visible distance, 500 m on world_1): the depth test still lets
@@ -534,10 +547,12 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
       renderer.getDrawingBufferSize(size);
       const fov = perspective.fov ?? 55;
 
-      u.pixelAngle.value =
-        (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(size.y, 1);
-      u.texelMetres.value = TILE_METRES / current.mapSize;
-      u.tile.value = TILE_METRES;
+      setIfChanged(
+        u.pixelAngle,
+        (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(size.y, 1)
+      );
+      setIfChanged(u.texelMetres, TILE_METRES / current.mapSize);
+      setIfChanged(u.tile, TILE_METRES);
 
       skyMaps?.frame(renderer, camera.position);
       pixelMarch?.frame(renderer, camera, size);

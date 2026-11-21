@@ -5,6 +5,7 @@ import type { Image } from './map-capture.ts';
 
 import {
   boxDifference,
+  brighterShare,
   brightIn,
   clampBox,
   countersDiffer,
@@ -93,5 +94,14 @@ describe('the match harness measures', () => {
 
     expect(owned).toEqual({ geometries: 9, textures: 3 });
     expect(countersDiffer({ geometries: 9, textures: 3 }, { geometries: 10, textures: 3 })).toEqual(['geometries 9 -> 10']);
+  });
+
+  test('a glow is the share of pixels brighter than before by more than the level', () => {
+    const before = flat(10, 10, [40, 40, 60]);
+    const after = flat(10, 10, [40, 40, 60]);
+
+    paint(after, { x0: 0, x1: 5, y0: 0, y1: 2 }, [140, 140, 200]);
+    expect(brighterShare(before, after, { x0: 0, x1: 10, y0: 0, y1: 10 })).toBeCloseTo(0.1, 6);
+    expect(brighterShare(before, before, { x0: 0, x1: 10, y0: 0, y1: 10 })).toBe(0);
   });
 });

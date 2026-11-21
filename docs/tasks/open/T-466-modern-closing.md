@@ -23,10 +23,10 @@ cycles return to their baseline, and the handoff's known issues are decided.
 - [x] All-highest match on world_1, iceland (rain), swamp (lightning): loads, shot, projectile glow, explosion light,
   0 console problems; motion vectors on a moving bot, no ghost trail under TRAA
 - [x] Allocation profile of the all-highest canvas path, cheap sites fixed, residue reported
-- [ ] Restart memory: restarts PASS; settings cycles still grow from Liquids and Clouds (outside this worktree's
-  write scope, reported below with the fix)
+- [x] Restart memory: restarts and three settings cycles return every owned counter on world_1, swamp and iceland
+  (part 2)
 - [x] Known issues: GI rebake budget (ADR 0056), `STATIC_SUN_SHADOW_BUILT` (recorded, not flipped), sky precompile
-  (gone); sky rebake entry blocked by write scope
+  (gone), sky rebake entry 7 with a blend (part 2)
 
 ## Notes / evidence
 
@@ -132,3 +132,58 @@ storage buffers 1 to 32 (90 MB, mostly the above), textures 56 to 74.
 - **Unverified:** the GTAO/SSAO owner of the anti-aliasing leftover (`HYPOTHESIS`); the Liquids and Clouds fixes (not
   applied); iceland and swamp memory (world_1 only); the ADR 0056 rebake dip under a `sky` lever change; the match
   harness's `leaks` and `probe` modes are diagnostics with no oracle of their own.
+
+### Attempt 1, part 2 (re-architect, 2026-11-21)
+
+Tree `modern/fix-a` from `ec97b6e4` (the look agent's final work merged; the write fence lifted). Real GPU
+`nvidia/ampere`, muted, ports 4371/4372; every session and server closed.
+
+- **Item 4, memory: FIXED.** `--mode memory`, three restarts and three cycles of every setting (each up and back, then
+  all at once), 15/15 on world_1 (key `ec97b6e4-b171cb2d68cdffe3`) and 30/30 on swamp and iceland. Owners found with
+  `--mode leaks`, a WebGPU-level capture and the new `match.memoryCensus()`:
+  - Liquids: `fft`, `foamField` and the ripple `heights` storage buffers (29 MB per round trip) now disposed.
+  - Clouds: the SH's coefficient buffer; the library's PMREM and its three tables, registered before `sky.dispose()`
+    (r187 frees a target's textures only for a target it has registered, and the library fills its PMREM by compute and
+    may dispose a table it never drew); the warm-up compiles nothing for a disposed sky and frees the tables again after a
+    late compile; r187 `_finishPreCompile` left the library's table as the renderer's target after an async compile, so
+    a frame's output was drawn into it: `warmUp` restores the target.
+  - The anti-aliasing leftover: refuted the SSAO hypothesis. An AA change rebuilds the Clouds (Ultra keeps history
+    under the temporal resolve); the leftover was the same PMREM and SH, gone with the Clouds fixes.
+  - The look agent's code added no leak; it added a per-frame allocation in the all-classic match (`syncActiveLook`'s
+    `for...in` and keyed reads; the hemisphere intensity store), fixed.
+  - The memory mode now settles on the gated counters (swamp's lightning moves render objects and uniform groups).
+
+  | world_1 (owned counters) | all-classic, first start | all-highest, restart 1 | restart 3 | after cycle 3 | all-classic after cycle 1 | after cycle 3 |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | geometries | 49 | 95 | 95 | 95 | 69 | 69 |
+  | textures (MB) | 56 (137.0) | 144 (884.3) | 144 (884.3) | 144 (884.3) | 68 (137.5) | 68 (137.5) |
+  | render targets | 14 | 55 | 55 | 55 | 14 | 14 |
+  | storage buffers (MB) | 1 (0.15) | 102 (118.6) | 102 (118.6) | 102 (118.6) | 22 (2.3) | 22 (2.3) |
+  | live listeners, scene children | 15, 19 | 15, 49 | 15, 49 | 15, 49 | 15, 19 | 15, 19 |
+
+  The first start differs from every later all-classic reading by first use only: the effects' 22 storage buffers exist
+  from the start (`effects.storageBuffers` 22 throughout) and get GPU memory at their first draw; the HUD radar and wind
+  targets likewise.
+- **Item 2 (part 1's blocked part), sky rebake: FIXED.** Rebake entry 7 (`sky-cube`, `ambient.ts`): the materials read a
+  shown copy of the sky SH that the entry crosses to the clouds' live projection over `rebake.blendMs`; its kernels
+  compile when built. Oracle `--mode skyblend` (the world_1 sink, `sky.elevationOffset` +20): 55 and 53 frames over 604
+  and 609 ms, shown equal to live before and after; a mid-blend read-back is not taken (it stalled the page).
+- **Item 3, allocation: FIXED.** All-highest, real clock (`--settings ultra`), port-own leaves 2611 to 1570 B/frame (part
+  1 began at 7861): local-lights pool 581 to 100 (selection over the preallocated scratch, no closures), particles 480 to
+  32, Clouds 485 to 395, Liquids 159 to 189 (sampling noise; the colour parse and constant uniform stores are gone). The
+  page total stays about 517 KB/frame (three.js r187's own render and compute work). Key `ec97b6e4-83dd6bb5533d7827`.
+- **Item 4, harness: FIXED.** `e2e/modern.ts` judges a level with the frame cap on (`low`: 30 fps) by its rate, in
+  `--mixes` and in `--settings`. The shots check judges the glow against the frame before the shot (swamp's darker
+  look peaked at luma 181).
+- **Final runs:** Classic `10/10` (key `ec97b6e4-12c48aefe9ddb558`); default e2e: allocation gate PASS, only `[dev] camera:
+  port-ref.png` fails (environment: no `work/t-08x` folders here), key `ec97b6e4-b171cb2d68cdffe3`; `modern-match`
+  shots 13/13 (`ec97b6e4-3c86b1717ac4d396`), motion 3/3 and skyblend 2/2 (`ec97b6e4-1313d52125a3d3b4`; behind the bot
+  0.00 % off by > 24 LSB, blend 53 frames over 602 ms); `e2e/modern.ts` on the four sinks at `low`, `medium` and `ultra`
+  with the shadow guard, 28/28, 0 console errors, `low` within 5 % of its 30 fps cap (`ec97b6e4-3c86b1717ac4d396`,
+  `ec97b6e4-1313d52125a3d3b4`). Keys move with the docs written after each run (the diff is part of the key). Unit: 1671 pass in `src/render-kit/stack`, `src/scenes/match` and the
+  harness's pure tests; graphics-presets 31 pass; `tsc` clean; ESLint clean on every edited file (five files edited by
+  others carry lint errors: `additive-pass.ts`, `emissive-output.ts`, `emissive-decisions.json`, `water-reference.test.ts`,
+  `world-fog-layers-node.ts`); doc-links PASS.
+- **Unverified:** the skyblend oracle does not read the in-between SH (the entry's `mix` is the evidence); the ADR 0056
+  dip timed under Claude in Chrome; the 32x32 MultiScatter and transmittance fixes are proven by the census and the
+  memory runs, not by a mutation.

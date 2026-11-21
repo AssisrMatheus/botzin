@@ -116,9 +116,11 @@ export const createSkySh = (cube: CubeTexture) => {
   return {
     /** The nine coefficients as a storage buffer node (`skySH`). */
     coefficients,
-    /** Frees the compute. */
+    /** Frees the compute and the coefficient buffer. */
     dispose: () => {
       project.dispose();
+      // r187 frees a storage buffer only on its attribute's own `dispose`: one buffer per Clouds rebuild stayed (T-466).
+      coefficients.value.dispose();
     },
     /** Projects the cube now. */
     run: (renderer: WebGPURenderer) => {

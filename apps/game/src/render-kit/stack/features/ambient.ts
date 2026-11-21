@@ -24,6 +24,9 @@ import {
   diffuseColor,
   dot,
   float,
+  Fn,
+  instancedArray,
+  instanceIndex,
   max,
   min,
   mix,
@@ -39,6 +42,7 @@ import {
 import {
   Box3,
   type Camera,
+  type ComputeNode,
   type Node,
   type NodeFrame,
   NodeUpdateType,
@@ -419,6 +423,102 @@ export const createAmbient = (context: AmbientContext) => {
 
   scheduler.register(skyAmbientEntry);
 
+  // Entry 7 (T-466): the Modern sky's SH, blended. T-460's clouds re-project `skySH` after each sky bake, and the
+  // materials read it live, so a sky lever's change reached the ambient in one frame. The materials now read
+  // `skyShShown`; a new projection is a `SkyLook` event, and the entry crosses `skyShShown` from what was shown to the
+  // live `skySH` over `rebake.blendMs` (ADR 0028 Decision 7). Both copies are made once for the controller's life.
+  // spec: docs/modern-rendering/lighting-rebakes.md#ambient-as-built-t-458
+  // The names are WGSL identifiers (a storage buffer's name becomes its struct's).
+  const skyShShown = instancedArray(9, 'vec4').setName('ambientSkySh');
+  const skyShPrevious = instancedArray(9, 'vec4').setName(
+    'ambientSkyShPrevious'
+  );
+  const skyShT = uniform(1);
+  /** The kernels over the live `skySH` they were built for (a Clouds rebuild publishes a new buffer). */
+  let skyShKernels:
+    | undefined
+    | {
+        readonly blend: ComputeNode;
+        readonly keep: ComputeNode;
+        readonly live: object;
+      };
+  /** The live `skySH` has not been projected since its Clouds were built: its first projection is shown at once. */
+  let skyShFresh = true;
+
+  /** The kernels for the live `skySH` now, or `undefined` without the Modern sky. */
+  const skyShKernelsNow = () => {
+    const live = context.input('skySH');
+
+    if (live instanceof Error) return undefined;
+    if (skyShKernels?.live === live) return skyShKernels;
+    skyShKernels?.keep.dispose();
+    skyShKernels?.blend.dispose();
+    skyShFresh = true;
+
+    const target = live as unknown as {
+      readonly element: (index: Node<'uint'>) => Node<'vec4'>;
+    };
+
+    skyShKernels = {
+      blend: Fn(() => {
+        skyShShown
+          .element(instanceIndex)
+          .assign(
+            mix(
+              skyShPrevious.element(instanceIndex),
+              target.element(instanceIndex),
+              skyShT
+            )
+          );
+      })()
+        .compute(9)
+        .setName('ambient: sky sh blend'),
+      keep: Fn(() => {
+        skyShPrevious
+          .element(instanceIndex)
+          .assign(skyShShown.element(instanceIndex));
+      })()
+        .compute(9)
+        .setName('ambient: sky sh keep'),
+      live
+    };
+    // Both pipelines compile now, at a frame boundary, not on a blend's first frame (a compile there stalled the frame
+    // and the blend, driven by frame time, crossed in two frames): `keep` copies shown to previous and a blend at
+    // `t = 0` writes `previous` back, so nothing shown changes.
+    skyShT.value = 0;
+    void renderer.compute(skyShKernels.keep);
+    void renderer.compute(skyShKernels.blend);
+
+    return skyShKernels;
+  };
+
+  /** Entry 7: the sky SH the materials read (GPU, no chunks: the clouds project it). */
+  const skyCubeEntry: RebakeEntry = {
+    /** Keeps what is shown as the previous value. */
+    beginBlend: () => {
+      const kernels = skyShKernelsNow();
+
+      if (kernels !== undefined) void renderer.compute(kernels.keep);
+    },
+    /** Shows the blend at parameter `t`. */
+    blend: (t) => {
+      const kernels = skyShKernelsNow();
+
+      if (kernels === undefined) return;
+      skyShT.value = t;
+      void renderer.compute(kernels.blend);
+    },
+    /** The chunk count of a bake: none, the clouds project the SH. */
+    chunks: () => 0,
+    id: 'sky-cube',
+    /** Runs one chunk. */
+    runChunk: () => undefined,
+    /** Nothing to stage: the live `skySH` is the target. */
+    stage: () => undefined
+  };
+
+  scheduler.register(skyCubeEntry);
+
   /** Entry 11: the static sun shadow (GPU, 4096-texel chunks). */
   const sunEntry: RebakeEntry = {
     /** Keeps what is shown as the previous value. */
@@ -517,7 +617,8 @@ export const createAmbient = (context: AmbientContext) => {
     const skySh = context.input('skySH');
 
     if (!(skySh instanceof Error)) {
-      const buffer = skySh as unknown as {
+      // The shown copy, which entry 7 crosses to the live `skySH` after each projection (T-466: no pop).
+      const buffer = skyShShown as unknown as {
         readonly element: (index: number) => Node<'vec4'>;
       };
       /** Irradiance of the sky's SH at a unit direction (folded on the fly). */
@@ -1083,7 +1184,18 @@ export const createAmbient = (context: AmbientContext) => {
 
     const skyShRuns = context.skyShRuns?.() ?? 0;
 
-    if (skyShRuns !== seen.skyShRuns) mask |= LightingInput.SkyLook;
+    if (skyShRuns !== seen.skyShRuns) {
+      mask |= LightingInput.SkyLook;
+      // A new Clouds' first projection is shown at once (a level change shows its result with no blend, ADR 0028);
+      // later ones cross over through entry 7.
+      const kernels = skyShKernelsNow();
+
+      if (skyShFresh && kernels !== undefined) {
+        skyCubeEntry.beginBlend();
+        skyCubeEntry.blend(1);
+        skyShFresh = false;
+      }
+    }
 
     seen.skyShRuns = skyShRuns;
     seen.sun.copy(sun);
@@ -1184,6 +1296,11 @@ export const createAmbient = (context: AmbientContext) => {
       bounceNode = undefined;
       for (const item of retired) item.dispose();
       retired = [];
+      skyShKernels?.keep.dispose();
+      skyShKernels?.blend.dispose();
+      skyShKernels = undefined;
+      skyShShown.value.dispose();
+      skyShPrevious.value.dispose();
     },
     /** Once a frame, before the render: frees retired pieces, turns lighting changes into events, runs the bakes. */
     frame: () => {
@@ -1234,19 +1351,31 @@ export const createAmbient = (context: AmbientContext) => {
       probes.ownedResources(),
     /** The probe GI controller (T-464): its check and description read it. */
     probes,
-    /** Development and debug builds: reads a bake's result back (the frame check). */
-    read: async (which: 'sky' | 'sun' | 'sunTarget') => {
+    /**
+     * Development and debug builds: reads a bake's result back (the frame check); `skySh` is the sky SH the materials
+     * read (entry 7's shown copy) and `skyShLive` the clouds' own projection (T-466).
+     */
+    read: async (which: 'sky' | 'skySh' | 'skyShLive' | 'sun' | 'sunTarget') => {
+      const live = context.input('skySH');
       const attribute =
         which === 'sky'
           ? skyBake?.result
           : which === 'sun'
             ? sunBake?.display
-            : sunBake?.target;
+            : which === 'sunTarget'
+              ? sunBake?.target
+              : which === 'skySh'
+                ? skyShShown.value
+                : live instanceof Error
+                  ? undefined
+                  : (live as unknown as { readonly value: typeof skyShShown.value }).value;
 
       if (attribute === undefined) return undefined;
 
       return new Float32Array(await renderer.getArrayBufferAsync(attribute));
     },
+    /** The rebake scheduler's state now (`idle`, `debouncing`, `baking`, `blending`), cheap enough to read per frame. */
+    rebakeState: () => scheduler.state(),
     /** The rebake levers' live record. */
     rebakeTuning: (): Readonly<RebakeTuning> => rebakeTuning,
     /** Development and debug builds: the BVH's CPU any-hit and the grids, for the CPU parity check. */

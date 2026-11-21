@@ -524,9 +524,20 @@ const runMixes = async (
       perf.pipeline as null | undefined | { resolve?: ResolveRecord }
     )?.resolve;
     const trace = resolve?.resolution.trace;
-    const capped = mixSettings.limitFps === true;
+    // The frame cap the page resolved, not only the mix's own keys: a level turns it on too (`low` caps at 30, T-456),
+    // and judging such a mix as uncapped left a standing FAIL (T-466).
+    const resolvedCap =
+      (await browser.evaluate<{ limitFps: unknown; targetFps: unknown }>(
+        "({ limitFps: window.botzin.graphics.get('limitFps'), targetFps: window.botzin.graphics.get('targetFps') })"
+      )) ?? { limitFps: undefined, targetFps: undefined };
+    const capped =
+      mixSettings.limitFps === true || resolvedCap.limitFps === true;
     const cap =
-      typeof mixSettings.targetFps === 'number' ? mixSettings.targetFps : 60;
+      typeof mixSettings.targetFps === 'number'
+        ? mixSettings.targetFps
+        : typeof resolvedCap.targetFps === 'number'
+          ? resolvedCap.targetFps
+          : 60;
     // A capped mix is judged by its rate: the Inspector resolves no timestamps on the skipped callbacks.
     const measured = capped
       ? Math.abs((fps?.mean ?? 0) - cap) <= 0.05 * cap
@@ -809,14 +820,32 @@ const runScene = async (
       );
     }
 
-    const missing = perfComplete(perf);
     const fps = perf.fps as undefined | { mean?: number };
     const gpu = perf.gpu as undefined | { frameMs?: { mean?: number } };
+    // A level with the frame cap on (`low`: 30 fps, T-456) is judged by its rate, as a capped mix is: the Inspector
+    // resolves no timestamps on the skipped callbacks, so its GPU record may be short (T-466).
+    const cap =
+      (await browser.evaluate<{ limitFps: unknown; targetFps: unknown }>(
+        "({ limitFps: window.botzin.graphics.get('limitFps'), targetFps: window.botzin.graphics.get('targetFps') })"
+      )) ?? { limitFps: undefined, targetFps: undefined };
+    const cappedAt =
+      cap.limitFps === true && typeof cap.targetFps === 'number'
+        ? cap.targetFps
+        : undefined;
+    const missing = [
+      ...perfComplete(perf).filter(
+        (entry) => cappedAt === undefined || !entry.startsWith('gpu')
+      ),
+      ...(cappedAt === undefined ||
+      Math.abs((fps?.mean ?? 0) - cappedAt) <= 0.05 * cappedAt
+        ? []
+        : [`fps ${String(fps?.mean)} not within 5% of the cap ${String(cappedAt)}`])
+    ];
 
     results.push({
       detail:
         missing.length === 0
-          ? `fps ${String(fps?.mean?.toFixed(1))}, gpu ${String(gpu?.frameMs?.mean?.toFixed(2))} ms`
+          ? `fps ${String(fps?.mean?.toFixed(1))}${cappedAt === undefined ? '' : ` (capped at ${String(cappedAt)})`}, gpu ${String(gpu?.frameMs?.mean?.toFixed(2))} ms`
           : `missing ${missing.join(', ')}`,
       item: `${label}: perf snapshot complete`,
       ok: missing.length === 0

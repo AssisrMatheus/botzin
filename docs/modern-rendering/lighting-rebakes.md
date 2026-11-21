@@ -230,7 +230,14 @@ shadow, GPU: 4,096-texel chunks into the target buffer, `previous = display` at 
 - **Scheduler.** As specified, plus D4: a start forced by `maxWaitMs` is not cancelled. The budget's chunk estimate is
   calibrated from the load bake's wall time to `onSubmittedWorkDone`. The load bake and a level change run every chunk
   at once (`runNow`) and show the result with no blend.
-- **Not built:** entries 1-7, 9, 10, 12, 14-16 (their phases; 13 is T-464's, below); the sky block source; production builds carry no levers,
+- **Entry 7 (`sky-cube`, T-466).** The Modern sky's SH: T-460's clouds re-project `skySH` after each sky bake, and the
+  materials read it live, so a `sky` lever's change reached the ambient in one frame. `features/ambient.ts` keeps a shown
+  and a previous copy (nine `vec4` each, made once); the materials read the shown one. A new projection is a `SkyLook`
+  event; the entry has no chunks (the clouds project), `beginBlend` copies shown to previous and `blend( t )` writes
+  `mix( previous, skySH, t )` by one 9-thread compute. A new Clouds instance's first projection is shown at once.
+  Oracle: `e2e/modern-match.ts --mode skyblend` (the world_1 sink, `sky.elevationOffset` +20: the shown SH starts and
+  ends equal to the live one and the blend spans at least 20 frames and 300 ms; measured 55 frames, 605 ms).
+- **Not built:** entries 1-6, 9, 10, 12, 14-16 (their phases; 13 is T-464's, below); the sky block source; production builds carry no levers,
   and the scheduler runs on the source defaults there.
 
 ## Probe GI as built (T-464)

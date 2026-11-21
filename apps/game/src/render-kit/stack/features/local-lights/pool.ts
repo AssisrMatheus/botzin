@@ -198,36 +198,99 @@ export type StaticEmitter = Readonly<{
 export const staticBudgetOf = (maxLocal: number, share: number) =>
   Math.max(0, Math.min(MAX_STATIC_LIGHTS, Math.round(maxLocal * share)));
 
-/** Scratch of {@link selectLights}: made once, sized for every list. */
+/** The lists {@link keepBest} reads: the strike flashes, the other event submissions, the static emitters. */
+const FLASH_LIST = 0;
+const EVENT_LIST = 1;
+const STATIC_LIST = 2;
+
+/**
+ * Scratch of {@link selectLights}: made once, sized for every list. It also holds the call's inputs, so the selection
+ * reads them through one object and no closure is made per call (T-466: the closures were about 0.6 KB a frame).
+ */
 export const createSelectionScratch = () => ({
+  data: new Float32Array(0),
+  eye: [0, 0, 0] as readonly [number, number, number],
   index: new Int32Array(Math.max(SUBMISSION_CAPACITY, MAX_STATIC_LIGHTS * 8)),
-  score: new Float64Array(Math.max(SUBMISSION_CAPACITY, MAX_STATIC_LIGHTS * 8))
+  kinds: new Uint8Array(0),
+  lightning: 0,
+  score: new Float64Array(Math.max(SUBMISSION_CAPACITY, MAX_STATIC_LIGHTS * 8)),
+  statics: [] as readonly StaticEmitter[]
 });
 
 /** The scratch type. */
 export type SelectionScratch = ReturnType<typeof createSelectionScratch>;
 
+/** Whether `entry` of `list` is a candidate. */
+const accepts = (scratch: SelectionScratch, list: number, entry: number) =>
+  list === STATIC_LIST ||
+  (list === FLASH_LIST) === (scratch.kinds[entry] === scratch.lightning);
+
+/** A submission's rank: its kind's (an explosion beats any projectile). */
+const submissionRank = (scratch: SelectionScratch, entry: number) =>
+  RANK[LIGHT_KINDS[scratch.kinds[entry] ?? 0] ?? 'item'];
+
+/** A submission's score: {@link lightScore} at its squared distance to the eye. */
+const submissionScore = (scratch: SelectionScratch, entry: number) => {
+  const { data, eye } = scratch;
+  const at = entry * FLOATS_PER_SUBMISSION;
+  const dx = (data[at] ?? 0) - eye[0];
+  const dy = (data[at + 1] ?? 0) - eye[1];
+  const dz = (data[at + 2] ?? 0) - eye[2];
+
+  return lightScore(
+    data[at + 7] ?? 0,
+    data[at + 4] ?? 0,
+    data[at + 5] ?? 0,
+    data[at + 6] ?? 0,
+    data[at + 3] ?? 0,
+    dx * dx + dy * dy + dz * dz
+  );
+};
+
+/** A static emitter's score: {@link lightScore} at its squared distance to the eye. */
+const staticScore = (scratch: SelectionScratch, entry: number) => {
+  const emitter = scratch.statics[entry];
+
+  if (emitter === undefined) return 0;
+
+  const { eye } = scratch;
+  const dx = emitter.position[0] - eye[0];
+  const dy = emitter.position[1] - eye[1];
+  const dz = emitter.position[2] - eye[2];
+
+  return lightScore(
+    emitter.intensity,
+    emitter.colour[0],
+    emitter.colour[1],
+    emitter.colour[2],
+    emitter.cutoff,
+    dx * dx + dy * dy + dz * dz
+  );
+};
+
 /**
- * Keeps the `limit` best entries by (rank, score) in `scratch.index[0..n)`, highest first, by insertion: the lists are
- * a few dozen entries, so a sort without allocation is cheaper than one with. Returns how many were kept.
+ * Keeps the `limit` best entries of `list` by (rank, score) in `scratch.index[0..n)`, highest first, by insertion: the
+ * lists are a few dozen entries, so a sort without allocation is cheaper than one with. Returns how many were kept.
  */
 const keepBest = (
   scratch: SelectionScratch,
   limit: number,
   candidates: number,
-  rankOf: (entry: number) => number,
-  scoreOf: (entry: number) => number,
-  accept: (entry: number) => boolean
+  list: number
 ) => {
   let kept = 0;
 
   if (limit <= 0) return 0;
 
   for (let entry = 0; entry < candidates; entry += 1) {
-    if (!accept(entry)) continue;
+    if (!accepts(scratch, list, entry)) continue;
 
     // Rank dominates: an explosion beats any projectile whatever their scores.
-    const key = rankOf(entry) * 1e12 + Math.min(scoreOf(entry), 1e11);
+    const key =
+      list === STATIC_LIST
+        ? Math.min(staticScore(scratch, entry), 1e11)
+        : submissionRank(scratch, entry) * 1e12 +
+          Math.min(submissionScore(scratch, entry), 1e11);
 
     if (kept === limit && key <= (scratch.score[kept - 1] ?? 0)) continue;
 
@@ -273,6 +336,40 @@ const pack = (
   out[at + 7] = rank;
 };
 
+/** Copies the `kept` submissions of `scratch.index` into `out` from slot `written`; returns the next free slot. */
+const emitSubmissions = (
+  scratch: SelectionScratch,
+  out: Float32Array,
+  written: number,
+  kept: number,
+  gain: number
+) => {
+  const { data } = scratch;
+  let slot = written;
+
+  for (let k = 0; k < kept; k += 1) {
+    const entry = scratch.index[k] ?? 0;
+    const at = entry * FLOATS_PER_SUBMISSION;
+
+    pack(
+      out,
+      slot,
+      data[at] ?? 0,
+      data[at + 1] ?? 0,
+      data[at + 2] ?? 0,
+      data[at + 3] ?? 0,
+      data[at + 4] ?? 0,
+      data[at + 5] ?? 0,
+      data[at + 6] ?? 0,
+      (data[at + 7] ?? 0) * gain,
+      submissionRank(scratch, entry)
+    );
+    slot += 1;
+  }
+
+  return slot;
+};
+
 /**
  * Fills `out` with this frame's lights and returns how many it wrote: the strike flashes first (their reserved slots,
  * nothing else takes them), then the best events by kind then score (lighting-shadows.md "Pitfalls": the dimmest goes
@@ -289,103 +386,45 @@ export const selectLights = (
   out: Float32Array,
   scratch: SelectionScratch
 ) => {
-  const data = sink.data;
-  const kinds = sink.kinds;
   const submitted = sink.count();
-  const lightning = LIGHT_KINDS.indexOf('lightning');
-  let written = 0;
-  /** The squared distance of submission `entry` to the eye. */
-  const distanceSq = (entry: number) => {
-    const at = entry * FLOATS_PER_SUBMISSION;
-    const dx = (data[at] ?? 0) - eye[0];
-    const dy = (data[at + 1] ?? 0) - eye[1];
-    const dz = (data[at + 2] ?? 0) - eye[2];
 
-    return dx * dx + dy * dy + dz * dz;
-  };
-  /** Submission `entry`'s score. */
-  const scoreOf = (entry: number) => {
-    const at = entry * FLOATS_PER_SUBMISSION;
+  scratch.data = sink.data;
+  scratch.kinds = sink.kinds;
+  scratch.eye = eye;
+  scratch.statics = statics;
+  scratch.lightning = LIGHT_KINDS.indexOf('lightning');
 
-    return lightScore(
-      data[at + 7] ?? 0,
-      data[at + 4] ?? 0,
-      data[at + 5] ?? 0,
-      data[at + 6] ?? 0,
-      data[at + 3] ?? 0,
-      distanceSq(entry)
-    );
-  };
-  /** Submission `entry`'s rank. */
-  const rankOf = (entry: number) => RANK[LIGHT_KINDS[kinds[entry] ?? 0] ?? 'item'];
-  /** Copies the kept submissions into `out`. */
-  const emit = (kept: number) => {
-    for (let k = 0; k < kept; k += 1) {
-      const entry = scratch.index[k] ?? 0;
-      const at = entry * FLOATS_PER_SUBMISSION;
-
-      pack(
-        out,
-        written,
-        data[at] ?? 0,
-        data[at + 1] ?? 0,
-        data[at + 2] ?? 0,
-        data[at + 3] ?? 0,
-        data[at + 4] ?? 0,
-        data[at + 5] ?? 0,
-        data[at + 6] ?? 0,
-        (data[at + 7] ?? 0) * gain,
-        rankOf(entry)
-      );
-      written += 1;
-    }
-  };
-
-  emit(
+  let written = emitSubmissions(
+    scratch,
+    out,
+    0,
     keepBest(
       scratch,
       Math.min(budget.lightning, LIGHTNING_SLOTS),
       submitted,
-      rankOf,
-      scoreOf,
-      (entry) => kinds[entry] === lightning
-    )
+      FLASH_LIST
+    ),
+    gain
   );
-  emit(
+
+  written = emitSubmissions(
+    scratch,
+    out,
+    written,
     keepBest(
       scratch,
       Math.min(budget.events, MAX_EVENT_LIGHTS),
       submitted,
-      rankOf,
-      scoreOf,
-      (entry) => kinds[entry] !== lightning
-    )
+      EVENT_LIST
+    ),
+    gain
   );
 
   const keptStatic = keepBest(
     scratch,
     Math.min(budget.statics, MAX_STATIC_LIGHTS),
     statics.length,
-    () => 0,
-    (entry) => {
-      const emitter = statics[entry];
-
-      if (emitter === undefined) return 0;
-
-      const dx = emitter.position[0] - eye[0];
-      const dy = emitter.position[1] - eye[1];
-      const dz = emitter.position[2] - eye[2];
-
-      return lightScore(
-        emitter.intensity,
-        emitter.colour[0],
-        emitter.colour[1],
-        emitter.colour[2],
-        emitter.cutoff,
-        dx * dx + dy * dy + dz * dz
-      );
-    },
-    () => true
+    STATIC_LIST
   );
 
   for (let k = 0; k < keptStatic; k += 1) {

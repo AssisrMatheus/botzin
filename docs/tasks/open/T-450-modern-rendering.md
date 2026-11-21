@@ -157,6 +157,25 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
 - 2026-11-20 (T-457): the dev server in a `work/wt/*` worktree does not reload edited modules (Vite's watcher appears
   to ignore paths under `work/`); restart it after an edit. The harnesses start their own server and are unaffected.
 
+## Milestone state (2026-11-21, T-466)
+
+| Task | State |
+| --- | --- |
+| T-451, T-452, T-453, T-456, T-457 | Done |
+| T-454, T-455, T-458, T-459, T-460, T-461, T-462, T-463, T-464, T-465 | Built and merged; validator fixes applied (`modern/fix-a`, `modern/fix-b`); waiting for the batched validator |
+| T-466 | Closing phase built (part 1 `02ce46a2`, part 2 in `modern/fix-a`); waiting for the batched validator |
+| T-467 | Look calibration merged (`ec97b6e4`); the owner's eye is its final judge |
+
+Open for the owner:
+
+- The batched Opus validator over T-454 to T-467, and the independent reviews of ADRs 0050, 0051, 0054, 0055, 0056.
+- Look items: god rays do not read on real maps (T-462); lava crust plates at the sink's scale (T-461); swamp's shore
+  foam at Liquid `ultra` reads like snow (T-461); iceland brighter at GI `ultra` and the bounce's default intensity
+  (T-464); puddles faint at default coverage (T-465).
+- `STATIC_SUN_SHADOW_BUILT` stays false (T-466, `lighting-shadows.md`): flipping it needs a near-field look check.
+- Timing: the all-highest frame at 2560x1440 is inside the 70 to 80 fps target on the shared host (handoff 2); a
+  Claude in Chrome timing under load, and the Ultra GI rebake dip of ADR 0056, are not measured yet.
+
 ## Attempt log
 
 ### T-451 (re-architect, 2026-11-20)
@@ -254,3 +273,10 @@ Attempt 2 (after merging `modern/ambient`): the reflections sample T-460's `skyC
 down to a faint tint; `ultra` cut to scale 0.75, 96 iterations, planar 0.25 (0.59 ms per-pass sum, inside 1.0 ms);
 the r187 `PassTextureNode.clone` fix also in `frame-view.ts`.
 
+### T-466 (re-architect, 2026-11-21)
+
+Part 1 (`02ce46a2`): Classic failures split and fixed, `e2e/modern-match.ts` (shots, motion, memory), allocation cut,
+ADR 0056, `STATIC_SUN_SHADOW_BUILT` decided. Part 2 (`modern/fix-a`): every leak of the memory oracle fixed (Liquids,
+Clouds, the library sky's targets and its warm-up's render-target restore), rebake entry 7 (`sky-cube`) with its
+`skyblend` oracle, the local-lights pool and particles refactored, `e2e/modern.ts` respects a level's frame cap.
+Details, keys and the residue in [`T-466`](T-466-modern-closing.md).
