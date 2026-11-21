@@ -10,8 +10,9 @@ use sha2::{Digest, Sha256};
 
 /// Writes the two cargo directives.
 fn main() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sim/dist/botzin_sim.wasm");
-    let id = fs::read(&path).map_or_else(
+    // Cargo runs build scripts in the package directory, including when worktrees share its target.
+    let path = Path::new("../sim/dist/botzin_sim.wasm");
+    let id = fs::read(path).map_or_else(
         |_| "unset".to_owned(),
         |bytes| {
             Sha256::digest(bytes)

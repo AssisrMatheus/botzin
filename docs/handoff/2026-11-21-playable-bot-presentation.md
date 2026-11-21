@@ -22,3 +22,9 @@ Independent review identified the G2 final bounce and the use of copied heights.
 debris uses the authored 60-second lifetime and five-second variance, and settles flat on its last
 bounce. Water spray and footstep coverage read the selected player's imported box height. A second
 review passed both corrections. [Destruction evidence](../research/death-effects.md).
+
+The native suites also passed all 133 original-data checks for the importer, asset pack and simulation.
+The game client passed 2,652 tests with one skip. All 56 repository typecheck tasks and 58 workspace
+lint tasks passed. Root Markdown lint stopped at the existing table in `docs/modern-rendering/clouds.md`
+line 1766. When validating replays across worktrees sharing the Cargo target, the validator build script
+now reads the simulation module relative to the active package so each roster build embeds its own SHA-256.
