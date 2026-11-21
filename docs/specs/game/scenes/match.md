@@ -281,6 +281,12 @@ debug focus, and the FOV and aspect. It reads entities through the driver's `hol
 the loop's cell and eases the third-person fraction; the body calls it where `rig.advance(delta / 1000)` was, so no double
 is passed boxed. The match reads no window size: the body sets the render-scale cap on the context's viewport (`engine/viewport.ts`) when it is created, through `scenes/match/render-scale-cap.ts`, whose one restore sits on the scope's disposer; `activate` applies the size at that cap and takes it from the viewport.
 
+When a followed projectile disappears near the end of a turn, a bot still in its death animation takes the camera
+before item focus. The orbit stays at the last death position after destruction until an item takes focus or the next
+turn begins. With no dying bot the usual impact-point and item sequence applies. On the first chase draw of a new
+turn, the camera centers on the incoming bot's eye along its current heading and aim with no inherited free-look
+offset. This also applies when the incoming bot has the same id.
+
 - **Place.** `place(snapshot)` runs once per draw. For each entity of the snapshot, in order: build its object on first
   sight (below), write its position and heading at `lerp(prev, curr, alpha)` (alpha is 1 when `presentation.interpolate`
   is off) through the view's `TRANSFORM_*` cells, place a projectile's shape nose first, sync the bot's animator (look pitch

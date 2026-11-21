@@ -224,6 +224,8 @@ export type CameraMode =
    * `focusOnObject(%client.Player)`, `game.cs:346-351`, `:850-856`), held through `endTurn` (the camera is the control object).
    */
   | 'botOrbit'
+  /** The end-of-turn orbit on a dying bot. */
+  | 'death'
   /** `setOrbitMode(item, ...)` on the item `endTurn` spawned (`respawnItems` -> `focusAllClients`, `game.cs:1572`), until `nextTurn`. */
   | 'item'
   /** `setOrbitMode(object, ...)` on the flying projectile (`weapon.cs:172` hand-over). */
@@ -246,10 +248,16 @@ export type RigTarget = {
   readonly pitch: number;
   /** Where an orbit starts and, in mode 2, where it points while following; level and facing +Y when absent. */
   readonly start?: { readonly elevation: number; readonly yaw: number };
+  /** The current turn, so a bot can receive a fresh chase attachment on consecutive turns. */
+  readonly turn?: number;
 };
 
 /** Turn phases in which the camera still holds the impact point: from the shot to `nextTurn` (`game.cs:195`). */
 const HOLD_PHASES: ReadonlySet<string> = new Set(['ending', 'flying']);
+/** Whether a death can take over the camera at the close of a turn or match. */
+const deathFocusPhase = (phase: string) =>
+  HOLD_PHASES.has(phase) || phase === 'over' || phase === 'releasing';
+
 /** Phases from `onStartFire` to `nextTurn` (`Releasing` is `onStartFire`, `game.cs:364`). */
 const SHOT_PHASES: ReadonlySet<string> = new Set([
   'ending',
@@ -294,20 +302,26 @@ export const createCameraDirector = () => {
     /**
      * The mode for what the snapshot follows (`projectileId` is `-1` when it follows a bot; `itemId` is the item
      * `endTurn` spawned, `-1` for none). `waiting` is a local client that does not hold the turn: before the shot it
-     * orbits the acting bot instead of chasing it.
+     * orbits the acting bot instead of chasing it. A dying bot takes over after the projectile disappears.
      */
     update: (
       projectileId: number,
       phase: string,
       itemId = -1,
-      waiting = false
+      waiting = false,
+      deathId = -1
     ): CameraMode => {
       if (projectileId >= 0) {
         mode = 'object';
         heldId = projectileId;
+      } else if (deathId >= 0) {
+        mode = 'death';
+        heldId = deathId;
       } else if (itemId >= 0 && phase === 'ending') {
         mode = 'item';
         heldId = itemId;
+      } else if (mode === 'death' && deathFocusPhase(phase)) {
+        // Keep the death orbit at its last centre until item focus or the next turn.
       } else if (mode === 'item' && phase === 'ending') {
         // The item is gone (picked up): the camera keeps its orbit until `nextTurn`; `heldId` stays.
       } else if (
@@ -396,6 +410,7 @@ export const createCameraRig = (params: CameraParams) => {
   // `Camera+0x7b4`: ticks since the mouse last moved the orbit, `0x9c` at `setOrbitMode` (`bin:0x47b3e3`).
   let idle = 0;
   let controlled: null | number = null;
+  let controlledTurn: number | undefined;
   let orbiting: null | number = null;
   // The third-person fraction lives in a field: a captured `let` double is a new heap number per write, and a typed-array read needs `?? 0`, which boxes it (T-331, T-340).
   const pos = { value: 0 };
@@ -403,6 +418,38 @@ export const createCameraRig = (params: CameraParams) => {
   const sampleCells = new Float64Array(SAMPLE_CELLS);
   /** The tick fraction {@link sample} reads, written by the caller: a plain number field (no argument, which would be boxed, and no typed-array read, whose `?? 0` boxes in Maglev; T-340, T-400). */
   const sampleInput = { alpha: 0 };
+
+  /** Attaches on a cut, including the first draw if it sees the new target before the next input tick. */
+  const attach = (target: RigTarget) => {
+    if (target.kind === 'other') {
+      controlled = null;
+
+      if (orbiting !== target.id) {
+        orbiting = target.id;
+        // `setOrbitMode` ends with the follow at factor 1.0 (`bin:0x47b30d`): the camera starts at the object's rotation
+        // plus `cameraRotOffset` (`docs/research/camera.md` "After the impact").
+        orbit.yaw = target.start?.yaw ?? 0;
+        orbit.elevation = target.start?.elevation ?? 0;
+        idle = params.orbitFollowIdleTicks;
+        // A cut: the new orbit does not blend from the old angles.
+        orbitPrev.yaw = orbit.yaw;
+        orbitPrev.elevation = orbit.elevation;
+      }
+
+      return;
+    }
+
+    orbiting = null;
+
+    if (controlled !== target.id || controlledTurn !== target.turn) {
+      controlled = target.id;
+      controlledTurn = target.turn;
+      head.yaw = 0;
+      head.elevation = target.pitch;
+      head.prevYaw = 0;
+      head.prevElevation = target.pitch;
+    }
+  };
 
   /**
    * Applies one tick of mouse look and returns what the simulation gets (`yaw`, `pitch` in the original's `Move` signs: right and down are positive).
@@ -418,21 +465,11 @@ export const createCameraRig = (params: CameraParams) => {
     look: { readonly pitch: number; readonly yaw: number },
     freeLook: boolean
   ) => {
+    attach(target);
+
     if (target.kind === 'other') {
       orbitPrev.yaw = orbit.yaw;
       orbitPrev.elevation = orbit.elevation;
-
-      if (orbiting !== target.id) {
-        orbiting = target.id;
-        // `setOrbitMode` ends with the follow at factor 1.0 (`bin:0x47b30d`): the camera starts at the object's rotation
-        // plus `cameraRotOffset` (`docs/research/camera.md` "After the impact").
-        orbit.yaw = target.start?.yaw ?? 0;
-        orbit.elevation = target.start?.elevation ?? 0;
-        idle = params.orbitFollowIdleTicks;
-        // A cut: the new orbit does not blend from the old angles.
-        orbitPrev.yaw = orbit.yaw;
-        orbitPrev.elevation = orbit.elevation;
-      }
 
       // `Camera::processTick` (`bin:0x47aac0`): the deltas add to `mRot` (pitch clamped to +-1.3962, `bin:0x47ab39`);
       // a delta resets the idle counter (`bin:0x47ab9d`), an idle tick in mode 2 counts it (`bin:0x47ab92`).
@@ -458,16 +495,6 @@ export const createCameraRig = (params: CameraParams) => {
       }
 
       return NO_LOOK;
-    }
-
-    orbiting = null;
-
-    if (controlled !== target.id) {
-      controlled = target.id;
-      head.yaw = 0;
-      head.elevation = target.pitch;
-      head.prevYaw = 0;
-      head.prevElevation = target.pitch;
     }
 
     head.prevYaw = head.yaw;
@@ -541,6 +568,7 @@ export const createCameraRig = (params: CameraParams) => {
   return {
     advance,
     advanceCell,
+    attach,
     /** The eye's elevation at tick fraction `alpha`. */
     eyeElevation: (alpha: number) =>
       head.prevElevation + (head.elevation - head.prevElevation) * alpha,
@@ -636,7 +664,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     kind: 'bot' as 'bot' | 'other',
     mode: 'bot' as CameraMode,
     pitch: 0,
-    start: { elevation: 0, yaw: 0 }
+    start: { elevation: 0, yaw: 0 },
+    turn: 0
   };
   const cameraPose: CameraPose = { forward: [0, 0, 0], position: [0, 0, 0] };
   const cameraScratch = {
@@ -726,6 +755,26 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   };
 
   /**
+   * During the end-of-turn sequence, frame a bot between `Armor::onDisabled` and `Destroyed`
+   * (`player.cs:1343-1362`). The snapshot lists the dying bot even when it no longer controls the camera.
+   */
+  // spec: docs/specs/game/scenes/match.md#the-driver
+  const dyingBot = (snapshot: RenderSnapshot) => {
+    const entities = snapshot.entities;
+
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a for-of iterator allocates on the camera path (T-330)
+    for (let index = 0; index < entities.length; index += 1) {
+      const entity = entities[index];
+
+      if (entity?.kind === 'bot' && entity.life === 'dead') {
+        return entity;
+      }
+    }
+
+    return undefined;
+  };
+
+  /**
    * What the rig reads of a snapshot: the followed entity and, for a bot, its aim elevation. A projectile starts the
    * orbit along its own orientation, pitched by `cameraRotOffset` (`bin:0x47a473`); after its removal the camera holds
    * that point until the next turn (`createCameraDirector`).
@@ -734,6 +783,10 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     const id = snapshot.camera.follow;
     const entity = id === null ? undefined : entityById(snapshot, id);
     const projectile = entity?.kind === 'projectile';
+    const dying =
+      !projectile && deathFocusPhase(snapshot.hud.phase)
+        ? dyingBot(snapshot)
+        : undefined;
 
     if (entity !== undefined && projectile) {
       director.markSim(
@@ -748,10 +801,12 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       projectile && id !== null ? id : -1,
       snapshot.hud.phase,
       entity?.kind === 'item' && id !== null ? id : -1,
-      waitingClient(snapshot)
+      waitingClient(snapshot),
+      dying?.id ?? -1
     );
 
     rigState.mode = mode;
+    rigState.turn = snapshot.hud.turnNum;
     // Recorded with the mode so a readout never pairs it with a newer snapshot's turn (T-188: `received` replaces
     // `latest` between draws).
     readout.record(mode, snapshot.hud.phase, snapshot.hud.turnClient);
@@ -765,7 +820,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     }
 
     rigState.id = mode === 'botOrbit' ? id : director.heldId();
-    rigState.follow = mode !== 'point';
+    rigState.follow =
+      mode !== 'point' && (mode !== 'death' || dying !== undefined);
     rigState.kind = 'other';
     rigState.pitch = 0;
 
@@ -773,7 +829,10 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       // The bot's eye rotation plus its `cameraRotOffset` (`player.cs:736`): measured `mRot.x` -0.2499 = -aim 0.35 + 0.1.
       rigState.start.yaw = entity.curr.yaw;
       rigState.start.elevation = entity.curr.pitch - params.botOrbitRotPitch;
-    } else if (entity !== undefined && mode === 'item') {
+    } else if (dying !== undefined && mode === 'death') {
+      rigState.start.yaw = dying.curr.yaw;
+      rigState.start.elevation = dying.curr.pitch - params.botOrbitRotPitch;
+    } else if (entity?.kind === 'item' && mode === 'item') {
       rigState.start.yaw = entity.curr.yaw;
       rigState.start.elevation = entity.curr.pitch - params.itemRotPitch;
     } else if (entity !== undefined && projectile) {
@@ -837,14 +896,15 @@ export const createMatchRig = (deps: MatchRigDeps) => {
 
     const target = focus === null ? rigTarget(snapshot) : undefined;
     const holder =
-      target?.mode === 'point'
+      target?.mode === 'point' || (target?.mode === 'death' && !target.follow)
         ? undefined
-        : holderOf(focus ?? snapshot.camera.follow ?? -1);
+        : holderOf(focus ?? target?.id ?? -1);
 
-    // An item that vanished (picked up) keeps its last centre until `nextTurn`, like the point.
+    // A completed death and a picked-up item keep their last centre, like the impact point.
     if (
       holder === undefined &&
       target?.mode !== 'point' &&
+      target?.mode !== 'death' &&
       target?.mode !== 'item'
     ) {
       return;
@@ -880,6 +940,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       return;
     }
 
+    state.attach(target);
+
     if (target.kind === 'bot' && holder !== undefined) {
       holder.updateMatrixWorld(true);
       eyeOf(holder);
@@ -897,7 +959,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     } else {
       if (holder !== undefined) {
         // `Camera::processTick`: the centre is the orbited object's render eye transform (stock `camera.cc:198`).
-        if (target.mode === 'botOrbit') {
+        if (target.mode === 'botOrbit' || target.mode === 'death') {
           holder.updateMatrixWorld(true);
           eyeOf(holder);
           director.remember(eyeTorque[0], eyeTorque[1], eyeTorque[2]);
@@ -921,7 +983,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       orbitInput.yaw = cells[SAMPLE_ORBIT_YAW] ?? 0;
       // `max - min` of the orbited object's datablock: the bot (player.cs:586), an item (item.cs:182), the projectile.
       orbitInput.distance =
-        target.mode === 'botOrbit'
+        target.mode === 'botOrbit' || target.mode === 'death'
           ? params.botMaxDist - params.botMinDist
           : target.mode === 'item'
             ? params.itemMaxDist - params.itemMinDist

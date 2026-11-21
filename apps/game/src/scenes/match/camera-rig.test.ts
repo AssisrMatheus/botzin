@@ -752,13 +752,14 @@ describe('the match rig (T-385)', () => {
     entities: unknown[],
     phase = 'starting',
     alpha = 1,
-    turnClient: null | number = null
+    turnClient: null | number = null,
+    turnNum = 1
   ) =>
     ({
       alpha,
       camera: { follow },
       entities,
-      hud: { phase, turnClient }
+      hud: { phase, turnClient, turnNum }
     }) as unknown as RenderSnapshot;
   const bot = {
     curr: { pitch: 0.3, position: [0, 0, 0], yaw: 0.5 },
@@ -993,6 +994,38 @@ describe('the match rig (T-385)', () => {
     expect(looked.z).toBeCloseTo(scene[2], 9);
   });
 
+  // INV-PLATFORM-007
+  test.each([1, 2])(
+    'the first chase draw of a new turn centers behind bot %i',
+    (id) => {
+      const { camera, holders, rig, view } = build();
+      const oldHolder = botHolder();
+      const newHolder = id === 1 ? oldHolder : botHolder();
+
+      holders.set(1, oldHolder);
+      holders.set(id, newHolder);
+      view.freeLook = true;
+      rig.routeLook(snapshotOf(1, [bot]), { pitch: -0.9, yaw: 0.5 });
+      newHolder.rotation.y = -1.2;
+
+      const next = { ...bot, curr: { ...bot.curr, pitch: 0, yaw: -1.2 }, id };
+
+      // The render frame can see the new turn before the input tick does.
+      rig.frame(snapshotOf(id, [next], 'starting', 0, null, 2));
+
+      const forward = camera.getWorldDirection(new Vector3());
+      const eye = new Vector3(10, 3.5, -20);
+      const reach = params.botMaxDist - params.botMinDist;
+
+      expect(forward.x).toBeCloseTo(-Math.sin(-1.2), 9);
+      expect(forward.y).toBeCloseTo(0, 9);
+      expect(forward.z).toBeCloseTo(-Math.cos(-1.2), 9);
+      expect(
+        camera.position.clone().addScaledVector(forward, reach).distanceTo(eye)
+      ).toBeCloseTo(0, 9);
+    }
+  );
+
   test('the orbit blends its turn at the snapshot fraction', () => {
     const { camera, holders, rig } = build();
 
@@ -1111,6 +1144,50 @@ describe('the match rig (T-385)', () => {
     expect(rig.readout.mode()).toBe('point');
     expect(camera.position.x).toBeCloseTo(5 - scene[0] * reach, 9);
     expect(camera.position.y).toBeCloseTo(6 - scene[1] * reach, 9);
+  });
+
+  // spec: docs/specs/game/scenes/match.md#the-driver
+  test('a lethal impact cuts from the projectile to the dying bot before the next chase', () => {
+    const { camera, holders, rig } = build();
+    const victim = { ...bot, id: 2, life: 'dead' };
+    const projectile = { curr: bot.curr, id: 7, kind: 'projectile' };
+    const item = { curr: bot.curr, id: 9, kind: 'item' };
+    const victimHolder = botHolder();
+
+    victimHolder.position.set(-12, 5, 13);
+    holders.set(1, botHolder());
+    holders.set(2, victimHolder);
+    holders.set(7, new Object3D());
+    holders.set(9, new Object3D());
+
+    rig.frame(snapshotOf(7, [bot, victim, projectile], 'flying'));
+    expect(rig.readout.mode()).toBe('object');
+
+    // The sim can still name the exploded projectile, but its entity is gone.
+    rig.frame(snapshotOf(7, [bot, victim], 'flying', 0));
+    expect(rig.readout.mode()).toBe('death');
+
+    const eye = new Vector3(-12, 6.5, 13);
+    const focus = camera.position
+      .clone()
+      .addScaledVector(
+        camera.getWorldDirection(new Vector3()),
+        params.botMaxDist - params.botMinDist
+      );
+
+    expect(focus.distanceTo(eye)).toBeCloseTo(0, 9);
+    rig.frame(snapshotOf(9, [bot, victim, item], 'ending'));
+    expect(rig.readout.mode()).toBe('death');
+
+    const deathPosition = camera.position.clone();
+    const destroyed = { ...victim, life: 'destroyed' };
+
+    rig.frame(snapshotOf(1, [bot, destroyed], 'ending'));
+    expect(camera.position.distanceTo(deathPosition)).toBeCloseTo(0, 9);
+    rig.frame(snapshotOf(9, [bot, destroyed, item], 'ending'));
+    expect(rig.readout.mode()).toBe('item');
+    rig.frame(snapshotOf(1, [bot, victim], 'starting', 0, null, 2));
+    expect(rig.readout.mode()).toBe('bot');
   });
 
   test('the orbit on the item endTurn spawned sits the item distance from its centre', () => {
