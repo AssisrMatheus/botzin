@@ -51,6 +51,7 @@ import {
 
 import type { LightningDesc } from '../render-kit/world/map-environment.ts';
 
+import { flashEvents } from '../render-kit/stack/features/particles/flash-events.ts';
 import { lightningParams } from './lightning-params.ts';
 
 /** Floats of one segment record, as `lightning::RECORD_FLOATS` writes them. */
@@ -347,6 +348,9 @@ export const createLightning = ({
     slot.end[2] = targeted
       ? (chosenPoint[place * 3 + 2] ?? 0)
       : groundAt(x, y, top, bottom);
+    // T-465: the Modern flash's envelope starts with the strike, at its end point (wall clock; nothing reads it in
+    // Classic).
+    flashEvents.note(performance.now() / 1000, index, x, y, slot.end[2]);
 
     // `scheduleThunder`: nothing without thunder sounds; the camera is the listener's place.
     if (rule.thunderSounds.length === 0) {

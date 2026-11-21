@@ -25,11 +25,54 @@ import { BOT_SHAPE_URL } from '../../world.ts';
 import {
   COLUMN_HEIGHT,
   COLUMN_SIDE,
+  edgeGrain,
   GROUND_GRID,
   GROUND_SIZE,
   groundHeight,
   probePoints
 } from './shadows-layout.ts';
+
+/**
+ * The largest edge grain the check accepts (`edgeGrain`, a share of the light-to-shadow range), set 2026-11-20 before the
+ * first run: a smooth ramp over a textured ground measures under 1 %, the per-pixel rotated disc several percent.
+ */
+const GRAIN_MAX = 0.02;
+
+/** The `near` pose: within 25 m of the column's shadow, so every level's cascades reach it (`low` ends at 40 m). */
+const NEAR_POSE = {
+  eye: [2, -14, 12],
+  target: [10, 8, 0]
+} as const satisfies {
+  eye: readonly [number, number, number];
+  target: readonly [number, number, number];
+};
+
+/** The console levers of a debug page (`window.botzin.levers`), when present. */
+const leverCommands = () =>
+  (
+    globalThis as {
+      botzin?: {
+        levers?: {
+          get: (path: string) => unknown;
+          set: (path: string, value: unknown) => Promise<unknown>;
+        };
+      };
+    }
+  ).botzin?.levers;
+
+/** Resolves after `count` animation frames (the engine draws one each). */
+const nextFrames = (count: number) =>
+  new Promise<void>((resolve) => {
+    let left = count;
+    /** Counts one frame down. */
+    const tick = () => {
+      left -= 1;
+      if (left <= 0) resolve();
+      else requestAnimationFrame(tick);
+    };
+
+    requestAnimationFrame(tick);
+  });
 
 /** A 64x64 checker of opaque and clear 8x8 cells: the alpha-tested caster's texture (its holes must cast no shadow). */
 const checkerTexture = () => {
@@ -62,7 +105,7 @@ const checkerTexture = () => {
 // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
 export const feature: FeatureDefinition = {
   /** Adds the ground, the column, the screen and the bot; everything is released with the scene. */
-  build: async ({ camera, disposer, gpu, ktx, scene, stack }) => {
+  build: async ({ camera, disposer, gpu, ktx, renderer, scene, stack }) => {
     const botModel = await loadBotModel(
       BOT_SHAPE_URL,
       ktx,
@@ -168,7 +211,123 @@ export const feature: FeatureDefinition = {
       return point.z > 1 || u < 0 || u > 1 || v < 0 || v > 1 ? null : [u, v];
     };
 
+    /** Rec. 709 luma of the 5 x 5 mean around pixel (x, y) of an RGBA frame. */
+    const lumaAround = (
+      pixels: Uint8Array,
+      width: number,
+      height: number,
+      x: number,
+      y: number
+    ) => {
+      let sum = 0;
+
+      for (let dy = -2; dy <= 2; dy += 1) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const px = Math.min(width - 1, Math.max(0, Math.round(x) + dx));
+          const py = Math.min(height - 1, Math.max(0, Math.round(y) + dy));
+          const at = (py * width + px) * 4;
+
+          sum +=
+            0.2126 * (pixels[at] ?? 0) +
+            0.7152 * (pixels[at + 1] ?? 0) +
+            0.0722 * (pixels[at + 2] ?? 0);
+        }
+      }
+
+      return sum / 25;
+    };
+
     return {
+      /**
+       * The frame check (T-454 wave-B fix): the grain of the column shadow's side edge, between the inside and outside
+       * probes, at the drawing buffer's size with the ambient off, so the penumbra spans the whole range and a per-pixel
+       * dither in it (the rotated disc, the grain T-454 attempt 3 removed) shows. Null while no sun shadow is built.
+       */
+      // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
+      check: async () => {
+        const drawn = stack.pipeline.describe() as {
+          shadows?: { cascades?: number };
+        };
+
+        if ((drawn.shadows?.cascades ?? 0) <= 0) return null;
+
+        // From the `near` pose (every level's cascades reach the column's shadow there), put back afterwards.
+        const saved = {
+          position: camera.position.clone(),
+          quaternion: camera.quaternion.clone()
+        };
+        const { eye, target } = NEAR_POSE;
+
+        camera.position.set(eye[0], eye[2], -eye[1]);
+        camera.lookAt(target[0], target[2], -target[1]);
+        camera.updateMatrixWorld();
+
+        const sun = stack.lighting.sun.position;
+
+        toSun.copy(sun).normalize();
+
+        const probes = probePoints([toSun.x, -toSun.z, toSun.y]);
+        const inside = probes === undefined ? null : onScreen(probes.inside);
+        const outside = probes === undefined ? null : onScreen(probes.outside);
+
+        /** Puts the camera back where the check found it. */
+        const restore = () => {
+          camera.position.copy(saved.position);
+          camera.quaternion.copy(saved.quaternion);
+          camera.updateMatrixWorld();
+        };
+
+        if (inside === null || outside === null) {
+          restore();
+
+          return { pass: false, why: 'the probes are off screen' };
+        }
+
+        const commands = leverCommands();
+        const ambient = Number(commands?.get('sky.ambientIntensity') ?? 1);
+
+        await commands?.set('sky.ambientIntensity', 0);
+        await nextFrames(4);
+
+        const width = renderer.domElement.width;
+        const height = renderer.domElement.height;
+        const pixels = await stack.readFrame(width, height);
+
+        await commands?.set('sky.ambientIntensity', ambient);
+        restore();
+        await nextFrames(1);
+
+        const ix = (inside[0] ?? 0) * width;
+        const iy = (inside[1] ?? 0) * height;
+        const ox = (outside[0] ?? 0) * width;
+        const oy = (outside[1] ?? 0) * height;
+        const margin = Math.hypot(ox - ix, oy - iy) * 0.25;
+        const box = {
+          x0: Math.floor(Math.min(ix, ox) - margin),
+          x1: Math.ceil(Math.max(ix, ox) + margin),
+          y0: Math.floor(Math.min(iy, oy) - margin),
+          y1: Math.ceil(Math.max(iy, oy) + margin)
+        };
+        const shadowed = lumaAround(pixels, width, height, ix, iy);
+        const lit = lumaAround(pixels, width, height, ox, oy);
+        const measured = edgeGrain(pixels, width, box, lit, shadowed);
+
+        return {
+          ambientWas: ambient,
+          box,
+          grain: measured.grain,
+          grainMax: GRAIN_MAX,
+          lit,
+          pass:
+            measured.grain !== null &&
+            measured.pixels >= 50 &&
+            lit - shadowed >= 40 &&
+            measured.grain <= GRAIN_MAX,
+          pixels: measured.pixels,
+          shadowed,
+          size: [width, height]
+        };
+      },
       /** The probes for the current sun and camera, with the sun's elevation; plain data. */
       describe: () => {
         const sun = stack.lighting.sun.position;
@@ -197,7 +356,7 @@ export const feature: FeatureDefinition = {
         // Low beside the bot: the contact shadow at its feet and the screen's holes.
         contact: { eye: [-1, -12, 2.5], target: [-6, -4, 1] },
         // Within 25 m of the column's shadow, so every level's cascades reach it (`low` ends at 40 m).
-        near: { eye: [2, -14, 12], target: [10, 8, 0] },
+        near: NEAR_POSE,
         // High and oblique over the column: its whole shadow, the screen's and the bot's in one frame.
         overview: { eye: [4, -34, 30], target: [-4, 8, 0] }
       }

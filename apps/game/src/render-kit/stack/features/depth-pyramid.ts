@@ -46,6 +46,8 @@ import {
 
 import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
+import { builtPyramidLevels } from './pyramid-size.ts';
+
 /** How many mip levels a `width` x `height` pyramid has: down to 1x1, as three.js allocates them. */
 export const pyramidLevels = (width: number, height: number) =>
   Math.floor(Math.log2(Math.max(1, width, height))) + 1;
@@ -156,7 +158,9 @@ class DepthPyramidNode extends Node {
         const y = int(instanceIndex.div(uint(outWidth)));
 
         if (source === undefined) {
-          const value = texture(depth).load(ivec2(x, y)) as unknown as Node<'float'>;
+          const value = texture(depth).load(
+            ivec2(x, y)
+          ) as unknown as Node<'float'>;
 
           textureStore(target, ivec2(x, y), vec4(value, value, 0, 0));
 
@@ -193,7 +197,10 @@ class DepthPyramidNode extends Node {
       .setName(`depth-pyramid.${String(level)}`);
   }
 
-  /** Allocates the pyramid at the pre-pass size and builds one kernel per level (a resize, never per frame). */
+  /**
+   * Allocates the pyramid at the pre-pass size (three allocates the full mip chain) and builds one kernel per built level
+   * (`builtPyramidLevels`; a resize, never per frame).
+   */
   private resize(width: number, height: number) {
     for (const kernel of this.kernels) kernel.dispose();
     this.width = width;
@@ -201,7 +208,7 @@ class DepthPyramidNode extends Node {
     this.pyramid.setSize(width, height, 1);
 
     const depth = this.prePass.getTexture('depth');
-    const levels = pyramidLevels(width, height);
+    const levels = builtPyramidLevels(width, height);
     const kernels: ComputeNode[] = [];
 
     for (let level = 0; level < levels; level += 1) {
@@ -218,7 +225,11 @@ class DepthPyramidNode extends Node {
  */
 class MipStorageTextureNode extends StorageTextureNode {
   /** Binds `value` at `level` with `access`. */
-  constructor(value: StorageTexture, access: 'readOnly' | 'writeOnly', level: number) {
+  constructor(
+    value: StorageTexture,
+    access: 'readOnly' | 'writeOnly',
+    level: number
+  ) {
     super(value, null, null);
     if (access === 'readOnly') this.toReadOnly();
     else this.toWriteOnly();
@@ -259,4 +270,8 @@ export const depthPyramidFeature = {
   },
   id: 'depth-pyramid',
   seam: 'scene-pass'
-} satisfies GraphicsFeature<DepthPyramidContext, undefined, FeatureInstance<undefined>>;
+} satisfies GraphicsFeature<
+  DepthPyramidContext,
+  undefined,
+  FeatureInstance<undefined>
+>;

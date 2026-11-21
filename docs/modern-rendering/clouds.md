@@ -1723,7 +1723,9 @@ creates"; the Modern features live beside the other stack features).
 - **The library's shader warm-up runs one pass at a time.** Its constructor ran five `renderer.compileAsync` calls at
   once, and r187 keeps one `_precompilationState` per renderer, so a yielding compile left the transmittance table's
   pipeline built against the wrong target (the sky drew black after `levers.reset()`). `withoutLibraryWarmUp` and
-  `warmUp` compile the three tables in turn, page-wide.
+  `warmUp` compile the three tables in turn, page-wide. The horizon readback for the tint starts in its own task, never inside a
+  render: started from `frame`, which runs within the pipeline's render, its probe draw reset the render target, and a
+  frame read into a target (the harness's scene stats) got nothing.
 - **The clouds take the horizon's colour.** The bans' fog colour over the dome (`fogColour`, never written before: grey
   0.6 on every map) is the map's horizon times the sky-to-fog tint, and the side and down ambient take the tint's hue
   (`tintHue`, time-of-day-weather.md 2.3); at a 3-degree sun every cloud pixel's R/B is 1.735 against 0.966 at

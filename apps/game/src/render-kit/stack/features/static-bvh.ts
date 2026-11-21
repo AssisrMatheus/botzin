@@ -30,6 +30,11 @@ export type StaticBvh = {
     dz: number,
     maxDist: number
   ) => boolean;
+  /**
+   * The packed per-vertex attributes (`position`, and with `shaded` also `albedo` and `emissive`, each `vec4f`), a proxy
+   * storage node a `wgslTagFn` template indexes by a hit's `indices` (T-464's probe rays).
+   */
+  readonly attributes: unknown;
   /** What went in, the build time and the packed sizes. */
   readonly describe: () => {
     readonly buildMs: number;
@@ -39,11 +44,6 @@ export type StaticBvh = {
   };
   /** Frees the storage buffers and the bake geometry. */
   readonly dispose: () => void;
-  /**
-   * The packed per-vertex attributes (`position`, and with `shaded` also `albedo` and `emissive`, each `vec4f`), a proxy
-   * storage node a `wgslTagFn` template indexes by a hit's `indices` (T-464's probe rays).
-   */
-  readonly attributes: unknown;
   /** The WGSL occlusion query, for a `wgslTagFn` template. */
   readonly raycastAnyHit: AnyHitFn;
   /** The WGSL closest-hit query (T-464). */
@@ -116,8 +116,7 @@ export const buildStaticBvh = async (
 
   const holder = new Mesh(geometry);
   const shaded =
-    geometry.getAttribute('albedo') !== undefined &&
-    geometry.getAttribute('emissive') !== undefined;
+    geometry.hasAttribute('albedo') && geometry.hasAttribute('emissive');
   const data = new BVHComputeData(holder, {
     attributes: shaded
       ? { albedo: 'vec4f', emissive: 'vec4f', position: 'vec4f' }
@@ -152,6 +151,7 @@ export const buildStaticBvh = async (
         ) !== null
       );
     },
+    attributes: (data.storage as unknown as { attributes: unknown }).attributes,
     /** What went in and how long it took. */
     describe: () => ({
       buildMs: built - started,
@@ -168,7 +168,6 @@ export const buildStaticBvh = async (
       geometry.boundsTree = undefined;
       geometry.dispose();
     },
-    attributes: (data.storage as unknown as { attributes: unknown }).attributes,
     raycastAnyHit: data.fns.raycastAnyHit,
     raycastFirstHit: data.fns.raycastFirstHit,
     shaded

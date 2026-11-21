@@ -205,3 +205,19 @@ sink:metalworld_2,sink:world_4 --poses bot,sky --variants work/gaps/variants.jso
   `PASS ... 0 broken`; `tsc` clean.
 - **Unverified:** camera-motion stability of the fixed disc (a fixed kernel does not shimmer by construction, not
   measured); the cost at a match pose with more shadowed screen.
+
+### Wave-B fix (re-architect fix agent, 2026-11-20, worktree `work/wt/modern-fix-a`, base `2a2f85e`)
+
+- **Stair-stepped edges at Shadow `medium` from above: FIXED.** Reproduced on the `gi` scene's `bleed` pose
+  (`work/t-450/fix-a/gifeat-base/feature-gi/bleed.png`, `shadowgi-before-sheet.png`: medium toothed, high smooth).
+  Cause: `medium`'s second cascade is 187 m over 1024 texels (0.18 m) against a 0.12 m softness, so the radius sat on its
+  one-texel floor, and the low sun stretches each texel along the ground into ~1 m teeth. A softness sweep on that view
+  (`shadowgi-sweep-sheet.png`) showed teeth at 1 and 1.3 texels and one ramp at 2 and 2.6; the floor is now 2 texels
+  (`sun-shadow-params.ts` `MIN_FILTER_TEXELS`, test updated).
+- **Grain check added:** the `shadows` scene's `check()` measures the column shadow's side edge from the `near` pose
+  with the ambient off at the canvas size (`edgeGrain`, bound 0.02 set before the run, tests on a synthetic ramp and
+  IGN dither). Base 0.0033 PASS (`shadows-base2`); mutation M2 (per-pixel IGN rotation) 0.0212 FAIL (`shadows-m2b`).
+  The margin over the bound is thin (6x the base, 1.06x the bound): a stronger contrast or a tighter bound set by the
+  validator would make it robust.
+- **Unverified:** the floor's effect on `low`/`high` cascades' look beyond the `gi` view (softer far edges by design);
+  oracle 4 probes re-run at medium only (`PROBE` ratio 0.803, unchanged).

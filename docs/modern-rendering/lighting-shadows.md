@@ -401,7 +401,8 @@ on the scene's one sun, through `sun.shadow.shadowNode`, subclassed in `sun-shad
 port needs: the view camera is given (r187 takes the first builder's camera, which could be a reflection's), each
 cascade's shadow camera depth range, depth bias, normal offset and filter radius are set in metres from the `shadows`
 levers (`cascadeValues`: far = `lightMargin` + 1.5 x the cascade's side; bias = `depthBias` over that range; normal
-offset = `normalBias` texels; radius = `softness` metres in texels, at least one), the frustums are refitted when the
+offset = `normalBias` texels; radius = `softness` metres in texels, at least `MIN_FILTER_TEXELS` = 2: T-454 wave-B fix,
+below), the frustums are refitted when the
 view camera's projection changes (16 compares a frame), and `dispose` also frees the cascades' own shadow nodes (r187
 does not). `cascades`, `mapSize`, `fade` and `filter` rebuild; `distance` and the contact scale are live. The cascades
 follow the sun the `sky` levers move (`setSunLight` moves the light; the node reads its direction every frame).
@@ -435,6 +436,21 @@ at most 2.5 % of the shadow's depth off a smooth ramp for 16 taps at 2 to 6 texe
 taps at 17 to 24 texels (`high`, `ultra`), against a 1/16 = 6 % step per pixel with the rotated disc. r187 `LightShadow.copy` does not copy `filterNode`, so the filter is
 set on each cascade's own shadow after the node clones them (`SunCascades._init`). The renderer's shadow type stays
 `PCFShadowMap` (linear comparison filtering).
+
+**The two-texel floor (T-454 wave-B fix).** The radius was floored at one texel. A coarse cascade's texel can be wider
+than the softness: `medium`'s second cascade spans 187 m over 1024 texels (0.18 m, against `softness` 0.12 m), and a low
+sun stretches each texel along the ground by `1 / sin( elevation )`, so a one-texel disc left the shadow map's texel
+steps on the edge: the `gi` scene's block shadow seen from above was saw-toothed in steps of about 1 m. A sweep of the
+radius on that view (`work/t-450/fix-a/shadowgi-sweep-sheet.png`) drew teeth at 1 and 1.3 texels and one ramp at 2 and
+2.6, so the floor is 2 texels (`sun-shadow-params.ts` `MIN_FILTER_TEXELS`); `softness` still rules wherever it spans
+more, and 16 taps still give one tap per texel of diameter.
+
+**The grain check (T-454 wave-B fix).** The `shadows` scene's `check()` measures the column shadow's side edge from the
+`near` pose with the ambient off (`sky.ambientIntensity` 0, so the penumbra spans the whole range), read back at the
+drawing buffer's size: over the pixels between the inside and outside probes whose luma lies in the penumbra band (15 %
+of the range in from each end), the mean distance of a pixel from the mean of its four neighbours, over the range
+(`shadows-layout.ts` `edgeGrain`). A ramp is near 0; the rotated disc's fixed dither is several percent. It fails above
+2 % (`GRAIN_MAX`, set before the first run), so restoring the per-pixel rotation (the validator's mutation M2) fails.
 
 **Contact shadows** (`high`, `ultra`; `contact-shadows.ts`): a pass at the level's scale (0.5, 1) over the pre-pass
 depth, reusing r187 `SSSNode`'s target, quad and once-a-frame render with its own march: r187's steps once per screen

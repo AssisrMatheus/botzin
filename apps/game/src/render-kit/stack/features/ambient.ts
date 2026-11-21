@@ -131,6 +131,12 @@ export type AmbientContext = {
    * call: the screen-space bounce reads last frame's light, because this frame's is not shaded yet (T-464).
    */
   readonly sceneHistory?: () => Node;
+  /**
+   * How many times the Modern sky has projected its `skySH` (T-460's clouds, `describe().shRuns`; 0 without them). A
+   * change is a `SkyLook` event, so the probes rebake over the sky's new SH (T-450 wave-B fix: the load bake read the SH
+   * before its first projection and kept the probes dark).
+   */
+  readonly skyShRuns?: () => number;
 };
 
 /** The static world a match registers: the terrain block and the roots of every static mesh (statics, interiors). */
@@ -290,6 +296,8 @@ export const createAmbient = (context: AmbientContext) => {
   /** The last lighting seen, to turn a lever's change into an event (6 compares a frame, nothing allocated). */
   const seen = {
     ambient: new Vector3(-1, -1, -1),
+    /** The sky SH projections seen (`skyShRuns`): a new one is a `SkyLook` event. */
+    skyShRuns: 0,
     sun: new Vector3(),
     sunColor: new Vector3(-1, -1, -1),
     /** The sun light's intensity: the probe bake reads it (T-464), so a change is a `Sun` event. */
@@ -426,7 +434,16 @@ export const createAmbient = (context: AmbientContext) => {
 
   /** Retires a disposable: freed once two frames have run. */
   const retire = (item: undefined | { dispose: () => void }) => {
-    if (item !== undefined) retired.push({ dispose: item.dispose, frames: 2 });
+    // Called on the item, not detached: a three.js node's `dispose` reads `this` (`dispatchEvent`), and the detached call
+    // threw from the frame on every AO level change (T-450 wave-B fix: the harness's console check caught it).
+    if (item !== undefined)
+      retired.push({
+        /** The item's own release. */
+        dispose: () => {
+          item.dispose();
+        },
+        frames: 2
+      });
   };
 
   /** The sky-visibility factor and the bend weight at a fragment, or `undefined` without a ready bake. */
@@ -1033,6 +1050,11 @@ export const createAmbient = (context: AmbientContext) => {
       mask |= LightingInput.AmbientLook;
     }
 
+    const skyShRuns = context.skyShRuns?.() ?? 0;
+
+    if (skyShRuns !== seen.skyShRuns) mask |= LightingInput.SkyLook;
+
+    seen.skyShRuns = skyShRuns;
     seen.sun.copy(sun);
     seen.sunColor.set(colour.r, colour.g, colour.b);
     seen.sunIntensity = lighting.sun.intensity;
@@ -1052,7 +1074,11 @@ export const createAmbient = (context: AmbientContext) => {
       // r187 `SSGINode` fills its quad's material in `setup` (`SSGINode.js:658-661`), which runs when a material
       // reading the bounce is built; drawn before that, the quad has one output for the target's two and WebGPU refuses
       // the pipeline (measured, T-463). The first frame after a build reads the empty target instead.
-      if ((bounceNode as unknown as { _material: { outputNode: unknown } })._material.outputNode === null) return;
+      if (
+        (bounceNode as unknown as { _material: { outputNode: unknown } })
+          ._material.outputNode === null
+      )
+        return;
 
       drawBounce.frames += 1;
       bounceNode.updateBefore({

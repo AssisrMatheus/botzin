@@ -121,7 +121,10 @@ const warmUp = (sky: LibrarySky) => {
 };
 
 /** Where the sky eases from the anchored horizon to the zenith's own colour: sines of 4 and 40 degrees. */
-const ZENITH_BAND = [Math.sin((4 * Math.PI) / 180), Math.sin((40 * Math.PI) / 180)] as const;
+const ZENITH_BAND = [
+  Math.sin((4 * Math.PI) / 180),
+  Math.sin((40 * Math.PI) / 180)
+] as const;
 
 /**
  * The zenith's gain over the per-channel anchor: the luminance-only anchor (the mission horizon's luminance over the
@@ -385,10 +388,16 @@ export const createModernSky = ({
           onHorizonTint([1, 1, 1]);
         } else {
           tintBusy = true;
-          void measureHorizon().then((now) => {
-            tintBusy = false;
-            if (!life.disposed) onHorizonTint(horizonTint(now, missionHorizon));
-          });
+          // In its own task, never inside a render (T-460 fix): `frame` runs within the pipeline's render, and the
+          // probe's draw there reset the render target, so a frame read into a target (the harness's scene stats)
+          // got nothing.
+          setTimeout(() => {
+            void measureHorizon().then((now) => {
+              tintBusy = false;
+              if (!life.disposed)
+                onHorizonTint(horizonTint(now, missionHorizon));
+            });
+          }, 0);
         }
       }
     },

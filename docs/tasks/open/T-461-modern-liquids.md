@@ -180,3 +180,14 @@ Worktree `work/wt/modern-fix-b`; evidence `work/t-450/fix-b/`, port 4372, adapte
 - **Oracle 4 on this tree (`l10`):** `PASS modern summary 10/10`, every `check.<level>.json` `pass: true` (ultra: foam
   shore 12.0 %, off 0; caustics 1.109). Final re-run after the look note, `l11`: `PASS modern summary 10/10`, ultra foam shore 12.4 %, off 0, caustics 1.308, red/blue deep 0.646 vs shallow 1.009.
 - **Unverified:** the lava under the Modern fog at the owner's eye; match splashes; level-switch memory.
+
+### Fix pass B, follow-up on the merge with `modern-rendering` 9282f745 (re-architect, 2026-11-20)
+
+- Conflicts kept both sides: `water.ts` (the upstream reflection `object: mesh` and HUD hiding; this side's
+  `surface` lava input), `validation/features/liquids.ts` (`applyPose` from `../apply-pose.ts`; the held bot and the
+  shallow caustic probe). T-465's rain and splash stamps are kept.
+- Shore foam narrowed and softened (owner): it fades over `foamShoreBand` (4 m) of distance from the waterline (the
+  bed's depth over its slope) as well as by depth, opacity 0.5 to 0.8, cell edges ramp over at least 0.08 of the field;
+  the sun glint path is kept. Swamp at all-`ultra`: `work/t-450/fix-b/q-max-sheet.png`.
+- Merged-tree smoke (port 4372, nvidia/ampere): liquids oracle `q-liq` 11/11 (medium shore 3.7 %, ultra 5.0 %, foam
+  off 0, caustics 1.10), 0 console errors; swamp and world_1 all-`ultra` `q-max` 6/6, 0 console errors.

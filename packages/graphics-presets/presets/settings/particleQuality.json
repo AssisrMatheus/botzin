@@ -1,12 +1,18 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": ["classic"],
+  "built": [
+    "classic",
+    "low",
+    "medium",
+    "high",
+    "ultra"
+  ],
   "cite": {
     "classic": "The original's particle emitters and precipitation, drawn as today: packages/movie particles.rs; apps/game/src/scenes/match/world.ts precipitation",
-    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
-    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+    "high": "docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465",
+    "low": "docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465: a cheaper streak variant (3,000 drops) replaces the composite, which cost 0.7 ms at 1440p",
+    "medium": "docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465",
+    "ultra": "docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465"
   },
   "control": "dropdown",
   "id": "particleQuality",
@@ -14,6 +20,9 @@
   "levels": {
     "classic": {
       "particles.gpuExtra": null,
+      "particles.level": "classic",
+      "particles.lit": false,
+      "particles.soft": null,
       "weather.drops": null,
       "weather.flashInFogVolume": false,
       "weather.flashLights": null,
@@ -21,10 +30,14 @@
       "weather.puddles": null,
       "weather.rain": "classic",
       "weather.rippleStampsPerFrame": null,
-      "weather.splashes": null
+      "weather.splashes": null,
+      "weather.wetGround": false
     },
     "high": {
       "particles.gpuExtra": 1,
+      "particles.level": "high",
+      "particles.lit": true,
+      "particles.soft": 1.5,
       "weather.drops": 20000,
       "weather.flashInFogVolume": true,
       "weather.flashLights": 2,
@@ -32,21 +45,29 @@
       "weather.puddles": "screen",
       "weather.rain": "streaks",
       "weather.rippleStampsPerFrame": 64,
-      "weather.splashes": 1024
+      "weather.splashes": 1024,
+      "weather.wetGround": true
     },
     "low": {
       "particles.gpuExtra": 0,
-      "weather.drops": null,
+      "particles.level": "low",
+      "particles.lit": true,
+      "particles.soft": null,
+      "weather.drops": 3000,
       "weather.flashInFogVolume": false,
       "weather.flashLights": null,
       "weather.flashMap": null,
       "weather.puddles": null,
-      "weather.rain": "composite",
+      "weather.rain": "streaks",
       "weather.rippleStampsPerFrame": null,
-      "weather.splashes": null
+      "weather.splashes": null,
+      "weather.wetGround": false
     },
     "medium": {
       "particles.gpuExtra": 0.5,
+      "particles.level": "medium",
+      "particles.lit": true,
+      "particles.soft": 1,
       "weather.drops": 8000,
       "weather.flashInFogVolume": false,
       "weather.flashLights": 2,
@@ -54,10 +75,14 @@
       "weather.puddles": null,
       "weather.rain": "streaks",
       "weather.rippleStampsPerFrame": 32,
-      "weather.splashes": null
+      "weather.splashes": null,
+      "weather.wetGround": true
     },
     "ultra": {
       "particles.gpuExtra": 1,
+      "particles.level": "ultra",
+      "particles.lit": true,
+      "particles.soft": 2,
       "weather.drops": 40000,
       "weather.flashInFogVolume": true,
       "weather.flashLights": 2,
@@ -65,7 +90,8 @@
       "weather.puddles": "screen",
       "weather.rain": "streaks+far",
       "weather.rippleStampsPerFrame": 64,
-      "weather.splashes": 4096
+      "weather.splashes": 4096,
+      "weather.wetGround": true
     }
   },
   "page": "docs/modern-rendering/time-of-day-weather.md"

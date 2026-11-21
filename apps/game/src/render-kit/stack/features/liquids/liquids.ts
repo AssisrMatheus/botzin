@@ -207,6 +207,7 @@ const createInstance = (
     u.foamEdge.value = tuning.foamEdge;
     u.foamScale.value = tuning.foamScale;
     u.foamShallowDepth.value = tuning.foamShallowDepth;
+    u.foamShoreBand.value = tuning.foamShoreBand;
     u.foamShoreSpacing.value = tuning.foamShoreSpacing;
     u.foamStrength.value = tuning.foamStrength;
     u.heightScale.value = tuning.heightScale;

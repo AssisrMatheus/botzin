@@ -1334,14 +1334,16 @@ only the bed it was built over: no foam ring at a pole or a bot.
 analytic trains instead of a baked FFT loop; High and Ultra move the Classic grid's vertices with the two longest
 cascades instead of a camera-following grid (`water.gridQuads` is not read yet); no bicubic normals within 50 m; no
 variance mips (the footprint fade above); no underside (Snell's window): under the surface the T-455 underwater
-medium draws. Ripple stamps come from the feature scene's wading bot; the match's splashes
-(`scenes/match/player-water.ts`) are not yet routed to `pipeline.liquids.stamp`.
+medium draws. Ripple stamps come from the feature scene's wading bot, the rain (T-465) and the match's water splashes:
+`render-kit/effects/splash.ts` notes each splash into `features/liquids/ripple-events.ts`, which the pipeline drains into
+`pipeline.liquids.stamp` before the liquids' compute (T-465).
 
 **Fixes after the wave-B validator (2026-11-20, `work/t-450/fix-b/`):** the cascades and the ripple field are built
 only when a block reads them (`surfaceReadsWaves`: water, and acid with the Modern acid and lava), so world_4 (lava
 only) runs no water compute; the shore foam is solid only at the waterline and a broken lace of the pattern's walls
-beyond it, semi-transparent (0.85 at the waterline and on whitecaps, 0.45 as it thins) and gone by about 0.3 m of
-depth. The frame check holds the wading bot still while it compares frozen frames (it kept walking, and its moving
+beyond it, semi-transparent (0.8 at the waterline and on whitecaps, 0.5 as it thins), with soft cell edges (a ramp of
+at least 0.08 of the field), gone by about 0.3 m of depth and by `foamShoreBand` (4 m) of distance from the waterline
+(the bed's depth over its slope, so a shallow flat keeps a narrow band). The frame check holds the wading bot still while it compares frozen frames (it kept walking, and its moving
 refraction read as foam with the threshold out of reach), and probes caustics on the shallow bed (1.5 m deep) from
 10 m (`CAUSTIC_POSE`). Owner look note (2026-11-20, "closer to the WoW reference frames"): deep water keeps a dark,
 saturated blue-green: the `liquids` defaults are now absorption 0.45 / 0.14 / 0.08 per metre and scatter `#0e4650`

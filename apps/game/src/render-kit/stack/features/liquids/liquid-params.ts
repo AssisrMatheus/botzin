@@ -252,6 +252,10 @@ export const liquidLevers = defineLevers(
       cite: 'vertical water depth in metres under which shallow and shore foam grows (water.md "Foam"); look value',
       number: [0.8, 0, 5, 0.05]
     },
+    foamShoreBand: {
+      cite: 'metres from the waterline over which the shore foam fades out, whatever the depth (owner 2026-11-20: a narrow band, a few metres at most on shallow flats); look value',
+      number: [4, 0.25, 20, 0.05]
+    },
     foamShoreSpacing: {
       cite: 'metres of vertical water depth between shoreline foam bands (fontmarty-foam); look value',
       number: [0.6, 0.1, 5, 0.05]

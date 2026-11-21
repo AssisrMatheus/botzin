@@ -356,7 +356,10 @@ export const derive = (
     params.get('lights.mode') === 'buffer' ? 0.5 : 0,
     // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
     // The water's refraction rejection, thickness and shore foam read the scene depth from `medium` up (T-461).
-    DEPTH_LIQUIDS.has(params.get('water.level') ?? null) ? 0.5 : 0
+    DEPTH_LIQUIDS.has(params.get('water.level') ?? null) ? 0.5 : 0,
+    // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+    // Soft particles fade against the scene depth, and the rain's splashes land on it (T-465).
+    numberOf('particles.soft') > 0 || numberOf('weather.splashes') > 0 ? 0.5 : 0
   );
 
   return {

@@ -48,7 +48,7 @@ import {
 } from '../../../../render-kit/world/water.ts';
 import { FLUID_SPACE_OFFSET } from '../../../../render-kit/world/world-environment.ts';
 import { BOT_SHAPE_URL } from '../../world.ts';
-import { applyPose } from '../feature.ts';
+import { applyPose } from '../apply-pose.ts';
 
 /** The scene's poses: the lake from its south shore, the two pools from above the north shore. */
 const POSES = {

@@ -193,10 +193,12 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     },
     renderer
   });
-  const shadow =
+  /** The cloud shadow at a world point (section 8): the ground's, and the fog volume's cells (T-462). */
+  const shadowAt = (point: Node<'vec3'>) =>
     noise === undefined
-      ? cloudShadowNode(bake.cloudMap, u, positionWorld)
-      : slabShadowNode(bake.cloudMap, noise.volume, u, positionWorld);
+      ? cloudShadowNode(bake.cloudMap, u, point)
+      : slabShadowNode(bake.cloudMap, noise.volume, u, point);
+  const shadow = shadowAt(positionWorld);
   // The sky cube (clouds.md section 9): the sky and the clouds, one face a frame; no PMREM, a box-filtered mip chain.
   const cube = new CubeRenderTarget(params.cubeSize, {
     generateMipmaps: true,
@@ -540,6 +542,7 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     params: () => current,
     /** Resolves once the sky compiled and anchored. */
     ready: sky.ready,
+    shadowAt,
     /** The sky's nine SH coefficients, a storage buffer of `vec4` (published as the `skySH` frame input). */
     skySh: sh.coefficients,
     /** A level change within the same technique (none today: every level is its own technique). */

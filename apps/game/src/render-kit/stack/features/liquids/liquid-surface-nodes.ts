@@ -82,6 +82,7 @@ export const createLiquidUniforms = () => ({
   foamEdge: uniform(0.5),
   foamScale: uniform(6),
   foamShallowDepth: uniform(0.8),
+  foamShoreBand: uniform(4),
   foamShoreSpacing: uniform(0.6),
   foamStrength: uniform(1),
   heightScale: uniform(1),
@@ -132,6 +133,16 @@ const rotate = (v: Node<'vec2'>, c: Node<'float'>, s: Node<'float'>) =>
 /** An antialiased step: a one-pixel ramp around `edge`, at any distance (research/foam.md). */
 const aastep = (edge: Node<'float'>, x: Node<'float'>) => {
   const w = max(fwidth(x).mul(0.7), 1e-4);
+
+  return smoothstep(edge.sub(w), edge.add(w), x);
+};
+
+/** The bed depth texture's texels a side (`liquids.ts` `BED_SIZE`). */
+const BED_TEXELS = 512;
+
+/** A step whose ramp is at least `minimum` wide (and a pixel at any distance): soft foam edges (owner, 2026-11-20). */
+const softstep = (edge: Node<'float'>, x: Node<'float'>, minimum: number) => {
+  const w = max(fwidth(x).mul(0.7), minimum);
 
   return smoothstep(edge.sub(w), edge.add(w), x);
 };
@@ -483,11 +494,34 @@ export const createSurfaceHook = (
                 texture(pattern, at.mul(0.62).add(0.37))
               )
             : texture(pattern, at);
+        // The horizontal distance from the waterline, from the bed's depth and its slope (central differences of the
+        // bed depth texture, two of its texels apart and at least 1 m): on a shallow flat the depth stays small for tens
+        // of metres, so the depth alone drew a band that wide (owner, 2026-11-20). The shore foam fades out over
+        // `foamShoreBand` metres of it.
+        const step = Math.max(
+          1,
+          (2 * Math.max(region.sizeX, region.sizeY)) / BED_TEXELS
+        );
+        /** The bed's depth `dx`, `dz` metres from this point. */
+        const bedAt = (dx: number, dz: number) =>
+          texture(bed, bedUv(xz.x.add(dx), xz.y.add(dz))).r.max(0);
+        const slope = max(
+          length(
+            vec2(
+              bedAt(step, 0).sub(bedAt(-step, 0)),
+              bedAt(0, step).sub(bedAt(0, -step))
+            )
+          ).div(2 * step),
+          0.005
+        );
+        const fromShore = bedMetres.div(slope);
         // A shallow depth of 0 means no shore foam: `smoothstep` with equal edges is undefined in WGSL.
         const shore = pow(
           smoothstep(max(u.foamShallowDepth, 1e-3), 0, verticalDepth),
           2
-        ).mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
+        )
+          .mul(smoothstep(max(u.foamShoreBand, 1e-3), 0, fromShore))
+          .mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
         const bands =
           plan.foam === 'layers'
             ? aastep(
@@ -514,19 +548,20 @@ export const createSurfaceHook = (
         // (gone by about 0.3 m at the default shallow depth); the bands are cut by the pattern too. It drew a wide, solid
         // white band on the swamp's gentle shores (`validator-wave-b/swamp-bisect-sheet.png`).
         const field = crest
-          .add(shore.mul(fields.g.mul(0.8).add(0.5)))
+          .add(shore.mul(fields.g.mul(0.8).add(0.65)))
           .add(bands.mul(fields.r).mul(0.6));
-        // Semi-transparent, more so with depth: 0.85 at the waterline and on full whitecaps, 0.45 where they thin out.
+        // Soft and see-through (owner, 2026-11-20: it read as a white net): 0.8 at the waterline and on full
+        // whitecaps, 0.5 where they thin out, and the cell edges ramp over at least 0.08 of the field instead of a pixel.
         const opacity = mix(
-          float(0.45),
-          float(0.85),
+          float(0.5),
+          float(0.8),
           max(shore, whitecap.min(1))
         );
-        const shape = aastep(u.foamEdge, field)
+        const shape = softstep(u.foamEdge, field, 0.08)
           .mul(u.foamStrength)
           .min(1)
           .mul(opacity);
-        const core = aastep(u.foamEdge.add(u.foamCore), field);
+        const core = softstep(u.foamEdge.add(u.foamCore), field, 0.08);
         const light = u.ambient.add(
           u.sunColour.mul(aastep(float(0), dot(normal, u.sunDirection)))
         );

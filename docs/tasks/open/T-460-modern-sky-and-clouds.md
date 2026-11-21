@@ -195,3 +195,13 @@ every run on port 4372, adapter nvidia/ampere, muted.
   `b3-sky.png`.
 - **Unverified:** High and Ultra's `modern-sky-check` (oracle 5) on this tree; the match path; restart memory with the
   page-wide warm-up chain; the tint at dusk on a Modern-fog frame in a match.
+
+### Fix pass B, follow-up on the merge (re-architect, 2026-11-20)
+
+- The sky-to-fog horizon readback now starts in its own task (`setTimeout`), never inside a render: started from
+  `frame`, which runs within the pipeline's render, its probe draw reset the render target and the harness's new
+  scene-stats frame read got nothing at Clouds `ultra`, dusk. (A save-and-restore of the caller's target instead drew
+  the sky white: reverted.)
+- Merged-tree smoke: `modern-sky-check` Low 4/4 (`p-low*`, dusk R/B 1.663 vs 0.949) and Ultra 4/4 (`p-u-*`, cover
+  0.568, shadow share 0.641, horizon 4.1 LSB, dusk R/B 1.561 vs 0.936), every run `PASS modern summary` with its
+  console check.

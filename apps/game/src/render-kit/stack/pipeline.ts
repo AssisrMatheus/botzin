@@ -11,9 +11,11 @@ import {
 } from 'three/tsl';
 import {
   type Camera,
+  Color,
   type ColorSpace,
   HalfFloatType,
   type Node,
+  type PerspectiveCamera,
   RenderPipeline,
   type Scene,
   type ToneMapping,
@@ -24,8 +26,12 @@ import {
 import type { BloomParams } from './features/bloom.ts';
 import type { LiquidSetup } from './features/liquids/liquid-params.ts';
 import type { LocalLightParams } from './features/local-lights/params.ts';
+import type { ParticleSetup } from './features/particles/particle-params.ts';
+import type { TextureFilterSetup } from './features/texture-filter-params.ts';
+import type { VolumetricsSetup } from './features/volumetrics/volumetric-params.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
+import type { LayerFogUniforms } from './world-fog-layers-node.ts';
 
 import {
   createDynamicResolution,
@@ -59,8 +65,10 @@ import {
   type LensStage
 } from './features/lens.ts';
 import { createLiquids } from './features/liquids/liquids.ts';
+import { rippleEvents } from './features/liquids/ripple-events.ts';
 import { createLocalLights } from './features/local-lights/local-lights.ts';
 import { createModernOutput } from './features/output-transform.ts';
+import { createParticles } from './features/particles/particles.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import {
   type ReflectionSetup,
@@ -81,6 +89,8 @@ import {
   type SunShadowParams
 } from './features/sun-shadow-params.ts';
 import { createSunShadows, type SunShadows } from './features/sun-shadows.ts';
+import { createTextureFiltering } from './features/texture-filtering.ts';
+import { createVolumetrics } from './features/volumetrics/volumetrics.ts';
 import {
   CLASSIC_FRAME,
   createFrameInputs,
@@ -131,12 +141,15 @@ const TONE_MAPPING_NAMES = [
 /** Creates the match pipeline over the renderer, the scene and the camera. */
 export const createPipeline = ({
   camera,
+  fogUniforms,
   lighting,
   preset,
   renderer,
   scene
 }: {
   readonly camera: Camera;
+  /** The Modern fog's layer uniforms, which the volumetrics read (T-462); none: no volumetrics are built. */
+  readonly fogUniforms?: LayerFogUniforms;
   readonly lighting: SceneLighting;
   readonly preset: {
     readonly features: { readonly bloom?: BloomParams };
@@ -149,6 +162,9 @@ export const createPipeline = ({
   // The scene pass and the additive pass that borrows its depth are one unit: a feature that needs MRT `emissive`
   // replaces the unit (ADR 0018 Decision 5), and the replaced one is disposed after a frame has drawn the new graph.
   let additiveActive = false;
+  /** How often the pipeline reads the sky SH's projection count, frames: a probe rebake waits at most this long. */
+  const SKY_SH_POLL_FRAMES = 16;
+
   /** Builds the scene pass (with MRT `emissive` when asked) and the additive pass over it. */
   const buildScene = (emissive: boolean) => {
     const feature = FEATURES.scene.create(
@@ -246,6 +262,69 @@ export const createPipeline = ({
       retired.push(old);
     }
   );
+  // The Modern sky's SH projections seen so far, and the frames since the last look (T-450 wave-B fix).
+  let skyShRuns = 0;
+  let skyShPoll = 0;
+  // The Modern volumetrics (T-462): the volumetric shadow map, the shafts stage and the fog volume; nothing in Classic.
+  const volumetrics = createVolumetrics(
+    {
+      camera,
+      /** The frame clock and the drawn wind the scene writes. */
+      clock: () => skyFrame,
+      /** The fog's layer uniforms. */
+      fog: () => fogUniforms,
+      /** Rebuilds the graph: the scene stage composites the shafts. */
+      rebuild: () => {
+        rebuild();
+      },
+      renderer,
+      scene,
+      sun: lighting.sun
+    },
+    (old) => {
+      retired.push(old);
+    }
+  );
+  // Texture filtering (T-465): nothing in Classic; a Modern level re-samples the scene's mipmapped world textures.
+  const textureFiltering = createTextureFiltering({
+    /** Read when a level is applied (r187 `Renderer.getMaxAnisotropy`; 16 on WebGPU). */
+    maxAnisotropy: () => renderer.getMaxAnisotropy(),
+    scene
+  });
+  // The Modern particle path and the map's weather (T-465): nothing in Classic. Its stamps go to the liquids' ripples.
+  const [ambientLight] = lighting.objects as unknown as [
+    undefined | { color: Color; intensity: number }
+  ];
+  const particles = createParticles({
+    /** Adds the weather's stage and rebuilds the graph. */
+    addStage: (stage) => {
+      const failure = stages.add(stage);
+
+      if (failure === undefined) rebuild();
+
+      return failure;
+    },
+    ambient: ambientLight ?? { color: new Color(0, 0, 0), intensity: 1 },
+    camera: camera as PerspectiveCamera,
+    inputs,
+    // The local lights' submissions: the strike flashes take their reserved `lightning` slots (T-463).
+    localLights: lighting.localLights,
+    /** Removes the weather's stage and rebuilds the graph. */
+    removeStage: (id) => {
+      const failure = stages.remove(id);
+
+      if (failure === undefined) rebuild();
+
+      return failure;
+    },
+    renderer,
+    scene,
+    /** A raindrop's ripple into the liquids' ripple field (false without one). */
+    stamp: (x, z, radius, strength) => liquids.stamp(x, z, radius, strength),
+    sunColour:
+      (lighting.sun as undefined | { color?: Color })?.color ??
+      new Color(1, 1, 1)
+  });
   // The Modern ambient (T-458): sky ambient, static BVH, sky visibility, static sun shadow, screen-space AO and the
   // lighting rebake scheduler, all on the `lighting` seam. Builds nothing until a resolved mix asks (`setAmbient`).
   const ambient = createAmbient({
@@ -279,7 +358,10 @@ export const createPipeline = ({
     /** The scene pass's colour: last frame's while the bounce draws, before the scene pass (T-463). */
     sceneColour: () => chain.feature.scenePass.getTextureNode('output'),
     /** The scene pass's last-frame colour, for the screen-space bounce (T-464); r187 keeps it once asked. */
-    sceneHistory: () => chain.feature.scenePass.getPreviousTextureNode('output')
+    sceneHistory: () =>
+      chain.feature.scenePass.getPreviousTextureNode('output'),
+    /** The Modern sky's SH projections so far (read every `SKY_SH_POLL_FRAMES` frames: `describe` makes an object). */
+    skyShRuns: () => skyShRuns
   });
 
   // The Modern local lights (T-463, lighting-shadows.md "Local lights as built"): the pool at Shadow quality `low`, the
@@ -321,7 +403,11 @@ export const createPipeline = ({
     ...chain.feature.stage,
     /** The scene pass, with the additive particles composited onto it while the exact accumulation is on. */
     build: () => {
-      const color = chain.feature.stage.build();
+      // The `medium` light shafts on the scene's colour, before the additive particles and the resolve (T-462).
+      const color = volumetrics.composite(
+        chain.feature.stage.build(),
+        chain.feature.scenePass
+      );
 
       return exactAdditive ? chain.additive.composite(color) : color;
     }
@@ -562,6 +648,16 @@ export const createPipeline = ({
       ...(reflections.active() ? { reflections: reflections.describe() } : {}),
       // Only listed while built, so the Classic description is unchanged (T-461).
       ...(liquids.active() ? { liquids: liquids.describe() } : {}),
+      // Only listed while built, so the Classic description is unchanged (T-462).
+      ...(volumetrics.active() ? { volumetrics: volumetrics.describe() } : {}),
+      // Only listed while a Modern level is on, so the Classic description is unchanged (T-465).
+      // Only listed while a Modern level is on, so the Classic description is unchanged (T-465).
+      ...(particles.describe().level === 'classic'
+        ? {}
+        : { particles: particles.describe() }),
+      ...(textureFiltering.describe().filter === 'classic'
+        ? {}
+        : { textureFiltering: textureFiltering.describe() }),
       // Only listed while built, so the Classic description is unchanged (T-458).
       ...(ambient.describe().model === null
         ? {}
@@ -583,6 +679,9 @@ export const createPipeline = ({
     dispose: () => {
       reflections.dispose();
       liquids.dispose();
+      volumetrics.dispose();
+      textureFiltering.dispose();
+      particles.dispose();
       pipeline.dispose();
       ambient.dispose();
       for (const old of retired) old.dispose();
@@ -640,6 +739,12 @@ export const createPipeline = ({
         ? { reflections: reflections.ownedResources() }
         : {}),
       ...(liquids.active() ? { liquids: liquids.ownedResources() } : {}),
+      ...(volumetrics.active()
+        ? { volumetrics: volumetrics.ownedResources() }
+        : {}),
+      ...(particles.ownedResources() === 0
+        ? {}
+        : { particles: particles.ownedResources() }),
       ...(ambient.ownedResources() === 0
         ? {}
         : { ambient: ambient.ownedResources() }),
@@ -656,6 +761,17 @@ export const createPipeline = ({
         ])
       )
     }),
+    /**
+     * The liquids feature (T-461): a scene attaches its water, acid and lava blocks (`attach`, returns the detach);
+     * `stamp` adds a ripple from a presentation event; `describe` reads the level built now.
+     */
+    /** The particle feature (T-465): a scene hands it the map's rain (`attachRain`, returns the detach). */
+    particles: {
+      attachRain: particles.attachRain,
+      attachStorm: particles.attachStorm,
+      describe: particles.describe,
+      setFogGainHook: particles.setFogGainHook
+    },
     /**
      * The reflection feature (T-459): a scene attaches its liquid surfaces and sky objects (`attach`, returns the
      * detach); `describe` reads the level built now.
@@ -698,6 +814,12 @@ export const createPipeline = ({
       prePass?.drawNow(renderer);
       // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
       clouds?.frame(skyFrame);
+      // The sky SH's projections, polled for the ambient's probe rebake (T-450 wave-B fix; `skyShRuns` above).
+      skyShPoll += 1;
+      if (clouds !== undefined && skyShPoll >= SKY_SH_POLL_FRAMES) {
+        skyShPoll = 0;
+        skyShRuns = clouds.describe().shRuns;
+      }
       // The top-level draws that read last frame's scene colour run before the scene pass is marked fresh, so reading it
       // never draws the scene; none of them runs nested in the scene pass (T-463, lighting-shadows.md "Local lights as
       // built"): the reflection march and sky cube (T-459), the screen-space bounce (T-464).
@@ -712,7 +834,19 @@ export const createPipeline = ({
       // The light buffer is drawn here, outside the scene pass, which reads the drawn texture (T-463).
       localLights.draw(renderer);
       // The liquids' compute jobs (T-461): the FFT cascades and the ripple steps, before the scene pass reads them.
+      // The match's water splashes into the ripple field (T-465): refused, and dropped, without a Modern one.
+      rippleEvents.drain(liquids.stamp);
       liquids.frame();
+      // Texture filtering's sweep for new materials, every 60 frames under a Modern level (T-465); nothing in Classic.
+      textureFiltering.frame();
+      // The Modern particles' sparks, flash lift, rain sheets and ripple stamps (T-465); nothing in Classic.
+      particles.frame();
+      // The volumetrics (T-462): the placed lamps of the local lights (T-463 static emitters, read only at `ultra`), the
+      // volumetric shadow map when due, then the fog volume's inject and integrate, all at the top level.
+      volumetrics.setLamps(localLights.statics());
+      // The storm's lightning in the volume (`weather.flashInFogVolume`), from the particles' frame above (T-465).
+      volumetrics.readFlashes(particles.flashes);
+      volumetrics.frame();
       // The contact shadow pass draws here, before the scene pass and never nested in it (T-454 attempt 2).
       sunShadows?.beforeFrame(renderer);
       // A frame that throws inside a pass skips that pass's restore of the render target; without this every later
@@ -722,7 +856,8 @@ export const createPipeline = ({
       try {
         pipeline.render();
       } finally {
-        if (renderer.getRenderTarget() !== target) renderer.setRenderTarget(target);
+        if (renderer.getRenderTarget() !== target)
+          renderer.setRenderTarget(target);
       }
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -776,6 +911,8 @@ export const createPipeline = ({
         inputs.set('skySH', clouds.skySh);
       }
 
+      // The volumetrics' sun visibility takes the new cloud shadow (T-462): their passes rebuild, not their volumes.
+      volumetrics.setCloudShadow(clouds?.shadowAt);
       applyLighting();
       rebuild();
 
@@ -1088,6 +1225,13 @@ export const createPipeline = ({
       rebuild();
     },
     /**
+     * Applies a Particle quality level (T-465) after `setFrame` (soft particles and splashes read its pre-pass depth):
+     * `classic` puts every particle material and the map's own rain back; a level re-dresses the marked layers and
+     * builds its sparks, rain parts and flash. The same level over the same pre-pass changes nothing.
+     */
+    // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+    setParticles: (next: ParticleSetup) => particles.set(next),
+    /**
      * Builds the water and material reflections of a resolved Reflection quality level (T-459) at a frame boundary,
      * after `setFrame` (the march reads the pre-pass and the pyramid it builds): Classic sets no hook, the step cap is
      * live, any other change builds the new level and retires the old after a frame.
@@ -1239,6 +1383,13 @@ export const createPipeline = ({
     /** Registers the match's static world for the ambient's BVH and bakes (T-458); `undefined` forgets it. */
     setStaticWorld: ambient.setStaticWorld,
     /**
+     * Applies a Texture filtering level (T-465): `classic` puts every texture's own sampling back, a Modern level gives
+     * the scene's mipmapped world textures trilinear filtering and its anisotropy. The same level changes nothing.
+     */
+    // spec: docs/modern-rendering/quality-tiers.md#texture-filtering-and-view-distance-as-built-t-465
+    setTextureFiltering: (next: TextureFilterSetup): Error | undefined =>
+      textureFiltering.set(next),
+    /**
      * Debug look development only (`features/tone-grade.ts`): runs a transform on the linear colour inside the
      * `output` stage, before the encode, or removes it, and rebuilds the graph. ADR 0015 Decision 4 keeps the shipped
      * output at identity; this is how a tone curve is tried before its ADR.
@@ -1249,10 +1400,25 @@ export const createPipeline = ({
         rebuild();
       }
     },
+    /** Builds the volumetrics a resolved Volumetrics level asks for (T-462, `volumetricsSetupOf`). */
+    setVolumetrics: (next: VolumetricsSetup) => volumetrics.set(next),
     /** Development and debug builds (`shadows` levers): the sun shadow's live tuning, applied by `setShadowTuning`. */
     shadowTuning: (): Readonly<ShadowTuning> => shadowTuning,
     /** The record the scene writes each frame before `render`: the render clock and the gameplay wind (T-460). */
-    skyFrame
+    skyFrame,
+    /**
+     * The volumetrics (T-462): the fog volume the fog reads, and the inputs other phases drive (lightning flashes,
+     * local-light in-scatter sources, local fog volumes).
+     */
+    volumetrics: {
+      describe: volumetrics.describe,
+      setFlashes: volumetrics.setFlashes,
+      setLamps: volumetrics.setLamps,
+      setLocalVolumes: volumetrics.setLocalVolumes,
+      setup: volumetrics.setup,
+      shadowCoverage: volumetrics.shadowCoverage,
+      volume: volumetrics.volume
+    }
   };
 };
 

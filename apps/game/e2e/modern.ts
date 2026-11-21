@@ -38,6 +38,11 @@ import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { decodePng, type Image } from './map-capture.ts';
 import {
+  consoleProblems,
+  parseConsole,
+  parseErrors
+} from './modern-console.ts';
+import {
   agreement,
   edgeStats,
   frameStats,
@@ -243,8 +248,16 @@ const drawFrames = async (
  */
 const HIDE = `(() => { let s = document.getElementById('modern-harness-hide'); if (s === null) { s = document.createElement('style'); s.id = 'modern-harness-hide'; document.head.append(s); } s.textContent = 'body > *:not(#game) { visibility: hidden !important; } #game main > *:not(canvas) { visibility: hidden !important; } [data-testid=botzin-dev-inspector], [data-testid=botzin-dev-inspector] *, .profiler-toggle, .profiler-panel, .profiler-shell { display: none !important; }'; return true; })()`;
 
-/** Takes the page's frame into `path`, checks it carries no colour profile, decodes it and scores it. */
-const shoot = async (browser: Browser, path: string) => {
+/** The scene's own numbers without the canvas HUD (`scenes/match/validation/scene-stats.ts`), as `frameStats` gives them. */
+type SceneStats = ReturnType<typeof frameStats>;
+
+/**
+ * Takes the page's frame into `path`, checks it carries no colour profile, decodes it and scores it. With `seam` (`sink`
+ * or `feature`), `drawn` is judged on the scene read back with no overlay layer (`sceneStats`), not on the screenshot:
+ * the canvas HUD (radar, wind arrow, nameplates) drawn over a black or flat scene kept the screenshot above the bounds
+ * (T-450 wave-B fix); `scene` holds those numbers.
+ */
+const shoot = async (browser: Browser, path: string, seam?: string) => {
   await browser.evaluate(HIDE);
   await browser.run(['screenshot', path]);
 
@@ -253,9 +266,20 @@ const shoot = async (browser: Browser, path: string) => {
   assertNoProfile(bytes, path);
 
   const image = decodePng(bytes);
+  const stats = frameStats(image);
+  const scene =
+    seam === undefined
+      ? undefined
+      : ((await browser.evaluate<null | SceneStats>(
+          `window.botzin.${seam}.sceneStats?.() ?? null`
+        )) ?? undefined);
 
-  return { image, stats: frameStats(image) };
+  return { drawn: isDrawn(scene ?? stats), image, scene, stats };
 };
+
+/** One frame's line: the screenshot's luma and, when read, the HUD-free scene's. */
+const lumaText = (shot: { scene?: SceneStats; stats: SceneStats }) =>
+  `luma ${shot.stats.meanLuma.toFixed(1)}${shot.scene === undefined ? '' : ` scene ${shot.scene.meanLuma.toFixed(1)} sd ${shot.scene.lumaStdev.toFixed(1)}`}`;
 
 /** One verdict line. */
 type Result = { detail: string; item: string; ok: boolean };
@@ -336,6 +360,11 @@ const runMixes = async (
       levers?: Record<string, unknown>;
     };
     const { levers: mixLevers, ...mixSettings } = parsed;
+
+    // A marker in the page's console, so `console.json` places each problem after the mix that caused it.
+    await browser.evaluate(
+      `console.info(${JSON.stringify(`modern-harness: mix ${mix.name}`)})`
+    );
     const report = await browser.evaluate<unknown>(
       `(() => { window.botzin.graphics.applyToAll('classic'); return window.botzin.graphics.setMany(${JSON.stringify(mixSettings)}); })()`
     );
@@ -373,12 +402,16 @@ const runMixes = async (
       );
       await drawFrames(browser, mixSettle);
 
-      const shot = await shoot(browser, join(dir, `${pose}.${mix.name}.png`));
+      const shot = await shoot(
+        browser,
+        join(dir, `${pose}.${mix.name}.png`),
+        seam
+      );
       const edges = edgeStats(shot.image);
 
-      drawn &&= isDrawn(shot.stats);
+      drawn &&= shot.drawn;
       shots.push(
-        `${pose} hard ${String(edges.hardEdges)} (${(edges.hardShare * 100).toFixed(3)}%) meanStep ${edges.meanStep.toFixed(3)} luma ${shot.stats.meanLuma.toFixed(1)}`
+        `${pose} hard ${String(edges.hardEdges)} (${(edges.hardShare * 100).toFixed(3)}%) meanStep ${edges.meanStep.toFixed(3)} ${lumaText(shot)}`
       );
     }
 
@@ -451,18 +484,63 @@ const runMixes = async (
   return results;
 };
 
+/** A console problem that is a WebGPU validation error (three's `onError` text, Chrome's own). */
+const GPU_ERROR = /GPUValidationError|WebGPU.*error|uncaptured GPU error/iu;
+
+/**
+ * The page's console and page errors since it opened, kept as `<dir>/console.json`; any console error, WebGPU warning
+ * or page error fails the scene (`modern-console.ts`). It also prints T-462's `WEBGPU-ERRORS <scene>: <n>` line.
+ */
+const consoleVerdict = async (
+  browser: Browser,
+  dir: string,
+  label: string
+): Promise<Result> => {
+  try {
+    const messages = parseConsole(await browser.run(['console', '--json']));
+    const errors = parseErrors(await browser.run(['errors', '--json']));
+    const problems = consoleProblems(messages, errors);
+
+    // T-462's summary line, kept for its readers: the problems that are WebGPU validation errors.
+    console.log(
+      `WEBGPU-ERRORS ${label}: ${String(problems.filter((problem) => GPU_ERROR.test(problem)).length)}`
+    );
+    writeFileSync(
+      join(dir, 'console.json'),
+      `${JSON.stringify({ errors, messages, problems }, undefined, 1)}\n`
+    );
+
+    return {
+      detail:
+        problems.length === 0
+          ? `${String(messages.length)} console messages, none an error`
+          : `${String(problems.length)} problems, first: ${(problems[0] ?? '').slice(0, 300)}; see ${join(dir, 'console.json')}`,
+      item: `${label}: no console error, WebGPU validation error or page error`,
+      ok: problems.length === 0
+    };
+  } catch (error) {
+    return {
+      detail: error instanceof Error ? error.message : String(error),
+      item: `${label}: console read`,
+      ok: false
+    };
+  }
+};
+
 /** Runs one scene: frames per pose, the triggers, the perf snapshot. Returns its verdicts and the sky frame (world_1). */
 const runScene = async (
   server: { url: string },
   scene: { kind: string; name: string }
 ) => {
   const results: Result[] = [];
-  const label = `${scene.kind}-${scene.name}`;
+  const label = `${scene.kind}-${scene.name.replace('@', '-')}`;
   const dir = join(out, label);
+  // T-465: `feature:<name>@<map>` stages a feature under another map's Sun, Sky and weather.
+  const [featureName = '', featureMap] = scene.name.split('@');
   const query =
     scene.kind === 'sink'
       ? `?match&debug&inspector&sink&map=${scene.name}`
-      : `?match&debug&inspector&feature=${scene.name}`;
+      : `?match&debug&inspector&feature=${featureName}${featureMap === undefined ? '' : `&map=${featureMap}`}`;
   const seam = scene.kind === 'sink' ? 'sink' : 'feature';
   const browser = createBrowser();
   let sky: Image | undefined;
@@ -509,10 +587,14 @@ const runScene = async (
           )
         ))
       );
-
       return { results, sky, skyPose };
     }
-    const frames: { name: string; stats: ReturnType<typeof frameStats> }[] = [];
+    const frames: {
+      drawn: boolean;
+      name: string;
+      scene?: SceneStats;
+      stats: SceneStats;
+    }[] = [];
     const probes: Record<
       string,
       { inside: number; outside: number; ratio: number }
@@ -529,9 +611,9 @@ const runScene = async (
         throw new Error(`pose ${pose}: ${refused}`);
       await drawFrames(browser, SETTLE_FRAMES);
 
-      const shot = await shoot(browser, join(dir, `${pose}.png`));
+      const shot = await shoot(browser, join(dir, `${pose}.png`), seam);
 
-      frames.push({ name: pose, stats: shot.stats });
+      frames.push({ ...shot, name: pose });
       if (scene.kind === 'feature') {
         const described = await browser.evaluate<{
           feature?: {
@@ -575,8 +657,8 @@ const runScene = async (
       await browser.evaluate("window.botzin.levers.set('sink.explode', true)");
       await drawFrames(browser, 15);
       frames.push({
-        name: 'explosion',
-        stats: (await shoot(browser, join(dir, 'explosion.png'))).stats
+        ...(await shoot(browser, join(dir, 'explosion.png'), seam)),
+        name: 'explosion'
       });
       if (STORM_MAPS.has(scene.name)) {
         await browser.evaluate("window.botzin.sink.setPose('overview')");
@@ -584,8 +666,8 @@ const runScene = async (
         await browser.evaluate("window.botzin.levers.set('sink.strike', true)");
         await drawFrames(browser, 4);
         frames.push({
-          name: 'strike',
-          stats: (await shoot(browser, join(dir, 'strike.png'))).stats
+          ...(await shoot(browser, join(dir, 'strike.png'), seam)),
+          name: 'strike'
         });
       }
 
@@ -626,16 +708,16 @@ const runScene = async (
       }
     }
 
-    const dark = frames.filter((frame) => !isDrawn(frame.stats));
+    const dark = frames.filter((frame) => !frame.drawn);
 
     results.push({
       detail: frames
         .map(
           (frame) =>
-            `${frame.name} luma ${frame.stats.meanLuma.toFixed(1)} lit ${(frame.stats.litFraction * 100).toFixed(1)}%`
+            `${frame.name} ${lumaText(frame)} lit ${(frame.stats.litFraction * 100).toFixed(1)}%`
         )
         .join('; '),
-      item: `${label}: ${String(frames.length)} frames at ${sizeText}, every frame drawn (not black)`,
+      item: `${label}: ${String(frames.length)} frames at ${sizeText}, every frame drawn (not black; the scene judged without the HUD)`,
       ok: frames.length > 0 && dark.length === 0
     });
 
@@ -712,6 +794,7 @@ const runScene = async (
       ok: false
     });
   } finally {
+    results.push(await consoleVerdict(browser, dir, label));
     await browser.run(['close']).catch(() => '');
   }
 

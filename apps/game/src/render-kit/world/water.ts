@@ -686,6 +686,7 @@ export const createWater = ({
     reflection: {
       height: region.surfaceZ,
       name: params.name,
+      object: mesh,
       reflects: liquidReflects(params.liquidType),
       /** Puts the hook's colour node on the material, or the Classic one back. */
       setReflection: (hook: LiquidReflection | undefined) => {
