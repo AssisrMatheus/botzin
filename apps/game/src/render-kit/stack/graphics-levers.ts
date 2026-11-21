@@ -35,6 +35,11 @@ import {
   localLightLevers,
   localLightTuning
 } from './features/local-lights/params.ts';
+import {
+  particleLevers,
+  type ParticleTuning,
+  particleTuning
+} from './features/particles/particle-params.ts';
 import { giLevers, type GiTuning } from './features/probe-gi-params.ts';
 import {
   reflectionLevers,
@@ -460,6 +465,28 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof cloudsLevers.spec>>[1]
   );
 
+  // The `particles` group (T-465): the Modern particle path's look values, read each frame by the built level; reset
+  // on unbind.
+  Object.assign(particleTuning, particleLevers.defaults);
+  const unbindParticles = binder.bind(
+    particleLevers,
+    Object.fromEntries(
+      Object.keys(particleLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => particleTuning[key as keyof ParticleTuning],
+          /** Writes the value; the next frame reads it. */
+          write: (value: unknown) => {
+            const tuning = particleTuning as Record<string, boolean | number>;
+
+            tuning[key] = key === 'strikeNow' ? value === true : Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof particleLevers.spec>>[1]
+  );
+
   // The `localLights` group (T-463): the local lights' look values, read each frame by the built lights; reset on unbind.
   Object.assign(localLightTuning, localLightLevers.defaults);
   const unbindLocalLights = binder.bind(
@@ -501,6 +528,8 @@ export const bindGraphicsLevers = (
   );
 
   return () => {
+    unbindParticles();
+    Object.assign(particleTuning, particleLevers.defaults);
     unbindEmissive();
     Object.assign(emissiveTuning, emissiveLevers.defaults);
     unbindLocalLights();

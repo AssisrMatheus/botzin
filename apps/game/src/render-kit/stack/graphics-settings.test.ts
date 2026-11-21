@@ -53,19 +53,24 @@ describe('the graphics settings of a render stack', () => {
     expect(settings.toJSON().id).toBe('classic');
   });
 
-  test('an unbuilt setting is accepted, kept and reported; a refused value or switch changes nothing', () => {
+  test('a setting is accepted and kept (every setting is built since T-465); a refused value or switch changes nothing', () => {
     const target = fakeTarget();
     const settings = createGraphicsSettings({ target });
 
-    // Texture filtering is not built yet (Shadow quality is since T-454, Clouds quality since T-460).
-    expect(settings.set('textureFiltering', 'ultra')).toEqual([
-      { kind: 'not-built', setting: 'textureFiltering', value: 'ultra' }
-    ]);
-    expect(settings.get('textureFiltering')).toBe('ultra');
-    expect(settings.set('textureFiltering', 'epic')).toBeInstanceOf(Error);
+    // Its probes give way to the baked sun (`gi-probes-need-realtime-sun`); no setting is left unbuilt to report.
+    const report = settings.set('giQuality', 'ultra');
+
+    expect(Array.isArray(report)).toBe(true);
+    expect(
+      (report as readonly { kind: string }[]).filter(
+        (entry) => entry.kind === 'not-built'
+      )
+    ).toEqual([]);
+    expect(settings.get('giQuality')).toBe('ultra');
+    expect(settings.set('giQuality', 'epic')).toBeInstanceOf(Error);
     expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
     expect(settings.get('bloomIntensity')).toBe(0);
-    expect(settings.get('textureFiltering')).toBe('ultra');
+    expect(settings.get('giQuality')).toBe('ultra');
   });
 
   // spec: docs/modern-rendering/clouds.md#the-ladder
@@ -187,6 +192,9 @@ describe('the graphics lever group and console commands', () => {
     expect(commands.preset()).toEqual(classic);
     expect(commands.list()).toHaveLength(SETTINGS.length);
     expect(commands.applyToAll('high')).not.toHaveProperty('error');
+    // Every setting's `high` is built now (T-462, T-465): a rule's adaptation is what the report lists, here the
+    // volumetric shadow map dropped with Shadow quality `classic` (`shafts-need-shadows`).
+    commands.set('shadowQuality', 'classic');
     expect(commands.report().length).toBeGreaterThan(0);
   });
 });

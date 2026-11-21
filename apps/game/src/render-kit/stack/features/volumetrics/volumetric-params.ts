@@ -17,6 +17,8 @@ import {
 
 /** What a Volumetrics quality level gives the volumetrics (`quality-tiers.md`, "Volumetrics"). */
 export type VolumetricsSetup = Readonly<{
+  /** `weather.flashInFogVolume`: a storm's lightning lights the volume (Particle quality; needs the volume). */
+  flashes: boolean;
   /** `fog.volumeGrid`: the froxel grid `[ X, Y, Z ]`, or `null` without the volume. */
   grid: null | readonly [number, number, number];
   /** `fog.volumeHistory`: the temporal weight of the reprojected history (0 without the volume). */
@@ -39,6 +41,7 @@ export type VolumetricsSetup = Readonly<{
 
 /** Nothing built: Classic, `low`, and any level without shafts or a volume. */
 export const NO_VOLUMETRICS: VolumetricsSetup = {
+  flashes: false,
   grid: null,
   history: 0,
   lamps: false,
@@ -95,6 +98,7 @@ export const volumetricsSetupOf = (
   const cap = params['fog.maxLayers'];
 
   return {
+    flashes: grid !== null && params['weather.flashInFogVolume'] === true,
     grid,
     history:
       grid !== null && typeof history === 'number'
@@ -127,6 +131,7 @@ export const sameVolumetrics = (
   left.grid?.join() === right.grid?.join() &&
   left.history === right.history &&
   left.lamps === right.lamps &&
+  left.flashes === right.flashes &&
   left.layers === right.layers &&
   left.noise === right.noise &&
   left.shafts === right.shafts &&
@@ -157,6 +162,14 @@ export const volumetricLevers = defineLevers(
     beamAnisotropy: {
       cite: 'Henyey-Greenstein g of the beams (sunScatter): a forward lobe, so the beams read toward the sun and the open fog away from it stays the layer fog (look value)',
       number: [0.7, 0, 0.95, 0.01]
+    },
+    flashRadius: {
+      cite: 'lightning in the volume: metres at which a flash in-scatter has fallen to half (volumetrics.md oracle 6: the fog within 300 m of a strike brightens; look value)',
+      number: [300, 20, 2000, 10]
+    },
+    flashScatter: {
+      cite: 'lightning in the volume: the in-scatter strength of a flash at its envelope peak (look value; volumetrics.md "Lights", time-of-day-weather.md 4.4)',
+      number: [2, 0, 400, 0.1]
     },
     forceLit: {
       cite: 'debug: the volumetric shadow map reads all-lit (volumetrics.md oracle 3: with it the shafts vanish)',

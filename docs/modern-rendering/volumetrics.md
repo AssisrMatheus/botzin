@@ -449,6 +449,13 @@ features/volumetrics/`; wiring in `pipeline.ts` (`setVolumetrics`, `volumetrics`
   last slice. With no volume built (a device without compute), the fog feature draws the march and reports it.
 - **Underwater.** The underwater switch rewrites the same layer slots (`world-fog-modern.ts`), so the volume injects
   the underwater medium with no code of its own, shadowed by the same map. `HYPOTHESIS` until a frame shows it.
+- **The storm and the rain** (T-465 merged). With `weather.flashInFogVolume` (Particle quality; the resolver drops it
+  without the volume) the pipeline hands the volume each frame's strikes after the particles' frame
+  (`volumetrics.readFlashes( particles.flashes )`): a strike's end point lifted 60 m into its bolt, its envelope (with
+  "Reduce flashing" applied) times `volumetrics.flashScatter` (2), the weather's flash colour, half-light radius
+  `volumetrics.flashRadius` (300 m), added in integrate after the history. The rain's near-ground fog gain
+  (`weather.rainFogGain`) scales the layers' density through the fog model's tuning (`world-fog-modern.ts`
+  `setRainGain`), the same slots the volume injects, so rain thickens the haze alike at every Volumetrics level.
 - **Inputs other phases drive** (`pipeline.volumetrics`): `setFlashes` takes at most four lightning flashes (position,
   intensity with the envelope applied, colour, half-light radius), added in integrate after the history so the frame
   after a flash equals a no-flash frame (the weather phase drives it). `setLocalVolumes` takes at most four boxes or

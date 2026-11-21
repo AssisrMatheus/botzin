@@ -29,6 +29,7 @@ import {
 import { createLightShafts, type LightShafts } from './light-shafts.ts';
 import {
   type LocalFogVolume,
+  MAX_FLASHES,
   NO_VOLUMETRICS,
   sameVolumetrics,
   type VolumeFlash,
@@ -60,6 +61,9 @@ export type VolumetricsContext = Readonly<{
   sun: DirectionalLight;
 }>;
 
+/** Metres a strike's flash sits above its end point in the volume (inside the bolt, between ground and cloud). */
+const FLASH_LIFT = 60;
+
 /** One built level. */
 type Built = {
   /** The tiling noise volume of `fog.volumeNoise` (`ultra`), baked once. */
@@ -87,6 +91,13 @@ export const createVolumetrics = (
   /** Whether the built volume holds the lamps now. */
   let lampsDrawn = false;
   let flashes: readonly VolumeFlash[] = [];
+  /** The strike flashes handed to the volume each frame (`readFlashes`), reused: nothing is allocated per frame. */
+  const strikeFlashes = Array.from({ length: MAX_FLASHES }, () => ({
+    colour: [1, 1, 1] as [number, number, number],
+    intensity: 0,
+    position: [0, 0, 0] as [number, number, number],
+    radius: 300
+  }));
   let localVolumes: readonly LocalFogVolume[] = [];
   let frameIndex = 0;
 
@@ -200,6 +211,41 @@ export const createVolumetrics = (
       (built.shadow === undefined ? 0 : 2) +
       (built.volume === undefined ? 0 : 3) +
       (built.shafts === undefined ? 0 : 1),
+    /**
+     * Takes this frame's lightning strikes from the weather (the weather phase's `particles.flashes`) into the volume,
+     * when the level asks (`weather.flashInFogVolume`, the volume built): each strike's point lifted toward its bolt,
+     * its envelope times `volumetrics.flashScatter`, its colour, `volumetrics.flashRadius`. Per frame, outside the history.
+     */
+    readFlashes: (
+      read: (
+        visit: (
+          index: number,
+          x: number,
+          y: number,
+          z: number,
+          value: number,
+          colour: Readonly<{ b: number; g: number; r: number }>
+        ) => void
+      ) => void
+    ) => {
+      if (!setup.flashes || built.volume === undefined) return;
+
+      for (const flash of strikeFlashes) flash.intensity = 0;
+      read((index, x, y, z, value, colour) => {
+        const flash = strikeFlashes[index];
+
+        if (flash === undefined) return;
+        flash.position[0] = x;
+        flash.position[1] = y + FLASH_LIFT;
+        flash.position[2] = z;
+        flash.intensity = value * volumetricTuning.flashScatter;
+        flash.colour[0] = colour.r;
+        flash.colour[1] = colour.g;
+        flash.colour[2] = colour.b;
+        flash.radius = volumetricTuning.flashRadius;
+      });
+      built.volume.setFlashes(strikeFlashes);
+    },
     /**
      * Builds what a resolved Volumetrics level asks for, at a frame boundary: the same setup is kept, another one
      * replaces every piece (the replaced pieces are freed after a frame drew without them).

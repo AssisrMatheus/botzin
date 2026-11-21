@@ -229,6 +229,13 @@ const rig = (events: Events, failing?: Failing) => {
             /** Fake: setStatics. */
             setStatics: () => undefined
           },
+          /** Fake: the particle feature (T-465); attaching the rain returns its detach. */
+          particles: {
+            /** Fake: attachRain, returning its detach. */
+            attachRain: () => () => undefined,
+            /** Fake: attachStorm, returning its detach. */
+            attachStorm: () => () => undefined
+          },
           /** Fake: the reflection feature (T-459); attaching returns its detach. */
           reflections: {
             /** Fake: attach, returning its detach. */
@@ -244,7 +251,9 @@ const rig = (events: Events, failing?: Failing) => {
           setSkyHost: () => undefined,
           /** Fake: setStaticWorld (T-458). */
           setStaticWorld: () => undefined
-        }
+        },
+        /** Fake: scaleWithView (T-465), returning its detach. */
+        scaleWithView: () => () => undefined
       };
     },
     /** Fake: loadBotModel. */

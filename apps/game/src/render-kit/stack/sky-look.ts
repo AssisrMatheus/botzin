@@ -18,6 +18,7 @@ import type { FogLayerTuning } from './world-fog-layers.ts';
 
 import { sunDirectionFromAngles } from '../world/world-environment.ts';
 import { transmittanceToSun } from './features/clouds/sky-time-math.ts';
+import { viewDistance } from './view-distance.ts';
 
 /** The `sky` group: the sun and the ambient term relative to the mission's `Sun`, and the cloud layers' cover and speed. */
 // spec: docs/specs/game/scenes/validation.md#render-levers
@@ -297,11 +298,16 @@ export const fogOf = (
     >
   >
 ): MissionFog => {
-  const visibleDistance = fog.visibleDistance * params.visibleScale;
+  // View distance (T-465) scales the haze under the levers, so a lever write keeps the player's view distance.
+  const visibleDistance =
+    fog.visibleDistance * params.visibleScale * viewDistance.scale;
 
   return {
     color: scaled(fog.color, hexToRgb(params.colour), 1),
-    distance: Math.min(fog.distance * params.distanceScale, visibleDistance),
+    distance: Math.min(
+      fog.distance * params.distanceScale * viewDistance.scale,
+      visibleDistance
+    ),
     visibleDistance
   };
 };

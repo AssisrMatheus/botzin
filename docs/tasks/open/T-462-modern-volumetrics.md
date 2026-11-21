@@ -138,3 +138,20 @@ localLights.statics() )` (shape matches T-463's `StaticEmitter`).
 **Remaining:** readable beams at default levers on real maps (needs a stronger side-scatter model or occluders near the
 camera; the current levers trade beams for wash-out); proof of lava lamps in the haze (likely a `lampScatter` far
 above 6, or lamp positions above the lava); the `medium` cross-hatch.
+
+### Attempt 3 (re-architect, 2026-11-20, round 3 after the merge of `modern-rendering` 00734455): PARTIAL
+
+- **Conflicts** (merge left in progress, nothing staged): `e2e/modern.ts` takes T-465's `feature:<name>@<map>` query,
+  keeps `WEBGPU-ERRORS`; `graphics-settings.ts` keeps both imports and both target members (`setVolumetrics`,
+  `setTextureFiltering`, `setViewDistance`); `pipeline.ts` keeps both sides in every hunk, with the particles' frame
+  before the volumetrics' (the strikes feed the volume); `render-stack.ts` takes T-465's side and keeps `setFog`
+  handing the fog volume; `quality-tiers.md` takes T-465's table with the Volumetrics row's Built set to every level.
+  `graphics-settings.test.ts` (T-451's report test) now checks the report after a rule fires: every `high` is built.
+- **Weather.** Strikes: `particles.flashes( visit )` (new, reads T-465's rings) feeds `volumetrics.readFlashes` each
+  frame when `weather.flashInFogVolume` and the volume are on (`flashScatter` 2, `flashRadius` 300 m, 60 m lift). Rain:
+  `weather.rainFogGain` already scales the layer slots the volume injects (`world-fog-modern.ts` `setRainGain`).
+- **Smoke** (port 4362, 0 WebGPU validation errors in every run): swamp sink, Shadow `high`, Volumetrics `ultra`,
+  Particles `ultra`, `particles.holdStrike`: `work/t-462/r3strike2/sink-swamp/strike.png` against `flashScatter` 0
+  (`r3nofog`), side by side `work/t-462/r3flash2.png` (viewed): the haze around the strike lights blue-white. The
+  slat check (`r3slat`) FAILS at medium/high/ultra on its spread rule (band difference 8.5 to 10.5 levels still): after
+  the merge the frame's geometry shifts and the band falls on the white haze. Open, not fixed (the oracle is not edited).
