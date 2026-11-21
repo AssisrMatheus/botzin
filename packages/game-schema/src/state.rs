@@ -200,6 +200,9 @@ pub struct TurnState {
     /// The camera's bot target when the turn client's selected bot changed without changing its control object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spectated_bot: Option<u32>,
+    /// The client whose Player control survives the verdict until the mission ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict_player_client: Option<u8>,
     /// The clock-ending warning was sent this turn.
     pub clock_warning_sent: bool,
 }

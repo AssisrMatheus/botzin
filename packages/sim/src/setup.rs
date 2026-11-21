@@ -392,6 +392,7 @@ fn initial_state(
             fire_client: None,
             followed_projectile: None,
             spectated_bot: None,
+            verdict_player_client: None,
             clock_warning_sent: false,
         },
         schedules: Schedules {

@@ -189,6 +189,7 @@ pub fn start_turn(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) {
 /// are already locked, so locking unconditionally gives the same state.
 pub fn process_stage_end(state: &mut MatchState) {
     state.turn.fire_client = None;
+    state.turn.verdict_player_client = None;
     if let Some(client_id) = turn_client_id(state) {
         lock_players(state, client_id, true);
     }
@@ -460,6 +461,7 @@ pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Res
         fire_client: None,
         followed_projectile: None,
         spectated_bot: None,
+        verdict_player_client: None,
         clock_warning_sent: false,
     };
     for index in 0..count {

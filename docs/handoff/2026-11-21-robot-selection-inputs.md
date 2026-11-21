@@ -16,6 +16,8 @@ The simulation retains the distinction between a client's selected robot and the
 - During Get Ready and the active turn, switching the acting client's controlled robot also updates the spectators'
   target. A waiting client's Tab selects its own robot for its next turn. Once the camera has control at the end of the
   turn, Tab retains the existing focus (`script:base/server/game.cs:227-228,340-354,984-1062`).
+- The verdict preserves the assigned control object (`script:base/server/game.cs:1300-1312`). A client still
+  controlling a robot can equip during that window. A client whose camera has taken control waits for mission end.
 - The embedded script trees agree on the commands. The community patch's two loose scripts replace host and join
   behavior ([script inventory](../research/scripts.md#scripts-outside-the-160-q4-answered-2026-10-30-re-architect)).
   The secure build gates the editor's observer toggle (`script:base/server/editor.cs:56-76`). The match scripts
@@ -25,6 +27,3 @@ The simulation retains the distinction between a client's selected robot and the
 
 - The parent owns browser input and camera mode integration. Hot-seat uses the turn-order seed client for the shared
   spawn camera.
-- Equip uses the Starting and Active phases to identify a Player control object. The original's match verdict
-  leaves the last control object assigned (`script:base/server/game.cs:1305-1319`). Equip during that verdict window
-  remains gated by the port's Over phase.

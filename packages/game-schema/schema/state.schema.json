@@ -1547,6 +1547,13 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "verdictPlayerClient": {
+          "description": "The client whose Player control survives the verdict until the mission ends.",
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
         }
       },
       "additionalProperties": false,

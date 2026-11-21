@@ -41,13 +41,16 @@ pub fn controlled_bot(state: &MatchState, client_id: u8) -> Option<u32> {
     client(state, client_id)?.player
 }
 
-/// The Player control object of the acting client, between `nextTurn` and `processStageEnd`
-/// (`script:base/server/game.cs:227-228,340-354`).
+/// The Player control object assigned by `nextTurn` until `processStageEnd`, including a verdict that leaves it
+/// assigned (`script:base/server/game.cs:227-228,340-354,1300-1312`).
 #[must_use]
 pub fn player_control_object(state: &MatchState, client_id: u8) -> Option<u32> {
-    if turn_client_id(state) != Some(client_id)
-        || !matches!(state.turn.phase, TurnPhase::Starting | TurnPhase::Active)
-    {
+    let controlling_client = match state.turn.phase {
+        TurnPhase::Starting | TurnPhase::Active => turn_client_id(state),
+        TurnPhase::Over => state.turn.verdict_player_client,
+        _ => None,
+    };
+    if controlling_client != Some(client_id) {
         return None;
     }
     controlled_bot(state, client_id)

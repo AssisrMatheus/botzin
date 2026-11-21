@@ -139,6 +139,47 @@ fn a_bot_spawns_unarmed_and_the_equip_command_mounts_the_players_weapon() {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// The verdict leaves the control object assigned, and only a Player can equip
+/// (`script:base/server/game.cs:1184-1190,1300-1312`).
+fn equip_during_the_verdict_requires_a_retained_player_control_object() {
+    for playing in [true, false] {
+        let mut sim = two_bot_sim(2);
+        sim.run_to(6100);
+        let turn = sim.turn_client();
+        if !playing {
+            sim.run_to(sim.state.schedules.end_turn.unwrap());
+            assert_eq!(sim.state.turn.phase, TurnPhase::Ending);
+        }
+
+        let score_limit = sim.state.limits.score_limit;
+        crate::access::client_mut(&mut sim.state, turn)
+            .unwrap()
+            .score = score_limit;
+        sim.act(|state, ctx| crate::score::check_game_state(state, ctx, ctx.tick_ms(state)))
+            .unwrap();
+        assert_eq!(sim.state.turn.phase, TurnPhase::Over);
+
+        press(&mut sim, 1 - turn, Some(0), false);
+        press(&mut sim, turn, Some(TAB_PLAYERS_SLOT), false);
+        press(&mut sim, turn, Some(0), false);
+        let equipped: Vec<_> = sim
+            .state
+            .bots
+            .iter()
+            .filter(|bot| bot.mounted_weapon.is_some())
+            .map(|bot| bot.id)
+            .collect();
+        let expected = if playing {
+            vec![bots_of(&sim, turn)[1].1]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(equipped, expected);
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// Row 15. `tabPlayers` steps `playerNum` to the next filled slot and wraps past slot 9
 /// (`script:base/server/game.cs:998`..`:1019`); with two bots, slots 0, 1, 0, 1.
 fn tab_players_cycles_through_the_filled_slots_and_wraps() {
