@@ -2,8 +2,8 @@ import { createRegistry } from '@botzin/levers/registry';
 import { createLogger } from '@botzin/log/logger';
 
 // Installs the lever registry for a debug build opened with `?debug` (ADR 0019 Decisions 3-4; T-391): creates it, binds
-// the engine's own groups (the `test` group), hands the scenes a binder for theirs (`levers`), and after the first scene
-// has activated (`ready`) applies `?levers=` and mounts the Inspector panel when `?inspector` asks for it. It returns the
+// the engine's own groups (the `test` group) and hands scenes a binder and the URL settings. The page mounts the
+// Inspector panel after activation when `?inspector` asks for it. It returns the
 // console commands for `window.botzin.levers`. The owner (`Game.tsx`) calls `dispose` on unmount. Reached only by
 // `await import()` behind `DEBUG_BUILD && ?debug`, so it and the registry never enter a production bundle.
 // spec: docs/specs/game/engine/scene-levers.md#rules
@@ -48,6 +48,17 @@ export const installLevers = ({
 
   let unmount: (() => void) | undefined;
 
+  let initial: Promise<void> | undefined;
+
+  /** Applies the URL to the groups bound for this match. */
+  const applyInitial = () => {
+    initial = (async () => {
+      await registry.applyUrl(search);
+    })();
+
+    return initial;
+  };
+
   return {
     commands: registry.commands,
     /** Removes the panel's groups, unbinds every engine group and drops the registry. */
@@ -60,14 +71,13 @@ export const installLevers = ({
 
       registry.dispose();
     },
-    /** What the engine hands its scenes: they bind their own groups on this registry at `activate`. */
-    levers: { bind: registry.bind } satisfies EngineLevers,
+    /** Lets scenes bind their groups and apply the starting settings. */
+    levers: { applyInitial, bind: registry.bind } satisfies EngineLevers,
     /**
-     * Applies `?levers=` and mounts the panel when `?inspector` asks. The page calls it once the first scene has
-     * activated, so the scene's groups are bound and the URL's keys and the panel's controls find them.
+     * Mounts the panel after activation and applies the URL for scenes without a startup settings step.
      */
     ready: async () => {
-      await registry.applyUrl(search);
+      await (initial ?? applyInitial());
 
       unmount = inspector
         ? (await import('./lever-panel.ts')).mountLeverPanel(registry, {

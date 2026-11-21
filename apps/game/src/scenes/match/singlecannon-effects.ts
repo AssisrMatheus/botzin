@@ -328,14 +328,15 @@ export const loadSingleCannonEffects = async ({
     const layer = createParticleLayer({
       capacity: pool.cap,
       emission: particleEmissionOf(emitter.particles),
-      // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
-      overdraw: Math.sqrt(
-        clientLifetime(particle.data.lifetimeMs) / Math.max(1, emitter.data.ejectionPeriodMs)
-      ),
       lazy: name.startsWith('Player'),
       map: particle.texture === null ? white : textureOf(particle.texture),
       name,
       oriented: emitter.orientParticles,
+      // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+      overdraw: Math.sqrt(
+        clientLifetime(particle.data.lifetimeMs) /
+          Math.max(1, emitter.data.ejectionPeriodMs)
+      ),
       renderOrder: 10 + order,
       rule,
       slots: pool.slots,
@@ -1236,6 +1237,9 @@ export const loadSingleCannonEffects = async ({
       });
     }
 
+    // Exact additive uses a separate render target and otherwise stays idle until the first live particle.
+    if (exactOn && additiveMeshes.length > 0) additive?.setActive(true);
+
     try {
       drawFrame();
     } finally {
@@ -1250,6 +1254,14 @@ export const loadSingleCannonEffects = async ({
       for (const layer of layers.values()) {
         layer.prime(false);
         layer.mesh.visible = effectsParams.particles && layer.count() > 0;
+      }
+
+      if (exactOn && additiveMeshes.length > 0) {
+        additive?.setActive(
+          [...layers.values()].some(
+            (layer) => additiveMeshes.includes(layer.mesh) && layer.count() > 0
+          )
+        );
       }
 
       projectileVisuals[0]?.holder.removeFromParent();

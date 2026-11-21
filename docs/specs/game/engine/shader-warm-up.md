@@ -46,6 +46,11 @@ player sees is unchanged. Whether the two presented frames should become one dis
 of behaviour, left to a task of its own. `warm-up.test.ts` pins the order of the calls, the reveal frame's single
 stack render and the removal of the ball and the weapon.
 
+The match prioritizes the main render stack and the projectile, weapon and cannon effect pipelines. It adds the second
+base frame and scenery coverage while elapsed submission time is under two seconds. It stops submitting additional
+warm-up frames at five seconds and awaits work already submitted. A single renderer call or GPU drain can extend
+elapsed wall time. Pipelines outside the sampled frames compile on first use.
+
 ## Rules
 
 - The warm-up never changes what the first visible frame shows: nothing it adds to the scene stays in it.

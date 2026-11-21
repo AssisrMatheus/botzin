@@ -10,10 +10,9 @@ contract, the registry and the console commands are on the levers page.
 
 - **The registry is engine-level**, and exists only in a debug build (`DEBUG_BUILD`). A production build contains no
   registry, no group and no command (INV-LEVERS-002).
-- **Groups follow the active scene.** A scene's lever groups are bound when it **activates** and unbound when the next
-  scene activates (the manager unbinds them just before `next.activate()`), and by its disposer in every other case.
-  Only the active scene's levers are in the console, so two scenes alive during a transition never collide, and a
-  scene that navigates to a new instance of itself hands its groups over cleanly. Engine groups (renderer, viewport)
+- **Groups follow the scene scope.** Validation scenes bind at activation. The exclusive match binds during creation,
+  after the previous scene has been disposed. It applies the page's URL settings before the initial bakes and
+  shader warm-up. The scope's disposer unbinds the groups on an abort, a failure or a scene change. Engine groups
   are bound once by the engine.
 - **Group names stay as they are today.** Kit and engine groups keep their current names (`camera`, `fog`, `sky`,
   `lighting`, `output`, ADR 0019's L2 names), so existing `?levers=` URLs and `apps/game/e2e/levers.ts` keep working.
@@ -28,19 +27,15 @@ contract, the registry and the console commands are on the levers page.
   local debug match scene.
 - **As built (T-391).** The page (`shell/Game.tsx`) installs the registry in a debug session before the engine
   (`debug/levers.ts` `installLevers`, which binds only the engine's own `test` group) and passes its binder to the
-  engine as `debug.levers` (`EngineLevers`, a `Pick` of the registry's `bind`). A scene reads `context.debug?.levers`:
+  engine as `debug.levers` (`EngineLevers`). A scene reads `context.debug?.levers`:
   with none (no debug session, or a production build, where the registry module is never imported) it binds nothing and
-  throws nothing. The match (`scenes/match/scene.ts` `withLevers`) binds the groups of `scenes/match/match-params.ts`
-  (`bindMatchLevers`, listed by `MATCH_LEVER_GROUPS`) when it activates, just before the body activates, and registers
-  each unbinder on its scope's disposer, so after disposal the registry holds only the engine's groups and a scene loaded
-  again binds its groups again, once. `installLevers` returns `ready()`, which the page calls after the first scene has
-  activated: it applies `?levers=` and mounts the Inspector panel, so the URL's keys and the panel find the scene's
-  groups. The panel lists the groups present when it mounts: a scene loaded again after that rebinds its groups (the
-  console and `?levers=` see them) but the panel's rows are those of the first load (`HYPOTHESIS`: acceptable, a
-  reload is a debug action; no check reads the panel after one). Today the match also binds the render-kit groups it
+  throws nothing. The match (`scenes/match/scene.ts` `bindScopedLevers`) binds the groups of `scenes/match/match-params.ts`
+  (`bindMatchLevers`, listed by `MATCH_LEVER_GROUPS`) during startup and registers each unbinder on the scene scope.
+  `installLevers` returns `ready()`, which the page calls after activation to mount the Inspector panel. The panel lists
+  the groups present when it mounts. Today the match also binds the render-kit groups it
   drives (`skyBans`, `skyClouds`, `bloom`, `tone`, `grade`, `missionAreaWall`) because it still owns the pipeline; they
   move to the engine's list when an engine-owned stack exists.
-- **The `graphics` group (ADR 0050, T-451).** `withLevers` also binds `graphics` (`render-kit/stack/graphics-levers.ts`,
+- **The `graphics` group (ADR 0050, T-451).** `bindScopedLevers` also binds `graphics` (`render-kit/stack/graphics-levers.ts`,
   `bindGraphicsLevers`) over the world's settings (`MatchWorld.graphics`), on the same scope's disposer; it is not in
   `MATCH_LEVER_GROUPS` because it binds a per-match object, not a module record. The debug seam builds
   `window.botzin.graphics` (`debug/graphics-commands.ts`) and the definition exposes it as `graphics` at `create` and

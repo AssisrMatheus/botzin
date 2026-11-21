@@ -5,7 +5,7 @@
 // (`_page-locale.ts`, Astro's `before-hydration` script, ADR 0041) reads back before the shell hydrates.
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
-import { Game } from '../../shell/Game.tsx';
+import { GameIsland } from '../_GameIsland.tsx';
 import { LOCALE_ROUTES, localeOfSegment } from '../_locale.ts';
 // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
 // The global stylesheet comes first, so its `@layer ui-sdk` statement is the page's first layer (T-410).
@@ -52,6 +52,6 @@ void setLocale(locale, { reload: false });
       the browser, where its `onSettled` starts the engine. Nothing browser-bound runs on the server. `#game` stays the
       shell's container, which `styles/global.css` (the `legacy-shell` layer) selects.
     -->
-    <div id="game"><Game client:load /></div>
+    <div id="game"><GameIsland client:load /></div>
   </body>
 </html>

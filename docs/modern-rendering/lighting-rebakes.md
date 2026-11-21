@@ -103,6 +103,10 @@ the mask is skipped, and its display copy stays as it is.
 **Load** runs every entry once, then the geometry-only bakes, behind the loading screen, with no blend. The display
 copies are written directly.
 
+Match creation waits for the initial sky tables and cloud cube projection, then the ambient BVH and requested
+sky-visibility chunks. It applies the initial lighting changes and waits for the GPU queue before shader warm-up.
+Later lighting changes use the frame scheduler.
+
 ## The scheduler
 
 ```text

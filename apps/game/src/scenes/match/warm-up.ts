@@ -62,6 +62,11 @@ export type WarmUpDeps = Readonly<{
   worldEmitters: () => Pick<WorldEmitterSet, 'warm'> | undefined;
 }>;
 
+/** Past this time, warm only the projectile and its effects. */
+const OPTIONAL_WARM_UP_MS = 2_000;
+/** Stop submitting warm-up frames at this deadline. Submitted GPU work still drains before activation. */
+const WARM_UP_LIMIT_MS = 5_000;
+
 /**
  * Runs the warm-up. Stops without drawing the rest once `signal` aborts (a superseded transition).
  * @param deps - What the warm-up draws with.
@@ -93,8 +98,20 @@ export const warmUpMatch = async (
     return;
   }
 
+  const started = performance.now();
+
+  /** The elapsed pre-warm time, excluding the required weapon download. */
+  const elapsed = () => performance.now() - started;
+
   deps.draw(warmed);
-  deps.draw(warmed);
+  if (elapsed() < OPTIONAL_WARM_UP_MS) deps.draw(warmed);
+  if (elapsed() >= WARM_UP_LIMIT_MS) {
+    await deps.idle();
+
+    return;
+  }
+
+  const warmScenery = elapsed() < OPTIONAL_WARM_UP_MS;
   // The projectile, explosion, debris and particle materials are not in a frame until the first shot (T-158).
   const loadedWeapon = driver.weaponShape(EFFECT_WEAPON);
   const warmWeapon =
@@ -110,32 +127,43 @@ export const warmUpMatch = async (
 
   /** One frame with every object the warm-up reveals in view. */
   const drawWarm = () => {
-    statics.warm(() => {
-      sceneObjects.warm(() => {
-        scene.add(warmBall);
-        if (warmWeapon !== undefined) {
-          warmWeapon.root.traverse((node) => {
-            node.frustumCulled = false;
-          });
-          scene.add(warmWeapon.root);
-        }
-
-        hud.warm();
-        deps.pipeline.render();
-        warmWeapon?.root.removeFromParent();
-        warmBall.removeFromParent();
+    scene.add(warmBall);
+    if (warmWeapon !== undefined) {
+      warmWeapon.root.traverse((node) => {
+        node.frustumCulled = false;
       });
-    });
+      scene.add(warmWeapon.root);
+    }
+
+    try {
+      hud.warm();
+      deps.pipeline.render();
+    } finally {
+      warmWeapon?.root.removeFromParent();
+      warmBall.removeFromParent();
+    }
   };
 
   /** The cannon's layers and the world emitters' are all in the warm-up frame. */
   const drawAll = () => {
+    if (!warmScenery) {
+      drawWarm();
+
+      return;
+    }
+
+    /** Includes statics and scene objects in the same reveal frame. */
+    const drawScenery = () => {
+      statics.warm(() => {
+        sceneObjects.warm(drawWarm);
+      });
+    };
     const emitters = deps.worldEmitters();
 
     if (emitters === undefined) {
-      drawWarm();
+      drawScenery();
     } else {
-      emitters.warm(drawWarm);
+      emitters.warm(drawScenery);
     }
   };
 

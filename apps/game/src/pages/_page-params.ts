@@ -1,7 +1,7 @@
 // The page's URL, read once and converted to params (owner rule, 2026-11-18): this is the only module that reads the
 // query and the fragment. The engine, the scenes, the render kit and the net code receive what it returns and never
 // touch `location`. The file sits beside the Astro page it serves; the leading underscore keeps it out of the routes.
-// The app is a static build, where an Astro page's frontmatter cannot see the query, so the page's island calls
+// The app is a static build, where an Astro page's frontmatter cannot see the query, so the page's island entry point calls
 // `readPageParams(location)` once when it mounts.
 //
 // A match URL: `?match&map=&seed=&seed2=&bots=&difficulty=&items=&scenario=&sim=`, the test knobs
@@ -105,7 +105,8 @@ const roomOf = (
 const devSceneOf = (query: URLSearchParams) => {
   const feature = present(query.get('feature'));
 
-  if (feature !== null) return { devScene: { kind: 'feature', name: feature } } as const;
+  if (feature !== null)
+    return { devScene: { kind: 'feature', name: feature } } as const;
 
   return query.has('sink') ? ({ devScene: { kind: 'sink' } } as const) : {};
 };
@@ -170,7 +171,7 @@ export const matchParamsFromUrl = ({
   };
 };
 
-/** Reads everything the page's URL says. Called once, by the page's island when it mounts. */
+/** Reads everything the page's URL says. Called once, before the page's island initializes the game. */
 // spec: docs/specs/game/shell.md#the-page-url
 export const readPageParams = (url: PageUrl): PageParams => {
   const query = new URLSearchParams(url.search);

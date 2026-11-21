@@ -11,12 +11,12 @@ import type { LiveRegistry } from '../debug/live-registry.ts';
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
 import type { SimCommands, SimDebugSeam } from '../debug/sim-commands.ts';
 import type { GpuSeam } from '../engine/engine.ts';
+import type { PageParams } from '../pages/_page-params.ts';
 import type { Engine } from '../renderer/engine.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
-import { readPageParams } from '../pages/_page-params.ts';
 import { createPage } from '../pages/_page.ts';
 import { loadSceneDefinition } from '../scenes/registry.ts';
 import { createGameBus } from './game-bus.ts';
@@ -61,7 +61,7 @@ declare global {
 }
 
 /** Mounts the canvas and the HUD and runs the engine between mount and unmount. */
-export const Game = () => {
+export const Game = (props: { readonly url: PageParams | undefined }) => {
   // The component runs once per mount, so this is the bus of this mount.
   const bus = createGameBus();
   let stage: HTMLElement | undefined;
@@ -69,16 +69,20 @@ export const Game = () => {
 
   // Once the elements are in the page: start everything; the returned cleanup runs when the mount is disposed.
   onSettled(() => {
+    const url = props.url;
     const stageElement = stage;
     const canvasElement = canvas;
 
-    if (stageElement === undefined || canvasElement === undefined) {
+    if (
+      stageElement === undefined ||
+      canvasElement === undefined ||
+      url === undefined
+    ) {
       return undefined;
     }
 
     // spec: docs/specs/game/shell.md#the-page-url
-    // The page's URL is read once, here, into params; `page` is what anything below may ask of the address bar.
-    const url = readPageParams(location);
+    // The Astro page supplies the parsed URL; this capability handles later navigation.
     const page = createPage(window);
     const stopTracking = trackViewport(stageElement, bus);
     let disposed = false;
@@ -140,7 +144,7 @@ export const Game = () => {
         stopLive = live?.uninstall;
 
         // The lever registry loads behind the same gate (ADR 0019 Decision 4.2). The engine's groups bind here; the match
-        // binds its own at `activate` through `debug.levers` (T-391), and `ready` below applies `?levers=` after that. The
+        // binds its own through `debug.levers` before applying the starting `?levers=` settings. The
         // gate is written out here, not read from `DEBUG_BUILD`: esbuild folds a literal condition around the `import()`
         // before Rollup runs, while a gate imported from another module leaves the chunk in `dist/` unreferenced (T-137,
         // found by the bundle grep).
@@ -299,8 +303,7 @@ export const Game = () => {
             ).createDecalCommands(match);
           }
 
-          // The scene has activated and bound its groups: the URL's levers apply and the panel mounts, then the console
-          // commands join the handle.
+          // Mounts the panel and exposes the commands after the scene loads.
           if (levers !== undefined) {
             await levers.ready();
 

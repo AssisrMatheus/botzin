@@ -139,7 +139,7 @@ export type EngineDebug = {
   readonly expose: (name: string, seam: unknown) => void;
   /** Whether the page asked for the three.js Inspector (`?inspector`). */
   readonly inspector: boolean;
-  /** The lever registry's binder, when the page installed one: a scene binds its groups at `activate`. */
+  /** The page's scoped lever binder and optional startup settings. */
   readonly levers?: EngineLevers;
 };
 
@@ -148,7 +148,10 @@ export type EngineKtx = ReturnType<typeof createKtxLoader>;
 
 /** What a scene may do with the lever registry: bind a group; the returned function unbinds it. */
 // spec: docs/specs/game/engine/scene-levers.md#rules
-export type EngineLevers = Pick<ReturnType<typeof createRegistry>, 'bind'>;
+export type EngineLevers = Pick<ReturnType<typeof createRegistry>, 'bind'> & {
+  /** Applies the page's starting settings once the first match's groups are available. */
+  readonly applyInitial?: () => Promise<void>;
+};
 
 /** What the page gives the engine. Everything is injected, so a test builds an engine without a GPU or a page. */
 export type EngineOptions = {

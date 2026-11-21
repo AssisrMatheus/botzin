@@ -586,6 +586,21 @@ export const createPipeline = ({
     },
     /** The Modern ambient (T-458): its levers, frame check and description read it. */
     ambient,
+    /** Builds the initial sky cube and lighting while the match is loading. */
+    bakeInitial: async (signal: AbortSignal) => {
+      const initialClouds = clouds;
+
+      if (initialClouds !== undefined) {
+        await initialClouds.ready;
+        if (signal.aborted) return;
+
+        lighting.syncLook();
+        for (let face = 0; face < 6; face += 1) initialClouds.frame(skyFrame);
+        skyShRuns = initialClouds.describe().shRuns;
+      }
+
+      await ambient.bakeInitial(signal);
+    },
     /** What a test reads: the stages and slots, the scene target, the output settings, the fog and the lighting. */
     describe: () => ({
       features: {

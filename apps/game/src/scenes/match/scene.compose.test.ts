@@ -122,6 +122,12 @@ const bed = (options: Options = {}) => {
     environment: { tuning: { waters: waterMeshes } },
     lighting: { lighting: true },
     pipeline: {
+      /** Records the initial bake during scene creation. */
+      bakeInitial: () => {
+        order.push('bakeInitial');
+
+        return Promise.resolve();
+      },
       overlays: { layers: [] },
       /** The set additive active handler of this fake or option. */
       setAdditiveActive: (active: boolean) => {
@@ -472,6 +478,7 @@ const bed = (options: Options = {}) => {
       }
     },
     renderer,
+    signal: new AbortController().signal,
     viewport
   } as unknown as SceneContext<EngineContext>;
   const params = {

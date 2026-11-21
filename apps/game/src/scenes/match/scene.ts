@@ -88,6 +88,8 @@ export type CreateMatchBody = (
 ) => Promise<
   | Error
   | (MatchSeams & {
+      /** Finishes the initial bakes after the startup graphics settings have been applied. */
+      readonly bakeInitial?: () => Promise<void>;
       /** The world's graphics settings, which the `graphics` lever group binds (ADR 0050). */
       readonly graphicsSettings?: GraphicsSettings;
       /** The pipeline's description; a body that has one is measured by the `perf` probe in a debug session (T-452). */
@@ -914,13 +916,20 @@ export const composeMatch = async (
   debugSeam?.populateInspector();
   activation.applyViewport();
 
-  log.debug('match ready', {
+  log.debug('match initialized', {
     hasIdle: botModel.hasIdle,
     meshes: botModel.meshCount(),
     tickMs: simLoop.session()?.tickMs
   });
 
   return {
+    /** Finishes the load-time rendering work under the scene's loading overlay. */
+    bakeInitial: async () => {
+      context.signal.throwIfAborted();
+      await pipeline.bakeInitial(context.signal);
+      context.signal.throwIfAborted();
+      await modules.gpuIdle(renderer);
+    },
     ...(debugSeam === undefined ? {} : { graphics: debugSeam.graphics }),
     graphicsSettings: matchWorld.graphics,
     match: debugSeam?.match,
@@ -962,40 +971,19 @@ export const composeMatch = async (
   };
 };
 
-/**
- * The scene the loop drives, with its lever groups bound at `activate` and unbound by the scope's disposer, so the
- * registry holds them only while the match is the active scene. Without a lever binder (no debug session, or a
- * production build) the body's own scene is returned and nothing is bound.
- */
+/** Binds the match's lever groups for the lifetime of its scene scope. */
 // spec: docs/specs/game/engine/scene-levers.md#rules
-const withLevers = (
+const bindScopedLevers = (
   context: SceneContext<EngineContext>,
-  scene: Scene,
-  graphics?: GraphicsSettings
-): Scene => {
+  graphics: GraphicsSettings | undefined
+) => {
   const binder = context.debug?.levers;
 
-  if (binder === undefined) {
-    return scene;
+  if (binder === undefined) return;
+  for (const unbind of bindMatchLevers(binder)) context.disposer.add(unbind);
+  if (graphics !== undefined) {
+    context.disposer.add(bindGraphicsLevers(binder, graphics));
   }
-
-  return {
-    ...scene,
-    /** Binds the match's groups, then activates the body. */
-    activate: () => {
-      for (const unbind of bindMatchLevers(binder)) {
-        context.disposer.add(unbind);
-      }
-
-      // spec: docs/modern-rendering/quality-tiers.md#levers
-      // `graphics.<setting>` over this match's settings (ADR 0050), unbound with the scene like the other groups.
-      if (graphics !== undefined) {
-        context.disposer.add(bindGraphicsLevers(binder, graphics));
-      }
-
-      scene.activate();
-    }
-  };
 };
 
 /**
@@ -1057,7 +1045,29 @@ export const matchSceneOf = (
       );
     }
 
-    const scene = withLevers(context, body.scene, body.graphicsSettings);
+    const scene =
+      body.bakeInitial === undefined && context.debug?.levers !== undefined
+        ? {
+            ...body.scene,
+            /** Validation scenes bind their groups when they activate. */
+            activate: () => {
+              bindScopedLevers(context, body.graphicsSettings);
+              body.scene.activate();
+            }
+          }
+        : body.scene;
+
+    if (body.bakeInitial !== undefined) {
+      try {
+        context.signal.throwIfAborted();
+        bindScopedLevers(context, body.graphicsSettings);
+        await context.debug?.levers?.applyInitial?.();
+        await body.bakeInitial();
+      } catch (error) {
+        scene.dispose();
+        throw error;
+      }
+    }
 
     if (named.length === 0 || context.debug === undefined) return scene;
 

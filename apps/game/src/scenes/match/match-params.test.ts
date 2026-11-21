@@ -245,6 +245,65 @@ describe('the match binds its lever groups with the scene', () => {
     }
   });
 
+  test('applies starting settings before awaiting the initial bake and returning the scene', async () => {
+    const log: string[] = [];
+    const registry = createRegistry();
+    const definition = matchSceneOf(() =>
+      Promise.resolve({
+        /** Records the settings-to-bake order. */
+        bakeInitial: () => {
+          log.push('bake');
+
+          return Promise.resolve();
+        },
+        match: {},
+        net: {},
+        resources: {},
+        scene: {
+          /** Records when the manager can activate the scene. */
+          activate: () => {
+            log.push('activate');
+          },
+          /** Nothing to release. */
+          dispose: () => undefined,
+          /** Nothing to draw. */
+          frame: () => undefined
+        }
+      })
+    );
+    const disposer = createDisposer();
+    const context = {
+      debug: {
+        /** Seams are not under test. */
+        expose: () => undefined,
+        levers: {
+          /** Startup settings can access the scoped match groups. */
+          applyInitial: () => {
+            expect(groupsOf(registry)).toEqual([...MATCH_LEVER_GROUPS]);
+            log.push('settings');
+
+            return Promise.resolve();
+          },
+          bind: registry.bind
+        }
+      },
+      disposer,
+      signal: new AbortController().signal
+    } as unknown as SceneContext<EngineContext>;
+
+    try {
+      const scene = await definition.create(context, {} as MatchData);
+
+      if (scene instanceof Error) throw scene;
+      expect(log).toEqual(['settings', 'bake']);
+      scene.activate();
+      expect(log).toEqual(['settings', 'bake', 'activate']);
+      expect(disposer.size()).toBe(MATCH_LEVER_GROUPS.length);
+    } finally {
+      disposer.dispose();
+    }
+  });
+
   test('nothing is bound before activate; activate binds the groups, then the body activates', async () => {
     const { load, log, registry } = rig(true);
     const { scene } = await load();

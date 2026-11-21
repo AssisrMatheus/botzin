@@ -241,6 +241,7 @@ export const createAmbient = (context: AmbientContext) => {
   /** Bumped whenever a build is started or the BVH is dropped, so a stale async build is discarded. */
   let bvhGeneration = 0;
   let building = false;
+  let bvhLoad: Promise<void> | undefined;
   /** Whether the running build carries the shading attributes probe GI reads (T-464). */
   let buildingShaded = false;
   let disposed = false;
@@ -717,9 +718,15 @@ export const createAmbient = (context: AmbientContext) => {
    * T-467). `ambient.aoDirect` blends it in; 1 inside a fully open fragment (AO 1) whatever the sun.
    */
   const microShadow = (ao: Node<'float'>, light: Light) => {
-    const toSun = lightPosition(light).sub(lightTargetPosition(light)).normalize();
+    const toSun = lightPosition(light)
+      .sub(lightTargetPosition(light))
+      .normalize();
     const nol = clamp(dot(normalWorld, toSun), 0, 1);
-    const micro = clamp(nol.mul(inverseSqrt(float(1).sub(min(ao, 0.9999)))), 0, 1);
+    const micro = clamp(
+      nol.mul(inverseSqrt(float(1).sub(min(ao, 0.9999)))),
+      0,
+      1
+    );
 
     return mix(float(1), micro, aoDirect);
   };
@@ -952,6 +959,7 @@ export const createAmbient = (context: AmbientContext) => {
     retire(bvh);
     bvh = undefined;
     bvhGeneration += 1;
+    bvhLoad = undefined;
     building = false;
   };
 
@@ -1057,7 +1065,7 @@ export const createAmbient = (context: AmbientContext) => {
     });
 
     timings.collectMs = performance.now() - started;
-    void loadBvhModules()
+    bvhLoad = loadBvhModules()
       .then((loaded) => {
         modules = loaded;
 
@@ -1276,7 +1284,33 @@ export const createAmbient = (context: AmbientContext) => {
     return mask;
   };
 
+  /** Runs a batch of sky-visibility chunks and publishes the result when complete. */
+  const advanceSkyVisibility = (chunks: number) => {
+    if (skyBake === undefined || skyCursor < 0) return;
+
+    const end = Math.min(skyBake.chunks, skyCursor + chunks);
+
+    for (let index = skyCursor; index < end; index += 1)
+      skyBake.runChunk(renderer, index);
+    skyCursor = end >= skyBake.chunks ? -1 : end;
+    if (skyCursor < 0) {
+      skyReady = true;
+      refreshContributions();
+    }
+  };
+
   return {
+    /** Finishes the initial visibility and lighting bakes before shader warm-up. */
+    // spec: docs/modern-rendering/lighting-rebakes.md#the-scheduler
+    bakeInitial: async (signal: AbortSignal) => {
+      await bvhLoad;
+      if (signal.aborted || disposed || setup === undefined) return;
+
+      advanceSkyVisibility(skyBake?.chunks ?? 0);
+      const mask = lightingChanged();
+
+      if (mask !== 0) scheduler.runNow(mask);
+    },
     /**
      * Draws the screen-space bounce for this frame, when built: at the top level, before the pipeline renders and
      * before the scene pass draws (T-463).
@@ -1391,21 +1425,7 @@ export const createAmbient = (context: AmbientContext) => {
 
       if (mask !== 0) scheduler.event(mask);
 
-      if (skyBake !== undefined && skyCursor >= 0) {
-        const end = Math.min(
-          skyBake.chunks,
-          skyCursor + GEOMETRY_CHUNKS_PER_FRAME
-        );
-
-        for (let index = skyCursor; index < end; index += 1)
-          skyBake.runChunk(renderer, index);
-        skyCursor = end >= skyBake.chunks ? -1 : end;
-        if (skyCursor < 0) {
-          skyReady = true;
-          refreshContributions();
-        }
-      }
-
+      advanceSkyVisibility(GEOMETRY_CHUNKS_PER_FRAME);
       scheduler.frame();
     },
     /** The `gi` levers' live record. */
@@ -1424,7 +1444,9 @@ export const createAmbient = (context: AmbientContext) => {
      * Development and debug builds: reads a bake's result back (the frame check); `skySh` is the sky SH the materials
      * read (entry 7's shown copy) and `skyShLive` the clouds' own projection (T-466).
      */
-    read: async (which: 'sky' | 'skySh' | 'skyShLive' | 'sun' | 'sunTarget') => {
+    read: async (
+      which: 'sky' | 'skySh' | 'skyShLive' | 'sun' | 'sunTarget'
+    ) => {
       const live = context.input('skySH');
       const attribute =
         which === 'sky'
@@ -1437,7 +1459,11 @@ export const createAmbient = (context: AmbientContext) => {
                 ? skyShShown.value
                 : live instanceof Error
                   ? undefined
-                  : (live as unknown as { readonly value: typeof skyShShown.value }).value;
+                  : (
+                      live as unknown as {
+                        readonly value: typeof skyShShown.value;
+                      }
+                    ).value;
 
       if (attribute === undefined) return undefined;
 

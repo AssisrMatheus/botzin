@@ -31,8 +31,8 @@ not contain it (checked: `dist` has no `__dev` string).
 **Only the page reads the URL** (owner rule, 2026-11-18). Two modules beside the Astro page, in `apps/game/src/pages/`
 (the leading underscore keeps them out of the routes), are the only code that touches `location` and `history`:
 
-- `_page-params.ts` `readPageParams(location)` reads the query and the fragment **once**, when the page's shell
-  mounts, and converts them to params: the page's own switches (`debug`, `inspector`, `manualClock`) and, for
+- `_page-params.ts` `readPageParams(location)` reads the query and the fragment **once**, when the Astro page's game island
+  hydrates, and converts them to params: the page's own switches (`debug`, `inspector`, `manualClock`) and, for
   `?match`, the match's params, test knobs and debug switches included
   ([the match scene](scenes/match.md#params)). Every lobby choice keeps its own reading rule; the page holds no match
   rule beyond reading text into values.
@@ -46,10 +46,10 @@ URL's path is otherwise not read.
 
 Nothing in `engine/`, `scenes/`, `render-kit/`, `renderer/` or the packages reads `location`, parses a page URL or
 calls `history`: they receive params and capabilities. The app is a static build, where an Astro page's frontmatter
-cannot see the query, so the read happens in the page's shell (`shell/Game.tsx` calls `readPageParams` first thing),
-not on a server. Two debug tools are handed page values by the page and read nothing themselves: the console's
+cannot see the query or fragment. The page's browser entry point (`pages/_GameIsland.tsx`) reads both and passes
+the parsed settings into `Game` before startup. Two debug tools are handed page values by the page and read nothing themselves: the console's
 scenario command (`debug/scenario-command.ts`) gets `location`, because it navigates, and the lever registry
-(`debug/levers.ts` `installLevers`) gets the query string, whose `?levers=` its `ready()` applies once the first scene has activated (T-391).
+(`debug/levers.ts` `installLevers`) gets the query string, whose `?levers=` the match applies before its initial bakes and shader warm-up.
 
 In development and debug builds `?skipwarmup` passes a comparison switch in the scene input and `?warmupmetrics` asks
 for the warm-up measurement's log (T-371); both are absent from production builds and read only by the page's URL
