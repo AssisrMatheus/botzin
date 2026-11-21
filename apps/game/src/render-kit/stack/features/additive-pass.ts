@@ -10,32 +10,34 @@
 // composites `L(min(1, E(scene) + S))` (`E`, `L`: the sRGB encode and decode). The particle layers keep feeding their
 // encoded colour (`particle-layer.ts`, `encodedAdditive` = 1).
 //
-// While bloom is on (T-463, emissives.md "Emissive pass as built"), the pass also writes an MRT `emissive` attachment
-// with the scene pass's per-material entry: the emitting particle layers' linear colour (`particle-layer.ts` `emits`),
-// zero for the others (smoke). Bloom reads it added to the scene pass's own `emissive` (pitfall 3), so the particles
-// that moved out of the scene pass still bloom.
+// Modern (T-463, emissives.md "Weapons' projectiles and explosions"): the sum is the particles' bloom input as well
+// (`bloomInput`: its linear light over a threshold, no second target), and the composite may compress the sum's
+// luminance before it is added (`additiveKnee`, hue-preserving), so stacked fire keeps its orange body instead of
+// clipping per channel to white. At 0 (every Classic mix) the composite is the original's `min(1, d + S)` exactly.
 import {
-  mrt,
-  output,
+  float,
+  luminance,
+  max,
+  mix,
   pass,
+  select,
+  smoothstep,
   sRGBTransferEOTF,
   sRGBTransferOETF,
+  vec3,
   vec4
 } from 'three/tsl';
 import {
-  BlendMode,
   type Camera,
   Layers,
-  MaterialBlending,
   type Node,
   type NodeFrame,
   NodeUpdateType,
   type Scene,
-  type Texture,
   Vector2
 } from 'three/webgpu';
 
-import { emissiveOutputNode } from './emissive/emissive-output.ts';
+import { emissionTuningNodes } from './emissive/emissive-output.ts';
 
 /** The camera layer the additive particle layers draw on while the accumulation is on (the scene pass sees layer 0). */
 export const ADDITIVE_LAYER = 7;
@@ -91,7 +93,7 @@ export const createAdditivePass = ({
     if (!active && cleared) {
       return undefined;
     }
-    // One draw per pipeline render (T-463): bloom's own quads read the pass's `emissive` attachment, and three.js runs a
+    // One draw per pipeline render (T-463): bloom's own quads read the pass's sum (`bloomInput`), and three.js runs a
     // `RENDER` pass again for every `renderer.render` that reads it (measured: two draws a frame with bloom on). The
     // pipeline marks it fresh before each of its renders (`markFresh`), as the scene pass.
     if (!fresh) return undefined;
@@ -123,9 +125,25 @@ export const createAdditivePass = ({
 
   const sum = particlePass.getTextureNode();
   let disposed = false;
-  /** The MRT of the emissive attachment, made on first use and kept (three keys render objects by the MRT node). */
-  let emissiveMrt: ReturnType<typeof mrt> | undefined;
-  let emissiveOn = false;
+  const tuning = emissionTuningNodes();
+
+  /**
+   * The Modern knee of the encoded sum (T-463): below `knee` the sum is unchanged; above, its luminance rolls off towards
+   * 1 and its chroma is kept (the colour is scaled, not clipped per channel); a very dense core turns towards white over
+   * 4 to 16 knees, as an overexposed fire core does. `knee` 0 returns the sum as it is.
+   */
+  const kneed = (encodedSum: Node<'vec3'>): Node<'vec3'> => {
+    const knee = tuning.additiveKnee;
+    const lum = luminance(encodedSum);
+    const over = max(lum.sub(knee), 0);
+    const room = float(1).sub(knee).max(1e-3);
+    const rolled = knee.add(room.mul(float(1).sub(over.div(room).negate().exp())));
+    const scaled = encodedSum.mul(rolled.div(lum.max(1e-4)));
+    const core = smoothstep(knee.mul(8), knee.mul(32), lum).mul(0.35);
+    const kneedSum = mix(scaled, vec3(rolled), core);
+
+    return select(knee.greaterThan(0).and(lum.greaterThan(knee)), kneedSum, encodedSum) as unknown as Node<'vec3'>;
+  };
 
   return {
     /** The scene colour with the particles' encoded sum added as the original's framebuffer adds it. */
@@ -133,9 +151,14 @@ export const createAdditivePass = ({
       const scene = previous as Node<'vec4'>;
       const encoded = sRGBTransferOETF(scene.rgb.clamp(0, 1)) as Node<'vec3'>;
 
-      const added = sRGBTransferEOTF(
-        encoded.add(sum.rgb).min(1)
-      ) as Node<'vec3'>;
+      const total = encoded.add(kneed(sum.rgb as Node<'vec3'>));
+      // Modern: past 1 the colour is scaled down by its largest channel, so the hue survives; Classic clips per channel.
+      const capped = select(
+        tuning.additiveKnee.greaterThan(0),
+        total.div(max(total.x, max(total.y, total.z)).max(1)),
+        total.min(1)
+      );
+      const added = sRGBTransferEOTF(capped) as Node<'vec3'>;
 
       return vec4(added, scene.a) as Node;
     },
@@ -148,9 +171,19 @@ export const createAdditivePass = ({
         particlePass.dispose();
       }
     },
-    /** The particles' `emissive` attachment (bloom's second input); only while {@link setEmissive} is on. */
-    // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
-    emissive: () => particlePass.getTextureNode('emissive'),
+    /**
+     * The particles' bloom input (T-463): the linear light of the kneed sum over `emissive.additiveThreshold`, times
+     * `emissive.additiveGain`; read by bloom beside the scene pass's `emissive` attachment. No second target.
+     */
+    // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+    bloomInput: (): Node<'vec4'> => {
+      const light = sRGBTransferEOTF(kneed(sum.rgb as Node<'vec3'>).min(1)) as Node<'vec3'>;
+      const over = max(light.sub(tuning.additiveThreshold), 0).mul(tuning.additiveGain);
+
+      return vec4(over, 1) as unknown as Node<'vec4'>;
+    },
+    /** The encoded sum (the `particleEmissive` frame view). */
+    sum: () => sum,
     /** Lets the next render draw the pass (once); the pipeline calls it before each of its renders (T-463). */
     // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
     markFresh: () => {
@@ -159,50 +192,6 @@ export const createAdditivePass = ({
     /** Whether any additive particle is alive this frame; the pass is skipped while none is. */
     setActive: (alive: boolean) => {
       active = alive;
-    },
-    /**
-     * Adds or drops the MRT `emissive` attachment (bloom on or off), at a frame boundary. A dropped attachment is freed
-     * while it is still in the target's list, as the scene pass frees its own (`scene-pass.ts`, T-374).
-     */
-    // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
-    setEmissive: (on: boolean) => {
-      if (on === emissiveOn) return;
-
-      emissiveOn = on;
-
-      const target = particlePass.renderTarget;
-      const borrowed = target.depthTexture;
-
-      // The borrowed depth texture is the scene pass's: detached while this target's attachments are rebuilt.
-      target.depthTexture = null;
-      if (on) {
-        // An MRT entry other than `output` defaults to no blending (r187 `MRTNode.js:123`): the particles would overwrite
-        // each other's emission instead of adding it as they add their colour.
-        emissiveMrt ??= mrt({ emissive: emissiveOutputNode(), output }).setBlendMode(
-          'emissive',
-          new BlendMode(MaterialBlending)
-        );
-        particlePass.setMRT(emissiveMrt);
-        particlePass.getTexture('emissive');
-        target.dispose();
-      } else {
-        particlePass.setMRT(null);
-        target.dispose();
-
-        const held = particlePass as unknown as {
-          _textures: Record<string, Texture | undefined>;
-        };
-        const texture = held._textures.emissive;
-
-        if (texture !== undefined) {
-          target.textures.splice(target.textures.indexOf(texture), 1);
-          Reflect.deleteProperty(held._textures, 'emissive');
-          texture.dispose();
-        }
-      }
-      target.depthTexture = borrowed;
-      // The attachment holds nothing yet: draw the pass once even with no particle alive.
-      cleared = false;
     },
     /** Renders once per animation frame (`FRAME`) instead of once per render call, as the scene pass does (T-456). */
     // spec: docs/modern-rendering/temporal-aa.md#as-built-t-456

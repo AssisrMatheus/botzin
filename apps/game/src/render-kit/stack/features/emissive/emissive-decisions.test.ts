@@ -14,7 +14,7 @@ import {
   particleEmissionOf,
   projectileLightOf
 } from './emissive-decisions.ts';
-import { scanDataPresent, scanEmissives, scanRootsOf, type ScanRow, undecided } from './emissive-scan.ts';
+import { gainClassOf, scanDataPresent, scanEmissives, scanRootsOf, type ScanRow, undecided } from './emissive-scan.ts';
 
 const ROOT = join(import.meta.dir, '../../../../../../..');
 const roots = scanRootsOf(ROOT);
@@ -155,6 +155,27 @@ describe.if(present)("the weapons' projectiles and explosions (owner 2026-11-20)
         expect({ flash: light?.flash, id: row.id }).toEqual({ flash: Number(row.fields.lightendradius ?? 0) <= 0, id: row.id });
       }
     }
+  });
+
+  test("each effect particle's gain class is its datablock's colour keys (re-read from the script), never its name", () => {
+    for (const row of rows.filter((entry) => entry.class === 'effect-particle')) {
+      const keys: Record<string, string> = { trail: row.fields.trail ?? '0' };
+
+      for (const index of ['0', '1', '2', '3']) {
+        const value = reread(row, `colors\\["?${index}"?\\]`);
+
+        if (value !== undefined) keys[`colors[${index}]`] = value;
+      }
+
+      expect({ class: EMISSIVE_DECISIONS[row.id]?.gainClass, id: row.id }).toEqual({ class: gainClassOf(keys), id: row.id });
+    }
+
+    // The rule on the original's keys: WeaponExplosionFire2 `0.8 0.4 0` is fire, WeaponExplosionSmoke3 `0.56 0.36 0.26`
+    // and GenericLargeSmoke `0.4 0.3 0.2` are smoke (fxdata.cs).
+    expect(gainClassOf({ 'colors[0]': '0.8 0.4 0 0.8' })).toBe('fire');
+    expect(gainClassOf({ 'colors[0]': '0.56 0.36 0.26 0.5' })).toBe('smoke');
+    expect(gainClassOf({ 'colors[0]': '0.4 0.3 0.2 1' })).toBe('smoke');
+    expect(gainClassOf({ 'colors[0]': '0 0 0 1', trail: '1' })).toBe('trail');
   });
 
   test('effect particles glow at the fire or the smoke gain by their texture', () => {

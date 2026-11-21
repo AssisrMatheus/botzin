@@ -328,6 +328,10 @@ export const loadSingleCannonEffects = async ({
     const layer = createParticleLayer({
       capacity: pool.cap,
       emission: particleEmissionOf(emitter.particles),
+      // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+      overdraw: Math.sqrt(
+        clientLifetime(particle.data.lifetimeMs) / Math.max(1, emitter.data.ejectionPeriodMs)
+      ),
       lazy: name.startsWith('Player'),
       map: particle.texture === null ? white : textureOf(particle.texture),
       name,
