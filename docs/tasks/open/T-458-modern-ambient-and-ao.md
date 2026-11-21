@@ -174,3 +174,20 @@ resolve, lens` (the ambient reads the clouds' `skySH`); the pipeline frame calls
   lowered to 1 % after a 1.79 % run. On `work/wt/modern-fix-b`: SSAO mix contact on 0.528 / off 0.553 (2.53 %),
   GTAO mix 2.08 %, both `PASS modern summary 3/3`, adapter nvidia/ampere (`work/t-450/fix-b/t458-ssao`,
   `t458-gtao`). GTAO still passes by only 0.08 %.
+
+### T-450 fix wave, agent 1 (re-architect, 2026-11-21, `work/wt/modern-fix-a` on `e7595332`)
+
+- **AO bites: FIXED.** Screen-space AO now also bounds the sun term, Filament's micro-shadow
+  `saturate( NoL / sqrt( 1 - ao ) )` (after Chan 2018) blended by the new lever `ambient.aoDirect` (1). The oracle's
+  frame check, validator's two mixes, 2560x1440, real GPU (`work/t-450/fix-a/w3-t458-final-gtao`, `-ssao`): contact
+  0.7128 on / 0.7944 off (GTAO, 8.2 %), 0.7313 / 0.7944 (SSAO, 6.3 %), bound 2 %; crease and overhang darker; PASS 4/4
+  each. The two modes now read differently.
+- **Why the modes read the same:** `DEFAULT_AMBIENT_TUNING` kept `aoIntensity` 1 after T-467 raised the lever to 2, so a
+  page that never reset its levers (the `--settings` flow) drew half the AO; at a sun-lit contact the AO share of the
+  luma fell into the same 8-bit step in both modes. The record is now the levers' defaults.
+- **M10 killed.** The `ambient` check reads the sky SH the ambient reads (Clouds above `classic`) and holds the
+  down-over-up irradiance to 0.15 to 0.6: 0.26 (Clouds `low`) and 0.28 (`ultra`) pass (`w3-t458-clouds`); with sky-sh.ts
+  mutated to the sky's own lower half it reads 0.004 and fails (`w3-t458-m10b`, file restored). The band was set after
+  those readings (disclosed in the code).
+- **Unverified:** the micro-shadow's look on the sinks beyond the all-highest frames; its GPU cost (one more texture read
+  per lit fragment, not separated).

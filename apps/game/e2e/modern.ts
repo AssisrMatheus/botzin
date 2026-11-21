@@ -9,7 +9,12 @@
 //   bun run e2e/modern.ts [--scenes sink:world_1,sink:swamp,sink:world_4,sink:metalworld_2,feature:caster]
 //     [--size 2560x1440] [--settings classic|low|medium|high|ultra|<json>] [--levers <json>] [--perf-frames 300]
 //     [--poses bot,sky] [--no-triggers] [--compare-classic] [--variants FILE] [--out DIR] [--port N] [--timeout 900] [--swiftshader]
-//     [--mixes '<name>=<json>|<name>=<json>'] [--mix-settle 64]
+//     [--mixes '<name>=<json>|<name>=<json>'] [--mix-settle 64] [--pairs [settings]] [--pair-levels classic,low,high]
+//     [--guard-search]
+//
+// `--pairs` (T-450 fix wave, `modern-pairs.ts`): every distinct mix of two of the settings at the pair levels, one frame,
+// the drawn check and the console problems per mix, `<scene>/pairs.json`. `--guard-search`: the sink's shadow guard also
+// reads its nine diagnostic suns (the verdict stays the mission's sun).
 //
 // A feature scene whose `describe()` gives `probes` (screen fractions, `{ inside, outside }`) has each frame's luma
 // measured there: one `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<inside/outside>` line per frame and
@@ -49,6 +54,11 @@ import {
   isDrawn,
   probeLuma
 } from './modern-frames.ts';
+import {
+  DEFAULT_PAIR_LEVELS,
+  DEFAULT_PAIR_SETTINGS,
+  pairMixes
+} from './modern-pairs.ts';
 import { runVariants } from './modern-variants.ts';
 import { gamePageUrl } from './page-url.ts';
 import { assertNoProfile } from './srgb-capture.ts';
@@ -99,6 +109,23 @@ const mixes = arg('mixes')
   });
 /** Frames drawn after a mix is applied, before its frames (a temporal history converges in about 32). */
 const mixSettle = Number(arg('mix-settle') ?? 64);
+/**
+ * `--pairs [settings]` (T-450 fix wave): the pair sweep of `modern-pairs.ts` in one page per scene, every distinct mix of
+ * two of the settings (default: Shadow, Volumetrics, AA, Reflection, GI, AO) at `--pair-levels` (default
+ * `classic,low,high`); per mix a frame of the first pose, the drawn check and the console problems since the mix.
+ */
+const pairsWanted = process.argv.includes('--pairs');
+/** `--guard-search`: the shadow guard also reads its nine diagnostic suns (`search` in `shadow.<mix>.json`; never the verdict). */
+const guardSearch = process.argv.includes('--guard-search');
+const pairsArg = arg('pairs');
+const pairs = pairsWanted
+  ? pairMixes(
+      pairsArg === undefined || pairsArg.startsWith('--')
+        ? DEFAULT_PAIR_SETTINGS
+        : pairsArg.split(','),
+      arg('pair-levels')?.split(',') ?? DEFAULT_PAIR_LEVELS
+    )
+  : undefined;
 const scenes = (arg('scenes') ?? DEFAULT_SCENES).split(',').map((entry) => {
   const [kind = '', name = ''] = entry.split(':');
 
@@ -452,7 +479,7 @@ const runMixes = async (
       // T-467: the guard settles the lighting after each of its nine suns, longer than one evaluation may take: it is
       // started, and its result polled from the page.
       await browser.evaluate(
-        "(() => { window.__botzinShadow = undefined; const run = window.botzin.sink.shadowCheck?.(true); if (run === undefined) { window.__botzinShadow = null; return true; } run.then((result) => { window.__botzinShadow = result === null ? null : JSON.parse(JSON.stringify(result)); }, (error) => { window.__botzinShadow = { pass: false, why: String(error) }; }); return true; })()"
+        "(() => { window.__botzinShadow = undefined; const run = window.botzin.sink.shadowCheck?.(true, " + JSON.stringify(guardSearch) + "); if (run === undefined) { window.__botzinShadow = null; return true; } run.then((result) => { window.__botzinShadow = result === null ? null : JSON.parse(JSON.stringify(result)); }, (error) => { window.__botzinShadow = { pass: false, why: String(error) }; }); return true; })()"
       );
       await waitFor(
         browser,
@@ -561,6 +588,83 @@ const runMixes = async (
   return results;
 };
 
+/**
+ * The `--pairs` flow (T-450 fix wave): per mix, on top of all-classic and the lever defaults, the lighting settled and
+ * `--mix-settle` frames drawn, one frame of `pose` (`<pose>.<mix>.png`), the drawn check on the HUD-free scene, and the
+ * console problems logged since the mix's marker. One verdict per mix; `pairs.json` holds every mix's numbers.
+ */
+// spec: docs/specs/game/scenes/validation.md#the-harness
+const runPairs = async (
+  browser: Browser,
+  seam: string,
+  dir: string,
+  label: string,
+  pose: string,
+  sweep: NonNullable<typeof pairs>
+) => {
+  const results: Result[] = [];
+  const rows: {
+    drawn: boolean;
+    luma: number;
+    name: string;
+    problems: string[];
+    settings: Record<string, string>;
+  }[] = [];
+  let seen = 0;
+  let seenErrors = 0;
+
+  for (const mix of sweep) {
+    await browser.evaluate(
+      `console.info(${JSON.stringify(`modern-harness: mix ${mix.name}`)})`
+    );
+    const report = await browser.evaluate<unknown>(
+      `(async () => { await window.botzin.levers.reset(); window.botzin.graphics.applyToAll('classic'); return window.botzin.graphics.setMany(${JSON.stringify(mix.settings)}); })()`
+    );
+
+    await browser.evaluate(
+      `window.botzin.${seam}.setPose(${JSON.stringify(pose)})`
+    );
+    await settleLighting(browser, mixSettle);
+
+    const shot = await shoot(browser, join(dir, `${pose}.${mix.name}.png`), seam);
+    const messages = parseConsole(await browser.run(['console', '--json']));
+    const errors = parseErrors(await browser.run(['errors', '--json']));
+    // Console problems and page errors counted apart: the page errors come after every console line in the list.
+    const logged = consoleProblems(messages, []);
+    const thrown = consoleProblems([], errors);
+    const problems = [
+      ...logged.slice(seen),
+      ...thrown.slice(seenErrors)
+    ];
+    const refused =
+      typeof report === 'object' && report !== null && 'error' in report
+        ? [`settings refused: ${JSON.stringify(report)}`]
+        : [];
+
+    seen = logged.length;
+    seenErrors = thrown.length;
+    rows.push({
+      drawn: shot.drawn,
+      luma: (shot.scene ?? shot.stats).meanLuma,
+      name: mix.name,
+      problems: [...refused, ...problems.slice(0, 5)],
+      settings: { ...mix.settings }
+    });
+    results.push({
+      detail: `${problems.length === 0 ? '0 problems' : `${String(problems.length)} problems, first: ${(problems[0] ?? '').slice(0, 200)}`}; ${lumaText(shot)}`,
+      item: `${label} pair ${mix.name}: drawn, no console error, WebGPU error or page error`,
+      ok: shot.drawn && problems.length === 0 && refused.length === 0
+    });
+  }
+
+  writeFileSync(
+    join(dir, 'pairs.json'),
+    `${JSON.stringify(rows, undefined, 1)}\n`
+  );
+
+  return results;
+};
+
 /** A console problem that is a WebGPU validation error (three's `onError` text, Chrome's own). */
 const GPU_ERROR = /GPUValidationError|WebGPU.*error|uncaptured GPU error/iu;
 
@@ -664,6 +768,18 @@ const runScene = async (
           )
         ))
       );
+      return { results, sky, skyPose };
+    }
+    if (pairs !== undefined) {
+      const pose =
+        onlyPoses?.[0] ??
+        (Object.keys(poses).includes('bot') ? 'bot' : Object.keys(poses)[0]);
+
+      if (pose === undefined) throw new Error(`${label}: no pose for --pairs`);
+      results.push(
+        ...(await runPairs(browser, seam, dir, label, pose, pairs))
+      );
+
       return { results, sky, skyPose };
     }
     const frames: {

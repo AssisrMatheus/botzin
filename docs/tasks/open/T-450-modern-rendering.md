@@ -280,3 +280,20 @@ ADR 0056, `STATIC_SUN_SHADOW_BUILT` decided. Part 2 (`modern/fix-a`): every leak
 Clouds, the library sky's targets and its warm-up's render-target restore), rebake entry 7 (`sky-cube`) with its
 `skyblend` oracle, the local-lights pool and particles refactored, `e2e/modern.ts` respects a level's frame cap.
 Details, keys and the residue in [`T-466`](T-466-modern-closing.md).
+
+### Fix wave after the final validator, agent 1 (re-architect, 2026-11-21, `work/wt/modern-fix-a` on `e7595332`)
+
+- **Ranked defect 1 (Volumetrics `high` + Shadow `low`): FIXED.** Cause: the sun flare sat under the `sceneObjects`
+  caster root; three's shadow pass evaluates a caster's colour for its alpha, and the flare's `viewportSharedTexture`
+  copied the volumetric map (`r32float`) and the cascade map into the one shared frame texture every frame: the
+  `copyFramebufferToTexture` format error and the white frame. Fix: `userData.shadowless` (`scene-lighting.ts`
+  `SHADOWLESS`) on the flare. Reproduced (`w3-pairs-mut`: 21 problems) and gone.
+- **`e2e/modern.ts --pairs`** (`modern-pairs.ts`, tests): 73 distinct mixes of Shadow, Volumetrics, AA, Reflection, GI,
+  AO at classic/low/high. world_1, final tree: 73/73 drawn, 0 console or WebGPU errors (`w3-pairs-final`, sheet
+  `w3-pairs-sheet.png`); undoing the flare fix fails it.
+- **Ultra DoF pills (world_4): FIXED.** The sky leaves the bokeh (CoC 0 from 98 % of the far plane) and takes a
+  quarter-size Gaussian (`lens.ts`); `w3-w4-dof-sheet.png`, `w3-w4-dof2-sky.png`. About 0.3 GPU ms.
+- T-454, T-458, T-462: see their logs. All-classic unchanged (`feature:fog` pixel-identical).
+- **Unverified:** the pair sweep on the other three sinks; GPU timings were taken while another agent shared the GPU
+  (all-highest frame mean, ms: world_1 6.47, swamp 11.06, world_4 6.19 to 7.36, metalworld_2 9.56, iceland 9.39;
+  swamp's `volumetrics: inject` reads 1.67 ms against world_1's 0.22, cause not traced).

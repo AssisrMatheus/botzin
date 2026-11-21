@@ -158,6 +158,15 @@ export const terrainBaseChannel = (blend: number, lumel: number) =>
 export type ShadowRole = { readonly cast: boolean; readonly receive: boolean };
 
 /**
+ * The `userData` flag of a mesh that never casts or receives, whatever the root it sits under: a screen effect whose
+ * material reads the frame (`viewportSharedTexture`, the sun flare). In a shadow pass three.js still evaluates a
+ * caster's `colorNode` for its alpha (r187 `Renderer.js:3680-3770`), so the flare copied a shadow map into the shared
+ * frame texture every frame: a `copyFramebufferToTexture` format error and a white frame at Volumetrics `high` with
+ * Shadow quality `low` (T-450 fix wave).
+ */
+export const SHADOWLESS = 'shadowless';
+
+/**
  * The cached `getLightingAmbientColor` result of one ambient `Actor` (T-284): the colour `X` its shape is lit with, the
  * shape's local box centre the ray starts from, and the dirty flag (`this+0x55`, `bin:0x5fefc1`).
  */
@@ -528,9 +537,10 @@ export const createSceneLighting = (
       }
 
       const mesh = node as Mesh;
+      const shadowless = mesh.userData[SHADOWLESS] === true;
 
-      mesh.castShadow = shadows && role.cast;
-      mesh.receiveShadow = shadows && role.receive;
+      mesh.castShadow = shadows && role.cast && !shadowless;
+      mesh.receiveShadow = shadows && role.receive && !shadowless;
 
       for (const material of materialsOf(mesh)) {
         // The shadow nodes are part of the compiled pipeline, so a flag that flips at run time needs a rebuild.

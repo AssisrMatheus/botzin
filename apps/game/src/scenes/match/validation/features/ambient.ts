@@ -33,6 +33,7 @@ import {
   skyVisibilityTexelInto,
   staticSunTexel
 } from '../../../../render-kit/stack/features/ambient-grid.ts';
+import { FOLD } from '../../../../render-kit/stack/features/sky-ambient-sh.ts';
 
 /** The block: 2 m squares, south-west corner at Torque (-256, -256), flat at 10 m. */
 const SQUARE = 2;
@@ -130,6 +131,52 @@ const cellAt = (grid: AmbientGrid, x: number, y: number) => {
   );
 
   return j * grid.side + i;
+};
+
+/**
+ * The band a down-facing normal's sky-SH irradiance keeps over an up-facing one's (T-450 fix wave): below the horizon
+ * the Modern sky's SH carries the ground, an albedo of about 0.3 (`ambient.groundAlbedo`) under the sky's light, so the
+ * ratio sits near 0.3 (measured 0.26 and 0.28 at Clouds `low` and `ultra`, `work/t-450/fix-a/w3-t458-clouds`); the sky
+ * cube's own lower half there (mutation M10) is near black (0.004 and 0.002, `w3-t458-m10`), and a sky colour lifted
+ * into it would read toward 1. The band was set after those readings, half and twice the albedo's share.
+ */
+const SKY_DOWN_MIN = 0.15;
+const SKY_DOWN_MAX = 0.6;
+
+/**
+ * The down-over-up irradiance of the sky SH the ambient reads (nine `vec4` coefficients, folded as `irradianceNode`), or
+ * null when the ambient's source is not the Modern sky.
+ */
+const skyDownRatio = async (
+  source: unknown,
+  read: () => Promise<Float32Array | undefined>
+) => {
+  if (typeof source !== 'string' || !source.startsWith('sky-sh')) return null;
+
+  const coefficients = await read();
+
+  if (coefficients === undefined) return null;
+
+  /** Rec. 709 luma of the SH irradiance at the unit normal (0, y, 0). */
+  const irradiance = (y: number) => {
+    // The basis at (0, y, 0): 1, y, z, x, xy, yz, 3z^2 - 1, xz, x^2 - y^2.
+    const basis = [1, y, 0, 0, 0, 0, -1, 0, -y * y];
+    const rgb = [0, 1, 2].map((channel) =>
+      basis.reduce(
+        (sum, value, index) =>
+          sum + (coefficients[index * 4 + channel] ?? 0) * (FOLD[index] ?? 0) * value,
+        0
+      )
+    );
+
+    return Math.max(
+      0,
+      0.2126 * (rgb[0] ?? 0) + 0.7152 * (rgb[1] ?? 0) + 0.0722 * (rgb[2] ?? 0)
+    );
+  };
+  const up = irradiance(1);
+
+  return up > 0 ? irradiance(-1) / up : null;
 };
 
 /** The `ambient` scene. */
@@ -445,6 +492,13 @@ export const feature: FeatureDefinition = {
         // (screen-space AO is the contact term; the 16 m crease is sky visibility's scale): 2 %, `gtao` and `ssao` alike
         // (the bar set before the run; T-458 had lowered `ssao` to 1 % after measuring 1.79 %, the wave-B validator
         // measured 2.53 % and restored it).
+        // The sky SH's lower half (T-450 fix wave, the final validator's mutation M10): with the Modern sky (Clouds above
+        // `classic`) the ambient reads the sky's SH, whose directions below the horizon must carry the ground, not the
+        // sky; a down-facing normal's irradiance over an up-facing one's (Rec. 709 luma of the folded SH, as
+        // `irradianceNode`) stays within `SKY_DOWN_MIN` to `SKY_DOWN_MAX`. Without the Modern sky there is no verdict (null).
+        const skyDown = await skyDownRatio(described.source, () =>
+          ambient.read('skySh')
+        );
         const aoMargin = 0.02;
         const aoBites =
           described.ao === null ||
@@ -468,7 +522,14 @@ export const feature: FeatureDefinition = {
             overhangOn
           },
           parity,
-          pass: parityOk && darker && aoBites,
+          pass:
+            parityOk &&
+            darker &&
+            aoBites &&
+            (skyDown === null ||
+              (skyDown >= SKY_DOWN_MIN && skyDown <= SKY_DOWN_MAX)),
+          skyDown,
+          skyDownBand: [SKY_DOWN_MIN, SKY_DOWN_MAX],
           timings: described.timings
         };
       },

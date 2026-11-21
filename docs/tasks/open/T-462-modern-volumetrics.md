@@ -155,3 +155,24 @@ above 6, or lamp positions above the lava); the `medium` cross-hatch.
   (`r3nofog`), side by side `work/t-462/r3flash2.png` (viewed): the haze around the strike lights blue-white. The
   slat check (`r3slat`) FAILS at medium/high/ultra on its spread rule (band difference 8.5 to 10.5 levels still): after
   the merge the frame's geometry shifts and the band falls on the white haze. Open, not fixed (the oracle is not edited).
+
+### T-450 fix wave, agent 1 (re-architect, 2026-11-21, `work/wt/modern-fix-a` on `e7595332`): PARTIAL
+
+- **Root cause of "god rays do not read on real maps": FIXED.** The volumetric shadow map stored nothing on any real
+  map: in a shadow pass r187 replaces the override's `colorNode` with the caster's alpha for every caster with a map or
+  colour node, so the distance written as `colorNode` became 0 ("no caster"). Coverage on world_1: 0 with 280 casters
+  (`work/t-450/fix-a/w3-vol`); written as `outputNode` instead: 0.11 (`w3-vol2`).
+- **Shaft medium** (`volumetrics.beamMedium`, `beamLobe`, `beamScatter`, `beamExtinction`) built in the volume and the
+  `medium` march, default 0: at 0.001 to 0.006 it veiled the sun's side without a readable beam.
+- **`sunward` sink pose** built: past the map's tall statics (world_1: the ribcage and skull cluster). Frames viewed:
+  `w3-sunward9-sheet.png`, `w3-sunward11-sheet.png` / `-crop.png`. **Beams do not read clearly** there at `high` or
+  `ultra`, with the map fixed: BLOCKED for this attempt (three tries: a separate medium, four pose searches, the map
+  fix). The sun sits behind world_1's sign; a look pass should tune `beamMedium`/`beamLobe` with the map now filled.
+- **Oracle 4 still FAILS on the spread rule** (`w3-t462-final`: extra spread 0.73 / 0.54 / 0.49): the band (0.52 to 0.62
+  of the height) lies on the far haze; with the pre-T-467 air values (`airDensity` 0.0015, `airAmbient` 0.4) it still
+  fails (`w3-t462c`), so the look pass's medium is not the cause. Not edited (it judges this task).
+- **Fog check restored** (validator ruling 1): 4 levels, measured fog growing with distance, no slice bracket; the volume
+  forced lit with noise, `airDensity` and `beamMedium` off; 120 settle frames (60 left 4.6 % of the old state: 11 levels
+  on swamp's high row). world_1 PASS at low to ultra (`w3-fog-final`, 2560x1440), swamp PASS at high and ultra
+  (`w3-fog-swamp3`); world_4 FAILS (7 and 8 levels at the 420 m probes).
+- **Oracle 5:** all-classic `feature:fog` `sightline` is pixel-identical to `work/t-462/before` (max difference 0).

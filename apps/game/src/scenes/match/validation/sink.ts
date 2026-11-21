@@ -9,7 +9,13 @@
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import { createLogger } from '@botzin/log/logger';
-import { type Material, type Mesh, type Object3D, Vector3 } from 'three/webgpu';
+import {
+  Box3,
+  type Material,
+  type Mesh,
+  type Object3D,
+  Vector3
+} from 'three/webgpu';
 
 import type { EngineContext } from '../../../engine/engine.ts';
 import type { SceneContext } from '../../../engine/scenes/scene-definition.ts';
@@ -32,7 +38,15 @@ import { fluidRegion } from '../../../render-kit/world/water-depth.ts';
 import { EFFECT_WEAPON } from '../effect-triggers.ts';
 import { createTickDriver } from '../sim/tick-driver.ts';
 import { bindSinkLevers } from './levers.ts';
-import { poseText, SINK_POSES, type SinkLayout, sinkLayout } from './poses.ts';
+import {
+  poseText,
+  SINK_POSES,
+  type SinkLayout,
+  sinkLayout,
+  type SinkLayoutInputs,
+  SUNWARD_MIN_HEIGHT,
+  type SunwardCaster
+} from './poses.ts';
 import { readSceneStats } from './scene-stats.ts';
 import {
   darkestRatio,
@@ -55,6 +69,10 @@ const EMITTER_DONOR_MAP = 'swamp';
  * history (TRAA, TAAU) to let go of the last image.
  */
 const GUARD_HISTORY_FRAMES = 32;
+/** Heights on the bot whose shadows bound the guard's window, metres above the feet (the bot is about 2 m tall). */
+const FOOTPRINT_RISE = [0.6, 2.2] as const;
+/** Half the guard window's width across the sun, metres. */
+const FOOTPRINT_SIDE = 0.7;
 
 /** What the sink reads of the match's debug seam (`scenes/match/debug-seam.ts`). */
 type MatchSeam = {
@@ -91,6 +109,83 @@ const groundOf =
 
     return ground;
   };
+
+/**
+ * The `sunward` pose's caster (T-450 fix wave): the static shapes the world draws (groups carrying their shape file in
+ * `userData.shape`) that stand at least `SUNWARD_MIN_HEIGHT` tall within 100 m of the bot (world_1's rib bones and
+ * skull), from their drawn bounds; of those, the one with the most others within 25 m (a ribcage before a lone bone),
+ * the nearest to the bot on a tie, and its cluster's joint bounds: the beams then cross between several casters.
+ * Undefined without one. Run once, after the world has drawn.
+ */
+const sunwardCasterOf = (
+  scene: Object3D,
+  bot: readonly [number, number, number]
+): SunwardCaster | undefined => {
+  const box = new Box3();
+  const centre = new Vector3();
+  const tall: {
+    base: number;
+    distance: number;
+    name: string;
+    top: number;
+    x: number;
+    y: number;
+  }[] = [];
+
+  scene.updateMatrixWorld(true);
+  scene.traverse((node) => {
+    if (typeof node.userData.shape !== 'string') return;
+    box.setFromObject(node);
+    if (box.isEmpty() || box.max.y - box.min.y < SUNWARD_MIN_HEIGHT) return;
+    box.getCenter(centre);
+
+    // Torque (x, y) is scene (x, -z).
+    const distance = Math.hypot(centre.x - bot[0], -centre.z - bot[1]);
+
+    if (distance <= 100) {
+      tall.push({
+        base: box.min.y,
+        distance,
+        name: node.name,
+        top: box.max.y,
+        x: centre.x,
+        y: -centre.z
+      });
+    }
+  });
+
+  /** The tall shapes within 25 m of one (itself included). */
+  const near = (one: (typeof tall)[number]) =>
+    tall.filter((other) => Math.hypot(other.x - one.x, other.y - one.y) <= 25);
+  let best: (typeof tall)[number] | undefined;
+
+  for (const one of tall) {
+    const count = near(one).length;
+    const bestCount = best === undefined ? -1 : near(best).length;
+
+    if (
+      count > bestCount ||
+      (count === bestCount && one.distance < (best?.distance ?? Infinity))
+    ) {
+      best = one;
+    }
+  }
+
+  if (best === undefined) return undefined;
+
+  const cluster = near(best);
+  const base = Math.min(...cluster.map((one) => one.base));
+
+  return {
+    base,
+    centre: [
+      cluster.reduce((sum, one) => sum + one.x, 0) / cluster.length,
+      cluster.reduce((sum, one) => sum + one.y, 0) / cluster.length
+    ],
+    height: Math.max(...cluster.map((one) => one.top)) - base,
+    name: cluster.map((one) => one.name).join('+')
+  };
+};
 
 /**
  * Composes the sink over the match's modules: the match's world, effects and debug seam, the still driver instead of a
@@ -205,7 +300,7 @@ export const composeSink = async (
   const { mapEnvironment } = files;
   const firstWater = mapEnvironment.waters[0];
   const groundAt = groundOf(rayT, mapEnvironment.waters);
-  const layout: SinkLayout = sinkLayout({
+  const layoutInputs: SinkLayoutInputs = {
     bot: { position: bot.curr.position, yaw: bot.curr.yaw },
     emitter: captured.emitterPoint ?? bot.curr.position,
     groundAt,
@@ -222,8 +317,15 @@ export const composeSink = async (
               .surfaceZ
           }
         }),
-    sunAzimuth: mapEnvironment.sun.azimuth
-  });
+    sunAzimuth: mapEnvironment.sun.azimuth,
+    sunElevation: mapEnvironment.sun.elevation
+  };
+  const layout: SinkLayout = sinkLayout(layoutInputs);
+  /**
+   * The `sunward` pose once the world has drawn (T-450 fix wave): its caster search rays the drawn statics and terrain,
+   * which are not in the scene yet when the layout is made; found on the first `setPose('sunward')`.
+   */
+  let sunward: SinkLayout | undefined;
   const seam = body.match as MatchSeam | undefined;
   // The static projectile and explosion (T-463, owner 2026-11-20), through the match's own paths.
   const effects = captured.effects;
@@ -275,7 +377,22 @@ export const composeSink = async (
       return seam.camera(null);
     }
 
-    const text = (layout.poses as Readonly<Record<string, string>>)[name];
+    if (name === 'sunward') {
+      sunward ??= sinkLayout({
+        ...layoutInputs,
+        ...(() => {
+          const caster = sunwardCasterOf(world.scene, bot.curr.position);
+
+          return caster === undefined ? {} : { sunwardCaster: caster };
+        })()
+      });
+    }
+
+    const text = (
+      (name === 'sunward' ? sunward?.poses : layout.poses) as
+        | Readonly<Record<string, string>>
+        | undefined
+    )?.[name];
 
     if (text === undefined)
       return `no pose ${name}; poses: ${SINK_POSES.join(', ')}, match`;
@@ -417,7 +534,7 @@ export const composeSink = async (
    * `SHADOW_RATIO_MAX`. With `keepView` the camera stays at the check's view (the caller restores the pose).
    */
   // spec: docs/specs/game/scenes/validation.md#the-harness
-  const shadowCheck = async (keepView = false) => {
+  const shadowCheck = async (keepView = false, search = false) => {
     const drawn = world.stack.pipeline.describe() as {
       shadows?: { cascades?: number };
     };
@@ -452,19 +569,25 @@ export const composeSink = async (
     };
     const elevationNow = sunElevation();
 
-    // Each guard sun in turn; the darkest reading counts (a placement can hide the shadow at one sun height: on an
-    // interior deck a high sun tucks it under the bot, on world_1's slope a lower one lays it on shaded ground).
-    let darkest: Awaited<ReturnType<typeof measureShadow>> | undefined;
+    // The verdict is the mission's own sun (T-450 fix wave: the final validator ruled a minimum over nine suns lenient):
+    // the lighting settled at the sun the map draws, then one reading. A sun at or under 5 degrees casts no short shadow
+    // to judge: no verdict (null).
+    await settle(GUARD_HISTORY_FRAMES);
+
+    const missionReading = await measureShadow(keepView && !search);
+
+    if (missionReading === null || !search) return missionReading;
+
+    // `search` (a diagnostic, never the verdict): the same reading at each guard sun, to tell a placement that hides the
+    // shadow at the mission's sun from a shadow that does not draw.
+    const readings: { elevation: number; ratio: null | number; turn: number }[] =
+      [];
 
     try {
       const mission = mapEnvironment.sun.elevation;
-      const total =
-        GUARD_SUN_ELEVATIONS_DEG.length * GUARD_SUN_TURNS_DEG.length;
-      let index = 0;
 
       for (const turn of GUARD_SUN_TURNS_DEG) {
         for (const elevation of GUARD_SUN_ELEVATIONS_DEG) {
-          index += 1;
           // The mission's elevation plus the offset, clamped to 90 (`sky-look.ts` `lightingOf`): an elevation past 90
           // (swamp's 170, a sun 10 degrees up behind the zenith) is reached from the other side instead, the azimuth
           // turned by 180 more and the raw elevation brought down to the guard's.
@@ -480,26 +603,28 @@ export const composeSink = async (
               ? Math.max(-120, elevation - mission)
               : offset + elevation - elevationNow
           );
-          // T-467: the moved sun rebakes the static sun shadow, the sky ambient and the probes over many frames; reading
-          // before they settle measured the old sun's static shadow (the same settings read 0.74 to 0.94).
+          // T-467: the moved sun rebakes the static sun shadow, the sky ambient and the probes over many frames.
           await settle(GUARD_HISTORY_FRAMES);
 
-          const reading = await measureShadow(keepView && index === total);
+          const reading = await measureShadow(false);
 
-          if (
-            darkest === undefined ||
-            (reading.ratio ?? 1) < (darkest.ratio ?? 1)
-          ) {
-            darkest = reading;
-          }
+          readings.push({
+            elevation,
+            ratio:
+              reading !== null && 'ratio' in reading
+                ? reading.ratio
+                : null,
+            turn
+          });
         }
       }
     } finally {
       await levers?.set('sky.elevationOffset', offset);
       await levers?.set('sky.azimuthOffset', azimuthOffset);
+      await settle(GUARD_HISTORY_FRAMES);
     }
 
-    return darkest;
+    return { ...missionReading, search: readings };
   };
   /** The guard's measure at the sun as it is now (see {@link shadowCheck}). */
   const measureShadow = async (keepView: boolean) => {
@@ -521,7 +646,7 @@ export const composeSink = async (
     ];
     const points = shadowProbePoints(feet, toSun, groundAt);
 
-    if (points === undefined) return { pass: false, why: 'the sun is too low' };
+    if (points === undefined) return null;
 
     const { height, width } = context.renderer.domElement;
     // Its own view: above the shadow, off to its side across the sun's direction (the bot never stands between the
@@ -595,7 +720,9 @@ export const composeSink = async (
     await nextFrames(GUARD_HISTORY_FRAMES);
 
     const unshadowed = lumaAround(bare, width, height, ...shadowedAt);
-    // The search: within 4 m of the drawn bot's feet, off its own pixels (a box 0.8 m around it, 2.3 m tall).
+    // The window: the ground where the live sun lays the bot's shadow (the shadows of its points 0.6 to 2.2 m up, 0.7 m
+    // either side across the sun), off the bot's own pixels (a box 0.8 m around it, 2.3 m tall). T-450 fix wave: it was
+    // any ground within 4 m of the feet, where the bot's contact darkening also read as a shadow.
     const drawnFeet = bots[0]?.getWorldPosition(probeWorld);
     const feetT: TorquePoint =
       drawnFeet === undefined
@@ -633,21 +760,65 @@ export const composeSink = async (
         y1: Math.ceil(y1)
       };
     };
+    /** The pixel box of the predicted shadow footprint on the ground (see the window above). */
+    const footprintBox = () => {
+      const horizontal = Math.hypot(toSun[0], toSun[1]) || 1;
+      const away = [-toSun[0] / horizontal, -toSun[1] / horizontal] as const;
+      const across = [-away[1], away[0]] as const;
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+
+      for (const rise of FOOTPRINT_RISE) {
+        const reach = (rise * horizontal) / toSun[2];
+
+        for (const side of [-FOOTPRINT_SIDE, FOOTPRINT_SIDE]) {
+          const x = feetT[0] + away[0] * reach + across[0] * side;
+          const y = feetT[1] + away[1] * reach + across[1] * side;
+          const at = pixelOf([x, y, groundAt(x, y)], width, height);
+
+          if (at === null) continue;
+          x0 = Math.min(x0, at[0]);
+          y0 = Math.min(y0, at[1]);
+          x1 = Math.max(x1, at[0]);
+          y1 = Math.max(y1, at[1]);
+        }
+      }
+
+      return {
+        x0: Math.floor(x0),
+        x1: Math.ceil(x1),
+        y0: Math.floor(y0),
+        y1: Math.ceil(y1)
+      };
+    };
     const darkest = darkestRatio(
       pixels,
       bare,
       width,
       height,
-      boxOf(4, 0),
+      footprintBox(),
       boxOf(0.8, 2.3)
     );
     const ratio = darkest.ratio;
+    // The ground's own facing to the sun at the predicted shadow (finite differences of the ground, Torque axes): at or
+    // under 0.05 the ground there is in its own shade at this sun and no cast shadow can show (world_1's bot stands on
+    // a slope turned from its 25 degree sun); reported with the verdict, which it does not change.
+    const sx = points.shadowed[0];
+    const sy = points.shadowed[1];
+    const dzdx = (groundAt(sx + 0.5, sy) - groundAt(sx - 0.5, sy)) / 1;
+    const dzdy = (groundAt(sx, sy + 0.5) - groundAt(sx, sy - 0.5)) / 1;
+    const normalLength = Math.hypot(dzdx, dzdy, 1);
+    const groundSunFacing =
+      (-dzdx * toSun[0] - dzdy * toSun[1] + toSun[2]) / normalLength;
 
     // `keepView`: the harness takes the check's own frame first, then puts the pose back.
     if (!keepView) setPose(pose);
 
     return {
       darkestAt: darkest.at,
+      groundSunFacing,
       lit,
       litAt,
       pass: ratio <= SHADOW_RATIO_MAX,
@@ -658,7 +829,12 @@ export const composeSink = async (
       shadowed,
       shadowedAt,
       sunElevationDeg: (Math.asin(toSun[2]) * 180) / Math.PI,
-      unshadowed
+      unshadowed,
+      ...(ratio > SHADOW_RATIO_MAX && groundSunFacing <= 0.05
+        ? {
+            why: `the ground at the bot's predicted shadow faces away from the sun (N.L ${groundSunFacing.toFixed(2)}): no cast shadow can show there at this sun`
+          }
+        : {})
     };
   };
 
@@ -673,6 +849,8 @@ export const composeSink = async (
       map: data.params.map,
       pose,
       strikes,
+      /** The caster the `sunward` eye found (null before the pose is first set, or with none). */
+      sunwardCaster: sunward?.sunwardCaster ?? null,
       wind: weatherLookParams
     }),
     explode,

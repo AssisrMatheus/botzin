@@ -212,6 +212,14 @@ Known limits, left to the closing phase (T-466) or a later look pass: the cheap 
 (a halo around the glowing spheres; it mixes one whole-frame blur); motion blur's 8 even taps show as ghost copies at
 long blurs (no per-pixel jitter yet); every number here is from the feature scene, none from a match.
 
+### The sky in the bokeh (T-450 fix wave, 2026-11-21)
+
+r187's bokeh gathered the sky's bright cloud patches into its kernel's shape at full CoC: world_4's clouds drew as pills
+at Depth effects `ultra` (`work/t-450/validator-final/w4-sky.png`). The sky and clouds are at infinity, the cleared
+depth: from 98 % to 99.5 % of the far plane a pixel leaves the bokeh (its band, the CoC, goes to 0) and takes a
+quarter-size Gaussian instead, mixed in by the band's blur factor (`lens.ts` `SKY_DEPTH_SHARE`). The clouds stay soft and
+shapeless (`work/t-450/fix-a/w3-w4-dof2-sky.png`); about 0.3 GPU ms at 2560x1440.
+
 ## Covers
 
 - `apps/game/src/render-kit/stack/lens-setup.ts`

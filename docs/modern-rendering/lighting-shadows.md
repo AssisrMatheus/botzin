@@ -154,7 +154,7 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
 
 | `shadows.filter` | What it is                                                                                                                                                                                                                                                             | Cost per shaded fragment         | Needs                                |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
-| `pcf`            | 16 hardware 2x2 comparison taps on a fixed Vogel disc of the cascade's radius (no per-pixel rotation, T-454 attempt 3; r187's own 5-tap rotated `PCFShadowMap`, `three-shadow-filter` `ShadowFilterNode.js:72-108`, drew a static dither), through `shadow.filterNode` | 16 taps                          | The port writes the filter node      |
+| `pcf`            | 24 hardware 2x2 comparison taps (16 before the T-450 fix wave) on a fixed Vogel disc of the cascade's radius (no per-pixel rotation, T-454 attempt 3; r187's own 5-tap rotated `PCFShadowMap`, `three-shadow-filter` `ShadowFilterNode.js:72-108`, drew a static dither), through `shadow.filterNode` | 16 taps                          | The port writes the filter node      |
 | `pcf-wide`       | The same fixed disc with 32 taps, for the wider radii of 2048 maps (the first 3x3 grid, `castano-witness`, stair-stepped at 17 texels)                                                                                                                                 | 32 taps                          | The port writes the filter node      |
 | `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size, all on fixed discs                                                                                                 | 24 search loads + 32 filter taps | Nothing (no rotated taps to average) |
 
@@ -401,7 +401,7 @@ on the scene's one sun, through `sun.shadow.shadowNode`, subclassed in `sun-shad
 port needs: the view camera is given (r187 takes the first builder's camera, which could be a reflection's), each
 cascade's shadow camera depth range, depth bias, normal offset and filter radius are set in metres from the `shadows`
 levers (`cascadeValues`: far = `lightMargin` + 1.5 x the cascade's side; bias = `depthBias` over that range; normal
-offset = `normalBias` texels; radius = `softness` metres in texels, at least `MIN_FILTER_TEXELS` = 2: T-454 wave-B fix,
+offset = `normalBias` texels; radius = `softness` metres in texels, at least `MIN_FILTER_TEXELS` = 2.5: T-454 wave-B fix and T-450 fix wave,
 below), the frustums are refitted when the
 view camera's projection changes (16 compares a frame), and `dispose` also frees the cascades' own shadow nodes (r187
 does not). `cascades`, `mapSize`, `fade` and `filter` rebuild; `distance` and the contact scale are live. The cascades
@@ -418,10 +418,14 @@ interiors and scene objects cast and receive; bots and items cast and receive; p
 (alpha-tested: r187's shadow pass copies the caster's `alphaTest` and multiplies its map's alpha in, `Renderer.js:3680-3770`).
 The terrain casts into the cascades because the static sun shadow is not built (`terrainCastsInCascades`,
 `STATIC_SUN_SHADOW_BUILT`): T-458 sets it, and the terrain then leaves the cascades on levels that ask for it. Water,
-particles and the sky neither cast nor receive (unlit).
+particles and the sky neither cast nor receive (unlit). A mesh flagged `userData.shadowless` (`scene-lighting.ts` `SHADOWLESS`)
+never casts or receives under any root: the sun flare, whose material reads the frame (`viewportSharedTexture`); in a
+shadow pass three.js still evaluates a caster's colour for its alpha, so the flare copied a shadow map into the shared
+frame texture every frame, a `copyFramebufferToTexture` format error and a white frame at Volumetrics `high` with Shadow
+quality `low` (T-450 fix wave, the final validator's ranked defect 1).
 
 **Filters.** Every filter samples one fixed Vogel disc (`sqrt( ( i + 0.5 ) / n )` out at `i` golden angles), the same
-rotation for every pixel and every frame (T-454 attempt 3). `pcf` is 16 hardware 2x2 comparisons on that disc of the
+rotation for every pixel and every frame (T-454 attempt 3). `pcf` is 24 hardware 2x2 comparisons on that disc of the
 cascade's radius, `pcf-wide` 32. `pcss` loads the raw depth at 24 taps on the disc of the largest penumbra (24 texels: a
 smaller search left a hard saw-tooth where it stopped finding the caster but the filter disc did not)
 (`textureLoad` needs no sampler, so the comparison sampler stays), averages the blockers nearer the sun than the receiver,
@@ -444,6 +448,15 @@ steps on the edge: the `gi` scene's block shadow seen from above was saw-toothed
 radius on that view (`work/t-450/fix-a/shadowgi-sweep-sheet.png`) drew teeth at 1 and 1.3 texels and one ramp at 2 and
 2.6, so the floor is 2 texels (`sun-shadow-params.ts` `MIN_FILTER_TEXELS`); `softness` still rules wherever it spans
 more, and 16 taps still give one tap per texel of diameter.
+
+**The saw-tooth at `medium`, second pass (T-450 fix wave).** The final validator still saw teeth on the same view with
+GI `high` (`work/t-450/validator-final/crops-7-8.png`). Two causes, found by elimination on the `gi` scene's `bleed`
+pose (`work/t-450/fix-a/w3-item4-bleed-sheet.png`, `w3-item4-taps-zoom.png`): (1) the static sun shadow (half a terrain
+square per texel, one or two metres) entered under the `min` from 80 % of the cascades' reach and drew its own texels
+over the cascades' edge, the large teeth; it now fades in only across the cascades' end, 95 % to 110 % of
+`shadows.distance` (`ambient.ts` `staticSunNode`, `AmbientSetup.staticSunNear`); (2) the residue of the cascade's texel
+steps at 16 taps on a 2-texel disc, the fine teeth; `pcf` now takes 24 taps and the floor is 2.5 texels, one smooth
+ramp on that view.
 
 **The grain check (T-454 wave-B fix).** The `shadows` scene's `check()` measures the column shadow's side edge from the
 `near` pose with the ambient off (`sky.ambientIntensity` 0, so the penumbra spans the whole range), read back at the

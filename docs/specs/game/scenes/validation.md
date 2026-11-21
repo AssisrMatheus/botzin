@@ -54,7 +54,13 @@ The sink adds, once the tick-0 snapshot exists:
   `Sun.azimuth`, the first liquid block and the ground under each point (a vertical ray over the session's terrain and
   statics, raised to a liquid surface above it). Named poses `bot` (on the sun's side of the bot, looking at its chest),
   `emitter`, `liquid` (from above the bot at the nearest point of the liquid block, at least 25 m out), `sky` (from the
-  bot's head towards the sun, over the horizon) and `overview` (60 m out and 45 m up). Each pose is the dev camera's
+  bot's head towards the sun, over the horizon), `overview` (60 m out and 45 m up), `fx` (the static effects) and
+  `sunward` (T-450 fix wave, the light shafts: 1.8 m over the ground looking toward the sun past the map's tall
+  statics, pitched up 0.6 of the sun's elevation; the casters are the drawn static shapes at least 8 m tall within
+  100 m of the bot, the one with the most others within 25 m and its cluster, world_1's ribcage and skull; the eye
+  stands where the line to the sun crosses them at 0.6 of their height, stepped 0.3 of that distance across the sun's
+  line; found on the first `setPose('sunward')`, once the world has drawn; without such statics, 12 m on the bot's far
+  side from the sun). Each pose is the dev camera's
   text (`x,y,z;tx,ty,tz;90h`, Torque axes, the original's 90 degrees horizontal), so a Classic match opened with
   `?camera=<text>` draws from the same eye.
 - **One looping emitter** beside the bot: the map's first world-emitter datablock (on a map without one, swamp's
@@ -229,19 +235,29 @@ cloud-shadow ratio pooled over the nine ground patches, the horizon band against
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
 
 Under `--mixes` on a sink, every mix whose Shadow quality builds a sun shadow also runs the sink's sun-shadow guard
-(`sink.shadowCheck()`, `validation/shadow-probe.ts`; T-450 wave-B shadow fix). The sun is set through the `sky`
-levers (`elevationOffset`, `azimuthOffset`, put back after) to 45, 60 and 75 degrees at the mission's azimuth and at
-120 and 240 degrees from it, nine readings of which the darkest counts: the missions' low suns, and a ridge on one side,
-can leave the ground around the bot unlit with or without a caster (an elevation past 90, swamp's 170, is reached
-from the far side). For each, the camera looks down at the bot from across the sun's direction and the frame is read
-with the bots shown and again with their materials hidden (the match's driver sets the holders' own visibility every
-frame); within 4 m of the drawn bot's feet, off its own pixels, the darkest ratio of the two is the bot's shadow. The
-scene fails when it is above 0.8 (the bot casts no shadow that reads); `shadow.<mix>.json` and `shadow.<mix>.png` (the
-check's own view) are kept. After each sun it waits for the lighting to settle (the same condition as the harness's
-`LIGHTING_SETTLED`: the moved sun rebakes the static sun shadow, the sky ambient and the probes) and before each read it
-draws 32 frames so a temporal resolve's history lets go of the last view (T-467: without them the same settings read
-0.74 to 0.94; with them within 0.001). The harness starts the guard and polls its result from the page, since it runs
-longer than one evaluation may take.
+(`sink.shadowCheck()`, `validation/shadow-probe.ts`; T-450 wave-B shadow fix, made strict by the T-450 fix wave). Its
+verdict is the **mission's own sun**: the lighting settled, the camera looks down at the bot from across the sun's
+direction, and the frame is read with the bots shown and again with their materials hidden (the match's driver sets
+the holders' own visibility every frame); over the ground where the live sun lays the bot's shadow (the shadows of its
+points 0.6 to 2.2 m up, 0.7 m either side across the sun), off the bot's own pixels, the darkest ratio of the two is the
+bot's shadow. The scene fails when it is above 0.8 (the bot casts no shadow that reads); `shadow.<mix>.json` (with
+`pointRatio` at the predicted point and `groundSunFacing`, the ground's N.L to the sun there, and a `why` when the ground
+faces away from the sun) and `shadow.<mix>.png` (the check's own view) are kept. A sun at or under 5 degrees casts no
+short shadow: no verdict (a dusk mix neither fails nor hangs). `--guard-search` adds a diagnostic, never the verdict: the
+same reading with the sun at 45, 60 and 75 degrees at the mission's azimuth and 120 and 240 degrees from it (`search` in
+the JSON; an elevation past 90, swamp's 170, is reached from the far side). The guard first waited for nothing and took
+the darkest of those nine suns within 4 m of the feet; the final validator ruled that lenient (it passed when any
+placement read). Before each read it waits for the lighting to settle (the same condition as the harness's
+`LIGHTING_SETTLED`) and draws 32 frames so a temporal resolve's history lets go of the last view (T-467). The harness
+starts the guard and polls its result from the page, since it can run longer than one evaluation may take.
+
+`--pairs [settings]` (T-450 fix wave, `modern-pairs.ts`) sweeps mixed levels on each scene in one page: every distinct
+mix of two of the settings (default Shadow, Volumetrics, Anti-aliasing, Reflection, GI and AO quality) at
+`--pair-levels` (default `classic,low,high`) on top of all-`classic`, 73 mixes (all-classic, 12 singles, 60 pairs). Per
+mix: the levers reset, the lighting settled, `--mix-settle` frames, one frame of the first pose (`bot` on a sink,
+`<pose>.<mix>.png`), the drawn check on the HUD-free scene and the console problems logged since the mix's marker; one
+verdict per mix and `<scene>/pairs.json`. It found the final validator's ranked defect 1 (Volumetrics `high` with Shadow
+`low`: a `copyFramebufferToTexture` error every frame) and fails on it when the fix is undone.
 
 Every scene also keeps its page's console (T-450 wave-B fix, `modern-console.ts`): after the scene, `agent-browser console
 --json` and `errors --json` go to `<scene>/console.json` with the problems found, and one verdict fails the scene on any
@@ -345,6 +361,7 @@ all-classic match without the debug handle, and the debug handle's own sites (`s
 - `apps/game/src/debug/perf-snapshot.ts` the perf probe
 - `apps/game/src/debug/perf-stats.ts` its numbers
 - `apps/game/e2e/modern.ts` the harness
+- `apps/game/e2e/modern-pairs.ts` the harness's pair sweep (T-450 fix wave)
 - `apps/game/e2e/modern-frames.ts` the harness's frame numbers
 - `apps/game/e2e/modern-console.ts` the harness's console check (T-450 wave-B fix)
 - `apps/game/src/scenes/match/validation/shadow-probe.ts` the sink's sun-shadow guard points (T-450 wave-B shadow fix)

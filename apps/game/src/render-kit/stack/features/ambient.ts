@@ -27,13 +27,18 @@ import {
   Fn,
   instancedArray,
   instanceIndex,
+  inverseSqrt,
+  lightPosition,
+  lightTargetPosition,
   max,
   min,
   mix,
   normalize,
   normalWorld,
+  positionView,
   positionWorld,
   screenUV,
+  smoothstep,
   sqrt,
   uniform,
   vec3,
@@ -43,6 +48,7 @@ import {
   Box3,
   type Camera,
   type ComputeNode,
+  type Light,
   type Node,
   type NodeFrame,
   NodeUpdateType,
@@ -161,6 +167,7 @@ export type StaticWorld = {
 export const AMBIENT_IDS = {
   ao: 'ambient-occlusion',
   gi: 'sky-ambient',
+  micro: 'ao-micro-shadow',
   shadow: 'static-sun-shadow'
 } as const;
 
@@ -338,6 +345,9 @@ export const createAmbient = (context: AmbientContext) => {
   let removeSunEntry: (() => void) | undefined;
   const lift = uniform(tuning.skyLift);
   const sunFade = uniform(tuning.staticSunFade);
+  const aoDirect = uniform(tuning.aoDirect);
+  /** Where the cascades end (`AmbientSetup.staticSunNear`), metres of view depth; 0 keeps the static term everywhere. */
+  const sunNear = uniform(0);
 
   // Screen-space AO.
   let aoNode: ReturnType<typeof gtao> | ReturnType<typeof ssao> | undefined;
@@ -689,17 +699,36 @@ export const createAmbient = (context: AmbientContext) => {
     return max(vec3(0), sum).mul(intensity);
   };
 
+  /** The screen-space AO at the fragment, or undefined without one. */
+  const screenAo = (): Node<'float'> | undefined =>
+    // The bounce's AO takes the AO setting's place: the two never both run (global-illumination.md section 4).
+    bounceNode !== undefined
+      ? (bounceNode.getAONode().sample(screenUV) as unknown as Node<'vec4'>).r
+      : aoNode === undefined
+        ? undefined
+        : (aoNode.getTextureNode().sample(screenUV) as Node<'vec4'>).r;
+
+  /**
+   * The micro-shadow of the sun at the fragment from the screen-space AO (T-450 fix wave, T-458): the AO's visibility
+   * read as a cone of open directions of half-angle `acos( sqrt( 1 - ao ) )` around the normal, and the sun hidden
+   * where it is lower over the surface than that cone allows: `saturate( NoL / sqrt( 1 - ao ) )`, Filament's
+   * `computeMicroShadowing` (after Chan 2018, "Material Advances in Call of Duty: WWII"). Creases and the ground at a
+   * prop's base then darken in sun too, where the AO alone scaled only the ambient (0.3 of the mission level since
+   * T-467). `ambient.aoDirect` blends it in; 1 inside a fully open fragment (AO 1) whatever the sun.
+   */
+  const microShadow = (ao: Node<'float'>, light: Light) => {
+    const toSun = lightPosition(light).sub(lightTargetPosition(light)).normalize();
+    const nol = clamp(dot(normalWorld, toSun), 0, 1);
+    const micro = clamp(nol.mul(inverseSqrt(float(1).sub(min(ao, 0.9999)))), 0, 1);
+
+    return mix(float(1), micro, aoDirect);
+  };
+
   /** The `getAO` value: sky visibility times screen-space AO, with the multi-bounce correction when the level asks. */
   const aoValue = (
     terms: ReturnType<typeof skyTerms>
   ): Node<'float'> | undefined => {
-    // The bounce's AO takes the AO setting's place: the two never both run (global-illumination.md section 4).
-    const screen =
-      bounceNode !== undefined
-        ? (bounceNode.getAONode().sample(screenUV) as unknown as Node<'vec4'>).r
-        : aoNode === undefined
-          ? undefined
-          : (aoNode.getTextureNode().sample(screenUV) as Node<'vec4'>).r;
+    const screen = screenAo();
     const visibility =
       terms === undefined
         ? screen
@@ -744,10 +773,22 @@ export const createAmbient = (context: AmbientContext) => {
       ) as Node<'vec4'>
     ).y;
 
+    // Inside the cascades' reach the static term is off, and it fades in across their end (95 % to 110 % of
+    // `shadows.distance`, where the cascades fade out): the cascades already draw every caster (the terrain included
+    // while `STATIC_SUN_SHADOW_BUILT` is false) at their own resolution, and under the `min` the static texels (one per
+    // half terrain square) drew a saw-tooth over the cascades' edges (T-450 fix wave; it showed from 80 % of the reach).
+    const depth = positionView.z.negate();
+    const far = sunNear
+      .greaterThan(0)
+      .select(smoothstep(sunNear.mul(0.95), sunNear.mul(1.1), depth), float(1));
+
     return mix(
       vis,
       float(1),
-      clamp(positionWorld.y.sub(groundY).div(sunFade), 0, 1)
+      max(
+        clamp(positionWorld.y.sub(groundY).div(sunFade), 0, 1),
+        float(1).sub(far)
+      )
     );
   };
 
@@ -823,6 +864,34 @@ export const createAmbient = (context: AmbientContext) => {
         },
         id: AMBIENT_IDS.ao,
         slot: 'ao'
+      });
+    }
+
+    const screen = screenAo();
+
+    if (screen !== undefined) {
+      const micro = microShadow(screen, sun);
+
+      contributions.push({
+        context: {
+          /** The sun's shadowed colour times the AO micro-shadow; transparent materials are left alone. */
+          getShadow: (
+            {
+              light,
+              shadowColorNode
+            }: {
+              readonly colorNode: Node<'vec3'>;
+              readonly light: unknown;
+              readonly shadowColorNode: Node<'vec3'>;
+            },
+            builder?: { readonly material?: { readonly transparent?: boolean } }
+          ) =>
+            light === sun && builder?.material?.transparent !== true
+              ? shadowColorNode.mul(micro)
+              : shadowColorNode
+        },
+        id: AMBIENT_IDS.micro,
+        slot: 'shadow'
       });
     }
 
@@ -1418,6 +1487,7 @@ export const createAmbient = (context: AmbientContext) => {
       const previous = setup;
 
       setup = next;
+      sunNear.value = next.staticSunNear ?? 0;
       bend.value = next.skyVisibility?.bend ?? 0;
       lighting.setRealtimeHemisphere(false);
 
@@ -1510,6 +1580,7 @@ export const createAmbient = (context: AmbientContext) => {
       intensity.value = skyLevel();
       lift.value = tuning.skyLift;
       sunFade.value = tuning.staticSunFade;
+      aoDirect.value = tuning.aoDirect;
       writeAoTuning();
       if (effects.has('look')) scheduler.event(LightingInput.AmbientLook);
       if (effects.has('sun-bake')) scheduler.event(LightingInput.Sun);

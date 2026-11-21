@@ -163,6 +163,22 @@ export const volumetricLevers = defineLevers(
       cite: 'Henyey-Greenstein g of the beams (sunScatter): a forward lobe, so the beams read toward the sun and the open fog away from it stays the layer fog (look value)',
       number: [0.7, 0, 0.95, 0.01]
     },
+    beamExtinction: {
+      cite: 'the shaft medium (`beamMedium`): its extinction as a share of its scattering; low, so the beams read without dimming what lies behind them (look value, T-450 fix wave)',
+      number: [0.25, 0.01, 1, 0.01]
+    },
+    beamLobe: {
+      cite: 'the shaft medium: Henyey-Greenstein g of its scatter; lower than `beamAnisotropy`, so the sheets of light read from the side as well as toward the sun (look value, T-450 fix wave)',
+      number: [0.3, 0, 0.95, 0.01]
+    },
+    beamMedium: {
+      cite: 'the shaft medium: scattering per metre of a thin medium within the volumetric shadow map reach that only scatters the sun through the beam lobe where the map sees it (no ambient term), so shafts can read between casters while the playfield haze (`airDensity`) stays thin (T-450 fix wave). 0 until a look pass tunes it: on the `sunward` pose 0.001 to 0.006 added a veil toward the sun and no readable beam (`work/t-450/fix-a/w3-sunward*`)',
+      number: [0, 0, 0.05, 0.0005]
+    },
+    beamScatter: {
+      cite: 'the shaft medium: times the sun colour and the beam lobe it scatters where lit (look value, T-450 fix wave)',
+      number: [1, 0, 8, 0.05]
+    },
     flashRadius: {
       cite: 'lightning in the volume: metres at which a flash in-scatter has fallen to half (volumetrics.md oracle 6: the fog within 300 m of a strike brightens; look value)',
       number: [300, 20, 2000, 10]

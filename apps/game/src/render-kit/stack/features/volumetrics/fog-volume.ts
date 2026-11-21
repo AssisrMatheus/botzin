@@ -157,6 +157,10 @@ export const createFogVolume = (
   const airAmbient = uniform(tuning.airAmbient);
   const airScatter = uniform(tuning.airScatter);
   const airReach = uniform(tuning.shadowRange);
+  const beamMedium = uniform(tuning.beamMedium);
+  const beamExtinction = uniform(tuning.beamExtinction);
+  const beamScatter = uniform(tuning.beamScatter);
+  const beamLobe = uniform(tuning.beamLobe);
   const noiseDrift = uniform(new Vector3());
   const noiseScale = uniform(tuning.noiseScale);
   const noiseAmount = uniform(tuning.noiseAmount);
@@ -357,6 +361,29 @@ export const createFogVolume = (
               sigma.addAssign(air);
               source.addAssign(airColour.mul(air));
             }
+
+            // The shaft medium (`volumetrics.beamMedium`, T-450 fix wave): its own density, independent of the playfield
+            // haze, over the same reach; it scatters only the sun through the beam lobe where the shadow map sees it, so a
+            // cell under a caster gains nothing (the beams' contrast) and nothing veils the shade. Its extinction is a
+            // small share of its scattering (`beamExtinction`).
+            const beam = beamMedium.mul(
+              float(1).sub(
+                distance
+                  .sub(airReach.mul(0.7))
+                  .div(airReach.mul(0.3))
+                  .clamp(0, 1)
+              )
+            );
+            const beamSigma = beam.mul(beamExtinction);
+
+            sigma.addAssign(beamSigma);
+            source.addAssign(
+              sunColour
+                .mul(phaseNode(mu, beamLobe))
+                .mul(beamScatter)
+                .mul(visibility)
+                .mul(beam)
+            );
 
             const local = localVolumes(point);
 
@@ -594,6 +621,10 @@ export const createFogVolume = (
       airAmbient.value = tuning.airAmbient;
       airScatter.value = tuning.airScatter;
       airReach.value = tuning.shadowRange;
+      beamMedium.value = tuning.beamMedium;
+      beamExtinction.value = tuning.beamExtinction;
+      beamScatter.value = tuning.beamScatter;
+      beamLobe.value = tuning.beamLobe;
       lampGain.value = tuning.lampScatter * lampLight.gain;
       lampDecay.value = lampLight.decay;
       noiseScale.value = tuning.noiseScale;
