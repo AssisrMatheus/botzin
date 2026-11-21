@@ -125,7 +125,7 @@ export const LIGHTING_DEPENDENTS: readonly DependentRow[] = [
     order: 12
   },
   {
-    builtBy: null,
+    builtBy: 'T-464',
     id: 'probe-gi',
     inputs: Sun | Coverage | Lights | SkyLook | AmbientLook | GiLook,
     kind: 'gpu',

@@ -230,8 +230,29 @@ shadow, GPU: 4,096-texel chunks into the target buffer, `previous = display` at 
 - **Scheduler.** As specified, plus D4: a start forced by `maxWaitMs` is not cancelled. The budget's chunk estimate is
   calibrated from the load bake's wall time to `onSubmittedWorkDone`. The load bake and a level change run every chunk
   at once (`runNow`) and show the result with no blend.
-- **Not built:** entries 1-7, 9, 10, 12-16 (their phases); the sky block source; production builds carry no levers,
+- **Not built:** entries 1-7, 9, 10, 12, 14-16 (their phases; 13 is T-464's, below); the sky block source; production builds carry no levers,
   and the scheduler runs on the source defaults there.
+
+## Probe GI as built (T-464)
+
+Entry 13 is built ([`global-illumination.md`](global-illumination.md#probe-gi-as-built-t-464)): `features/probe-gi.ts`
+registers `probe-gi` (GPU) when GI quality `high` or `ultra` builds the probes. Its chunks are `bounces x blocks` (probe
+blocks of 256): 96 on `high`, 576 on `ultra`. `stage` writes the bake's sun and the probe sky; `runChunk` runs one block
+of one bounce (trace, then project); `beginBlend` copies the display copy to `previous`; `blend` writes
+`display = mix( previous, target, t )`. Relocation and the Ultra visibility tile are geometry-only and run once at build,
+outside the scheduler.
+
+- **Events.** The ambient's change poll now also compares the sun light's intensity (the bake reads it); the `gi` levers
+  that change the bake raise `GiLook` (`GI_EFFECT`); a layout or relocation lever rebuilds the probes and runs the load
+  bake again.
+- **Load.** `scheduler.runNow( GiLook )` runs every chunk at once and shows the result with no blend; the probes then
+  fade in over the sky ambient over `rebake.blendMs`.
+- **Latency.** The chunk estimate comes from the load bake (0.91 GPU ms a chunk on `high`, 0.39 on `ultra`, 87 and
+  223 ms a bake, in the feature scene). At the default `rebake.frameBudgetMs` (1 ms) an Ultra rebake would take about
+  3.7 s, so the scheduler raises the budget to hold `rebake.maxLatencyMs` (2 s): about 2.6 ms a frame at 60 fps for the
+  frames of a rebake. Whether Ultra may spend that is T-466's call with the all-max budget.
+- **Oracle 4** (determinism) holds bitwise for entry 13: the load bake, a second one-frame bake and a rebake chunked at
+  `rebake.frameBudgetMs` 0.25 give the same target copy (T-464, `?feature=gi` check, `high` and `ultra`).
 
 ## Owner answers (2026-11-14)
 

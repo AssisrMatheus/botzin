@@ -40,6 +40,9 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type { PipelineStage } from '../../pipeline.ts';
+import type { LocalLightSink } from '../local-lights/pool.ts';
+
 import {
   createEmbers,
   type Embers,
@@ -47,6 +50,7 @@ import {
   emberUniforms
 } from './embers.ts';
 import { flashEvents } from './flash-events.ts';
+import { createFlashMap, FLASH_SLOTS, type FlashMap } from './flash-map.ts';
 import { modernParticleMarkOf, type ParticleMark } from './particle-mark.ts';
 import {
   CLASSIC_PARTICLES,
@@ -57,15 +61,24 @@ import {
   RAIN_BOX
 } from './particle-params.ts';
 import { createRainComposite, createRainSplashes } from './rain.ts';
+import { weatherStageNode, weatherStageUniforms } from './weather-stage.ts';
 
 /** What the feature reads from the pipeline. */
 export type ParticlesContext = {
+  /** Adds the weather's screen stage (`scene` slot, after the scene stage). */
+  readonly addStage: (stage: PipelineStage) => Error | undefined;
   /** The scene's ambient light (the flash lifts its intensity; its colour lights the particles). */
   readonly ambient: { readonly color: Color; intensity: number };
   readonly camera: PerspectiveCamera;
   readonly inputs: {
-    readonly get: (name: 'prePassDepth' | 'prePassNormal') => unknown;
+    readonly get: (
+      name: 'prePassDepth' | 'prePassNormal' | 'skyCube'
+    ) => unknown;
   };
+  /** The local lights' submissions (T-463): the flash lights go in as `lightning` (its reserved slots). */
+  readonly localLights?: LocalLightSink;
+  /** Removes the weather's stage. */
+  readonly removeStage: (id: string) => Error | undefined;
   readonly renderer: WebGPURenderer;
   readonly scene: Scene;
   /** Adds a ripple stamp to the water's ripple field (scene metres); false when it has none or is full. */
@@ -94,10 +107,21 @@ export type RainMode =
       readonly drops: number;
       readonly kind: 'streaks';
       readonly opacity: Node<'float'>;
+      /** The view angle of one pixel's height, so a streak stays about a pixel wide at any distance. */
+      readonly pixelAngle: Node<'float'>;
       readonly width: Node<'float'>;
     }
   | { readonly kind: 'classic' }
   | { readonly kind: 'hidden' };
+
+/** The weather stage's id. */
+export const WEATHER_STAGE = 'weather';
+
+/** A flash light's height over the strike point (the cloud base it comes from) and its reach, metres (4.4: `r1` 2 km). */
+const FLASH_LIGHT = { cutoff: 2000, height: 150 } as const;
+
+/** "Reduce flashing" (D10): the lift's cap and the smooth pulse's length in seconds. */
+const REDUCED = { cap: 0.08, pulse: 0.4 } as const;
 
 /** Frames between two sweeps for new particle layers while a Modern level is on. */
 const SWEEP_FRAMES = 60;
@@ -131,6 +155,16 @@ export const createParticles = (context: ParticlesContext) => {
   let splashes: ReturnType<typeof createRainSplashes> | undefined;
   let frames = 0;
   let lastNow = -1;
+  /** The map has a `Lightning` (`attachStorm`). */
+  let storm = false;
+  let flashMap: FlashMap | undefined;
+  let stageBuilt = false;
+  /** The fog gain last handed to the fog (`setFogGain`). */
+  let fogGain = 0;
+  /** The hook the stack sets: the rain's near-ground fog gain into the Modern fog. */
+  let setFogGain: ((gain: number) => void) | undefined;
+  /** Per strike slot, the envelope this frame (the lift, the lights and the map read it). */
+  const envelopes = new Float32Array(flashEvents.recent.length);
   const stampState = { value: 0x1965 };
   const eye = new Vector3();
 
@@ -141,6 +175,7 @@ export const createParticles = (context: ParticlesContext) => {
   const sunShare = uniform(particleTuning.litSunShare);
   const rainOpacity = uniform(particleTuning.rainOpacity);
   const rainWidth = uniform(particleTuning.rainWidth);
+  const pixelAngle = uniform(0.001);
   // The mission's light (ambient + sun share), captured when a level is built: the lit particles are relative to it.
   const reference = uniform(new Vector3(1, 1, 1));
   // The lights' colours, read each frame (the `sky` levers move them); `Color` uniforms are vec3 in TSL.
@@ -249,6 +284,48 @@ export const createParticles = (context: ParticlesContext) => {
     composite = undefined;
     splashes = undefined;
     ambient.intensity = baseAmbient;
+    if (stageBuilt) context.removeStage(WEATHER_STAGE);
+    stageBuilt = false;
+    flashMap?.dispose();
+    flashMap = undefined;
+    if (fogGain !== 0) setFogGain?.(0);
+    fogGain = 0;
+  };
+
+  /**
+   * Builds the weather's screen stage over the pre-pass, when the level asks for something it draws: wet ground and
+   * puddles on a rain map, the flash map's light on a storm map.
+   */
+  const buildStage = () => {
+    const normal = inputs.get('prePassNormal') as TextureNode | undefined;
+    const wet = setup.wet && rain !== undefined;
+    const puddles = rain === undefined ? null : setup.puddles;
+
+    if (storm && setup.flashMap > 0) flashMap = createFlashMap(setup.flashMap);
+    if (depth === undefined || normal === undefined) return undefined;
+    if (!wet && puddles === null && flashMap === undefined) return undefined;
+
+    const sky = inputs.get('skyCube') as TextureNode | undefined;
+    const parts = {
+      depth,
+      normal,
+      puddles,
+      wet,
+      ...(flashMap === undefined ? {} : { flash: flashMap }),
+      ...(sky === undefined ? {} : { sky })
+    };
+    const failure = context.addStage({
+      /** The weather over the scene's colour. */
+      build: (previous: Node) => weatherStageNode(previous, parts),
+      enabled: true,
+      id: WEATHER_STAGE,
+      order: 10,
+      slot: 'scene'
+    });
+
+    stageBuilt = failure === undefined;
+
+    return failure;
   };
 
   /** Builds the rain parts of the level over the attached host. */
@@ -283,6 +360,7 @@ export const createParticles = (context: ParticlesContext) => {
           drops: setup.drops,
           kind: 'streaks',
           opacity: rainOpacity,
+          pixelAngle,
           width: rainWidth
         })
       : rain.setMode({ kind: 'hidden' });
@@ -307,19 +385,47 @@ export const createParticles = (context: ParticlesContext) => {
     );
     sweep();
 
-    return buildRain();
+    return buildRain() ?? buildStage();
   };
 
-  /** The live values and the flash envelope, once a frame. */
+  /**
+   * Each strike's envelope now into {@link envelopes}, and their sum (capped at 1.5). `holdStrike` holds the latest
+   * strike at its peak (30 ms after it began); "Reduce flashing" makes each strike one smooth pulse (D10).
+   */
   const flashNow = (now: number) => {
-    let envelope = 0;
+    let latest = -1;
 
-    for (const strike of flashEvents.recent) {
-      if (strike.begun < 0) continue;
-      envelope += flashEnvelope(strike.renderTimes, now - strike.begun);
+    for (let index = 0; index < flashEvents.recent.length; index += 1) {
+      const begun = flashEvents.recent[index]?.begun ?? -1;
+
+      if (
+        begun >= 0 &&
+        (latest < 0 || begun > (flashEvents.recent[latest]?.begun ?? -1))
+      )
+        latest = index;
     }
 
-    return Math.min(envelope, 1.5);
+    let sum = 0;
+
+    for (let index = 0; index < flashEvents.recent.length; index += 1) {
+      const strike = flashEvents.recent[index];
+      let value = 0;
+
+      if (strike !== undefined && strike.begun >= 0) {
+        const held = particleTuning.holdStrike;
+        const t = held ? 0.03 : now - strike.begun;
+
+        if (held && index !== latest) value = 0;
+        else if (particleTuning.reduceFlashing)
+          value = t >= 0 && t < REDUCED.pulse ? Math.sin((Math.PI * t) / REDUCED.pulse) : 0;
+        else value = flashEnvelope(strike.renderTimes, t);
+      }
+
+      envelopes[index] = value;
+      sum += value;
+    }
+
+    return Math.min(sum, 1.5);
   };
 
   return {
@@ -335,16 +441,28 @@ export const createParticles = (context: ParticlesContext) => {
         }
       };
     },
+    /** Tells the feature the map has a `Lightning` (a storm map); returns the detach. */
+    attachStorm: () => {
+      storm = true;
+      if (setup.level !== 'classic') build(setup);
+
+      return () => {
+        storm = false;
+      };
+    },
     /** What the level built now. */
     describe: () => ({
       dressed: kept.size,
       embers: [...embers.values()].reduce((sum, made) => sum + made.count, 0),
       flash: flashLift.value,
+      flashMap: flashMap?.size ?? 0,
       level: setup.level,
       // A map without `Precipitation` attaches no host: its weather builds no rain at any level.
       rain: rain === undefined ? 'none' : setup.rain,
       softDepth: depth !== undefined && setup.soft > 0,
-      splashes: splashes === undefined ? 0 : setup.splashes
+      splashes: splashes === undefined ? 0 : setup.splashes,
+      storm,
+      weatherStage: stageBuilt
     }),
     /** Frees what this part created. */
     dispose: () => {
@@ -367,14 +485,75 @@ export const createParticles = (context: ParticlesContext) => {
         flashEvents.note(now, flashEvents.count);
       }
 
-      const lift = flashNow(now) * particleTuning.flashGain;
+      const envelope = flashNow(now);
+      const lift = particleTuning.reduceFlashing
+        ? Math.min(envelope * particleTuning.flashGain, REDUCED.cap)
+        : envelope * particleTuning.flashGain;
+      // The map and the lights take the same reduction as the lift.
+      const scale = envelope > 0 ? lift / (envelope * particleTuning.flashGain || 1) : 0;
 
       flashLift.value = lift;
       ambient.intensity = baseAmbient * (1 + lift);
+
+      if (storm) {
+        camera.getWorldPosition(eye);
+        let lights = 0;
+
+        for (let index = 0; index < flashEvents.recent.length; index += 1) {
+          const strike = flashEvents.recent[index];
+          const value = (envelopes[index] ?? 0) * scale;
+
+          if (index < FLASH_SLOTS)
+            flashMap?.flash(index, strike?.point[0] ?? 0, strike?.point[2] ?? 0, value);
+          if (
+            value > 0 &&
+            strike !== undefined &&
+            lights < setup.flashLights &&
+            context.localLights?.active === true
+          ) {
+            const colour = weatherStageUniforms.flashColour.value;
+
+            context.localLights.submit(
+              'lightning',
+              strike.point[0] ?? 0,
+              (strike.point[1] ?? 0) + FLASH_LIGHT.height,
+              strike.point[2] ?? 0,
+              FLASH_LIGHT.cutoff,
+              colour.r,
+              colour.g,
+              colour.b,
+              value * particleTuning.flashLightIntensity
+            );
+            lights += 1;
+          }
+        }
+
+        if (flashMap !== undefined) {
+          flashMap.origin.set(eye.x, eye.z);
+          flashMap.run(renderer, envelope > 0);
+        }
+      }
+
+      weatherStageUniforms.flashGain.value = particleTuning.flashMapGain;
+      weatherStageUniforms.puddleCoverage.value = particleTuning.puddleCoverage;
+      weatherStageUniforms.wetness.value = particleTuning.wetness;
+
+      const nextFog =
+        rain !== undefined && setup.rain !== 'classic'
+          ? particleTuning.rainFogGain
+          : 0;
+
+      if (nextFog !== fogGain) {
+        fogGain = nextFog;
+        setFogGain?.(nextFog);
+      }
       softDistance.value = setup.soft * particleTuning.softDistance;
       sunShare.value = particleTuning.litSunShare;
       rainOpacity.value = particleTuning.rainOpacity;
       rainWidth.value = particleTuning.rainWidth;
+      pixelAngle.value =
+        (2 * Math.tan((camera.fov * Math.PI) / 360)) /
+        Math.max(1, renderer.domElement.height);
       emberUniforms.dt.value = dt;
       emberUniforms.frame.value = (emberUniforms.frame.value + 1) % 65_536;
       emberUniforms.gravity.value = particleTuning.emberGravity;
@@ -417,6 +596,10 @@ export const createParticles = (context: ParticlesContext) => {
       if (sameSetup(next, setup) && nextDepth === depth) return undefined;
 
       return build(next);
+    },
+    /** The stack's hook for the rain's near-ground fog gain (time-of-day-weather.md 4.3). */
+    setFogGainHook: (hook: (gain: number) => void) => {
+      setFogGain = hook;
     }
   };
 };

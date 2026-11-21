@@ -21,6 +21,7 @@ import {
   output,
   positionWorld,
   pow,
+  property,
   renderGroup,
   select,
   smoothstep,
@@ -56,7 +57,12 @@ export type ModernFogMark =
   /** Fogged by the scene's fog node while the Modern fog is on, though it fogs itself (or not at all) in Classic. */
   | 'fog'
   /** The skybox: the fog of its ray out to the fog's range, times `skyAffect`. */
-  | 'sky';
+  | 'sky'
+  /**
+   * Hidden in Classic; drawn and fogged as the sky while the Modern fog is on: the backdrop that stands in for the
+   * Classic clear colour below the sky box (`sky.ts`, T-455 attempt 3).
+   */
+  | 'sky-backdrop';
 
 /** The mark of a material, if any. */
 export const modernFogMarkOf = (
@@ -64,7 +70,10 @@ export const modernFogMarkOf = (
 ): ModernFogMark | undefined => {
   const mark: unknown = material.userData.modernFog;
 
-  return mark === 'classic-only' || mark === 'fog' || mark === 'sky'
+  return mark === 'classic-only' ||
+    mark === 'fog' ||
+    mark === 'sky' ||
+    mark === 'sky-backdrop'
     ? mark
     : undefined;
 };
@@ -288,6 +297,21 @@ export const createLayerFogUniforms = () => {
 export type LayerFogUniforms = ReturnType<typeof createLayerFogUniforms>;
 
 /**
+ * The layer fog's transmittance at the fragment, assigned by the fog node of {@link layerFogNode} (T-463): the emissive
+ * attachment multiplies by it so a distant glow blooms through the fog as much as it shows (emissives.md, pitfall 1).
+ * Read it only in a material the layer fog fogs ({@link isLayerFogNode}); elsewhere it is never assigned.
+ */
+// spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+export const layerFogTransmittance = property('float', 'layerFogTransmittance');
+
+/** The fog nodes {@link layerFogNode} made (a material's fog is the layer fog when its builder's `fogNode` is one). */
+const LAYER_FOG_NODES = new WeakSet<object>();
+
+/** Whether a builder's fog node is the layer fog (T-463). */
+export const isLayerFogNode = (node: unknown) =>
+  typeof node === 'object' && node !== null && LAYER_FOG_NODES.has(node);
+
+/**
  * Builds the scene fog node of the layer fog: per fragment, the transmittance `T` and in-scatter `L` from the camera to
  * the fragment (the skybox: to the fog's range) with the chosen evaluator over the first `layers` slots, then the
  * fogged output by the material's blending: `c x T + L` (normal), `c x T` (additive: the in-scatter is already in what
@@ -312,9 +336,10 @@ export const layerFogNode = (
     Math.max(1, Math.min(layers, MAX_FOG_LAYERS))
   );
 
-  return Fn((builder: { readonly material: Material }) => {
+  const node = Fn((builder: { readonly material: Material }) => {
     const material = builder.material;
-    const sky = modernFogMarkOf(material) === 'sky';
+    const mark = modernFogMarkOf(material);
+    const sky = mark === 'sky' || mark === 'sky-backdrop';
     const toPoint = positionWorld.sub(cameraPosition);
     const distance = toPoint.length();
     const d = toPoint.div(max(distance, 1e-6)).toVar();
@@ -385,6 +410,9 @@ export const layerFogNode = (
       );
     }
 
+    // T-463: the emissive attachment reads the transmittance (emissives.md, pitfall 1).
+    layerFogTransmittance.assign(transmittance);
+
     const colour = vec3(output.rgb);
     // A premultiplied surface (`ONE, ONE_MINUS_SRC_ALPHA`: the water) carries its coverage in the colour, so its
     // in-scatter is `L x alpha`: the fog of what lies behind it is already in the frame (T-455 attempt 2: the swamp water
@@ -410,4 +438,8 @@ export const layerFogNode = (
 
     return vec4(sky ? mix(colour, fogged, skyWeight) : fogged, output.a);
   })();
+
+  LAYER_FOG_NODES.add(node);
+
+  return node;
 };

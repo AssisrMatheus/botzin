@@ -42,6 +42,7 @@ import {
   positionGeometry,
   select,
   sin,
+  smoothstep,
   storage,
   texture,
   uint,
@@ -73,6 +74,8 @@ import type { PrecipitationDesc } from '../../../render-kit/world/map-environmen
 export type ModernRainLook = {
   readonly colour: Node<'vec3'>;
   readonly opacity: Node<'float'>;
+  /** The view angle of one pixel's height (`2 tan( fov / 2 ) / drawing-buffer height`): caps a streak's width on screen. */
+  readonly pixelAngle: Node<'float'>;
   readonly width: Node<'float'>;
 };
 
@@ -382,7 +385,13 @@ export const createPrecipitation = (
     modern === undefined
       ? size
       : select(shown, drop.w.mul(MODERN_STREAK_TICKS / 2), float(0));
-  const halfWidth = modern === undefined ? size : size.mul(modern.width);
+  // A Modern streak is at most about one pixel wide at any distance (a near drop is a thin line, never a broad quad),
+  // and fades out nearer than 3 m, where a drop would cross the eye in a frame or two.
+  const eyeDistance = toEye.length();
+  const halfWidth =
+    modern === undefined
+      ? size
+      : size.mul(modern.width).min(eyeDistance.mul(modern.pixelAngle).mul(0.6));
   const vertex = drawn
     .add(right.mul(corner.x.mul(halfWidth)))
     .add(up.mul(corner.y.mul(halfLength)));
@@ -414,7 +423,8 @@ export const createPrecipitation = (
         float(1)
           .sub(positionGeometry.x.abs())
           .mul(float(1).sub(positionGeometry.y.abs()).sqrt())
-          .mul(modern.opacity);
+          .mul(modern.opacity)
+          .mul(varying(smoothstep(1, 3, eyeDistance)));
   material.positionNode = vec3(vertex.x, vertex.z, vertex.y.negate());
   material.transparent = true;
   material.blending = NormalBlending;

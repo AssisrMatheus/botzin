@@ -25,6 +25,7 @@ import {
 
 import type { BloomParams } from './features/bloom.ts';
 import type { LiquidSetup } from './features/liquids/liquid-params.ts';
+import type { LocalLightParams } from './features/local-lights/params.ts';
 import type { ParticleSetup } from './features/particles/particle-params.ts';
 import type { TextureFilterSetup } from './features/texture-filter-params.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
@@ -62,6 +63,8 @@ import {
   type LensStage
 } from './features/lens.ts';
 import { createLiquids } from './features/liquids/liquids.ts';
+import { rippleEvents } from './features/liquids/ripple-events.ts';
+import { createLocalLights } from './features/local-lights/local-lights.ts';
 import { createModernOutput } from './features/output-transform.ts';
 import { createParticles } from './features/particles/particles.ts';
 import { prePassFeature } from './features/pre-pass.ts';
@@ -261,9 +264,27 @@ export const createPipeline = ({
     undefined | { color: Color; intensity: number }
   ];
   const particles = createParticles({
+    /** Adds the weather's stage and rebuilds the graph. */
+    addStage: (stage) => {
+      const failure = stages.add(stage);
+
+      if (failure === undefined) rebuild();
+
+      return failure;
+    },
     ambient: ambientLight ?? { color: new Color(0, 0, 0), intensity: 1 },
     camera: camera as PerspectiveCamera,
     inputs,
+    // The local lights' submissions: the strike flashes take their reserved `lightning` slots (T-463).
+    localLights: lighting.localLights,
+    /** Removes the weather's stage and rebuilds the graph. */
+    removeStage: (id) => {
+      const failure = stages.remove(id);
+
+      if (failure === undefined) rebuild();
+
+      return failure;
+    },
     renderer,
     scene,
     /** A raindrop's ripple into the liquids' ripple field (false without one). */
@@ -301,7 +322,43 @@ export const createPipeline = ({
 
       return failure;
     },
-    renderer
+    renderer,
+    /** The scene pass's colour: last frame's while the bounce draws, before the scene pass (T-463). */
+    sceneColour: () => chain.feature.scenePass.getTextureNode('output'),
+    /** The scene pass's last-frame colour, for the screen-space bounce (T-464); r187 keeps it once asked. */
+    sceneHistory: () => chain.feature.scenePass.getPreviousTextureNode('output')
+  });
+
+  // The Modern local lights (T-463, lighting-shadows.md "Local lights as built"): the pool at Shadow quality `low`, the
+  // light buffer above it, nothing at `classic`. They read the scene lighting's submission sink each frame.
+  const localLights = createLocalLights({
+    /** Adds the light buffer's contribution and rebuilds the graph. */
+    addLighting: (contribution) => {
+      const failure = contributions.add(contribution);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
+    camera,
+    /** A frame input the light buffer reads. */
+    input: (name) => inputs.require(name),
+    /** Drops the contribution and rebuilds the graph. */
+    removeLighting: (id) => {
+      const failure = contributions.remove(id);
+
+      if (failure === undefined) {
+        applyLighting();
+        rebuild();
+      }
+
+      return failure;
+    },
+    scene,
+    sink: lighting.localLights
   });
 
   // The output stage is explicit: `outputColorTransform = false` leaves the tone mapping and the encode to the
@@ -322,6 +379,19 @@ export const createPipeline = ({
 
   /** The inputs a debug view reads, from the built pieces. */
   const viewInputs = (): FrameViewInputs => ({
+    ...(inputs.get('emissive') === undefined
+      ? {}
+      : { emissive: inputs.get('emissive') as FrameViewInputs['emissive'] }),
+    ...(localLights.input() === undefined
+      ? {}
+      : { localLights: localLights.input() }),
+    ...(inputs.get('particleEmissive') === undefined
+      ? {}
+      : {
+          particleEmissive: inputs.get(
+            'particleEmissive'
+          ) as FrameViewInputs['particleEmissive']
+        }),
     ...(prePass === undefined
       ? {}
       : {
@@ -553,6 +623,10 @@ export const createPipeline = ({
         : { ambient: ambient.describe() }),
       // Only listed while built, so the Classic description is unchanged (T-460).
       ...(clouds === undefined ? {} : { clouds: clouds.describe() }),
+      // Only listed while built, so the Classic description is unchanged (T-463).
+      ...(localLights.params() === undefined
+        ? {}
+        : { localLights: localLights.describe() }),
       // Only listed away from the Classic output and lens, so the Classic description is unchanged (T-457).
       ...(sameLens(lens, CLASSIC_LENS) ? {} : { lens: { ...lens } }),
       // Only listed once something contributes, so the Classic description is unchanged (ADR 0050 Decision 4).
@@ -574,6 +648,7 @@ export const createPipeline = ({
       sunShadows?.detach();
       sunShadows?.dispose();
       clouds?.dispose();
+      localLights.dispose();
       resolve?.dispose();
       for (const stage of lensStages.values()) stage.dispose();
       pyramid?.dispose();
@@ -587,12 +662,18 @@ export const createPipeline = ({
     frameInputs: inputs,
     /** The frame setup built now. */
     frameSetup: () => frame,
+    /**
+     * The liquids feature (T-461): a scene attaches its water, acid and lava blocks (`attach`, returns the detach);
+     * `stamp` adds a ripple from a presentation event; `describe` reads the level built now.
+     */
     liquids: {
       attach: liquids.attach,
       cascades: liquids.cascades,
       describe: liquids.describe,
       stamp: liquids.stamp
     },
+    /** The Modern local lights (T-463): their statics, description and frame check read it. */
+    localLights,
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
     /** The overlay layers the output stage composites (`overlay-layers.ts`). */
     overlays,
@@ -623,6 +704,10 @@ export const createPipeline = ({
         ? {}
         : { ambient: ambient.ownedResources() }),
       ...(clouds === undefined ? {} : { clouds: clouds.ownedResources() }),
+      // Listed only while built, so the Classic record is unchanged (T-463).
+      ...(localLights.params() === undefined
+        ? {}
+        : { 'local-lights': localLights.ownedResources() }),
       // Listed only while built, so the Classic record is unchanged (T-457).
       ...Object.fromEntries(
         [...lensStages.values()].map((stage) => [
@@ -638,7 +723,9 @@ export const createPipeline = ({
     /** The particle feature (T-465): a scene hands it the map's rain (`attachRain`, returns the detach). */
     particles: {
       attachRain: particles.attachRain,
-      describe: particles.describe
+      attachStorm: particles.attachStorm,
+      describe: particles.describe,
+      setFogGainHook: particles.setFogGainHook
     },
     /**
      * The reflection feature (T-459): a scene attaches its liquid surfaces and sky objects (`attach`, returns the
@@ -677,13 +764,27 @@ export const createPipeline = ({
       const nextScale = resolution.frame();
 
       if (nextScale !== renderScale) applyScale(nextScale);
-      // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
-      chain.feature.markFresh();
+      // One pre-pass draw a frame, shared by the top-level draws below and the frame's graph (T-463, `pre-pass.ts`).
+      prePass?.markFresh();
+      prePass?.drawNow(renderer);
       // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
       clouds?.frame(skyFrame);
+      // The top-level draws that read last frame's scene colour run before the scene pass is marked fresh, so reading it
+      // never draws the scene; none of them runs nested in the scene pass (T-463, lighting-shadows.md "Local lights as
+      // built"): the reflection march and sky cube (T-459), the screen-space bounce (T-464).
+      reflections.beforeFrame();
+      ambient.beforeFrame();
+      // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
+      chain.feature.markFresh();
       // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
       ambient.frame();
+      // The local lights' frame (T-463): the steal rule over this frame's submissions; Classic only clears the sink.
+      localLights.frame();
+      // The light buffer is drawn here, outside the scene pass, which reads the drawn texture (T-463).
+      localLights.draw(renderer);
       // The liquids' compute jobs (T-461): the FFT cascades and the ripple steps, before the scene pass reads them.
+      // The match's water splashes into the ripple field (T-465): refused, and dropped, without a Modern one.
+      rippleEvents.drain(liquids.stamp);
       liquids.frame();
       // Texture filtering's sweep for new materials, every 60 frames under a Modern level (T-465); nothing in Classic.
       textureFiltering.frame();
@@ -791,7 +892,9 @@ export const createPipeline = ({
         bloom = undefined;
         // The graph no longer reads the emissive attachment: drop it before the next draw.
         chain.feature.setEmissive(false);
+        chain.additive.setEmissive(false);
         inputs.delete('emissive');
+        inputs.delete('particleEmissive');
         // The render objects three built for the MRT context go once a Classic frame has drawn (ADR 0018 Decision 5).
         retired.push({
           /** Frees the render objects of the MRT `emissive` context. */
@@ -801,12 +904,21 @@ export const createPipeline = ({
         });
       } else {
         chain.feature.setEmissive(true);
+        chain.additive.setEmissive(true);
         inputs.set(
           'emissive',
           chain.feature.scenePass.getTextureNode('emissive')
         );
+        inputs.set('particleEmissive', chain.additive.emissive());
+        // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+        // Bloom blurs the scene's emissive plus the additive particles' (pitfall 3): an emitting particle in the exact
+        // accumulation (ADR 0022) is outside the scene pass's MRT.
         bloom = FEATURES.bloom.create(
-          { scenePass: chain.feature.scenePass },
+          {
+            emissive: chain.feature.scenePass
+              .getTextureNode('emissive')
+              .add(chain.additive.emissive())
+          },
           features.bloom
         );
         const failure = stages.add(bloom.stage);
@@ -815,7 +927,11 @@ export const createPipeline = ({
           bloom.dispose();
           bloom = previousBloom;
           chain.feature.setEmissive(previousBloom !== undefined);
-          if (previousBloom === undefined) inputs.delete('emissive');
+          chain.additive.setEmissive(previousBloom !== undefined);
+          if (previousBloom === undefined) {
+            inputs.delete('emissive');
+            inputs.delete('particleEmissive');
+          }
 
           return failure;
         }
@@ -1018,6 +1134,25 @@ export const createPipeline = ({
      */
     // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
     setLiquids: (next: LiquidSetup) => liquids.set(next),
+    /**
+     * Builds, keeps or drops the Modern local lights (T-463) for a resolved Shadow quality level, at a frame boundary
+     * after `setFrame` (the light buffer reads its pre-pass). A replaced path is freed after the next frame (ADR 0018
+     * Decision 5); `undefined` (Classic) builds none.
+     */
+    // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+    setLocalLights: (next: LocalLightParams | undefined) => {
+      const result = localLights.set(next);
+
+      if (result instanceof Error) return result;
+      retired.push(...result);
+
+      const buffer = localLights.input();
+
+      if (buffer === undefined) inputs.delete('localLights');
+      else inputs.set('localLights', buffer);
+
+      return undefined;
+    },
     /**
      * Dev inspector only: changes the `output` stage's tone mapping and output colour space, and rebuilds the graph.
      * ADR 0015 fixes the shipped values (identity, sRGB); this is how a look change is tried before its own ADR.

@@ -27,9 +27,25 @@ const flat = (
 
 describe('the modern harness frame numbers', () => {
   test('a black frame is not drawn, a lit one is', () => {
+    const lit = flat(4, 4, [120, 140, 160]);
+
+    // A lit frame has some detail: one pixel brighter than the rest.
+    lit.data.fill(200, 0, 3);
     expect(isDrawn(frameStats(flat(4, 4, [0, 0, 0])))).toBe(false);
     expect(isDrawn(frameStats(flat(4, 4, [10, 10, 10])))).toBe(false);
-    expect(isDrawn(frameStats(flat(4, 4, [120, 140, 160])))).toBe(true);
+    expect(isDrawn(frameStats(lit))).toBe(true);
+  });
+
+  // T-454: the poisoned scene pass left the canvas at the page background, rgb(16, 20, 24), luma stdev 0.
+  test('a frame of one flat colour is not drawn, however bright', () => {
+    const background = frameStats(flat(8, 8, [16, 20, 24]));
+    const bright = frameStats(flat(8, 8, [120, 140, 160]));
+
+    expect(background.lumaStdev).toBeCloseTo(0, 3);
+    expect(bright.lumaStdev).toBeCloseTo(0, 3);
+    expect(bright.litFraction).toBe(1);
+    expect(isDrawn(bright)).toBe(false);
+    expect(isDrawn(background)).toBe(false);
   });
 
   test('a frame with mostly black pixels is not drawn even when the rest is bright', () => {

@@ -37,6 +37,10 @@ import {
   liquidSetupOf
 } from './features/liquids/liquid-params.ts';
 import {
+  type LocalLightParams,
+  localLightParamsOf
+} from './features/local-lights/params.ts';
+import {
   type ParticleSetup,
   particleSetupOf
 } from './features/particles/particle-params.ts';
@@ -89,6 +93,10 @@ export type GraphicsTarget = {
   readonly setLens?: (lens: LensSetup) => Error | undefined;
   /** The water, acid and lava of the resolved Liquid quality (T-461), where the target has them. */
   readonly setLiquids?: (setup: LiquidSetup) => Error | undefined;
+  /** The Modern local lights of the resolved Shadow quality (T-463); `undefined` keeps the Classic lights. */
+  readonly setLocalLights?: (
+    lights: LocalLightParams | undefined
+  ) => Error | undefined;
   /** The Modern particles and the map's weather of the resolved Particle quality (T-465). */
   readonly setParticles?: (setup: ParticleSetup) => Error | undefined;
   /** The water and material reflections of the resolved Reflection quality (T-459), where the target has them. */
@@ -201,6 +209,12 @@ export const createGraphicsSettings = ({
       /** The Modern ambient (T-458): after the shadows (its static sun term chains with their contact term) and the clouds (whose `skySH` it reads); the pre-pass AO reads is the frame's. */
       apply: ({ params }) => target.setAmbient?.(ambientSetupOf(params)),
       id: 'ambient'
+    },
+    {
+      /** The Modern local lights (T-463): after the frame, whose pre-pass the light buffer reads, and the ambient's `getGI`. */
+      apply: ({ params }) =>
+        target.setLocalLights?.(localLightParamsOf(params)),
+      id: 'lights'
     },
     {
       /**

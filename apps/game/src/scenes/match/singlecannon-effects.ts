@@ -81,6 +81,7 @@ import {
   createWaterVolume,
   type WaterPlacement
 } from '../../render-kit/effects/water-volume.ts';
+import { particleFeedsBloom } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { cameraTaste } from '../../renderer/camera-taste.ts';
 import {
@@ -325,6 +326,7 @@ export const loadSingleCannonEffects = async ({
 
     const layer = createParticleLayer({
       capacity: pool.cap,
+      emits: particleFeedsBloom(emitter.particles),
       lazy: name.startsWith('Player'),
       map: particle.texture === null ? white : textureOf(particle.texture),
       name,
@@ -862,12 +864,18 @@ export const loadSingleCannonEffects = async ({
   let explosionLit = false;
   const shapeScale: Vector = [1, 1, 1];
 
-  /** Sets the explosion light from the first live explosion that has one (`Explosion::registerLights`). */
+  /** The Modern local lights' sink (T-463): while active, every explosion and projectile light is submitted there. */
+  const localLights = lighting.localLights;
+
+  /**
+   * Sets the explosion light from the first live explosion that has one (`Explosion::registerLights`). With the Modern
+   * local lights on, every live explosion submits its light instead and the Classic light stays dark (T-463).
+   */
   const lightExplosion = (explosion: VisibleExplosion) => {
     const { light } = explosion.block;
 
     if (
-      explosionLit ||
+      (explosionLit && !localLights.active) ||
       !explosion.exploded ||
       (light.startRadius === 0 && light.endRadius === 0)
     ) {
@@ -894,6 +902,22 @@ export const loadSingleCannonEffects = async ({
       (startColor[2] ?? 0) + ((endColor[2] ?? 0) - (startColor[2] ?? 0)) * t;
     explosionLight.intensity = effectsParams.lightGain;
     explosionLit = true;
+
+    if (localLights.active) {
+      // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+      localLights.submit(
+        'explosion',
+        explosionLight.position.x,
+        explosionLight.position.y,
+        explosionLight.position.z,
+        explosionLight.distance,
+        explosionLight.color.r,
+        explosionLight.color.g,
+        explosionLight.color.b,
+        1
+      );
+      explosionLight.intensity = 0;
+    }
   };
 
   /** A debris body's basis columns (scratch: no array per body per frame). */
@@ -1050,7 +1074,25 @@ export const loadSingleCannonEffects = async ({
       projectileLight.intensity = PROJECTILE.hasLight
         ? effectsParams.lightGain
         : 0;
-      break;
+
+      if (!localLights.active) break;
+
+      // Modern (T-463): every busy projectile submits its light; the Classic one stays dark.
+      if (PROJECTILE.hasLight) {
+        localLights.submit(
+          'projectile',
+          visual.light.x,
+          visual.light.y,
+          visual.light.z,
+          PROJECTILE.lightRadius,
+          lightColour[0],
+          lightColour[1],
+          lightColour[2],
+          1
+        );
+      }
+
+      projectileLight.intensity = 0;
     }
 
     let additiveAlive = 0;

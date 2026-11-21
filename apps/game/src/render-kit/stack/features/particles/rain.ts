@@ -7,9 +7,11 @@
 //   sheet behind the ground or a bot (the "depth-tested layers" of `tatarchuk-2006`). One fragment per pixel per sheet,
 //   no buffers.
 // - **Splashes:** a fixed pool of instanced quads, each living `HeavyRain.splashMS` (250 ms) and reborn at a hashed
-//   screen point, placed on the surface the pre-pass depth gives there (in the 40 m box; the sky draws none). No state
-//   and no readback: the slot's cycle and screen point are a hash of its index and cycle number, so the same frames
-//   give the same splashes. A ring that widens and fades over the cycle.
+//   screen point, placed on the surface the pre-pass depth gives there (in the 40 m box, facing up; the sky draws
+//   none). A screen point's ground footprint grows with distance squared over the grazing cosine, so a slot is kept
+//   with probability `( d / 40 )^2 / max( cos, 0.15 )` (capped at 1): the kept rings are spread evenly per square metre
+//   of ground, not per pixel, and the near ground is not crowded. No state and no readback: the slot's cycle, screen
+//   point and draw are hashes of its index and cycle number, so the same frames give the same splashes.
 // Presentation only; nothing is allocated per frame.
 // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
 import {
@@ -199,10 +201,27 @@ export const createRainSplashes = (
           .mul(vec4(normal.load(texel).xyz, 0))
           .y.greaterThan(0.6);
   // The sky (depth 1), a wall and anything past the near rain box draw no splash.
+  // Even per square metre: keep a slot by its footprint (distance squared over the grazing cosine), relative to the
+  // box's edge, so the far ground keeps every slot and the near ground few.
+  const distance = view.length();
+  const grazing =
+    normal === undefined
+      ? float(1)
+      : cameraWorldMatrix
+          .mul(vec4(normal.load(texel).xyz, 0))
+          .xyz.dot(cameraWorldMatrix.mul(vec4(view.normalize().negate(), 0)).xyz)
+          .max(0.15);
+  const keep = distance
+    .div(RAIN_BOX)
+    .pow(2)
+    .div(grazing)
+    .min(1)
+    .greaterThan(hash(key.add(2)));
   const alive = sceneDepth
     .lessThan(0.999_999)
     .and(view.z.negate().lessThan(RAIN_BOX))
-    .and(facesUp);
+    .and(facesUp)
+    .and(keep);
   const radius = select(alive, float(0.03).add(age.mul(0.1)), float(0));
   const corner = positionGeometry.xy;
   const material = new MeshBasicNodeMaterial();

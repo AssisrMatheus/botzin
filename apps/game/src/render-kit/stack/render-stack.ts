@@ -145,6 +145,10 @@ export const createRenderStack = (
   const disposePipeline = disposer.add(() => {
     pipeline.dispose();
   });
+  // The rain's near-ground fog gain (T-465) goes into the Modern fog's layers.
+  pipeline.particles.setFogGainHook((gain) => {
+    fog.model.modern.setRainGain(gain);
+  });
   // View distance (T-465): the far plane and the mission haze it scales, read once, before any change.
   const viewed = camera as Camera & {
     far?: number;

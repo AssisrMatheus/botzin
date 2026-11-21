@@ -158,6 +158,18 @@ per unit of gameplay wind), `windEase`, `evolvePeriod`, `sunGain`, `ambientGain`
 frame. The `sky` group gains `turbidity` (the Modern sky's Mie scale; a write re-bakes the sky)
 ([`modern-rendering/clouds.md`](../modern-rendering/clouds.md#sky-and-clouds-as-built)).
 
+The group `localLights` (T-463, bound with `graphics`) holds the local lights' look values: `gain` (pi, the intensity a
+datablock colour is drawn at), `decay` (1, the falloff exponent of both paths), `bufferScale` (0.5, the light buffer
+against the drawing buffer) and `staticShare` (0.5, the static emitters' slots as a share of `lights.maxLocal`, read at
+a level change); the lights read them each frame
+([`modern-rendering/lighting-shadows.md`](../modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)). The
+group `emissive` (T-463, bound with `graphics`) holds `gain` (1, the HDR scale of a self-lit texel or an emitting
+particle's colour) and `lavaGain` (4, the lava's self-lit mark)
+([`modern-rendering/emissives.md`](../modern-rendering/emissives.md#emissive-pass-as-built-t-463)). The `lights` feature
+scene adds `lightsScene.explode`, `lightsScene.explosionPhase` and `lightsScene.projectileSpeed`. T-463 adds the
+`frame.view` views `emissive` (the scene pass's emissive attachment), `localLights` (the light buffer) and
+`particleEmissive` (the additive particle pass's emissive attachment, bloom's second input).
+
 ## Simulation debug commands (T-183)
 
 `window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185

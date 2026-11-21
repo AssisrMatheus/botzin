@@ -127,8 +127,9 @@ they are never reported, because nobody chose them. The render stack builds what
 [`frame.md`](frame.md#the-frame-backbone-as-built)), together with `lighting.model`: a setting whose own feature is not
 built yet (AO, reflections) still creates its pre-pass or pyramid, which draws only once something reads it. Shadow
 quality above `classic` builds the sun's cascades, filters and contact shadows (T-454,
-[`lighting-shadows.md`](lighting-shadows.md#sun-shadows-as-built)) and is reported built; its `lights.*` values stay
-unread until T-463 builds the local lights.
+[`lighting-shadows.md`](lighting-shadows.md#sun-shadows-as-built)) and is reported built; its `lights.*` values build
+the local lights (T-463, [`lighting-shadows.md`](lighting-shadows.md#local-lights-as-built-t-463)): the pool at `low`,
+the light buffer from `medium`.
 
 | Parameter            | Rule                                                                                                                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -173,13 +174,16 @@ Local lights belong to Shadow quality: both are direct light, and a shadowed loc
 | `ao.multiBounce`                | no        | no           | yes      | yes      | yes               |
 
 The `ao.*` rows are AO quality, the others GI quality. The screen-space bounce (`probes+ssgi`) is a T-464 lever, not a
-level, until it is measured inside the all-max budget.
+level, until it is measured inside the all-max budget: `gi.bounce` (off by default) over the probes on `high` and
+`ultra` ([`global-illumination.md`](global-illumination.md#screen-space-bounce-as-built-t-464)). On `ultra`,
+`gi.storage` `octahedral` means SH9 irradiance plus the 8x8 octahedral visibility tile (ADR 0054); `high` is SH9 alone.
 
 Built by T-458: AO quality at every level and GI quality `low` and `medium` (the sky ambient, sky visibility and, with
 Shadow quality's `shadows.terrainHorizon`, the static sun shadow), only under the real-time lighting model
 ([`global-illumination.md`](global-illumination.md#ambient-as-built-t-458)); with the baked model the rule
 `ambient-needs-realtime-lighting` turns them off and reports it. On `high` and `ultra` the sky ambient and
-sky visibility at their resolution draw; `gi.*` (probes) waits for T-464.
+sky visibility at their resolution draw, and T-464 built the probes (`gi.*`) over them
+([`global-illumination.md`](global-illumination.md#probe-gi-as-built-t-464), measured per level there).
 
 ### Reflections ([`reflections.md`](reflections.md)), Reflection quality
 
@@ -259,8 +263,9 @@ scene depth, so the resolver derives the pre-pass at scale 0.5 for those levels 
 | Parameter                      | `classic` | `low`       | `medium`  | `high`    | `ultra`       |
 | ------------------------------ | --------- | ----------- | --------- | --------- | ------------- |
 | `particles.gpuExtra`           | —         | 0           | 0.5       | 1         | 1             |
-| `weather.rain`                 | `classic` | `composite` | `streaks` | `streaks` | `streaks+far` |
-| `weather.drops`                | —         | —           | 8,000     | 20,000    | 40,000        |
+| `weather.rain`                 | `classic` | `streaks`   | `streaks` | `streaks` | `streaks+far` |
+| `weather.drops`                | —         | 3,000       | 8,000     | 20,000    | 40,000        |
+| `weather.wetGround`            | no        | no          | yes       | yes       | yes           |
 | `weather.splashes`             | —         | —           | —         | 1,024     | 4,096         |
 | `weather.rippleStampsPerFrame` | —         | —           | 32        | 64        | 64            |
 | `weather.puddles`              | —         | —           | —         | `screen`  | `screen`      |
@@ -274,9 +279,12 @@ GPU skinning (T-465) is not a level: it draws the same image faster.
 T-465 adds three rows the level files carry: `particles.level` (the level itself, so the feature knows what it
 builds), `particles.lit` (`false` at `classic`, `true` from `low`) and `particles.soft` (the soft fade in metres: none at
 `classic` and `low`, 1, 1.5 and 2 from `medium`). A soft level or a splash pool derives the pre-pass at scale 0.5
-(`derive`). As built, see [`time-of-day-weather.md`](time-of-day-weather.md#particles-and-weather-as-built-t-465):
-puddles, the flash map, the flash lights and the flash in the fog volume are not built; the rules above already turn
-the last three off where their inputs are missing, and `weather.puddles` is read by nothing yet.
+(`derive`). As built, see [`time-of-day-weather.md`](time-of-day-weather.md#particles-and-weather-as-built-t-465).
+Round 2 of T-465 changed two rows: **`low` is a cheaper streak variant** (3,000 of the map's drops) instead of the
+composite, which measured about 0.7 ms at 2560x1440 (three full-screen blended sheets under MSAA 4), more than every
+streak level; the composite stays the `compute-unusable` fallback and Ultra's far sheet. And `weather.wetGround` is new
+(wet ground on a rain map from `medium`). Only the flash in the fog volume is not built (`flash-in-volume-needs-fog-volume`
+turns it off while no fog volume exists).
 
 ### Texture filtering and view distance as built (T-465)
 
@@ -290,9 +298,14 @@ anisotropy are kept and put back at `classic`. r187 rebuilds a sampler when the 
 (`Sampler.update`, `Bindings.js:575-585`), so a change bumps `needsUpdate` once per texture (one re-upload on a settings
 change, never per frame). Materials added after the change (a bot that spawns, an effect's first use) are picked up by
 a sweep every 60 frames while a Modern level is on, which walks only materials it has not seen at that level.
-**Mip bias is not built:** a WebGPU sampler has no LOD bias (`GPUSamplerDescriptor` has `lodMinClamp`, `lodMaxClamp`
-and `maxAnisotropy` only), so a bias would be a `texture().bias()` node in every world material; nothing asks for it yet
-(TAAU's lower render scale is the case that would).
+**Mip bias: nothing replaces it, by decision (T-465).** A WebGPU sampler has no LOD bias (`GPUSamplerDescriptor` has
+`lodMinClamp`, `lodMaxClamp` and `maxAnisotropy` only), so a bias would be a `textureSampleBias` (TSL
+`texture().bias()`) in each world material's own graph. The case that would want one is a temporal upscale (TAAU, FSR 1
+at render scale below 1), where a negative bias of `log2( scale )` restores texture detail lost to the smaller render;
+Texture filtering's anisotropy already recovers most of it at grazing angles, the temporal resolve sharpens the rest
+(RCAS), and a per-material bias would touch every Classic material's graph for a gain no frame has asked for. If a
+render-scale level later shows mip blur, the bias goes into the material where it shows, through `texture().bias()`
+driven by the render scale, not into the sampler.
 
 **View distance.** The mission's `Sky.visibleDistance` is three things in the original: the far plane
 (`GameProcessCameraQuery`, `bin:0x4840e0`, stored at `0x484162`), the end of the distance haze (`SceneState::getHaze`,

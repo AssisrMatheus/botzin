@@ -9,7 +9,8 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshStandardMaterial
+  MeshStandardMaterial,
+  Texture
 } from 'three';
 
 import { collectBakeGeometry } from './bake-geometry.ts';
@@ -49,4 +50,40 @@ test('an instanced mesh enters once per instance', () => {
 
   expect(contents.instances).toBe(3);
   expect(contents.triangles).toBe(36);
+});
+
+test('a shading copy carries each material colour as albedo, the texture mean on textured ones, and the terrain grey (T-464)', () => {
+  const root = new Group();
+  const red = new MeshStandardMaterial({ color: 0xff0000 });
+  const textured = new MeshStandardMaterial({ color: 0xffffff });
+  const glowing = new MeshStandardMaterial({
+    emissive: 0x00ff00,
+    emissiveIntensity: 2
+  });
+
+  textured.map = new Texture();
+  root.add(
+    new Mesh(new BoxGeometry(1, 1, 1), red),
+    new Mesh(new BoxGeometry(1, 1, 1), textured),
+    new Mesh(new BoxGeometry(1, 1, 1), glowing)
+  );
+
+  const { contents, geometry } = collectBakeGeometry({
+    roots: [root],
+    shading: { groundAlbedo: 0.3, texturedAlbedo: 0.5 }
+  });
+  const albedo = geometry.getAttribute('albedo');
+  const emissive = geometry.getAttribute('emissive');
+  const perBox = 24;
+
+  expect(contents.shaded).toBe(true);
+  expect(albedo.itemSize).toBe(4);
+  expect([albedo.getX(0), albedo.getY(0), albedo.getZ(0)]).toEqual([1, 0, 0]);
+  expect(albedo.getX(perBox)).toBeCloseTo(0.5, 6);
+  expect(emissive.getY(perBox * 2)).toBeCloseTo(2, 6);
+  expect(emissive.getY(0)).toBe(0);
+  // Without shading the copy stays position-only.
+  expect(
+    collectBakeGeometry({ roots: [root] }).geometry.getAttribute('albedo')
+  ).toBeUndefined();
 });

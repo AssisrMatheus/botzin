@@ -40,6 +40,7 @@ import {
 import type { ParticleMark } from './particle-mark.ts';
 
 import { markModernFog } from '../../world-fog-layers-node.ts';
+import { markEmittedColour } from '../emissive/emissive-output.ts';
 import { particleTuning } from './particle-params.ts';
 
 /** Sparks per additive layer at `gpuExtra` 1 (a multiple of the workgroup). */
@@ -175,9 +176,9 @@ export const createEmbers = (mark: ParticleMark, count: number) => {
   const colour = shade.xyz.mul(shade.w).mul(shade.w).mul(round);
 
   material.colorNode = vec4(colour, shade.w.mul(round));
-  // Bloom input: the local lights phase's emissive output marks emitting materials (`markEmittedColour`); this branch predates it, so
-  // the sparks join bloom at the merge, not through an MRT node of their own (an `mrtNode` here met a pass without
-  // that attachment and three emitted an empty fragment output: a WGSL error that dropped the frame).
+  // Bloom input: the emissive output's emitted colour (`emissive-output.ts`), written into MRT `emissive` by the pass
+  // that owns the attachment (a spark is fire light, linear already); nothing while bloom is off.
+  markEmittedColour(material, colour);
   material.transparent = true;
   material.blending = AdditiveBlending;
   material.depthWrite = false;

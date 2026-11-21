@@ -87,7 +87,7 @@ const filesOf = (map: string) => {
   return {
     content: CONTENT,
     mapEnvironment,
-    terrainData: { heights: new Uint16Array(4) }
+    terrainData: { alphaMaps: [], heights: new Uint16Array(4), materials: [] }
   } as never as SimFiles;
 };
 
@@ -224,10 +224,17 @@ const rig = (events: Events, failing?: Failing) => {
             /** Fake: attach, returning its detach. */
             attach: () => () => undefined
           },
+          /** Fake: the local lights' static emitters (T-463). */
+          localLights: {
+            /** Fake: setStatics. */
+            setStatics: () => undefined
+          },
           /** Fake: the particle feature (T-465); attaching the rain returns its detach. */
           particles: {
             /** Fake: attachRain, returning its detach. */
-            attachRain: () => () => undefined
+            attachRain: () => () => undefined,
+            /** Fake: attachStorm, returning its detach. */
+            attachStorm: () => () => undefined
           },
           /** Fake: the reflection feature (T-459); attaching returns its detach. */
           reflections: {

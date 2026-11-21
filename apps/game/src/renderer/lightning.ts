@@ -341,8 +341,6 @@ export const createLightning = ({
     }
     slot.active = true;
     slot.begun = seconds;
-    // T-465: the Modern flash's envelope starts with the strike (wall clock; nothing reads it in Classic).
-    flashEvents.note(performance.now() / 1000, index);
     slot.index = index;
     slot.targeted = targeted;
     slot.end[0] = x;
@@ -350,6 +348,9 @@ export const createLightning = ({
     slot.end[2] = targeted
       ? (chosenPoint[place * 3 + 2] ?? 0)
       : groundAt(x, y, top, bottom);
+    // T-465: the Modern flash's envelope starts with the strike, at its end point (wall clock; nothing reads it in
+    // Classic).
+    flashEvents.note(performance.now() / 1000, index, x, y, slot.end[2]);
 
     // `scheduleThunder`: nothing without thunder sounds; the camera is the listener's place.
     if (rule.thunderSounds.length === 0) {

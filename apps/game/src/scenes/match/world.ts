@@ -33,12 +33,14 @@ import {
   loadBotModel
 } from '../../render-kit/shapes/shape-template.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../../render-kit/shapes/static-detail.ts';
+import { mapEmittersOf } from '../../render-kit/stack/features/local-lights/static-emitters.ts';
 import { modernRainRule } from '../../render-kit/stack/features/particles/particle-params.ts';
 import {
   createGraphicsSettings,
   type GraphicsSettings,
   readDeviceFacts
 } from '../../render-kit/stack/graphics-settings.ts';
+import { terrainHeightAt } from '../../render-kit/stack/interior-ambient.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
 import { fogColor } from '../../render-kit/stack/sky.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
@@ -605,6 +607,9 @@ export const createMatchWorld = async (
   scope.add(pipeline.liquids.attach({ surfaces: environment.liquids }));
   // T-465: the sky box, its bans and cloud layers scale with View distance about the camera (scale 1 in Classic).
   scope.add(stack.scaleWithView(environment.reflections.sky));
+  // T-465: a storm map (a `Lightning`) gets the Modern flash: its map, lights and lift.
+  if (mapEnvironment.lightning.length > 0)
+    scope.add(pipeline.particles.attachStorm());
   // T-465: the map's rain as Particle quality draws it: the original's drops at `classic`, else none (the composite) or
   // the same rule as Modern streaks at the level's count, built here and freed on the next mode or the world's end.
   // The frame below advances whichever drops are drawn (`drawnRain`).
@@ -680,6 +685,35 @@ export const createMatchWorld = async (
   });
   scope.add(() => {
     pipeline.setStaticWorld(undefined);
+  });
+  // T-463: the map's static emitters (lava blocks, hot rock), placed once from the emissive decisions; read every frame
+  // by the Modern local lights from Shadow quality `low` up, never in Classic (lighting-shadows.md "Local lights as built").
+  // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+  pipeline.localLights.setStatics(
+    mapEmittersOf({
+      /** The terrain height under a Torque (x, y). */
+      heightAt: (x, y) =>
+        terrainHeightAt(
+          terrainData.heights,
+          mapEnvironment.terrain.squareSize,
+          mapEnvironment.terrain.position,
+          x,
+          y
+        ),
+      liquids: mapEnvironment.waters,
+      terrain: {
+        alphaMaps: terrainData.alphaMaps,
+        materials: terrainData.materials,
+        origin: [
+          mapEnvironment.terrain.position[0],
+          mapEnvironment.terrain.position[1]
+        ],
+        squareSize: mapEnvironment.terrain.squareSize
+      }
+    })
+  );
+  scope.add(() => {
+    pipeline.localLights.setStatics([]);
   });
 
   /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */

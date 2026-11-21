@@ -53,17 +53,19 @@ describe('the graphics settings of a render stack', () => {
     expect(settings.toJSON().id).toBe('classic');
   });
 
-  test('an unbuilt setting is accepted, kept and reported; a refused value or switch changes nothing', () => {
+  test('a setting is accepted and kept (every setting is built since T-465); a refused value or switch changes nothing', () => {
     const target = fakeTarget();
     const settings = createGraphicsSettings({ target });
 
-    // GI quality's probes are not built yet (texture filtering is since T-465, Shadow quality since T-454).
-    // Its probes also give way to the baked sun (`gi-probes-need-realtime-sun`); the not-built entry is the one here.
-    expect(settings.set('giQuality', 'ultra')).toContainEqual({
-      kind: 'not-built',
-      setting: 'giQuality',
-      value: 'ultra'
-    });
+    // Its probes give way to the baked sun (`gi-probes-need-realtime-sun`); no setting is left unbuilt to report.
+    const report = settings.set('giQuality', 'ultra');
+
+    expect(Array.isArray(report)).toBe(true);
+    expect(
+      (report as readonly { kind: string }[]).filter(
+        (entry) => entry.kind === 'not-built'
+      )
+    ).toEqual([]);
     expect(settings.get('giQuality')).toBe('ultra');
     expect(settings.set('giQuality', 'epic')).toBeInstanceOf(Error);
     expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
@@ -170,12 +172,14 @@ describe('the graphics lever group and console commands', () => {
       createGraphicsSettings({ target: fakeTarget() })
     );
 
-    // GI high over Classic baked lighting: reported not built, and its probes adapted off by the rule.
-    expect(commands.set('giQuality', 'high')).toContainEqual({
-      kind: 'not-built',
-      setting: 'giQuality',
-      value: 'high'
-    });
+    // GI high over Classic baked lighting: built since T-464, so its probes are reported adapted off by the rule.
+    expect(commands.set('giQuality', 'high')).toContainEqual(
+      expect.objectContaining({
+        kind: 'adapted',
+        param: 'gi.kind',
+        rule: 'gi-probes-need-realtime-sun'
+      })
+    );
     expect(commands.params()['gi.kind']).toBeNull();
     expect(commands.get('giQuality')).toBe('high');
     expect(commands.set('giQuality', 'epic')).toHaveProperty('error');

@@ -11,13 +11,17 @@ import { defineLevers } from '@botzin/levers/schema';
 export type ParticleSetup = {
   /** Rain streaks in the near box (0 without streaks). */
   readonly drops: number;
-  /** The flash map's size (0: none; built only with the Modern clouds, not by T-465). */
+  /** Ground flash lights in the local-light buffer (0: none; `flash-lights-need-light-buffer`). */
+  readonly flashLights: number;
+  /** The flash map's size (0: none). */
   readonly flashMap: number;
   /** The extra GPU particles' share of their pool, 0 to 1 (0: none). */
   readonly gpuExtra: number;
   readonly level: Level;
   /** Inverse-alpha particles lit by the scene's sun and ambient, relative to the mission's. */
   readonly lit: boolean;
+  /** Puddles, and what they reflect (`null`: none). */
+  readonly puddles: 'screen' | 'sky' | null;
   readonly rain: RainKind;
   /** Ripple stamps a frame may add to the water's ripple field (0: none). */
   readonly rippleStamps: number;
@@ -25,6 +29,8 @@ export type ParticleSetup = {
   readonly soft: number;
   /** The splash pool (0: none). */
   readonly splashes: number;
+  /** Wet ground on a rain map. */
+  readonly wet: boolean;
 };
 
 /** The rain technique of a level (time-of-day-weather.md 4.2). */
@@ -33,14 +39,17 @@ export type RainKind = 'classic' | 'composite' | 'streaks' | 'streaks+far';
 /** Particle quality `classic`: the original's emitters and precipitation, nothing built. */
 export const CLASSIC_PARTICLES: ParticleSetup = {
   drops: 0,
+  flashLights: 0,
   flashMap: 0,
   gpuExtra: 0,
   level: 'classic',
   lit: false,
+  puddles: null,
   rain: 'classic',
   rippleStamps: 0,
   soft: 0,
-  splashes: 0
+  splashes: 0,
+  wet: false
 };
 
 /** A non-negative number, or 0. */
@@ -60,17 +69,23 @@ export const particleSetupOf = (
 
   return {
     drops: Math.floor(amount(params['weather.drops'])),
+    flashLights: Math.floor(amount(params['weather.flashLights'])),
     flashMap: Math.floor(amount(params['weather.flashMap'])),
     gpuExtra: Math.min(1, amount(params['particles.gpuExtra'])),
     level,
     lit: params['particles.lit'] === true,
+    puddles:
+      params['weather.puddles'] === 'screen' || params['weather.puddles'] === 'sky'
+        ? params['weather.puddles']
+        : null,
     rain:
       rain === 'composite' || rain === 'streaks' || rain === 'streaks+far'
         ? rain
         : 'classic',
     rippleStamps: Math.floor(amount(params['weather.rippleStampsPerFrame'])),
     soft: amount(params['particles.soft']),
-    splashes: Math.floor(amount(params['weather.splashes']))
+    splashes: Math.floor(amount(params['weather.splashes'])),
+    wet: params['weather.wetGround'] === true
   };
 };
 
@@ -149,9 +164,29 @@ export const particleLevers = defineLevers(
       cite: 'lightning: the ambient and sky lift at a flash envelope of 1 (time-of-day-weather.md 4.4 option (d); look value, T-465)',
       number: [0.6, 0, 4, 0.05]
     },
+    flashLightIntensity: {
+      cite: 'lightning: a flash light\'s intensity in the local-light buffer at a flash envelope of 1 (look value, T-465)',
+      number: [40, 0, 400, 1]
+    },
+    flashMapGain: {
+      cite: 'lightning: the ground light of the flash map at its peak, times the surface colour (look value, T-465)',
+      number: [1.2, 0, 8, 0.05]
+    },
+    holdStrike: {
+      cite: 'dev only: holds every live flash at its envelope peak (30 ms after the strike), so a capture can catch it (T-465)',
+      flag: false
+    },
     litSunShare: {
       cite: "lit particles: the sun's share against the ambient (an isotropic phase over a thin medium; look value, T-465)",
       number: [0.5, 0, 1, 0.05]
+    },
+    puddleCoverage: {
+      cite: 'puddles: the share of flat ground under water, 0 to 1 (look value, T-465)',
+      number: [0.35, 0, 1, 0.01]
+    },
+    rainFogGain: {
+      cite: 'rain maps: the Modern fog density near the ground times 1 + this while rain draws (time-of-day-weather.md 4.3 `weather.rainFogGain`; look value, T-465)',
+      number: [0.6, 0, 4, 0.05]
     },
     rainOpacity: {
       cite: "Modern rain: the streaks' opacity times the drop texture's coverage (look value, T-465)",
@@ -161,6 +196,10 @@ export const particleLevers = defineLevers(
       cite: "Modern rain: the streak's width as a share of HeavyRain's `dropSize` (look value, T-465)",
       number: [0.05, 0.01, 1, 0.01]
     },
+    reduceFlashing: {
+      cite: 'accessibility (time-of-day-weather.md 4.4 D10): every flash a smooth pulse of at least 0.3 s, its lift capped at 0.08 and at most 3 a second; off by default (owner)',
+      flag: false
+    },
     softDistance: {
       cite: "soft particles: scales the level's fade distance (1 = the level file's metres; T-465)",
       number: [1, 0, 8, 0.05]
@@ -168,6 +207,10 @@ export const particleLevers = defineLevers(
     strikeNow: {
       cite: 'dev only: writing true starts one flash envelope now, without a strike (T-465)',
       flag: false
+    },
+    wetness: {
+      cite: 'rain maps: how wet the ground is, 0 to 1 (time-of-day-weather.md 4.3 `w`, 1 on iceland)',
+      number: [1, 0, 1, 0.05]
     }
   },
   {

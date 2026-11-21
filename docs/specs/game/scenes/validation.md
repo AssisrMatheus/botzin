@@ -190,7 +190,8 @@ sinks and `feature:caster`) at `--size` (default 2560x1440) with `--settings` (a
 all-classic) and `--levers` (JSON for `levers.setMany`), takes one frame per pose (`--poses a,b` for some; `--no-triggers` skips the
 trigger frames) (the sink adds `explosion`, and
 `strike` on a storm map) with the DOM over the canvas hidden, checks each is drawn (`modern-frames.ts`: mean luma at
-least 12 and at least half the pixels not dark), fires the triggers through the `sink` levers, records a feature's own `check()` as `check.json` (one verdict), then writes the perf
+least 12, at least half the pixels not dark, and a luma standard deviation of at least 1, so a flat one-colour canvas
+fails), fires the triggers through the `sink` levers, records a feature's own `check()` as `check.json` (one verdict), then writes the perf
 snapshot over `--perf-frames` frames (default 300) and checks it complete. `--compare-classic` opens a Classic match at
 the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
 Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on

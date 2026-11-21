@@ -83,6 +83,7 @@ export const fogFeature = {
           if (mark === 'classic-only') {
             material.visible = false;
           } else {
+            if (mark === 'sky-backdrop') material.visible = true;
             material.fog = true;
             material.needsUpdate = true;
           }

@@ -1334,8 +1334,9 @@ only the bed it was built over: no foam ring at a pole or a bot.
 analytic trains instead of a baked FFT loop; High and Ultra move the Classic grid's vertices with the two longest
 cascades instead of a camera-following grid (`water.gridQuads` is not read yet); no bicubic normals within 50 m; no
 variance mips (the footprint fade above); no underside (Snell's window): under the surface the T-455 underwater
-medium draws. Ripple stamps come from the feature scene's wading bot; the match's splashes
-(`scenes/match/player-water.ts`) are not yet routed to `pipeline.liquids.stamp`.
+medium draws. Ripple stamps come from the feature scene's wading bot, the rain (T-465) and the match's water splashes:
+`render-kit/effects/splash.ts` notes each splash into `features/liquids/ripple-events.ts`, which the pipeline drains into
+`pipeline.liquids.stamp` before the liquids' compute (T-465).
 
 ### Caustics as built (T-461)
 

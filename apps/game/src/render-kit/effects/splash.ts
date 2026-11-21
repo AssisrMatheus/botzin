@@ -18,6 +18,7 @@
 // frame into preallocated buffers; `splash.test.ts` times a full pool.
 import type { SplashBlock, Vector } from './effect-blocks.ts';
 
+import { rippleEvents } from '../stack/features/liquids/ripple-events.ts';
 import { hypot3 } from './hypot.ts';
 
 /** The most splashes alive at once (a port-only pool rule). */
@@ -223,6 +224,8 @@ export const createSplashes = ({
     if (splash === undefined) {
       return false;
     }
+    // T-465: the Modern ripple field takes the splash's point (nothing reads the note in Classic).
+    rippleEvents.note(position[0], position[1]);
 
     splash.active = true;
     splash.block = data;

@@ -25,6 +25,8 @@ export type WorldEmitterBlock = {
   readonly emitter: EmitterDataInput;
   /** The emitter datablock's name. */
   readonly name: string;
+  /** The particle datablock's name (the emitter's `particles`), which the emissive decisions are keyed by (T-463). */
+  readonly particle: string;
   /** The particle datablock's texture, its file name without folder or extension. */
   readonly texture: null | string;
   /** `ParticleData::useInvAlpha`: the blend `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` instead of the additive one. */
@@ -286,6 +288,7 @@ const readEmitter = (
       overrideAdvance: flagOr(fields, 'overrideAdvance', false),
       particle: particle.data
     } satisfies EmitterDataInput,
+    particle: particleBlock.name ?? names[0] ?? '',
     texture: particle.texture,
     useInverseAlpha: particle.useInverseAlpha
   };

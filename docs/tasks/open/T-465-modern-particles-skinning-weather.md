@@ -107,3 +107,44 @@ READY FOR VALIDATION, scope items 1 to 6 built with the gaps listed. Branch `mod
   `sky-look.ts`, the feature registry, `quality-tiers.md`, `packages/graphics-presets` (`rules.ts` derive term,
   `particleQuality.json`, `textureFiltering.json`, `viewDistance.json`, two tests), `e2e/modern.ts`, Classic code
   (`particle-layer.ts` mark, `precipitation.ts` optional Modern mode, `lightning.ts` strike note, `world.ts` rain host).
+
+### Attempt 2 (re-architect, 2026-11-20): round 2 on the merge with `modern-rendering` (`2a2f85e`)
+
+READY FOR VALIDATION with one integration defect outside this phase (below). The merge is left in progress, nothing
+staged or committed.
+
+- **Conflicts, kept both sides:** `particle-layer.ts` (both imports: T-465's mark and T-463's emits); `graphics-levers.ts`
+  (both imports; the `particles` binding and T-463's `localLights` and `emissive` bindings, one unbind list);
+  `graphics-settings.ts` (both imports and target members); `pipeline.ts` (both imports, one `createModernOutput`;
+  T-463's `localLights` member and `setLocalLights`; the pre-pass stays drawn once at the top level); `world.ts` (both
+  imports); `world.test.ts` (both fakes).
+- **Merge wiring:** sparks reach bloom through T-463's `markEmittedColour`, and the feature scene's fire `emits`;
+  strikes go into T-463's local-light sink as `lightning` lights (its two reserved slots); rain ripples and the match's
+  water splashes (`effects/splash.ts` -> `features/liquids/ripple-events.ts` -> `liquids.stamp`, drained before the
+  liquids' compute).
+- **Look fixes:** a Modern streak is at most about one pixel wide (`0.6 x distance x pixelAngle`) and fades nearer
+  than 3 m; splash slots are kept by ground footprint (`(d/40)^2 / max(cos, 0.15)`), so rings are even per square metre;
+  `low` is now a cheaper streak variant (3,000 drops): the composite survives as Ultra's far sheet and the compute
+  fallback.
+- **Built:** the flash map (128/256/512 compute, ground and cloud-deck light in the weather stage), wet ground (medium
+  up) and puddles (high, ultra) in a screen stage over the pre-pass, the rain's fog gain (`setRainGain` on the Modern
+  fog), `reduceFlashing` (one 0.4 s pulse, lift capped at 0.08), `holdStrike`. Mip bias: decided and recorded, nothing
+  replaces it (`quality-tiers.md`).
+- **Frames viewed:** `work/t-465/r2-final/feature-particles-iceland/rain.high.png` and `r2-puddles/.../rain.high.png`
+  (thin streaks, sparse even rings); `r2-pdebug/.../rain.full.png` (puddles at coverage 1: dark wet bed, sky at the
+  grazing distance); `r2-flash/sink-swamp/overview.{noflash,flash}.png` (held strike: overview luma 158.6 -> 181.0, sky
+  120.9 -> 146.1; `reduced` 157.1/128.2) and `r2-done-sinks/sink-swamp/overview.flash.png` (107.2 -> 120.4).
+- **Timings** (`r2-done/feature-particles-iceland/perf.<level>.json`, 2560x1440, the three settings at the level):
+  classic 0.454, low 0.430, medium 0.517, high 0.616, ultra 0.672 ms frame mean; the weather stage is the `Render
+  Pipeline` row's growth (0.063 -> 0.18 ms at high and ultra).
+- **Console:** 0 `[error]` lines over low to ultra with a held strike on `?feature=particles&map=iceland` and the swamp
+  sink (agent-browser session, real GPU).
+- **Integration defect, not this phase:** every setting at `ultra` draws a black frame on both sinks, on this tree and
+  on the integration tree `work/wt/modern` at `2a2f85e` alone (`work/t-465/r2-base-ultra.log`: `sky luma 2.3`). A
+  bisect on the iceland sink: no single setting does it; the eight quality settings together do; without Anti-aliasing
+  `ultra` (TRAA) the frame is very dark (luma 19) instead of black. The highest frames above (`r2-done-sinks`) use Particle,
+  Shadow, Clouds, Liquid, GI, AO and Reflection quality, Texture filtering and View distance at `ultra`; Volumetrics,
+  Anti-aliasing and the output and lens settings stay `classic`.
+- **Unverified:** puddles at the default coverage read faintly on the checker (visible at coverage 1); the flash map's
+  cloud-deck light (no cloud deck in the captured poses); the flash lights alone (they share the frame with the lift
+  and the map); velocity on a moving bot; allocation.

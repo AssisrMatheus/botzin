@@ -26,19 +26,22 @@ describe('Particle quality (T-465)', () => {
   });
 
   test('each level reads the tiers table', () => {
+    // Low is a cheaper streak variant since round 2 (the composite cost 0.7 ms at 1440p).
     expect(particleSetupOf(paramsAt('low'))).toMatchObject({
-      drops: 0,
+      drops: 3000,
       gpuExtra: 0,
       lit: true,
-      rain: 'composite',
-      soft: 0
+      rain: 'streaks',
+      soft: 0,
+      wet: false
     });
     expect(particleSetupOf(paramsAt('medium'))).toMatchObject({
       drops: 8000,
       gpuExtra: 0.5,
       rain: 'streaks',
       soft: 1,
-      splashes: 0
+      splashes: 0,
+      wet: true
     });
     expect(particleSetupOf(paramsAt('ultra'))).toMatchObject({
       drops: 40_000,
