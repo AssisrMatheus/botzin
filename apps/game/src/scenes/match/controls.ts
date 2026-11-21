@@ -350,8 +350,8 @@ export const createControls = ({
     pointer?: HTMLElement
   ) => {
     /**
-     * The match's automation input can carry only a physical code. Fill the missing logical
-     * key on these synthetic events before TanStack matches them. Native layout data wins.
+     * Legacy automation sends a code alone to the window. Deliver that edge from the focused
+     * element, as a keyboard would, so command matching sees the key and its normal propagation path.
      */
     const completeKey = (event: Event) => {
       const input = event as KeyboardEvent;
@@ -361,9 +361,24 @@ export const createControls = ({
         code === 'Space'
           ? ' '
           : code.replace(/^Key(?=[A-Z]$)|^Digit(?=\d$)/u, '');
-      Object.defineProperty(input, 'key', {
-        value: /^Key[A-Z]$/u.test(code) ? logical.toLowerCase() : logical
-      });
+      const keyName = /^Key[A-Z]$/u.test(code)
+        ? logical.toLowerCase()
+        : logical;
+      const origin = document.activeElement ?? document.body;
+      event.stopImmediatePropagation();
+      origin.dispatchEvent(
+        new KeyboardEvent(input.type, {
+          altKey: input.altKey,
+          bubbles: true,
+          cancelable: true,
+          code,
+          ctrlKey: input.ctrlKey,
+          key: keyName,
+          metaKey: input.metaKey,
+          repeat: input.repeat,
+          shiftKey: input.shiftKey
+        })
+      );
     };
     target.addEventListener('keydown', completeKey, true);
     target.addEventListener('keyup', completeKey, true);

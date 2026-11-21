@@ -58,7 +58,7 @@ import { animationChecks } from './animation.ts';
 import { audioChecks } from './audio.ts';
 import { botsChecks } from './bots.ts';
 import { createBrowser } from './browser.ts';
-import { cameraFollowChecks } from './camera-follow.ts';
+import { cameraFollowChecks, matchKeyboardChecks } from './camera-follow.ts';
 import { cameraChecks, cameraProductionChecks } from './camera.ts';
 import { devCache } from './dev-cache.ts';
 import { aidPlacementChecks, difficultyChecks } from './difficulty.ts';
@@ -950,6 +950,7 @@ const groups = (): Group[] => {
     ...dev('camera', cameraChecks, { weight: 20 }),
     // T-151: the mouse turns the bot and the chase camera follows.
     ...dev('follow', cameraFollowChecks),
+    ...dev('match-keyboard', matchKeyboardChecks),
     // T-028: the dev pose seam holds the bot at the original's read.
     ...dev('pose', poseChecks),
     // T-095: the dev-only three.js Inspector and its Parameters panel (it keeps its own state in localStorage, and its

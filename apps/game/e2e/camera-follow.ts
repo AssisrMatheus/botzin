@@ -185,3 +185,66 @@ export const cameraFollowChecks = async (browser: Browser, url: string) => {
 
   return checks;
 };
+
+/** Exercises the keyboard profile through the live two-bot match and its modal HUD. */
+export const matchKeyboardChecks = async (
+  browser: Browser,
+  url: string
+): Promise<FollowCheck[]> => {
+  await browser.run(['open', url + '?match&debug&clock=manual&bots=2']);
+  await waitFor(browser, READY, 'the match with two owned robots');
+  /** Reads the target and elevation from the displayed simulation tick. */
+  const observe = async () => {
+    await sample(browser, 2);
+    return browser.evaluate<{ bot: number; height: number }>(
+      '({bot: window.botzin.match.snapshot().camera.follow, height: window.botzin.match.cameraState().positionTorque[2]})'
+    );
+  };
+  const first = await observe();
+  await browser.run(['press', 'Tab']);
+  const second = await observe();
+  await browser.run(['press', 'F1']);
+  const opened = await browser.evaluate<boolean>(
+    "document.querySelector('dialog[open]') !== null"
+  );
+  await browser.run(['press', 'Tab']);
+  const inDialog = await observe();
+  await browser.run(['press', 'Escape']);
+  await browser.evaluate(
+    "document.body.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'q',code:'KeyQ'}))"
+  );
+  for (let tick = 0; tick < 18; tick += 1)
+    await browser.evaluate('window.botzin.match.advance(32)');
+  const raised = await observe();
+  await browser.evaluate(
+    "document.body.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,key:'q',code:'KeyQ'}))"
+  );
+  for (let tick = 0; tick < 18; tick += 1)
+    await browser.evaluate('window.botzin.match.advance(32)');
+  const lowered = await observe();
+  return [
+    {
+      detail: JSON.stringify({ first, second }),
+      name: 'Tab changes the owned robot',
+      ok:
+        first?.bot !== undefined &&
+        second?.bot !== undefined &&
+        first.bot !== second.bot
+    },
+    {
+      detail: JSON.stringify({ inDialog, opened }),
+      name: 'the F1 sheet keeps Tab out of the simulation',
+      ok: !!opened && second?.bot === inDialog?.bot
+    },
+    {
+      detail: JSON.stringify({ lowered, raised, second }),
+      name: 'holding and releasing Q raises and restores the camera',
+      ok:
+        raised !== undefined &&
+        lowered !== undefined &&
+        second !== undefined &&
+        raised.height > second.height + 140 &&
+        Math.abs(lowered.height - second.height) < 2
+    }
+  ];
+};
