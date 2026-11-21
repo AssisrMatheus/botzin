@@ -16,6 +16,7 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import { selfLitOf } from '../../../render-kit/stack/features/emissive/emissive-output.ts';
 import { createSceneLighting } from '../../../render-kit/stack/scene-lighting.ts';
 import { placeStatic } from '../../../render-kit/world/static-view.ts';
 import { WORLD_1_SUN } from '../../../render-kit/world/world-environment.ts';
@@ -488,7 +489,7 @@ test('outdoor rays animate without shadow casting while the panel frame casts an
     const material = new MeshBasicMaterial({
       transparent: name !== 'checkpoints'
     });
-    material.name = name;
+    material.name = name.startsWith('ray_') ? 'ray_01' : name;
     const mesh = new Mesh(new BoxGeometry(10, 5, 1), material);
     mesh.name = name;
     model.add(mesh);
@@ -519,6 +520,12 @@ test('outdoor rays animate without shadow casting while the panel frame casts an
   const firstX = ray?.position.x;
   objects.update(0.5);
   expect(ray?.position.x).not.toBe(firstX);
+  for (const effect of ['ray_left', 'ray_right', 'fxscan']) {
+    const mesh = objects.group.getObjectByName(effect) as Mesh;
+
+    expect(selfLitOf(mesh.material as MeshBasicMaterial)).toBe(0);
+    expect(mesh.visible).toBe(true);
+  }
   expect(objects.staticEmitters).toHaveLength(WORLD_1_STATIC_SHAPES.length);
   expect(objects.staticEmitters.map(({ position }) => position)).toEqual(
     positions

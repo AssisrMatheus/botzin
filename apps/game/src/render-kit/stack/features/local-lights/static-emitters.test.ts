@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { decodePng } from '../../../../../e2e/map-capture.ts';
+import { decodePng, decodePngRgba } from '../../../../../e2e/map-capture.ts';
 import { readMapEnvironment } from '../../../world/map-environment.ts';
 import { terrainHeightAt } from '../../interior-ambient.ts';
 import { glowOfDecision } from '../emissive/emissive-decisions.ts';
@@ -35,24 +35,17 @@ const PANEL_PNG = join(
 
 // spec: docs/modern-rendering/emissives.md#outdoor-panel
 test.skipIf(!existsSync(PANEL_PNG))(
-  'the panel light uses the colour and bright share of advertise.png',
+  'the panel light takes its green from visible advertise.png texels',
   () => {
-    const image = decodePng(readFileSync(PANEL_PNG));
-    const rgba = new Uint8Array(image.width * image.height * 4);
-
-    for (let texel = 0; texel < image.width * image.height; texel += 1) {
-      rgba.set(image.data.subarray(texel * 3, texel * 3 + 3), texel * 4);
-      rgba[texel * 4 + 3] = 255;
-    }
-
-    const measured = glowOf(rgba);
+    const measured = glowOf(decodePngRgba(readFileSync(PANEL_PNG)), 0);
     const light = shapeEmitterOf(
       'shape-material:scene/outdoor.glb#advertise',
       [1, 2, 3],
       10
     );
 
-    expect(light?.intensity ?? 0).toBeCloseTo(10 * measured.share, 7);
+    expect(light?.intensity ?? 0).toBeCloseTo(25 * Math.PI * measured.share, 7);
+    expect(measured.colour[1]).toBeGreaterThan(2 * measured.colour[0]);
     for (const [index, value] of measured.colour.entries()) {
       expect(light?.colour[index] ?? 0).toBeCloseTo(value, 7);
     }
@@ -60,6 +53,13 @@ test.skipIf(!existsSync(PANEL_PNG))(
 );
 
 describe('glowOf', () => {
+  test('ignores hidden RGB and weights translucent texels by coverage', () => {
+    const glow = glowOf(new Uint8Array([255, 255, 255, 0, 0, 255, 0, 128]), 0);
+
+    expect(glow.colour).toEqual([0, 1, 0]);
+    expect(glow.share).toBeCloseTo(64 / 255, 9);
+  });
+
   test('averages the linear colour of the texels over the mask and counts their share', () => {
     // One white texel (luminance 1), one black, one mid-grey under the mask (sRGB 128: linear 0.216).
     const glow = glowOf(

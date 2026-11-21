@@ -93,8 +93,8 @@ const paeth = (a: number, b: number, c: number) => {
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 };
 
-/** Decodes an 8-bit, non-interlaced RGB or RGBA PNG to RGB; anything else throws. */
-export const decodePng = (bytes: Uint8Array): Image => {
+/** Decodes an 8-bit, non-interlaced RGB or RGBA PNG, keeping alpha only when requested. */
+const decodePngPixels = (bytes: Uint8Array, keepAlpha: boolean) => {
   if (PNG_SIGNATURE.some((value, index) => bytes[index] !== value)) {
     throw new Error('not a PNG');
   }
@@ -132,7 +132,8 @@ export const decodePng = (bytes: Uint8Array): Image => {
 
   const raw = inflateSync(Buffer.concat(idat));
   const stride = width * channels;
-  const data = new Uint8Array(width * height * 3);
+  const components = keepAlpha ? 4 : 3;
+  const data = new Uint8Array(width * height * components);
   let previous = new Uint8Array(stride);
 
   for (let y = 0; y < height; y += 1) {
@@ -160,10 +161,12 @@ export const decodePng = (bytes: Uint8Array): Image => {
     }
 
     for (let x = 0; x < width; x += 1) {
-      data.set(
-        line.subarray(x * channels, x * channels + 3),
-        (y * width + x) * 3
-      );
+      const at = (y * width + x) * components;
+      const input = x * channels;
+
+      data.set(line.subarray(input, input + 3), at);
+      if (keepAlpha)
+        data[at + 3] = channels === 4 ? (line[input + 3] ?? 0) : 255;
     }
 
     previous = line;
@@ -171,6 +174,14 @@ export const decodePng = (bytes: Uint8Array): Image => {
 
   return { data, height, width };
 };
+
+/** Decodes a capture for the RGB frame comparisons. */
+export const decodePng = (bytes: Uint8Array): Image =>
+  decodePngPixels(bytes, false);
+
+/** Returns RGBA texels for checks that need the source's coverage. */
+export const decodePngRgba = (bytes: Uint8Array) =>
+  decodePngPixels(bytes, true).data;
 
 /** Encodes RGB pixels as a PNG (filter 0 on every row). */
 export const encodePng = ({ data, height, width }: Image) => {

@@ -391,12 +391,15 @@ for probes, Local lights, Fog and volumetrics, Reflections).
 
 The Green Land Studios panel uses the `advertise` material in `outdoor.dts`. At High and Ultra Shadow quality it
 feeds selective bloom and contributes one steady light per placement through the Modern local-light buffer. The
-light sits at the face's world-space centre. Its colour and bright texel share come from `advertise.png` using the
-same luminance mask as lava. Its reach uses the face diagonal times the static emitter reach factor, and its
-intensity uses the diagonal times the bright texel share.
+light sits at the face's world-space centre. Its green colour comes from the alpha-weighted linear RGB of
+`advertise.png`. The cutoff is the face diagonal times the static emitter reach factor. Intensity uses the area
+of the disc with that diagonal and the texture's alpha coverage. The local-light buffer adds this steady coloured
+irradiance to the nearby opaque terrain and scenery through `getGI`.
 
 The opaque `checkpoints` mesh casts the panel's sun shadow. The translucent face, scan line, and side rays render
-with their existing materials and animation. These surfaces are excluded from shadow passes.
+with their existing materials and animation. These surfaces are excluded from shadow passes. The moving
+`ray_01` and `fxscan` materials are also excluded from the bloom attachment so their phase does not change the
+screen-space halo over the terrain. The panel face still feeds bloom.
 
 ## Covers
 

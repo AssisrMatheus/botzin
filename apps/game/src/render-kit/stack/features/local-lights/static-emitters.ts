@@ -15,7 +15,7 @@ import {
 /** Linear luminance over which a texel glows (emissives.md step 3, the lights scene's lava mask): a look value. */
 export const GLOW_MASK = 0.35;
 
-/** A surface's glow: the mean linear colour of its texels over {@link GLOW_MASK}, and their share of the texels. */
+/** A surface's glow: its alpha-weighted linear colour above the mask and its covered share of the texture. */
 export type Glow = Readonly<{
   colour: readonly [number, number, number];
   share: number;
@@ -37,7 +37,7 @@ export const glowOf = (
   let r = 0;
   let g = 0;
   let b = 0;
-  let count = 0;
+  let coverage = 0;
   const texels = Math.floor(rgba.length / 4);
 
   for (let at = 0; at < texels * 4; at += 4) {
@@ -46,17 +46,19 @@ export const glowOf = (
     const lb = linear(rgba[at + 2] ?? 0);
 
     if (0.2126 * lr + 0.7152 * lg + 0.0722 * lb < mask) continue;
-    r += lr;
-    g += lg;
-    b += lb;
-    count += 1;
+    const alpha = (rgba[at + 3] ?? 0) / 255;
+
+    r += lr * alpha;
+    g += lg * alpha;
+    b += lb * alpha;
+    coverage += alpha;
   }
 
-  return count === 0
+  return coverage === 0
     ? { colour: [0, 0, 0], share: 0 }
     : {
-        colour: [r / count, g / count, b / count],
-        share: count / Math.max(1, texels)
+        colour: [r / coverage, g / coverage, b / coverage],
+        share: coverage / Math.max(1, texels)
       };
 };
 
@@ -212,12 +214,12 @@ const lightingGlow = (id: string) =>
     ? glowOfDecision(id)
     : undefined;
 
-/** Mean linear colour and bright share from the original panel's advertise.png at GLOW_MASK. */
+/** Alpha-weighted linear colour and coverage of the panel's visible advertise.png texels. */
 // spec: docs/modern-rendering/emissives.md#outdoor-panel
 const SHAPE_GLOWS: Readonly<Partial<Record<string, Glow>>> = {
   'shape-material:scene/outdoor.glb#advertise': {
-    colour: [0.95309498, 0.9747699, 0.92353374],
-    share: 0.401123046875
+    colour: [0.18676599, 0.39973058, 0.04449534],
+    share: 0.07865229587928971
   }
 };
 
@@ -232,10 +234,12 @@ export const shapeEmitterOf = (
 
   if (glow === undefined || span <= 0) return undefined;
 
+  const radius = span / 2;
+
   return {
     colour: glow.colour,
     cutoff: span * STATIC_EMITTER_LAYOUT.reach,
-    intensity: span * glow.share,
+    intensity: Math.PI * radius * radius * glow.share,
     position,
     source
   };

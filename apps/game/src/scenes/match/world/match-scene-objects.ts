@@ -50,6 +50,7 @@ import {
   disposeShapeResources,
   loadConvertedShape
 } from '../../../render-kit/shapes/shape-template.ts';
+import { markSelfLit } from '../../../render-kit/stack/features/emissive/emissive-output.ts';
 import { shapeEmitterOf } from '../../../render-kit/stack/features/local-lights/static-emitters.ts';
 import { SHADOWLESS } from '../../../render-kit/stack/scene-lighting.ts';
 import { markFogOrigin } from '../../../render-kit/stack/world-fog-shapes.ts';
@@ -470,6 +471,12 @@ export const createMatchSceneObjects = (
 
             if (materials.every((material) => material.transparent)) {
               node.userData[SHADOWLESS] = true;
+            }
+            for (const surface of materials) {
+              // These animated additive layers keep their drawn colour but contribute no moving bloom halo.
+              if (surface.name === 'ray_01' || surface.name === 'fxscan') {
+                markSelfLit(surface, 0);
+              }
             }
             if (!node.visible || Array.isArray(material)) return;
 
