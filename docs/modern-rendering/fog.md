@@ -1,6 +1,8 @@
 # Fog
 
-> **Status:** Planned
+> **Status:** Built for Volumetrics `low` (closed form) and `medium` (march), with the underwater medium (T-455);
+> `high` and `ultra` read the froxel fog volume (T-462, [`volumetrics.md`](volumetrics.md#volumetrics-as-built-t-462)).
+> See "The Modern fog as built".
 
 The Modern fog model, a short list of fog **layers**, and the per-fragment evaluator that draws it on the tiers
 without the fog volume, plus the underwater mode. On `high` and `ultra` the same layers are drawn by the fog volume,
@@ -33,7 +35,8 @@ and 5):
 - **The same layers fog the sky cube**, marched in 16 steps, so reflections and probe lighting see the same haze.
 - **Underwater is only a different layer list**, plus a screen-edge wobble in the final composite.
 
-**What three.js r186 gives.** `fog( color, factor )` with three factor functions (`three-fog-src` `Fog.js:40-97`).
+**What three.js r187 gives.** `fog( color, factor )` with three factor functions (`three-fog-src` `Fog.js:40-97`,
+checked against the installed r187: the same lines).
 Its `exponentialHeightFogFactor` uses only the shaded point's height and view depth, ignores the camera's height,
 and is not the integral of a height density along the view ray
 ([`research/volumetrics-fog-godrays-raymarching.md`](research/volumetrics-fog-godrays-raymarching.md), section 3).
@@ -181,6 +184,121 @@ condition. In the reference it is one layer about 14 times denser than the park'
 - Light shafts come from the fog volume being shadowed (by props and terrain, and on `ultra` by an optional caustics
   pattern; [`volumetrics.md`](volumetrics.md)); the reference has no caustics.
 
+## The Modern fog as built
+
+T-455 built the layer model, both per-fragment evaluators and the underwater medium. Where the build differs from the
+plan above, this section is the record.
+
+- **One model, two halves.** `createWorldFogModel` (`world-fog.ts`) keeps Classic's ramp and bands and gains `modern`
+  (`world-fog-modern.ts`): the map's seeded layer list, the `fog` levers' tuning, the underwater switch and the
+  uniforms. The fog feature (`features/fog.ts`) draws one or the other from the resolved Volumetrics level
+  (`world-fog-layers.ts` `fogSetupOf`): the graphics settings call `stack.setFog( fogSetupOf( params ) )` after the
+  frame backbone (`graphics-settings.ts`, `GraphicsTarget.setFog`).
+- **Classic untouched.** At `classic` nothing changes: the Classic node object, the band uniforms and every Classic
+  shader are today's. A level above `classic` installs the layer node as `scene.fogNode` and holds the Classic haze at
+  0 through its uniforms (`setClassicHaze`: the ramp's start out of reach, the bands' factors 0), so the consumers that
+  fog themselves in the encoded domain (interiors per vertex, the water's pass 6, terrain detail, the statics' cull and
+  the projected shadows' fade on the CPU) read 0 without a Classic shader changing. Back at `classic` the same node and
+  values return (`world-fog-modern.test.ts`, three rounds).
+- **Materials that fog themselves.** A material marks itself with `markModernFog( material, mark )` (in `userData`, which
+  three's material cache key ignores): `fog` (water, interiors, particles, smoke trails: `fog` turned on while the
+  layers draw), `sky` (the skybox and the sky's fog bans: the fog of their ray to the range `R`, all of it at and below the
+  horizon, easing to `skyAffect` at a ray height of `fog.horizonBlend`, `skyFogWeight`), `sky-backdrop` (the sky's backdrop: hidden in
+  Classic, drawn and fogged as `sky` while the layers draw), `classic-only` (hidden while the layers draw; unused). The
+  Modern sky of T-460 (`@pmndrs/sky`'s live mesh) is marked `sky` too. The feature traverses the scene once per level change; a material created later waits for the next change.
+- **Layers.** `world-fog-layers.ts` `FogLayer`, as "One layer" with two differences: the start is a hard step (the ramp
+  length is 0, so the closed form and the march agree on it), and the growth is linear. A falloff of 0 switches its side
+  off. The seed (`seedFogLook`): the distance layer in the mission's `fogColor` from its fog distance with the density
+  that leaves 1 % transmittance at the visible distance (the far plane stays hidden, as the Classic ramp's 1 does
+  there); one layer per live fog volume, floor and ceiling at its heights, density `1 / visibleDistance x percentage`,
+  edges soft over about half a metre (2 per metre; T-467: 0.25 veiled a bot standing just above a volume, as on
+  swamp), coloured by `fogColor`. The volumes' `fogVolumeColor` is not read: nothing the original
+  draws reads it (`world-fog-volumes.ts` `FOG_VOLUME_COLOUR_USED`, `bin:0x5e00f0`), which answers the `HYPOTHESIS` of
+  [`time-of-day-weather.md`](time-of-day-weather.md) 4.6. Seeds: world_1 one layer (its storm volume is at 0); swamp a
+  second layer 10 to 41 m; world_4 one at 190 to 197 m; metalworld_2 one at 0 to 20 m.
+- **Closed form.** Per layer the ray is cut at its floor and ceiling heights; each piece's height exponent is linear in
+  `r` and is integrated exactly with the growth term, using the second-order series below `|k L| = 0.05`, where the
+  closed form would cancel in float32 (`integrateLinearExp`). The in-scatter is each layer's colour weighted by its share
+  of the depth, times `1 - T`.
+- **March.** `fog.marchSteps` equal segments (lever, 4 to 16, default 12), every layer's extinction at the segment's
+  middle times the share of the segment past its start, Hillaire's per-segment integral. `high` and `ultra` resolve to
+  `fog.evaluator: volume`: the node reads the fog volume the volumetrics built (T-462, one `texture3D` per fragment,
+  the closed form outside the volume's frustum); with none built the feature draws the march and `describe()` reports
+  the fallback ([`volumetrics.md`](volumetrics.md#volumetrics-as-built-t-462)).
+- **Sun.** The in-scatter reads the scene lighting's `DirectionalLight` itself (`sun.color`, `sun.position`), so the
+  `sky` levers move the lobe with no copy. Henyey-Greenstein computed directly; no table. The lobe is zero-mean:
+  `ambient + sunTint x sunColour x sunWeight x ( phase( mu, g ) - 1 / ( 4 pi ) )`, never below 0, seed weight 0.25, so
+  the fog keeps the mission's `fogColor` on average and only glows toward the sun and dims away from it.
+- **Sky join (attempt 2).** The validator found a seam on swamp at `low` to `high`: the ground mist went pale lavender
+  while the sky above the horizon stayed dark grey-blue. Two causes: the added (not zero-mean) lobe of swamp's blue sun
+  (`Sun.color` 0.45 0.4 1 at elevation 170, `swamp.mis:55-57`) lifted the fog far above its `fogColor`, and the sky
+  took only `skyAffect` of the fog at the horizon while the bans kept the Classic colour. Now the box and the bans take
+  all of the fog along a ray at the horizon, so a far ground point and the sky just above it meet in one colour on every
+  map whatever the painted sky (`world-fog-layers.test.ts`, every seeded map, two suns), and the painted sky stays above
+  the blend. The fog's colour itself is the mission's: a multiplier from the sky state (T-460) scales `ambient` and the
+  lobe in `world-fog-modern.ts` `apply` without touching the join.
+- **Below the box (attempt 3).** The validator found a hard line at world_4's horizon at every level: the sky just
+  above (169, 92, 31) against (166, 86, 0) below. The original clears to the fog colour and draws a five-face box
+  clipped at the bans' lower limit (`sky.ts`; the clear `Sky::renderObject`, `sky.cc:619`), so below the bans the frame
+  is the clear colour, which three draws from `scene.background` and no fog node reaches. The sky now has a backdrop, a
+  sphere of the box's half size drawn first in the fog colour, hidden in Classic (`sky-backdrop`), so under the layers
+  that clear colour takes the same `c x T + L` of its ray as the bans above it and the far ground beside it. With
+  Clouds above `classic`, `@pmndrs/sky`'s ground half (73, 27, 0) drew under the horizon instead; marked `sky`, it takes
+  the same fog. Measured: `work/gaps/before` against `work/gaps/after`.
+- **Blending.** Opaque, normal and source-alpha custom blending `c x T + L`; premultiplied (`ONE, ONE_MINUS_SRC_ALPHA`, the water) `c x T + L x alpha`; additive `c x T`; multiplicative `( c - 1 ) x T + 1`,
+  read from the material when three builds its shader.
+- **Uniform group.** The layer uniforms are in three's render group. r187's `NodeMaterialObserver.needsRefresh` skips
+  the object-group upload of a material with no node properties (a plain `MeshBasicNodeMaterial`) once its properties
+  stop changing, and the scene's fog node is not the material's, so a lever write never reached such a material
+  (measured on the feature scene, T-455). The Classic fog's own uniforms are object-group uniforms and have the same
+  gap for such materials (not changed here).
+- **Underwater.** `createUnderwaterSync( host, medium )`: with the layers drawn, water's flat filter stage is not added
+  and the fog's list switches to the underwater medium on the frame the eye's liquid changes (no blend, so no frame
+  shows both: oracle 5); lava keeps its filter; Classic keeps the filter. The medium is the reference frame14486 layer
+  (density 0.015 per metre, ambient (0.014, 0.134, 0.231), sun tint (0.16, 0.35, 0.47) at weight 3, `g` 0.6, growth
+  written in metres, ceiling at the camera with falloff 0.01). The screen-edge wobble is not built.
+- **Not built (T-455 scope):** lightning in the fog, storm breathing and rain gain (T-465, weather), the water's
+  removal of the refracted segment's fog (no Modern water yet, T-461), the wobble, a blend across the surface.
+
+### Levers (the `fog` group, `sky-look.ts`)
+
+| Lever                               | Default | Drives                                                 |
+| ----------------------------------- | ------- | ------------------------------------------------------ |
+| `fog.densityScale`                  | 1       | every map layer's density                              |
+| `fog.sunWeightScale`                | 1       | every map layer's sun weight (seed 0.25)               |
+| `fog.anisotropy`                    | 0.6     | every map layer's `g`                                  |
+| `fog.ceiling`, `fog.ceilingFalloff` | 0, 0    | the distance layer's ceiling (0 falloff: height-free)  |
+| `fog.skyAffect`                     | 0.35    | the far fog over the skybox above the horizon band     |
+| `fog.horizonBlend`                  | 0.2     | the ray height over which the sky eases to `skyAffect` |
+| `fog.marchSteps`                    | 12      | the march's steps                                      |
+| `fog.underwaterDensityScale`        | 1       | the underwater medium's density                        |
+
+`fog.colour`, `fog.distanceScale` and `fog.visibleScale` move both models: the distance layer is reseeded from them.
+
+### Measured (T-455)
+
+The `fog` feature scene at 2560x1440 on the host (RTX 3070, adapter `nvidia/ampere`), pose `sightline`, levers
+`fog.distanceScale` 0.3, `fog.ceiling` 20, `fog.ceilingFalloff` 0.03 (world_1's one distance layer, 12 march steps),
+240 frames, the Inspector's scene pass (median; the means swing with the shared desktop):
+
+| Volumetrics | Scene pass p50 | On minus off (`classic`) | Frame check                                            |
+| ----------- | -------------- | ------------------------ | ------------------------------------------------------ |
+| `classic`   | 0.263 ms       | —                        | none (Classic)                                         |
+| `low`       | 0.265 ms       | +0.002 ms                | PASS: 8 probes, worst 1 level per channel from the CPU |
+| `medium`    | 0.419 ms       | +0.156 ms                | PASS: 8 probes, worst 1 level per channel from the CPU |
+
+Runs: `work/t-455/run3-<level>/` in the `modern-fog` worktree. The plan's 0.2 ms at 1080p for the march holds
+(+0.16 ms at 1.8 times the pixels). More layers cost proportionally more (`maxLayers`).
+
+
+**Marked parts built later (T-460 fix, 2026-11-20).** While the Modern fog draws, the fog feature also marks each object
+added to the scene (three.js `childadded`; a removed part stays recorded, its material may be shared, and Classic puts
+every recorded one back), so a part built after the
+fog level (the Modern sky, when a Clouds level comes after the Volumetrics one) is fogged as one built before it.
+Before, it waited for the next fog-level change, and the frame depended on the order the settings changed in. A test
+also pins that the sky backdrop is shown and fogged under the Modern fog and hidden again in Classic (the wave-B
+validator's mutation M6, which the frame oracle missed).
+
 ## Specification
 
 ### Where it lives
@@ -232,7 +350,8 @@ values.
 
 ### Code sketch: the closed-form evaluator for one layer
 
-Written against the installed r186 API; not run. The growth term and the second height falloff are left out; the
+Written against the r186 API before the build; the built code is `world-fog-layers-node.ts` ("The Modern fog as
+built"), which differs where noted there. The growth term and the second height falloff are left out; the
 march evaluator calls the same `layerSigma` per step instead.
 
 ```ts
@@ -367,3 +486,12 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    `fogVolume1` `15 10 41`; a garbage `fogVolumeColor` alpha changes nothing.
 8. **Classic untouched.** With Classic selected, `describe()` reports `fog.model: original`, and the fog unit tests
    (`world-fog.test.ts`) pass unchanged.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/world-fog-layers.ts` the layer model, the seed, the evaluators on numbers, the levels
+- `apps/game/src/render-kit/stack/world-fog-layers-node.ts` the layer uniforms and the scene fog node
+- `apps/game/src/render-kit/stack/world-fog-modern.ts` the Modern half of the fog model
+- `apps/game/src/render-kit/stack/features/fog.ts` drawing Classic's fog or the layers per level
+- `apps/game/src/render-kit/world/underwater-filter.ts` the underwater medium in place of the water filter
+- `apps/game/src/scenes/match/validation/features/fog.ts` the fog feature scene and its frame check

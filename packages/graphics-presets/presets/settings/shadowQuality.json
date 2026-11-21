@@ -1,0 +1,83 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": [
+    "classic",
+    "low",
+    "medium",
+    "high",
+    "ultra"
+  ],
+  "cite": {
+    "classic": "Baked lighting, no shadow maps, the Classic lights: docs/research/world-lighting.md T-093; docs/adr/0015-renderer-pipeline-seams.md Decision 5",
+    "high": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 3 cascades x 2048 0.104 GPU ms, contact (scale 0.5) 0.125 ms, pre-pass 0.158 ms; frame on-minus-classic +0.29 ms; T-463 local lights: light buffer 16 + 2 + 8, local-lights pass 0.032 GPU ms (feature:lights, docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)",
+    "low": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 1 cascade x 1024 shadow map 0.032 GPU ms; frame on-minus-classic +0.40 ms (vsync noise); T-463 local lights: pool of 4 + 2 static PointLights (scene pass includes their per-light cost; feature:lights overview frame 0.682 ms against classic 0.579, docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)",
+    "medium": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 2 cascades x 1024 0.051 GPU ms; frame on-minus-classic +0.25 ms (vsync noise); T-463 local lights: light buffer 8 + 2 + 4, local-lights pass 0.030 GPU ms, pre-pass 0.019 ms (feature:lights, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)",
+    "ultra": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 4 cascades x 2048 0.135 GPU ms, contact (scale 1) 0.446 ms, pre-pass 0.145 ms; frame on-minus-classic +0.75 ms; T-463 local lights: light buffer 32 + 2 + 16, local-lights pass 0.034 GPU ms (feature:lights, docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)"
+  },
+  "control": "dropdown",
+  "id": "shadowQuality",
+  "label": "Shadow quality",
+  "levels": {
+    "classic": {
+      "lighting.model": "baked",
+      "lights.maxLocal": null,
+      "lights.mode": "classic",
+      "shadows.cascades": 0,
+      "shadows.contactScale": null,
+      "shadows.distance": null,
+      "shadows.fade": false,
+      "shadows.filter": null,
+      "shadows.mapSize": null,
+      "shadows.terrainHorizon": false
+    },
+    "high": {
+      "lighting.model": "realtime",
+      "lights.maxLocal": 16,
+      "lights.mode": "buffer",
+      "shadows.cascades": 3,
+      "shadows.contactScale": 0.5,
+      "shadows.distance": 180,
+      "shadows.fade": true,
+      "shadows.filter": "pcf-wide",
+      "shadows.mapSize": 2048,
+      "shadows.terrainHorizon": true
+    },
+    "low": {
+      "lighting.model": "realtime",
+      "lights.maxLocal": 4,
+      "lights.mode": "pool",
+      "shadows.cascades": 1,
+      "shadows.contactScale": null,
+      "shadows.distance": 40,
+      "shadows.fade": false,
+      "shadows.filter": "pcf",
+      "shadows.mapSize": 1024,
+      "shadows.terrainHorizon": true
+    },
+    "medium": {
+      "lighting.model": "realtime",
+      "lights.maxLocal": 8,
+      "lights.mode": "buffer",
+      "shadows.cascades": 2,
+      "shadows.contactScale": null,
+      "shadows.distance": 80,
+      "shadows.fade": true,
+      "shadows.filter": "pcf",
+      "shadows.mapSize": 1024,
+      "shadows.terrainHorizon": true
+    },
+    "ultra": {
+      "lighting.model": "realtime",
+      "lights.maxLocal": 32,
+      "lights.mode": "buffer",
+      "shadows.cascades": 4,
+      "shadows.contactScale": 1,
+      "shadows.distance": 300,
+      "shadows.fade": true,
+      "shadows.filter": "pcss",
+      "shadows.mapSize": 2048,
+      "shadows.terrainHorizon": true
+    }
+  },
+  "page": "docs/modern-rendering/lighting-shadows.md"
+}

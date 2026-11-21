@@ -1,5 +1,7 @@
 // The page's one frame loop, on the renderer's animation loop. Each frame it calls exactly one function, the active
-// scene's `frame(info)`, with one reused `FrameInfo`; it measures frame metrics only while someone subscribes.
+// scene's `frame(info)`, with one reused `FrameInfo`; it measures frame metrics only while someone subscribes. An
+// optional frame cap (T-456, `frame-limiter.ts`) skips callbacks without moving the clock.
+import { createFrameLimiter } from './frame-limiter.ts';
 
 /** The active scene's per-frame function; it ends with its render stack's render call. */
 export type FrameFunction = (info: FrameInfo) => void;
@@ -40,6 +42,11 @@ export type Loop = {
   readonly onMetrics: (listener: FrameMetricsListener) => () => void;
   /** Sets the one function called per frame, or `null` to call nothing (before a scene activates). */
   readonly setActive: (frame: FrameFunction | null) => void;
+  /**
+   * Caps the delivered frame rate (`frame.limitFps` at `frame.targetFps`, T-456), or removes the cap with `null`. A
+   * skipped callback leaves the clock alone, so the simulation's tick rate and interpolation are unchanged.
+   */
+  readonly setFrameCap: (fps: null | number) => void;
   /** Schedules the loop and re-seeds the clock: the next frame reports a near-zero delta, not the whole pause. */
   readonly start: () => void;
   /**
@@ -97,6 +104,7 @@ export const createLoop = (options: LoopOptions): Loop => {
   let lastTimeMs = 0;
   let lastFrameAtMs = 0;
   let hasLastFrame = false;
+  const limiter = createFrameLimiter();
 
   /** Adds the frame's delta (already in its cell) to the elapsed time, calls the active frame and publishes metrics. */
   const deliver = () => {
@@ -131,6 +139,9 @@ export const createLoop = (options: LoopOptions): Loop => {
 
   /** The animation-loop callback: frame time to a delta in seconds. */
   const tick = (timeMs: number) => {
+    // spec: docs/modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456
+    if (!manualClock && !limiter.shouldDraw(timeMs)) return;
+
     const deltaMs = seeded && !manualClock ? timeMs - lastTimeMs : 0;
 
     lastTimeMs = timeMs;
@@ -148,6 +159,7 @@ export const createLoop = (options: LoopOptions): Loop => {
     running = true;
     seeded = false;
     hasLastFrame = false;
+    limiter.reset();
     schedule(tick);
   };
 
@@ -210,6 +222,10 @@ export const createLoop = (options: LoopOptions): Loop => {
       if (!disposed) {
         active = frame;
       }
+    },
+    /** Sets or removes the frame cap. */
+    setFrameCap: (fps) => {
+      limiter.set(fps);
     },
     start,
     step,

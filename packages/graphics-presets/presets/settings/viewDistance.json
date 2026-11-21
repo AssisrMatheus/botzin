@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "The mission's own visibleDistance (scale 1): docs/research/sky-water.md; bin:0x5cd630",
+    "high": "docs/modern-rendering/quality-tiers.md#texture-filtering-and-view-distance-as-built-t-465: the far plane, the haze's start and end and the sky group times the scale (apps/game/src/render-kit/stack/view-distance.ts)",
+    "low": "docs/modern-rendering/quality-tiers.md#texture-filtering-and-view-distance-as-built-t-465: the far plane, the haze's start and end and the sky group times the scale (apps/game/src/render-kit/stack/view-distance.ts)",
+    "medium": "docs/modern-rendering/quality-tiers.md#texture-filtering-and-view-distance-as-built-t-465: the far plane, the haze's start and end and the sky group times the scale (apps/game/src/render-kit/stack/view-distance.ts)",
+    "ultra": "docs/modern-rendering/quality-tiers.md#texture-filtering-and-view-distance-as-built-t-465: the far plane, the haze's start and end and the sky group times the scale (apps/game/src/render-kit/stack/view-distance.ts)"
+  },
+  "control": "slider",
+  "id": "viewDistance",
+  "label": "View distance",
+  "levels": {
+    "classic": {
+      "view.distanceScale": 1
+    },
+    "high": {
+      "view.distanceScale": 1.25
+    },
+    "low": {
+      "view.distanceScale": 0.75
+    },
+    "medium": {
+      "view.distanceScale": 1
+    },
+    "ultra": {
+      "view.distanceScale": 1.5
+    }
+  },
+  "page": "docs/modern-rendering/quality-tiers.md",
+  "range": {
+    "max": 2,
+    "min": 0.5,
+    "step": 0.05
+  }
+}

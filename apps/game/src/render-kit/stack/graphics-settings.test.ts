@@ -1,0 +1,319 @@
+import type { ReportEntry } from '@botzin/graphics-presets/resolve-settings';
+
+import { classic } from '@botzin/graphics-presets/preset';
+import { SETTINGS } from '@botzin/graphics-presets/settings';
+import { createRegistry } from '@botzin/levers/registry';
+import { describe, expect, test } from 'bun:test';
+
+import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
+import { cameraTaste } from '../../renderer/camera-taste.ts';
+import { bindGraphicsLevers, graphicsLevers } from './graphics-levers.ts';
+import {
+  createGraphicsSettings,
+  readDeviceFacts
+} from './graphics-settings.ts';
+
+/** A pipeline stand-in that records each feature switch. */
+const fakeTarget = () => {
+  const calls: unknown[] = [];
+
+  return {
+    calls,
+    /** Records the switch; refuses a bloom strength of 1.5 to test the rollback. */
+    setFeatures: (features: { readonly bloom?: { strength: number } }) => {
+      calls.push(features);
+
+      return features.bloom?.strength === 1.5
+        ? new Error('refused by the pipeline')
+        : undefined;
+    }
+  };
+};
+
+// spec: docs/modern-rendering/quality-tiers.md#levers
+describe('the graphics settings of a render stack', () => {
+  test('they start at classic: the Classic preset, nothing reported, nothing applied', () => {
+    const target = fakeTarget();
+    const settings = createGraphicsSettings({ target });
+
+    expect(settings.current().preset).toEqual(classic);
+    expect(settings.report()).toEqual([]);
+    expect(target.calls).toEqual([]);
+  });
+
+  test('bloom intensity is built: it reaches the pipeline, and back to classic removes it', () => {
+    const target = fakeTarget();
+    const settings = createGraphicsSettings({ target });
+
+    expect(settings.set('bloomIntensity', 0.8)).toEqual([]);
+    expect(target.calls.at(-1)).toEqual({
+      bloom: { radius: 0.5, strength: 0.8, threshold: 0 }
+    });
+    expect(settings.toJSON().id).toBe('modern');
+    expect(settings.set('bloomIntensity', 'classic')).toEqual([]);
+    expect(target.calls.at(-1)).toEqual({});
+    expect(settings.toJSON().id).toBe('classic');
+  });
+
+  test('a setting is accepted and kept (every setting is built since T-465); a refused value or switch changes nothing', () => {
+    const target = fakeTarget();
+    const settings = createGraphicsSettings({ target });
+
+    // Its probes give way to the baked sun (`gi-probes-need-realtime-sun`); no setting is left unbuilt to report.
+    const report = settings.set('giQuality', 'ultra');
+
+    expect(Array.isArray(report)).toBe(true);
+    expect(
+      (report as readonly { kind: string }[]).filter(
+        (entry) => entry.kind === 'not-built'
+      )
+    ).toEqual([]);
+    expect(settings.get('giQuality')).toBe('ultra');
+    expect(settings.set('giQuality', 'epic')).toBeInstanceOf(Error);
+    expect(settings.set('bloomIntensity', 1.5)).toBeInstanceOf(Error);
+    expect(settings.get('bloomIntensity')).toBe(0);
+    expect(settings.get('giQuality')).toBe('ultra');
+  });
+
+  // spec: docs/modern-rendering/clouds.md#the-ladder
+  test('clouds quality reaches the target as the level technique; classic as none (T-460)', () => {
+    const clouds: unknown[] = [];
+    const settings = createGraphicsSettings({
+      target: {
+        ...fakeTarget(),
+        /** Records the clouds the settings ask for. */
+        setClouds: (next: unknown) => {
+          clouds.push(next);
+
+          return undefined;
+        }
+      }
+    });
+
+    settings.set('cloudsQuality', 'low');
+    settings.set('cloudsQuality', 'medium');
+    settings.set('cloudsQuality', 'high');
+    settings.set('cloudsQuality', 'classic');
+    expect(clouds).toEqual([
+      {
+        cubeSize: 64,
+        kind: 'layer',
+        mapSize: 1024,
+        marchSteps: 0,
+        temporal: false,
+        volumeSize: 0
+      },
+      {
+        cubeSize: 128,
+        kind: 'layer-march',
+        mapSize: 1024,
+        marchSteps: 0,
+        temporal: false,
+        volumeSize: 0
+      },
+      {
+        cubeSize: 128,
+        kind: 'slab-map',
+        mapSize: 1024,
+        marchSteps: 48,
+        temporal: false,
+        volumeSize: 512
+      },
+      undefined
+    ]);
+  });
+
+  test('the device facts come from the backend; a missing backend has no compute', () => {
+    expect(
+      readDeviceFacts({
+        backend: { compatibilityMode: false, isWebGPUBackend: true }
+      })
+    ).toEqual({ compatibility: false, compute: true });
+    expect(readDeviceFacts({})).toEqual({
+      compatibility: false,
+      compute: false
+    });
+  });
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#levers
+describe('the graphics lever group and console commands', () => {
+  test('one lever per setting, graphics.<setting>, each defaulting to its classic value', () => {
+    expect(graphicsLevers.name).toBe('graphics');
+    expect(graphicsLevers.levers.map((lever) => lever.path)).toEqual(
+      SETTINGS.map((setting) => `graphics.${setting.id}`)
+    );
+    expect(graphicsLevers.defaults).toMatchObject({
+      bloomIntensity: 0,
+      cameraFov: 90,
+      dynamicResolution: false,
+      shadowQuality: 'classic'
+    });
+  });
+
+  test('the registry sets a setting through the group and rolls back a refused write', async () => {
+    const registry = createRegistry();
+    const settings = createGraphicsSettings({ target: fakeTarget() });
+    const unbind = bindGraphicsLevers({ bind: registry.bind }, settings);
+
+    expect(
+      await registry.commands.set('graphics.aoQuality', 'high')
+    ).toMatchObject({ ok: true });
+    expect(settings.get('aoQuality')).toBe('high');
+    expect(
+      await registry.commands.set('graphics.bloomIntensity', 1.5)
+    ).not.toMatchObject({ ok: true });
+    expect(settings.get('bloomIntensity')).toBe(0);
+
+    unbind();
+    registry.dispose();
+  });
+
+  test('the commands get, set, apply to all, export and report as plain data', () => {
+    const commands = createGraphicsCommands(
+      createGraphicsSettings({ target: fakeTarget() })
+    );
+
+    // GI high over Classic baked lighting: built since T-464, so its probes are reported adapted off by the rule.
+    expect(commands.set('giQuality', 'high')).toContainEqual(
+      // `objectContaining` is typed `any`; it matches one report entry.
+      expect.objectContaining({
+        kind: 'adapted',
+        param: 'gi.kind',
+        rule: 'gi-probes-need-realtime-sun'
+      }) as ReportEntry
+    );
+    expect(commands.params()['gi.kind']).toBeNull();
+    expect(commands.get('giQuality')).toBe('high');
+    expect(commands.set('giQuality', 'epic')).toHaveProperty('error');
+    expect(commands.get('nope')).toHaveProperty('error');
+    expect(JSON.parse(commands.export())).toMatchObject({
+      id: 'modern',
+      settings: { giQuality: 'high' }
+    });
+    expect(commands.applyToAll('classic')).toEqual([]);
+    expect(commands.preset()).toEqual(classic);
+    expect(commands.list()).toHaveLength(SETTINGS.length);
+    expect(commands.applyToAll('high')).not.toHaveProperty('error');
+    // Every setting's `high` is built now (T-462, T-465): a rule's adaptation is what the report lists, here the
+    // volumetric shadow map dropped with Shadow quality `classic` (`shafts-need-shadows`).
+    commands.set('shadowQuality', 'classic');
+    expect(commands.report().length).toBeGreaterThan(0);
+  });
+});
+
+// spec: docs/modern-rendering/lens-effects.md
+describe('the output and lens settings (T-457)', () => {
+  test('they reach the lens after the frame, write the camera taste, and a refused lens puts everything back', () => {
+    const order: string[] = [];
+    let refuse = false;
+    const target = {
+      /** Records the switch. */
+      setFeatures: () => {
+        order.push('features');
+
+        return undefined;
+      },
+      /** Records the frame. */
+      setFrame: () => {
+        order.push('frame');
+
+        return undefined;
+      },
+      /** Records the lens; refuses it on demand. */
+      setLens: (lens: unknown) => {
+        order.push(`lens ${JSON.stringify(lens)}`);
+
+        return refuse ? new Error('refused') : undefined;
+      }
+    };
+    const settings = createGraphicsSettings({ target });
+
+    expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
+    expect(
+      settings.setMany({
+        cameraFov: 100,
+        cameraShake: 0.5,
+        depthEffects: 'high'
+      })
+    ).toEqual([]);
+    expect(order.slice(0, 2)).toEqual(['features', 'frame']);
+    expect(order[2]).toContain('"kind":"bokeh"');
+    expect(cameraTaste).toEqual({ horizontalFov: 100, shakeScale: 0.5 });
+    expect(settings.lens().dof).toEqual({ kind: 'bokeh', scale: 0.5 });
+
+    refuse = true;
+    order.length = 0;
+    expect(settings.set('cameraFov', 70)).toBeInstanceOf(Error);
+    // The frame and the features go back to the kept choice; the camera keeps its applied value.
+    expect(order.slice(-2)).toEqual(['frame', 'features']);
+    expect(cameraTaste.horizontalFov).toBe(100);
+    expect(settings.get('cameraFov')).toBe(100);
+
+    refuse = false;
+    expect(settings.applyToAll('classic')).toEqual([]);
+    expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
+  });
+});
+
+// spec: docs/modern-rendering/quality-tiers.md#levers
+describe('the ordered settings steps (T-456 attempt 2)', () => {
+  test('a refused middle step puts the earlier steps back last-first and never runs the later ones', () => {
+    const order: string[] = [];
+    let refuse = false;
+    /** A target method that records its step's name and returns nothing. */
+    const record = (name: string) => () => {
+      order.push(name);
+
+      return undefined;
+    };
+    const capped: (null | number)[] = [];
+    const target = {
+      setFeatures: record('features'),
+      setFog: record('fog'),
+      setFrame: record('frame'),
+      setLens: record('lens'),
+      setResolve: record('resolve'),
+      /** The third step; refuses on demand. */
+      setShadows: () => {
+        order.push('shadows');
+
+        return refuse ? new Error('shadows refused') : undefined;
+      }
+    };
+    const settings = createGraphicsSettings({ target });
+
+    settings.attachFrameCap((fps) => capped.push(fps));
+    order.length = 0;
+    capped.length = 0;
+    refuse = true;
+    expect(
+      settings.setMany({ limitFps: true, shadowQuality: 'high' })
+    ).toBeInstanceOf(Error);
+    expect(order).toEqual([
+      'features',
+      'frame',
+      'shadows',
+      'frame',
+      'features'
+    ]);
+    // The frame cap is applied only after every step succeeded; the kept choice is unchanged.
+    expect(capped).toEqual([]);
+    expect(settings.get('limitFps')).toBe(false);
+
+    refuse = false;
+    order.length = 0;
+    expect(
+      settings.setMany({ limitFps: true, shadowQuality: 'high' })
+    ).not.toBeInstanceOf(Error);
+    expect(order).toEqual([
+      'features',
+      'frame',
+      'shadows',
+      'fog',
+      'resolve',
+      'lens'
+    ]);
+    expect(capped).toEqual([60]);
+  });
+});

@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "Classic renders at 100% of the capped backing store: docs/adr/0018-graphics-presets.md Decision 3 (Resolution)",
+    "high": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "low": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "medium": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it",
+    "ultra": "docs/modern-rendering/quality-tiers.md; proposal until its phase measures it"
+  },
+  "control": "slider",
+  "id": "targetResolution",
+  "label": "Target resolution",
+  "levels": {
+    "classic": {
+      "render.scale": 1
+    },
+    "high": {
+      "render.scale": 1
+    },
+    "low": {
+      "render.scale": 0.77
+    },
+    "medium": {
+      "render.scale": 0.87
+    },
+    "ultra": {
+      "render.scale": 1
+    }
+  },
+  "page": "docs/modern-rendering/dynamic-resolution.md",
+  "range": {
+    "max": 1,
+    "min": 0.5,
+    "step": 0.01
+  }
+}

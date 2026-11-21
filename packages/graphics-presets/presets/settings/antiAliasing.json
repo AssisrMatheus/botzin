@@ -1,0 +1,42 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "MSAA 4 in the scene pass, no AA stage: apps/game/src/engine/webgpu.ts antialias; packages/graphics-presets/presets/classic.json render.msaaSamples",
+    "high": "docs/modern-rendering/temporal-aa.md#as-built-t-456; measured on minus classic +0.32 ms p50 GPU frame (TAAU 0.28, RCAS 0.07, RTT 0.07; the scene pass without MSAA 0.06 against 0.17) in work/t-456/smoke2 (T-456, feature:resolve front pose, 2560x1440, RTX 3070; a light scene keeps the GPU at low clocks, so indicative)",
+    "low": "docs/modern-rendering/temporal-aa.md#as-built-t-456; measured on minus classic +1.34 ms p50 GPU frame (FSR 1 EASU 0.73, RCAS 0.22, scaled RTT 0.13; scene at 0.77) in work/t-456/smoke2 (T-456, feature:resolve front pose, 2560x1440, RTX 3070; a light scene keeps the GPU at low clocks, so indicative)",
+    "medium": "docs/modern-rendering/temporal-aa.md#as-built-t-456; measured on minus classic +1.21 ms p50 GPU frame (SMAA 0.55, FSR 1 EASU 0.37, RCAS 0.11, RTT 0.09; scene at 0.87) in work/t-456/smoke2 (T-456, feature:resolve front pose, 2560x1440, RTX 3070; a light scene keeps the GPU at low clocks, so indicative)",
+    "ultra": "docs/modern-rendering/temporal-aa.md#as-built-t-456; measured on minus classic +0.82 ms p50 GPU frame (TRAA 0.46, RCAS 0.15, RTT 0.15; scene without MSAA 0.11) in work/t-456/smoke2 (T-456, feature:resolve front pose, 2560x1440, RTX 3070; a light scene keeps the GPU at low clocks, so indicative)"
+  },
+  "control": "dropdown",
+  "id": "antiAliasing",
+  "label": "Anti-aliasing",
+  "levels": {
+    "classic": {
+      "aa.kind": null,
+      "aa.upscale": null,
+      "render.msaaSamples": 4
+    },
+    "high": {
+      "aa.kind": "taau",
+      "aa.upscale": null,
+      "render.msaaSamples": 0
+    },
+    "low": {
+      "aa.kind": null,
+      "aa.upscale": "fsr1",
+      "render.msaaSamples": 4
+    },
+    "medium": {
+      "aa.kind": "smaa",
+      "aa.upscale": "fsr1",
+      "render.msaaSamples": 4
+    },
+    "ultra": {
+      "aa.kind": "traa",
+      "aa.upscale": null,
+      "render.msaaSamples": 0
+    }
+  },
+  "page": "docs/modern-rendering/temporal-aa.md"
+}

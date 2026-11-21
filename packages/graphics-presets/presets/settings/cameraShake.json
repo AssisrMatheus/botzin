@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "The original camera shake at scale 1: apps/game/src/scenes/match/data/effects-params.ts shakeScale",
+    "high": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 1; scales the first-person explosion shake, no GPU cost",
+    "low": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 1; scales the first-person explosion shake, no GPU cost",
+    "medium": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 1; scales the first-person explosion shake, no GPU cost",
+    "ultra": "docs/modern-rendering/quality-tiers.md (taste setting: one Modern default at every level); 1; scales the first-person explosion shake, no GPU cost"
+  },
+  "control": "slider",
+  "id": "cameraShake",
+  "label": "Camera shake",
+  "levels": {
+    "classic": {
+      "camera.shakeScale": 1
+    },
+    "high": {
+      "camera.shakeScale": 1
+    },
+    "low": {
+      "camera.shakeScale": 1
+    },
+    "medium": {
+      "camera.shakeScale": 1
+    },
+    "ultra": {
+      "camera.shakeScale": 1
+    }
+  },
+  "page": "docs/modern-rendering/frame.md",
+  "range": {
+    "max": 1,
+    "min": 0,
+    "step": 0.05
+  }
+}

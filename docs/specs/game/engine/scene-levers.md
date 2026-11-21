@@ -40,6 +40,21 @@ contract, the registry and the console commands are on the levers page.
   reload is a debug action; no check reads the panel after one). Today the match also binds the render-kit groups it
   drives (`skyBans`, `skyClouds`, `bloom`, `tone`, `grade`, `missionAreaWall`) because it still owns the pipeline; they
   move to the engine's list when an engine-owned stack exists.
+- **The `graphics` group (ADR 0050, T-451).** `withLevers` also binds `graphics` (`render-kit/stack/graphics-levers.ts`,
+  `bindGraphicsLevers`) over the world's settings (`MatchWorld.graphics`), on the same scope's disposer; it is not in
+  `MATCH_LEVER_GROUPS` because it binds a per-match object, not a module record. The debug seam builds
+  `window.botzin.graphics` (`debug/graphics-commands.ts`) and the definition exposes it as `graphics` at `create` and
+  once more on the scene's first frame: the page builds `window.botzin` from its own key list after the load resolves
+  (`shell/Game.tsx`, out of the milestone's scope), so a seam exposed at `create` alone would be missing on the first
+  load (T-450, "Questions").
+
+- **The validation scenes' groups (T-452).** The kitchen sink and the feature scenes
+  ([`scenes/validation.md`](../scenes/validation.md#render-levers)) bind, at their `activate`, the render-side `sky`,
+  `fog` and `weather` groups (`render-kit/stack/sky-look.ts`, `bindSkyLookLevers`) and the sink its own `sink` group,
+  on the scope's disposer like the match's; unbinding resets their values and applies the mission's look again. The
+  match binds none of them; it only reads `sky.cloudCover` and `sky.cloudSpeed`, whose defaults draw the original.
+  `matchSceneOf` also exposes the `perf` probe and every seam a body names (`seams`), and re-exposes them on the first
+  frame, as it does `graphics`.
 
 ## Covers
 

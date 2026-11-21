@@ -109,7 +109,7 @@ export const selectShapeLevelFrom = (
 };
 
 /** The DTS detail size of a converted visual node, or nothing for any other node. */
-const detailSizeOf = (node: Object3D) => {
+export const detailSizeOf = (node: Object3D) => {
   const { dtsDetailSize, role } = node.userData as Record<string, unknown>;
 
   return role === 'visual' && typeof dtsDetailSize === 'number'

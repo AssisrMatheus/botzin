@@ -763,9 +763,10 @@ more foggy vibe etc." The mood comes from **the original's data, enhanced, not i
   Stock Torque never uses it: the server sends only the red, green and blue (`unpackUpdate`, `sky.cc:364-366`), and
   the band list replaces the alpha with distance times factor (`sceneState.cc:853-861`). The port reads the RGB only
   and ignores the alpha. An RGB outside 0 to 1 (world_1's and iceland's `128`) is not a colour; the port then uses
-  `fogColor` (proposal; those volumes are storm volumes at percentage 0 and draw nothing anyway). Whether the
-  original's renderer tints the scene with a volume's RGB, rather than `fogColor` alone, is `HYPOTHESIS`; M-20 checks
-  it in the binary before the deadcolony haze takes the volume's colour.
+  `fogColor` (proposal; those volumes are storm volumes at percentage 0 and draw nothing anyway). Answered
+  (T-455): the original never reads a volume's RGB for drawing (`world-fog-volumes.ts` `FOG_VOLUME_COLOUR_USED`,
+  `bin:0x5e00f0`, `bin:0x5df920`, `bin:0x5cd890`), so the seeded volume layers take `fogColor`
+  ([`fog.md`](fog.md#the-modern-fog-as-built)).
 - **Volumetrics add the richness** (High, Ultra, the fog volume; `volumetrics.md`): the swamp's mist layer carries
   the volume's drifting 3D noise (`layers[k].noise`), drifting with the eased gameplay wind (section 6); light shafts
   through it come from the volumetric shadow map as on every map. Low and Medium draw the same layers without noise.
@@ -792,6 +793,84 @@ uniform writes per frame (breathing) or at load (the gains), and they never feed
 
 **Photosensitivity.** The fog glow is part of each flash's lit area and is counted with it (section 4.5); with
 "Reduce flashing" on, the fog term is capped with the other full-screen terms (section 4.4).
+
+### Particles and weather as built (T-465)
+
+Particle quality is one feature on the pipeline (`features/particles/particles.ts`), stepped once a frame at the
+pipeline's top level before `pipeline.render()` (its compute, its light submissions, its uniforms). Nothing renders
+from inside the scene pass: the weather's screen stage only samples the pre-pass the pipeline draws once a frame.
+`classic` builds nothing and touches no material. Above it:
+
+| Part | `low` | `medium` | `high` | `ultra` | How |
+| --- | --- | --- | --- | --- | --- |
+| Particle layers lit | yes | yes | yes | yes | Inverse-alpha layers times `( ambient + sun x litSunShare ) / reference`, the reference taken at the mission's light when the level is built, so the mission's frame keeps the original's look and a lever-moved sun darkens or tints them |
+| Soft particles | no | 1 m | 1.5 m | 2 m | Every marked layer's alpha times `clamp( ( scene z - particle z ) / d )` against the pre-pass depth (derived at 0.5) |
+| Fogged | yes | yes | yes | yes | T-455's mark, unchanged |
+| Bloom input | as built by T-463 | | | | Emitting particle layers (`emits`) and the sparks reach MRT `emissive` through T-463's emissive output (`markEmittedColour`); no second path |
+| Extra GPU particles | 0 | 512 a layer | 1,024 a layer | 1,024 a layer | Sparks over every additive layer: a 1D compute (workgroup 64) ages a fixed pool, respawns a dead slot at a hashed live record of the layer with a hashed launch velocity, and moves it under gravity; one instanced draw, round, velocity-stretched, additive (`embers.ts`) |
+| Rain (iceland) | 3,000 streaks | 8,000 streaks | 20,000 streaks + splashes | 40,000 streaks + far sheet + splashes | Below |
+| Wet ground | — | yes | yes | yes | Weather stage, below |
+| Puddles | — | — | `screen` (sky) | `screen` (sky) | Weather stage, below |
+| Rain fog gain | yes | yes | yes | yes | The Modern fog's layer density times `1 + rainFogGain` while Modern rain draws (every layer, not only the lowest: the layer fog has no per-layer gain yet) |
+| Ripple stamps | — | 32 | 64 | 64 | Uniform in the 40 m box (`pipeline.liquids.stamp`) where the water has a ripple field; the match's water splashes (`effects/splash.ts`, projectiles crossing and bots entering) stamp too, through `features/liquids/ripple-events.ts` |
+| Lightning (swamp, deadcolony) | lift | lift + map 128 + 2 lights | lift + map 256 + 2 lights | lift + map 512 + 2 lights | Below |
+
+**Rain.** The streaks are the map's own `Precipitation` rule (`HeavyRain`: speeds, masses, wind, drop size) moved by
+the stock rule's compute (`scenes/match/world/precipitation.ts`) with the level's count in a 40 m box; the scene builds
+them through `RainHost.setMode` and hides the Classic drops while they draw. A streak is a thin soft quad along the
+fall, as long as the drop's motion over 1/60 s and `rainWidth` of the drop size wide **but never wider than about one
+pixel** (`0.6 x distance x pixelAngle`), and it fades out nearer than 3 m, so a near drop reads as a thin line and never
+as a broad grey quad. `low` is the same with 3,000 drops. The composite (three camera-facing sheets of procedural
+streaks at 6, 16 and 40 m, depth-tested by the hardware) is now only Ultra's far sheet and the `compute-unusable`
+fallback. Splashes are a stateless instanced pool: each slot lives `splashMS` (250 ms) and is reborn at a hashed screen
+point on the pre-pass depth (a `textureLoad`), only on a surface facing up and inside the box, and is **kept with
+probability `( d / 40 )^2 / max( cos, 0.15 )`**, its ground footprint relative to the box's edge, so the rings are spread
+evenly per square metre of ground and the near ground is not crowded.
+
+**The weather stage** (`weather-stage.ts`): one full-screen pass in the `scene` slot after the scene stage, over the
+pre-pass depth and normal. Wet ground darkens an upward surface's colour toward `wetAlbedo` (0.7) by `wetness`
+(Lagarde's wet albedo, read as one factor for the port's mixed materials). Puddles: flat ground (normal y above 0.95)
+under a world-space value noise (cells of 6 m, so puddles stay put) above `1 - puddleCoverage` becomes still water,
+F0 0.02 by Schlick over the sky cube in the reflected ray (`skyCube` when the Modern clouds publish one, else the
+horizon colour); no screen march is built for puddles, so `screen` and `sky` draw the same. The flash map's light is
+added in the same pass.
+
+**Lightning.** `renderer/lightning.ts` notes every strike it begins with its end point (`flash-events.ts`); the envelope
+is `flashEnvelope` of 4.4 with three strokes at times hashed from the strike's index within 0.25 s (`HYPOTHESIS`: the
+spread of the bolts' `renderTime`s, not their draws). Per frame, at the pipeline's top level:
+
+- the lift `flashGain x envelope` raises the ambient light's intensity, the lit particles and the rain (every level);
+- the **flash lights** (`weather.flashLights`, 2): each live strike is submitted to the T-463 local-light sink as a
+  `lightning` light 150 m above its end point with a 2 km reach and intensity `envelope x flashLightIntensity`, into the
+  two slots T-463 reserves (`LIGHTNING_SLOTS`), so it lights the ground through the light buffer at Shadow quality
+  `medium` and up (`flash-lights-need-light-buffer` turns them off without it);
+- the **flash map** (`flash-map.ts`, 128, 256, 512 by level): a half-float map over a 2 km window centred on the camera,
+  `sum of I_k x r0^2 / ( d^2 + r0^2 )` over at most 4 strikes, one compute pass a texel while a flash is live (and once
+  after, to clear); the weather stage lights the ground with it (`flashMapGain` times the surface's colour) and the
+  sky where the view ray meets the cloud deck at 300 m (`skyGain`). The page's cloud-map attenuation is not applied (the
+  Modern clouds do not expose their map), and the map is not read inside the clouds' own shader; the
+  `flash-map-needs-modern-clouds` rule still turns it off over the Classic sky, as the table says;
+- the flash in the fog volume is not built (there is no fog volume yet).
+
+**Reduce flashing** (`particles.reduceFlashing`, off by default, D10): each strike becomes one smooth half-sine pulse
+of 0.4 s, and the lift (with the map and the lights, scaled alike) is capped at 0.08; strikes stay 12 s apart, so the
+rate stays far below three a second. **`particles.holdStrike`** (dev): holds the latest strike at its envelope's peak
+(30 ms in) until released, so a capture catches the flash.
+
+**GPU skinning.** Nothing on the CPU is left to move to the GPU for the Modern path: the bots are rigid DTS node
+hierarchies (one `Object3D` per node, the pose composed per node by `animation/thread-pose.ts`, a few dozen matrices a
+bot, as the original's `TSShapeInstance` does), so their vertices are never skinned on the CPU; the one skinned shape
+(world_3's whale, a `SkinnedMesh`) is skinned in the vertex shader by three.js. MRT velocity covers both by r187 code
+reading: rigid nodes through `VelocityNode`'s previous model matrix per object (`VelocityNode.js:113-115`), skinned
+meshes through `positionPrevious` and the skeleton's previous bone matrices (`Skinning.js:164-183`, `:274-276`).
+Particles, rain and sparks place their vertices in `positionNode` and have no velocity (`temporal-aa.md`, "Things
+without velocity"). Not measured on a frame yet.
+
+**Levers** (`particles` group, `particle-params.ts`): `emberGravity`, `emberLife`, `emberSize`, `emberSpeed`,
+`flashGain`, `flashLightIntensity`, `flashMapGain`, `holdStrike`, `litSunShare`, `puddleCoverage`, `rainFogGain`,
+`rainOpacity`, `rainWidth`, `reduceFlashing`, `softDistance`, `strikeNow` (starts one flash envelope) and `wetness`.
+Scene: `?feature=particles` (`&map=iceland` for its rain; `e2e/modern.ts --scenes feature:particles@iceland`); the
+thunderstorm sink (`sink:swamp`) strikes through its `strike` lever.
 
 ## 5. Cloud shadows
 
@@ -994,3 +1073,14 @@ Also, outside these pages: `packages/game-schema` (`SkySetting`, `MatchState.sky
 (`MatchSetup.sky`), `docs/architecture/levers.md` (the `sky` and `weather` groups as simulation debug commands), and
 ADR 0024 (the frame layout version) are touched by M-19; `compute-and-threads.md`'s job table gains the sky SH
 reduction, the rain simulation and the flash map; `references.md` gains this page's research note and ADR 0025.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/particles/particle-params.ts` Particle quality as data, the envelope, the `particles` levers (T-465)
+- `apps/game/src/render-kit/stack/features/particles/particles.ts` the Modern particle path and weather feature (T-465)
+- `apps/game/src/render-kit/stack/features/particles/particle-mark.ts` the particle layers' mark (T-465)
+- `apps/game/src/render-kit/stack/features/particles/embers.ts` the extra GPU particles (T-465)
+- `apps/game/src/render-kit/stack/features/particles/rain.ts` the rain composite and splashes (T-465)
+- `apps/game/src/render-kit/stack/features/particles/flash-events.ts` the strikes the flash follows (T-465)
+- `apps/game/src/render-kit/stack/features/particles/flash-map.ts` the lightning flash map (T-465)
+- `apps/game/src/render-kit/stack/features/particles/weather-stage.ts` wet ground, puddles and the flash's light (T-465)

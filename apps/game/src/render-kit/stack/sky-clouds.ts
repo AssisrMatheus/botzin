@@ -38,6 +38,7 @@ import {
   packCloudLayer,
   stepCloudScrollTo
 } from './sky-cloud-rules.ts';
+import { skyLookParams } from './sky-look.ts';
 
 /** What one layer is built from. */
 export type CloudLayerOptions = {
@@ -80,6 +81,8 @@ export const createCloudLayer = ({
   /** The cell data's vec4 at `index`. */
   const cell = (index: Node<'int'>) => cells.element(index);
   const scroll = createCloudScroll();
+  /** The layer's speed times `sky.cloudSpeed`, rewritten in place per draw (no allocation on the frame path). */
+  const scaledSpeed: [number, number] = [speed[0], speed[1]];
   const offset = uniform(new Vector2());
   /** 1 while the layer draws (`smCloudsOn` and the layer limit), else 0. */
   const enabled = uniform(1);
@@ -213,7 +216,11 @@ export const createCloudLayer = ({
 
   /** One draw of the layer at `time.seconds` (times 1000): scrolls it (`Cloud::updateCoord`), in place. */
   const step = (time: { readonly seconds: number }) => {
-    stepCloudScrollTo(scroll, speed, time);
+    // spec: docs/specs/game/scenes/validation.md#render-levers
+    // The `sky.cloudSpeed` lever scales the scroll; its default 1 leaves the original's speed bit for bit (T-452).
+    scaledSpeed[0] = speed[0] * skyLookParams.cloudSpeed;
+    scaledSpeed[1] = speed[1] * skyLookParams.cloudSpeed;
+    stepCloudScrollTo(scroll, scaledSpeed, time);
     // Field stores: `set(x, y)` boxes its doubles when not inlined (T-340).
     offset.value.x = scroll.x;
     offset.value.y = scroll.y;

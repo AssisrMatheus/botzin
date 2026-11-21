@@ -87,7 +87,7 @@ const filesOf = (map: string) => {
   return {
     content: CONTENT,
     mapEnvironment,
-    terrainData: { heights: new Uint16Array(4) }
+    terrainData: { alphaMaps: [], heights: new Uint16Array(4), materials: [] }
   } as never as SimFiles;
 };
 
@@ -121,7 +121,12 @@ const rig = (events: Events, failing?: Failing) => {
 
       return 'none' as const;
     },
-    objects: [new Object3D()]
+    /** Fake: the liquid blocks (T-461). */
+    liquids: [],
+    objects: [new Object3D()],
+    /** Fake: the reflection parts (T-459). */
+    reflections: { sky: [], surfaces: [] },
+    tuning: { sky: { layers: { box: true, clouds: true } } }
   };
   /** Fake: group. */
   const group = (name: string) => {
@@ -196,9 +201,17 @@ const rig = (events: Events, failing?: Failing) => {
 
       return {
         fog: {
+          /** Fake: the fog colour, linear (T-458: the ambient's horizon). */
+          colorLinear: { b: 0.5, g: 0.5, r: 0.5 },
           /** Fake: hazeInto. */
-          hazeInto: () => undefined
+          hazeInto: () => undefined,
+          modern: {
+            /** Fake: setSubmerged. */
+            setSubmerged: () => undefined
+          }
         },
+        /** Fake: fogModel (Classic). */
+        fogModel: () => 'original',
         lighting: {
           objects: [group('light')],
           /** Fake: register. */
@@ -206,13 +219,41 @@ const rig = (events: Events, failing?: Failing) => {
           sunDirection: [0, 0, 1]
         },
         pipeline: {
+          /** Fake: the liquids feature (T-461); attaching returns its detach. */
+          liquids: {
+            /** Fake: attach, returning its detach. */
+            attach: () => () => undefined
+          },
+          /** Fake: the local lights' static emitters (T-463). */
+          localLights: {
+            /** Fake: setStatics. */
+            setStatics: () => undefined
+          },
+          /** Fake: the particle feature (T-465); attaching the rain returns its detach. */
+          particles: {
+            /** Fake: attachRain, returning its detach. */
+            attachRain: () => () => undefined,
+            /** Fake: attachStorm, returning its detach. */
+            attachStorm: () => () => undefined
+          },
+          /** Fake: the reflection feature (T-459); attaching returns its detach. */
+          reflections: {
+            /** Fake: attach, returning its detach. */
+            attach: () => () => undefined
+          },
           /** Fake: setFeatures. */
           setFeatures: (next: unknown) => {
             features.push(next);
 
             return refuse.setFeatures;
-          }
-        }
+          },
+          /** Fake: setSkyHost (T-460). */
+          setSkyHost: () => undefined,
+          /** Fake: setStaticWorld (T-458). */
+          setStaticWorld: () => undefined
+        },
+        /** Fake: scaleWithView (T-465), returning its detach. */
+        scaleWithView: () => () => undefined
       };
     },
     /** Fake: loadBotModel. */

@@ -1,6 +1,7 @@
 # Real-time lighting and shadows
 
-> **Status:** Planned
+> **Status:** Partly built: the sun's cascaded shadows, their filters and contact shadows (T-454, "Sun shadows as
+> built"). The static sun shadow is T-458; local lights are T-463.
 
 The sun as a real-time shadow-casting light, short-lived local lights for shots and explosions, and the shadow
 techniques for each: cascaded shadow maps, filtering, static sun shadow (the former terrain horizon shadow), screen-space contact shadows.
@@ -13,7 +14,10 @@ Rasterised only; no ray tracing. Ambient and bounced light are on
 lumel under them, with shadows off (ADR 0018 Decision 2.2, `research/world-lighting.md`). Modern sets
 `lighting.model: "realtime"`: the same one sun (ADR 0015 Decision 5: one `DirectionalLight`, from the simulation's sky
 state, `MatchState.sky`, absent by default: the mission's own `Sun`) casts shadows, and the baked term is switched off
-through the same lighting object so no pixel is darkened twice. The light's colour is anchored to the mission: the
+through the same lighting object so no pixel is darkened twice. The model without shadows is built (T-453,
+[`frame.md`](frame.md#the-frame-backbone-as-built), "The real-time lighting model"): `lighting.setModel` swaps every
+lit material kind to three.js's lights with a Lambert model and turns the baked term off; the shadows phase adds the
+shadow maps to the same light. The light's colour is anchored to the mission: the
 mission's `Sun.color` at the mission's sun, as Classic, and `missionSunColour x T( 0, mu ) / T( 0, mu0 )` for a sun
 moved by a sky-state change, or a stylised moonlight below -6 degrees. No light of the sky library enters the scene
 (its sun, moon and ambient helpers each add one, and a changed light set rebuilds materials; ADR 0025 R5)
@@ -85,17 +89,17 @@ cascades, 20/60/180 m, 5% blend, 5 taps, normal offset) are the starting values 
 into depth ranges; each range gets its own orthographic shadow map from the sun, so near surfaces get many texels
 and far ones few; the receiving fragment picks the map for its view depth.
 
-| Step                     | Rule                                                                                                                                                   | r186                                                         |
+| Step                     | Rule                                                                                                                                                   | r187                                                         |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| Split distances          | The practical scheme: a blend of logarithmic and uniform splits, `C_i = w x n (f/n)^(i/m) + (1 - w) x ( n + (f - n) i/m )`, `w` 0.5 (`zhang-pssm-gg3`) | `mode: 'practical'` (`three-csm` `CSMShadowNode.js:220-280`) |
+| Split distances          | The practical scheme: a blend of logarithmic and uniform splits, `C_i = w x n (f/n)^(i/m) + (1 - w) x ( n + (f - n) i/m )`, `w` 0.5 (`zhang-pssm-gg3`) | `mode: 'practical'` (`three-csm` `CSMShadowNode.js:213-282`) |
 | Range                    | `shadows.distance`: cascades cover the camera's near plane to this distance, not to the far plane                                                      | `maxFar` (`CSMShadowNode.js:81, 216`)                        |
 | Stable under rotation    | Fit each cascade to a square from the sub-frustum's longest diagonal, so its size does not change as the camera turns (`mjp-shadows`)                  | Done (`CSMShadowNode.js`, inventory 7.7)                     |
 | Stable under translation | Snap the cascade's centre to whole shadow texels, so edges do not crawl as the camera moves (`msdn-shadow-techniques`)                                 | Done (`CSMShadowNode.js:567-568`)                            |
 | Caster range             | Pull the shadow camera back far enough to include casters outside the view (`lightMargin`)                                                             | `lightMargin`, default 200 (`CSMShadowNode.js:97, 566`)      |
-| Blend band               | Cross-fade to the next cascade over a band at each split, so the resolution step is not a visible line (`msdn-csm`)                                    | `csm.fade = true` (`CSMShadowNode.js:112, 402-445`)          |
-| Camera changes           | The app calls `updateFrustums()` when the camera's projection or the settings change                                                                   | Required (`CSMShadowNode.js:359-369`)                        |
+| Blend band               | Cross-fade to the next cascade over a band at each split, so the resolution step is not a visible line (`msdn-csm`)                                    | `csm.fade = true` (`CSMShadowNode.js:112, 377-451`)          |
+| Camera changes           | The app calls `updateFrustums()` when the camera's projection or the settings change                                                                   | Required (`CSMShadowNode.js:362-369`)                        |
 
-`CSMShadowNode` is chosen over r186's newer `SunLight` because `SunLight` is fixed at two cascades (`three-sun-light`,
+`CSMShadowNode` is chosen over r187's newer `SunLight` (`examples/jsm/lights/SunLight.js`) because `SunLight` is fixed at two cascades (`three-sun-light`,
 `SunLightShadow.js:44`) and the tiers need one to four. Both render the scene once per cascade.
 
 **Cost model.** Each cascade is one more submission of the shadow-casting draw list. The GPU side is small (the
@@ -148,11 +152,11 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
 
 ### 3. Filtering
 
-| `shadows.filter` | What it is                                                                                                                                                                                        | Cost per shaded fragment        | Needs                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------ |
-| `pcf`            | r186's `PCFShadowMap`: 5 comparison taps on a Vogel disc, rotated per pixel by interleaved gradient noise, each tap a hardware 2x2 comparison (`three-shadow-filter` `ShadowFilterNode.js:34-82`) | 5 taps                          | Nothing                                          |
-| `pcf-wide`       | A 9-tap bilinear comparison kernel covering 6x6 texels with Gaussian-like weights (`castano-witness`), through `shadow.filterNode`                                                                | 9 taps                          | The port writes the filter node                  |
-| `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size                                                | 8 to 12 search + 16 filter taps | The temporal family, to average the rotated taps |
+| `shadows.filter` | What it is                                                                                                                                                                                                                                                             | Cost per shaded fragment         | Needs                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
+| `pcf`            | 24 hardware 2x2 comparison taps (16 before the T-450 fix wave) on a fixed Vogel disc of the cascade's radius (no per-pixel rotation, T-454 attempt 3; r187's own 5-tap rotated `PCFShadowMap`, `three-shadow-filter` `ShadowFilterNode.js:72-108`, drew a static dither), through `shadow.filterNode` | 16 taps                          | The port writes the filter node      |
+| `pcf-wide`       | The same fixed disc with 32 taps, for the wider radii of 2048 maps (the first 3x3 grid, `castano-witness`, stair-stepped at 17 texels)                                                                                                                                 | 32 taps                          | The port writes the filter node      |
+| `pcss`           | Contact hardening (`fernando-pcss`): search for blockers, estimate the penumbra from receiver and blocker depth, filter with a kernel of that size, all on fixed discs                                                                                                 | 24 search loads + 32 filter taps | Nothing (no rotated taps to average) |
 
 - `shadows.softness` is the disc radius in **world units**, converted per cascade to texels, so the penumbra has
   the same width on both sides of a cascade split (`mjp-shadows`: match kernel width in world space).
@@ -160,7 +164,7 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
   `( receiverDepth - blockerDepth ) x sunAngularSize` in world units. `sunAngularSize` is a look value; the real
   sun's 0.53 degrees gives hard shadows, and the reference's are much softer.
 - **Bias.** Slope-scaled depth bias plus a normal offset (`shadow.normalBias`, world units,
-  `three-light-shadow` `LightShadow.js:74`), scaled per cascade by its texel size. r186 multiplies `bias` by the
+  `three-light-shadow` `LightShadow.js:74`), scaled per cascade by its texel size. r187 multiplies `bias` by the
   cascade index plus one (`CSMShadowNode.js:176`). Values are found with levers on the steepest terrain and the
   thinnest prop, not copied from another engine.
 - **Android.** three.js disables hardware comparison sampling on Android and takes a manual-compare path
@@ -180,6 +184,8 @@ ground, which a cascade's bias and resolution erase (`bend-sss-blog`).
 - `high` and `ultra` only. It reads the pre-pass depth, so it shares the pre-pass with AO.
 
 ### 5. Local lights
+
+Built by T-463: see "Local lights as built (T-463)" below, where the build differs from this design.
 
 **Sources.** Presentation events from the simulation's frame: a shot's muzzle flash, a projectile in flight, an
 explosion, a burning field item. Each maps to a light's position, colour, radius and a short intensity curve. The
@@ -236,7 +242,8 @@ volume documents trails from short-lived lights ([`volumetrics.md`](volumetrics.
 
 ### Code sketch
 
-Written against the installed r186 API; not run.
+Written against the r186 API before T-454 and not run; the sun shadow and contact shadow parts are superseded by the
+built code ("Sun shadows as built" below). The light pool and light buffer parts are T-463's.
 
 ```ts
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
@@ -381,24 +388,235 @@ of the light buffer come from `three/webgpu` and `three/tsl`; those imports are 
 writes `normalView` unpacked in [`frame.md`](frame.md)'s sketch; if it is written packed, as the reference does,
 `unpackRGBToNormal` applies.
 
+## Sun shadows as built
+
+Built by T-454. Nothing below exists at Shadow quality `classic`: the pipeline's `setShadows` receives `undefined`
+(`sun-shadow-params.ts` `sunShadowParamsOf`: the lighting model is baked or the level has no cascade), so the Classic
+description, resources, renderer flags and sun stay as they were. Above `classic` the graphics controller applies it
+after the frame backbone, in the same transaction (`graphics-settings.ts`), because contact shadows read the pre-pass
+the frame builds.
+
+**Cascades.** r187 `CSMShadowNode` (practical splits, `w` 0.5; stabilised under rotation and translation by the node)
+on the scene's one sun, through `sun.shadow.shadowNode`, subclassed in `sun-shadows.ts` (`SunCascades`) for what the
+port needs: the view camera is given (r187 takes the first builder's camera, which could be a reflection's), each
+cascade's shadow camera depth range, depth bias, normal offset and filter radius are set in metres from the `shadows`
+levers (`cascadeValues`: far = `lightMargin` + 1.5 x the cascade's side; bias = `depthBias` over that range; normal
+offset = `normalBias` texels; radius = `softness` metres in texels, at least `MIN_FILTER_TEXELS` = 2.5: T-454 wave-B fix and T-450 fix wave,
+below), the frustums are refitted when the
+view camera's projection changes (16 compares a frame), and `dispose` also frees the cascades' own shadow nodes (r187
+does not). `cascades`, `mapSize`, `fade` and `filter` rebuild; `distance` and the contact scale are live. The cascades
+follow the sun the `sky` levers move (`setSunLight` moves the light; the node reads its direction every frame).
+
+**Replacing a level.** three.js keeps a light's shadow node inside the light's own light node until the light's
+`dispose` event (r187 `AnalyticLightNode.js:101-107` `disposeShadow`); that event also bumps the light node's version,
+which is part of every lit material's light cache key (`LightsNode.js:166-170`), so every lit material rebuilds. The
+feature therefore detaches a replaced cascade set by clearing `shadowNode` and dispatching `dispose` on the sun; the
+old shadow maps and contact target are freed after the next frame (ADR 0018 Decision 5).
+
+**Casters and receivers** are the roots registered with `createSceneLighting().register`: the terrain, statics,
+interiors and scene objects cast and receive; bots and items cast and receive; projectiles cast; the foliage casts
+(alpha-tested: r187's shadow pass copies the caster's `alphaTest` and multiplies its map's alpha in, `Renderer.js:3680-3770`).
+The terrain casts into the cascades because the static sun shadow is not built (`terrainCastsInCascades`,
+`STATIC_SUN_SHADOW_BUILT`): T-458 sets it, and the terrain then leaves the cascades on levels that ask for it. Water,
+particles and the sky neither cast nor receive (unlit). A mesh flagged `userData.shadowless` (`scene-lighting.ts` `SHADOWLESS`)
+never casts or receives under any root: the sun flare, whose material reads the frame (`viewportSharedTexture`); in a
+shadow pass three.js still evaluates a caster's colour for its alpha, so the flare copied a shadow map into the shared
+frame texture every frame, a `copyFramebufferToTexture` format error and a white frame at Volumetrics `high` with Shadow
+quality `low` (T-450 fix wave, the final validator's ranked defect 1).
+
+**Filters.** Every filter samples one fixed Vogel disc (`sqrt( ( i + 0.5 ) / n )` out at `i` golden angles), the same
+rotation for every pixel and every frame (T-454 attempt 3). `pcf` is 24 hardware 2x2 comparisons on that disc of the
+cascade's radius, `pcf-wide` 32. `pcss` loads the raw depth at 24 taps on the disc of the largest penumbra (24 texels: a
+smaller search left a hard saw-tooth where it stopped finding the caster but the filter disc did not)
+(`textureLoad` needs no sampler, so the comparison sampler stays), averages the blockers nearer the sun than the receiver,
+sizes the penumbra `( receiver - blocker ) x depth range x tan( sunAngularSize )` in metres, then filters with 32
+hardware comparisons on that disc (1 to 24 texels). Why no per-pixel rotation: the first two attempts rotated the disc
+by interleaved gradient noise (r187 `PCFShadowFilter`'s way, `ShadowFilterNode.js:72-108`), which drew a fixed dither
+over every penumbra (5 or 16 taps over up to 24 texels) that no temporal resolve averages, because the noise is the
+same every frame (metalworld_2, `work/gaps/before`); and `pcf-wide`'s 3x3 grid spaced by the radius drew the edge as
+three steps at 17 texels. With a fixed disc each tap adds a copy of the edge already smoothed over one texel by the
+comparison, and with about one tap per texel of diameter the copies merge into one ramp: simulated on a straight edge,
+at most 2.5 % of the shadow's depth off a smooth ramp for 16 taps at 2 to 6 texels (`low`, `medium`) and 1.1 % for 32
+taps at 17 to 24 texels (`high`, `ultra`), against a 1/16 = 6 % step per pixel with the rotated disc. r187 `LightShadow.copy` does not copy `filterNode`, so the filter is
+set on each cascade's own shadow after the node clones them (`SunCascades._init`). The renderer's shadow type stays
+`PCFShadowMap` (linear comparison filtering).
+
+**The two-texel floor (T-454 wave-B fix).** The radius was floored at one texel. A coarse cascade's texel can be wider
+than the softness: `medium`'s second cascade spans 187 m over 1024 texels (0.18 m, against `softness` 0.12 m), and a low
+sun stretches each texel along the ground by `1 / sin( elevation )`, so a one-texel disc left the shadow map's texel
+steps on the edge: the `gi` scene's block shadow seen from above was saw-toothed in steps of about 1 m. A sweep of the
+radius on that view (`work/t-450/fix-a/shadowgi-sweep-sheet.png`) drew teeth at 1 and 1.3 texels and one ramp at 2 and
+2.6, so the floor is 2 texels (`sun-shadow-params.ts` `MIN_FILTER_TEXELS`); `softness` still rules wherever it spans
+more, and 16 taps still give one tap per texel of diameter.
+
+**The saw-tooth at `medium`, second pass (T-450 fix wave).** The final validator still saw teeth on the same view with
+GI `high` (`work/t-450/validator-final/crops-7-8.png`). Two causes, found by elimination on the `gi` scene's `bleed`
+pose (`work/t-450/fix-a/w3-item4-bleed-sheet.png`, `w3-item4-taps-zoom.png`): (1) the static sun shadow (half a terrain
+square per texel, one or two metres) entered under the `min` from 80 % of the cascades' reach and drew its own texels
+over the cascades' edge, the large teeth; it now fades in only across the cascades' end, 95 % to 110 % of
+`shadows.distance` (`ambient.ts` `staticSunNode`, `AmbientSetup.staticSunNear`); (2) the residue of the cascade's texel
+steps at 16 taps on a 2-texel disc, the fine teeth; `pcf` now takes 24 taps and the floor is 2.5 texels, one smooth
+ramp on that view.
+
+**The grain check (T-454 wave-B fix).** The `shadows` scene's `check()` measures the column shadow's side edge from the
+`near` pose with the ambient off (`sky.ambientIntensity` 0, so the penumbra spans the whole range), read back at the
+drawing buffer's size: over the pixels between the inside and outside probes whose luma lies in the penumbra band (15 %
+of the range in from each end), the mean distance of a pixel from the mean of its four neighbours, over the range
+(`shadows-layout.ts` `edgeGrain`). A ramp is near 0; the rotated disc's fixed dither is several percent. It fails above
+2 % (`GRAIN_MAX`, set before the first run), so restoring the per-pixel rotation (the validator's mutation M2) fails.
+
+**Contact shadows** (`high`, `ultra`; `contact-shadows.ts`): a pass at the level's scale (0.5, 1) over the pre-pass
+depth, reusing r187 `SSSNode`'s target, quad and once-a-frame render with its own march: r187's steps once per screen
+pixel (cost grows with the ray's screen length; 0.96 ms at 2560x1440 in the `shadows` scene) and starts on the surface,
+which on ground seen at a grazing angle marks false hits (grain over the whole ground in T-454's first frames). The
+port's march takes 12 fixed view-space steps of `contactDistance` metres in all, starts off the surface, and counts a
+hit only when the depth in front of the ray exceeds `contactBias` x view distance + 5 mm and is under
+`contactThickness`. Its result multiplies the sun's shadow only, through the `lighting` seam's `getShadow` hook (slot
+`shadow`, id `contact-shadows`; the rule of r187 `builtinShadowContext`, `ContextNode.js:228-241`), and fades to 1
+between 60 % and 100 % of `contactFade` metres from the eye. The pass draws once per frame from `pipeline.render`, before the frame's
+graph (`beforeFrame`), and materials read its target as a plain texture: drawn from a material (r187's `SSSNode`
+texture node), it and the pre-pass it reads ran nested in the scene pass, re-rendered the same scene and camera's render
+list mid-iteration, and broke world_4 at `ultra` (T-454 attempt 2). `pipeline.render` also puts the render target back
+if a frame throws, so one failed frame cannot leave every later one drawing into the scene pass's target.
+
+**Levers** (`shadows`, bound with `graphics` where the pipeline has a sun shadow, development and debug builds only):
+`softness`, `normalBias`, `depthBias`, `lightMargin`, `sunAngularSize`, `contactDistance`, `contactThickness`,
+`contactBias`, `contactFade`; defaults and citations in `sun-shadow-params.ts`.
+
+**Static sun shadow (built by T-458).** Section 2 against the static BVH: two texels per terrain square, 8 rays by
+default (`ambient.staticSunRays`) toward a Vogel spiral on a 1 degree sun disc (`ambient.staticSunDisc`), a ground
+facing away from the sun 0, one `f32` per texel in display, target and previous storage buffers, rebaked through the
+scheduler on each `Sun` change and blended (entry 11 of [`lighting-rebakes.md`](lighting-rebakes.md#ambient-as-built-t-458)).
+It enters the sun's shadow through the `lighting` seam's `getShadow` as `min( cascade x contact, colour x static )`,
+faded out over `ambient.staticSunFade` metres above the ground; `getShadow` now chains (`lighting-contributions.ts`),
+so the contact shadows and the static term compose in slot then add order. It is built with the sky ambient
+([`global-illumination.md`](global-illumination.md#ambient-as-built-t-458)): Shadow quality's `shadows.terrainHorizon`
+with GI quality above `classic`. Beyond the last cascade r187's `CSMShadowNode` leaves a receiver lit (`CSMShadowNode.js:473-488`: 1 unless a cascade covers it), so there the
+static term is the only sun shadow: far terrain, interiors and statics shadow the ground from the bake already.
+`STATIC_SUN_SHADOW_BUILT` stays `false`; in the code it only feeds `describe()` (`terrainCastsInCascades` switches no
+caster), and flipping it to take the terrain out of the cascades must wait for three things: (1) the terrain's caster
+role following the static term's readiness (the BVH is packed some 0.2 s after the level applies, and with GI quality
+`classic` there is no static term at all, so a fixed role would leave hills without shadow), which means a role
+change in `scene-lighting.ts` and T-454's caster registration; (2) the near field: the static term's texels are 1 m
+(2 per terrain square) against a cascade's centimetres, so a hill's own shadow edge near the camera coarsens; (3) the
+cascade time it saves, measured on world_1 at each level. T-466 decides with those numbers.
+
+**Decided in T-466 (2026-11-21): not flipped.** The change is not contained and has no need behind it. (1) The caster
+role would follow the static term's readiness through `scene-lighting.ts` and T-454's caster registration, a new
+lifecycle on the shadow path. (2) The near field coarsens: a hill's own shadow edge near the camera would come from
+1 m texels instead of the cascades', a look change the owner reviews before it ships. (3) The frame has the headroom
+the saving would buy: at every setting's highest level the GPU frame is 6.6 to 10.0 ms p50 against the 12.5 to 14.3 ms
+target (`work/t-450/validator-wave-b.md`), and the terrain's share of the cascade draws was never isolated. It is
+reopened by a measured cascade cost on world_1 that the frame needs back, with a near-field look check beside it.
+
+**Not built here.** Cascade caching (section 1, "Caching"), the screen-space shadow mask (roadmap ADR E), local
+lights and their pool (section 5, T-463: `lights.*` of the level files stay unread). The Classic projected bot shadow
+is untouched at `classic`; in the real-time model it is not drawn on the terrain (the lit terrain material has no
+projected term, T-453) but is still drawn on interiors with a lightmap atlas, so a bot over such an interior has both
+shadows there (`HYPOTHESIS` that this shows: not checked on a map).
+
+### Measured (T-454)
+
+Narrow real-GPU smoke, `feature:shadows` on world_1's sun lowered 10 degrees (`sky.elevationOffset` -10, elevation
+15), 2560x1440, `nvidia/ampere` (RTX 3070), 240 frames at the `overview` pose, Inspector GPU timings
+(`work/t-454/perf-summary.log`; logs `work/t-454/<level>.log`). The frame means are vsync-capped at 60 fps with the GPU
+mostly idle, so whole-frame on-minus-off differences are noise-level; the shadow-specific rows are the cost:
+
+| Level     | Shadow maps (GPU ms, sum) | Contact (GPU ms)                  | Frame mean, on minus `classic` | `near` probe in/out | `overview` probe in/out           |
+| --------- | ------------------------- | --------------------------------- | ------------------------------ | ------------------- | --------------------------------- |
+| `classic` | none                      | none                              | 0 (1.230 ms)                   | 55.2 / 55.2 = 1.000 | 55.1 / 55.1 = 1.000               |
+| `low`     | 1 x 1024: 0.032           | none                              | +0.40                          | 75.9 / 97.6 = 0.777 | 96.7 / 96.7 = 1.000 (beyond 40 m) |
+| `medium`  | 2 x 1024: 0.051           | none                              | +0.25                          | 0.777               | 75.9 / 96.7 = 0.785               |
+| `high`    | 3 x 2048: 0.104           | 0.125 (scale 0.5); pre-pass 0.158 | +0.29                          | 0.777               | 0.785                             |
+| `ultra`   | 4 x 2048: 0.135           | 0.446 (scale 1); pre-pass 0.145   | +0.75                          | 0.777               | 0.785                             |
+
+The contact term, isolated (`ultra` against `ultra` with `shadows.contactFade` 5, `contact` pose): 99.95 % of pixels
+within 2 LSB; the differing ones are at the bot's feet, its arm and torso creases and the column's base
+(`work/t-454/contact-diff.png`, viewed). r187's own `SSSNode` march measured 0.96 ms at `ultra` and drew grain over the
+whole ground (`work/t-454/try-ultra*`, first attempt), which the port's march replaced.
+
+## Local lights as built (T-463)
+
+Decisions in [ADR 0055](../adr/0055-modern-local-lights.md). Section 5 above is the design; where the build differs,
+this section is what the code does.
+
+- **Levels** (`shadowQuality.json` `lights.mode`, `lights.maxLocal`): `classic` builds nothing and the producers keep the
+  Classic lights; `low` a fixed pool of `PointLight`s (4 events plus the static share) on three.js's per-light path, not
+  `DynamicLighting`; `medium`, `high`, `ultra` the light buffer with 8, 16, 32 event slots, two strike slots and the
+  static share (`localLights.staticShare`, 0.5 of `maxLocal`).
+- **One falloff on both paths:** r187 `getDistanceAttenuation` (`LightUtils.js:13-25`) with the datablock radius as the
+  cutoff and `localLights.decay` (1, the stock GL linear term); the reference's `r0` window is not used. The colour is
+  the datablock's times `localLights.gain` (pi). `pool.ts` `distanceAttenuation` mirrors the function for the tests.
+- **The steal rule** (`pool.ts` `selectLights`), recomputed every frame from the scene lighting's submission sink:
+  strike flashes only in their two reserved slots, then explosion over projectile over item (the dimmest of a kind
+  first), then the static emitters in their own budget, the best by intensity, radius and distance to the eye.
+- **The light buffer is drawn by the pipeline before it renders**, outside every pass (`pipeline.ts` frame:
+  `localLights.frame()`, then `localLights.draw(renderer)`, then `pipeline.render()`); the scene pass's opaque lit
+  materials read the drawn `rgba16float` target (`localLights.bufferScale` 0.5 of the drawing buffer) as a plain texture
+  through the `lighting` seam's `getGI` (slot `gi`, r187 `NodeMaterial.js:1034-1044`), so AO scales it as it scales
+  the sky ambient (`PhongLightingModel.js:87-93`). The draw reads the pre-pass depth and normal; the pre-pass is drawn
+  once a frame for it (Inspector: `pre-pass` one call per frame at every buffer level).
+- **Why not a node drawn from the scene pass** (the first build, an `updateBefore` node read through `passTexture`, as
+  r187 `SSSNode` draws): drawn from inside the scene pass's render, the draw ran under the scene pass's merged
+  `lighting` context (`PassNode.js:933` sets `renderer.contextNode`; `RendererUtils.js:14-75` does not save or reset
+  it). The buffer's own `MeshBasicNodeMaterial` is lit (`MeshBasicNodeMaterial.js:53` `lights = true`), so it called
+  the buffer's `getGI` and bound its own target while drawing into it; WebGPU refused that command buffer every frame
+  (`[Texture "local-lights"] usage (TextureBinding|RenderAttachment) includes writable usage and another usage in the
+same synchronization scope`), the buffer stayed black and no event light reached the frame at `medium` until a graph
+  rebuild changed the compile order. Proven on the real GPU (T-463, `work/t-463/fix/`): with the context swapped for
+  an empty one the lights show two frames after they appear (`b-medium-explosion-first.png`) and the console has no
+  error; with the swap removed and nothing else changed, 97 validation errors and no light
+  (`control-b-medium-explosion-first.png`). The swap then failed on `world_4`, whose static emitters made the buffer
+  draw every frame: the nested draw pulled the pre-pass and the sun's cascades into the scene pass's render, the final
+  output quad was then drawn into a pass target (`output-msaa`) while sampling it, and the frame went black (a WebGPU
+  trace of the failing pass, `work/t-463/fix/`). Drawing the buffer at the top level removes both: no error on
+  `world_4` at four poses (`w4-after-*.png`).
+- **Static emitters** (`static-emitters.ts`, placed once per map in `scenes/match/world.ts`): the lava blocks whose
+  decision row feeds the local lights get one light per 32 m cell whose centre has the surface above the terrain, 2 m
+  over the surface, cutoff 1.5 cells, intensity 1 and the lava's glow colour; the terrain layers whose row feeds them
+  (`world_4`'s hot rock) one per cell the layer covers at least half, at that cover times their glowing share over the
+  lava's (0.0099 against 0.0260, both recomputed from the textures by the test). `world_4`: 1,584 lava lights and 25
+  hot rock lights; the selection scans them every frame for the level's static budget. The `lights` scene places its own
+  four over its lava patch.
+- **Transparents** (particles, water) take no local light; the light buffer is published as the frame input
+  `localLights` and the static emitters as `pipeline.localLights.statics()` for probe GI and the fog volume.
+
+### Measured (T-463)
+
+Real GPU (`nvidia/ampere`, RTX 3070), 2560x1440, `feature:lights` `overview` pose, Bloom intensity 1, 240 frames, the
+Inspector's per-pass GPU timings (`work/t-463/mixes3/feature-lights/perf.<level>.json`); the host was in use, so frame
+means move by a few hundredths of a millisecond between runs:
+
+| Shadow quality | Frame GPU mean (ms) | `scene` | `local-lights` | `pre-pass` |
+| -------------- | ------------------- | ------- | -------------- | ---------- |
+| `classic`      | 0.579               | 0.361   | none           | none       |
+| `low`          | 0.682               | 0.413   | none (pool)    | none       |
+| `medium`       | 0.718               | 0.378   | 0.030          | 0.019      |
+| `high`         | 0.799               | 0.358   | 0.032          | 0.050      |
+| `ultra`        | 1.061               | 0.441   | 0.034          | 0.059      |
+
+The `lights` scene's frame check (`work/t-463/check-medium3/`, `check-ultra3/`): the buffer against the falloff maths at
+seven ground distances, the pool against the buffer at the same probes, the emissive attachment over the lava, the
+smoke and the ground: `pass: true` at `medium` and `ultra`.
+
 ## Parameters
 
-| Parameter                | Meaning                                                                                 | Range                       | Apply                                       |
-| ------------------------ | --------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------- |
-| `lighting.model`         | `baked` (Classic) or `realtime`                                                         | enum (exists in the schema) | `rebuild`                                   |
-| `shadows.cascades`       | Number of sun cascades; 0 is off                                                        | 0 to 4                      | `rebuild`                                   |
-| `shadows.mapSize`        | Texels per cascade side                                                                 | 512, 1024, 1536, 2048, 4096 | `rebuild` (targets)                         |
-| `shadows.distance`       | Far end of the cascades, metres                                                         | 30 to 600                   | `live`                                      |
-| `shadows.fade`           | Cross-fade between cascades                                                             | boolean                     | `rebuild`                                   |
-| `shadows.filter`         | `pcf`, `pcf-wide`, `pcss`                                                               | enum                        | `rebuild`                                   |
-| `shadows.softness`       | Penumbra radius, world units                                                            | 0 to 0.5                    | `live`                                      |
-| `shadows.sunAngularSize` | For `pcss`, degrees                                                                     | 0.5 to 6                    | `live`                                      |
-| `shadows.terrainHorizon` | The static sun shadow texture (key name kept)                                           | boolean                     | `rebuild`                                   |
-| `shadows.staticSunRays`  | Rays per texel toward the sun's disc                                                    | 1 to 32                     | `rebake` (Sun)                              |
-| `shadows.contact`        | Contact shadows: `off`, or `{ scale, maxDistance }`                                     | scale 0.5 to 1              | `rebuild` for on/off and scale, else `live` |
-| `lights.maxLocal`        | Size of the local light pool                                                            | 0 to 64                     | `rebuild` (pool and array sizes)            |
-| `lights.mode`            | `pool` (batched lights in materials) or `buffer` (the light buffer, needs the pre-pass) | enum                        | `rebuild`                                   |
-| `lights.shadowedLocal`   | One shadow-casting local light (measured option)                                        | `off`, 256, 512             | `rebuild`                                   |
+| Parameter                | Meaning                                                                                            | Range                       | Apply                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------- |
+| `lighting.model`         | `baked` (Classic) or `realtime` (built, T-453: [`frame.md`](frame.md#the-frame-backbone-as-built)) | enum (exists in the schema) | `rebuild`                                   |
+| `shadows.cascades`       | Number of sun cascades; 0 is off                                                                   | 0 to 4                      | `rebuild`                                   |
+| `shadows.mapSize`        | Texels per cascade side                                                                            | 512, 1024, 1536, 2048, 4096 | `rebuild` (targets)                         |
+| `shadows.distance`       | Far end of the cascades, metres                                                                    | 30 to 600                   | `live`                                      |
+| `shadows.fade`           | Cross-fade between cascades                                                                        | boolean                     | `rebuild`                                   |
+| `shadows.filter`         | `pcf`, `pcf-wide`, `pcss`                                                                          | enum                        | `rebuild`                                   |
+| `shadows.softness`       | Penumbra radius, world units                                                                       | 0 to 0.5                    | `live`                                      |
+| `shadows.sunAngularSize` | For `pcss`, degrees                                                                                | 0.5 to 6                    | `live`                                      |
+| `shadows.terrainHorizon` | The static sun shadow texture (key name kept)                                                      | boolean                     | `rebuild`                                   |
+| `shadows.staticSunRays`  | Rays per texel toward the sun's disc                                                               | 1 to 32                     | `rebake` (Sun)                              |
+| `shadows.contact`        | Contact shadows: `off`, or `{ scale, maxDistance }`                                                | scale 0.5 to 1              | `rebuild` for on/off and scale, else `live` |
+| `lights.maxLocal`        | Size of the local light pool                                                                       | 0 to 64                     | `rebuild` (pool and array sizes)            |
+| `lights.mode`            | `pool` (batched lights in materials) or `buffer` (the light buffer, needs the pre-pass)            | enum                        | `rebuild`                                   |
+| `lights.shadowedLocal`   | One shadow-casting local light (measured option)                                                   | `off`, 256, 512             | `rebuild`                                   |
 
 The existing schema's `lighting.shadows: off | { mapSize, cascades }` (ADR 0018 Decision 1) grows into the
 `shadows` group above; the names are settled in the task that extends the schema.
@@ -423,11 +641,13 @@ Budget share (proposal, [`frame.md`](frame.md)): shadow maps and their sampling 
   Decision 5). The lighting feature removes the baked term in the same transaction that turns shadows on.
 - **Peter-panning and acne** come from bias. Normal offset fixes acne on slopes at the cost of a slightly shifted
   shadow (`mjp-shadows`); contact shadows hide the shift where it shows.
-- **Shimmer** when cascades are not stabilised. r186's node does both stabilisations; a custom fit must keep them.
+- **Shimmer** when cascades are not stabilised. r187's node does both stabilisations; a custom fit must keep them.
 - **Cascade seams.** Filter kernels sized in texels change width at a split. Size them in world units.
 - **Alpha-tested casters.** Foliage needs its alpha test in the shadow pass or trees cast solid quads. The shadow
-  material is the renderer's override (`three-shadow` `ShadowNode.js:641-658`); cut-outs go through the material's
-  `castShadowNode` or alpha test, and the first shadow task checks a tree's shadow by eye.
+  material is the renderer's override (r187 `ShadowBaseNode.js:27-45`, applied in `Renderer.js:3925-3975`, which
+  copies the caster's `alphaTest`, `positionNode` and side and multiplies the map's and colour node's alpha in,
+  `Renderer.js:3680-3770`); cut-outs go through the material's `castShadowNode` or alpha test. T-454 checks it by eye on
+  the `shadows` feature scene's checker screen.
 - **Skinned bots** must cast the shadow of their current pose; the shadow pass uses the same skinning.
 - **The pre-pass and the shadow pass both multiply draw calls.** With pre-pass, four cascades and a planar
   reflection, the opaque list is submitted seven times. Instancing and batching of static props are a prerequisite
@@ -452,3 +672,24 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 5. **No recompile on a shot.** Firing and exploding 20 times in an agent-browser run leaves `renderer.info.memory`
    `programs` unchanged.
 6. **Pool steal rule** as a pure test.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/sun-shadow-params.ts` what a level asks for, the rebuild rule, the
+  `shadows` levers and the per-cascade values
+- `apps/game/src/render-kit/stack/features/sun-shadows.ts` the cascades, the filters and the contact contribution
+- `apps/game/src/render-kit/stack/features/contact-shadows.ts` the contact shadow march
+- `apps/game/src/render-kit/stack/pipeline.ts` `setShadows`, `shadowTuning`, `setShadowTuning`
+- `apps/game/src/render-kit/stack/graphics-settings.ts` applying the sun shadow after the frame
+- `apps/game/src/scenes/match/validation/features/shadows.ts` the feature scene
+- `apps/game/src/scenes/match/validation/features/shadows-layout.ts` its layout and probes
+- `apps/game/src/render-kit/stack/features/ambient-bakes.ts` the static sun shadow bake and its blend (T-458)
+- `apps/game/src/render-kit/stack/lighting-contributions.ts` chaining `getShadow` (T-458)
+- `apps/game/src/render-kit/stack/features/local-lights/pool.ts` the sink, the steal rule, the packing and the falloff
+- `apps/game/src/render-kit/stack/features/local-lights/params.ts` a level's local lights, the slot budget and the
+  `localLights` levers
+- `apps/game/src/render-kit/stack/features/local-lights/local-lights.ts` the pool, the light buffer and its draw
+- `apps/game/src/render-kit/stack/features/local-lights/static-emitters.ts` the map's static emitters
+- `apps/game/src/render-kit/stack/pipeline.ts` `setLocalLights` and the light buffer's draw in the frame
+- `apps/game/src/scenes/match/world.ts` placing the map's static emitters
+- `apps/game/src/scenes/match/validation/features/lights.ts` the `lights` feature scene and its frame check

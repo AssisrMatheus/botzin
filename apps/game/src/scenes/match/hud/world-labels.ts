@@ -13,6 +13,8 @@ import {
   SRGBColorSpace
 } from 'three/webgpu';
 
+import { markScreenAnchored } from '../../../render-kit/stack/features/hud-velocity.ts';
+
 /** Label look, in CSS pixels; each is multiplied by the pixel ratio when drawn. */
 const LOOK = {
   fontPx: 14,
@@ -82,16 +84,17 @@ export const createWorldLabels = () => {
     remove(id);
 
     const drawn = drawLabel(text, dpr);
-    const sprite = new Sprite(
-      new SpriteNodeMaterial({
-        depthTest: false,
-        map: drawn.texture,
-        sizeAttenuation: false,
-        transparent: true
-      })
-    );
+    const material = new SpriteNodeMaterial({
+      depthTest: false,
+      map: drawn.texture,
+      sizeAttenuation: false,
+      transparent: true
+    });
+    const sprite = new Sprite(material);
 
     sprite.material.colorNode = materialColor;
+    // A billboard: no motion in the velocity attachment, so motion blur leaves the tag sharp (T-457).
+    markScreenAnchored(material);
     sprite.renderOrder = 1000;
     sprite.visible = visible;
     anchor.add(sprite);

@@ -114,6 +114,22 @@ pub fn decode_png(bytes: &[u8]) -> Result<Frame, CompareError> {
     })
 }
 
+/// Decodes a PNG or JPEG (format guessed from the bytes) to RGB, alpha dropped (`look`, T-467: the reference sheets
+/// are JPEG).
+///
+/// # Errors
+/// [`CompareError::Decode`] when the bytes are no image the decoder reads.
+pub fn decode_image(bytes: &[u8]) -> Result<Frame, CompareError> {
+    let image = image::load_from_memory(bytes)
+        .map_err(|e| CompareError::Decode(e.to_string()))?
+        .to_rgb8();
+    Ok(Frame {
+        width: image.width(),
+        height: image.height(),
+        rgb: image.into_raw(),
+    })
+}
+
 /// Encodes a frame as a PNG.
 ///
 /// # Errors
@@ -1004,13 +1020,123 @@ pub fn side_by_side(frames: &[&Frame]) -> Frame {
     out
 }
 
+/// The tonal measures of one rectangle of a frame (`look`, T-467): how dark its darks go, how bright its brights,
+/// how saturated and how contrasty locally. They compare a port frame's look with a reference frame's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LookStats {
+    /// The rectangle, clipped to the frame.
+    pub rect: Rect,
+    /// Pixels in it.
+    pub count: u32,
+    /// Rec. 601 luma (0..=255) at the 1st, 5th, 50th, 95th and 99th percentiles.
+    pub percentiles: [u8; 5],
+    /// Mean luma.
+    pub mean: f64,
+    /// Mean HSV saturation, `(max - min) / max` per pixel (0 for black), 0..=1.
+    pub saturation: f64,
+    /// Local contrast: the mean over the rectangle's whole 8x8 blocks of the luma standard deviation inside each.
+    pub local_contrast: f64,
+    /// Share of pixels with luma below 32: how much of the frame reaches near black.
+    pub dark_share: f64,
+}
+
+/// Side of the blocks the local contrast is measured over.
+const LOOK_BLOCK: u32 = 8;
+
+/// The percentile `p` (0..=100) of a 256-bin histogram holding `count` values.
+fn histogram_percentile(histogram: &[u32; 256], count: u32, p: u32) -> u8 {
+    let target = (u64::from(count) * u64::from(p)).div_ceil(100).max(1);
+    let mut seen = 0_u64;
+    for (value, &n) in (0_u8..=255).zip(histogram.iter()) {
+        seen += u64::from(n);
+        if seen >= target {
+            return value;
+        }
+    }
+    255
+}
+
+/// Tonal measures of `rect` in `frame` ([`LookStats`]).
+///
+/// # Errors
+/// [`CompareError::Outside`] when the rectangle covers no pixel of the frame.
+pub fn look(frame: &Frame, rect: Rect) -> Result<LookStats, CompareError> {
+    let x1 = rect.x.saturating_add(rect.w).min(frame.width);
+    let y1 = rect.y.saturating_add(rect.h).min(frame.height);
+    if rect.x >= x1 || rect.y >= y1 {
+        return Err(CompareError::Outside(rect, frame.width, frame.height));
+    }
+    let mut histogram = [0_u32; 256];
+    let mut sum_luma = 0.0;
+    let mut sum_saturation = 0.0;
+    let mut dark = 0_u32;
+    for y in rect.y..y1 {
+        for x in rect.x..x1 {
+            let p = frame.pixel(x, y);
+            let l = luma(p);
+            if let Some(bin) = histogram.get_mut(usize_of(l)) {
+                *bin += 1;
+            }
+            sum_luma += f64::from(l);
+            dark += u32::from(l < 32);
+            let high = p.iter().copied().max().unwrap_or(0);
+            let low = p.iter().copied().min().unwrap_or(0);
+            if high > 0 {
+                sum_saturation += f64::from(high - low) / f64::from(high);
+            }
+        }
+    }
+    let mut sum_block = 0.0;
+    let mut blocks = 0_u32;
+    let mut by = rect.y;
+    while by + LOOK_BLOCK <= y1 {
+        let mut bx = rect.x;
+        while bx + LOOK_BLOCK <= x1 {
+            let (mut s, mut s2) = (0.0, 0.0);
+            for y in by..by + LOOK_BLOCK {
+                for x in bx..bx + LOOK_BLOCK {
+                    let l = f64::from(luma(frame.pixel(x, y)));
+                    s += l;
+                    s2 += l * l;
+                }
+            }
+            let n = f64::from(LOOK_BLOCK * LOOK_BLOCK);
+            let mean = s / n;
+            sum_block += (s2 / n - mean * mean).max(0.0).sqrt();
+            blocks += 1;
+            bx += LOOK_BLOCK;
+        }
+        by += LOOK_BLOCK;
+    }
+    let count = (x1 - rect.x) * (y1 - rect.y);
+    let n = f64::from(count);
+    Ok(LookStats {
+        rect: Rect {
+            x: rect.x,
+            y: rect.y,
+            w: x1 - rect.x,
+            h: y1 - rect.y,
+        },
+        count,
+        percentiles: [1, 5, 50, 95, 99].map(|p| histogram_percentile(&histogram, count, p)),
+        mean: sum_luma / n,
+        saturation: sum_saturation / n,
+        local_contrast: if blocks == 0 {
+            0.0
+        } else {
+            sum_block / f64::from(blocks)
+        },
+        dark_share: f64::from(dark) / n,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     //! Synthetic frames: each mask, the tolerance, the shift and the PNG round trip.
 
     use super::{
         CellOptions, CompareError, Frame, KeyColour, Options, Rect, cell_overlay, compare,
-        compare_cells, decode_png, encode_png, mask_overlay, region, side_by_side,
+        compare_cells, decode_png, encode_png, look, mask_overlay, region, side_by_side,
     };
 
     /// A 16x16 grey frame with a 4x4 white block at (6, 6): a speck at radius 4.
@@ -1404,5 +1530,41 @@ mod tests {
         );
         assert_eq!(decode_png(&encode_png(&frame).unwrap()).unwrap(), frame);
         assert!(decode_png(b"not a png").is_err());
+    }
+
+    /// A flat grey frame: every percentile is its luma, no saturation, no local contrast.
+    #[test]
+    fn look_of_a_flat_frame() {
+        let frame = Frame::filled(16, 16, [100, 100, 100]);
+        let stats = look(&frame, Rect { x: 0, y: 0, w: 16, h: 16 }).expect("inside");
+        assert_eq!(stats.percentiles, [100; 5]);
+        assert!((stats.mean - 100.0).abs() < 1e-9);
+        assert!(stats.saturation.abs() < 1e-9);
+        assert!(stats.local_contrast.abs() < 1e-9);
+        assert!(stats.dark_share.abs() < 1e-9);
+    }
+
+    /// Half black, half saturated red in alternate columns: dark share, saturation, contrast and both tails.
+    #[test]
+    fn look_of_stripes() {
+        let mut frame = Frame::filled(16, 16, [0, 0, 0]);
+        for y in 0..16 {
+            for x in (0..16).step_by(2) {
+                frame.set(x, y, [200, 0, 0]);
+            }
+        }
+        let stats = look(&frame, Rect { x: 0, y: 0, w: 16, h: 16 }).expect("inside");
+        // Red 200 has Rec. 601 luma 59.
+        assert_eq!(stats.percentiles, [0, 0, 0, 59, 59]);
+        assert!((stats.dark_share - 0.5).abs() < 1e-9);
+        assert!((stats.saturation - 0.5).abs() < 1e-9);
+        assert!((stats.local_contrast - 29.5).abs() < 1e-9);
+    }
+
+    /// A rectangle outside the frame is an error, as for `region`.
+    #[test]
+    fn look_outside_is_an_error() {
+        let frame = Frame::filled(4, 4, [0, 0, 0]);
+        assert!(look(&frame, Rect { x: 8, y: 8, w: 2, h: 2 }).is_err());
     }
 }

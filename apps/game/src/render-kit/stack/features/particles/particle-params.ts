@@ -1,0 +1,232 @@
+// The Particle quality part of a resolved settings mix as data (T-465, quality-tiers.md "Particles and weather"): the
+// Modern particle path (soft against the pre-pass depth, lit by the scene's sun and ambient, the additive layers into
+// the bloom input, the extra GPU particles) and the map's own weather drawn at that level (iceland's rain, the storm
+// maps' lightning flashes). `classic` builds nothing. Pure data: it imports no three.js, so Bun tests run it without a
+// GPU.
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+import { isLevel, type Level } from '@botzin/graphics-presets/settings';
+import { defineLevers } from '@botzin/levers/schema';
+
+/** What a Particle quality level builds. */
+export type ParticleSetup = {
+  /** Rain streaks in the near box (0 without streaks). */
+  readonly drops: number;
+  /** Ground flash lights in the local-light buffer (0: none; `flash-lights-need-light-buffer`). */
+  readonly flashLights: number;
+  /** The flash map's size (0: none). */
+  readonly flashMap: number;
+  /** The extra GPU particles' share of their pool, 0 to 1 (0: none). */
+  readonly gpuExtra: number;
+  readonly level: Level;
+  /** Inverse-alpha particles lit by the scene's sun and ambient, relative to the mission's. */
+  readonly lit: boolean;
+  /** Puddles, and what they reflect (`null`: none). */
+  readonly puddles: 'screen' | 'sky' | null;
+  readonly rain: RainKind;
+  /** Ripple stamps a frame may add to the water's ripple field (0: none). */
+  readonly rippleStamps: number;
+  /** The soft-particle fade distance in metres (0: hard). */
+  readonly soft: number;
+  /** The splash pool (0: none). */
+  readonly splashes: number;
+  /** Wet ground on a rain map. */
+  readonly wet: boolean;
+};
+
+/** The rain technique of a level (time-of-day-weather.md 4.2). */
+export type RainKind = 'classic' | 'composite' | 'streaks' | 'streaks+far';
+
+/** Particle quality `classic`: the original's emitters and precipitation, nothing built. */
+export const CLASSIC_PARTICLES: ParticleSetup = {
+  drops: 0,
+  flashLights: 0,
+  flashMap: 0,
+  gpuExtra: 0,
+  level: 'classic',
+  lit: false,
+  puddles: null,
+  rain: 'classic',
+  rippleStamps: 0,
+  soft: 0,
+  splashes: 0,
+  wet: false
+};
+
+/** A non-negative number, or 0. */
+const amount = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+
+/** Reads the setup from a resolver's parameters; anything unknown is Classic, so all-classic builds nothing. */
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+export const particleSetupOf = (
+  params: Readonly<Record<string, unknown>>
+): ParticleSetup => {
+  const level = params['particles.level'];
+
+  if (!isLevel(level) || level === 'classic') return CLASSIC_PARTICLES;
+
+  const rain = params['weather.rain'];
+
+  return {
+    drops: Math.floor(amount(params['weather.drops'])),
+    flashLights: Math.floor(amount(params['weather.flashLights'])),
+    flashMap: Math.floor(amount(params['weather.flashMap'])),
+    gpuExtra: Math.min(1, amount(params['particles.gpuExtra'])),
+    level,
+    lit: params['particles.lit'] === true,
+    puddles:
+      params['weather.puddles'] === 'screen' ||
+      params['weather.puddles'] === 'sky'
+        ? params['weather.puddles']
+        : null,
+    rain:
+      rain === 'composite' || rain === 'streaks' || rain === 'streaks+far'
+        ? rain
+        : 'classic',
+    rippleStamps: Math.floor(amount(params['weather.rippleStampsPerFrame'])),
+    soft: amount(params['particles.soft']),
+    splashes: Math.floor(amount(params['weather.splashes'])),
+    wet: params['weather.wetGround'] === true
+  };
+};
+
+/** The extra GPU particles' pool at `gpuExtra` 1 (16 Ki sparks, one 64-wide dispatch row each frame). */
+export const EMBER_POOL = 16_384;
+
+/** How many extra particles a share draws (whole workgroups of 64). */
+export const emberCount = (share: number) =>
+  Math.floor((EMBER_POOL * Math.min(1, Math.max(0, share))) / 64) * 64;
+
+/** The near rain box's edge in metres (time-of-day-weather.md 4.2: a 40 m box around the camera). */
+export const RAIN_BOX = 40;
+
+/**
+ * The Modern rain's rule from the map's own (`HeavyRain`, `environment.cs:1`): its drop size, speeds, masses, texture
+ * and wind, with the level's drop count in the near box (time-of-day-weather.md 4.2).
+ */
+export const modernRainRule = <
+  R extends {
+    readonly boxHeight: number;
+    readonly boxWidth: number;
+    readonly numDrops: number;
+  }
+>(
+  rule: R,
+  drops: number
+): R => ({ ...rule, boxHeight: RAIN_BOX, boxWidth: RAIN_BOX, numDrops: drops });
+
+/**
+ * A strike's flash envelope at `t` seconds after it began, from its bolts' start times (time-of-day-weather.md 4.4):
+ * one stroke per bolt, a 30 ms rise and a 60 ms fall each, summed and capped at 1.5.
+ */
+export const flashEnvelope = (
+  renderTimes: readonly number[],
+  t: number,
+  rise = 0.03,
+  decay = 0.06
+) => {
+  let sum = 0;
+
+  for (const start of renderTimes) {
+    const u = t - start;
+
+    if (u >= 0)
+      sum += Math.min(1, u / rise) * Math.exp(-Math.max(0, u - rise) / decay);
+  }
+
+  return Math.min(sum, 1.5);
+};
+
+/**
+ * The `particles` lever group (T-465): the Modern particle path's look values, read by the built level each frame
+ * (`particles.ts`). Development and debug builds only (INV-LEVERS-001).
+ */
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+export const particleLevers = defineLevers(
+  'particles',
+  {
+    emberGravity: {
+      cite: 'extra GPU particles: downward acceleration of a spark, m/s^2 (look value, T-465)',
+      number: [9.8, 0, 30, 0.1]
+    },
+    emberLife: {
+      cite: 'extra GPU particles: a spark lives this many seconds at most (look value, T-465)',
+      number: [0.9, 0.1, 4, 0.05]
+    },
+    emberSize: {
+      cite: "extra GPU particles: a spark is this share of its source particle's size (look value, T-465)",
+      number: [0.06, 0.01, 1, 0.01]
+    },
+    emberSpeed: {
+      cite: 'extra GPU particles: the launch speed of a spark, m/s (look value, T-465)',
+      number: [4, 0, 30, 0.1]
+    },
+    flashGain: {
+      cite: 'lightning: the ambient and sky lift at a flash envelope of 1 (time-of-day-weather.md 4.4 option (d); look value, T-465)',
+      number: [0.6, 0, 4, 0.05]
+    },
+    flashLightIntensity: {
+      cite: "lightning: a flash light's intensity in the local-light buffer at a flash envelope of 1 (look value, T-465)",
+      number: [40, 0, 400, 1]
+    },
+    flashMapGain: {
+      cite: 'lightning: the ground light of the flash map at its peak, times the surface colour (look value, T-465)',
+      number: [1.2, 0, 8, 0.05]
+    },
+    fullResAdditive: {
+      cite: 'dev only: keeps the additive particle pass at full resolution where it would draw at half (an A/B of the half-resolution pass, T-450 final validator)',
+      flag: false
+    },
+    holdStrike: {
+      cite: 'dev only: holds every live flash at its envelope peak (30 ms after the strike), so a capture can catch it (T-465)',
+      flag: false
+    },
+    litSunShare: {
+      cite: "lit particles: the sun's share against the ambient (an isotropic phase over a thin medium; look value, T-465)",
+      number: [0.5, 0, 1, 0.05]
+    },
+    puddleCoverage: {
+      cite: 'puddles: the share of flat ground under water, 0 to 1 (look value, T-465)',
+      number: [0.35, 0, 1, 0.01]
+    },
+    rainFogGain: {
+      cite: 'rain maps: the Modern fog density near the ground times 1 + this while rain draws (time-of-day-weather.md 4.3 `weather.rainFogGain`; look value, T-465)',
+      number: [0.6, 0, 4, 0.05]
+    },
+    rainOpacity: {
+      cite: "Modern rain: the streaks' opacity times the drop texture's coverage (look value, T-465)",
+      number: [0.6, 0, 1, 0.01]
+    },
+    rainWidth: {
+      cite: "Modern rain: the streak's width as a share of HeavyRain's `dropSize` (look value, T-465)",
+      number: [0.05, 0.01, 1, 0.01]
+    },
+    reduceFlashing: {
+      cite: 'accessibility (time-of-day-weather.md 4.4 D10): every flash a smooth pulse of at least 0.3 s, its lift capped at 0.08 and at most 3 a second; off by default (owner)',
+      flag: false
+    },
+    softDistance: {
+      cite: "soft particles: scales the level's fade distance (1 = the level file's metres; T-465)",
+      number: [1, 0, 8, 0.05]
+    },
+    strikeNow: {
+      cite: 'dev only: writing true starts one flash envelope now, without a strike (T-465)',
+      flag: false
+    },
+    wetness: {
+      cite: 'rain maps: how wet the ground is, 0 to 1 (time-of-day-weather.md 4.3 `w`, 1 on iceland)',
+      number: [1, 0, 1, 0.05]
+    }
+  },
+  {
+    scope: 'presentation',
+    source:
+      'apps/game/src/render-kit/stack/features/particles/particle-params.ts'
+  }
+);
+
+/** The live `particles` tuning the built level reads (the levers write it). */
+export const particleTuning = { ...particleLevers.defaults };
+
+/** The tuning's type. */
+export type ParticleTuning = typeof particleTuning;

@@ -56,6 +56,16 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
+import type { EmissionClass } from '../stack/features/emissive/emissive-decisions.ts';
+
+import {
+  emissionGainOf,
+  emissionTuningNodes,
+  markEmittedColour
+} from '../stack/features/emissive/emissive-output.ts';
+import { markModernParticle } from '../stack/features/particles/particle-mark.ts';
+import { markModernFog } from '../stack/world-fog-layers-node.ts';
+
 /**
  * T-154: 1 feeds an additive layer's colour as the encoded value the original blends, 0 as its linear light. The original
  * blends every pass into an 8-bit sRGB-encoded framebuffer (`docs/research/sky-water.md`, "Framebuffer space"), so the
@@ -119,6 +129,8 @@ export const whiteTexture = () => {
 /** Creates the layer: `capacity` instances of one quad, the storage buffer and the mesh. */
 export const createParticleLayer = ({
   capacity,
+  emission,
+  overdraw = 1,
   lazy = false,
   map,
   name,
@@ -129,6 +141,18 @@ export const createParticleLayer = ({
   useInverseAlpha
 }: {
   readonly capacity: number;
+  /**
+   * How the particle datablock emits (T-463, emissives.md "Weapons' projectiles and explosions": `particleEmissionOf`):
+   * its linear colour times its class's gain lever then reaches the MRT `emissive` attachment, bloom's input, while bloom
+   * is on. Nothing changes in Classic.
+   */
+  readonly emission?: EmissionClass;
+  /**
+   * The emitter's expected overdraw (T-463): how many of its particles stack on a pixel, from its datablocks (the square
+   * root of the particle lifetime over the ejection period, 1 to 16). The emitted colour is divided by it, so a dense
+   * emitter glows like a sparse one instead of summing to white.
+   */
+  readonly overdraw?: number;
   /** A layer that is rarely used sleeps while it holds no particle: no advance, no record copy, until something emits (T-184). */
   readonly lazy?: boolean;
   readonly map: Texture;
@@ -229,15 +253,37 @@ export const createParticleLayer = ({
   const modulated = sample.rgb.mul(tint.rgb);
   const linear = sRGBTransferEOTF(modulated) as Node<'vec3'>;
 
+  const drawnColour = useInverseAlpha ? linear : mix(linear, modulated, encodedAdditive);
+
+  // Modern (T-463, owner 2026-11-20): a weapon effect's smoke is drawn at `emissive.smokeSceneGain` of its colour, so
+  // it stays darker than the fire; the uniform is 1 in every Classic mix, so Classic draws the datablock colour.
   material.colorNode = vec4(
-    useInverseAlpha ? linear : mix(linear, modulated, encodedAdditive),
+    emission === 'smoke' ? drawnColour.mul(emissionTuningNodes().smokeScene) : drawnColour,
     sample.a.mul(tint.a)
   );
+  // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
+  if (emission !== undefined) {
+    markEmittedColour(
+      material,
+      linear.mul(emissionGainOf(emission)).div(Math.min(16, Math.max(1, overdraw)))
+    );
+  }
   material.transparent = true;
   material.depthWrite = false;
   material.depthTest = true;
   material.side = DoubleSide;
   material.fog = false;
+  // T-455: under the Modern fog the particles are fogged by their blending (additive: `c x T`).
+  markModernFog(material, 'fog');
+  // T-465: the Modern particle path (soft, lit, bloom input, extra GPU particles) finds the layer by this mark; Classic
+  // ignores it (it lives in `userData`, outside three's material cache key).
+  markModernParticle(material, {
+    blend: useInverseAlpha ? 'inverse-alpha' : 'additive',
+    /** The layer's live record count now. */
+    count: () => geometry.instanceCount,
+    records: recordsBuffer,
+    stride
+  });
   material.toneMapped = false;
   if (useInverseAlpha) {
     material.blending = CustomBlending;

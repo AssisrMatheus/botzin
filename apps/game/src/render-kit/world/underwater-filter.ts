@@ -48,27 +48,49 @@ export type StageHost = {
 };
 
 /**
+ * The Modern underwater medium (T-455, fog.md "Underwater"): while the Modern fog draws the layers, an eye under water
+ * switches the fog to the underwater layer list instead of the flat filter; Classic keeps the filter.
+ */
+export type UnderwaterMedium = {
+  /** Whether the Modern fog is drawn now (a Volumetrics level above `classic`). */
+  readonly active: () => boolean;
+  /** Switches the fog's layer list to the underwater medium, or back. */
+  readonly setSubmerged: (submerged: boolean) => void;
+};
+
+/**
  * Keeps the filter stage in step with the eye: `sync(filter)` is called every frame with the liquid the eye is in, and touches the
  * pipeline (which rebuilds its output node) only when that changes, so a frame with an unchanged eye costs a comparison and
- * allocates nothing. Quicksand and no liquid (`'none'`) draw nothing (`bin:0x408913`).
+ * allocates nothing. Quicksand and no liquid (`'none'`) draw nothing (`bin:0x408913`). With a `medium` whose Modern fog is
+ * active, water switches the fog's layer list instead of adding the stage (the switch happens on the frame the eye's
+ * liquid changes, so no frame shows both); lava keeps its filter.
  */
-export const createUnderwaterSync = (host: StageHost) => {
+// spec: docs/modern-rendering/fog.md#underwater
+export const createUnderwaterSync = (
+  host: StageHost,
+  medium?: UnderwaterMedium
+) => {
   let current: SubmergedFilter = 'none';
+  let modern = false;
 
   return {
     /** Whether a stage is in the pipeline. */
-    isOn: () => current !== 'none',
+    isOn: () => current !== 'none' && !(modern && current === 'water'),
     /** Adds the stage on entering a liquid, drops it on leaving, swaps it when the liquid changes. */
     sync: (filter: SubmergedFilter) => {
-      if (filter === current) {
+      const nextModern = medium?.active() === true;
+
+      if (filter === current && nextModern === modern) {
         return;
       }
 
-      if (current !== 'none') {
+      if (current !== 'none' && !(modern && current === 'water')) {
         host.removeStage(UNDERWATER_FILTER_ID);
       }
       current = filter;
-      if (filter === 'water') {
+      modern = nextModern;
+      medium?.setSubmerged(modern && filter === 'water');
+      if (filter === 'water' && !modern) {
         host.addStage(underwaterFilterStage);
       } else if (filter === 'lava') {
         host.addStage(lavaFilterStage);

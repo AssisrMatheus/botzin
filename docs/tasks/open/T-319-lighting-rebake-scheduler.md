@@ -42,3 +42,12 @@ setting) into one debounced, amortised, blended rebake of exactly the entries th
 ## Questions
 
 ## Attempt log
+
+### T-458 (re-architect, 2026-11-20)
+
+Built in T-458 (`lighting-rebake.ts`; entries 8 and 11 in `ambient.ts`), under ADR 0028's review (D1: no `rebake`
+apply value, so no `packages/levers` change; D2: the change source is the lighting the `sky` levers move until the sim
+sky block exists; D4: a forced start is not cancelled). Oracle item 1 passes (`lighting-rebake.test.ts`, every listed
+case plus a planted unregistered resource); the real GPU drives it on the `ambient` feature scene. Left: items 2's
+oracles 5 and 6 (no pop, zero allocation over ten changes), 3 (replay hashes; no sim coupling exists in the code) and
+4 (production bundle grep): T-466's batch.

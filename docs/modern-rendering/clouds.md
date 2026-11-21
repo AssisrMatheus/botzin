@@ -1,7 +1,9 @@
 # Sky and clouds
 
-> **Status:** Specified (2026-11-10, T-201). Reference code only: the TypeScript reference functions were run under Bun
-> in `work/t-201/reference/` (not in the app); every TSL sketch is a **reference sketch, not run**.
+> **Status:** every level built (T-460, 2026-11-20), with the `@pmndrs/sky` sky under them, the cloud shadow, the
+> `skyCube` and `skySH` frame inputs and the sky-to-fog hook: see [Sky and clouds as built](#sky-and-clouds-as-built).
+> The rest of the page is the T-201 specification (2026-11-10); its TSL sketches are reference sketches, and the as-built
+> section says where the code departs from them.
 
 The Modern sky and its clouds at every level of the Clouds setting, and how the clouds feed the reflection cube, the
 probe GI's sky, the fog at the horizon and the shadows on the terrain. The owner asked for realistic clouds at every
@@ -1059,6 +1061,66 @@ match's sun, and the High and Ultra sun-space map is baked for it at load
 stop-gap that darkens the baked terrain by `mix( 1, ambientShare, 1 - T )` was considered and rejected: it changes a
 Classic-owned material and approximates a term the lightmap does not separate.
 
+#### Ground cloud shadows
+
+T-467 (owner, 2026-11-21: "Clouds should never put the whole map in shadow, even on ultra. If so, we must fake floor
+cloud shapes that follow the sky clouds' shapes, speed and direction"). It was happening: a Beer transmittance through
+the layer went to 0 under any cloud at the maps' low suns (iceland 15, swamp 10 degrees), and at their coverages (0.75,
+0.8) the whole playfield sat in cloud shadow, so the bot's own sun shadow vanished (the shadow guard's shadowed / lit
+0.93 on iceland, 0.36 to 0.41 with the clouds off).
+
+**How shipped engines do it.** The ground's cloud shadow is a light function or light cookie: a cloud mask projected
+along the sun and scrolled with the clouds, multiplied into the directional light, with an explicit strength. Unreal's
+light functions "project the shadows of moving clouds across a level"
+([light functions](https://dev.epicgames.com/documentation/en-us/unreal-engine/using-light-functions-in-unreal-engine)),
+and its directional light carries `cloud_shadow_on_surface_strength` and `cloud_shadow_strength` over the volumetric
+clouds' shadow map ([directional lights](https://dev.epicgames.com/documentation/en-us/unreal-engine/directional-lights-in-unreal-engine),
+[volumetric clouds](https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-cloud-component-in-unreal-engine));
+users who saw "the landscape black" with cloud shadows on lower that strength to about 0.5
+([forum](https://forums.unrealengine.com/t/enabling-cloud-shadows-volumetric-clouds-makes-the-landscape-look-black/477857)).
+HDRP's cloud layer builds its shadow texture and assigns it as the main light's cookie, with a `shadowMultiplier`
+opacity ([cloud layer](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@16.0/manual/cloud-layer-volume-override-reference.html)).
+Stylised top-down games pan a mask texture in world space and set coverage by offsetting its threshold
+([Unreal forum](https://forums.unrealengine.com/t/fake-shadows-from-clouds-on-top-down-terrain-on-mobile-how/68693),
+[Godot forum](https://forum.godotengine.org/t/how-to-make-texture-stretch-in-direction-of-light/138203)).
+
+**What the port does** (`clouds-dome.ts` `cloudShadowNode`, `clouds-params.ts` `groundShadowBand`): the same light
+function at every Clouds level. The mask is the sky's own cloud map read at the sun-projected point through the sky's
+two-phase scroll, so the patches have the visible clouds' shapes and drift with their wind direction and speed. Its
+threshold is decoupled from the sky's coverage by an authored curve: the shaded share of the ground is
+`min( shadowShareMax, shadowShareSlope x coverage )` (coverage 0 shades nothing, 0.5 shades 0.3, full cover shades
+0.5). T-450 final validator fix: the density band that leaves that share is read from the bake's own density spread
+(a 64² table of `cloudColumn`, the shape pass's twin, built once per coverage): shade starts at the density that share
+of the map's columns exceeds and is full at the one `share x (1 - shadowSoftness)` exceeds. The old threshold,
+`1 - share / coverage`, took the density as spread evenly from 0 to 1 inside the clouds; the bake's densities at the
+default coverage 0.5 stop near 0.6 (90 % under 0.23), so Clouds low and medium shaded 0.9 % of the map (shadowed share
+0.000 on `feature:sky`). Each phase of the two-phase scroll is thresholded and the two masks are blended (blending the
+densities first narrowed the spread mid-cycle). A patch takes at most `shadowStrength` 0.55 of the sun, so shaded
+ground still shows the objects' own sun shadows. An overcast map reads as
+a dimmer, more diffuse sun through its look row (`modern-look.ts`: swamp's `sunGain` 1.1 and `cloudLight` 0.45), not
+a black-out. The fog volume's cells keep the slab's shadow at Ultra.
+
+| Lever                     | Default | Meaning                                                             |
+| ------------------------- | ------- | ------------------------------------------------------------------- |
+| `clouds.shadowShareMax`   | 0.5     | the most of the ground a cloud shadow covers, whatever the coverage |
+| `clouds.shadowShareSlope` | 0.6     | the ground's shaded share per unit of coverage, below the cap       |
+| `clouds.shadowSoftness`   | 0.5     | the share of a patch's area in its soft rim (0: a hard edge)        |
+| `clouds.shadowStrength`   | 0.55    | the most of the sun a patch removes (was 0.75)                      |
+
+Checks: `clouds-params.test.ts` (every coverage 0 to 1 and every map's keeps at least 40 % of the ground sunlit; the
+band leaves the authored share of the bake's own columns in shade at every coverage, measured on a grid apart from the
+band's table; a shadow never takes the whole sun); `modern-sky-check.ts` (over nine ground patches: shaded share 2 % to
+55 %, the darkest 5 % at least 0.45 of the clear ground); `modern-match.ts --mode drift` (T-450 final validator: on
+`feature:sky`'s `groundWide` pose at each level low to ultra, the on/off ground ratio of two frames 3 s apart shifts by
+the clouds' integrated scroll within 25 % or 2 blocks, the scroll runs along the `weather` wind at wind x
+`clouds.speed`, and before any wind, at one scroll offset and coverage 1, every level's mask correlates with low's at 0.9 or
+more).
+
+**The scroll's sign (T-450 final validator fix).** Every map read is `xz / tile + wind`, so a feature at map point `c`
+stands at `(c - wind) x tile`; the integrated offset runs along the wind, so the uniform takes its negative
+(`clouds.ts`). With `+offset` the clouds and their ground shadows moved upwind, measured by the drift check (upwind miss
+0.3 blocks of 48).
+
 ### 9. The sky cube feed
 
 The sky cube is a shared resource of the reflections and GI pages, created by M-08 (64 to 128 per face, half float,
@@ -1321,8 +1383,11 @@ part); a second high, thin layer adds cirrus; a 512² detail noise, baked once, 
 **Algorithm, per sky pixel.**
 
 1. `t0` = shell distance to the base, `t1` = to the top (`base + thickness`). Clip to 20 km.
-2. `N = clouds.steps` (8 to 16) steps from `t0` to `t1`, start jittered by interleaved gradient noise
-   ([`raymarching.md`](raymarching.md), rule 2; frame offset 0 on spatial anti-aliasing).
+2. `N = clouds.steps` (8 to 16) steps from `t0` to `t1` (more on a grazing ray, no step over `MEDIUM_MAX_STEP`).
+   As built (T-450 final validator), no start jitter: each sample sits at the middle of its step. Interleaved gradient
+   noise, with no temporal resolve at Medium to average it, drew as fine horizontal hatching on thin cloud through the
+   frame's upscale (world_4, all-medium, `work/t-450/fix-b/w4-jitter-ab.png`); at the middle of the steps the sample
+   positions vary smoothly across the screen and the short steps leave no contour.
 3. At each step: tile coordinates of the sample; one two-phase tap of the map (two taps); the sample's height fraction
    `hf = ( y - base ) / thickness`; density `rho = R x profile( hf, G )` with
    `profile = smoothstep( 0, 0.08, hf ) x ( 1 - smoothstep( 0.75 G, G, hf ) )` (rounded bases and tops, after the
@@ -1688,6 +1753,108 @@ elevation )` along the sun's azimuth, within one shadow texel.
    base R/B at dawn is at least 2 times its noon value ([`time-of-day-weather.md`](time-of-day-weather.md), "2.6 Oracle for the
    time-of-day clouds").
 
+## Sky and clouds as built
+
+T-460 (2026-11-20) built the sky under the clouds, Low and Medium, the cloud shadow and the sky cube, on three.js r187.
+Code under `apps/game/src/render-kit/stack/features/clouds/` (not the `renderer/features/` paths of "Files a code task
+creates"; the Modern features live beside the other stack features).
+
+| Piece                          | As built                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Departs from the specification                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sky (ADR 0025)                 | `@pmndrs/sky` 0.6.0, pinned exactly; every three import it uses exists in r187 and it draws on the real GPU (`modern-sky.ts`). Background mode (R4): the **live mesh** (`baker.createSkyMesh`), not the library cube as `scene.background`: the mesh keeps the sun disc sharp at 2560x1440 and the port renders its own cube with the clouds. Library cube 16 per face (R2), `enableAerialPerspective: false` (R3), never attached (R5: no library light, star or environment slot), fog off on its material (the maps fog at 500 m). Baked with a stand-in camera at the map's ground height (R6) at creation and when the sun the `sky` levers move or `sky.turbidity` changes; `update` gets one shared options object. Horizon anchored: at the mission's sun the band 2 degrees up, averaged over four bearings, is read back once (a 32x4 float target) and `setSkyLuminanceFactor` scales it to the mission's `Sky.fogColor` | Night (stars, moon, night fill) deferred: time-of-day-weather.md 1.2 puts it in scope for a sun the levers move below -6 degrees, but its moonlight moves the port's one `DirectionalLight` and its night fill raises the ambient, both owned by the lighting and ambient phases (T-453, the ambient phase), and stars alone over a sun-lit ground would contradict them; the sweep is noon to dusk. The fallback (custom TSL Hillaire) was not needed |
+| Sun colour, ambient            | `sky-time-math.ts`: the port's copy of the library's `transmittanceToSun` (R1), parity with `time-of-day-weather.md` 1.3's table within 0.0015; cloud base and top colours anchored to `Sun.color`; ambient up, side, down averaging to `Sun.ambient` at the mission's sun                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | The ambient's shape is a fixed blue-above, warm-below split scaled by the sky's level (`HYPOTHESIS`), not the sky SH, until the ambient phase (T-458) reads a sky SH                                                                                                                                                                                                                                                                                   |
+| Cloud map (section 3)          | `clouds-bake.ts`: 1024² `rgba16float`, `clouds: bake shape` and `clouds: bake sun`, 1D dispatches of 1,048,576 invocations (the depth pyramid's form); the hash and the noise are `wgslFn` WGSL (pcg3d on `vec3<u32>`), the octaves a WGSL loop. Mips regenerate on the next sampled read after a store (r187 `Bindings.js:555-566`, `mipmapsAutoUpdate`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | The sun march clamps `                                                                                                                                                                                                                                                                                                                                                                                                                                 | l.y | ` to at least 0.02 (`MIN_SUN_SINE`): the specification divides by `l.y`, infinite for a horizontal sun |
+| Low, Medium (sections 4, 6, 7) | `clouds-dome.ts`: one upper hemisphere at the camera, `renderOrder` -900, `colorNode` and `opacityNode` (the material keeps its blending), scaled to 0.9 of the camera's far plane each frame. Medium marches `clouds.steps` steps with interleaved-gradient jitter, the rounded profile and the three-tap live sun march (midpoint weights 50, 50, 150 m)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | The dome radius follows the far plane (the maps' far is the 500 m visible distance, so a fixed 5,000 m dome was clipped). Medium's cirrus is built (one tap at three times the frequency on a shell 3 km above the base, alpha 0.25 R, behind the slab); no detail-noise erosion at Medium                                                                                                                                                             |
+| Wind (section 5)               | `clouds.ts` reads `pipeline.skyFrame` (render clock, gameplay wind), eases angle and speed (`easeWindInto`, no allocation), integrates and wraps the offset, two-phase jumps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `clouds.speed` (m/s per unit of wind, default 3) replaces `windScale`                                                                                                                                                                                                                                                                                                                                                                                  |
+| Cloud shadow (section 8)       | The `lighting` contribution `cloud-shadows` (slot `shadow`) gives `getSunTerm`; `RealtimeLambertModel.direct` multiplies the sun's colour by it (r187 `LightsNode.js:299-307` hands `direct` the light node). It reads the map at the mid-layer point the sun ray crosses, at mip 2, faded below 5 degrees of sun                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | The `colorNode` route of the table above is not used: r187 builds a light's `AnalyticLightNode` once and reads `light.colorNode` only in its constructor (`AnalyticLightNode.js:54`, cached in `LightsNode`), and `getShadow` runs only for a light that casts (`AnalyticLightNode.js:233`, inside `setupShadow`). So the cloud shadow needs the real-time lighting model (Shadow quality at `low` or above); baked Classic materials take none        |
+| Sky cube (section 9)           | A `CubeRenderTarget` (64 at `low`, 128 at `medium`, half float, mips) of a second sky mesh and a second dome over the same material, one face a frame, skipped while the drift moved less than a cube texel; published as the frame input `skyCube` (`cubeTexture` node)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | The cube draws Low's layer at every level (not High's map). The SH (`sky-sh.ts`, `sky: sh`): one invocation projects 256 Fibonacci directions of the cube at mip 3 on bands 0 to 2 into nine `vec4` once the six faces are current after a bake; published as `skySH`                                                                                                                                                                                  |
+| Levers, settings               | The `clouds` group (`clouds-params.ts`), bound with `graphics`; `sky.turbidity`; `pipeline.setClouds` from the settings step (`cloudsParamsOf`); `BUILT_CLOUD_KINDS` = `layer`, `layer-march`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Every level built (`BUILT_CLOUD_KINDS` = all four); Ultra's history follows the anti-aliasing setting (`aa.kind` `taau` or `traa`)                                                                                                                                                                                                                                                                                                                     |
+| High (`slab-map`)              | `clouds-volume.ts`: a 64³ `rgba8unorm` noise volume baked once (`clouds: bake noise`, WGSL Perlin-Worley and Worley fbm, tiling); the density model over the shared cloud map (coverage, column type), rounded height profile, detail erosion; a 48-step jittered march with a four-sample sun march (50, 150, 350, 750 m) and the anchored light of the lower levels; three 512² hemi-octahedral maps, 16 rows a frame (`clouds: sky map slice`), the newest blended in as the next renders, each re-centred on the camera when it starts                                                                                                                                                                                                                                                                                                                                                                                          | 64³ instead of 128³ noise; no mean-depth channel or reprojection: a map is re-centred every 32 frames instead (half a second), so parallax lags by at most that                                                                                                                                                                                                                                                                                        |
+| Ultra (`slab-march`)           | The same march per pixel at a quarter of the frame per axis every frame (`clouds: pixel march`, `SLAB_MARCH_STEPS` view steps), interleaved-gradient jitter with a golden-ratio frame offset, and under a temporal anti-aliasing a history twin blended at 0.85, reprojected by direction with the previous view-projection; the dome reads it bilinearly at its screen position                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Every quarter-resolution pixel marches every frame (no one-in-16 Bayer interleave); the history is direction-only (the clouds are kilometres away)                                                                                                                                                                                                                                                                                                     |
+| Cloud shadow, High and Ultra   | `slabShadowNode`: four density samples where the sun ray crosses the slab (no detail), `exp( -sigma sum ds / l.y )`, faded as the lower levels'                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Marched per ground fragment, not a 512² sun-space map baked at load                                                                                                                                                                                                                                                                                                                                                                                    |
+| Sky-to-fog hook                | After a lever moves the sun and the sky has re-baked, the horizon is read back once more; the Modern fog's base colour is multiplied by the new horizon over the mission's (`horizonTint`, `tintFogLook`, `ModernFog.setSkyTint`), exactly 1 at the mission's own sun, reset when the clouds go                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | The tint follows the whole horizon band, not per-layer heights                                                                                                                                                                                                                                                                                                                                                                                         |
+| Storm hook                     | `clouds.flash` adds a flash term in the cloud light (T-465 drives it)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | No flash map or strike positions                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+**Fixes after the wave-B validator (2026-11-20, `work/t-450/fix-b/`):**
+
+- **Anchor first, then the sun.** The sky stays at the mission's sun until its anchor is measured there
+  (`modern-sky.ts`), and is hidden until then (the scene's background shows). Before, the first frame could re-aim it
+  at a lever-moved sun, or measure the sky-to-fog tint, ahead of the anchor: the horizon read the library's raw sky
+  (about 25 times the mission's fog), the tint clamped to 4 and the Modern fog washed the swamp to white; which won the
+  race depended on the order the settings changed in. The mission's sun is matched within 1e-6 per component
+  (`sameDirection`: the scene's sun differs from it by an ulp).
+- **The library's shader warm-up runs one pass at a time.** Its constructor ran five `renderer.compileAsync` calls at
+  once, and r187 keeps one `_precompilationState` per renderer, so a yielding compile left the transmittance table's
+  pipeline built against the wrong target (the sky drew black after `levers.reset()`). `withoutLibraryWarmUp` and
+  `warmUp` compile the three tables in turn, page-wide. The horizon readback for the tint starts in its own task, never inside a
+  render: started from `frame`, which runs within the pipeline's render, its probe draw reset the render target, and a
+  frame read into a target (the harness's scene stats) got nothing.
+- **A disposed sky does nothing more (T-450 final validator).** The library throws "Sky: instance is disposed" on any
+  `baker` read after its `dispose`, and the anchor's four horizon readbacks await between reads, so a Clouds level
+  change during them raised a page error (`measureAnchor`): every read after an `await` checks the life record first,
+  and `frame` returns once disposed. A dispose while a table's `compileAsync` is in flight frees the library sky only
+  once that compile settles: freed at once, the table's texture had no GPU format when r187 built its pipeline
+  ("Async render pipeline creation failed (renderPipeline_TransmittanceLUT): ... 'format' ... undefined", iceland at a
+  dusk mix). Checked by `modern-match.ts --mode cycle` (Clouds classic to ultra and back twice, settled and fast, plus
+  reset-and-rebuild mixes, at noon and dusk): the base tree raised the page error on world_1, the fix none on world_1 or
+  iceland.
+- **The clouds take the horizon's colour.** The bans' fog colour over the dome (`fogColour`, never written before: grey
+  0.6 on every map) is the map's horizon times the sky-to-fog tint, and the side and down ambient take the tint's hue
+  (`tintHue`, time-of-day-weather.md 2.3); at a 3-degree sun every cloud pixel's R/B is 1.735 against 0.966 at
+  60 degrees (`work/t-450/fix-b/b2-check.log`).
+- **Owner look note ("closer to the WoW reference frames", 2026-11-20).** Above the horizon band (4 to 40 degrees) the
+  sky eases from the per-channel anchor to the horizon's luminance ratio alone (`zenithGainOf`), so the zenith keeps
+  the atmosphere's saturated blue while the horizon still meets the fog; the cloud's sky light falls to half at its
+  base (`light`, an occlusion by height), so sun-lit tops in the sun's colour stand over grey undersides instead of
+  flat white blobs.
+- **Medium's march caps its step at 120 m** (up to 48 steps on a grazing ray, `MEDIUM_MAX_STEP`), and the cirrus reads
+  its own footprint: without a temporal resolve the per-pixel jitter over steps hundreds of metres long drew fine
+  hatching on cloud edges (world_4).
+- **The frame check** pools nine ground patches 1 km apart (`features/sky.ts`; one 500 m patch read all clear or all
+  shadow by where the clouds were: shadowed share 0.163 at the map's coverage, 0.970 at 0.75) and scores dusk over
+  every cloud pixel again (attempt 1 had moved it to the brightest quarter after a FAIL).
+
+Measured on the `?feature=sky` scene, 2560x1440, RTX 3070 (`work/t-460/`):
+
+| Run (`feature:sky`, `shadowQuality` medium) | Frame checks (`check-low.log`, `check-medium.log`)                                                                                                                                        | One-time GPU rows (ms)                                                                                                     | Scene pass, `overview`, 240 frames (ms, p50 / mean) |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `classic`                                   | (no clouds)                                                                                                                                                                               | none                                                                                                                       | 1.774 / 1.154                                       |
+| `low`                                       | cover 0.205 (default coverage) and 0.868 (0.75); shadow p5 0.802, shadowed 0.835; horizon 203.8, 208.0, 210.7 against 209 (max 5.2 LSB); sunlit cloud R/B 1.218 at 3 degrees, 0.992 at 60 | bake shape 0.140, bake sun 0.366, sky tables 0.627 (transmittance, multi-scattering, sky-view); cube face 0.023 when drawn | 0.375 / 0.411                                       |
+| `medium`                                    | cover 0.805 (0.75); shadow, horizon and dusk as `low` (the shadow lookup and the sky are shared; the dusk pair is `low`'s)                                                                | as `low`                                                                                                                   | 0.594 / 1.541                                       |
+
+The frame means are vsync-capped at 60 fps with the GPU at idle clocks, so whole-frame and scene-pass on-minus-off
+differences are noise-level here (`classic` reads slower than `low`); the bake rows are the reliable cost, and a
+real-GPU timing under load (Claude in Chrome) is left to the batch run.
+
+Attempt 2, every setting at `ultra` (a loaded GPU: DoF, TRAA, bloom, shadows), `?feature=sky`, 2560x1440, RTX 3070,
+240 frames (`work/t-460/smoke4/perf-*`):
+
+| Clouds quality | Cloud passes (GPU ms a frame, mean; p50 / p95)                            | Whole frame GPU mean (p50) | On minus `classic` |
+| -------------- | ------------------------------------------------------------------------- | -------------------------- | ------------------ |
+| `classic`      | none                                                                      | 3.471 (3.721)              | 0                  |
+| `high`         | `clouds: sky map slice` 0.124; 0.111 / 0.212                              | 3.880 (3.944)              | +0.41 ms           |
+| `ultra`        | `clouds: pixel march` 0.615; 0.013 / 2.910, `clouds: pixel history` 0.012 | 4.411 (3.910)              | +0.94 ms           |
+
+At 75 fps (13.3 ms a frame) Ultra's mean share is about 7 % and High's 3 %: kept at 32 and 48 steps. The march's
+timestamps are bimodal (most frames read 0.01 ms, one in twenty about 3 ms) while the frame's mean rises by the march's
+mean; a Claude in Chrome timing under load (T-466) should settle the per-frame distribution before steps are cut.
+
+**Memory and frame fixes (T-466, 2026-11-21).** The closing phase's memory oracle (`e2e/modern-match.ts --mode
+memory`) found a Clouds level change leaving GPU memory behind; all of it is freed now:
+
+- The SH's coefficient buffer (`sky-sh.ts`) is disposed with the clouds (r187 frees a storage buffer only on its
+  attribute's own `dispose`).
+- The library's PMREM and its three tables (`modern-sky.ts`): three r187 frees a render target's textures on the
+  target's `dispose` only for a target it has registered, and the library fills its PMREM by compute and may dispose a
+  table before it ever drew it. Each target is registered (`renderer.initRenderTarget`) before `sky.dispose()`.
+- The warm-up (`warmUp`) compiles nothing for a sky disposed while it waited, and frees all three tables again when a
+  compile finishes after the dispose (the sky-view pass samples the other two).
+- r187's `_finishPreCompile` restores the render target that was current when an async compile began: the library's
+  table, which its `compileIntoTarget` sets. A compile finishing between frames left the table as the renderer's target,
+  so the next frame's output was drawn into it; `warmUp` puts the previous target back after each compile.
+- The frame (`clouds.ts`) keeps its clock in a typed-array cell, writes the evolution phases in place
+  (`twoPhaseInto`) and stores a uniform only when its value changed.
+
 ## Open questions
 
 1. **Wind source:** answered (owner, 2026-11-10): the gameplay wind, eased (section 5).
@@ -1697,3 +1864,17 @@ elevation )` along the sun's azimuth, within one shadow texel.
    `@pmndrs/sky`, baked once per match. It gives the clouds only ratios: the ambient's directional shape from its sky
    SH and the sun colour's change with height from its transmittance, both anchored to the mission's `Sun.color` and
    `Sun.ambient` ([`time-of-day-weather.md`](time-of-day-weather.md), sections 1.3, 1.4 and 2.3).
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/clouds/clouds-math.ts` the cloud map, lighting, wind, horizon and shell rules
+- `apps/game/src/render-kit/stack/features/clouds/clouds-params.ts` the levels, the `clouds` levers and the map coverage
+- `apps/game/src/render-kit/stack/features/clouds/clouds-bake.ts` the cloud map bake
+- `apps/game/src/render-kit/stack/features/clouds/clouds-dome.ts` the Low and Medium draws and the cloud shadow node
+- `apps/game/src/render-kit/stack/features/clouds/clouds-volume.ts` the High and Ultra slab: noise volume, march, sky maps, per-pixel march, slab shadow
+- `apps/game/src/render-kit/stack/features/clouds/sky-sh.ts` the sky's SH over the cube
+- `apps/game/src/render-kit/stack/features/clouds/clouds.ts` the feature: sky, bake, dome, shadow, cube, per-frame state
+- `apps/game/src/render-kit/stack/features/clouds/modern-sky.ts` the `@pmndrs/sky` sky under the clouds
+- `apps/game/src/render-kit/stack/features/clouds/sky-time-math.ts` the anchored sun colour and ambient
+- `apps/game/src/render-kit/stack/realtime-lambert.ts` the `getSunTerm` hook
+- `apps/game/e2e/modern-sky-check.ts` the frame checks

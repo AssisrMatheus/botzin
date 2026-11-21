@@ -18,16 +18,20 @@ budget and how it is measured, and the oracle a task should carry.
   features are large (probe GI, 3 to 6 ms; the fog volume, 1.6 to 1.9 ms); every screen-space effect is under about
   1 ms ([`reference-frame.md`](reference-frame.md), "Cost by feature"). A feature that cannot fit its share of the
   tier's budget ([`frame.md`](frame.md), "GPU budget") is cut or moved up a tier.
-- **Every parameter is a user setting, per feature.** Each setting (shadows, AO, GI, local lights, reflections,
-  water, fog, clouds, effects, anti-aliasing, render scale) has its own levels, `low` to `ultra` and off where it
-  makes sense; the player tunes each one ([`quality-tiers.md`](quality-tiers.md)). Phones start in Classic.
-- **60 frames per second with everything on (owner, 2026-11-17).** With every Modern setting at its highest level,
-  the game holds a reasonably stable 60 fps on the host (RTX 3070) at 2560x1440. The top level of a setting is therefore sized to fit beside every other
+- **Every parameter is a user setting, per feature.** Each of the 23 settings (T-450's list: shadow, liquid,
+  reflection, AO, GI, volumetrics and particle quality, anti-aliasing, depth effects, texture filtering, the resolution
+  and frame-rate controls, the camera and lens controls, bloom intensity, view distance) has its own levels,
+  `classic`, `low`, `medium`, `high`, `ultra`; `classic` is the original game, and every setting at `classic` is the
+  Classic preset (owner, 2026-11-20; ADR 0050). The player mixes levels freely ([`quality-tiers.md`](quality-tiers.md)).
+  Phones start in Classic.
+- **70 to 80 frames per second with everything at its highest level (owner, 2026-11-20; was 60 fps, 2026-11-17).**
+  With every setting at its highest level, the game holds about 70 to 80 fps on the host (RTX 3070) at 2560x1440,
+  shadows allowed at medium to high. The top level of a setting is therefore sized to fit beside every other
   top level, not as an option that may break the frame; each effect has a player setting to turn down
   ([`quality-tiers.md`](quality-tiers.md)), and dynamic resolution is an accepted way to hold the rate
   ([`dynamic-resolution.md`](dynamic-resolution.md)). The budget and its check are in [`frame.md`](frame.md),
-  "GPU budget".
-- **Classic is not touched.** Every feature is a module that Classic does not load. A disabled feature is out of the
+  "The all-max rule".
+- **Classic is not touched.** Every feature is a module that the `classic` level of its setting does not load. A disabled feature is out of the
   render graph and owns no resources (ADR 0015 Decision 3, ADR 0018 Decisions 5 and 6), so the Classic fidelity
   contract (ADR 0018 Decision 3) is unaffected by anything on these pages.
 
@@ -80,6 +84,7 @@ budget and how it is measured, and the oracle a task should carry.
 | [`temporal-aa.md`](temporal-aa.md)                 | Temporal anti-aliasing, temporal and spatial upscaling, sharpening                                                             |
 | [`dynamic-resolution.md`](dynamic-resolution.md)   | The resolution controller and its signals                                                                                      |
 | [`compute-and-threads.md`](compute-and-threads.md) | Compute dispatch shapes (1D, 2D, 3D), storage resources, workers and WebAssembly threads                                       |
+| [`lens-effects.md`](lens-effects.md)               | The output transform (ADR 0051), bloom intensity, depth of field, motion blur, chromatic aberration, lens distortion, camera FOV and shake |
 | [`roadmap.md`](roadmap.md)                         | Build order, proposed tasks with oracles, decisions that need an ADR, open questions for the owner                             |
 | [`research/`](research/index.md)                   | The research notes behind these pages, with their own source registers                                                         |
 

@@ -97,6 +97,20 @@ const botsQuery = (() => {
 
   return Number.isInteger(value) && value > 0 ? `&bots=${String(value)}` : '';
 })();
+/**
+ * `--settings <level>` (T-466): every graphics setting at that level (`classic` to `ultra`) for the Modern milestone's
+ * allocation profile. The page then opens with `?debug` (the settings handle, `window.botzin.graphics`, exists only there),
+ * whose own bookkeeping allocates too: its sites are under `src/debug/` and read apart. The gate itself (no option) stays
+ * the all-classic match without the debug handle.
+ */
+const settingsLevel = (() => {
+  const index = process.argv.indexOf('--settings');
+  const value = index > 0 ? process.argv[index + 1] : undefined;
+
+  return value !== undefined && /^(classic|low|medium|high|ultra)$/u.test(value)
+    ? value
+    : undefined;
+})();
 /** Exit code of a run whose window was invalid (rule v2 part B). */
 export const INVALID_EXIT_CODE = 3;
 
@@ -363,6 +377,10 @@ const measure = async (
 ) => {
   await browser.run(['open', `${url}?${query}`]);
   await waitFor(browser, READY, 'the match');
+  if (settingsLevel !== undefined) {
+    await waitFor(browser, 'window.botzin?.graphics !== undefined', 'the graphics settings');
+    await browser.evaluate(`window.botzin.graphics.applyToAll('${settingsLevel}')`);
+  }
 
   const cdp = await connectCdp(browser);
   const readyOrigin =
@@ -608,7 +626,7 @@ export const allocationChecks = async (
     ['real-clock', 'match'],
     ['manual-clock', 'match&clock=manual']
   ] as const) {
-    const full = `${plant ? `${query}&leak=alloc` : query}${botsQuery}`;
+    const full = `${plant ? `${query}&leak=alloc` : query}${botsQuery}${settingsLevel === undefined ? '' : '&debug'}`;
     let windowMs = WINDOW_MS;
     let window = await measure(
       browser,

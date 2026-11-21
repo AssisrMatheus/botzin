@@ -13,10 +13,12 @@ import { createTestState, testLevers } from '../../debug/test-levers.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { cell } from '../../engine/lever-cell.ts';
 import { bloomParams } from '../../render-kit/stack/features/bloom-params.ts';
+import { lensParams } from '../../render-kit/stack/features/lens-params.ts';
 import {
   gradeParams,
   toneParams
 } from '../../render-kit/stack/features/tone-params.ts';
+import { modernLookParams } from '../../render-kit/stack/modern-look.ts';
 import { skyCloudParams } from '../../render-kit/stack/sky-cloud-params.ts';
 import { skyBansParams } from '../../render-kit/stack/sky-params.ts';
 import { missionWallParams } from '../../render-kit/world/mission-area-wall-params.ts';
@@ -126,7 +128,9 @@ describe('the match binds its lever groups with the scene', () => {
       'sunFlare',
       'bloom',
       'tone',
+      'look',
       'grade',
+      'lens',
       'radar'
     ]);
 
@@ -142,7 +146,9 @@ describe('the match binds its lever groups with the scene', () => {
       'sunFlare.encodedBlend',
       'bloom.strength',
       'tone.curve',
+      'look.sunGain',
       'grade.lut',
+      'lens.dofNearLimit',
       'radar.show'
     ]) {
       expect(paths).toContain(path);
@@ -156,7 +162,9 @@ describe('the match binds its lever groups with the scene', () => {
       camera: cameraParams,
       effects: effectsParams,
       grade: gradeParams,
+      lens: lensParams,
       lightning: lightningParams,
+      look: modernLookParams,
       missionAreaWall: missionWallParams,
       radar: radarParams,
       skyBans: skyBansParams,

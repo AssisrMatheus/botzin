@@ -4,7 +4,7 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-20_
+_Last updated: 2026-11-21_
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -318,3 +318,31 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   draws the PT-BR build's bar look and its 70-unit bottom bar in CSS with the Portuguese labels at that build's
   positions (ADR 0044, Proposed); `CHAT` is Ozone 12; `hud.rs` packs only the radar and compass. Unit tests, lint
   and typecheck pass; the parity plan, snapshots, Classic, MVP and e2e were not run, so the task stays open.
+- 2026-11-20: **Modern rendering milestone filed (owner): parent T-450**, phases T-451 to T-466 on branch
+  `modern-rendering` (worktree `work/wt/modern`; ids T-450 to T-479 and ADRs 0050 to 0059 reserved). Base phases one
+  at a time (T-451 settings and seams, T-452 validation scenes, T-453 frame backbone), then three parallel waves and
+  a closing phase. Engine and three.js canvas only; no sim, shell or UI change. Running: T-451.
+- 2026-11-20: **Modern base built (T-451, T-452, T-453)** on `modern-rendering`: ADR 0050 and the 23 per-setting
+  levels with `classic`, the resolver and `graphics.*` levers; the four kitchen sinks, feature scenes, perf snapshot
+  and `e2e/modern.ts`; the pre-pass, depth pyramid, velocity, frame inputs and the real-time lighting model. Batch
+  validator `work/t-450/validator-base.md`: T-451 and T-453 PASS (done); T-452 FAIL on two guard tests and the FPS
+  widget, fixed, second pass with wave A's batch. Wave A running in worktrees: T-454 shadows, T-455 fog, T-456
+  resolve, T-457 output and lens.
+- 2026-11-20: **Modern wave A, three of four built and merged** on `modern-rendering` (`23ebf54`): T-454 sun shadows
+  (cascades, pcf/pcf-wide/pcss, contact shadows), T-455 analytic fog (closed form at low, march at medium, underwater
+  medium), T-456 resolve and resolution (MSAA+FSR 1, SMAA, TAAU, TRAA, RCAS sharpness, dynamic resolution, frame
+  cap). Narrow smokes only; the wave's batch validator (with T-452's second pass) is owed. Running: T-457 output and
+  lens, T-460 sky and clouds, T-458 ambient and AO, T-459 reflections.
+- 2026-11-20: **Modern rendering session 1 paused by the owner.** On `modern-rendering` (`aa62e55`): T-451, T-452,
+  T-453, T-456, T-457 done; T-454 and T-455 open with one gap each; T-458, T-459, T-460 built and merged, not
+  validated. Paused on their own branches as WIP: T-461 liquids, T-463 local lights and emissives, T-464 probe GI.
+  Not started: T-462, T-465, T-466. Handoff: `handoff/2026-11-20-modern-rendering-1.md`.
+- 2026-11-21: **Modern rendering milestone built (T-450), closing phase T-466 run** on `modern-rendering`. Done:
+  T-451, T-452, T-453, T-456, T-457. Built and merged, waiting for the batched Opus validator: T-454, T-455, T-458 to
+  T-465, T-467 (look calibration) and T-466 itself. T-466: Classic unchanged (suite 10/10, default e2e with the
+  all-classic allocation gate), a match at every setting's highest level on world_1, iceland and swamp (shot, glow,
+  explosion light, lightning, 0 console errors; `e2e/modern-match.ts`), motion vectors on a moving bot with no TRAA
+  ghost, restarts and three settings cycles return every owned counter on three maps (leaks fixed in Liquids, Clouds and
+  `@pmndrs/sky`'s targets, the BVH worker's listeners, the nameplate's screen-anchored registry), the sky's SH blended
+  through rebake entry 7, port-own per-frame allocation cut, ADR 0056 (Ultra GI rebake budget). Open for the owner:
+  the batched validator, the independent reviews of ADRs 0050 to 0056, and the look items in T-450 "Milestone state".

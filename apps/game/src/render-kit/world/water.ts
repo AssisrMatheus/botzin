@@ -57,13 +57,26 @@ import {
 } from 'three/webgpu';
 
 import type { FogModel } from '../stack/world-fog.ts';
+import type {
+  LiquidClassicNodes,
+  LiquidHook,
+  LiquidKind,
+  LiquidSurface
+} from './liquid-surface.ts';
 
+import { markModernFog } from '../stack/world-fog-layers-node.ts';
 import { waterBlockHazeNode } from '../stack/world-fog-water.ts';
+import {
+  type LiquidReflection,
+  liquidReflects,
+  type ReflectiveSurface
+} from './liquid-reflection.ts';
 import { DEPTH_MAP_RESOLUTION, fluidRegion } from './water-depth.ts';
 import { createEyeTest, WARP_MARGIN } from './water-eye.ts';
 import {
   baseDriftOf,
   flowDriftOf,
+  isLavaLiquid,
   lookOf,
   SECOND_LAYER_DEGREES,
   TEXGEN_SCALE
@@ -117,6 +130,11 @@ const reflectionMath: ReflectionMath<Node<'float'>> = {
 
 /** What the water is built from. */
 export type WaterOptions = {
+  /**
+   * The terrain height under a fluid-space point, for the Modern liquids' metric depth texture (T-461); unset takes the
+   * block as `shoreDepth` deep. Classic never reads it.
+   */
+  readonly bedHeight?: (x: number, y: number) => number | undefined;
   /** The blocks the original draws: the fluid's accept mask (`water-mask.ts`); the mesh holds only their triangles. */
   readonly blocks: AcceptedBlocks;
   /** The depth maps of a `UseDepthMask 1` block; `undefined` for the single-texture path, which builds none. */
@@ -126,6 +144,8 @@ export type WaterOptions = {
         readonly shore: Uint8Array;
         readonly surface: Uint8Array;
       };
+  /** The Modern model the block takes (T-461, `liquidKindOf`); unset: lava by type, water otherwise. */
+  readonly kind?: LiquidKind;
   readonly params: WaterParams;
   /** How far past the terrain's period the surface is drawn: the sky's visible distance (`tiledCells`). */
   readonly reach: number;
@@ -224,8 +244,10 @@ const over = (
 
 /** Creates the water mesh and its per-frame update. */
 export const createWater = ({
+  bedHeight,
   blocks,
   depthMaps,
+  kind: kindOption,
   params,
   reach,
   scene,
@@ -235,6 +257,8 @@ export const createWater = ({
   surface
 }: WaterOptions) => {
   const region = fluidRegion(params.position, params.scale);
+  const kind: LiquidKind =
+    kindOption ?? (isLavaLiquid(params.liquidType) ? 'lava' : 'water');
   // SetTerrain precedes SetInfo (`bin:0x6296c0`, `0x60a7d0`, `0x628d00`, `0x60a410`). The binary sets
   // step[1] to twice the mission square and step[4] to eight times it (`bin:0x60a682..0x60a6ca`).
   const step = squareSize * 2;
@@ -277,6 +301,11 @@ export const createWater = ({
     behind: float(1),
     colour: vec3(0, 0, 0)
   };
+
+  // The passes' state after the surface textures and before the lighting passes (specular, environment) and the haze:
+  // the Modern lava takes its melt from it (T-461 look fix: the white specular and environment passes over world_4's
+  // lava read as blue-white specks once the cracks glowed).
+  let surfaceBlend: Blend = blend;
 
   // Depth-map and tiling coordinates (`SetupVert`, `fluidQuadTree.cc:981-987`).
   const local = vec2(worldX.sub(region.x0), worldY.sub(region.y0)).div(
@@ -321,6 +350,7 @@ export const createWater = ({
     );
     // Pass 3: the shore texture with the shore depth map.
     blend = over(blend, textureNode(shore, shoreUv.add(drift)).rgb, shoreAlpha);
+    surfaceBlend = blend;
 
     // Passes 4 and 5 use over blending: the depth texture setup resets the global blend function to
     // `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA` before each draw (`bin:0x60899e..0x608ad4`,
@@ -386,6 +416,7 @@ export const createWater = ({
 
     blend = over(blend, surfaceLayer.rgb, opacity);
     blend = over(blend, textureNode(surface, second).rgb, opacity);
+    surfaceBlend = blend;
     // The environment pass of this path is `GL_SRC_ALPHA, GL_ONE` with alpha `envMapIntensity` (`bin:0x609190`): every
     // mission's single-texture block sets the intensity to 0 (`water-liquid.test.ts`), so it adds nothing and is not built.
   }
@@ -412,8 +443,12 @@ export const createWater = ({
   const decoded = sRGBTransferEOTF(encoded) as Node<'vec3'>;
   const premultiplied = decoded.mul(coverage);
   const material = new MeshBasicNodeMaterial();
+  // The Classic colour node: kept, so a level going back to `classic` puts this very node back (T-459).
+  const classicColour = vec4(premultiplied, coverage);
 
-  material.colorNode = vec4(premultiplied, coverage);
+  material.colorNode = classicColour;
+  /** The fog colour in linear light, for the Modern hooks' re-fog (T-461). */
+  const fogLinear = sRGBTransferEOTF(scene.fog.colorEncodedNode) as Node<'vec3'>;
   // The colour is already multiplied by the coverage: `ONE, ONE_MINUS_SRC_ALPHA` puts what is behind at `1 - coverage`.
   material.blending = CustomBlending;
   material.blendSrc = OneFactor;
@@ -423,6 +458,8 @@ export const createWater = ({
   material.transparent = true;
   material.depthWrite = false;
   material.fog = false;
+  // T-455: under the Modern fog the surface is fogged per fragment by the layers (its pass-6 haze then reads 0).
+  markModernFog(material, 'fog');
   material.toneMapped = false;
   // Waves: `Z = surfaceZ + (sin(0.05 X + t) + sin(0.05 Y + t)) * waveMagnitude / 4` (`fluidQuadTree.cc:840`).
   const vertexX = positionLocal.x.add(FLUID_SPACE_OFFSET);
@@ -432,6 +469,25 @@ export const createWater = ({
   // `m_Step[2]` of the eye (3D distance to the flat surface point) a vertex that would cross the eye's height by a quarter
   // metre is held there, fully within `m_Step[1]`, blended between. `eyeAbove` is `m_Eye.Z > sSurfaceAtEye`.
   const eyeAbove = uniform(1);
+  /**
+   * The Modern reflection over the Classic colour (T-459, reflections.md "What the water shader gets"): Schlick's Fresnel
+   * at the hook's F0 for the flat surface's up normal, times the level's radiance along the mirrored view, added in the
+   * linear domain where the water covers, faded by the Classic haze like the passes (0 under the Modern fog, which fogs
+   * the whole output), and only while the eye is above the surface.
+   */
+  const withReflection = (hook: LiquidReflection) => {
+    const toEye = cameraPosition.sub(positionWorld).normalize();
+    const reflected = vec3(toEye.x.negate(), toEye.y, toEye.z.negate());
+    const cosTheta = toEye.y.max(0);
+    const fresnel = hook.fresnelF0.add(
+      hook.fresnelF0.oneMinus().mul(cosTheta.oneMinus().pow(5))
+    );
+    const added = hook
+      .radiance(reflected, hook.roughness)
+      .mul(fresnel.mul(haze.oneMinus()).mul(coverage).mul(eyeAbove));
+
+    return vec4(premultiplied.add(added), coverage);
+  };
   const waveZ = positionLocal.y.add(
     sin(vertexX.mul(WAVE_FREQUENCY).add(seconds))
       .add(sin(vertexY.mul(WAVE_FREQUENCY).add(seconds)))
@@ -455,11 +511,63 @@ export const createWater = ({
   );
   const warped = waveZ.mul(warpFactor.oneMinus()).add(warpZ.mul(warpFactor));
 
-  material.positionNode = vec3(
+  // The Classic position node: kept, so clearing the Modern liquid hook puts this very node back (T-461).
+  const classicPosition = vec3(
     positionLocal.x,
     select(crosses.and(eyeDistance.lessThan(warpRange)), warped, waveZ),
     positionLocal.z
   );
+
+  material.positionNode = classicPosition;
+
+  /** What a Modern liquid hook builds on (T-461, water.md section 7). */
+  const classicNodes: LiquidClassicNodes = {
+    coverage,
+    eyeAbove,
+    fogLinear,
+    haze,
+    position: classicPosition,
+    premultiplied,
+    surface: sRGBTransferEOTF(
+      surfaceBlend.colour
+        .div(max(surfaceBlend.behind.oneMinus(), 0.0001))
+        .clamp(0, 1)
+    ) as Node<'vec3'>
+  };
+  let reflectionHook: LiquidReflection | undefined;
+  let liquidHook: LiquidHook | undefined;
+
+  /**
+   * Puts the nodes of the hooks set now on the material: the Modern liquid's (with the reflection inside it), else the
+   * Classic colour with the reflection added, else the Classic nodes exactly (the same objects, so the Classic program and
+   * cache key do not change).
+   */
+  // spec: docs/modern-rendering/water.md#7-material-hooks-on-the-classic-water-material
+  const applyHooks = () => {
+    const colour =
+      liquidHook === undefined
+        ? reflectionHook === undefined
+          ? classicColour
+          : withReflection(reflectionHook)
+        : liquidHook.colour(classicNodes, reflectionHook);
+    const position = liquidHook?.position?.(classicNodes) ?? classicPosition;
+    const emissive = liquidHook?.emissive?.(classicNodes);
+    // r187 `NodeMaterial.setupLighting` adds `emissiveNode` for every node material; the basic material's type omits it.
+    const emissiveView = material as unknown as {
+      emissiveNode?: Node | undefined;
+    };
+
+    if (
+      colour !== material.colorNode ||
+      position !== material.positionNode ||
+      emissive !== emissiveView.emissiveNode
+    ) {
+      material.colorNode = colour;
+      material.positionNode = position;
+      emissiveView.emissiveNode = emissive;
+      material.needsUpdate = true;
+    }
+  };
 
   // The block in scene coordinates: Torque x, y, z at (x, z, -y), baked into the geometry so local equals world. The grid
   // holds the accepted blocks of the nine terrain periods around the eye, cut to the visible distance (`tiledCells`); a
@@ -549,9 +657,44 @@ export const createWater = ({
     flow,
     /** Whether the last eye placed is submerged (the camera filter shows while it is: `underwater-filter.ts`). */
     isEyeSubmerged: () => eyeSubmerged,
+    /** The Modern liquid hook's surface (T-461): `setLiquid( undefined )` is the Classic material exactly. */
+    liquid: {
+      bedHeight,
+      flow,
+      kind,
+      name: params.name,
+      region: {
+        sizeX: region.sizeX,
+        sizeY: region.sizeY,
+        x0: region.x0,
+        y0: region.y0
+      },
+      /** Puts the hook's nodes on the material, or the Classic ones back. */
+      setLiquid: (hook: LiquidHook | undefined) => {
+        if (hook === liquidHook) return;
+        liquidHook = hook;
+        applyHooks();
+      },
+      shoreDepth: params.shoreDepth,
+      surfaceY: region.surfaceZ,
+      wrapsPeriod
+    } satisfies LiquidSurface,
     mesh,
     /** The surface alpha of the single-texture path (`surfaceOpacity`), a uniform the inspector may change. */
     opacity,
+    /** The reflection hook's surface (T-459): `setReflection( undefined )` is the Classic material exactly. */
+    reflection: {
+      height: region.surfaceZ,
+      name: params.name,
+      object: mesh,
+      reflects: liquidReflects(params.liquidType),
+      /** Puts the hook's colour node on the material, or the Classic one back. */
+      setReflection: (hook: LiquidReflection | undefined) => {
+        if (hook === reflectionHook) return;
+        reflectionHook = hook;
+        applyHooks();
+      }
+    } satisfies ReflectiveSurface,
     /**
      * Places the eye (scene coordinates): `EyeSubmerged` (`fluidQuadTree.cc:184`) picks the surface's face (`fluidRender.cc:133`),
      * the surface near the eye is flattened to the side it is on, and the camera filter shows while submerged. Returns whether

@@ -8,7 +8,8 @@ use std::process::ExitCode;
 use botzin_log::logger;
 use frame_compare::{
     CellOptions, CellsReport, CompareError, Frame, KeyColour, Options, Rect, Report, cell_overlay,
-    compare, compare_cells, decode_png, encode_png, mask_overlay, percent, region, side_by_side,
+    compare, compare_cells, decode_png, decode_image, encode_png, look, mask_overlay, percent, region,
+    side_by_side,
 };
 
 /// Usage text printed for `--help` and after an argument error.
@@ -19,6 +20,7 @@ synopsis:
   frame-compare compare <port.png> <original.png> [options]   score the port against the original
   frame-compare cells <port.png> <original.png> [options]     score by the cell rule (owner, 2026-11-11)
   frame-compare region <frame.png> <x,y,w,h>...               mean colour and luma of each rectangle
+  frame-compare look <frame.png|jpg> [name=]x,y,w,h...        tonal measures of each rectangle (T-467)
 
 compare options (defaults in brackets):
   --tolerance <n>          largest channel difference of a pixel that is within [24]
@@ -48,7 +50,11 @@ cell and every compared cell passes.
   --masked-out <dir>       write port.masked.png and original.masked.png: each frame with every masked pixel
                            (rectangles and specks of either frame, the set the score leaves out) 60% blue
 
-The first line is PASS or FAIL (compare, cells) or PASS (region). Exit 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
+look measures each rectangle (PNG or JPEG frame): Rec. 601 luma at p1, p5, p50, p95 and p99, the mean, the mean HSV
+saturation, the local contrast (mean luma standard deviation of its 8x8 blocks) and the share of pixels below luma 32.
+It compares a port frame's tone with a reference frame's; crop out HUD and UI with the rectangles.
+
+The first line is PASS or FAIL (compare, cells) or PASS (region, look). Exit 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
 Paths resolve from where pnpm was run. Diagnostics: BOTZIN_LOG=info or =debug.
 
 example:
@@ -400,6 +406,12 @@ fn read_frame(path: &Path) -> Result<Frame, String> {
     decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Reads a PNG or JPEG frame (`look`).
+fn read_any_frame(path: &Path) -> Result<Frame, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    decode_image(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Writes one PNG.
 fn write_frame(path: &Path, frame: &Frame) -> Result<(), String> {
     let bytes = encode_png(frame).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -546,6 +558,36 @@ fn run_region(args: &[String], cwd: &Path) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// Runs `look`; returns the report lines.
+fn run_look(args: &[String], cwd: &Path) -> Result<Vec<String>, String> {
+    let Some((path, rects)) = args.split_first() else {
+        return Err("look needs <frame> and at least one [name=]x,y,w,h".into());
+    };
+    if rects.is_empty() {
+        return Err("look needs at least one [name=]x,y,w,h".into());
+    }
+    let path = cwd.join(path);
+    let frame = read_any_frame(&path)?;
+    let mut lines = vec![
+        format!("PASS frame-compare: {} rectangles measured", rects.len()),
+        format!("# frame-compare look: {}", path.display()),
+        String::new(),
+        "| Rectangle | p1 | p5 | p50 | p95 | p99 | Mean | Saturation | Local contrast | Below 32 |".into(),
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".into(),
+    ];
+    for text in rects {
+        let (name, rect_text) = text.split_once('=').unwrap_or((text.as_str(), text.as_str()));
+        let rect = Rect::parse(rect_text).map_err(|e| e.to_string())?;
+        let s = look(&frame, rect).map_err(|e| e.to_string())?;
+        let [p1, p5, p50, p95, p99] = s.percentiles;
+        lines.push(format!(
+            "| {name} | {p1} | {p5} | {p50} | {p95} | {p99} | {:.1} | {:.3} | {:.2} | {:.3} |",
+            s.mean, s.saturation, s.local_contrast, s.dark_share
+        ));
+    }
+    Ok(lines)
+}
+
 /// Runs the tool and returns its exit code, or an I/O error from writing the report.
 fn run() -> io::Result<ExitCode> {
     let mut out = io::stdout().lock();
@@ -563,6 +605,7 @@ fn run() -> io::Result<ExitCode> {
         Some((command, rest)) if command == "compare" => run_compare(rest, &cwd),
         Some((command, rest)) if command == "cells" => run_cells(rest, &cwd),
         Some((command, rest)) if command == "region" => run_region(rest, &cwd).map(|l| (l, true)),
+        Some((command, rest)) if command == "look" => run_look(rest, &cwd).map(|l| (l, true)),
         _ => {
             writeln!(io::stderr().lock(), "bad arguments\n\n{HELP}")?;
             return Ok(ExitCode::from(2));

@@ -5,6 +5,7 @@
 
 import type { ResolveContext } from '../../engine/scenes/scene-definition.ts';
 import type {
+  DevSceneRequest,
   MatchDebugParams,
   MatchParams,
   MatchRoomParams,
@@ -107,6 +108,28 @@ const readVersions = (value: unknown): MatchInputError | Versions => {
 const isTextOrNull = (value: unknown): value is null | string =>
   value === null || typeof value === 'string';
 
+/** Narrows a validation scene request (T-452): absent, `{ kind: 'sink' }` or `{ kind: 'feature', name }`. */
+// spec: docs/specs/game/scenes/validation.md#routing
+const readDevScene = (
+  value: unknown
+): DevSceneRequest | MatchInputError | undefined => {
+  if (value === undefined) return undefined;
+  if (isRecord(value) && value.kind === 'sink') return { kind: 'sink' };
+  if (
+    isRecord(value) &&
+    value.kind === 'feature' &&
+    typeof value.name === 'string' &&
+    value.name !== ''
+  ) {
+    return { kind: 'feature', name: value.name };
+  }
+
+  return new MatchInputError(
+    'debug.devScene',
+    'must be absent, { kind: "sink" } or { kind: "feature", name }'
+  );
+};
+
 /** Narrows the test knobs and debug switches. */
 const readDebug = (value: unknown): MatchDebugParams | MatchInputError => {
   if (!isRecord(value)) {
@@ -171,7 +194,12 @@ const readDebug = (value: unknown): MatchDebugParams | MatchInputError => {
     return new MatchInputError('debug.lagMs', 'must be 0 or more milliseconds');
   }
 
+  const devScene = readDevScene(value.devScene);
+
+  if (devScene instanceof MatchInputError) return devScene;
+
   return {
+    ...(devScene === undefined ? {} : { devScene }),
     aim,
     camera,
     clock,

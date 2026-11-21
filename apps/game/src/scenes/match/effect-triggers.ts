@@ -66,6 +66,8 @@ export type CannonTriggerDeps = {
   readonly begin: (name: string) => number;
   readonly director: ReturnType<typeof createExplosionDirector>;
   readonly dryTrailHandle: number;
+  /** Starts the Modern explosion light of another weapon's impact (T-463, `explosion-flashes.ts`); none in Classic. */
+  readonly flash?: (weapon: string, position: Vec3) => void;
   readonly layerList: readonly ParticleLayer[];
   readonly layerOf: (name: string) => ParticleLayer | undefined;
   /** Queues the projectile's explosion. */
@@ -112,6 +114,7 @@ export const createCannonTriggers = ({
   begin,
   director,
   dryTrailHandle,
+  flash,
   layerList,
   layerOf,
   queueExplosion,
@@ -436,6 +439,9 @@ export const createCannonTriggers = ({
 
       if (event.kind === 'explosion' && event.weaponId === EFFECT_WEAPON) {
         explode(event.position, event.normal);
+      } else if (event.kind === 'explosion') {
+        // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+        flash?.(event.weaponId, event.position);
       } else if (event.kind === 'destroyed') {
         blowUp(
           snapshot,

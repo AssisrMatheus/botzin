@@ -1,6 +1,7 @@
 # Lighting rebakes
 
-> **Status:** Planned
+> **Status:** Scheduler and entries 8 and 11 built (T-458, "Ambient as built"); the other entries arrive with their
+> phases
 
 How the Modern preset keeps its baked lighting current when the lighting changes during a match: what is static,
 what changes and how a change arrives, which bakes each change invalidates, how a rebake is debounced, spread over
@@ -214,6 +215,52 @@ stays RGBA16F.
 7. **No simulation coupling.** A replay's state hashes are identical with Modern on and off, with ten `SetSky`
    changes in the debug log (the existing determinism check).
 
+## Ambient as built (T-458)
+
+ADR 0028 as reviewed (conditions D1-D5). `features/lighting-rebake.ts` is the scheduler and `LIGHTING_DEPENDENTS` (the
+whole table as data, with the task that built each row); `features/ambient.ts` registers entries 8 (sky ambient, CPU:
+projects the sky source, anchors it, interpolates the 27 coefficients in place during the blend) and 11 (static sun
+shadow, GPU: 4,096-texel chunks into the target buffer, `previous = display` at the blend's start, then
+`display = mix( previous, target, t )` per frame by one compute pass).
+
+- **Events.** Until the simulation's sky block exists (M-19), the ambient compares the sun's direction and colour and
+  the mission ambient with the last frame's (six compares) and raises `Sun` or `AmbientLook`; the `sky` levers move
+  exactly those. An `ambient` lever that changes a bake raises its bit from its write (`TUNING_EFFECT`); no `rebake`
+  apply value was added to `packages/levers` (D1).
+- **Scheduler.** As specified, plus D4: a start forced by `maxWaitMs` is not cancelled. The budget's chunk estimate is
+  calibrated from the load bake's wall time to `onSubmittedWorkDone`. The load bake and a level change run every chunk
+  at once (`runNow`) and show the result with no blend.
+- **Entry 7 (`sky-cube`, T-466).** The Modern sky's SH: T-460's clouds re-project `skySH` after each sky bake, and the
+  materials read it live, so a `sky` lever's change reached the ambient in one frame. `features/ambient.ts` keeps a shown
+  and a previous copy (nine `vec4` each, made once); the materials read the shown one. A new projection is a `SkyLook`
+  event; the entry has no chunks (the clouds project), `beginBlend` copies shown to previous and `blend( t )` writes
+  `mix( previous, skySH, t )` by one 9-thread compute. A new Clouds instance's first projection is shown at once.
+  Oracle: `e2e/modern-match.ts --mode skyblend` (the world_1 sink, `sky.elevationOffset` +20: the shown SH starts and
+  ends equal to the live one and the blend spans at least 20 frames and 300 ms; measured 55 frames, 605 ms).
+- **Not built:** entries 1-6, 9, 10, 12, 14-16 (their phases; 13 is T-464's, below); the sky block source; production builds carry no levers,
+  and the scheduler runs on the source defaults there.
+
+## Probe GI as built (T-464)
+
+Entry 13 is built ([`global-illumination.md`](global-illumination.md#probe-gi-as-built-t-464)): `features/probe-gi.ts`
+registers `probe-gi` (GPU) when GI quality `high` or `ultra` builds the probes. Its chunks are `bounces x blocks` (probe
+blocks of 256): 96 on `high`, 576 on `ultra`. `stage` writes the bake's sun and the probe sky; `runChunk` runs one block
+of one bounce (trace, then project); `beginBlend` copies the display copy to `previous`; `blend` writes
+`display = mix( previous, target, t )`. Relocation and the Ultra visibility tile are geometry-only and run once at build,
+outside the scheduler.
+
+- **Events.** The ambient's change poll now also compares the sun light's intensity (the bake reads it); the `gi` levers
+  that change the bake raise `GiLook` (`GI_EFFECT`); a layout or relocation lever rebuilds the probes and runs the load
+  bake again.
+- **Load.** `scheduler.runNow( GiLook )` runs every chunk at once and shows the result with no blend; the probes then
+  fade in over the sky ambient over `rebake.blendMs`.
+- **Latency.** The chunk estimate comes from the load bake (0.91 GPU ms a chunk on `high`, 0.39 on `ultra`, 87 and
+  223 ms a bake, in the feature scene). At the default `rebake.frameBudgetMs` (1 ms) an Ultra rebake would take about
+  3.7 s, so the scheduler raises the budget to hold `rebake.maxLatencyMs` (2 s): about 2.6 ms a frame at 60 fps for the
+  frames of a rebake. Whether Ultra may spend that is T-466's call with the all-max budget.
+- **Oracle 4** (determinism) holds bitwise for entry 13: the load bake, a second one-frame bake and a rebake chunked at
+  `rebake.frameBudgetMs` 0.25 give the same target copy (T-464, `?feature=gi` check, `high` and `ultra`).
+
 ## Owner answers (2026-11-14)
 
 1. **Latency in competitive play: accepted.** Each peer draws a lighting change when its own bake finishes, within
@@ -224,3 +271,9 @@ stays RGBA16F.
    changing any of the inputs (sun, moon, extra lights, sky look), with no code change outside the new event's own
    sim field and its input bits. Each event still becomes a hashed field of the simulation's sky block when it is
    designed; the `Lights` and `SkyLook` bits stay reserved for them.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/lighting-rebake.ts` the scheduler, `LIGHTING_DEPENDENTS` and the `rebake`
+  levers
+- `apps/game/src/render-kit/stack/features/ambient.ts` entries 8 and 11 and the change events

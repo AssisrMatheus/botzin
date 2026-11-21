@@ -47,6 +47,8 @@ import {
   ZeroFactor
 } from 'three/webgpu';
 
+import { markModernFog } from '../stack/world-fog-layers-node.ts';
+
 /** An actor pose in Torque axes (`MoviePose`). */
 export type ActorPose = {
   readonly position: readonly [number, number, number];
@@ -286,6 +288,8 @@ export const createSmokeMesh = ({
   // them in the order three's two-pass default does (its other pass draws nothing): one draw instead of two.
   material.forceSinglePass = true;
   material.fog = false;
+  // T-455: under the Modern fog the trail is fogged by its blending (additive: `c x T`).
+  markModernFog(material, 'fog');
   material.toneMapped = false;
   if (useInverseAlpha) {
     material.blending = CustomBlending;

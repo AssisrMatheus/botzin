@@ -9,14 +9,16 @@ export type GraphicsPreset = {
   readonly base?: 'classic' | 'modern';
   readonly cite: Readonly<Record<string, string>>;
   readonly features: {
-    readonly aa?: { readonly kind: 'fxaa' | 'msaa' | 'smaa' | 'traa' };
+    readonly aa?: {
+      readonly kind: 'fxaa' | 'msaa' | 'smaa' | 'taau' | 'traa';
+    };
     readonly bloom?: {
       readonly radius: number;
       readonly strength: number;
       readonly threshold: number;
     };
   };
-  readonly fog: { readonly model: 'height' | 'original' };
+  readonly fog: { readonly model: 'height' | 'layers' | 'original' };
   readonly hud: { readonly frame: 'classic-4x3' | 'modern' };
   readonly id: 'classic' | 'custom' | 'modern';
   readonly lighting: {

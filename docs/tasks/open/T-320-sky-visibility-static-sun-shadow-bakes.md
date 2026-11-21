@@ -39,3 +39,14 @@ through the scheduler, both against the static BVH, so bridges, interiors and sh
 ## Questions
 
 ## Attempt log
+
+### T-458 (re-architect, 2026-11-20)
+
+Built in T-458 (`ambient-grid.ts`, `ambient-bakes.ts`, `grid-sample.ts`): storage buffers instead of `rgba8unorm`
+textures, the sky visibility as a geometry-only bake (one chunk a frame after the BVH), the static sun shadow as entry 11
+with display, target and previous copies. Verified: GPU equals the CPU reference at the crease, under the overhang and
+on open ground for both bakes, on the real GPU; the CPU references pass the flat, deck, crease and wall cases
+(`ambient-grid.test.ts`); the crease and the overhang are darker than open ground in the frame. Left: the full-texel
+comparison on world_1 and the bridge case on a map, the height-grid cross-check (the fallback is not built), oracles
+3 and 4 of `lighting-rebakes.md`, the 10,000-frame idle counter, Classic to Modern cycles and restart memory: T-466's
+batch.

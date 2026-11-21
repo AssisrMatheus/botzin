@@ -81,7 +81,9 @@ import {
   createWaterVolume,
   type WaterPlacement
 } from '../../render-kit/effects/water-volume.ts';
+import { particleEmissionOf } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
+import { cameraTaste } from '../../renderer/camera-taste.ts';
 import {
   DEBRIS,
   DEBRIS_SHAPE_DIRS,
@@ -103,6 +105,7 @@ import {
   explosionScale,
   orientFromDirection
 } from './explosion-director.ts';
+import { createExplosionFlashes } from './explosion-flashes.ts';
 import { createPlayerWater } from './player-water.ts';
 
 /** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
@@ -324,6 +327,11 @@ export const loadSingleCannonEffects = async ({
 
     const layer = createParticleLayer({
       capacity: pool.cap,
+      emission: particleEmissionOf(emitter.particles),
+      // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+      overdraw: Math.sqrt(
+        clientLifetime(particle.data.lifetimeMs) / Math.max(1, emitter.data.ejectionPeriodMs)
+      ),
       lazy: name.startsWith('Player'),
       map: particle.texture === null ? white : textureOf(particle.texture),
       name,
@@ -413,8 +421,11 @@ export const loadSingleCannonEffects = async ({
         const distance = lengthCell[0] ?? 0;
 
         for (let axis = 0; axis < scaledShake.amp.length; axis += 1) {
+          // The developer lever, then the player's Camera shake (T-457; lens-effects.md).
           scaledShake.amp[axis] =
-            (block.amp[axis] ?? 0) * effectsParams.shakeScale;
+            (block.amp[axis] ?? 0) *
+            effectsParams.shakeScale *
+            cameraTaste.shakeScale;
         }
         scaledShake.duration = block.duration;
         scaledShake.falloff = block.falloff;
@@ -677,10 +688,16 @@ export const loadSingleCannonEffects = async ({
   const shakeSpan: Vector = [0, 0, 0];
 
   /** The triggers of the snapshot's projectiles and events (`effect-triggers.ts`): they start these kits' effects, once per tick. */
+  // T-463 (owner 2026-11-20): every other weapon's impact carries its explosion datablock's light in Modern.
+  const flashes = createExplosionFlashes(lighting.localLights);
   const triggers = createCannonTriggers({
     begin: starts.queueBegin,
     director,
     dryTrailHandle,
+    /** Starts another weapon's explosion light. */
+    flash: (weapon, position) => {
+      flashes.start(weapon, position[0], position[1], position[2]);
+    },
     layerList,
     layerOf,
     queueExplosion: starts.queueExplosion,
@@ -714,6 +731,7 @@ export const loadSingleCannonEffects = async ({
       playerWater.update(snapshot.entities, snapshot, ms);
     }
     director.advance(ms);
+    flashes.frame(ms);
     debris.advance(ms);
     botDebris.advance(ms);
     splashes.advance(ms);
@@ -858,12 +876,18 @@ export const loadSingleCannonEffects = async ({
   let explosionLit = false;
   const shapeScale: Vector = [1, 1, 1];
 
-  /** Sets the explosion light from the first live explosion that has one (`Explosion::registerLights`). */
+  /** The Modern local lights' sink (T-463): while active, every explosion and projectile light is submitted there. */
+  const localLights = lighting.localLights;
+
+  /**
+   * Sets the explosion light from the first live explosion that has one (`Explosion::registerLights`). With the Modern
+   * local lights on, every live explosion submits its light instead and the Classic light stays dark (T-463).
+   */
   const lightExplosion = (explosion: VisibleExplosion) => {
     const { light } = explosion.block;
 
     if (
-      explosionLit ||
+      (explosionLit && !localLights.active) ||
       !explosion.exploded ||
       (light.startRadius === 0 && light.endRadius === 0)
     ) {
@@ -890,6 +914,22 @@ export const loadSingleCannonEffects = async ({
       (startColor[2] ?? 0) + ((endColor[2] ?? 0) - (startColor[2] ?? 0)) * t;
     explosionLight.intensity = effectsParams.lightGain;
     explosionLit = true;
+
+    if (localLights.active) {
+      // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+      localLights.submit(
+        'explosion',
+        explosionLight.position.x,
+        explosionLight.position.y,
+        explosionLight.position.z,
+        explosionLight.distance,
+        explosionLight.color.r,
+        explosionLight.color.g,
+        explosionLight.color.b,
+        1
+      );
+      explosionLight.intensity = 0;
+    }
   };
 
   /** A debris body's basis columns (scratch: no array per body per frame). */
@@ -1046,7 +1086,25 @@ export const loadSingleCannonEffects = async ({
       projectileLight.intensity = PROJECTILE.hasLight
         ? effectsParams.lightGain
         : 0;
-      break;
+
+      if (!localLights.active) break;
+
+      // Modern (T-463): every busy projectile submits its light; the Classic one stays dark.
+      if (PROJECTILE.hasLight) {
+        localLights.submit(
+          'projectile',
+          visual.light.x,
+          visual.light.y,
+          visual.light.z,
+          PROJECTILE.lightRadius,
+          lightColour[0],
+          lightColour[1],
+          lightColour[2],
+          1
+        );
+      }
+
+      projectileLight.intensity = 0;
     }
 
     let additiveAlive = 0;
@@ -1212,6 +1270,7 @@ export const loadSingleCannonEffects = async ({
 
   /** Returns every pool to its baseline (a match restart). */
   const reset = () => {
+    flashes.reset();
     director.clear();
     debris.clear();
     botDebris.clear();

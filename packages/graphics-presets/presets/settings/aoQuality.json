@@ -1,0 +1,47 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic", "low", "medium", "high", "ultra"],
+  "cite": {
+    "classic": "The original has no ambient occlusion pass: docs/research/world-lighting.md",
+    "high": "docs/modern-rendering/ambient-occlusion.md#as-built-t-458; T-458 measured (feature:ambient overview, 2560x1440, RTX 3070, Shadow quality medium and TAAU, work/t-458/perf): r187 GTAO 16 samples at 0.5 with temporal filtering: AO 0.336 + pre-pass 0.032 GPU ms p50; frame p50 +0.37 ms over the same mix without AO (SSAO without a temporal AA, rule gtao-needs-temporal)",
+    "low": "Off: no screen-space AO (docs/modern-rendering/quality-tiers.md); sky visibility, GI quality, still occludes the ambient",
+    "medium": "docs/modern-rendering/ambient-occlusion.md#as-built-t-458; T-458 measured (feature:ambient overview, 2560x1440, RTX 3070, Shadow quality medium and TAAU, work/t-458/perf): r187 SSAO 8 samples at 0.5: SSAO 0.091 + blur 0.073 + pre-pass 0.033 GPU ms p50; frame p50 +0.18 ms over the same mix without AO",
+    "ultra": "docs/modern-rendering/ambient-occlusion.md#as-built-t-458; T-458 measured (feature:ambient overview, 2560x1440, RTX 3070, Shadow quality medium and TAAU, work/t-458/perf): r187 GTAO 32 samples at 0.5: AO 0.615 + pre-pass 0.034 GPU ms p50; frame p50 +0.66 ms over the same mix without AO"
+  },
+  "control": "dropdown",
+  "id": "aoQuality",
+  "label": "AO quality",
+  "levels": {
+    "classic": {
+      "ao.kind": null,
+      "ao.multiBounce": false,
+      "ao.samples": null,
+      "ao.scale": null
+    },
+    "high": {
+      "ao.kind": "gtao",
+      "ao.multiBounce": true,
+      "ao.samples": 16,
+      "ao.scale": 0.5
+    },
+    "low": {
+      "ao.kind": null,
+      "ao.multiBounce": false,
+      "ao.samples": null,
+      "ao.scale": null
+    },
+    "medium": {
+      "ao.kind": "ssao",
+      "ao.multiBounce": true,
+      "ao.samples": 8,
+      "ao.scale": 0.5
+    },
+    "ultra": {
+      "ao.kind": "gtao",
+      "ao.multiBounce": true,
+      "ao.samples": 32,
+      "ao.scale": 0.5
+    }
+  },
+  "page": "docs/modern-rendering/ambient-occlusion.md"
+}

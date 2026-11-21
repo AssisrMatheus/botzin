@@ -37,6 +37,9 @@ returns the scene the manager drives:
   feeds its fixed loop through the seam's `advance`, as before.
 - `activate()`: attaches the bus bindings (reset, labels, pause), the viewport subscription, the key listeners and the
   chat's gesture commands, then publishes `renderer/ready`. Nothing of the match listens or draws before it.
+- Limit fps at Target fps (T-456): `create` attaches the body's graphics settings to the engine loop's frame cap
+  (`loop.setFrameCap`) and detaches it with the scene, so the cap never outlives the match; all-classic leaves the
+  loop uncapped ([`modern-rendering/dynamic-resolution.md`](../../../modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456)).
 - `dispose()`: detaches them and releases everything the body created. The renderer, the KTX2 loader, the loop and the
   `pagehide` handling are the engine's.
 
@@ -61,6 +64,11 @@ scene binds them when it activates, before its body activates, through the binde
 registers every unbinder on the scope's disposer ([scene-levers](../engine/scene-levers.md#rules)). With no binder it
 binds nothing.
 
+In a debug build behind `?debug`, params carrying `debug.devScene` (`?sink`, `?feature=<name>`) make `create` build a
+validation scene instead of the match (`scenes/match/validation/`, a dynamic import behind the build gate; it runs the
+match's composition over its own modules): [`validation.md`](validation.md#routing). `resolve` narrows the request
+like every debug switch.
+
 ## World and boot
 
 `loadSimFiles(map)` (`scenes/match/sim/sim-files.ts`) fetches what a match boots from: the content document, the sim
@@ -83,6 +91,8 @@ The map world takes its numbers through the `WORLD_*` cells of `render-kit/world
 the detail height, the frame's milliseconds), so no double is passed boxed: `statics.update` reads the detail height and
 `projectedShadows.update` the milliseconds from the cells. The debug switches (`fogStart`, `fullTerrain`,
 `interiorHazeOnly`, `skyCloudPreview`, `preset`) are params of the match (`readWorldSwitches`); the world reads no URL.
+The world also holds the per-setting graphics state over its pipeline (`graphics`, ADR 0050), created right after the
+render stack with every setting at `classic`; it changes nothing until a lever or command sets a setting.
 
 ## Params
 
@@ -395,7 +405,8 @@ the moment it is held. See the task's Questions.
 ## The debug seam
 
 `scenes/match/debug-seam.ts` builds the members the browser tests read (the shape of `apps/game/e2e/match-seam.ts` is
-unchanged) from the match's pieces; it decides no rule.
+unchanged) from the match's pieces; it decides no rule. It also builds the `graphics` commands (`window.botzin.graphics`,
+ADR 0050) over the world's settings.
 
 ## Covers
 

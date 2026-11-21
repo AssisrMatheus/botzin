@@ -9,6 +9,15 @@ import type { Versions } from '../engine/versions/versions.ts';
 export type BaseSceneParams = { readonly versions: Versions };
 
 /**
+ * Which validation scene a debug page asks for (T-452): the kitchen sink of the match's map, or one feature scene by its
+ * registry name. Plain data.
+ */
+// spec: docs/specs/game/scenes/validation.md#routing
+export type DevSceneRequest =
+  | { readonly kind: 'feature'; readonly name: string }
+  | { readonly kind: 'sink' };
+
+/**
  * The match's test knobs and debug switches. The page reads them from its URL and passes them here: nothing in the
  * match, the render kit or the engine reads the URL. They change how a page drives, times or inspects the match,
  * never a rule.
@@ -21,6 +30,11 @@ export type MatchDebugParams = {
   readonly camera: null | string;
   /** `?clock=manual`: the page steps time itself instead of the frame loop. */
   readonly clock: 'manual' | 'real';
+  /**
+   * `?sink` or `?feature=<name>` with `?debug`: draw a validation scene (the kitchen sink on `map`, or a feature scene)
+   * instead of playing the match (T-452). Absent plays the match. A debug build only; the page reads the URL.
+   */
+  readonly devScene?: DevSceneRequest;
   /** `?fogstart=<distance>`: where the haze starts, a dev override; null leaves the map's. */
   readonly fogStart: null | number;
   /** `?terrainlod=off`: draw the terrain at full detail everywhere. */

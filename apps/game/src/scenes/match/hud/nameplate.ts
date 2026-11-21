@@ -62,6 +62,7 @@ import {
 import type { OverlayLayer } from '../../../render-kit/stack/overlay-layers.ts';
 import type { GuiFont } from './gui-font.ts';
 
+import { markScreenAnchored } from '../../../render-kit/stack/features/hud-velocity.ts';
 import { scalarUniform } from '../../../render-kit/stack/scalar-uniform.ts';
 import { cameraViewInverse } from '../../../renderer/camera-view.ts';
 import { createSqrtSlots, sqrtSlot } from '../../../renderer/sqrt-slot.ts';
@@ -565,6 +566,8 @@ export const createNameplates = (
   barMaterial.vertexNode = vertexNode;
   barMaterial.colorNode = materialColor;
   barMaterial.opacityNode = opacity;
+  // Screen-anchored: no motion in the velocity attachment, so motion blur leaves the bars sharp (T-457).
+  markScreenAnchored(barMaterial);
 
   /**
    * A bar mesh over `geometry`. A new mesh takes the place of the old one when the plates change (never a new geometry on a
@@ -572,6 +575,11 @@ export const createNameplates = (
    */
   const makeBarMesh = (geometry: BufferGeometry) => {
     const mesh = new Mesh(geometry, barMaterial);
+
+    // A restart's clear disposes the layer (`dispose`) and the layer is used again: the material is registered again with
+    // every new bar mesh (a no-op while it is registered), so the velocity override never reaches a pass that cannot
+    // hide it (T-466).
+    markScreenAnchored(barMaterial);
 
     mesh.renderOrder = 1002;
     mesh.frustumCulled = false;

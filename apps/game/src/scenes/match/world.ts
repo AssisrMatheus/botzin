@@ -6,7 +6,7 @@
 import type { GraphicsPreset } from '@botzin/graphics-presets/preset';
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import type { WebGPURenderer } from 'three/webgpu';
+import type { Texture, WebGPURenderer } from 'three/webgpu';
 
 import { resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
@@ -15,6 +15,7 @@ import { PerspectiveCamera, Scene } from 'three/webgpu';
 import type { DevManifest } from '../../engine/assets/dev-assets.ts';
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import type { createToneGrade } from '../../render-kit/stack/features/tone-grade.ts';
+import type { PrecipitationDesc } from '../../render-kit/world/map-environment.ts';
 import type { MatchData } from './resolve.ts';
 import type { SimFiles } from './sim/sim-files.ts';
 import type { SceneView } from './world/match-scene-objects.ts';
@@ -32,7 +33,20 @@ import {
   loadBotModel
 } from '../../render-kit/shapes/shape-template.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../../render-kit/shapes/static-detail.ts';
+import { mapEmittersOf } from '../../render-kit/stack/features/local-lights/static-emitters.ts';
+import { modernRainRule } from '../../render-kit/stack/features/particles/particle-params.ts';
+import {
+  createGraphicsSettings,
+  type GraphicsSettings,
+  readDeviceFacts
+} from '../../render-kit/stack/graphics-settings.ts';
+import { terrainHeightAt } from '../../render-kit/stack/interior-ambient.ts';
+import {
+  activeLook,
+  modernSunInto
+} from '../../render-kit/stack/modern-look.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
+import { fogColor } from '../../render-kit/stack/sky.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
 import {
   loadMapWorld,
@@ -166,6 +180,8 @@ export type MatchWorld = Readonly<{
   foliage:
     | Exclude<Awaited<ReturnType<WorldParts['createFoliage']>>, Error>
     | undefined;
+  /** The graphics settings over this world's pipeline (ADR 0050); every setting starts at `classic`. */
+  graphics: GraphicsSettings;
   /** The map world's inputs, kept for the kit check (`debug/kit-frame.ts`). */
   inputs: Omit<MapWorldInputs, 'shadowReceiver'>;
   interiors: LoadedWorld['interiors'];
@@ -330,11 +346,25 @@ export const createMatchWorld = async (
   if (stack instanceof Error) return fail(stack);
 
   const { lighting, pipeline } = stack;
+  // spec: docs/modern-rendering/quality-tiers.md#levers
+  // The per-setting graphics state (ADR 0050): resolved once per change, never per frame; the built part reaches the
+  // pipeline through `setFeatures`, the rest is reported "not built".
+  const graphics = createGraphicsSettings({
+    device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
+    // The fog is the stack's (T-455): a Volumetrics level above `classic` draws the Modern layers.
+    // View distance (T-465) is the stack's too: the far plane, the mission haze and the sky it scales.
+    target: {
+      ...pipeline,
+      setFog: stack.setFog,
+      setViewDistance: stack.setViewDistance
+    }
+  });
   // The original's projected shadows (T-216): the stock `Shadow` class, drawn over the terrain by the lightmap material.
   const projectedShadows = parts.createProjectedShadows({
     haze: stack.fog.hazeInto,
     /** The sun's travel direction in Torque axes: the stock shadow light. */
-    lightDirection: () => lighting.sunDirection,
+    // ADR 0057: the light's direction now (the Modern sun under the real-time model).
+    lightDirection: () => lighting.liveSunDirection,
     renderer,
     scene
   });
@@ -394,6 +424,8 @@ export const createMatchWorld = async (
   // The map's precipitation (T-196): iceland's `Precipitation(Rainz)` (`iceland.mis:640`), none on world_1. Its drop
   // texture is the datablock's (`rain.webp`); a missing texture leaves the map without drops, it never stops the match.
   const precipitation: Precipitation[] = [];
+  // T-465: each Classic rain's rule and drop texture, so a Particle quality level can build the Modern streaks from them.
+  const rainSources: { rule: PrecipitationDesc; texture: Texture }[] = [];
 
   scope.add(() => {
     for (const drops of precipitation) drops.dispose();
@@ -414,6 +446,7 @@ export const createMatchWorld = async (
       log.warn('precipitation collision is not drawn (T-196)', { map });
     }
     precipitation.push(parts.createPrecipitation(rule, dropTexture));
+    rainSources.push({ rule, texture: dropTexture });
   }
 
   // The mission area's wall (T-207, `bin:0x497cc0`): the selected map's `MissionArea`, not a fixed map's.
@@ -426,7 +459,8 @@ export const createMatchWorld = async (
       flare: mapEnvironment.flare,
       ...(missionWall === undefined ? {} : { missionWall }),
       scenery,
-      sun: mapEnvironment.sun,
+      // ADR 0057: the flare follows the light's direction now (updated in place), the mission's under Classic.
+      sun: { direction: lighting.liveSunDirection },
       visibleDistance: mapEnvironment.sky.visibleDistance
     })
     .catch(asError);
@@ -537,6 +571,40 @@ export const createMatchWorld = async (
     });
   }
 
+  // spec: docs/modern-rendering/clouds.md#wiring-into-the-match
+  // The Modern sky's facts of this map (T-460): its horizon, its sun, its sky box, and the Classic sky's switches it
+  // turns off while built. Nothing is built until a Clouds quality level above `classic` asks.
+  const skyHorizon = fogColor(mapEnvironment.sky.fogColor);
+
+  pipeline.setSkyHost({
+    classicSky: environment.tuning.sky,
+    // The sky-to-fog hook (T-460): the Modern fog follows a lever-moved sun's horizon.
+    /** Hands the Modern sky's horizon tint to the Modern fog (T-460). */
+    fogTint: (tint) => {
+      stack.fog.modern.setSkyTint(tint);
+    },
+    // The sky bakes at a fixed height (ADR 0025 R6); the maps' ground is near y = 0 (HYPOTHESIS: the heightfield mean).
+    groundHeight: 0,
+    horizon: [skyHorizon.r, skyHorizon.g, skyHorizon.b],
+    map,
+    // ADR 0057: the Modern sky anchors its colours at the look's Modern sun (the sun the real-time model lights with),
+    // so a raised sun keeps the mission's horizon and mood instead of brightening the whole sky.
+    missionSun: {
+      ...mapEnvironment.sun,
+      direction: modernSunInto(
+        [0, 0, 0],
+        mapEnvironment.sun.direction,
+        mapEnvironment.sun.direction,
+        activeLook
+      )
+    },
+    sky: {
+      fogVolumes: mapEnvironment.sky.fogVolumes,
+      visibleDistance:
+        mapEnvironment.sky.visibleDistance *
+        mapEnvironment.sky.visibleDistanceMod
+    }
+  });
   // The original clears the viewport to the fog colour before the sky box (`Sky::renderObject`, `sky.cc:619`).
   scene.background = environment.background;
   scene.add(
@@ -549,12 +617,131 @@ export const createMatchWorld = async (
     ...environment.objects,
     ...precipitation.map((drops) => drops.mesh)
   );
+  // T-459: the water blocks' reflection hooks and the sky the reflection cube renders (no hook while Classic).
+  scope.add(pipeline.reflections.attach(environment.reflections));
+  // T-461: the blocks' Modern liquid hooks (none while Classic).
+  scope.add(pipeline.liquids.attach({ surfaces: environment.liquids }));
+  // T-465: the sky box, its bans and cloud layers scale with View distance about the camera (scale 1 in Classic).
+  scope.add(stack.scaleWithView(environment.reflections.sky));
+  // T-465: a storm map (a `Lightning`) gets the Modern flash: its map, lights and lift.
+  if (mapEnvironment.lightning.length > 0)
+    scope.add(pipeline.particles.attachStorm());
+  // T-465: the map's rain as Particle quality draws it: the original's drops at `classic`, else none (the composite) or
+  // the same rule as Modern streaks at the level's count, built here and freed on the next mode or the world's end.
+  // The frame below advances whichever drops are drawn (`drawnRain`).
+  const modernRain: Precipitation[] = [];
+  let drawnRain: readonly Precipitation[] = precipitation;
+  /** Frees the Modern streaks. */
+  const dropModernRain = () => {
+    for (const drops of modernRain) {
+      drops.mesh.removeFromParent();
+      drops.dispose();
+    }
+
+    modernRain.length = 0;
+  };
+
+  scope.add(dropModernRain);
+  if (rainSources.length > 0) {
+    const [first] = rainSources;
+
+    scope.add(
+      pipeline.particles.attachRain({
+        // `maxSpeed` is metres per 32 ms tick (`spawnDrop`).
+        fallSpeed: ((first?.rule.maxSpeed ?? 0.5) * 1000) / 32,
+        /** Draws the map's rain in the mode Particle quality asks for. */
+        setMode: (mode) => {
+          dropModernRain();
+          for (const drops of precipitation)
+            drops.mesh.visible = mode.kind === 'classic';
+          if (mode.kind === 'streaks') {
+            for (const { rule, texture } of rainSources) {
+              const drops = parts.createPrecipitation(
+                modernRainRule(rule, mode.drops),
+                texture,
+                undefined,
+                mode
+              );
+
+              modernRain.push(drops);
+              scene.add(drops.mesh);
+            }
+          }
+
+          drawnRain = mode.kind === 'classic' ? precipitation : modernRain;
+
+          return undefined;
+        }
+      })
+    );
+  }
   // Shadows are off (`lighting.setShadows(false)` is the state it starts in); the roles are what they will do when on.
   lighting.register(terrain.mesh, { cast: true, receive: true });
   lighting.register(statics.group, { cast: true, receive: true });
+  // T-454: the interiors and the scene objects cast and receive the sun's cascades; the foliage's alpha-tested
+  // billboards cast (r187 carries `alphaTest` and the map's alpha into the shadow pass) and, unlit, receive nothing.
+  lighting.register(interiors.group, { cast: true, receive: true });
+  lighting.register(sceneObjects.group, { cast: true, receive: true });
+  if (foliage !== undefined)
+    lighting.register(foliage.mesh, { cast: true, receive: false });
+  // T-458: the static world the Modern ambient's BVH and bakes trace: the terrain block, the statics and the interiors
+  // (never the scene objects, which move, nor the foliage cut-outs). Nothing is built until a mix asks for it.
+  pipeline.setStaticWorld({
+    horizon: [
+      stack.fog.colorLinear.r,
+      stack.fog.colorLinear.g,
+      stack.fog.colorLinear.b
+    ],
+    roots: [statics.group, interiors.group],
+    terrain: {
+      heights: terrainData.heights,
+      origin: mapEnvironment.terrain.position,
+      squareSize: mapEnvironment.terrain.squareSize
+    }
+  });
+  scope.add(() => {
+    pipeline.setStaticWorld(undefined);
+  });
+  // T-463: the map's static emitters (lava blocks, hot rock), placed once from the emissive decisions; read every frame
+  // by the Modern local lights from Shadow quality `low` up, never in Classic (lighting-shadows.md "Local lights as built").
+  // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+  pipeline.localLights.setStatics(
+    mapEmittersOf({
+      /** The terrain height under a Torque (x, y). */
+      heightAt: (x, y) =>
+        terrainHeightAt(
+          terrainData.heights,
+          mapEnvironment.terrain.squareSize,
+          mapEnvironment.terrain.position,
+          x,
+          y
+        ),
+      liquids: mapEnvironment.waters,
+      terrain: {
+        alphaMaps: terrainData.alphaMaps,
+        materials: terrainData.materials,
+        origin: [
+          mapEnvironment.terrain.position[0],
+          mapEnvironment.terrain.position[1]
+        ],
+        squareSize: mapEnvironment.terrain.squareSize
+      }
+    })
+  );
+  scope.add(() => {
+    pipeline.localLights.setStatics([]);
+  });
 
   /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */
-  const underwaterFilter = createUnderwaterSync(pipeline);
+  // Under the Modern fog, water's flat filter becomes the fog's underwater layer list (T-455, fog.md "Underwater").
+  const underwaterFilter = createUnderwaterSync(pipeline, {
+    /** Whether the Modern layers draw the fog now (no allocation: read every frame). */
+    active: () => stack.fogModel() === 'layers',
+    /** Switches the fog's layer list to the underwater medium, or back. */
+    setSubmerged: (submerged) => {
+      stack.fog.modern.setSubmerged(submerged);
+    }
+  });
   /** The sky's wind velocity this frame, Torque axes (one array for the match). */
   const skyWind: [number, number, number] = [0, 0, 0];
   /** The map world's view cells (`WORLD_*`), refilled each frame. */
@@ -590,8 +777,8 @@ export const createMatchWorld = async (
       skyWind[2] = windDirection[2] * 0;
     }
     // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per call on the frame path (T-330)
-    for (let index = 0; index < precipitation.length; index += 1) {
-      precipitation[index]?.update(
+    for (let index = 0; index < drawnRain.length; index += 1) {
+      drawnRain[index]?.update(
         renderer,
         clock.seconds,
         camera,
@@ -610,11 +797,16 @@ export const createMatchWorld = async (
     environment,
     /** The last step of the world in a frame: the tone grade, then the projected shadows at the frame clock. */
     finish: () => {
-      toneGrade?.sync(activePreset.id === 'modern');
+      // The look levers run on any Modern output: the debug preset, or a real-time frame (ADR 0051).
+      toneGrade?.sync(
+        activePreset.id === 'modern' ||
+          graphics.current().params['lighting.model'] === 'realtime'
+      );
       view[WORLD_CLOCK_MS] = clock.seconds * 1000;
       projectedShadows.update(camera, view);
     },
     foliage,
+    graphics,
     inputs: worldInputs,
     interiors,
     lighting,

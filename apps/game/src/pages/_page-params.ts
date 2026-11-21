@@ -6,7 +6,7 @@
 //
 // A match URL: `?match&map=&seed=&seed2=&bots=&difficulty=&items=&scenario=&sim=`, the test knobs
 // `&script=fire&aim=enemy&idle=&shots=&lag=&clock=manual`, the debug switches `&debug&inspector&labels&leak=&preset=
-// &camera=&pose=&fogstart=&terrainlod=off&interiorhazeonly&levers=`, `&host`, `&relay=` and the
+// &camera=&pose=&fogstart=&terrainlod=off&interiorhazeonly&levers=&sink&feature=`, `&host`, `&relay=` and the
 // `#r=<room>&s=<secret>` fragment. Both peers of a URL match open the same query (the host's share URL keeps it), so
 // they start from one setup.
 
@@ -101,8 +101,18 @@ const roomOf = (
       }
     : null;
 
+/** `?sink` or `?feature=<name>`: the validation scene the page asks for (T-452), else none. */
+const devSceneOf = (query: URLSearchParams) => {
+  const feature = present(query.get('feature'));
+
+  if (feature !== null) return { devScene: { kind: 'feature', name: feature } } as const;
+
+  return query.has('sink') ? ({ devScene: { kind: 'sink' } } as const) : {};
+};
+
 /** The match's test knobs and debug switches, each from its own parameter. */
 const debugOf = (query: URLSearchParams): MatchDebugParams => ({
+  ...devSceneOf(query),
   aim: query.get('aim') === 'enemy',
   camera: query.get('camera'),
   clock: query.get('clock') === 'manual' ? 'manual' : 'real',

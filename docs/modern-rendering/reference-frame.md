@@ -142,3 +142,141 @@ because grading tables are authored on displayed images.
 | Filmic table curve, LUT grade, CPU exposure                                            | **Open**: ADR B                                                                                                                                                                  | ADR 0015 Decision 4 requires an ADR to change tone mapping                                                               |
 | Radial-blur shaft mask, unused                                                         | **Leaves**                                                                                                                                                                       | It contributes nothing to the frames                                                                                     |
 | FFT water, foam, flow and ripples                                                      | **Takes** (owner, 2026-11-10; [`water.md`](water.md))                                                                                                                            | The owner wants the water to look like the reference                                                                     |
+
+## Look calibration
+
+T-467 (owner, 2026-11-20: the all-highest frames "look washed; make it closer to the reference frames"). Every value
+below is an **authored Modern look value**, not the original's and not copied from the captures; where a reference
+value guided it, the capture note is cited. Classic (every setting `classic`) reads none of them.
+
+**How it is measured.** `frame-compare look` (`tooling/index.md`) on 640-px frames: the reference tiles of
+`work/modern-rendering/finals.jpg` cropped to x 2 to 72 %, y 6 to 72 % (clear of the minimap, quest log, bars and chat),
+the port's kitchen sinks at the `bot` pose cropped to x 2 to 72 %, y 6 to 95 % (clear of the radar and wind compass),
+every setting `ultra`, after a 400-frame settle so the probe GI has baked. Luma is Rec. 601, 0 to 255.
+
+| Frame | p1 | p5 | p50 | p95 | p99 | Mean | Saturation | Local contrast | Below 32 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| reference park | 14 | 23 | 51 | 119 | 192 | 60.7 | 0.418 | 13.29 | 0.147 |
+| reference town | 13 | 21 | 45 | 92 | 122 | 48.8 | 0.377 | 11.74 | 0.190 |
+| reference vista | 25 | 38 | 113 | 242 | 246 | 130.0 | 0.282 | 11.92 | 0.024 |
+| reference harbour | 19 | 38 | 95 | 178 | 205 | 98.9 | 0.313 | 9.06 | 0.029 |
+| reference forest | 20 | 29 | 68 | 195 | 202 | 85.2 | 0.456 | 7.39 | 0.101 |
+| world_1 before | 56 | 70 | 156 | 230 | 249 | 156.8 | 0.339 | 11.76 | 0.000 |
+| **world_1 after** | 39 | 45 | 106 | 210 | 238 | 119.3 | 0.348 | 9.93 | 0.001 |
+| swamp before | 131 | 140 | 203 | 251 | 251 | 198.8 | 0.102 | 7.64 | 0.000 |
+| **swamp after** | 96 | 105 | 178 | 239 | 242 | 176.2 | 0.143 | 9.27 | 0.000 |
+| metalworld_2 before | 96 | 111 | 168 | 200 | 222 | 162.3 | 0.278 | 7.13 | 0.000 |
+| **metalworld_2 after** | 71 | 78 | 146 | 188 | 210 | 139.6 | 0.322 | 7.92 | 0.000 |
+| iceland before | 128 | 152 | 204 | 237 | 248 | 200.3 | 0.050 | 15.37 | 0.000 |
+| **iceland after** | 68 | 85 | 125 | 216 | 234 | 135.6 | 0.067 | 14.44 | 0.001 |
+
+Before is the same build with the old lever values (`work/t-467/mixes.txt` mix `old`; it already carries the fog
+volume edge fix, which no lever reverts: swamp's frame before that fix measured p1 128, p50 190 in
+`work/t-467/before-ultra/`). After: the shipped defaults. Nearest references: world_1 to the park and vista, swamp to
+the harbour and forest, metalworld_2 to the town, iceland to the vista. Frames and sheets: `work/t-467/proof/`,
+`work/t-467/sheet-before-after-ref.png`, `work/t-467/sheet-low-medium-ultra.png`.
+
+**What lifted the blacks (fixed at the cause).**
+
+1. **The Classic light balance in an HDR frame.** The real-time model lit with the mission's `Sun.color` and
+   `Sun.ambient` at the same intensity pi, so the flat ambient was about as bright as the sun on flat ground (world_1:
+   sun (0.7, 0.7, 0.6) at 25 degrees gives 0.30, ambient 0.30). The reference lights with a strongly coloured sun
+   (1.91, 0.89, 0.31 in the park) and no hemisphere ambient at all, only probe GI
+   ([`research/capture-lighting-shadows-ao.md`](research/capture-lighting-shadows-ao.md) section 6). Switching the sky
+   ambient and probes off took world_1's p50 from 190 to 114 and p1 from 71 to 32, more than any other term.
+   Now: the `look` group (`render-kit/stack/modern-look.ts`), applied only under the real-time model, scales the
+   mission's sun by `look.sunGain` 2.2, pushes its hue from its own luminance by `look.sunSaturation` 1.8 (world_1's
+   (0.7, 0.7, 0.6) becomes (1.56, 1.56, 0.99): warm, its own hue), and sets the sky part of the ambient (the interim
+   hemisphere, the Modern sky ambient, the probes' sky misses) to `look.ambient` 0.3 of the mission's. The probes' sun
+   bounce is not scaled: it is the reference's whole ambient.
+2. **A fog volume bleeding over the playfield.** The seeded volume layers had height edges soft over 4 m (falloff
+   0.25 per metre); swamp's volume (10 to 41 m, visible distance 15 m) under a bot on the 40.75 m shore veiled its own
+   feet by about 40 % where the original shows about 5 %: the pale lavender frame. Now 2 per metre
+   (`world-fog-layers.ts` `VOLUME_EDGE_FALLOFF`; [`fog.md`](fog.md) "Where it lives").
+3. **A uniform near-camera haze.** The volumetric beam medium (`volumetrics.airDensity` 0.0015 per metre, ambient
+   0.4 of the fog colour) veiled 14 % of a dark surface at 100 m everywhere. Now 0.0005 and 0.2: the shafts stay, the
+   playfield clears.
+
+Not causes, checked: the output curve (the Lottes fit maps 0 to 0 and 0.002 scene to luma 12, no raised toe; ADR 0051),
+bloom (selective: the emissive MRT only, so its threshold of 0 is no veil), fog applied twice (at `high` and `ultra`
+the volume read replaces the analytic evaluator), the fog blend (extinction-weighted, `surface x T + L` with
+`(1 - T) / depth`).
+
+**Values (old to new).**
+
+| Lever                            | Was    | Now    | Why                                                                                   |
+| -------------------------------- | ------ | ------ | ------------------------------------------------------------------------------------- |
+| `look.sunGain`                   | (1)    | 2.2    | the sun leads its shaded side as in the reference                                     |
+| `look.sunSaturation`             | (1)    | 1.8    | a coloured sun in the mission's own hue (2.5 turned swamp's blue sun violet)           |
+| `look.ambient`                   | (1)    | 0.3    | the sky ambient well under the sun; 0.15 to 0.35 measured alike on world_1            |
+| `tone.exposure`                  | 0.7    | 0.5    | medians and highlights near the reference's (ADR 0051 amendment 1)                    |
+| `tone.saturation`                | 1      | 1.1    | stands in for the reference's LUT grade (ADR 0051 amendment 1)                        |
+| `ambient.aoIntensity` (max 2 to 4) | 1    | 2      | contact darkening; the reference's ASSAO runs at power 3                               |
+| `volumetrics.airDensity`         | 0.0015 | 0.0005 | cause 3                                                                               |
+| `volumetrics.airAmbient`         | 0.4    | 0.2    | cause 3                                                                               |
+| fog volume edge falloff (per m)  | 0.25   | 2      | cause 2                                                                               |
+| `reflections.albedoTint`         | (0)    | 0.7    | metal reflects in its paint's colour ([`reflections.md`](reflections.md) table, retuned) |
+
+**Per map (round 2).** Each map has a row in `modern-look.ts` `MAP_LOOKS` over a default (world_1's calibration);
+the `look` levers scale the active row (1 = the row; `look.exposureBias` adds stops). The match selects the row by
+map name before it builds the world. Values are authored, each answering its mission's own sun, ambient and fog:
+
+| Map          | Sun gain | Sun sat. | Ambient | Ambient hue | Exposure bias | Other                                                                           |
+| ------------ | -------- | -------- | ------- | ----------- | ------------- | ------------------------------------------------------------------------------- |
+| default      | 2.2      | 1.8      | 0.3     | 0.8         | 0             | fog saturation 1.4; valley haze 0.004/m from 150 m, 6 m below the eye           |
+| iceland      | 2.2      | 1.4      | 0.41    | 1           | +0.8          | snow white (p50 174), shadow guard 0.53                                         |
+| swamp        | 1.1      | 1.2      | 0.5     | 0.8         | -0.65         | cloud light 0.45; fog saturation 2; valley haze 0.02/m from 120 m, 4 m below    |
+| metalworld_2 | 2.2      | 1.8      | 0.4     | 0.8         | 0             | ground bounce (0.03, 0.12, 0.04); zenith hue 1, shade 0.45; fog volumes x 0.4   |
+| world_4      | 2.2      | 2        | 0.25    | 0.8         | 0             | ground bounce (0.1, 0.035, 0): not measured (no sink run)                        |
+
+**Round 2 causes (fixed at the source).** (4) The foam took the sun's irradiance through a hard step with no Lambert
+1/pi: about 3 times too bright, 6 times the ground under swamp's 10-degree sun (`liquid-surface-nodes.ts`). (5) The
+sky ambient and the probes' sky anchored the Modern sky's SH to the mission ambient per channel, which greyed the shade;
+`ambientHue` keeps the sky's own hue at the mission's level (`ambient.ts`, `probe-gi-bakes.ts`). (6) The sky SH took
+the cube's bright lower half as a second sky on side and down faces; below the horizon it now takes a ground of 0.25 of
+the horizon's radiance (`sky-sh.ts`; the cube draws no sun disc, so no second sun). (7) Cloud shadows shaded the whole
+playfield at the maps' coverages and low suns; the ground now takes a light-function mask with a capped share
+([`clouds.md`](clouds.md) "Ground cloud shadows").
+
+**Round 3.** The shadow guard (`validation/sink.ts` `shadowCheck`) waits for the lighting to settle after each sun it
+sets and for a temporal history to clear (32 frames) before each read: the same settings read 0.377 and 0.378 where they
+read 0.74 to 0.94. Values: `shadows.contactDistance` 0.95 (was 0.6; under the r187 limit of 1 m), metalworld_2
+`abyssShade` 0.3 (the fog's in-scatter on a downward ray darkens toward the nadir: `world-fog-layers-node.ts`), the
+weapons' `emissive.effectGain` 1.2 (was 2) and `emissive.additiveGain` 0.4 (was 1): the SingleCannon puff stops blooming
+to white and keeps its datablock blue. Tried and left: AO radius 2 and intensity 3 (no measurable change at the sinks),
+`localLights.gain` 8 at dusk (the burst's light falls behind a ridge at the `fx` pose), `volumetrics.sunScatter` 4 with
+`beamAnisotropy` 0.85 (glare that floods the sky, no shafts: nothing occludes the sun at world_1's sky pose).
+
+**Round 4 (2026-11-21).** (8) The Modern sun direction is a look value per map ([ADR 0057](../adr/0057-modern-sun-direction.md)):
+world_1 120/40, swamp 0/28, world_4 120/35, iceland -70/40, metalworld_2 the mission's; the real-time model lights
+with it, Classic keeps the mission's. (9) The output curve takes a per-map `contrast` and `outputSaturation` scale
+(`output-transform.ts`) and the probe GI a per-map `probeGain` (`probe-gi.ts`). Rows: world_1 contrast 1.25, exposure
+-0.25, saturation 1.1; swamp contrast 1.3; world_4 contrast 1.1; metalworld_2 contrast 1.15, `abyssShade` 0.15;
+iceland ambient 0.16, probe gain 0.5, sun gain 3.5, exposure -0.15, contrast 1.15 (iceland's wash was the fill: sky and
+probe bounce near the sun's level, the exposure pushing snow into the shoulder, where lit and shaded snow both read
+white). (10) Lava (`liquid-surface-nodes.ts`): a two-octave warp and a second plate field splitting about half the
+plates make the crust irregular; the crust colour darker; the lava block's cover 24 times the Classic coverage (6 left
+world_4's lit sand showing through at about half); `lavaScale` 9, `lavaCrack` 0.2, `lavaGlow` 1.6. Measured on the bot
+pose, every setting `ultra`, 400-frame settle, real GPU, 640-px tile, crop (13, 22, 448, 320); before = the T-450 final
+validator's frames (`work/t-450/validator-final/look-*/`), after = `work/t-467/r4/proof/{ua,ub}/`:
+
+| Sink | p1 / p5 / p50 / p95 / p99 before | after | Saturation before / after | Local contrast before / after |
+| --- | --- | --- | --- | --- |
+| world_1 | 43 / 50 / 115 / 210 / 239 | 48 / 59 / 128 / 209 / 217 | 0.325 / 0.416 | 9.64 / 11.43 |
+| swamp | 58 / 63 / 82 / 166 / 214 | 35 / 46 / 69 / 191 / 224 | 0.300 / 0.388 | 5.55 / 6.40 |
+| world_4 | 11 / 28 / 114 / 191 / 202 | 12 / 30 / 136 / 209 / 219 | 0.625 / 0.606 | 10.77 / 12.39 |
+| metalworld_2 | 41 / 48 / 153 / 198 / 215 | 24 / 33 / 135 / 193 / 217 | 0.374 / 0.424 | 9.81 / 9.83 |
+| iceland | 99 / 121 / 173 / 241 / 252 | 55 / 67 / 200 / 222 / 232 | 0.053 / 0.055 | 15.95 / 15.23 |
+
+world_1's p5 rose (50 to 59): the slope in front of the camera is now in sun, where it stood in its own shade.
+
+**What still differs, and whose it is.** The swamp's water foam field clips to white under the stronger sun, and its
+cloud sky stays pale (the clouds and liquids phase owns `features/clouds/`, `features/liquids/` and `sky.ts`).
+metalworld_2's frame is dominated by its green sky and fog (mission fog (0.4, 0.7, 0.4)). Missing cast shadows are
+another agent's fix and are not compensated here. Per-map fog taste (a coloured band at distance, height fog in
+valleys, the playfield kept clear) is proposed in T-467's Questions, not built.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/modern-look.ts` the per-map look rows, the `look` levers and the resolved look
+- `apps/game/src/render-kit/stack/scene-lighting.ts` the real-time sun colour, direction (ADR 0057) and the hemisphere level from the look

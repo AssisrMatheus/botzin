@@ -1,6 +1,7 @@
 # Anti-aliasing, temporal accumulation and upscaling
 
-> **Status:** Planned
+> **Status:** Built (T-456): the Anti-aliasing levels, RCAS, FSR 1 and TAAU; see "As built (T-456)". Velocity
+> coverage per moving kind and the convergence oracle are not run yet (T-456, unverified list)
 
 How the Modern frame removes aliasing, where it accumulates over time, and how a frame rendered below output size is
 brought up to it. Dynamic resolution, which decides the render size, is on
@@ -137,7 +138,7 @@ Rules:
 
 ### Code sketch
 
-Written against the installed r186 API; not run.
+Written against the r186 API before T-456 and not run; the code as built differs ("As built (T-456)" below).
 
 ```ts
 import { fsr1 } from 'three/addons/tsl/display/FSR1Node.js';
@@ -216,6 +217,75 @@ stage's colour. A stage that modifies the scene colour before the resolve (light
 bypassed. Light shafts are low-frequency and blurred, so they are added **after** the resolve when the family is
 temporal; [`volumetrics.md`](volumetrics.md) says the same from its side.
 
+## As built (T-456)
+
+Checked against the installed three.js r187 (`apps/game/node_modules/three`). Code: `render-kit/stack/resolve-setup.ts`
+(pure), `features/resolve.ts` (the nodes), `pipeline.ts` `setResolve`, `graphics-settings.ts` (applies it in the same
+transaction as the features and the frame backbone).
+
+- **What each level builds** (the level files in `packages/graphics-presets/presets/settings/antiAliasing.json`):
+
+  | Level     | Scene pass | `resolve` slot                           | Notes                                                                                                              |
+  | --------- | ---------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+  | `classic` | MSAA 4     | nothing                                  | today's graph, description and frame                                                                               |
+  | `low`     | MSAA 4     | FSR 1 (EASU from the scaled image, RCAS) | at Target resolution 0.77                                                                                          |
+  | `medium`  | MSAA 4     | FSR 1, then SMAA at output size          | SMAA after the upscale: r187 `SMAANode` sizes itself from the drawing buffer, so it cannot run on the scaled image |
+  | `high`    | 0 samples  | TAAU (history at output size), then RCAS | MRT velocity from the frame backbone                                                                               |
+  | `ultra`   | 0 samples  | TRAA, then RCAS                          | becomes TAAU below output size (below)                                                                             |
+
+  `fxaa` is accepted by `aa.kind` and built the same way as `smaa` (no level uses it).
+
+- **The slot, not `display`.** The post filters and RCAS run in the `resolve` slot, before bloom and the `output` stage,
+  because the `output` stage composites the HUD overlay layers (radar, wind compass): in `display` they would be
+  filtered, upscaled and sharpened, which the reference frame never does to its UI
+  ([`research/capture-water-post-aa.md`](research/capture-water-post-aa.md), "UI is never up-scaled or sharpened"). The
+  display-referred filters get a display-like image through a reversible tone map, `c / (1 + max(c))` then the sRGB
+  curve, inverted after them (`t / (1 - max(t))`), so bloom and the tone curve still receive linear HDR and no value is
+  clamped.
+- **Samples change in place.** The scene pass keeps its MRT nodes and its render objects; `setSamples` writes
+  `options.samples` and the target's `samples` and disposes the target, and the additive particle pass that shares its
+  depth texture follows (r187 `PassNode.js:841` reads `options.samples` in `setup`; `Textures.js` `updateRenderTarget`
+  reallocates on a sample-count change).
+- **Jitter** is owned by the TRAA or TAAU node through the pipeline (`RenderPipeline.js:184` `viewOffsetOwner`,
+  `OnBeforeRenderPipeline` / `OnAfterRenderPipeline`): only the pipeline's render sees the jittered camera. The
+  simulation never reads the camera, the HUD overlay layers are drawn into their own textures before the pipeline
+  renders (`hud.render`, then `pipeline.render()` in `scenes/match/frame.ts`), and nothing in `src/` sets a view offset.
+- **TRAA below output size** becomes TAAU in the resolver: `traa-with-dynamic-resolution` for Auto and
+  `traa-with-render-scale` for a Fixed Target resolution below 1 (`packages/graphics-presets/src/rules.ts`, each with
+  a report entry). `pipeline.setResolve` still refuses TRAA below output size and a temporal kind with MSAA with an
+  error value (oracle addition 4).
+- **Resample sharpness** (`aa.sharpness`, 0 to 1) is RCAS's linear constant (`con` in r187 `SharpenNode.js:199` and
+  `FSR1Node.js:386`, `con = exp2(-stops)`): 0 is no sharpening, 1 the strongest. The conversion is
+  `stops = -log2(aa.sharpness)` (`rcasStops`; 0 means no pass). It is a uniform, so the slider is live. The reference
+  runs RCAS at 0.2 stops after its FSR 1 upscale, a constant of 0.8706
+  ([`research/capture-water-post-aa.md`](research/capture-water-post-aa.md), p96), so `low` and `medium`, which
+  upscale with FSR 1 like the reference, take 0.87; `high` and `ultra` keep 0.87 so the levels stay monotonic
+  (owner answer through the orchestrator, 2026-11-20).
+- **The temporal tunables** are levers in the group `resolve` (`resolve.maxVelocityPixels`, `resolve.currentWeight`);
+  a change rebuilds the stage (they are baked in r187).
+- **One scene draw per frame.** The scene pass updates once per render call (`RENDER`, for a same-frame readback;
+  `specs/game/shell.md`). A temporal node builds the scene pass's textures into every material that reads its result
+  (r187 `TRAANode.js:420-424`), so the first smoke drew the scene twice per frame (Inspector: `scene` 1.95 to 2.00
+  calls per frame) and the second draw saw `VelocityNode`'s previous matrices equal to the current ones. With the
+  temporal family the additive pass updates once per frame (`FRAME`); Classic keeps `RENDER`. The scene pass draws
+  once per pipeline render for every reader (`scene-pass.ts` `markFresh`, T-457 at the merge; it replaced the switch of
+  the scene pass to `FRAME` here, and keeps the same-frame readback).
+- **Every texture the stage reads is its own** (T-456 attempt 2): r187's display nodes free their own targets on
+  `dispose` but not the `RTTNode` that `convertToTexture` made of a non-texture input (`SharpenNode.js:260-268`), which
+  left one render target with a depth attachment (44.2 MB at 2560x1440) per TRAA round trip. The stage makes those
+  textures itself, colour only, and frees them with the stage (`features/resolve.test.ts`).
+- **History survives a graph rebuild** that keeps the stage's input (the nodes are cached on it), so toggling bloom
+  does not restart TAA; a new input (another stage before the slot) builds new nodes.
+- **Velocity** is the frame backbone's MRT `velocity` (T-453), derived by the resolver for the temporal family. Per
+  moving kind, by r187 code reading: rigid objects and the camera through `VelocityNode`'s previous matrices;
+  three.js skinned meshes through `positionPrevious` (`Skinning.js`); the additive particles are in their own pass with
+  no velocity and rely on the variance clip, as "Things without velocity" says. None of it is measured yet.
+
+r187 corrections to the table above: the TRAA minimum current weight is at `TRAANode.js:544` (not `:576`); the history
+restart at `TRAANode.js:366-375` (not `:389-399`); TAAU keeps its output-size history across input-size changes (read
+in `TAAUNode.js:400-421`: it restarts only when the drawing buffer changes), so the `HYPOTHESIS` in its row is settled
+by code reading; `Renderer.resolveTimestampsAsync` is at `Renderer.js:3369`.
+
 ## Cost
 
 | Item                               | Source                                                                                                      |
@@ -228,6 +298,11 @@ temporal; [`volumetrics.md`](volumetrics.md) says the same from its side.
 
 Budget share (proposal, [`frame.md`](frame.md), "GPU budget"): 0.5 ms on `high`, 0.7 ms on `ultra` including the
 sharpen pass. The implementing task measures on minus off and replaces these.
+
+Measured (T-456, `?feature=resolve` front pose, 2560x1440, RTX 3070, p50 GPU frame on minus all-classic; the light
+scene keeps the GPU at low clocks, so these are indicative until the all-max run of T-466): `low` +1.34 ms (FSR 1 EASU
+0.73, RCAS 0.22), `medium` +1.21 ms (SMAA 0.55, EASU 0.37), `high` +0.32 ms (TAAU 0.28, RCAS 0.07, and the scene pass
+without MSAA 0.06 against 0.17), `ultra` +0.82 ms (TRAA 0.46, RCAS 0.15). Run: `work/t-456/smoke2` of the phase worktree.
 
 ## Pitfalls
 
@@ -248,7 +323,8 @@ sharpen pass. The implementing task measures on minus off and replaces these.
 
 ## Oracle additions
 
-Beyond the shared oracles in [`frame.md`](frame.md):
+Beyond the shared oracles in [`frame.md`](frame.md) (T-456 ran 2 as the edge measure without the supersampled
+reference, and 4 as unit tests; 1 and 3 are open):
 
 1. **Convergence.** Camera and scene static, manual clock, 32 frames: the difference between frame 32 and frame 64
    is at most 1 LSB on every pixel. A resolve that never settles fails.
@@ -260,3 +336,9 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    the object's screen motion.
 4. **Validator.** `traa` with MSAA, `taau` with MSAA, and `traa` with a render scale below 1 are each rejected with
    an error value.
+
+## Covers
+
+- `apps/game/src/render-kit/stack/resolve-setup.ts` the resolve setup of a settings mix, the RCAS amount, the render-scale modes
+- `apps/game/src/render-kit/stack/features/resolve.ts` the `resolve` stage
+- `apps/game/src/render-kit/stack/features/scene-pass.ts` `setSamples`

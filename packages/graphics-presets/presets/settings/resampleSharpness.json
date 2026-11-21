@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "Classic has no resample pass: docs/adr/0015-renderer-pipeline-seams.md Decision 3 (display slot empty)",
+    "high": "RCAS linear constant 0.8706 = 2^-0.2, the reference's 0.2 stops after its FSR 1 upscale (docs/modern-rendering/research/capture-water-post-aa.md, p96); aa.sharpness is RCAS's constant, stops = -log2(value) (docs/modern-rendering/temporal-aa.md#as-built-t-456); TAAU upscales too; kept at the reference value (levels stay monotonic, not below low)",
+    "low": "RCAS linear constant 0.8706 = 2^-0.2, the reference's 0.2 stops after its FSR 1 upscale (docs/modern-rendering/research/capture-water-post-aa.md, p96); aa.sharpness is RCAS's constant, stops = -log2(value) (docs/modern-rendering/temporal-aa.md#as-built-t-456); the level upscales with FSR 1 like the reference",
+    "medium": "RCAS linear constant 0.8706 = 2^-0.2, the reference's 0.2 stops after its FSR 1 upscale (docs/modern-rendering/research/capture-water-post-aa.md, p96); aa.sharpness is RCAS's constant, stops = -log2(value) (docs/modern-rendering/temporal-aa.md#as-built-t-456); the level upscales with FSR 1 like the reference",
+    "ultra": "RCAS linear constant 0.8706 = 2^-0.2, the reference's 0.2 stops after its FSR 1 upscale (docs/modern-rendering/research/capture-water-post-aa.md, p96); aa.sharpness is RCAS's constant, stops = -log2(value) (docs/modern-rendering/temporal-aa.md#as-built-t-456); TRAA at output size; kept at the reference value (levels stay monotonic, not below low)"
+  },
+  "control": "slider",
+  "id": "resampleSharpness",
+  "label": "Resample sharpness",
+  "levels": {
+    "classic": {
+      "aa.sharpness": 0
+    },
+    "high": {
+      "aa.sharpness": 0.87
+    },
+    "low": {
+      "aa.sharpness": 0.87
+    },
+    "medium": {
+      "aa.sharpness": 0.87
+    },
+    "ultra": {
+      "aa.sharpness": 0.87
+    }
+  },
+  "page": "docs/modern-rendering/temporal-aa.md",
+  "range": {
+    "max": 1,
+    "min": 0,
+    "step": 0.05
+  }
+}

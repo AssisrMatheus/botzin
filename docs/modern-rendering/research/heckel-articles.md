@@ -406,7 +406,7 @@ export const createCaustics = (slopes: StorageTexture, size: number) => {
 };
 ```
 
-How it would keep the frame inside the all-on budget ([`../frame.md`](../frame.md), "The all-on rule"), as
+How it would keep the frame inside the all-max budget ([`../frame.md`](../frame.md), "The all-max rule"), as
 proposals for the spec pass:
 
 | Lever                 | Meaning                          | Why it bounds the cost                                                               |

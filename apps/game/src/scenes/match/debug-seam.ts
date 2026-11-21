@@ -42,6 +42,7 @@ import type { MatchWorld } from './world.ts';
 
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { changedPixels } from '../../debug/frame-diff.ts';
+import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
 import { renderObjectCounts } from '../../debug/uniform-groups.ts';
 import { blendPose, toScene } from '../../render-kit/interpolation.ts';
 import { DEV_CAMERA_MARKER, sceneToTorque } from '../../renderer/dev-camera.ts';
@@ -118,12 +119,57 @@ export type DebugSeamDeps = Readonly<{
   uniformTracker: ReturnType<typeof trackUniformGroups> | undefined;
 }>;
 
+/** A texture as the census reads it. */
+type CensusTexture = {
+  readonly image?: { height?: number; width?: number };
+  readonly isRenderTargetTexture?: boolean;
+  readonly name?: string;
+};
+
+/** Where each counted texture was made (`memoryCensus(name)`), for a leak's owner. */
+const censusStacks = new WeakMap<CensusTexture, string>();
+
+/** Wraps an `info`'s texture counting so the live textures can be listed (`memoryCensus`, T-466). */
+const trackTextures = (info: object) => {
+  const live = new Set<CensusTexture>();
+  const target = info as {
+    createTexture: (texture: CensusTexture) => void;
+    destroyTexture: (texture: CensusTexture) => void;
+  };
+  const create = target.createTexture.bind(target);
+  const destroy = target.destroyTexture.bind(target);
+
+  /** Counts a texture the renderer made, with where it was made. */
+  target.createTexture = (texture) => {
+    live.add(texture);
+    censusStacks.set(texture, new Error('created').stack ?? '');
+    create(texture);
+  };
+  /** Forgets a texture the renderer freed. */
+  target.destroyTexture = (texture) => {
+    live.delete(texture);
+    destroy(texture);
+  };
+
+  return live;
+};
+
+/** An unnamed owner's shape for the material audit (T-466): vertex count, attributes, colour texture, render order. */
+const shapeOf = (node: object, material: unknown) => {
+  const geometry = (node as { geometry?: { attributes?: Record<string, { count?: number }> } }).geometry;
+  const attributes = geometry?.attributes ?? {};
+  const map = (material as { map?: null | { name?: string } }).map;
+
+  return `${String(attributes.position?.count ?? 0)} vertices [${Object.keys(attributes).join(',')}], map ${map?.name ?? 'none'}, transparent ${String((material as { transparent?: boolean }).transparent)}, order ${String((node as { renderOrder?: number }).renderOrder)}`;
+};
+
 /**
  * Builds the seam over the match's pieces.
  * @param deps - The pieces.
  * @returns The three seam objects, and the Inspector's panel population.
  */
 // spec: docs/specs/game/scenes/match.md#the-debug-seam
+
 export const createDebugSeam = (deps: DebugSeamDeps) => {
   const {
     cells,
@@ -150,6 +196,8 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     transportPlan,
     uniformTracker
   } = deps;
+  /** The textures counted since the first `memoryCensus` call (dev only). */
+  let censusLive: Set<CensusTexture> | undefined;
   const { applyViewport } = deps;
   const {
     camera,
@@ -500,6 +548,12 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
       : {}),
     /** Feeds `milliseconds` of wall-clock time to the fixed loop, as that much real time would. */
     advance: (milliseconds: number) => ticks.advance(milliseconds),
+    /** Development builds: a buffer of the Modern ambient read back (`sky`, `skySh`, `skyShLive`, `sun`), or `undefined`. */
+    ambientRead: async (which: 'sky' | 'skySh' | 'skyShLive' | 'sun' | 'sunTarget') => {
+      const values = await matchWorld.graphics.ambient()?.read(which);
+
+      return values === undefined ? undefined : Array.from(values);
+    },
     /**
      * Places and freezes the camera at `x,y,z;tx,ty,tz;fov` in Torque world coordinates (T-096), or releases it with
      * `null`. Returns the refusal message, or `null` when it took.
@@ -618,9 +672,15 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
         colorNode: null | string;
         custom: boolean;
         fogged: boolean;
+        /** The material's id, the number a WebGPU pipeline label carries (`renderPipeline_<type>_<id>`, T-466). */
+        id: number;
         isNode: boolean;
         isTslNode: boolean;
         owner: string;
+        /** The owner's parent name, to tell pooled meshes apart (T-466). */
+        parent: string;
+        /** The owner's vertex count and its colour texture's name, to name an unnamed owner (T-466). */
+        shape: string;
         type: string;
       }[] = [];
 
@@ -637,6 +697,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
           const record = item as {
             colorNode?: { constructor: { name: string }; isNode?: boolean };
             fog?: boolean;
+            id?: number;
             isNodeMaterial?: boolean;
             type?: string;
           };
@@ -646,15 +707,46 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
             colorNode: colorNode?.constructor.name ?? null,
             custom: colorNode !== undefined && colorNode !== materialColor,
             fogged: record.fog === true && scene.fogNode?.isNode === true,
+            id: record.id ?? -1,
             isNode: record.isNodeMaterial === true,
             isTslNode: colorNode?.isNode === true,
             owner: node.name || node.type,
+            parent: node.parent?.name ?? '',
+            shape: shapeOf(node, item),
             type: record.type ?? 'unknown'
           });
         }
       });
 
       return audit;
+    },
+    /**
+     * The textures `renderer.info` has counted since the first call and not freed, grouped by name, size and kind (`rt`
+     * for a render target's): the first call wraps the renderer's `info.createTexture` and `destroyTexture`, so a leak
+     * hunt calls it once, changes a level, and compares two later readings (T-466 memory oracle). Dev builds only.
+     */
+    memoryCensus: (stacksOf?: string) => {
+      censusLive ??= trackTextures(renderer.info);
+
+      const census: Record<string, number> = {};
+
+      for (const texture of censusLive) {
+        // With a name, the creation stacks of the live textures of that name instead of the counts.
+        if (stacksOf !== undefined) {
+          if (texture.name === stacksOf) {
+            const key = censusStacks.get(texture) ?? '';
+
+            census[key] = (census[key] ?? 0) + 1;
+          }
+          continue;
+        }
+
+        const key = `${texture.isRenderTargetTexture === true ? 'rt' : 'tex'}:${texture.name ?? ''}:${String(texture.image?.width)}x${String(texture.image?.height)}`;
+
+        census[key] = (census[key] ?? 0) + 1;
+      }
+
+      return census;
     },
     /** Reports actual scene materials and renderer counters for the performance oracle. */
     performance: () => {
@@ -789,6 +881,8 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     /** The map's drawn precipitation: pool size, this frame's box and wind, steps taken (T-196). */
     precipitation: () =>
       matchWorld.precipitation.map((drops) => drops.describe()),
+    /** Development builds: the Modern ambient's rebake scheduler state, or `null` without it (T-466). */
+    rebakeState: () => matchWorld.graphics.ambient()?.rebakeState() ?? null,
     /** The dirigible movie actor and the `outdoorflash` shapes as the scene built them, and the movie's loop (T-110). */
     sceneObjects: () => ({
       durationMs: sceneObjects.durationMs,
@@ -909,5 +1003,9 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
     worldEmitters: cells.worldEmitters?.stats() ?? null
   });
 
-  return { match, net, populateInspector, resources };
+  // spec: docs/modern-rendering/quality-tiers.md#levers
+  // `window.botzin.graphics`: the per-setting graphics commands over the world's settings (ADR 0050).
+  const graphics = createGraphicsCommands(matchWorld.graphics);
+
+  return { graphics, match, net, populateInspector, resources };
 };

@@ -1,7 +1,7 @@
-// The Modern look-development levers for the output transform: a tone curve and a colour grade, both off by default.
-// ADR 0015 Decision 4 keeps the shipped output at identity tone mapping until an ADR picks an operator (ADR B in
-// `docs/modern-rendering/roadmap.md`); these levers are how that look is tried before the decision, in debug builds
-// only, on the Modern preset only (`docs/modern-rendering/reference-frame.md`, "Tone and grade"). Pure data:
+// The Modern output transform's values and its look-development levers (ADR 0051). The shape and exposure of the `tone`
+// group are what the Modern curve (`output-transform.ts`) reads whenever the frame is lit by the real-time model; the
+// `tone.enabled` and `tone.curve` levers and the `grade` group are debug comparisons that replace or follow it
+// (`tone-grade.ts`, debug builds only; `docs/modern-rendering/reference-frame.md`, "Tone and grade"). Pure data:
 // `@botzin/levers/schema` is allowed in production, and nothing here builds a node.
 import { defineLevers } from '@botzin/levers/schema';
 
@@ -24,25 +24,25 @@ export const toneLevers = defineLevers(
       number: [1.08, 0.5, 2.5, 0.01]
     },
     curve: {
-      cite: 'painterly = the Lottes curve shaped like the reference; the others are three.js r186 tone-mapping functions',
+      cite: 'debug comparison when `tone.enabled`: painterly = the Lottes curve shaped like the reference (the shipped one, ADR 0051); the others are three.js r187 tone-mapping functions',
       options: TONE_CURVES,
       value: 'painterly'
     },
     enabled: {
-      cite: 'off by default: ADR 0015 Decision 4 keeps identity until ADR B',
+      cite: 'debug override, off by default: the Modern output always runs the painterly curve (ADR 0051); on, `tone.curve` replaces it for a comparison',
       flag: false
     },
     exposure: {
-      cite: 'scene multiplier before the curve; the reference sets it on the CPU per place (0.22 to 0.28 of its own scene units)',
-      number: [1, 0.05, 8, 0.01]
+      cite: 'ADR 0051 as amended by T-467: chosen with the Modern sun look (`look.sunGain` 2.2, `look.ambient` 0.3) so the four kitchen sinks sit near the reference frames\' luma percentiles (reference-frame.md "Look calibration"); was 0.7, the Classic-median match under the Classic light balance. The reference sets one constant per place too',
+      number: [0.5, 0.05, 8, 0.01]
     },
     midOut: {
       cite: 'Lottes `midOut`: displayed linear value of a scene mid grey of 0.18; 0.43 is the reference fit (about 0.69 encoded)',
       number: [0.43, 0.05, 0.8, 0.01]
     },
     saturation: {
-      cite: 'mix against Rec. 709 luminance before the curve; 1.03 in the reference park, 1.00 at the harbour',
-      number: [1, 0, 2, 0.01]
+      cite: 'mix against Rec. 709 luminance before the curve; 1.03 in the reference park, 1.00 at the harbour, whose LUT grade then adds colour; 1.1 stands in for that grade (T-467, ADR 0051 amendment: no LUT shipped)',
+      number: [1.1, 0, 2, 0.01]
     },
     shoulder: {
       cite: 'Lottes shoulder `d`; default fitted to the reference curve',
@@ -84,7 +84,7 @@ export const gradeLevers = defineLevers(
       value: 'neutral'
     },
     strength: {
-      cite: 'mix between the ungraded and graded image (three.js r186 `lut3D` intensity)',
+      cite: 'mix between the ungraded and graded image (three.js r187 `lut3D` intensity)',
       number: [1, 0, 1, 0.01]
     }
   },
@@ -129,4 +129,45 @@ export const lottesCoefficients = (shape: {
     (whiteA ** d * midA - whiteA * midA ** d * shape.midOut) / denominator;
 
   return { b, c };
+};
+
+/** Rec. 709 luminance weights: the saturation's grey. */
+const LUMA_709 = [0.2126, 0.7152, 0.0722] as const;
+
+/**
+ * The Modern output transform on one linear colour, on the CPU (the twin of `output-transform.ts`, for tests and
+ * checks): exposure, saturation against luminance, each channel held at the white point, the Lottes curve, clamped to
+ * 0..1. Returns display-linear values.
+ */
+// spec: docs/adr/0051-modern-output-transform.md#decision
+export const modernTone = (
+  rgb: readonly [number, number, number],
+  shape: {
+    readonly contrast: number;
+    readonly exposure: number;
+    readonly midOut: number;
+    readonly saturation: number;
+    readonly shoulder: number;
+    readonly whitePoint: number;
+  }
+): [number, number, number] => {
+  const { b, c } = lottesCoefficients(shape);
+  const linear = rgb.map((value) => value * shape.exposure);
+  const grey =
+    LUMA_709[0] * (linear[0] ?? 0) +
+    LUMA_709[1] * (linear[1] ?? 0) +
+    LUMA_709[2] * (linear[2] ?? 0);
+  /** One channel through saturation, the white-point hold, the curve and the clamp. */
+  const channel = (value: number) => {
+    const saturated = Math.max(0, grey + (value - grey) * shape.saturation);
+    const xa = Math.min(saturated, shape.whitePoint) ** shape.contrast;
+
+    return Math.min(1, Math.max(0, xa / (xa ** shape.shoulder * b + c)));
+  };
+
+  return [
+    channel(linear[0] ?? 0),
+    channel(linear[1] ?? 0),
+    channel(linear[2] ?? 0)
+  ];
 };

@@ -18,6 +18,7 @@ import {
   Color,
   DataTexture,
   DirectionalLight,
+  HemisphereLight,
   LinearFilter,
   type Material,
   type Mesh,
@@ -33,10 +34,19 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import type { LightingModelId } from './frame-setup.ts';
 import type { GroundHit } from './interior-ambient.ts';
 
 import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { dtsDiffuse } from './dts-diffuse.ts';
+import { createLocalLightSink } from './features/local-lights/pool.ts';
+import {
+  activeLook,
+  modernSunInto,
+  saturatedInto,
+  syncActiveLook
+} from './modern-look.ts';
+import { REALTIME_LIGHT_INTENSITY } from './realtime-lambert.ts';
 import {
   groundColorAtSceneInto,
   groundColorInto,
@@ -59,7 +69,19 @@ export type LightingDesc = {
   readonly color: readonly [number, number, number];
   /** The direction light travels in Torque coordinates. */
   readonly direction: readonly [number, number, number];
+  /**
+   * Real-time model only (T-453): the hemisphere ambient's ground colour as a share of `ambient` (the sky colour). Not
+   * the original's (it has one flat ambient); `REALTIME_GROUND_SHARE` when absent.
+   */
+  readonly groundShare?: number;
 };
+
+/**
+ * The real-time ambient's ground colour as a share of the sky colour, a plain stand-in for the ground bounce until GI
+ * quality builds the sky ambient (global-illumination.md, "1. Sky ambient"). A look value (`sky.groundShare`), not the
+ * original's: `HYPOTHESIS` until the GI phase sets it against the reference frames.
+ */
+export const REALTIME_GROUND_SHARE = 0.5;
 
 /** Mission `Sun` (`world_1.mis:49-54`); the direction comes from its azimuth and elevation, not its `direction` line. */
 export const MATCH_LIGHTING: LightingDesc = WORLD_1_SUN;
@@ -141,6 +163,15 @@ export const terrainBaseChannel = (blend: number, lumel: number) =>
 export type ShadowRole = { readonly cast: boolean; readonly receive: boolean };
 
 /**
+ * The `userData` flag of a mesh that never casts or receives, whatever the root it sits under: a screen effect whose
+ * material reads the frame (`viewportSharedTexture`, the sun flare). In a shadow pass three.js still evaluates a
+ * caster's `colorNode` for its alpha (r187 `Renderer.js:3680-3770`), so the flare copied a shadow map into the shared
+ * frame texture every frame: a `copyFramebufferToTexture` format error and a white frame at Volumetrics `high` with
+ * Shadow quality `low` (T-450 fix wave).
+ */
+export const SHADOWLESS = 'shadowless';
+
+/**
  * The cached `getLightingAmbientColor` result of one ambient `Actor` (T-284): the colour `X` its shape is lit with, the
  * shape's local box centre the ray starts from, and the dirty flag (`this+0x55`, `bin:0x5fefc1`).
  */
@@ -163,6 +194,23 @@ export const createSceneLighting = (
 ) => {
   const sun = new DirectionalLight(new Color().setRGB(...desc.color), 1);
   const ambient = new AmbientLight(new Color().setRGB(...desc.ambient), 1);
+  // The real-time model's ambient (T-453): sky = the mission's ambient, ground = a share of it. In the scene only while
+  // the model is `realtime`, so the Classic light set (and every Classic shader key) is exactly today's.
+  const hemisphere = new HemisphereLight(
+    new Color().setRGB(...desc.ambient),
+    new Color()
+      .setRGB(...desc.ambient)
+      .multiplyScalar(desc.groundShare ?? REALTIME_GROUND_SHARE),
+    REALTIME_LIGHT_INTENSITY * activeLook.ambient
+  );
+  /** Whether the interim hemisphere lights the real-time model (off while the Modern sky ambient feeds `getGI`). */
+  let hemisphereOn = true;
+
+  hemisphere.name = 'realtime-ambient';
+  /** The lighting model every lighting-aware material reads when it builds its shader. */
+  let model: LightingModelId = 'baked';
+  /** Materials whose shader depends on the model: rebuilt on a model change, forgotten when disposed. */
+  const modelMaterials = new Set<Material>();
   const registered = new Map<Object3D, ShadowRole>();
   const terrainMaterials = new Map<
     Mesh,
@@ -183,6 +231,9 @@ export const createSceneLighting = (
   /** The terrain's height at a Torque (x, y), for the ambient ray (`getLightingAmbientColor`, T-284). */
   let terrainHeight: ((x: number, y: number) => number) | undefined;
   const ambientActors = new Map<Object3D, AmbientActor>();
+  // The frame's local light submissions (T-463): producers write here; the Modern local lights read and clear it. While
+  // its `active` flag is false (Shadow quality `classic`) producers keep the Classic lights and submit nothing.
+  const localLights = createLocalLightSink();
   const rayStart = new Vector3();
   const rayGround = { b: 0, g: 0, r: 0 };
 
@@ -234,6 +285,55 @@ export const createSceneLighting = (
 
   const [x, y, z] = desc.direction;
   sun.position.set(-x, -z, y);
+
+  // T-467 round 4 (ADR 0057): the map's own sun, the mission's sun as `setSunLight` last set it, and the direction the
+  // light travels now: the mission's under `baked`, the look's Modern sun under `realtime`. Everything that lights from
+  // the sun reads `sun.position` or `liveSunDirection`, so the cascades, the static sun shadow, the probes, the sky
+  // ambient, the liquids, the volumetrics, the flare and the projected shadows follow one direction.
+  const mapSunDirection: readonly [number, number, number] = [x, y, z];
+  const leverSunDirection: [number, number, number] = [x, y, z];
+  const liveSunDirection: [number, number, number] = [x, y, z];
+
+  /** Points the sun along the model's direction (on a change only: the ambient rebakes when the sun moves). */
+  // spec: docs/modern-rendering/reference-frame.md#look-calibration
+  const applySunDirection = () => {
+    if (model === 'realtime') {
+      modernSunInto(liveSunDirection, mapSunDirection, leverSunDirection, activeLook);
+    } else {
+      liveSunDirection[0] = leverSunDirection[0];
+      liveSunDirection[1] = leverSunDirection[1];
+      liveSunDirection[2] = leverSunDirection[2];
+    }
+
+    const [lx, ly, lz] = liveSunDirection;
+
+    sun.position.set(-lx, -lz, ly);
+    sunToLight.value.set(-lx, -lz, ly).normalize();
+  };
+
+  // T-467: the mission's sun colour (as `setSunLight` last set it) and the Modern look last applied over it. The
+  // real-time model lights with `realtimeSunColourInto( mission, look )`; the baked model keeps the mission's exactly.
+  const missionSun: [number, number, number] = [...desc.color];
+  const realtimeSun: [number, number, number] = [0, 0, 0];
+  /** The `activeLook.version` the sun colour was last set from (-1: never). */
+  let lookApplied = -1;
+
+  /** Sets the sun light's colour for the model: the mission's under `baked`, the Modern look's under `realtime`. */
+  // spec: docs/modern-rendering/reference-frame.md#look-calibration
+  const applySunColour = () => {
+    if (model === 'realtime') {
+      saturatedInto(
+        realtimeSun,
+        missionSun,
+        activeLook.sunSaturation,
+        activeLook.sunGain
+      );
+      sun.color.setRGB(...realtimeSun);
+    } else {
+      sun.color.setRGB(...missionSun);
+    }
+    lookApplied = activeLook.version;
+  };
 
   // The sun and ambient terms of the DTS shading as uniforms (the dev inspector moves them through `setSunLight`); the
   // start values are the mission's, so the shader result is the same as with constants.
@@ -456,7 +556,7 @@ export const createSceneLighting = (
       baked: material,
       dynamic: source
     });
-    mesh.material = shadows ? source : material;
+    mesh.material = shadows || model === 'realtime' ? source : material;
   };
 
   /** Sets the shadow flags of every mesh under `root`; off means no mesh casts or receives. */
@@ -467,9 +567,10 @@ export const createSceneLighting = (
       }
 
       const mesh = node as Mesh;
+      const shadowless = mesh.userData[SHADOWLESS] === true;
 
-      mesh.castShadow = shadows && role.cast;
-      mesh.receiveShadow = shadows && role.receive;
+      mesh.castShadow = shadows && role.cast && !shadowless;
+      mesh.receiveShadow = shadows && role.receive && !shadowless;
 
       for (const material of materialsOf(mesh)) {
         // The shadow nodes are part of the compiled pipeline, so a flag that flips at run time needs a rebuild.
@@ -491,7 +592,8 @@ export const createSceneLighting = (
   const setShadows = (enabled: boolean) => {
     shadows = enabled;
     for (const [mesh, material] of terrainMaterials) {
-      mesh.material = enabled ? material.dynamic : material.baked;
+      mesh.material =
+        enabled || model === 'realtime' ? material.dynamic : material.baked;
     }
     renderer.shadowMap.enabled = enabled;
     sun.castShadow = enabled;
@@ -501,12 +603,55 @@ export const createSceneLighting = (
     }
   };
 
-  /** The state a test reads: the single sun and whether shadows are on. */
+  /** Rebuilds every lighting-aware material's shader (a frame boundary, never per frame). */
+  const rebuildModelMaterials = () => {
+    for (const material of modelMaterials) material.needsUpdate = true;
+  };
+
+  /**
+   * Switches the lighting model of every material (lighting-shadows.md, "Reasoning"; T-453). `realtime`: the terrain
+   * takes its lit material (the baked lightmap off), the shapes and interiors build three.js's lighting with
+   * `RealtimeLambertModel` instead of the baked terms, the sun and the hemisphere ambient light at
+   * {@link REALTIME_LIGHT_INTENSITY}, and the flat ambient gives nothing. `baked` puts back exactly today's lights,
+   * materials and order. The hemisphere joins the sun's parent, so the scene must already hold the lights.
+   */
+  // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
+  const setModel = (next: LightingModelId) => {
+    if (next === model) return;
+    model = next;
+
+    const realtime = next === 'realtime';
+
+    for (const [mesh, material] of terrainMaterials) {
+      mesh.material = shadows || realtime ? material.dynamic : material.baked;
+    }
+
+    sun.intensity = realtime ? REALTIME_LIGHT_INTENSITY : 1;
+    applySunColour();
+    applySunDirection();
+    ambient.intensity = realtime ? 0 : 1;
+    if (realtime) sun.parent?.add(hemisphere);
+    else hemisphere.removeFromParent();
+    rebuildModelMaterials();
+  };
+
+  /** The state a test reads: the single sun and whether shadows are on (and the model, once it is not Classic's). */
   const describe = () => ({
     ambient: { intensity: ambient.intensity },
     registered: registered.size,
     shadows: { enabled: shadows, rendererEnabled: renderer.shadowMap.enabled },
-    sun: { castShadow: sun.castShadow, intensity: sun.intensity }
+    sun: { castShadow: sun.castShadow, intensity: sun.intensity },
+    // Listed only away from Classic, so the Classic description is unchanged (as `lightingContributions`).
+    ...(model === 'realtime'
+      ? {
+          model: {
+            ambient: 'hemisphere',
+            bakedTerm: false,
+            id: model,
+            materials: modelMaterials.size
+          }
+        }
+      : {})
   });
 
   return {
@@ -530,11 +675,25 @@ export const createSceneLighting = (
       interiorProbe = undefined;
       terrainHeight = undefined;
       ambientActors.clear();
+      modelMaterials.clear();
       ambient.removeFromParent();
+      hemisphere.removeFromParent();
+      hemisphere.dispose();
       sun.removeFromParent();
       sun.dispose();
     },
     dynamicShapeColor,
+    /**
+     * The light's travel direction now (Torque axes, updated in place): the mission's under the baked model, the Modern
+     * look's sun under the real-time one (ADR 0057). The sun flare and the projected shadows read it each frame.
+     */
+    liveSunDirection: liveSunDirection as readonly [number, number, number],
+    /**
+     * The frame's local light submissions (T-463, lighting-shadows.md "Local lights as built"): the effects and items
+     * submit their lights here while `active`, and keep the Classic lights otherwise.
+     */
+    // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+    localLights,
     /**
      * Marks the ambient actor `holder` dirty: its transform changed (`SceneObject::setTransform`, stock
      * `sceneObject.cc:577`), so the next draw casts its ray again. A holder that is not registered is ignored.
@@ -544,6 +703,10 @@ export const createSceneLighting = (
 
       if (actor !== undefined) actor.dirty = true;
     },
+    /** The mission's ambient colour now (the `sky` levers move it): the level the Modern sky ambient anchors to (T-458). */
+    missionAmbient: (): Readonly<Color> => ambient.color,
+    /** The lighting model the materials build with now (`baked` until a setting asks for `realtime`). */
+    model: () => model,
     /** The lights to add to the scene: the ambient light and the sun. */
     objects: [ambient, sun] satisfies Object3D[],
     /** Counts the lights and disposable terrain resources owned by this lighting seam. */
@@ -574,22 +737,42 @@ export const createSceneLighting = (
       interiorProbe = probe;
       for (const actor of ambientActors.values()) actor.dirty = true;
     },
+    setModel,
+    /**
+     * T-458: whether the interim hemisphere lights the real-time model. The Modern sky ambient (`ambient.ts`) turns it
+     * off (intensity 0, so no light set change rebuilds a material) while it feeds the ambient through the `lighting`
+     * seam's `getGI`, and back on when it goes.
+     */
+    setRealtimeHemisphere: (enabled: boolean) => {
+      hemisphereOn = enabled;
+      hemisphere.intensity = enabled
+        ? REALTIME_LIGHT_INTENSITY * activeLook.ambient
+        : 0;
+    },
     setShadows,
     /**
      * Dev inspector only: moves the sun's colour and direction (Torque travel direction) and the ambient term. The
-     * DTS shading and the lights follow; the terrain's baked lightmap and the water's specular do not.
+     * DTS shading and the lights follow (the real-time hemisphere too); the terrain's baked lightmap and the water's
+     * specular do not.
      */
     setSunLight: (light: LightingDesc) => {
-      const [lx, ly, lz] = light.direction;
-
-      sunToLight.value.set(-lx, -lz, ly).normalize();
+      leverSunDirection[0] = light.direction[0];
+      leverSunDirection[1] = light.direction[1];
+      leverSunDirection[2] = light.direction[2];
+      applySunDirection();
       sunColorNode.value.set(...light.color);
       ambientColorNode.value.set(...light.ambient);
       attenuationNode.value =
         1 - (light.ambient[0] + light.ambient[1] + light.ambient[2]) / 3;
-      sun.color.setRGB(...light.color);
+      missionSun[0] = light.color[0];
+      missionSun[1] = light.color[1];
+      missionSun[2] = light.color[2];
+      applySunColour();
       ambient.color.setRGB(...light.ambient);
-      sun.position.set(-lx, -lz, ly);
+      hemisphere.color.setRGB(...light.ambient);
+      hemisphere.groundColor
+        .setRGB(...light.ambient)
+        .multiplyScalar(light.groundShare ?? REALTIME_GROUND_SHARE);
     },
     /** Sets (or clears) the terrain height the ambient ray tests against; the caller owns the data. */
     setTerrainHeight: (height: typeof terrainHeight) => {
@@ -598,8 +781,38 @@ export const createSceneLighting = (
     },
     shapeColor,
     sun,
-    /** Light travel direction in Torque coordinates, also consumed by the water. */
+    /** The mission's light travel direction in Torque coordinates, consumed by the Classic water. */
     sunDirection: desc.direction,
+    /**
+     * T-467: once per frame, before anything reads the sun: re-applies the Modern sun look when a `look` lever moved
+     * (two compares; nothing allocated). The baked model never reads the look.
+     */
+    // spec: docs/modern-rendering/reference-frame.md#look-calibration
+    syncLook: () => {
+      syncActiveLook();
+      if (activeLook.version !== lookApplied) {
+        applySunColour();
+        applySunDirection();
+      }
+      // Written only on a change: a double stored into the light's field every frame boxed in the all-classic match
+      // (T-466 allocation gate).
+      const intensity = REALTIME_LIGHT_INTENSITY * activeLook.ambient;
+
+      if (hemisphereOn && hemisphere.intensity !== intensity) {
+        hemisphere.intensity = intensity;
+      }
+    },
+    /**
+     * Registers a material whose shader reads {@link model} (a shape's, an interior's): a model change rebuilds it, and
+     * its own `dispose` forgets it.
+     */
+    trackModelMaterial: (material: Material) => {
+      if (modelMaterials.has(material)) return;
+      modelMaterials.add(material);
+      material.addEventListener('dispose', () => {
+        modelMaterials.delete(material);
+      });
+    },
     /** Forgets a registered root (an entity that left the match), so the lighting does not keep it alive. */
     unregister: (root: Object3D) => {
       registered.delete(root);

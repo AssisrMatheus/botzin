@@ -134,7 +134,9 @@ describe('createMatchInteriors', () => {
     const drawn = createMatchInteriors(
       [entry, { ...entry, name: 'again' }],
       new Map([[entry.interior, shared]]),
-      { atlases: [atlas, undefined], lighting: {} as SceneLighting }
+      { atlases: [atlas, undefined], lighting: { /** The fixture's `model`. */
+      model: () => 'baked', /** The fixture's `trackModelMaterial`. */
+      trackModelMaterial: () => undefined } as unknown as SceneLighting }
     );
 
     if (drawn instanceof Error) throw drawn;
@@ -167,7 +169,9 @@ describe('interior shadow receiver (T-324)', () => {
     const drawn = createMatchInteriors(
       [entry],
       new Map([[entry.interior, shared]]),
-      { atlases: [atlas], lighting: {} as SceneLighting, shadow: receiver }
+      { atlases: [atlas], lighting: { /** The fixture's `model`. */
+      model: () => 'baked', /** The fixture's `trackModelMaterial`. */
+      trackModelMaterial: () => undefined } as unknown as SceneLighting, shadow: receiver }
     );
 
     if (drawn instanceof Error) throw drawn;

@@ -208,7 +208,13 @@ export const createMatchInteriors = (
 
     if (light && atlas) {
       instanceMaterials.push(
-        ...convertLightmappedMaterials(clone, atlas, light.fog, light.shadow)
+        ...convertLightmappedMaterials(
+          clone,
+          atlas,
+          light.fog,
+          light.shadow,
+          light.lighting
+        )
       );
     } else if (light) {
       instanceMaterials.push(...convertNodeMaterials(clone, light.lighting));

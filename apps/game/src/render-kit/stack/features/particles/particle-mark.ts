@@ -1,0 +1,39 @@
+// How a particle layer marks its material for the Modern particle path (T-465): `userData.modernParticle`, which three's
+// material cache key ignores, so the mark changes nothing in Classic. The mark carries what the path reads: the blend
+// (inverse-alpha particles are lit, additive ones feed the bloom input and seed the extra GPU particles), the layer's
+// record buffer and stride (`particle-layer.ts`: centre at 0..2 in Torque axes, size at 3, tint at 4..7) and its live
+// count. Imports no three.js value, so the effects can depend on it without pulling the feature in.
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+import type { Material, StorageBufferAttribute } from 'three/webgpu';
+
+/** What the Modern particle path reads of one layer. */
+export type ParticleMark = {
+  readonly blend: 'additive' | 'inverse-alpha';
+  /** The live record count now (the layer's instance count). */
+  readonly count: () => number;
+  /** The layer's record buffer (Torque axes). */
+  readonly records: StorageBufferAttribute;
+  /** Floats per record. */
+  readonly stride: number;
+};
+
+/** Marks a particle layer's material; returns it. */
+export const markModernParticle = <M extends Material>(
+  material: M,
+  mark: ParticleMark
+): M => {
+  material.userData.modernParticle = mark;
+
+  return material;
+};
+
+/** The mark of a material, if any. */
+export const modernParticleMarkOf = (
+  material: Material
+): ParticleMark | undefined => {
+  const mark = material.userData.modernParticle as ParticleMark | undefined;
+
+  return mark !== undefined && typeof mark.count === 'function'
+    ? mark
+    : undefined;
+};

@@ -66,7 +66,7 @@ How the harness is fast (and what stays slow on purpose):
   waits) stay.
 - The production and debug builds take about a second each, so they are not cached.
 - **The e2e server never hot-updates a page (T-332).** Every harness starts its server with `--config
-e2e/astro.e2e.config.mjs` (`run.ts`, `classic.ts`, `waiting-camera.ts`, `map-capture.ts`, `presets.ts`, `readback.ts`,
+e2e/astro.e2e.config.mjs` (`run.ts`, `classic.ts`, `waiting-camera.ts`, `map-capture.ts`, `presets.ts`, `modern.ts`, `readback.ts`,
   `perf.ts`); the app's own dev server keeps hot updates. The config sets `server.watch: { ignored: ['**'] }`, not `watch:
 null`: Vite's `mergeConfig` skips a `null` override (`if (value == null) continue`), so Astro's own `server.watch`
   stayed and a file another worker saved hot-updated the page mid-check. `bun run e2e/hot-reload.ts` is the check: it

@@ -42,6 +42,7 @@ import {
   positionGeometry,
   select,
   sin,
+  smoothstep,
   storage,
   texture,
   uint,
@@ -58,6 +59,7 @@ import {
   Mesh,
   MeshBasicNodeMaterial,
   NoColorSpace,
+  type Node,
   NormalBlending,
   type PerspectiveCamera,
   StorageBufferAttribute,
@@ -67,6 +69,18 @@ import {
 } from 'three/webgpu';
 
 import type { PrecipitationDesc } from '../../../render-kit/world/map-environment.ts';
+
+/** T-465: how the Modern streaks look (the particle feature's lit colour, opacity and width share). */
+export type ModernRainLook = {
+  readonly colour: Node<'vec3'>;
+  readonly opacity: Node<'float'>;
+  /** The view angle of one pixel's height (`2 tan( fov / 2 ) / drawing-buffer height`): caps a streak's width on screen. */
+  readonly pixelAngle: Node<'float'>;
+  readonly width: Node<'float'>;
+};
+
+/** Ticks of fall a Modern streak spans: 1/60 s over the 32 ms tick. */
+const MODERN_STREAK_TICKS = 1000 / 60 / 32;
 
 /** The engine's tick in milliseconds: `processTick` runs once per 32 ms (`TickMs`, `gameProcess.h`). */
 export const TICK_MS = 32;
@@ -217,7 +231,8 @@ const torqueOf = (scene: Vector3, target: MutableVec3) => {
 export const createPrecipitation = (
   rule: PrecipitationDesc,
   dropTexture: Texture,
-  seed = PRECIPITATION_SEED
+  seed = PRECIPITATION_SEED,
+  modern?: ModernRainLook
 ) => {
   const { count, look, motion } = fillDrops(rule, seed);
   const geometry = new InstancedBufferGeometry();
@@ -350,19 +365,36 @@ export const createPrecipitation = (
     : fall;
   const velocity = normalize(tilted.sub(vec3(0, 0, drop.w)));
   const orthogonal = normalize(toEye);
-  const right = rule.useTrueBillboards
-    ? eyeRight
-    : normalize(cross(velocity.negate(), orthogonal));
-  const up = rule.useTrueBillboards
-    ? eyeUp
-    : normalize(cross(orthogonal, right).mul(0.5).sub(velocity.mul(0.5)));
+  const right =
+    rule.useTrueBillboards && modern === undefined
+      ? eyeRight
+      : normalize(cross(velocity.negate(), orthogonal));
+  const up =
+    modern !== undefined
+      ? velocity.negate()
+      : rule.useTrueBillboards
+        ? eyeUp
+        : normalize(cross(orthogonal, right).mul(0.5).sub(velocity.mul(0.5)));
   // The render test (`processTick`, `precipitation.cc:712-713`) on the drop's position, not the drawn one.
   const shown = dot(drop.xyz.sub(eye), viewDirection).greaterThan(fovDot);
   const size = select(shown, float(rule.dropSize), float(0));
   const corner = positionGeometry.xy;
+  // T-465, Modern streaks: a thin quad along the fall, as long as the drop's motion over 1/60 s (so the length does not
+  // depend on the frame rate), `width` of the drop size wide; Classic keeps the stock quad of half-size `dropSize`.
+  const halfLength =
+    modern === undefined
+      ? size
+      : select(shown, drop.w.mul(MODERN_STREAK_TICKS / 2), float(0));
+  // A Modern streak is at most about one pixel wide at any distance (a near drop is a thin line, never a broad quad),
+  // and fades out nearer than 3 m, where a drop would cross the eye in a frame or two.
+  const eyeDistance = toEye.length();
+  const halfWidth =
+    modern === undefined
+      ? size
+      : size.mul(modern.width).min(eyeDistance.mul(modern.pixelAngle).mul(0.6));
   const vertex = drawn
-    .add(right.mul(corner.x.mul(size)))
-    .add(up.mul(corner.y.mul(size)));
+    .add(right.mul(corner.x.mul(halfWidth)))
+    .add(up.mul(corner.y.mul(halfLength)));
   // The drop's tile: `texCoords[4 * index + k]`, x1 on the `+right` corners and y1 on the `+up` ones.
   const tileIndex = info.y;
   const column = tileIndex.mod(DROPS_PER_SIDE);
@@ -383,8 +415,16 @@ export const createPrecipitation = (
 
   // `glColor3f(1, 1, 1)` modulating the texel (`precipitation.cc:828`): HeavyRain's `rain.png` is white in every texel,
   // so the colour is the material's white; the tile's alpha is the coverage.
-  material.colorNode = materialColor;
-  material.opacityNode = texture(dropTexture, tileUv).a;
+  material.colorNode = modern?.colour ?? materialColor;
+  material.opacityNode =
+    modern === undefined
+      ? texture(dropTexture, tileUv).a
+      : // A Modern streak is a soft line: densest on its axis, fading to its ends (no drop atlas tile).
+        float(1)
+          .sub(positionGeometry.x.abs())
+          .mul(float(1).sub(positionGeometry.y.abs()).sqrt())
+          .mul(modern.opacity)
+          .mul(varying(smoothstep(1, 3, eyeDistance)));
   material.positionNode = vec3(vertex.x, vertex.z, vertex.y.negate());
   material.transparent = true;
   material.blending = NormalBlending;
@@ -485,7 +525,8 @@ export const createPrecipitation = (
     geometry.dispose();
     material.dispose();
     step.dispose();
-    dropTexture.dispose();
+    // A Modern rain borrows the map's drop texture (T-465); the Classic one owns it.
+    if (modern === undefined) dropTexture.dispose();
   };
 
   return { count, describe, dispose, mesh, update };

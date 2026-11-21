@@ -71,14 +71,15 @@ for levers.
 
 ## Modern look development: tone and grade (2026-11-10)
 
-Two lever groups try a tone curve and a colour grade on the **Modern** preset before ADR B decides the Modern output
-(ADR 0015 Decision 4 keeps the shipped output at identity). Both are off by default; Classic never builds them, even
-with the levers on. Schema: `apps/game/src/render-kit/stack/features/tone-params.ts`; the nodes:
+Two lever groups try a tone curve and a colour grade on the **Modern** output. Since ADR 0051 (T-457) the `tone`
+group's exposure, saturation and shape are also the values of the shipped Modern curve, which runs whenever the frame is
+lit by the real-time model; `tone.enabled` and `tone.curve` replace it with a comparison curve, and the `grade` group
+adds a LUT, both off by default. Classic (the baked lighting model) never builds them, even with the levers on. Schema: `apps/game/src/render-kit/stack/features/tone-params.ts`; the nodes:
 `apps/game/src/render-kit/stack/features/tone-grade.ts`, loaded by `await import()` behind `DEBUG_BUILD` in the match scene (`scenes/match/`).
 
 | Lever                                                              | Values                                                                | What it does                                                                                      |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `tone.enabled`                                                     | boolean                                                               | Adds the curve inside the `output` stage, before the encode (a graph rebuild)                     |
+| `tone.enabled`                                                     | boolean                                                               | Replaces the Modern curve with `tone.curve`, inside the `output` stage (a graph rebuild)          |
 | `tone.curve`                                                       | `painterly`, `agx`, `aces`, `neutral`, `reinhard`, `none`             | `painterly` is the Lottes curve shaped like the reference's; the others are three.js r187's; live |
 | `tone.exposure`                                                    | 0.05 to 8                                                             | Scene multiplier before the curve                                                                 |
 | `tone.saturation`                                                  | 0 to 2                                                                | Mix against luminance before the curve                                                            |
@@ -108,6 +109,67 @@ await window.botzin.match.loadLut('/luts/my-grade.cube'); // any .cube URL; sele
 
 Checked on 2026-11-10 in agent-browser (SwiftShader): every curve draws, `none` and both groups off reproduce the
 untouched Modern frame exactly, Classic drops both stages with the levers on, and a loaded `.cube` grades the image.
+
+## The lens group (T-457)
+
+The look values of the Modern lens effects that the graphics settings switch on (Depth effects, Motion blur amount,
+Chromatic aberration, Lens distortion), all read live by uniforms; schema
+`apps/game/src/render-kit/stack/features/lens-params.ts`, bound by the match and the feature scenes
+([`modern-rendering/lens-effects.md`](../modern-rendering/lens-effects.md)).
+
+| Lever                                        | Default     | What it does                                                                  |
+| -------------------------------------------- | ----------- | ----------------------------------------------------------------------------- |
+| `lens.dofNearLimit`, `lens.dofNearRamp`      | 2.5, 1.5    | metres in front of the camera that stay sharp, and the ramp to full near blur |
+| `lens.dofFarShare`, `lens.dofFarRamp`        | 0.6, 0.25   | the far limit as a share of the camera far plane, and the ramp past it        |
+| `lens.dofBokehScale`, `lens.dofRadius`       | 1, 1.5      | the bokeh's size (`high`, `ultra`); the Gaussian tap spacing (`medium`)       |
+| `lens.motionSamples`, `lens.motionMaxLength` | 8, 0.05     | taps along the motion; the longest blur as a share of the screen              |
+| `lens.aberration`, `lens.distortion`         | 0.002, 0.06 | the channel pull toward the centre at the corners; the barrel's `k`           |
+
+## Graphics settings (T-451, ADR 0050)
+
+One lever per graphics setting, `graphics.<setting>` (23 levers, the group `graphics`, built from the level files of
+`packages/graphics-presets/presets/settings/`), and the console commands `window.botzin.graphics` (`get`, `set`,
+`setMany`, `applyToAll`, `export`, `report`, `list`, `params`, `preset`) in a debug session. Each value is resolved by
+the settings resolver; a setting whose feature is not built is kept and reported `not-built`. What each level drives:
+[`modern-rendering/quality-tiers.md`](../modern-rendering/quality-tiers.md#levers). A feature's own parameters go in a
+group named after the feature (`shadows.mapSize`): a lever path has exactly one dot.
+
+The group `frame` (T-453, bound with `graphics`) holds `frame.view` (`off`, `normal`, `depth`, `pyramid`, `velocity`)
+and `frame.viewLevel`: a debug view of one frame input over the whole frame, refused while no resolved setting builds
+that input; `frame.viewStretch` (20) is what the HDR views (`emissive`, `localLights`, `particleEmissive`) are divided by
+before display (T-450 final validator: a check reading a faint output sets 1) ([`modern-rendering/frame.md`](../modern-rendering/frame.md#the-frame-backbone-as-built)).
+
+The group `shadows` (T-454, bound with `graphics` where the scene's pipeline has a sun shadow) holds the sun shadow's
+tuning that no Shadow quality level sets: `softness` (metres), `normalBias` (cascade texels), `depthBias` (metres),
+`lightMargin`, `sunAngularSize` (`pcss`), and the contact march's `contactDistance`, `contactThickness`,
+`contactBias` and `contactFade`; a write applies to the built cascades at once
+([`modern-rendering/lighting-shadows.md`](../modern-rendering/lighting-shadows.md#sun-shadows-as-built)).
+
+Also bound with `graphics` where the scene's pipeline has them (T-456): the group `dynamicResolution` (`forceStep`,
+`minStep`, `maxStep`, `loadMs`: the controller's debug values and an injected load,
+[`modern-rendering/dynamic-resolution.md`](../modern-rendering/dynamic-resolution.md#as-built-t-456)) and the group
+`resolve` (`maxVelocityPixels`, `currentWeight`: the temporal nodes' baked values, a change rebuilds the stage,
+[`modern-rendering/temporal-aa.md`](../modern-rendering/temporal-aa.md#as-built-t-456)). The `resolve` feature scene adds
+`resolveScene.panDegreesPerSecond`.
+
+The group `clouds` (T-460, bound with `graphics`) holds the Modern clouds' look values no Clouds quality level sets:
+`coverage` (-1 = the map's own), `density` and `thickness` (these three re-bake the cloud map), `base`, `speed` (drift
+per unit of gameplay wind), `windEase`, `evolvePeriod`, `sunGain`, `ambientGain`, `phaseG0`, `phaseG1`, `phaseMix`,
+`skyAffect`, `shadowStrength`, `steps` (Medium) and `flash` (the storm hook for T-465); the built clouds read them each
+frame. The `sky` group gains `turbidity` (the Modern sky's Mie scale; a write re-bakes the sky)
+([`modern-rendering/clouds.md`](../modern-rendering/clouds.md#sky-and-clouds-as-built)).
+
+The group `localLights` (T-463, bound with `graphics`) holds the local lights' look values: `gain` (pi, the intensity a
+datablock colour is drawn at), `decay` (1, the falloff exponent of both paths), `bufferScale` (0.5, the light buffer
+against the drawing buffer) and `staticShare` (0.5, the static emitters' slots as a share of `lights.maxLocal`, read at
+a level change); the lights read them each frame
+([`modern-rendering/lighting-shadows.md`](../modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)). The
+group `emissive` (T-463, bound with `graphics`) holds `gain` (1, the HDR scale of a self-lit texel or an emitting
+particle's colour), `lavaGain` (4, the lava's self-lit mark), and the per-source gains of the weapons' effects `effectGain` (2), `trailGain` (0.6), `smokeGain` (0), `smokeSceneGain` (0.45), `plumeGain` (0.3), the additive sum's `additiveKnee` (0.3), `additiveThreshold` (0.35) and `additiveGain` (1), with the bloom input's soft `knee` (4) (T-463, owner 2026-11-20); `localLights.flashRadius` (6) is the radius of an explosion light with none in its datablock
+([`modern-rendering/emissives.md`](../modern-rendering/emissives.md#emissive-pass-as-built-t-463)). The sink adds `sink.projectile`, `sink.explosion`, `sink.weapon`, `sink.explosionPeriod` and `sink.explosionPhase` (its static weapon effects, T-463). The `lights` feature
+scene adds `lightsScene.explode`, `lightsScene.explosionPhase` and `lightsScene.projectileSpeed`. T-463 adds the
+`frame.view` views `emissive` (the scene pass's emissive attachment), `localLights` (the light buffer) and
+`particleEmissive` (the additive particle pass's emissive attachment, bloom's second input).
 
 ## Simulation debug commands (T-183)
 

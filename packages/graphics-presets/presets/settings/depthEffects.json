@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "The original has no depth of field: docs/adr/0015-renderer-pipeline-seams.md Decision 3",
+    "high": "docs/modern-rendering/lens-effects.md: r187 dof() bokeh, blurs and CoC blur at a quarter; measured T-457 attempt 2 (RTX 3070, 2560x1440, lens feature scene, own passes, work/t-457/a2-lens2/): 0.52 ms (attempt 1, blurs at half: 1.57 + 0.6 ms)",
+    "low": "docs/modern-rendering/lens-effects.md: off at low (no stage)",
+    "medium": "docs/modern-rendering/lens-effects.md: r187 gaussianBlur at half size; measured T-457 attempt 2 (RTX 3070, 2560x1440, lens feature scene, own passes, work/t-457/a2-lens2/): 0.37 ms",
+    "ultra": "docs/modern-rendering/lens-effects.md: r187 dof() bokeh, blurs and CoC blur at half; measured T-457 attempt 2 (RTX 3070, 2560x1440, lens feature scene, own passes, work/t-457/a2-lens2/): 0.67 ms (attempt 1, blurs at full: 2.46 + 0.6 ms)"
+  },
+  "control": "dropdown",
+  "id": "depthEffects",
+  "label": "Depth effects",
+  "levels": {
+    "classic": {
+      "dof.kind": null,
+      "dof.scale": null
+    },
+    "high": {
+      "dof.kind": "bokeh",
+      "dof.scale": 0.5
+    },
+    "low": {
+      "dof.kind": null,
+      "dof.scale": null
+    },
+    "medium": {
+      "dof.kind": "gaussian",
+      "dof.scale": 0.5
+    },
+    "ultra": {
+      "dof.kind": "bokeh",
+      "dof.scale": 1
+    }
+  },
+  "page": "docs/modern-rendering/frame.md"
+}

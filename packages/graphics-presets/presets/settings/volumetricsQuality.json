@@ -1,0 +1,82 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": ["classic", "low", "medium", "high", "ultra"],
+  "cite": {
+    "classic": "The original's linear distance fog and bans: docs/research/sky-water.md; bin:0x5cd630,0x5df840",
+    "high": "docs/modern-rendering/volumetrics.md#volumetrics-as-built-t-462 (T-462): fog volume 96x54x64, history 0.9, 1024 shadow map; volumetrics feature scene at 2560x1440, RTX 3070: frame p50 0.462 ms against low 0.407 ms (+0.06 ms; inject 0.031, integrate 0.026 ms) (work/t-462/run10)",
+    "low": "docs/modern-rendering/fog.md#the-modern-fog-as-built (T-455): closed-form layers; measured on the fog feature scene at 2560x1440, RTX 3070: scene pass p50 0.265 ms against classic 0.263 ms: +0.002 ms (work/t-455/run3-*)",
+    "medium": "docs/modern-rendering/volumetrics.md#volumetrics-as-built-t-462 (T-455, T-462): 12-step fog march plus the 512 volumetric shadow map and the screen-march shafts at 0.25 scale, 16 steps; volumetrics feature scene at 2560x1440, RTX 3070: frame p50 0.659 ms against low 0.407 ms (+0.25 ms; shaft mask 0.069 ms) (work/t-462/run10)",
+    "ultra": "docs/modern-rendering/volumetrics.md#volumetrics-as-built-t-462 (T-462): fog volume 160x90x128, history 0.95, lamps; fog.volumeNoise not built; volumetrics feature scene at 2560x1440, RTX 3070: frame p50 1.107 ms against low 0.407 ms (+0.70 ms; inject 0.260, integrate 0.122 ms) (work/t-462/run10)"
+  },
+  "control": "dropdown",
+  "id": "volumetricsQuality",
+  "label": "Volumetrics quality",
+  "levels": {
+    "classic": {
+      "fog.evaluator": "classic",
+      "fog.maxLayers": null,
+      "fog.model": "original",
+      "fog.volumeGrid": null,
+      "fog.volumeHistory": null,
+      "fog.volumeLamps": false,
+      "fog.volumeNoise": false,
+      "shafts.kind": null,
+      "shafts.scale": null,
+      "shafts.steps": null,
+      "volumetricShadow.mapSize": null
+    },
+    "high": {
+      "fog.evaluator": "volume",
+      "fog.maxLayers": 4,
+      "fog.model": "layers",
+      "fog.volumeGrid": [96, 54, 64],
+      "fog.volumeHistory": 0.9,
+      "fog.volumeLamps": false,
+      "fog.volumeNoise": false,
+      "shafts.kind": "volume",
+      "shafts.scale": null,
+      "shafts.steps": null,
+      "volumetricShadow.mapSize": 1024
+    },
+    "low": {
+      "fog.evaluator": "closed-form",
+      "fog.maxLayers": 2,
+      "fog.model": "layers",
+      "fog.volumeGrid": null,
+      "fog.volumeHistory": null,
+      "fog.volumeLamps": false,
+      "fog.volumeNoise": false,
+      "shafts.kind": null,
+      "shafts.scale": null,
+      "shafts.steps": null,
+      "volumetricShadow.mapSize": null
+    },
+    "medium": {
+      "fog.evaluator": "march",
+      "fog.maxLayers": 3,
+      "fog.model": "layers",
+      "fog.volumeGrid": null,
+      "fog.volumeHistory": null,
+      "fog.volumeLamps": false,
+      "fog.volumeNoise": false,
+      "shafts.kind": "march",
+      "shafts.scale": 0.25,
+      "shafts.steps": 16,
+      "volumetricShadow.mapSize": 512
+    },
+    "ultra": {
+      "fog.evaluator": "volume",
+      "fog.maxLayers": 6,
+      "fog.model": "layers",
+      "fog.volumeGrid": [160, 90, 128],
+      "fog.volumeHistory": 0.95,
+      "fog.volumeLamps": true,
+      "fog.volumeNoise": true,
+      "shafts.kind": "volume",
+      "shafts.scale": null,
+      "shafts.steps": null,
+      "volumetricShadow.mapSize": 1024
+    }
+  },
+  "page": "docs/modern-rendering/volumetrics.md"
+}

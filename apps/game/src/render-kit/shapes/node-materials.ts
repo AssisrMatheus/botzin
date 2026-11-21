@@ -4,10 +4,19 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
+  type Node,
+  type NodeBuilder,
   type Object3D
 } from 'three/webgpu';
 
 import type { SceneLighting } from '../stack/scene-lighting.ts';
+
+import {
+  materialReflectionKey,
+  trackReflectiveMaterial,
+  withMaterialReflection
+} from '../stack/material-reflection.ts';
+import { RealtimeLambertModel } from '../stack/realtime-lambert.ts';
 
 /** `dynamic`: a player and the image it mounts (ground-lit, T-107); `static`: mission statics and scene objects (T-093). */
 export type ShapeKind = 'dynamic' | 'static';
@@ -24,13 +33,39 @@ class ShapeMaterial extends MeshBasicNodeMaterial {
     super();
     this.lighting = lighting;
     this.kind = kind;
+    lighting.trackModelMaterial(this);
   }
 
-  /** Computes the outgoing colour; three.js still applies alpha, clipping and fog around it. */
-  override setupLighting() {
-    return this.kind === 'dynamic'
-      ? this.lighting.dynamicShapeColor()
-      : this.lighting.shapeColor();
+  /** The baked model keeps today's key; the real-time shader is a separate program (T-453). */
+  override customProgramCacheKey() {
+    const key = super.customProgramCacheKey();
+
+    // T-459: a built Reflection quality level adds its key (empty in Classic, so the Classic key is unchanged).
+    return `${this.lighting.model() === 'realtime' ? `${key}:realtime` : key}${materialReflectionKey(this)}`;
+  }
+
+  /**
+   * Computes the outgoing colour; three.js still applies alpha, clipping and fog around it. The baked model is the
+   * original's fixed-function shading; the real-time one is three.js's lighting over the scene's sun and ambient.
+   */
+  // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
+  override setupLighting(builder: NodeBuilder) {
+    const lit =
+      this.lighting.model() === 'realtime'
+        ? super.setupLighting(builder)
+        : this.kind === 'dynamic'
+          ? this.lighting.dynamicShapeColor()
+          : this.lighting.shapeColor();
+
+    // T-459: the reflective materials' term (none in Classic: the lit node itself comes back).
+    return withMaterialReflection(this, lit as Node<'vec3'>);
+  }
+
+  /** The real-time model's Lambert; the basic model otherwise (never reached: the baked lighting returns first). */
+  override setupLightingModel() {
+    return this.lighting.model() === 'realtime'
+      ? new RealtimeLambertModel()
+      : super.setupLightingModel();
   }
 }
 
@@ -53,6 +88,8 @@ export const convertNodeMaterials = (
           ? Object.assign(new MeshStandardNodeMaterial(), material)
           : Object.assign(new ShapeMaterial(lighting, kind), material);
       node.colorNode = materialColor;
+      // T-459: its name and DTS flags are set now; a reflective class is rebuilt when a Reflection level changes.
+      if (node instanceof ShapeMaterial) trackReflectiveMaterial(node);
       converted.set(material, node);
     }
     return node;

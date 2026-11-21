@@ -17,6 +17,7 @@ import type {
   SceneContext,
   SceneDefinition
 } from '../../engine/scenes/scene-definition.ts';
+import type { GraphicsSettings } from '../../render-kit/stack/graphics-settings.ts';
 import type * as DebugSeamModule from './debug-seam.ts';
 import type { MatchCells } from './frame.ts';
 import type { createGpuTiming } from './gpu-timing.ts';
@@ -30,6 +31,9 @@ import { createDecals } from '../../render-kit/effects/decals.ts';
 import { createFootprints } from '../../render-kit/effects/footprints.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { ADDITIVE_LAYER } from '../../render-kit/stack/features/additive-pass.ts';
+import { markSelfLit } from '../../render-kit/stack/features/emissive/emissive-output.ts';
+import { bindGraphicsLevers } from '../../render-kit/stack/graphics-levers.ts';
+import { selectMapLook } from '../../render-kit/stack/modern-look.ts';
 import { fluidRegion } from '../../render-kit/world/water-depth.ts';
 import { cameraParams } from '../../renderer/camera-params.ts';
 import { bindRenderer } from '../../renderer/renderer-binding.ts';
@@ -81,7 +85,18 @@ const PROJECTILE_COLOUR = 0xff7a00;
 export type CreateMatchBody = (
   context: SceneContext<EngineContext>,
   data: MatchData
-) => Promise<Error | (MatchSeams & { readonly scene: Scene })>;
+) => Promise<
+  | Error
+  | (MatchSeams & {
+      /** The world's graphics settings, which the `graphics` lever group binds (ADR 0050). */
+      readonly graphicsSettings?: GraphicsSettings;
+      /** The pipeline's description; a body that has one is measured by the `perf` probe in a debug session (T-452). */
+      readonly pipeline?: () => unknown;
+      readonly scene: Scene;
+      /** More debug seams, exposed under their names like `graphics` (a validation scene's `sink`, `feature`; T-452). */
+      readonly seams?: Readonly<Record<string, unknown>>;
+    })
+>;
 
 /** The parts only a debug build holds: what `loadDebugParts` returns. */
 export type DebugParts = {
@@ -93,6 +108,8 @@ export type DebugParts = {
 
 /** The seams a match's body hands to the debug capability record, by the name each is exposed under. */
 export type MatchSeams = {
+  /** `window.botzin.graphics` (ADR 0050), present when the debug seam was built. */
+  readonly graphics?: unknown;
   readonly match: unknown;
   readonly net: unknown;
   readonly resources: unknown;
@@ -202,6 +219,12 @@ export const matchModules = {
   warmUpMatch
 };
 
+/** The match's composition, handed to a validation scene that runs it over its own modules (T-452). */
+export type MatchComposition = Readonly<{
+  composeMatch: typeof composeMatch;
+  matchModules: MatchModules;
+}>;
+
 /** The modules the match is composed of. */
 export type MatchModules = typeof matchModules;
 
@@ -216,7 +239,7 @@ export const composeMatch = async (
   context: SceneContext<EngineContext>,
   data: MatchData,
   modules: MatchModules = matchModules
-): Promise<Error | (MatchSeams & { readonly scene: Scene })> => {
+): ReturnType<CreateMatchBody> => {
   const { bus, canvas, disposer, ktx, page, renderer } = context;
   const preset = resolve({ base: 'classic' }, {});
   if (preset instanceof Error) return preset;
@@ -263,6 +286,8 @@ export const composeMatch = async (
 
   // The content, the simulation module, the terrain and the shapes, each fetched once (`sim-files.ts`).
   const files = await modules.loadSimFiles(map, data.params.versions.sim);
+  // T-467: the map's Modern look row, before the world and its lighting are built (Classic never reads it).
+  selectMapLook(map);
 
   if (files instanceof Error) return fail(files);
 
@@ -360,6 +385,9 @@ export const composeMatch = async (
     color: PROJECTILE_COLOUR
   });
   projectileMaterial.colorNode = materialColor;
+  // T-463 (owner 2026-11-20): every weapon's projectile glows in Modern; the ball another weapon wears too.
+  // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+  markSelfLit(projectileMaterial, 'effect');
 
   /** The original's keyboard and mouse bindings (T-140). */
   const controls = modules.createControls();
@@ -893,8 +921,11 @@ export const composeMatch = async (
   });
 
   return {
+    ...(debugSeam === undefined ? {} : { graphics: debugSeam.graphics }),
+    graphicsSettings: matchWorld.graphics,
     match: debugSeam?.match,
     net: debugSeam?.net,
+    pipeline: pipeline.describe,
     resources: debugSeam?.resources,
     /** What the scene manager drives: `warmUp` between `create` and `activate`, `frame` once per loop frame after it, `dispose` once. */
     scene: {
@@ -939,7 +970,8 @@ export const composeMatch = async (
 // spec: docs/specs/game/engine/scene-levers.md#rules
 const withLevers = (
   context: SceneContext<EngineContext>,
-  scene: Scene
+  scene: Scene,
+  graphics?: GraphicsSettings
 ): Scene => {
   const binder = context.debug?.levers;
 
@@ -953,6 +985,12 @@ const withLevers = (
     activate: () => {
       for (const unbind of bindMatchLevers(binder)) {
         context.disposer.add(unbind);
+      }
+
+      // spec: docs/modern-rendering/quality-tiers.md#levers
+      // `graphics.<setting>` over this match's settings (ADR 0050), unbound with the scene like the other groups.
+      if (graphics !== undefined) {
+        context.disposer.add(bindGraphicsLevers(binder, graphics));
       }
 
       scene.activate();
@@ -977,11 +1015,70 @@ export const matchSceneOf = (
       return body;
     }
 
+    // The seams exposed by name besides `match`, `net` and `resources`: `graphics`, a validation scene's own, and the
+    // `perf` probe of a body that describes its pipeline (debug sessions of a debug build only, T-452).
+    const named: [string, unknown][] = [
+      ...(body.graphics === undefined
+        ? []
+        : [['graphics', body.graphics] as [string, unknown]]),
+      ...Object.entries(body.seams ?? {})
+    ];
+    const perf =
+      import.meta.env.MODE !== 'production' &&
+      DEBUG_BUILD &&
+      context.debug !== undefined &&
+      body.pipeline !== undefined
+        ? (await import('../../debug/perf-snapshot.ts')).createPerfProbe({
+            loop: context.loop,
+            pipeline: body.pipeline,
+            renderer: context.renderer,
+            ...(body.graphicsSettings === undefined
+              ? {}
+              : { settings: body.graphicsSettings })
+          })
+        : undefined;
+
+    if (perf !== undefined) {
+      context.disposer.add(perf.dispose);
+      named.push(['perf', perf.commands]);
+    }
+
+    for (const [name, seam] of named) context.debug?.expose(name, seam);
+
     context.debug?.expose('match', body.match);
     context.debug?.expose('net', body.net);
     context.debug?.expose('resources', body.resources);
 
-    return withLevers(context, body.scene);
+    // spec: docs/modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456
+    // Limit fps at Target fps (T-456) caps the engine loop while this scene lives; Classic leaves it uncapped.
+    if (body.graphicsSettings !== undefined) {
+      context.disposer.add(
+        body.graphicsSettings.attachFrameCap(context.loop.setFrameCap)
+      );
+    }
+
+    const scene = withLevers(context, body.scene, body.graphicsSettings);
+
+    if (named.length === 0 || context.debug === undefined) return scene;
+
+    // The page builds `window.botzin` from its own key list once the load resolves, after `create` exposed the seams
+    // (`shell/Game.tsx`), so the named seams are exposed again on the first frame, when the handle exists. Until the page
+    // passes every exposed seam through, this keeps `window.botzin.graphics` (ADR 0050 Decision 5), `perf` and a
+    // validation scene's seam without editing the shell (T-450 scope rules; question in T-450).
+    let late = true;
+
+    return {
+      ...scene,
+      /** Exposes the named seams once more on the first frame, then draws the frame. */
+      frame: (info) => {
+        if (late) {
+          late = false;
+          for (const [name, seam] of named) context.debug?.expose(name, seam);
+        }
+
+        scene.frame(info);
+      }
+    };
   },
   exclusive: true,
   planAssets: planMatchAssets,
@@ -990,8 +1087,35 @@ export const matchSceneOf = (
     resolveMatch({ ...context, planTransport: planMatchTransport }, input)
 });
 
+/**
+ * The match's body, or, in a debug build behind `?debug`, the validation scene its params ask for (`?sink`,
+ * `?feature=<name>`; T-452). The validation module is a dynamic import behind the build gate: a production build holds
+ * none of it and always plays the match.
+ */
+// spec: docs/specs/game/scenes/validation.md#routing
+const createBody: CreateMatchBody = async (context, data) => {
+  const request = data.params.debug.devScene;
+
+  if (
+    import.meta.env.MODE !== 'production' &&
+    DEBUG_BUILD &&
+    data.params.debug.performance &&
+    request !== undefined
+  ) {
+    return (await import('./validation/route.ts')).composeValidationScene(
+      context,
+      data,
+      request,
+      {
+        composeMatch,
+        matchModules
+      }
+    );
+  }
+
+  return composeMatch(context, data);
+};
+
 /** The match scene. */
 // spec: docs/specs/game/engine/scene-management.md#the-registry
-export const scene = matchSceneOf((context, data) =>
-  composeMatch(context, data)
-);
+export const scene = matchSceneOf(createBody);

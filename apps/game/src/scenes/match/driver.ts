@@ -38,10 +38,24 @@ import {
   TRANSFORM_YAW,
   TRANSFORM_Z
 } from '../../render-kit/shapes/shape-view.ts';
+import {
+  projectileLightOf,
+  sharedItemLight
+} from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
+import { pulsingLightIntensity } from '../../render-kit/stack/features/local-lights/pool.ts';
 import { markFogOrigin } from '../../render-kit/stack/world-fog-shapes.ts';
 import { SYNC_ALPHA, SYNC_PITCH } from './animation-driver.ts';
 import { weaponImageOf } from './data/image-animation-table.ts';
 import { plateFields, plateFieldsInto } from './hud/nameplate-rules.ts';
+
+/** The field items' light (`emissive-decisions.json`, the three `item-light` rows agree), read once (T-463). */
+const itemLight = sharedItemLight();
+
+/**
+ * How far above an item's origin its light sits: about the centre of `itempack_g2`'s box (`Item::registerLights` lights
+ * from the object's box centre in stock; `HYPOTHESIS` for the binary and the exact height).
+ */
+const ITEM_LIGHT_HEIGHT = 0.5;
 
 /** What the driver reads of a bot model's instance: its holder, its write methods and the bones the shadow follows. */
 export type DriverBot = Pick<BotInstance, 'bones' | 'holder' | 'rig' | 'view'>;
@@ -103,7 +117,8 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
   /** The weapon whose projectile the effects draw (`EFFECT_WEAPON`). */
   effectWeapon: string;
   labels: LabelSink;
-  lighting: Pick<SceneLighting, 'register' | 'unregister'>;
+  lighting: Partial<Pick<SceneLighting, 'localLights'>> &
+    Pick<SceneLighting, 'register' | 'unregister'>;
   loaders: ShapeLoaders;
   /** Logs a view pool that grew past its size (once per pool). */
   log?: (message: string) => void;
@@ -752,6 +767,58 @@ export const createMatchDriver = <Bot extends DriverBot>(
               ? entity.opacity > 0
               : true)
       );
+
+      // Modern local lights (T-463): a visible field item submits its `PulsingLight` (stock `Item::registerLights`,
+      // faded by its opacity as `mFadeVal`); nothing while the Classic lights are on.
+      if (
+        entity.kind === 'item' &&
+        itemLight !== undefined &&
+        lighting.localLights?.active === true &&
+        entity.life === 'alive' &&
+        entity.opacity > 0
+      ) {
+        // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
+        lighting.localLights.submit(
+          'item',
+          pose.position[0],
+          pose.position[2] + ITEM_LIGHT_HEIGHT,
+          -pose.position[1],
+          itemLight.radius,
+          itemLight.colour[0],
+          itemLight.colour[1],
+          itemLight.colour[2],
+          pulsingLightIntensity(
+            (object.itemTime?.[0] ?? 0) * 1000,
+            itemLight.lightTimeMs,
+            entity.opacity
+          )
+        );
+      }
+
+      // Modern local lights (T-463, owner 2026-11-20): a projectile the effects do not draw (every weapon but SingleCannon,
+      // the plain ball) submits its weapon's projectile light, the datablock's colour and radius; nothing in Classic.
+      if (
+        entity.kind === 'projectile' &&
+        object.shape === undefined &&
+        lighting.localLights?.active === true
+      ) {
+        const light = projectileLightOf(entity.defId);
+
+        if (light !== undefined) {
+          // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+          lighting.localLights.submit(
+            'projectile',
+            pose.position[0],
+            pose.position[2],
+            -pose.position[1],
+            light.radius,
+            light.colour[0],
+            light.colour[1],
+            light.colour[2],
+            1
+          );
+        }
+      }
 
       if (entity.kind === 'bot') {
         // The plate text is the snapshot's shape name (T-114), not a renderer constant. The id and the input are the
