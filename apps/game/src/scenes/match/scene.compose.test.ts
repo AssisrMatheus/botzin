@@ -112,13 +112,20 @@ const bed = (options: Options = {}) => {
   const world = {
     precipitation: [],
     ...releasable('world'),
-    botModel: {
-      /** The create handler of this fake or option. */
-      create: () => 'bot',
-      hasIdle: false,
-      /** The mesh count handler of this fake or option. */
-      meshCount: () => 0
-    },
+    botModels: new Map([
+      [
+        'Bot01Shape',
+        {
+          model: {
+            /** The create handler of this fake or option. */
+            create: () => 'bot',
+            hasIdle: false,
+            /** The mesh count handler of this fake or option. */
+            meshCount: () => 0
+          }
+        }
+      ]
+    ]),
     camera: { camera: true },
     environment: { tuning: { waters: waterMeshes } },
     lighting: { lighting: true },

@@ -3,16 +3,18 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { DebrisHooks } from '../../../render-kit/effects/debris.ts';
+import type { DebrisBlock } from '../../../render-kit/effects/effect-blocks.ts';
 import type { Vector } from '../explosion-director.ts';
 
 import { createDebris } from '../../../render-kit/effects/debris.ts';
 import { createRandom } from '../../../render-kit/effects/random.ts';
+import { PLAYER_DEBRIS } from '../../../render-kit/effects/shape-debris.ts';
 import { DEBRIS } from './datablocks.ts';
 
 const BLOCK = DEBRIS.WeaponExplosionDebris2.data;
 
 /** A debris pool over a flat floor at height `floor` (a cast hits it when the segment crosses it). */
-const setup = (floor = 0, seed = 3) => {
+const setup = (floor = 0, seed = 3, block: DebrisBlock['data'] = BLOCK) => {
   const log = {
     begins: [] as string[],
     emits: 0,
@@ -48,7 +50,7 @@ const setup = (floor = 0, seed = 3) => {
     }
   };
   const debris = createDebris({
-    block: BLOCK,
+    block,
     capacity: 16,
     hooks,
     random: createRandom(seed)
@@ -146,5 +148,33 @@ describe('debris', () => {
       });
     }
     expect(positions[0]).toEqual(positions[1]);
+  });
+});
+
+// spec: docs/research/death-effects.md#the-explosions
+test('G2 parts draw separate lifetimes and settle flat on the final bounce', () => {
+  const { debris } = setup(0, 3, PLAYER_DEBRIS);
+  expect(PLAYER_DEBRIS.lifetimeVariance).toBe(5);
+  expect(PLAYER_DEBRIS.snapOnMaxBounce).toBe(true);
+  debris.launch([0, 0, 1], [0, 0, -1]);
+  debris.launch([0, 0, 1], [0, 0, -1]);
+  const lifetimes: number[] = [];
+  debris.visit((part) => lifetimes.push(part.life));
+  expect(new Set(lifetimes).size).toBe(2);
+  for (let frame = 0; frame < 600; frame++) {
+    if (frame % 2 === 0) debris.processTick();
+    debris.advance(16);
+  }
+  const settled: number[][] = [];
+  debris.visit((part) => {
+    expect([2, 5, 6, 7].map((i) => part.orientation[i])).toEqual([0, 0, 0, 0]);
+    settled.push([...part.position, ...part.orientation]);
+  });
+  expect(settled.length).toBe(2);
+  debris.advance(32);
+  debris.visit((part) => {
+    expect([...part.position, ...part.orientation]).toEqual(
+      settled[part.index] ?? []
+    );
   });
 });

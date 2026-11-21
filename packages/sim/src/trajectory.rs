@@ -114,7 +114,11 @@ fn launch(content: &ContentPack, state: &MatchState) -> Option<Launch> {
         return None;
     }
     let tick_ms = content.ruleset.tick_ms.max(1);
-    let point = mounted_muzzle_point(shooter, &weapon.image, &shooter.action_playback);
+    let rig = content
+        .bots
+        .get(&shooter.def_id)
+        .and_then(|def| def.rig.as_ref());
+    let point = mounted_muzzle_point(rig, shooter, &weapon.image, &shooter.action_playback);
     let front = aim_vector(shooter.yaw, shooter.pitch);
     let speed = def.muzzle_velocity * power;
 

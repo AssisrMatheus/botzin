@@ -289,8 +289,13 @@ fn decoy_point(
     let player = bot(state, id)?;
     let mut action = player.action;
     let mut playback = player.action_playback;
-    crate::action::advance_for_bot(&player.def_id, &mut action, &mut playback);
-    let base = crate::flight::mounted_muzzle_point(player, image, &playback);
+    let rig = ctx
+        .content
+        .bots
+        .get(&player.def_id)
+        .and_then(|def| def.rig.as_ref());
+    crate::action::advance_for_bot(&player.def_id, rig, &mut action, &mut playback);
+    let base = crate::flight::mounted_muzzle_point(rig, player, image, &playback);
     let front = crate::flight::aim_vector(player.yaw, player.pitch);
     let point = add_scaled(base, front, 2.5);
     let cast = crate::flight::ProjectileWorld {

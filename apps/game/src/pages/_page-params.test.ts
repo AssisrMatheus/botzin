@@ -71,6 +71,13 @@ describe('matchParamsFromUrl', () => {
     });
   });
 
+  test('reads bot datablocks in client order independently of the number of controlled bots', () => {
+    const { setup } = of('?match&bots=2&roster=Bot04Shape,%20Bot12Shape');
+
+    expect(setup.roster).toEqual(['Bot04Shape', 'Bot12Shape']);
+    expect(setup.botsPerPlayer).toBe(2);
+  });
+
   test('each seed half has its own parameter and its own default', () => {
     expect(of('?match&seed=9').setup.seed).toEqual([9, 3]);
     expect(of('?match&seed2=9').setup.seed).toEqual([2, 9]);

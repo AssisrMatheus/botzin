@@ -460,7 +460,16 @@ fn step_selected(
         .iter_mut()
         .filter(|live| live.life != Life::Parked && selected.is_none_or(|id| live.id == id))
     {
-        crate::action::advance_for_bot(&live.def_id, &mut live.action, &mut live.action_playback);
+        let rig = content
+            .bots
+            .get(&live.def_id)
+            .and_then(|def| def.rig.as_ref());
+        crate::action::advance_for_bot(
+            &live.def_id,
+            rig,
+            &mut live.action,
+            &mut live.action_playback,
+        );
         // The idle countdown follows `updateAnimation` in the same `processTick` (`bin:0x4b0712`), before the selector.
         crate::action::tick_idle(&mut live.action_playback, live.life == Life::Alive);
     }
@@ -562,7 +571,7 @@ fn step_selected(
         let Some(impacts) = stepped else {
             // The world has no collision model, but the server still selects an action.
             if let Some(bot) = state.bots.get_mut(index) {
-                crate::action::update_thread(
+                crate::action::update_for_rig(
                     &mut bot.action,
                     &mut bot.action_playback,
                     crate::action::Motion {
@@ -570,6 +579,7 @@ fn step_selected(
                         yaw: bot.yaw,
                         can_pick: bot.life == Life::Alive && !bot.recovering,
                     },
+                    def.rig.as_ref(),
                 );
             }
             continue;
@@ -587,7 +597,7 @@ fn step_selected(
             )?;
         }
         if let Some(bot) = state.bots.get_mut(index) {
-            crate::action::update_thread(
+            crate::action::update_for_rig(
                 &mut bot.action,
                 &mut bot.action_playback,
                 crate::action::Motion {
@@ -595,6 +605,7 @@ fn step_selected(
                     yaw: bot.yaw,
                     can_pick: bot.life == Life::Alive && !bot.recovering,
                 },
+                def.rig.as_ref(),
             );
         }
     }

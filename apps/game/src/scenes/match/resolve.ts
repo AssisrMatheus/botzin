@@ -247,7 +247,7 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     return new MatchInputError('setup', 'must be an object');
   }
 
-  const { botsPerPlayer, difficulty, items, scenario, seed } = value;
+  const { botsPerPlayer, difficulty, items, roster, scenario, seed } = value;
 
   // `serverCmdSelectNumBotz` keeps the count to 1 or 2 (`script:base/server/gamelobby.cs:168-183`).
   if (!isIntegerIn(botsPerPlayer, 1, 2)) {
@@ -277,6 +277,22 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     );
   }
 
+  if (
+    roster !== undefined &&
+    (!Array.isArray(roster) ||
+      roster.length < 1 ||
+      roster.length > 2 ||
+      !roster.every(
+        (key): key is string =>
+          typeof key === 'string' && /^[A-Za-z0-9]+$/u.test(key)
+      ))
+  ) {
+    return new MatchInputError(
+      'setup.roster',
+      'must list one or two bot datablock keys'
+    );
+  }
+
   if (scenario !== null && typeof scenario !== 'string') {
     return new MatchInputError('setup.scenario', 'must be text or null');
   }
@@ -297,6 +313,7 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     botsPerPlayer,
     difficulty: room,
     items,
+    ...(roster === undefined ? {} : { roster }),
     scenario,
     seed: [seed[0], seed[1]]
   };
@@ -424,7 +441,8 @@ export const resolveMatch = async (
       params.setup.botsPerPlayer,
       missionTypeOf(params.setup.difficulty),
       scenario,
-      params.setup.items
+      params.setup.items,
+      params.setup.roster
     ),
     transport
   };

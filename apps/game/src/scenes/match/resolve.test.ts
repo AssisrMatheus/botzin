@@ -140,6 +140,32 @@ describe('resolveMatch: valid input', () => {
     expect('scenario' in data.setup).toBe(false);
   });
 
+  test('one roster choice equips both clients and two choices equip them separately', async () => {
+    for (const roster of [['Bot04Shape'], ['Bot04Shape', 'Bot12Shape']]) {
+      const data = await resolved(
+        withPart({ setup: { ...PARAMS.setup, roster } })
+      );
+      expect(data.setup.clients.map(({ botDef }) => botDef)).toEqual([
+        'Bot04Shape',
+        roster[1] ?? 'Bot04Shape'
+      ]);
+    }
+  });
+
+  test('refuses an empty, malformed or oversized roster before loading assets', () => {
+    for (const roster of [
+      [],
+      [''],
+      ['../Bot04Shape'],
+      [true],
+      ['a', 'b', 'c']
+    ]) {
+      expect(
+        readMatchParams(withPart({ setup: { ...PARAMS.setup, roster } }))
+      ).toBeInstanceOf(MatchInputError);
+    }
+  });
+
   test('every lobby choice reaches the setup document', async () => {
     const data = await resolved(
       withPart({
@@ -222,7 +248,10 @@ describe('resolveMatch: valid input', () => {
     const feature = await resolveMatch(
       contextOf(),
       withPart({
-        debug: { ...PARAMS.debug, devScene: { kind: 'feature', name: 'caster' } }
+        debug: {
+          ...PARAMS.debug,
+          devScene: { kind: 'feature', name: 'caster' }
+        }
       })
     );
     const bad = await resolveMatch(

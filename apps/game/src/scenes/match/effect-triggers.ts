@@ -67,6 +67,10 @@ const UP: readonly [number, number, number] = [0, 0, 1];
 /** What the cannon triggers start effects through: the kit objects the effects file built from the match's data. */
 export type CannonTriggerDeps = {
   readonly begin: (name: string) => number;
+  readonly botExplosions?: Readonly<Record<string, BlowUp>>;
+  readonly breakShape?: (url: string, at: Vector, yaw: number) => void;
+  /** Records the previous client transform used to settle a debris piece. */
+  readonly captureDebrisTick?: () => void;
   readonly director: ReturnType<typeof createExplosionDirector>;
   /** Starts the Modern explosion light of another weapon's impact (T-463, `explosion-flashes.ts`); none in Classic. */
   readonly flash?: (weapon: string, position: Vec3, explosion: string) => void;
@@ -119,6 +123,9 @@ type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
  */
 export const createCannonTriggers = ({
   begin,
+  botExplosions = BOT_BLOW_UPS,
+  breakShape,
+  captureDebrisTick,
   director,
   flash,
   layerList,
@@ -171,6 +178,10 @@ export const createCannonTriggers = ({
     }
 
     blowUpPoint(snapshot, entityId, position, blowUpAt);
+    if (entry.debrisUrl) {
+      const bot = snapshot.entities.find((entity) => entity.id === entityId);
+      breakShape?.(entry.debrisUrl, blowUpAt, bot?.curr.yaw ?? 0);
+    }
     const name = blowUpExplosion(entry, water.containsAt(blowUpAt));
     if (queueExplosion === undefined) {
       director.spawn(name, blowUpAt, BLOW_UP_NORMAL, 1);
@@ -267,6 +278,7 @@ export const createCannonTriggers = ({
       readonly event: RenderSnapshot['events'][number]['event'];
     }[]
   ) => {
+    captureDebrisTick?.();
     // `ParticleEngine::windVelocity` is the sky's wind (`Sky::setWindVelocity`, `bin:0x60b090`), which is the direction
     // times the speed the server sent (`docs/research/play-gui.md`, "Wind source"); every particle accelerates along it
     // times its `windCoefficient` (`bin:0x5084ca`, `packages/movie/src/particles.rs` `set_wind`).
@@ -469,7 +481,7 @@ export const createCannonTriggers = ({
           snapshot,
           event.botId,
           event.position,
-          BOT_BLOW_UPS[defIdOf(entities, event.botId)]
+          botExplosions[defIdOf(entities, event.botId)]
         );
       } else if (event.kind === 'boobyTrapExploded') {
         blowUp(snapshot, event.itemId, event.position, ITEM_BLOW_UPS.BoobyTrap);
@@ -506,8 +518,10 @@ export const SHAPE_FOOTPRINTS: Readonly<Record<string, FootprintShape>> = {
  * a print is static once placed). The foot bookkeeping is `scenes/match/audio/footsteps.ts`.
  */
 export const createFootprintSteps = ({
+  footTriggers,
   print
 }: {
+  readonly footTriggers?: Parameters<typeof createFootstepTracker>[0];
   readonly print: (
     foot: Foot,
     shape: FootprintShape,
@@ -515,7 +529,7 @@ export const createFootprintSteps = ({
     yaw: number
   ) => void;
 }) => {
-  const tracker = createFootstepTracker();
+  const tracker = createFootstepTracker(footTriggers);
 
   /** One simulation tick of the snapshot's bots. */
   const onTick = (snapshot: RenderSnapshot) => {
@@ -799,6 +813,7 @@ export const createMatchEffects = ({
   );
   cannon?.bindTriggerQueue?.(effectQueue);
   const steps = createFootprintSteps({
+    footTriggers: footprints.footTriggers,
     /** Queues the footprint's pose while the snapshot still belongs to this tick. */
     print: (foot, shape, position, yaw) => {
       const slot = effectQueue.reserve();

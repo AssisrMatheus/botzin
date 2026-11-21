@@ -263,8 +263,8 @@ pub struct GlbInfo {
     pub nodes: usize,
     /// Mesh count.
     pub meshes: usize,
-    /// Animation names, in file order.
-    pub animations: Vec<String>,
+    /// Animation names and their DTS or DSQ origins, in file order.
+    pub animations: Vec<(String, String)>,
     /// Material count.
     pub materials: usize,
     /// Materials with a base colour texture.
@@ -404,10 +404,16 @@ fn check_glb_images(bytes: &[u8], originals: bool) -> Result<GlbInfo, String> {
         animations: list("animations")
             .iter()
             .map(|a| {
-                a.get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned()
+                (
+                    a.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    a.pointer("/extras/dts/origin")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                )
             })
             .collect(),
         materials: materials.len(),

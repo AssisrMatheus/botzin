@@ -17,6 +17,7 @@ import type {
   SceneContext,
   SceneDefinition
 } from '../../engine/scenes/scene-definition.ts';
+import type { BotInstance } from '../../render-kit/shapes/shape-template.ts';
 import type { GraphicsSettings } from '../../render-kit/stack/graphics-settings.ts';
 import type * as DebugSeamModule from './debug-seam.ts';
 import type { MatchCells } from './frame.ts';
@@ -27,9 +28,11 @@ import type { SingleCannonEffects } from './singlecannon-effects.ts';
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
+import { botBlowUps } from '../../render-kit/effects/blow-up.ts';
 import { createDecals } from '../../render-kit/effects/decals.ts';
 import { createFootprints } from '../../render-kit/effects/footprints.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
+import { shapeFactsOf } from '../../render-kit/shapes/shape-detail.ts';
 import { ADDITIVE_LAYER } from '../../render-kit/stack/features/additive-pass.ts';
 import { markSelfLit } from '../../render-kit/stack/features/emissive/emissive-output.ts';
 import { bindGraphicsLevers } from '../../render-kit/stack/graphics-levers.ts';
@@ -43,6 +46,7 @@ import { createBotAnimator } from './animation-driver.ts';
 import { createMatchAudio } from './audio.ts';
 import { createMatchRig } from './camera-rig.ts';
 import { createControls } from './controls.ts';
+import { playerHeights } from './data/bot-presentation.ts';
 import {
   controlledProjectileKeys,
   deployedShapeUrls,
@@ -77,7 +81,7 @@ import { loadSingleCannonEffects } from './singlecannon-effects.ts';
 import { createDispose, createFailBoot } from './teardown.ts';
 import { createTickFanout } from './tick-fanout.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
-import { botShapeUrl, createMatchWorld } from './world.ts';
+import { createMatchWorld } from './world.ts';
 import { shapeBoundsOf } from './world/projected-shadow.ts';
 import { loadWorldEmitters } from './world/world-emitters.ts';
 
@@ -342,7 +346,7 @@ export const composeMatch = async (
   owned.world = matchWorld;
 
   const {
-    botModel,
+    botModels,
     camera,
     environment,
     lighting,
@@ -465,6 +469,9 @@ export const composeMatch = async (
   // particle alive, and the pass runs when either does (T-225).
   // Match weapon trails, explosions, debris, splash and shake (T-150). A checkout without the converted
   // shapes and particle textures keeps the plain projectile ball and no explosion.
+  /** Looks up authored footfalls on the active player model. */
+  const footTriggers = (defId: string, sequence: number) =>
+    botModels.get(defId)?.triggers[sequence];
   const loadedEffects = await modules
     .loadSingleCannonEffects({
       additive: {
@@ -478,7 +485,13 @@ export const composeMatch = async (
         },
         setEnabled: pipeline.setExactAdditive
       },
+      botExplosions: botBlowUps(
+        content,
+        setup.clients.map((client) => client.botDef)
+      ),
       castRay: rayCast,
+      footTriggers,
+      heights: playerHeights(content),
       ktx,
       lighting,
       /** Per-setting quality also covers custom mixes and every apply-to-all Modern level. */
@@ -504,14 +517,25 @@ export const composeMatch = async (
   }
 
   // The entity objects and where they are each frame (`scenes/match/driver.ts`); it owns the item and weapon shapes.
-  const driver = modules.createMatchDriver({
+  const driver = modules.createMatchDriver<BotInstance>({
     /** The plain ball a projectile with no shape of its own is drawn as. */
     ball: () => new Mesh(projectileGeometry, projectileMaterial),
     bots: {
       /** Makes a bot's animator over its model and the content. */
-      animate: (bot) => modules.createBotAnimator(bot, content),
+      animate: (bot, defId) =>
+        modules.createBotAnimator(
+          bot,
+          content,
+          undefined,
+          botModels.get(defId)?.actions
+        ),
       /** Makes a bot from the match's bot model. */
-      create: () => botModel.create()
+      create: (defId) => {
+        const template = botModels.get(defId);
+        if (!template)
+          throw new MatchStartError(`Player shape was not loaded for ${defId}`);
+        return template.model.create();
+      }
     },
     debugLabels,
     deployedShapes: deployedShapeUrls(content),
@@ -532,7 +556,14 @@ export const composeMatch = async (
     peaks: inFlightPeaks(content),
     plates: hud.plates,
     scene,
-    shadowBounds: shapeBoundsOf(botShapeUrl(data.setup.clients[0]?.botDef)),
+    /** Uses the same DTS header as this entity’s model. */
+    shadowBounds: (defId) => {
+      const url = botModels.get(defId)?.url;
+      if (url === undefined) return undefined;
+      const bounds = shapeBoundsOf(url);
+      const facts = shapeFactsOf(url);
+      return bounds && facts ? { ...bounds, ...facts } : undefined;
+    },
     shadows: projectedShadows,
     weaponsAvailable: manifest.weapons
   });
@@ -698,6 +729,7 @@ export const composeMatch = async (
             position: () => sceneObjects.blimpPosition()
           },
     content,
+    footTriggers,
     map,
     // The bots' water sounds test the map's own `WaterBlock`s (T-224); a map with none has no water to be in.
     water:
@@ -731,7 +763,7 @@ export const composeMatch = async (
   const matchEffects = modules.createMatchEffects({
     cannon: effects,
     decals,
-    footprints,
+    footprints: { ...footprints, footTriggers },
     lightning
   });
 
@@ -927,8 +959,7 @@ export const composeMatch = async (
   activation.applyViewport();
 
   log.debug('match initialized', {
-    hasIdle: botModel.hasIdle,
-    meshes: botModel.meshCount(),
+    botModels: botModels.size,
     tickMs: simLoop.session()?.tickMs
   });
 

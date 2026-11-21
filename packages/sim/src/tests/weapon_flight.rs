@@ -4,7 +4,7 @@ use botzin_game_schema::state::{ImageStateName, MuzzleSample};
 
 use super::harness::Sim;
 use crate::ballistics::bounce;
-use crate::flight::{BallisticFlight, spread_vector};
+use crate::flight::{BallisticFlight, mounted_muzzle_point, spread_vector};
 use crate::image::{Flags, advance_image};
 use crate::projectile::{ProjectileStep, Shot};
 use crate::render::{View, render_snapshot};
@@ -241,7 +241,12 @@ fn equipped_socket_uses_each_weapons_body_pose_and_shape() {
         shooter.pitch = -0.4;
         assert_eq!(shooter.action.pose, pose);
         shooter.action_playback.position = 0.37;
-        let point = crate::flight::mounted_muzzle_point(shooter, image, &shooter.action_playback);
+        let point = mounted_muzzle_point(
+            sim.content.bots[&shooter.def_id].rig.as_ref(),
+            shooter,
+            image,
+            &shooter.action_playback,
+        );
         for (actual, wanted) in point.into_iter().zip(expected) {
             assert!(
                 (actual - wanted).abs() < 0.0003,
@@ -330,6 +335,7 @@ fn g2_equipped_and_neutral_muzzles_match_the_original_shapes() {
         }];
         sim.act(|state, ctx| crate::action::equip_item(state, ctx, id, 0, 0).unwrap());
         let image = &sim.content.weapons[item].image;
+        let rig = sim.content.bots["BotG201Shape"].rig.as_ref();
         let shooter = &mut sim.state.bots[0];
         shooter.position = [0.0; 3];
         shooter.yaw = 0.0;
@@ -345,8 +351,7 @@ fn g2_equipped_and_neutral_muzzles_match_the_original_shapes() {
             shooter.pitch = pitch;
             shooter.action.pose = pose;
             shooter.action_playback.position = phase;
-            let point =
-                crate::flight::mounted_muzzle_point(shooter, image, &shooter.action_playback);
+            let point = mounted_muzzle_point(rig, shooter, image, &shooter.action_playback);
             for (actual, wanted) in point.into_iter().zip(expected) {
                 assert!(
                     (actual - wanted).abs() < 0.0003,
@@ -372,7 +377,12 @@ fn g2_playback_advances_with_its_authored_durations() {
         bot.action_playback.animate = true;
         bot.action_playback.position = 0.0;
         bot.action_playback.time_scale = 1.0;
-        crate::action::advance_for_bot("BotG201Shape", &mut bot.action, &mut bot.action_playback);
+        crate::action::advance_for_bot(
+            "BotG201Shape",
+            sim.content.bots["BotG201Shape"].rig.as_ref(),
+            &mut bot.action,
+            &mut bot.action_playback,
+        );
         assert!((bot.action_playback.position - 0.032 / duration).abs() < f32::EPSILON);
     }
 }
@@ -397,4 +407,42 @@ fn empty_trigger_stays_in_dry_fire_until_its_timeout() {
     assert_eq!(image.state, ImageStateName::DryFire);
     advance_image(&mut image, def, flags, 1056, 32);
     assert_eq!(image.state, ImageStateName::NoAmmo);
+}
+
+/// T-486: independent glTF matrix composition down each original DTS Mount0 chain at
+/// shotrifleroot phase 0.37 and shotriflelook pitch 0.4, with an off-axis socket.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn registered_player_rigs_match_their_authored_rifle_mounts() {
+    let content = super::harness::content();
+    for (id, expected) in [
+        ("Bot01Shape", [0.420_519, 0.546_67, 0.654_142]),
+        ("Bot02Shape", [0.502_168, 0.564_892, 1.013_233]),
+        ("Bot04Shape", [0.658_428, 1.114_373, 1.412_48]),
+        ("Bot05Shape", [0.484_827, 0.563_083, 1.058_055]),
+        ("Bot06Shape", [0.599_064, 0.867_19, 1.033_664]),
+        ("Bot10Shape", [0.386_602, 0.847_499, 1.142_75]),
+        ("Bot11Shape", [0.472_91, 0.897_115, 1.056_081]),
+        ("Bot12Shape", [0.387_107, 0.886_831, 1.236_016]),
+        ("BotG201Shape", [0.216_089, 0.948_264, 1.078_829]),
+        ("BotG202Shape", [0.444_968, 1.675_62, 1.758_937]),
+    ] {
+        let rig = content.bots[id].rig.as_ref().unwrap();
+        let offset = crate::muzzle_rig::muzzle_offset_for_image(
+            Some(rig),
+            id,
+            botzin_game_schema::state::ActionPose::ShotRifle,
+            0.4,
+            0.37,
+            0,
+            Some([0.03, 0.63, 0.2]),
+        );
+        assert!(
+            offset
+                .into_iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 0.00001),
+            "{id} {offset:?} != {expected:?}"
+        );
+    }
 }

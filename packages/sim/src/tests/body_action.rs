@@ -278,3 +278,58 @@ fn the_body_view_reports_the_thread() {
     playback.transitioning = false;
     assert_eq!(body_view(&playback).3, 1.0);
 }
+
+/// T-486: Bot02's forward DSQ carries 1.228335 m in 1.033334 s. Bot01's
+/// ground displacement stays below getGroundInfo's 0.01 threshold (bin:0x49ea30).
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ground_velocity_uses_the_selected_shapes_forward_sequence() {
+    let content = super::harness::content();
+    for (id, expected) in [("Bot01Shape", 1.0), ("Bot02Shape", 1.0 / 1.188_709)] {
+        let (mut thread, mut playback) = ready();
+        crate::action::update_for_rig(
+            &mut thread,
+            &mut playback,
+            Motion {
+                velocity: [0.0, 1.0, 0.0],
+                yaw: 0.0,
+                can_pick: true,
+            },
+            content.bots[id].rig.as_ref(),
+        );
+        assert_eq!(playback.action, 1);
+        assert!(
+            (playback.time_scale - expected).abs() < 0.000_002,
+            "{id}: {}",
+            playback.time_scale
+        );
+    }
+}
+
+/// T-486: `botg2_02/player.cs` registers gr02 as sequence16 (`player_gr_01.dsq`),
+/// where Bot01 registers shotlauncherroot. The snapshot carries the constructor index.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gesture_frame_indexes_and_advances_the_selected_shapes_sequence() {
+    let mut sim = Sim::new(&[1, 2], [1, 2]);
+    let bot = &mut sim.state.bots[0];
+    "BotG202Shape".clone_into(&mut bot.def_id);
+    assert!(crate::action::play_gesture(
+        &mut bot.action,
+        &mut bot.action_playback,
+        2,
+        true
+    ));
+    let rig = sim.content.bots[&bot.def_id].rig.as_ref();
+    crate::action::advance_for_bot(&bot.def_id, rig, &mut bot.action, &mut bot.action_playback);
+    let snapshot = crate::render::render_snapshot(crate::render::View {
+        content: &sim.content,
+        prev: &sim.state,
+        curr: &sim.state,
+        alpha: 0.0,
+        events: vec![],
+    });
+    let view = &snapshot.entities[0];
+    assert_eq!(view.body_sequence, Some(16));
+    assert!((view.body_position - 0.032 / 1.200_001).abs() < 0.000_001);
+}

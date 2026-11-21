@@ -13,6 +13,8 @@
 /** The `Explosion` and `underwaterExplosion` fields of a datablock that blows up (`ShapeBaseData`, `shapeBase.cc`). */
 export type BlowUp = {
   readonly cite: string;
+  /** Converted part model selected by PlayerData.debrisShapeName. */
+  readonly debrisUrl?: string;
   readonly explosion: string;
   readonly underwaterExplosion: null | string;
 };
@@ -24,6 +26,40 @@ export const BOT_BLOW_UPS: Readonly<Record<string, BlowUp>> = {
     explosion: 'BotG1Explosion',
     underwaterExplosion: null
   }
+};
+
+/** Reads each selected PlayerData once at match creation (script:base/server/player.cs:752-869). */
+export const botBlowUps = (content: unknown, keys: readonly string[]) => {
+  const rows = (
+    content as null | {
+      bots?: Record<
+        string,
+        {
+          debrisShape?: string;
+          explosion?: string;
+          generation?: number;
+        }
+      >;
+    }
+  )?.bots;
+  const entries: Record<string, BlowUp> = {};
+  for (const key of keys) {
+    const row = rows?.[key];
+    if (!row) continue;
+    const path =
+      /^~\/data\/shapes\/(player\/[a-zA-Z0-9_]+\/debris)\.dts$/u.exec(
+        row.debrisShape ?? ''
+      )?.[1];
+    entries[key] = {
+      cite: 'script:base/server/player.cs:752-869',
+      explosion:
+        row.explosion ??
+        (row.generation === 2 ? 'BotG2Explosion' : 'BotG1Explosion'),
+      ...(path ? { debrisUrl: `/__dev/${path}.ktx2.glb` } : {}),
+      underwaterExplosion: null
+    };
+  }
+  return entries;
 };
 
 /** Item datablocks (by the item key the sim reports). */

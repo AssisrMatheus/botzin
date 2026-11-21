@@ -284,6 +284,9 @@ pub struct ShotRules {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BotDef {
+    /// Original player shape action timing and mount channels (T-486).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig: Option<crate::player_rig::PlayerRig>,
     /// Item id in the original's item table.
     pub item_id: u32,
     /// Display name.
@@ -296,6 +299,12 @@ pub struct BotDef {
     pub attributes: Attributes,
     /// Damage level at which the bot is disabled (hit points).
     pub max_damage: f32,
+    /// Effective `PlayerData` explosion datablock, absent in older packs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explosion: Option<String>,
+    /// Optional `PlayerData` debris shape path (`base/server/player.cs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debris_shape: Option<String>,
     /// Shape directory of the bot's model.
     pub shape_path: String,
     /// `PlayerData` movement values. Their use is engine code (`HYPOTHESIS` until a player-physics task).

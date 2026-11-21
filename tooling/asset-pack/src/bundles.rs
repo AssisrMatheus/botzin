@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::hud::HUD_IMAGES;
 use crate::paths::Kind;
-use crate::{Layout, resolve};
+use crate::{Asset, Layout, Scripts, resolve_scripts};
 
 /// The pinned index schema.
 pub(crate) const INDEX_SCHEMA: &str =
@@ -256,12 +256,68 @@ fn role(path: &str, kind: Kind) -> &'static str {
     }
 }
 
+/// A bot shape's presentation role, resolved from the lobby call or effective `PlayerData` property.
+fn bot_shape_role(scripts: &Scripts, class: &str, asset: &Asset) -> Option<&'static str> {
+    if asset.kind != Kind::Shape {
+        return None;
+    }
+    if asset.cites.iter().any(|cite| {
+        cite.file == "base/client/gamelobby.cs"
+            && cite.token.contains("GameLobbyObjView.setObject(")
+    }) {
+        return Some("preview");
+    }
+    [("shapeFile", "player"), ("debrisShapeName", "debris")]
+        .into_iter()
+        .find_map(|(field, role)| {
+            scripts
+                .bot_property(class, field)
+                .and_then(|(block, prop)| {
+                    crate::paths::expand(&prop.value, &block.file)
+                        .eq_ignore_ascii_case(&asset.install_path)
+                        .then_some(role)
+                })
+        })
+}
+
+/// Verify both required models are present before publishing any registered bot.
+fn check_bot_roles(bundle: Option<&Bundle>, name: &str) -> Result<(), String> {
+    for role in ["player", "preview"] {
+        if !bundle.is_some_and(|b| {
+            b.files
+                .values()
+                .filter(|roles| roles.contains(role))
+                .count()
+                == 1
+        }) {
+            return Err(format!("{name} requires exactly one {role} model"));
+        }
+    }
+    Ok(())
+}
+
+/// Bundle names by registered player class, using the directory supplied by the item table.
+fn bot_bundles(scripts: &Scripts) -> BTreeMap<String, String> {
+    scripts
+        .registered_items()
+        .into_iter()
+        .filter_map(|(class, dir)| {
+            let directory = dir?;
+            let slug = directory.trim_end_matches('/').rsplit('/').next()?;
+            Some((class, format!("bots/{slug}")))
+        })
+        .collect()
+}
+
 /// Resolves the MVP's bundle membership from the asset plan and existing converted outputs.
 fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
     let layout = Layout::new(root, None)
         .map_err(|e| e.to_string())?
         .with_mvp_only(true);
-    let resolved = resolve(&layout).map_err(|e| e.to_string())?;
+    let scripts = Scripts::load(&layout.scripts).map_err(|e| e.to_string())?;
+    let bots = bot_bundles(&scripts);
+    let layout = layout.with_weapons(bots.keys().cloned().collect());
+    let resolved = resolve_scripts(&layout, &scripts).map_err(|e| e.to_string())?;
     let ktx: Value =
         serde_json::from_slice(&read_under(&layout.out, Path::new("ktx2-manifest.json"))?)
             .map_err(|e| e.to_string())?;
@@ -282,19 +338,30 @@ fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
             let name = match root_name.as_str() {
                 "world_1" if source.contains("/sound/bgm/") => "music/world_1",
                 "world_1" => "maps/world_1",
-                "Bot01Shape" => "bots/bot01",
+
                 "SingleCannon" => "weapons/singlecannon",
                 "BoobyTrap" => "items/boobytrap",
                 "DoubleDamage" => "items/doubledamage",
                 "HealthPack" => "items/healthpack",
                 "AudioClockEnding" => "hud/classic",
-                _ => continue,
+                bot => {
+                    let Some(bundle) = bots.get(bot) else {
+                        continue;
+                    };
+                    if let Some(role) = bot_shape_role(&scripts, bot, &asset) {
+                        add(&mut bundles, bundle, &path, role);
+                    }
+                    bundle
+                }
             };
             add(&mut bundles, name, &path, purpose);
         }
         if purpose == "effects" {
             add(&mut bundles, "effects/common", &path, purpose);
         }
+    }
+    for name in bots.values() {
+        check_bot_roles(bundles.get(name), name)?;
     }
     for image in HUD_IMAGES {
         add(
@@ -324,7 +391,11 @@ fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
         "data/terrains/world_1_light.webp",
         "terrain_lightmap",
     );
-    for name in ["bots/bot01", "weapons/singlecannon"] {
+    for name in bots
+        .values()
+        .map(String::as_str)
+        .chain(["weapons/singlecannon"])
+    {
         let _ = bundles
             .entry(name.to_owned())
             .or_default()
@@ -967,6 +1038,44 @@ mod tests {
         let error = bundle(&dir, &dir, Some("2026-2-31-0.0.0")).unwrap_err();
         assert!(error.contains("not a dated release version"), "{error}");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// T-486: every shop row has its own textured body and preview, its generation's sound bank and any assigned debris.
+    #[test]
+    #[ignore = "reads the shipped scripts and the converted pack under work/"]
+    fn each_registered_bot_has_its_original_models_and_sounds() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bundles = plan(&root).unwrap();
+        let content: Value =
+            serde_json::from_slice(&fs::read(root.join(crate::FIXTURE)).unwrap()).unwrap();
+        let registry = content["bots"].as_object().unwrap();
+        assert_eq!(registry.len(), 10, "script:base/main.cs:672-682");
+        assert!(!bundles.contains_key("bots/bot07"));
+        for bot in registry.values() {
+            let shape = bot["shapePath"].as_str().unwrap().trim_end_matches('/');
+            let slug = shape.rsplit('/').next().unwrap();
+            let bundle = &bundles[&format!("bots/{slug}")];
+            let files = |role| {
+                bundle
+                    .files
+                    .iter()
+                    .filter_map(|(file, roles)| roles.contains(role).then_some(file.as_str()))
+                    .collect::<Vec<_>>()
+            };
+            for (role, stem) in [("player", "player"), ("preview", "player_view")] {
+                let expected = format!("data/shapes/{shape}/{stem}.ktx2.glb");
+                assert_eq!(files(role), [expected.as_str()], "{slug}/{role}");
+            }
+            let sounds = files("audio");
+            assert_eq!(sounds.len(), 10, "{slug}");
+            let g2 = bot["generation"] == 2;
+            assert!(sounds.contains(&if g2 {
+                "data/sound/player/grg205.ogg"
+            } else {
+                "data/sound/player/gr5.ogg"
+            }));
+            assert_eq!(files("debris").len(), usize::from(g2));
+        }
     }
 
     // spec: docs/specs/game/engine/asset-bundles.md#producing-bundles

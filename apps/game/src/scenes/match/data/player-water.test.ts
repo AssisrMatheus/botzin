@@ -12,14 +12,19 @@ import type { SplashBlock } from './datablocks.ts';
 
 import { createWaterVolume } from '../../../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../../../render-kit/world/world-environment.ts';
-import {
-  BOT_HEIGHT,
-  createPlayerWater,
-  PLAYER_WATER
-} from '../player-water.ts';
+import { createPlayerWater, PLAYER_WATER } from '../player-water.ts';
+import { playerHeights } from './bot-presentation.ts';
 import { EMITTERS, PARTICLES, SPLASHES } from './datablocks.ts';
 
 const ROOT = join(import.meta.dir, '../../../../../..');
+const heights = playerHeights(
+  JSON.parse(
+    readFileSync(
+      join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'),
+      'utf8'
+    )
+  )
+);
 const SCRIPT = join(ROOT, 'work/scripts/decompiled/base/server/player.cs');
 const present = existsSync(SCRIPT);
 const text = present ? readFileSync(SCRIPT, 'utf8') : '';
@@ -67,7 +72,7 @@ describe.skipIf(!present)('the bot water values equal player.cs', () => {
       Number(
         fields('PlayerData', 'Bot01Shape').get('boundingBox')?.split(' ')[2]
       )
-    ).toBe(BOT_HEIGHT.Bot01Shape ?? 0);
+    ).toBe(heights.Bot01Shape ?? 0);
   });
 
   test('PlayerSplash', () => {
@@ -167,6 +172,7 @@ const setup = (steppedSpray = false) => {
   const splashes: Vector[] = [];
   let slot = 0;
   const rules = createPlayerWater({
+    heights,
     hooks: {
       /** A stand-in emitter slot. */
       begin: () => {

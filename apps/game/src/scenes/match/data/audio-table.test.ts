@@ -216,6 +216,33 @@ describe.skipIf(!scriptsPresent)(
 );
 
 describe('gesture sounds (player.cs:1401-1412, 215-254)', () => {
+  test('G2 gestures resolve the original profile before the shared samples for gestures 1, 4 and 6', () => {
+    const names = [
+      'gr1',
+      'grg202',
+      'grg203',
+      'gr4',
+      'grg205',
+      'gr6',
+      'grg207',
+      'grg208'
+    ];
+    for (const [index, name] of names.entries()) {
+      const [cue] = cuesFor(
+        { botId: 7, kind: 'gestureStarted', number: index + 1 },
+        false,
+        2
+      );
+      expect(String(cue?.profile)).toBe(`PlayerGRV20${String(index + 1)}`);
+      if (!cue) throw new Error('missing gesture');
+      const file: string = PROFILES[cue.profile].file;
+      expect(file).toBe(`player/${name}.ogg`);
+    }
+    expect(
+      cuesFor({ botId: 7, kind: 'gestureStarted', number: 9 }, false, 2)
+    ).toEqual([]);
+  });
+
   test('gestures 1 to 8 play PlayerGR0n on the bot as a closest 3D sound; 9 and 10 name no profile', () => {
     for (let number = 1; number <= 8; number++) {
       const [cue] = cuesFor({ botId: 4, kind: 'gestureStarted', number });

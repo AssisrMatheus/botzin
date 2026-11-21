@@ -46,19 +46,23 @@ export const hotSeatSetup = (
   playersPerClient = DEFAULT_BOTS_PER_PLAYER,
   missionType = missionTypeOf(DEFAULT_DIFFICULTY),
   scenario?: Scenario,
-  items: readonly string[] = DEFAULT_ITEMS
-) =>
-  ({
+  items: readonly string[] = DEFAULT_ITEMS,
+  roster: readonly string[] = []
+) => {
+  const firstBot =
+    roster[0] ?? (missionType === 888 ? 'BotG201Shape' : 'Bot01Shape');
+
+  return {
     clients: [
       {
-        botDef: missionType === 888 ? 'BotG201Shape' : 'Bot01Shape',
+        botDef: firstBot,
         id: 0,
         isAdmin: true,
         items,
         team: 1
       },
       {
-        botDef: missionType === 888 ? 'BotG201Shape' : 'Bot01Shape',
+        botDef: roster[1] ?? firstBot,
         id: 1,
         isAdmin: false,
         items,
@@ -74,4 +78,5 @@ export const hotSeatSetup = (
       turnTimeMs: 15_000,
       windEnabled: true
     }
-  }) satisfies MatchSetup;
+  } satisfies MatchSetup;
+};

@@ -827,18 +827,17 @@ fn animation(
         .map_err(|e| PackError::io(&file, e))?
         .len();
     let wanted = asset.sequence_name.as_deref().unwrap_or_default();
-    let found = info
-        .animations
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(wanted));
+    let filename = source.rsplit('/').next().unwrap_or(source);
+    if !info.animations.iter().any(|(name, origin)| {
+        name.eq_ignore_ascii_case(wanted) && origin.eq_ignore_ascii_case(filename)
+    }) {
+        return Err(PackError::Check {
+            path: holder.clone(),
+            what: format!("missing animation `{wanted}` from {filename}"),
+        });
+    }
     Ok(Outcome::Merged {
         output: holder.clone(),
-        detail: if found {
-            format!("{size} bytes; animation `{wanted}` present")
-        } else {
-            format!(
-                "{size} bytes; the glTF has no animation named `{wanted}` (the constructor renames the DSQ's own sequence)"
-            )
-        },
+        detail: format!("{size} bytes; animation `{wanted}` from {filename} present"),
     })
 }

@@ -181,6 +181,7 @@ export const loadBotModel = async (
   };
 
   return {
+    clip: shape.clip,
     create,
     /** Frees the scene's materials and gives the shape's lease back (T-220, T-390); the cache keeps the geometry and textures. */
     dispose: shape.dispose,

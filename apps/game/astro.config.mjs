@@ -131,6 +131,8 @@ const WEAPON_FX_SHAPE =
   /^\/weapon-fx\/((?:shapes\/weapons\/\w+\/debris|fx\/exp_debris\/invisible)\.glb)$/;
 // T-185: the bots' footprint decals (player.cs:541-555).
 const PLAYER_DIR = `${ROOT}work/converted/data/shapes/player`;
+const PLAYER_MODEL_URL =
+  /^\/player\/(bot(?:\d{2}|g2_\d{2}))\/player\.ktx2\.glb$/;
 const PLAYER_URL = /^\/player\/(footprint(?:_g2_0[12])?\.webp)$/;
 const SOUNDS = [
   `${ROOT}work/converted/data/sound`,
@@ -241,6 +243,7 @@ const devAssets = () => ({
       const particle = PARTICLE_URL.exec(pathname)?.[1];
       const effectTexture = WEAPON_FX_PNG.exec(pathname)?.[1];
       const effectShape = WEAPON_FX_SHAPE.exec(pathname)?.[1];
+      const playerModel = PLAYER_MODEL_URL.exec(pathname)?.[1];
       const playerImage = PLAYER_URL.exec(pathname)?.[1];
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const printFont = PRINT_FONT_URL.exec(pathname)?.[1];
@@ -253,8 +256,6 @@ const devAssets = () => ({
         '/content.json': CONTENT,
         '/ktx2-manifest.json': KTX_MANIFEST,
         '/movie.wasm': MOVIE_WASM,
-        '/player/botg2_01/player.ktx2.glb':
-          CONVERTED_SHAPES + '/player/botg2_01/player.ktx2.glb',
         '/sim.wasm': SIM_WASM,
         '/terrain.wasm': TERRAIN_WASM,
         // T-157: the wind arrow's shape (`dts-to-gltf convert work/assets/data/shapes/markers/windarrow.dts`).
@@ -293,6 +294,9 @@ const devAssets = () => ({
         (effectShape === undefined
           ? undefined
           : `${ROOT}work/converted/data/${effectShape}`) ??
+        (playerModel === undefined
+          ? undefined
+          : `${PLAYER_DIR}/${playerModel}/player.ktx2.glb`) ??
         (playerImage === undefined
           ? undefined
           : `${PLAYER_DIR}/${playerImage}`) ??

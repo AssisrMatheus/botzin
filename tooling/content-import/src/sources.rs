@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::error::ImportError;
+use botzin_game_schema::player_rig::PlayerRig;
 
 /// Decompiled scripts, relative to `work/scripts/decompiled`. The mission files are not listed: they are the
 /// `MissionList` entries (`crate::mission::stems`), loaded by [`Sources::load`].
@@ -33,10 +34,28 @@ pub struct Sources {
     pub exe: Vec<u8>,
     /// `work/assets/data/shapes/scene/itempack_g2.dts`, the shape of every field item (its bounds, T-145).
     pub item_shape: Vec<u8>,
+    /// Per-class node and sequence data from each registered bot's shape directory.
+    pub player_rigs: BTreeMap<String, PlayerRig>,
     /// Original image muzzle offsets by shapeFile, extracted once per distinct DTS.
     pub image_muzzles: BTreeMap<String, [f64; 3]>,
     /// Object-space collision triangles of script-deployed shapes.
     pub deployed_faces: BTreeMap<String, Vec<[[f32; 3]; 3]>>,
+}
+
+/// Read each registered bot's shape and sequences from its original item directory.
+fn player_rigs(
+    main: &str,
+    scripts_root: &Path,
+    assets: &Path,
+) -> Result<BTreeMap<String, PlayerRig>, ImportError> {
+    let mut player_rigs = BTreeMap::new();
+    for row in crate::items::shop_rows(main)? {
+        if row.arg(1)? == "$ItemType::Bot" {
+            let rig = crate::player_rig::load(scripts_root, assets, row.arg(17)?)?;
+            let _previous = player_rigs.insert(row.arg(2)?.to_owned(), rig);
+        }
+    }
+    Ok(player_rigs)
 }
 
 impl Sources {
@@ -81,9 +100,13 @@ impl Sources {
         let main = files
             .get("base/main.cs")
             .ok_or_else(|| ImportError::MissingSource("base/main.cs".to_owned()))?;
-        let classes = crate::items::weapon_classes(main)?;
+        let classes = crate::items::registered_classes(
+            main,
+            &["$ItemType::Weapon", "$ItemType::Engineering"],
+        )?;
         let weapons = classes.iter().map(|class| crate::items::weapon_path(class));
         let assets = scripts_root.join("../../assets");
+        let player_rigs = player_rigs(main, scripts_root, &assets)?;
         let mut deployed_faces = BTreeMap::new();
         let mut image_muzzles = BTreeMap::new();
         for path in missions.chain(weapons) {
@@ -148,6 +171,7 @@ impl Sources {
             files,
             exe,
             item_shape,
+            player_rigs,
             image_muzzles,
             deployed_faces,
         })

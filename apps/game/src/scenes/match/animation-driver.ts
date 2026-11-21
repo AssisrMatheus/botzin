@@ -109,7 +109,8 @@ const log = createLogger().scope('animation');
 export const createBotAnimator = (
   bot: BotInstance,
   content: unknown,
-  warn = log.warn
+  warn = log.warn,
+  actions?: readonly number[]
 ) => {
   // The bot's pose state over its shape's shared data (animation.md, "Per-instance pose state").
   const bodyPose = bot.rig === undefined ? undefined : createPoseState(bot.rig);
@@ -401,13 +402,15 @@ export const createBotAnimator = (
     model?: WeaponModel
   ) => {
     const body = bodySequences(entity.mountedWeapon);
+    const canonical =
+      actions === undefined || entity.bodySequence === null
+        ? entity.bodySequence
+        : (actions[entity.bodySequence] ?? null);
     const named =
-      pinned === undefined ? bodySequenceName(entity.bodySequence) : undefined;
+      pinned === undefined ? bodySequenceName(canonical) : undefined;
     const root = pinned?.rootSequence ?? named ?? body.root;
     onRootAction =
-      pinned === undefined
-        ? isRootSequence(entity.bodySequence)
-        : root === body.root;
+      pinned === undefined ? isRootSequence(canonical) : root === body.root;
     setBody(root, body.arm, named !== undefined);
     bodyIndex = entity.bodySequence;
     syncBodyThread(entity, named !== undefined, inputs);

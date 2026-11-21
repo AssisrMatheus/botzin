@@ -519,7 +519,7 @@ export const createExplosionDirector = ({
   /** How many are live. */
   const live = () => pool.filter((instance) => instance.active).length;
 
-  return { advance, clear, created, live, spawn, visit };
+  return { advance, clear, created, live, randomDirection, spawn, visit };
 };
 
 /** `setCurrentScale` (`explosion.cc:824`): the shape's scale at age `currentMs` of `endingMs`, written into `out`. */

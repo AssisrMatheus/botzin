@@ -65,10 +65,10 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|
 - --weapon <name> also resolve and convert the weapon datablock <name> (repeatable; e.g. `DualCannon`, `SubFlakCannon`)
 - --mvp           resolve only the MVP roots (`world_1`, `Bot01Shape`, `SingleCannon`, `BoobyTrap`, `DoubleDamage`,
                   `HealthPack`, `AudioClockEnding`, plus any explicit `--mission`/`--weapon`), skipping automatic
-                  staging of all registered `$ItemType::Weapon` and `$ItemType::Engineering` items from `base/main.cs`
+                  staging of registered bots, weapons and engineering items from `base/main.cs`
 
 Roots: mission world_1, datablocks Bot01Shape, SingleCannon, BoobyTrap, DoubleDamage, HealthPack, AudioClockEnding, and
-(unless `--mvp` is passed) every registered weapon and engineering class from `base/main.cs` (`scanItems()`). Reads
+(unless `--mvp` is passed) every registered bot, weapon and engineering class from `base/main.cs` (`scanItems()`). Reads
 work/scripts/decompiled and work/assets. Shapes are converted by tooling/dts-to-gltf through pnpm (needs `pnpm install`
 done); images become WebP, Ogg is copied, PCM WAV is encoded to deterministic Ogg Vorbis via ffmpeg, MV is decoded by
 tooling/asset-headers (T-013), DIF by tooling/dif-to-gltf (T-012). Last line of output is PASS or FAIL.
@@ -102,7 +102,7 @@ struct RunArgs {
     missions: Vec<String>,
     /// Extra weapon datablocks to resolve, by name.
     weapons: Vec<String>,
-    /// Restrict to the MVP roots only, skipping automatic registered weapon/engineering discovery.
+    /// Restrict to the MVP roots only, skipping automatic registered bot/weapon/engineering discovery.
     mvp: bool,
     /// The interiors of `interior-lighting`, in chunk order.
     difs: Vec<PathBuf>,

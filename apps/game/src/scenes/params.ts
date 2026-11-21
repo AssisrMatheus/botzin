@@ -99,6 +99,8 @@ export type MatchSetupParams = {
   readonly difficulty: 'advanced' | 'g2' | 'novice' | 'pro';
   /** The item keys every bot is given, in equip order. */
   readonly items: readonly string[];
+  /** Original PlayerData keys in client order. One choice equips both clients. */
+  readonly roster?: readonly string[];
   /** A dev scenario: compact JSON or the name of a file under `apps/game/scenarios/`; null plays the ported start. */
   readonly scenario: null | string;
   /** The match seed, agreed before tick 0: any `u32` pair. */

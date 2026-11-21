@@ -359,9 +359,19 @@ pub fn update_images(
                         // advances the stored state later in our tick, so sample that pending advance.
                         let mut action = shooter.action;
                         let mut playback = shooter.action_playback;
-                        crate::action::advance_for_bot(&shooter.def_id, &mut action, &mut playback);
+                        let rig = content
+                            .bots
+                            .get(&shooter.def_id)
+                            .and_then(|def| def.rig.as_ref());
+                        crate::action::advance_for_bot(
+                            &shooter.def_id,
+                            rig,
+                            &mut action,
+                            &mut playback,
+                        );
                         let sample = MuzzleSample {
                             point: crate::flight::mounted_muzzle_point(
+                                rig,
                                 shooter,
                                 &weapon.image,
                                 &playback,

@@ -113,7 +113,7 @@ render stack with every setting at `classic`; it changes nothing until a lever o
 | `debug`    | the test knobs and debug switches, below. They change how a page drives, times or inspects the match, never a rule                                            |
 
 **The page reads the URL; the match receives params** ([the shell](../shell.md#the-page-url)). A match URL is
-`?match&map=&seed=&seed2=&bots=&difficulty=&items=&scenario=&sim=`, `&host`, `&relay=` and the `#r=<room>&s=<secret>`
+`?match&map=&seed=&seed2=&bots=&roster=&difficulty=&items=&scenario=&sim=`, `&host`, `&relay=` and the `#r=<room>&s=<secret>`
 fragment, plus the knobs and switches of `debug`:
 
 | `debug` field         | URL                             | Is                                                          |
@@ -145,6 +145,11 @@ and hashed before anything runs; an `IntegrityError` fails the scene before tick
 A `difficulty=g2` setup selects original mission type 888 and `BotG201Shape`. Its default equipment in the port is
 `AssaultPistol`, the first free G2 weapon in the item registry. A match can select a loadout with `items=` and comma-separated
 item class names. The server keeps items of the room's generation as in `base/server/clientConnection.cs:116`.
+
+The optional `roster=` takes one original PlayerData key for both clients, or two comma-separated
+keys in client order. For example, `?match&roster=Bot04Shape,Bot12Shape` pits Babyfat against Thinsmart.
+Each client uses its choice for both bots when `bots=2`, following `base/server/game.cs:675,689`.
+The simulation checks the selected definitions against the loaded content and room generation.
 
 ## Resolve
 
@@ -281,7 +286,7 @@ The driver places deployed walls by their source shape, applies each bot’s fad
 It also takes `peaks` (`inFlightPeaks(content)`, `scenes/match/data/in-flight-data.ts`) and a growth `log`.
 Its item and weapon loaders are `createShapeLoaders({ gpu, ktx, lighting })` (`scenes/match/shape-loaders.ts`, T-390):
 each template leases its shape from the engine's GPU content cache, and the driver's `dispose` gives the leases back. The
-world leases the bot template the same way (`MatchWorldInputs.gpu`) and its disposer gives it back. A match loaded again
+world leases one player template per distinct setup datablock (`MatchWorldInputs.gpu`) and returns every lease when disposed. A match loaded again
 builds none of them.
 
 `scenes/match/camera-rig.ts` (`createMatchRig`, T-385) is the match's camera rig (the contract of
@@ -314,7 +319,7 @@ offset. This also applies when the incoming bot has the same id.
   preallocated `Int32Array` lists with their counts: the ids built on first sight and the ids dropped, since the lists were
   last emptied. They empty when `place` sees another `snapshot.tick` (and on `clear`), so every `place` of one tick adds to
   the same lists. A list doubles its store when full (a rare growth, not a per-tick allocation).
-- **First sight.** A bot takes an instance of its generation's player model, registers with lighting and receives an animator and projected shadow. A projectile with an authored model takes a pooled shape holder. Mounting the weapon starts loading both the primary and secondary projectile templates. If a shell appears during loading, the next snapshot with the template available attaches it to the same holder. The SingleCannon effects system supplies its own projectile shape. A projectile without a model uses the plain ball. Field items and deployed walls take an item holder and acquire their model when it loads. Each entity keeps its view until its id disappears from the snapshot.
+- **First sight.** A bot takes an instance of the player model named by its snapshot `defId`, registers with lighting and receives an animator and projected shadow. A projectile with an authored model takes a pooled shape holder. Mounting the weapon starts loading both the primary and secondary projectile templates. If a shell appears during loading, the next snapshot with the template available attaches it to the same holder. The SingleCannon effects system supplies its own projectile shape. A projectile without a model uses the plain ball. Field items and deployed walls take an item holder and acquire their model when it loads. Each entity keeps its view until its id disappears from the snapshot.
 - **View pools** ([pools.md](../engine/pools.md#rules), T-384). The projectile, shape and item views come from three pools the
   driver builds at `create`, each sized (and `maxRetained`) at the original's in-flight peak: items `fieldItems.maxItems`
   (`$Game::MaxItems`, `script:base/server/game.cs:6`), projectiles the largest `numProjectiles` of the content's weapons
@@ -400,7 +405,7 @@ are four, pinned by `audio-wiring.test.ts` until the body is deleted (T-393): `h
 disposal, and `stats()` in the debug seam's `resources.audio` (shape unchanged: `botLoops`, `emitters`, `tracked`; the
 voice counts are `voices()`, outside the seam).
 
-`handleTick` writes the listener from the followed entity, runs the footstep and water bookkeeping for every bot
+`handleTick` writes the listener from the followed entity, reads each model’s DSQ foot triggers, resolves gesture sounds from the emitting player’s generation, and runs the water bookkeeping for every bot
 (heard or not), updates the kit's loops and then starts the cue of each event once, on the tick it arrives. Disposal
 stops waiting for the context, stops every loop and releases every voice; the context stays the engine's, so a second
 match in the same page uses it.
@@ -442,6 +447,7 @@ ADR 0050) over the world's settings.
 - `apps/game/src/scenes/match/explosion-director.ts` the match's explosion rules (T-386)
 - `apps/game/src/scenes/match/data/datablocks.ts`, `data/world-emitter-data.ts`, `data/effects-params.ts` the ported effect datablocks, the world emitters' reader and the `effects` lever group (T-386)
 - `apps/game/src/scenes/match/sim/tick-driver.ts` the fixed-tick driver (`createTickDriver`, renamed from `createMatchDriver` in T-382)
+- `apps/game/src/scenes/match/data/bot-presentation.ts` maps constructor indices to canonical actions and decodes foot triggers from the corresponding clips (T-486)
 - `apps/game/src/scenes/match/animation-driver.ts` the animation choices (T-383)
 - `apps/game/src/scenes/match/data/image-animation-table.ts` the image-state mapping (T-383)
 - `apps/game/src/scenes/match/camera-rig.ts` the camera's rules and the match rig (`createMatchRig`, T-385)

@@ -8,6 +8,7 @@ use botzin_game_schema::input::TickInputs;
 use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{DamageKind, MatchState, RunStage, TurnPhase};
 
+use super::LOG_TEST_LOCK;
 use super::harness::{Sim, config, content, setups};
 use crate::access::{bot, client, turn_client_id};
 use crate::damage::apply_damage;
@@ -559,9 +560,6 @@ fn recorded_matches_end_with_consistent_clients() {
         );
     }
 }
-
-/// Serializes tests that change the process-wide log filter with allocation measurements.
-static LOG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A log sink that keeps every line.
 struct Capture(std::sync::Mutex<Vec<String>>);

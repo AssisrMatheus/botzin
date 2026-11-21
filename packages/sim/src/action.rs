@@ -6,7 +6,7 @@
 use botzin_game_schema::state::{ActionPlayback, ActionPose, ActionThread};
 
 /// Root sequence index for the active weapon pose (`script:base/data/shapes/player/bot01/player.cs`).
-const fn root_sequence(pose: ActionPose) -> u16 {
+pub(crate) const fn root_sequence(pose: ActionPose) -> u16 {
     match pose {
         ActionPose::Root => 0,
         ActionPose::ShotRifle => 10,
@@ -207,23 +207,27 @@ pub fn play_gesture(
 
 /// Advances a thread once on the server (`bin:0x4b054a`, `bin:0x651650`).
 pub fn advance(action: &mut ActionThread, playback: &mut ActionPlayback) {
-    advance_for_bot("Bot01Shape", action, playback);
+    advance_for_bot("Bot01Shape", None, action, playback);
 }
 
 /// Samples the original idle and equipped DSQ durations of the current player shape.
 pub(crate) fn advance_for_bot(
     bot_def: &str,
+    rig: Option<&botzin_game_schema::player_rig::PlayerRig>,
     action: &mut ActionThread,
     playback: &mut ActionPlayback,
 ) {
     if !playback.animate {
         return;
     }
-    let sequence_duration = match (bot_def, playback.sequence) {
-        (crate::muzzle_g2::BOT_DEF, 0) => Some(10.400_002),
-        (crate::muzzle_g2::BOT_DEF, 10 | 12 | 14) => Some(0.800_001),
-        (_, sequence) => duration(sequence),
-    };
+    let clip = rig.and_then(|rig| rig.clip(playback.sequence));
+    let sequence_duration =
+        clip.map(|clip| clip.duration)
+            .or_else(|| match (bot_def, playback.sequence) {
+                (crate::muzzle_g2::BOT_DEF, 0) => Some(10.400_002),
+                (crate::muzzle_g2::BOT_DEF, 10 | 12 | 14) => Some(0.800_001),
+                (_, sequence) => duration(sequence),
+            });
     let Some(duration) = sequence_duration else {
         return;
     };
@@ -236,7 +240,7 @@ pub(crate) fn advance_for_bot(
         }
     }
     playback.position += delta;
-    if cyclic(playback.sequence) {
+    if clip.map_or_else(|| cyclic(playback.sequence), |clip| clip.cyclic) {
         if playback.position >= 1.0 {
             playback.position -= 1.0;
         }
@@ -370,11 +374,21 @@ pub struct Motion {
 }
 
 /// Updates the action after movement, including its four-update selection delay.
+pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Motion) {
+    pick_with_ground(action, playback, motion, &BOT01_GROUND);
+}
+
+/// Picks the movement action using the four directions from this player shape.
 #[expect(
     clippy::float_cmp,
     reason = "the original compares the clamped endpoint exactly"
 )]
-pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Motion) {
+fn pick_with_ground(
+    action: &mut ActionThread,
+    playback: &mut ActionPlayback,
+    motion: Motion,
+    ground: &[Ground; 9],
+) {
     if playback.action != 511 {
         let position = if playback.transitioning {
             playback.transition_position
@@ -409,13 +423,15 @@ pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Mo
         let (sin, cos) = crate::dmath::sin_cosf(motion.yaw);
         let side = cos.mul_add(vx, sin * vy);
         let forward = (-sin).mul_add(vx, cos * vy);
-        let values = [forward, -forward, -side, side];
+        let object = [side, forward, vz];
         let mut best = 0.1_f32;
         let mut chosen = 0_u16;
-        for (index, value) in values.into_iter().enumerate() {
+        for (index, entry) in ground.iter().enumerate().take(5).skip(1) {
+            let [x, y, z] = entry.dir;
+            let value = x.mul_add(object[0], y.mul_add(object[1], z * object[2]));
             if value > best {
                 best = value;
-                chosen = u16::try_from(index + 1).unwrap_or(0);
+                chosen = u16::try_from(index).unwrap_or(0);
             }
         }
         chosen
@@ -425,8 +441,30 @@ pub fn pick(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Mo
 
 /// `updateActionThread` of one update: the selector, then the time-scale update that closes it (`bin:0x4a4ff0`).
 pub fn update_thread(action: &mut ActionThread, playback: &mut ActionPlayback, motion: Motion) {
-    pick(action, playback, motion);
-    update_time_scale(playback, &BOT01_GROUND, motion.velocity, motion.yaw);
+    update_for_rig(action, playback, motion, None);
+}
+
+/// Uses the per-shape movement directions and velocity scale recovered from `PlayerData::getGroundInfo` (bin:0x49ea30).
+pub(crate) fn update_for_rig(
+    action: &mut ActionThread,
+    playback: &mut ActionPlayback,
+    motion: Motion,
+    rig: Option<&botzin_game_schema::player_rig::PlayerRig>,
+) {
+    let mut ground = BOT01_GROUND;
+    if let Some(rig) = rig {
+        for (entry, seq) in ground.iter_mut().zip([0, 2, 3, 4, 5, 6, 8, 9, 7]) {
+            if let Some(sample) = rig.clip(seq).and_then(|clip| clip.ground) {
+                *entry = Ground {
+                    dir: sample.direction,
+                    speed: sample.speed,
+                    velocity_scale: true,
+                };
+            }
+        }
+    }
+    pick_with_ground(action, playback, motion, &ground);
+    update_time_scale(playback, &ground, motion.velocity, motion.yaw);
 }
 
 /// Applies `EquipItem` and `TabPlayers` commands after object updates.

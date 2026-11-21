@@ -266,7 +266,9 @@ const rig = (events: Events, failing?: Failing) => {
       return failing === 'botModel'
         ? Promise.reject(new Error('bot model failed'))
         : Promise.resolve({
-            /** Fake: dispose. */
+            /** This fixture has no animation clips. */
+            clip: () => undefined,
+            /** Release the fixture lease. */
             dispose: () => {
               events.push('-botModel');
             }
@@ -439,6 +441,30 @@ describe('the world leases the bot template from the engine cache (T-390)', () =
     events.length = 0;
     built.dispose();
     expect(events).toContain('-botModel');
+  });
+
+  test('mixed clients load exactly one template per selected datablock and release every lease', async () => {
+    const inputs = inputsOf('world_1');
+    const client = inputs.data.setup.clients[0];
+    if (!client) throw new Error('missing client');
+    const clients = [client, { ...client, botDef: 'BotG201Shape' }, client];
+    const events: Events = [];
+    botModelArgs.length = 0;
+    const built = await createMatchWorld(
+      {
+        ...inputs,
+        data: { ...inputs.data, setup: { ...inputs.data.setup, clients } }
+      },
+      rig(events).parts
+    );
+    if (built instanceof Error) throw built;
+    expect([...built.botModels.keys()]).toEqual(['Bot01Shape', 'BotG201Shape']);
+    expect(botModelArgs.map(([url]) => url)).toEqual([
+      '/__dev/player/bot01/player.ktx2.glb',
+      '/__dev/player/botg2_01/player.ktx2.glb'
+    ]);
+    built.dispose();
+    expect(events.filter((event) => event === '-botModel')).toHaveLength(2);
   });
 
   test('the foliage billboards geometry and material are freed with the world', async () => {
@@ -739,6 +765,7 @@ describe('the world part of a frame', () => {
       throw new Error('missing shipped precipitation fixture');
 
     const content = {
+      bots: CONTENT.bots,
       environments: {
         mixed: {
           ...environment,

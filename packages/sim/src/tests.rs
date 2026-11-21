@@ -33,6 +33,9 @@ mod wind;
 mod world;
 mod wrapper_timing;
 
+/// Serializes tests that change the process-wide log filter with allocation measurements.
+pub(crate) static LOG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Adapts event-owning legacy assertions to the caller-buffer tick API.
 pub(crate) fn tick_with_compat(
     content: &botzin_game_schema::content::ContentPack,

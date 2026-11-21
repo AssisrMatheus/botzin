@@ -244,6 +244,7 @@ const setup = (
   const audio = createMatchAudio({
     audio: source,
     baseUrl: '/s/',
+    content: CONTENT,
     ...options,
     /** Test double: fetchSound. */
     fetchSound: (url) => {
@@ -301,6 +302,29 @@ describe('createMatchAudio', () => {
     audio.dispose();
   });
   // spec: docs/specs/game/engine/audio.md#scene
+  test('a gesture follows the emitting player and selects its generation in a mixed roster', async () => {
+    const { audio, fake, settle, target } = setup({ content: CONTENT });
+    target.dispatchEvent(new Event('keydown'));
+    audio.handleTick(
+      report(
+        [
+          { botId: 1, kind: 'gestureStarted', number: 2 },
+          { botId: 2, kind: 'gestureStarted', number: 2 }
+        ],
+        1,
+        [bot(1, [1, 0, 0]), { ...bot(2, [2, 0, 0]), defId: 'BotG201Shape' }]
+      )
+    );
+    await settle();
+    expect(
+      fake.started.map((sound) => [sound.buffer, sound.panner?.position[0]])
+    ).toEqual([
+      [{ bytes: '/s/player/gr2.ogg'.length }, 1],
+      [{ bytes: '/s/player/grg202.ogg'.length }, 2]
+    ]);
+    audio.dispose();
+  });
+
   test('a sound written before the scene disposes is dropped, never started', async () => {
     const { audio, fake, target } = setup();
     target.dispatchEvent(new Event('keydown'));

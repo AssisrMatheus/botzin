@@ -89,11 +89,6 @@ export const splashesInto = (
   return water.surfaceCrossing(last, current, crossing);
 };
 
-/** The bot datablocks' `boundingBox` height, `collidingWithWater`'s ray length (`script:base/server/player.cs:757`). */
-export const BOT_HEIGHT: Readonly<Record<string, number>> = {
-  Bot01Shape: 1.532
-};
-
 /** What the water rules ask of the effects. */
 export type PlayerWaterHooks = {
   /** A fresh emitter of the datablock `name`: its slot, or -1. */
@@ -123,15 +118,19 @@ type BotWater = {
 // spec: docs/specs/game/engine/effects.md#kits-and-triggers
 /** The rules for every bot. */
 export const createPlayerWater = ({
+  footTriggers,
+  heights,
   hooks,
   steppedSpray,
   water
 }: {
+  readonly footTriggers?: Parameters<typeof createFootstepTracker>[0];
+  readonly heights: Readonly<Record<string, number>>;
   readonly hooks: PlayerWaterHooks;
   readonly steppedSpray?: () => boolean;
   readonly water: WaterVolume;
 }) => {
-  const steps = createFootstepTracker();
+  const steps = createFootstepTracker(footTriggers);
   const bots = new Map<number, BotWater>();
   /** The same states in insertion order (the order a `Map` walks), so a frame walks them by index, no iterator. */
   const botList: BotWater[] = [];
@@ -324,7 +323,7 @@ export const createPlayerWater = ({
           ((current[axis] ?? 0) - (before[axis] ?? 0)) * alpha;
       }
       const speed = hypot3(velocity[0], velocity[1], velocity[2]);
-      const height = BOT_HEIGHT[entity.defId] ?? 0;
+      const height = heights[entity.defId] ?? 0;
       here[0] = current[0];
       here[1] = current[1];
       here[2] = current[2];

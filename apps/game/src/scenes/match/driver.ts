@@ -18,6 +18,7 @@ import type {
   WeaponModel
 } from '../../render-kit/shapes/shape-template.ts';
 import type { ShapeView } from '../../render-kit/shapes/shape-view.ts';
+import type { ShapeHeader } from '../../render-kit/shapes/static-detail.ts';
 import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
 import type { DevPose } from '../../renderer/dev-pose.ts';
 import type { createBotAnimator } from './animation-driver.ts';
@@ -32,7 +33,6 @@ import {
 } from '../../render-kit/interpolation.ts';
 import { createPool } from '../../render-kit/pools/object-pool.ts';
 import { createActorFade } from '../../render-kit/shapes/node-materials.ts';
-import { SHAPE_FACTS } from '../../render-kit/shapes/shape-detail.ts';
 import {
   createShapeView,
   TRANSFORM_STRIDE,
@@ -114,7 +114,10 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
   /** The plain ball a projectile with no shape of its own is drawn as. */
   ball: () => Mesh;
   /** The bot model: makes a bot (its holder, bones and view) and then its animator, in that order. */
-  bots: { animate(bot: Bot): EntityAnimator; create(): Bot };
+  bots: {
+    animate(bot: Bot, defId: string): EntityAnimator;
+    create(defId: string): Bot;
+  };
   /** Whether a bot gets a `Bot n` debug label (`?debug&labels`). */
   debugLabels: boolean;
   /** Deployed static-shape models by the item that creates them. */
@@ -143,7 +146,7 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
   plates: PlateSink;
   scene: { add(object: Object3D): void };
   /** The bot shape's bounds the shadow box is sized by; `undefined` leaves a bot without a shadow. */
-  shadowBounds: ShapeBounds | undefined;
+  shadowBounds: (defId: string) => (ShapeBounds & ShapeHeader) | undefined;
   shadows:
     | undefined
     | {
@@ -623,7 +626,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
       });
     }
 
-    const bot = bots.create();
+    const bot = bots.create(entity.defId);
     const { holder } = bot;
 
     // `Player::renderObject` and `renderMountedImage` fog the player and its weapon by the player origin's distance
@@ -634,18 +637,15 @@ export const createMatchDriver = <Bot extends DriverBot>(
 
     // `Player` casts the stock projected shadow (`mGenerateShadow`, `bin:0x4a30b0`); its mounted weapon is drawn into the
     // same bitmap (`shapeBase.cc:2577-2590`).
-    const shapeHeader =
-      entity.defId === 'BotG201Shape'
-        ? SHAPE_FACTS.botg2_01
-        : SHAPE_FACTS.bot01;
+    const header = shadowBounds(entity.defId);
     const shadow =
-      shadowBounds === undefined || shadows === undefined
+      header === undefined
         ? undefined
-        : shadows.acquire(holder, {
-            bounds: shadowBounds,
+        : shadows?.acquire(holder, {
+            bounds: header,
             nodeOffset: shadowNodeOffset(bot),
-            radius: shapeHeader.radius,
-            smallestVisibleSize: shapeHeader.smallestVisibleSize
+            radius: header.radius,
+            smallestVisibleSize: header.smallestVisibleSize
           });
 
     if (debugLabels) {
@@ -657,7 +657,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     }
 
     return new EntityObject(holder, bot.view, {
-      animator: bots.animate(bot),
+      animator: bots.animate(bot, entity.defId),
       shadow
     });
   };

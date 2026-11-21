@@ -134,11 +134,13 @@ pub fn muzzle_point_for_playback(
 /// World-space muzzle of the currently mounted image. Image mount and shape socket
 /// enter both `WeaponImage::onStartFire` and the trajectory preview from the same pose.
 pub(crate) fn mounted_muzzle_point(
+    rig: Option<&botzin_game_schema::player_rig::PlayerRig>,
     shooter: &botzin_game_schema::state::BotState,
     image: &botzin_game_schema::content::ImageDef,
     playback: &ActionPlayback,
 ) -> Vec3 {
     let offset = muzzle_rig::muzzle_offset_for_image(
+        rig,
         &shooter.def_id,
         shooter.action.pose,
         -shooter.pitch,

@@ -31,6 +31,7 @@ const present = existsSync(join(SERVER, 'fxdata.cs'));
 const EXPLOSION_FILES: Readonly<Record<string, string>> = {
   BoobyTrapExplosion: 'item.cs',
   BotG1Explosion: 'player.cs',
+  BotG2Explosion: 'player.cs',
   SingleCannonExplosion: 'weapons/singlecannon.cs',
   SingleCannonWaterExplosion: 'weapons/singlecannon.cs'
 };

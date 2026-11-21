@@ -340,6 +340,36 @@
       "additionalProperties": false,
       "required": ["st", "dx", "iq", "ht"]
     },
+    "BindPose": {
+      "description": "Compressed DTS orientation and position of one node in its parent's coordinate system.",
+      "type": "object",
+      "properties": {
+        "rotation": {
+          "description": "Original row-vector quaternion components.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int16",
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "translation": {
+          "description": "Local offset in metres.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": ["rotation", "translation"]
+    },
     "BoobyTrapRules": {
       "description": "`BoobyTrap::onPickup`.",
       "type": "object",
@@ -381,6 +411,14 @@
           "description": "Attributes added to the account's base attributes.",
           "$ref": "#/$defs/Attributes"
         },
+        "debrisShape": {
+          "description": "Optional `PlayerData` debris shape path (`base/server/player.cs`).",
+          "type": ["string", "null"]
+        },
+        "explosion": {
+          "description": "Effective `PlayerData` explosion datablock, absent in older packs.",
+          "type": ["string", "null"]
+        },
         "generation": {
           "description": "Generation; a server offers only items of its generation.",
           "type": "integer",
@@ -409,6 +447,17 @@
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
+        },
+        "rig": {
+          "description": "Original player shape action timing and mount channels (T-486).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlayerRig"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "shapePath": {
           "description": "Shape directory of the bot's model.",
@@ -676,6 +725,29 @@
           "const": "deathMatch"
         }
       ]
+    },
+    "GroundMotion": {
+      "description": "Authored direction and speed of a moving sequence after `PlayerData::getGroundInfo`.",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "description": "Unit direction in the body frame.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "speed": {
+          "description": "Displacement over one second.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["direction", "speed"]
     },
     "HazardRules": {
       "description": "Environmental damage.",
@@ -1160,6 +1232,41 @@
       "additionalProperties": false,
       "required": ["class", "fields", "children"]
     },
+    "NodeTrack": {
+      "description": "Local keyframes, empty when a sequence leaves a component untouched.",
+      "type": "object",
+      "properties": {
+        "rotations": {
+          "description": "DSQ row-vector quaternions, in key order.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int16",
+              "maximum": 32767,
+              "minimum": -32768
+            },
+            "maxItems": 4,
+            "minItems": 4
+          }
+        },
+        "translations": {
+          "description": "Local translation keys in metres.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "float"
+            },
+            "maxItems": 3,
+            "minItems": 3
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "PhysicalZone": {
       "description": "A `PhysicalZone`: a polyhedral volume that scales gravity or velocity or adds a steady force to overlapping\n`ShapeBase` objects (`PhysicalZone::PhysicalZone`, `bin:0x49d500`; `ShapeBase::physicalZoneFind`, `bin:0x4c2c50`;\nschema v10, T-239).",
       "type": "object",
@@ -1244,6 +1351,91 @@
         "gravityMod",
         "appliedForce"
       ]
+    },
+    "PlayerClip": {
+      "description": "Timing and mount channels of one constructor sequence.",
+      "type": "object",
+      "properties": {
+        "cyclic": {
+          "description": "Whether the final key wraps to key zero.",
+          "type": "boolean"
+        },
+        "duration": {
+          "description": "Duration in seconds from the DSQ.",
+          "type": "number",
+          "format": "float"
+        },
+        "ground": {
+          "description": "Velocity-scaled displacement from one second of ground motion (getGroundInfo).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroundMotion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index": {
+          "description": "Sequence index after constructor registration.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "nodes": {
+          "description": "Mount node channels, aligned with the rig nodes, for root and look poses.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeTrack"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["index", "duration", "cyclic"]
+    },
+    "PlayerRig": {
+      "description": "Bind pose and sequence data along the player shape's mount chains.",
+      "type": "object",
+      "properties": {
+        "clips": {
+          "description": "Clips keyed by the stable action sequence, with absent names left empty.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PlayerClip"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "mounts": {
+          "description": "Node indices from root to Mount0 (hand) and Mount1 (back).",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "nodes": {
+          "description": "Default local poses in the original Torque coordinate system.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BindPose"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["nodes", "mounts", "clips"]
     },
     "PlayersPerClientRule": {
       "description": "The bots-per-client option.",

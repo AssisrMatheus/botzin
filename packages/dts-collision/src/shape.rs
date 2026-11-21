@@ -244,16 +244,20 @@ fn read_mesh(
 /// skin stores the counts but shares the actual arrays with its parent
 /// (original `dualcannon/weapon.dts`, T-011).
 fn skip_skin(streams: &mut Streams<'_>, shared: bool) -> Result<(), ShapeError> {
+    // Shared skins store only the four counts. Their arrays belong to the earlier parent
+    // and can exceed the bytes remaining here (e.g. bot10/player.dts).
+    if shared {
+        streams.skip_words(4)?;
+        return streams.guard();
+    }
     let vertices = count(streams)?;
-    if !shared {
+    {
         streams.skip_words(vertices.saturating_mul(6))?;
         streams.skip_bytes(vertices)?;
     }
     for stride in [16, 3, 1] {
         let entries = count(streams)?;
-        if !shared {
-            streams.skip_words(entries.saturating_mul(stride))?;
-        }
+        streams.skip_words(entries.saturating_mul(stride))?;
     }
     streams.guard()
 }
@@ -891,4 +895,50 @@ impl Hull {
             normal: mul_vector(node, normal),
         })
     }
+}
+
+/// A DTS node in file order with its unmodified local bind pose.
+pub struct ShapeNode {
+    /// Case-insensitive DSQ binding name.
+    pub name: String,
+    /// Earlier node in the hierarchy, or no parent.
+    pub parent: Option<usize>,
+    /// Compressed local orientation in Torque's quaternion convention.
+    pub rotation: [i16; 4],
+    /// Local translation.
+    pub translation: Vec3,
+}
+
+/// Reads the DTS hierarchy used for mounting a shape image (T-486).
+///
+/// # Errors
+///
+/// Returns a shape reader error for incomplete tables or invalid node references.
+pub fn shape_nodes(bytes: &[u8]) -> Result<Vec<ShapeNode>, ShapeError> {
+    let tables = read_tables(bytes, true)?;
+    let bad = ShapeError::Structure("invalid shape node hierarchy");
+    tables
+        .node_names
+        .into_iter()
+        .zip(tables.node_parents)
+        .zip(tables.default_rotations)
+        .zip(tables.default_translations)
+        .enumerate()
+        .map(|(index, (((name, parent), rotation), translation))| {
+            let name = usize::try_from(name)
+                .ok()
+                .and_then(|i| tables.names.get(i))
+                .ok_or(bad)?;
+            let parent = usize::try_from(parent).ok();
+            if parent.is_some_and(|p| p >= index) {
+                return Err(bad);
+            }
+            Ok(ShapeNode {
+                name: name.clone(),
+                parent,
+                rotation,
+                translation,
+            })
+        })
+        .collect()
 }

@@ -254,10 +254,17 @@ const setup = (
       }
     },
     scene,
-    shadowBounds:
+    /** Shadow header of the selected test model. */
+    shadowBounds: () =>
       options.shadows === false || options.shadowBounds === false
         ? undefined
-        : { center: [0, 0, 1], max: [1, 1, 2], min: [-1, -1, 0] },
+        : {
+            center: [0, 0, 1],
+            max: [1, 1, 2],
+            min: [-1, -1, 0],
+            radius: 1.7320508,
+            smallestVisibleSize: 3
+          },
     shadows:
       options.shadows === false
         ? undefined
@@ -1465,7 +1472,8 @@ describe('non-effects projectile shapes', () => {
         set: () => undefined
       },
       scene,
-      shadowBounds: undefined,
+      /** Shadow header of the selected test model. */
+      shadowBounds: () => undefined,
       shadows: undefined,
       weaponsAvailable: true
     });

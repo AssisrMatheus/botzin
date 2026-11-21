@@ -33,7 +33,7 @@ import { createSoundPlayer } from '../../render-kit/audio/sound-player.ts';
 import { createFootstepTracker } from './audio/footsteps.ts';
 import { moveListener } from './audio/listener.ts';
 import { readMissionSounds } from './audio/mission-audio.ts';
-import { createWaterSounds } from './audio/water-sounds.ts';
+import { createWaterSounds, playerSoundSlots } from './audio/water-sounds.ts';
 import {
   CHANNEL_VOLUME,
   cuesFor,
@@ -41,6 +41,7 @@ import {
   MASTER_VOLUME,
   PROFILES
 } from './data/audio-table.ts';
+import { playerDefinitions, playerHeights } from './data/bot-presentation.ts';
 import { FLIGHT_SOUNDS, namedBlock } from './data/weapon-presentation.ts';
 import { createTriggerQueue } from './trigger-queue.ts';
 
@@ -103,6 +104,7 @@ export const createMatchAudio = ({
   blimp,
   content = null,
   fetchSound,
+  footTriggers,
   map = '',
   now = () => performance.now(),
   shapeSounds,
@@ -123,11 +125,12 @@ export const createMatchAudio = ({
   /** The content pack, for the mission's emitters and music (`audio/mission-audio.ts`); none plays none. */
   readonly content?: unknown;
   readonly fetchSound?: FetchBytes;
+  readonly footTriggers?: Parameters<typeof createFootstepTracker>[0];
   /** The mission's id in the content pack. */
   readonly map?: string;
   /** A millisecond clock, for the music's 3 s delay. */
   readonly now?: () => number;
-  /** The bot datablocks' sound slots (`audio/water-sounds.ts` `SHAPE_SOUNDS` by default). */
+  /** The bot datablocks' sound slots (selected from the loaded player generation by default). */
   readonly shapeSounds?: Readonly<Record<string, PlayerSoundSlots>>;
   /** The mission's water block for the bots' water sounds (T-187); `null` (none) by default. */
   readonly water?: null | WaterVolume;
@@ -143,11 +146,14 @@ export const createMatchAudio = ({
   let disposed = false;
   const created = now();
   /** The foot triggers of every bot's action thread (T-142). */
-  const footsteps = createFootstepTracker();
+  const footsteps = createFootstepTracker(footTriggers);
+  const definitions = playerDefinitions(content);
   /** The water rules of every bot: the footstep's profile, splash, exit and the underwater loops (T-187). */
-  const waterSounds = createWaterSounds(
-    shapeSounds === undefined ? { water } : { shapeSounds, water }
-  );
+  const waterSounds = createWaterSounds({
+    heights: playerHeights(content),
+    shapeSounds: shapeSounds ?? playerSoundSlots(content),
+    water
+  });
   /** The bots' running loops (`mMoveBubbleHandle`, `mWaterBreathHandle`), by `<id>:<slot>`. */
   const botLoops = new Map<string, { stopped: boolean }>();
   /**
@@ -399,19 +405,22 @@ export const createMatchAudio = ({
         continue;
       }
 
+      const bot =
+        'botId' in event
+          ? snapshot.entities.find((entity) => entity.id === event.botId)
+          : undefined;
       for (const cue of cuesFor(
         event,
         event.kind === 'explosion' &&
-          (water?.containsAt(event.position) ?? false)
+          (water?.containsAt(event.position) ?? false),
+        bot && definitions[bot.defId]?.generation
       )) {
-        const bot =
-          cue.anchor === 'bot' && 'botId' in event
-            ? snapshot.entities.find((entity) => entity.id === event.botId)
-            : undefined;
         const position =
           cue.anchor === 'explosion' && 'position' in event
             ? event.position
-            : bot?.curr.position;
+            : cue.anchor === 'bot'
+              ? bot?.curr.position
+              : undefined;
 
         playProfile(cue.profile, cue.delayMs, position);
       }
