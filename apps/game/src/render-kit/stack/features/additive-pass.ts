@@ -76,6 +76,7 @@ export const createAdditivePass = ({
   const drawing = new Vector2();
   let active = false;
   let cleared = false;
+  let fresh = true;
   // The scene target's textures were freed (a resize or a rebuild): this target's attachments must be rebuilt too.
   let sceneFreed = false;
   /** Marks the scene target's textures as freed. */
@@ -90,6 +91,11 @@ export const createAdditivePass = ({
     if (!active && cleared) {
       return undefined;
     }
+    // One draw per pipeline render (T-463): bloom's own quads read the pass's `emissive` attachment, and three.js runs a
+    // `RENDER` pass again for every `renderer.render` that reads it (measured: two draws a frame with bloom on). The
+    // pipeline marks it fresh before each of its renders (`markFresh`), as the scene pass.
+    if (!fresh) return undefined;
+    fresh = false;
 
     const target = particlePass.renderTarget;
     const borrowed = scenePass.renderTarget.depthTexture;
@@ -145,6 +151,11 @@ export const createAdditivePass = ({
     /** The particles' `emissive` attachment (bloom's second input); only while {@link setEmissive} is on. */
     // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
     emissive: () => particlePass.getTextureNode('emissive'),
+    /** Lets the next render draw the pass (once); the pipeline calls it before each of its renders (T-463). */
+    // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+    markFresh: () => {
+      fresh = true;
+    },
     /** Whether any additive particle is alive this frame; the pass is skipped while none is. */
     setActive: (alive: boolean) => {
       active = alive;

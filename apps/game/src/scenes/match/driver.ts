@@ -38,7 +38,10 @@ import {
   TRANSFORM_YAW,
   TRANSFORM_Z
 } from '../../render-kit/shapes/shape-view.ts';
-import { sharedItemLight } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
+import {
+  projectileLightOf,
+  sharedItemLight
+} from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import { pulsingLightIntensity } from '../../render-kit/stack/features/local-lights/pool.ts';
 import { markFogOrigin } from '../../render-kit/stack/world-fog-shapes.ts';
 import { SYNC_ALPHA, SYNC_PITCH } from './animation-driver.ts';
@@ -790,6 +793,31 @@ export const createMatchDriver = <Bot extends DriverBot>(
             entity.opacity
           )
         );
+      }
+
+      // Modern local lights (T-463, owner 2026-11-20): a projectile the effects do not draw (every weapon but SingleCannon,
+      // the plain ball) submits its weapon's projectile light, the datablock's colour and radius; nothing in Classic.
+      if (
+        entity.kind === 'projectile' &&
+        object.shape === undefined &&
+        lighting.localLights?.active === true
+      ) {
+        const light = projectileLightOf(entity.defId);
+
+        if (light !== undefined) {
+          // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+          lighting.localLights.submit(
+            'projectile',
+            pose.position[0],
+            pose.position[2],
+            -pose.position[1],
+            light.radius,
+            light.colour[0],
+            light.colour[1],
+            light.colour[2],
+            1
+          );
+        }
       }
 
       if (entity.kind === 'bot') {

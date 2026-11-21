@@ -1,6 +1,476 @@
 {
   "$comment": "T-463 emissive decisions (emissives.md \"The emissive pass\" step 2): one decision per row of emissive-scan.ts; emissive-decisions.test.ts fails on an undecided row and recomputes every light from the scripts",
   "rows": {
+    "debris:FragDebris": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:192",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:MolotovDebris": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:212",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:PlayerG2DebrisDefault": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/player.cs:807",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:TargetMajorDebris": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:221",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:TargetMinorDebris": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:201",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:WeaponExplosionDebris1": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:835",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:WeaponExplosionDebris2": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:860",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:WeaponExplosionDebris3": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:885",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:WeaponExplosionDebris4": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:910",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "debris:WeaponExplosionDebris5": {
+      "colour": "its emitters' particle colour ramps (effect-particle rows)",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:935",
+      "note": "its emitters glow (effect-particle rows); the debris body stays lit (owner 2026-11-20)"
+    },
+    "effect-particle:BulletBuildingDust": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_building.cs:59",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+    },
+    "effect-particle:BulletDirtDust": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_dirt.cs:59",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+    },
+    "effect-particle:BulletMetalSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_metal.cs:83",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+    },
+    "effect-particle:BulletRockDust": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_rock.cs:59",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+    },
+    "effect-particle:BulletWaterVapor": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_water.cs:61",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture watervapor: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:FlakSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_flak.cs:1",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+    },
+    "effect-particle:FragSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:129",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:GenericLargeSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:98",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:GenericMediumSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:99",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:GenericSmallSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:99",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:GroundMajorDust": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:204",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke02: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:GroundMinorVolume": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:202",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:HeavyDamageSmokeParticle": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/player.cs:12",
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+    },
+    "effect-particle:MolotovVolume": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:152",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture flame01: fire, at emissive.effectGain"
+    },
+    "effect-particle:TargetMajorVolume": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:160",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:TargetMinorSmoke": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:137",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke01: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:WaterMajorVolume": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_watermajor.cs:137",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture watervapor: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:WaterMinorVolume": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_waterminor.cs:137",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture watervapor: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:WeaponBoltParticle1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:182",
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+    },
+    "effect-particle:WeaponBoltParticle2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:268",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz1: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponBoltParticle2Fast": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:212",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz1: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponBoltParticle3": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:301",
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+    },
+    "effect-particle:WeaponBoltParticle4": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:334",
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+    },
+    "effect-particle:WeaponBoltParticle5": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:366",
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+    },
+    "effect-particle:WeaponBoltParticle6": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:399",
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+    },
+    "effect-particle:WeaponBoltParticle7": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:432",
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+    },
+    "effect-particle:WeaponBoltParticle8": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:465",
+      "gainClass": "trail",
+      "note": "a weapon effect's particle (owner 2026-11-20); a projectile's trail (particleEmitter): it glows at emissive.trailGain whatever its texture (owner 2026-11-20: the projectile and its particles)"
+    },
+    "effect-particle:WeaponBoltParticleFastBlack": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:255",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz1: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponBoltParticleFastBlue": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:246",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz1: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponBubbleParticle1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:573",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture bubble: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:WeaponExplosionBubble1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1739",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture bubble: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:WeaponExplosionFire1": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:960",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture lenz: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionFire2": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:996",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture fire1: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionFire3": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1030",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture fire: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionFire4": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1061",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture fire: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionFire5": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1097",
+      "gainClass": "fire",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture fire: fire, at emissive.effectGain"
+    },
+    "effect-particle:WeaponExplosionSmoke3": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1275",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke4: smoke, at the low emissive.smokeGain"
+    },
+    "effect-particle:WeaponExplosionSmoke4": {
+      "colour": "particle colour ramp",
+      "consumers": [
+        "bloom"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1312",
+      "gainClass": "smoke",
+      "note": "a weapon effect's particle (owner 2026-11-20); texture smoke: smoke, at the low emissive.smokeGain"
+    },
     "explosion-light:AssaultPistolWaterExplosion": {
       "consumers": [
         "local-light"
@@ -1029,6 +1499,2802 @@
         ],
         "startRadius": 6
       }
+    },
+    "explosion:AssaultPistolExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultpistol.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:AssaultPistolWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultpistol.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:AssaultRifleExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultrifle.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:AssaultRifleWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultrifle.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:BoobyTrapExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/item.cs:138",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:BotG1Explosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/player.cs:556",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:BotG2Explosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/player.cs:791",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:BulletBuildingExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_building.cs:91",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 65,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:BulletDirtExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_dirt.cs:91",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 65,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:BulletMetalExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_metal.cs:110",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 65,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:BulletRockExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_rock.cs:91",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 65,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:BulletWaterExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/bulletImpact_water.cs:92",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 65,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:CyclonePistolExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/cyclonepistol.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:CyclonePistolWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/cyclonepistol.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:DualCannonExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:DualCannonG2Explosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannong2.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:DualCannonG2WaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannong2.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:DualCannonWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannon.cs:52",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:FlakCannonExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/flakcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:FlakCannonWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/flakcannon.cs:50",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:FlakExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_flak.cs:97",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 50,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:FragExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:227",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 80,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:FragSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:216",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 80,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:FragSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_frag.cs:221",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 80,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericLargeExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:174",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericLargeSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:162",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericLargeSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericLarge.cs:168",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericMediumExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:173",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericMediumSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:162",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericMediumSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericMedium.cs:167",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericSmallExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:173",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 80,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericSmallSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:162",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 80,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GenericSmallSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_genericSmall.cs:167",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 80,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GluePistolExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/gluepistol.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:GluePistolWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/gluepistol.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:GrenadeLauncherExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/grenadelauncher.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:GrenadeLauncherWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/grenadelauncher.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:GroundMajorExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:289",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 120,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GroundMajorSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:269",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GroundMajorSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:277",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GroundMajorSubExplosion3": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundmajor.cs:283",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GroundMinorExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:284",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 120,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GroundMinorSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:265",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GroundMinorSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:272",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GroundMinorSubExplosion3": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_groundminor.cs:278",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:GuidedMissileExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/guidedmissile.cs:21",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:GuidedMissileWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/guidedmissile.cs:52",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:LightDualCannonExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 800,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:LightDualCannonG2Explosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannong2.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:LightDualCannonG2WaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannong2.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:LightDualCannonWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannon.cs:52",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:LightFlakCannonExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightflakcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:LightFlakCannonWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightflakcannon.cs:50",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:LightRocketLauncherExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrocketlauncher.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:LightRocketLauncherWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrocketlauncher.cs:46",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:LightRollingGrenadeExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrollinggrenade.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:LightRollingGrenadeWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrollinggrenade.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:LightSniperRifleExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsniperrifle.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:LightSniperRifleWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsniperrifle.cs:38",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:LightSubFlakCannonMainExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsubflakcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 50,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:LightSubFlakCannonSubExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsubflakcannon.cs:24",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:LightSubFlakCannonWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsubflakcannon.cs:27",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:LightVulcanGunExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightvulcangun.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 65,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:LightVulcanGunWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightvulcangun.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:MachineGunExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/machinegun.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:MachineGunWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/machinegun.cs:33",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:MolotovDebrisExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:209",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:MolotovExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:242",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:MolotovSubExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_molotov.cs:237",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 80,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:NovaGunExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/novagun.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:NovaGunWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/novagun.cs:38",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:RespawnTeleportExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:2454",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 2000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:RocketLauncherExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rocketlauncher.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:RocketLauncherWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rocketlauncher.cs:46",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:RollingGrenadeExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rollinggrenade.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:RollingGrenadeWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rollinggrenade.cs:53",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:SingleCannonExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/singlecannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:SingleCannonWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/singlecannon.cs:54",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:SniperRifleExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/sniperrifle.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:SniperRifleWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/sniperrifle.cs:38",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:SubFlakCannonMainExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/subflakcannon.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 50,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:SubFlakCannonSubExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/subflakcannon.cs:24",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:SubFlakCannonWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/subflakcannon.cs:27",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:TargetMajorExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:271",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TargetMajorSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:246",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TargetMajorSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:253",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TargetMajorSubExplosion3": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:259",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TargetMajorSubExplosion4": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetmajor.cs:265",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TargetMinorExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:242",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TargetMinorSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:226",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TargetMinorSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:231",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TargetMinorSubExplosion3": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_targetminor.cs:237",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:TeleportGunWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/teleportgun.cs:11",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:VulcanGunExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/vulcangun.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 65,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:VulcanGunWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/vulcangun.cs:19",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WallPistolExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/wallpistol.cs:16",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1200,
+        "startColour": [
+          0.5,
+          0.5,
+          0
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)"
+    },
+    "explosion:WallPistolWaterExplosion": {
+      "colour": "datablock lightStartColor to lightEndColor",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/wallpistol.cs:37",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 3,
+        "lifetimeMs": 1000,
+        "startColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "startRadius": 6
+      },
+      "note": "the datablock light (Explosion::registerLights ramp); its shape and particles glow (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WaterMajorExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_watermajor.cs:167",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:WaterMinorExplosion": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fx/explosion_waterminor.cs:167",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 100,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)"
+    },
+    "explosion:WeaponDebrisExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:720",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WeaponSubExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1773",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WeaponSubExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1778",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WeaponSubExplosion3": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1783",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WeaponSubExplosion4": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1789",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WeaponSubExplosion5": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1795",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WeaponSubExplosion6": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1801",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WeaponSubWaterExplosion1": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1822",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
+    },
+    "explosion:WeaponSubWaterExplosion2": {
+      "colour": "none in the data: white",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/fxdata.cs:1835",
+      "light": {
+        "endColour": [
+          0,
+          0,
+          0
+        ],
+        "endRadius": 0,
+        "flash": true,
+        "lifetimeMs": 1000,
+        "startColour": [
+          1,
+          1,
+          1
+        ],
+        "startRadius": 0
+      },
+      "note": "no datablock light: a Modern flash of its first particle colour, radius the localLights.flashRadius look value (owner 2026-11-20)",
+      "hypothesis": "lifetimeMS absent: the stock ExplosionData default 1000 ms"
     },
     "interior:bda.dif": {
       "consumers": [],
@@ -2344,6 +5610,842 @@
           0.5
         ]
       }
+    },
+    "projectile:AssaultPistolProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultpistol.cs:49",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "AssaultPistolExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "AssaultPistol"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:AssaultRifleProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/assaultrifle.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "AssaultRifleExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "AssaultRifle"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:CyclonePistolProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/cyclonepistol.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "CyclonePistolExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "CyclonePistol"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:DualCannonG2Projectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannong2.cs:49",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "DualCannonG2Explosion",
+        "radius": 10,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "DualCannonG2"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:DualCannonProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/dualcannon.cs:82",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "DualCannonExplosion",
+        "radius": 10,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "DualCannon"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:FlakCannonProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/flakcannon.cs:80",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "FlakCannonExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "FlakCannon"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:GluePistolProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/gluepistol.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "GluePistolExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "GluePistol"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:GrenadeLauncherProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/grenadelauncher.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "GrenadeLauncherExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "GrenadeLauncher"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:GuidedMissileProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/guidedmissile.cs:82",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "GuidedMissileExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "GuidedMissile"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:GuidedTeleportProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/guidedteleport.cs:16",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "GuidedTeleport"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightDualCannonG2Projectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannong2.cs:49",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightDualCannonG2Explosion",
+        "radius": 10,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "LightDualCannonG2"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightDualCannonProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightdualcannon.cs:82",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightDualCannonExplosion",
+        "radius": 10,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "LightDualCannon"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightFlakCannonProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightflakcannon.cs:80",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightFlakCannonExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "LightFlakCannon"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightRocketLauncherProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrocketlauncher.cs:76",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightRocketLauncherExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "LightRocketLauncher"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightRollingGrenadeProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightrollinggrenade.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightRollingGrenadeExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "LightRollingGrenade"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightSniperRifleProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsniperrifle.cs:57",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightSniperRifleExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "LightSniperRifle"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightSubFlakCannonProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsubflakcannon.cs:57",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightSubFlakCannonMainExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "LightSubFlakCannon"
+        ]
+      },
+      "note": "hasLight 0: Modern adds the light in its datablock colour (owner 2026-11-20); the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightSubFlakCannonSubProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightsubflakcannon.cs:92",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightSubFlakCannonSubExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": []
+      },
+      "note": "hasLight 0: Modern adds the light in its datablock colour (owner 2026-11-20); the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:LightVulcanGunProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/lightvulcangun.cs:42",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "LightVulcanGunExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "LightVulcanGun"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:MachineGunProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/machinegun.cs:57",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "MachineGunExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "MachineGun"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:NovaGunProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/novagun.cs:68",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "NovaGunExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "NovaGun"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:RocketLauncherProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rocketlauncher.cs:76",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "RocketLauncherExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "RocketLauncher"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:RollingGrenadeProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/rollinggrenade.cs:83",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "RollingGrenadeExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "RollingGrenade"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:SingleCannonProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/singlecannon.cs:84",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "SingleCannonExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "SingleCannon"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:SniperRifleProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/sniperrifle.cs:68",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "SniperRifleExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "SniperRifle"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:SubFlakCannonProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/subflakcannon.cs:57",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "SubFlakCannonMainExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "SubFlakCannon"
+        ]
+      },
+      "note": "hasLight 0: Modern adds the light in its datablock colour (owner 2026-11-20); the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:SubFlakCannonSubProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/subflakcannon.cs:92",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "SubFlakCannonSubExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": []
+      },
+      "note": "hasLight 0: Modern adds the light in its datablock colour (owner 2026-11-20); the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:TeleportGunProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/teleportgun.cs:40",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "TeleportGun"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:VulcanGunProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/vulcangun.cs:42",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "VulcanGunExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "VulcanGun"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
+    },
+    "projectile:WallPistolProjectile": {
+      "colour": "datablock lightColor (waterLightColor under water)",
+      "consumers": [
+        "bloom",
+        "local-light"
+      ],
+      "emits": true,
+      "evidence": "script:server/weapons/wallpistol.cs:54",
+      "light": {
+        "colour": [
+          0.5,
+          0.5,
+          0.25
+        ],
+        "explosion": "WallPistolExplosion",
+        "radius": 4,
+        "waterColour": [
+          0,
+          0.5,
+          0.5
+        ],
+        "waterExplosion": "",
+        "weapons": [
+          "WallPistol"
+        ]
+      },
+      "note": "hasLight 1: the original lights it; the projectile shape, the ball and the trail glow (owner 2026-11-20)"
     },
     "shape-material:particles/shockwave.glb#shockwave": {
       "colour": "texture",

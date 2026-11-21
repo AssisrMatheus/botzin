@@ -174,6 +174,18 @@ T-465 the weather). Nothing reads or writes the simulation.
 bit as before. The scene's own group `sink` holds `sink.pose` (a pose name, or `match`), and the triggers
 `sink.explode` and `sink.strike`: flags that read `false`, and writing `true` fires once.
 
+**The static weapon effects** (T-463, owner 2026-11-20, `scenes/match/validation/sink-fx.ts`): every sink holds a
+projectile in space 4 m to the bot's right and 2.5 m up, flying in place along the layout's `flight` (across the `fx`
+pose's view), and replays an explosion on the ground beside it on a loop. Both go through the match's own paths: the
+projectile is one more entity of the still snapshot (`still-sim.ts` `setExtraEntities`), so the driver draws its shape
+(SingleCannon) or ball (another weapon) and submits its light, and the effects' triggers start and feed its trail from
+the snapshots the sink hands them every 32 ms of render time; the explosion is the tick event an impact raises
+(SingleCannon's drawn explosion; another weapon's light, `explosion-flashes.ts`). Nothing ticks the simulation. Levers:
+`sink.projectile` and `sink.explosion` (on or off), `sink.weapon` (any of the 28 weapons of the original's datablocks;
+the bot's mounted weapon by default), `sink.explosionPeriod` (seconds per loop, 3) and `sink.explosionPhase` (-1 runs;
+0 to 1 replays the explosion and steps every effect to that share of the period, then holds the effects' frame clock
+for a capture). The `fx` pose frames both and is one of the harness's sink poses.
+
 ## Measurement
 
 `window.botzin.perf` (`debug/perf-snapshot.ts`, `perf-stats.ts`) exists in every debug session whose body describes its
@@ -241,6 +253,7 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 - `apps/game/src/scenes/match/validation/route.ts` the routing of a `devScene` request
 - `apps/game/src/scenes/match/validation/sink.ts` the kitchen sink
 - `apps/game/src/scenes/match/validation/still-sim.ts` the still driver
+- `apps/game/src/scenes/match/validation/sink-fx.ts` the sink's static projectile and explosion (T-463)
 - `apps/game/src/scenes/match/validation/poses.ts` the sink's layout and poses
 - `apps/game/src/scenes/match/validation/levers.ts` the `sink` lever group
 - `apps/game/src/scenes/match/validation/feature.ts` the feature stage

@@ -6,7 +6,14 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { EMISSIVE_DECISIONS, emitsAt, itemLightOf } from './emissive-decisions.ts';
+import {
+  EMISSIVE_DECISIONS,
+  emitsAt,
+  explosionLightOf,
+  itemLightOf,
+  particleEmissionOf,
+  projectileLightOf
+} from './emissive-decisions.ts';
 import { scanDataPresent, scanEmissives, scanRootsOf, type ScanRow, undecided } from './emissive-scan.ts';
 
 const ROOT = join(import.meta.dir, '../../../../../../..');
@@ -95,6 +102,67 @@ describe.if(present)('derived, not painted (emissives.md oracle 2)', () => {
         expect(light?.lightTime).toBe(Number(reread(row, 'LightTime')));
       }
     }
+  });
+});
+
+describe.if(present)("the weapons' projectiles and explosions (owner 2026-11-20)", () => {
+  // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+  test('every projectile, explosion, debris and effect particle of the scripts is a row, decided to emit', () => {
+    /** The rows of one class. */
+    const of = (kind: ScanRow['class']) => rows.filter((row) => row.class === kind);
+
+    expect(of('projectile')).toHaveLength(30);
+    expect(of('explosion')).toHaveLength(108);
+    expect(of('debris')).toHaveLength(10);
+    expect(of('effect-particle').length).toBeGreaterThanOrEqual(30);
+    for (const row of [...of('projectile'), ...of('explosion'), ...of('debris'), ...of('effect-particle')]) {
+      expect({ emits: EMISSIVE_DECISIONS[row.id]?.emits, id: row.id }).toEqual({ emits: true, id: row.id });
+    }
+  });
+
+  test("every weapon's projectile carries its datablock light colour and radius, and its explosion a light", () => {
+    const weapons = rows
+      .filter((row) => row.class === 'projectile')
+      .flatMap((row) => (row.fields.weapons ?? '').split(' ').filter(Boolean));
+
+    // The 28 weapon images of the original (`ShapeBaseImageData.projectile`).
+    expect(new Set(weapons).size).toBe(28);
+    for (const row of rows.filter((entry) => entry.class === 'projectile')) {
+      const light = EMISSIVE_DECISIONS[row.id]?.light;
+
+      expect({ colour: light?.colour, id: row.id }).toEqual({ colour: colourOf(reread(row, 'lightColor') ?? row.fields.lightcolor), id: row.id });
+    }
+
+    for (const weapon of weapons) {
+      const light = projectileLightOf(weapon);
+
+      expect({ light: light !== undefined, weapon }).toEqual({ light: true, weapon });
+
+      if (light === undefined || light.explosion === '') continue;
+      expect({ explosion: explosionLightOf(light.explosion) !== undefined, weapon }).toEqual({ explosion: true, weapon });
+    }
+  });
+
+  test('an explosion with a datablock light keeps its ramp; one without flashes its first particle colour', () => {
+    for (const row of rows.filter((entry) => entry.class === 'explosion')) {
+      const light = explosionLightOf(row.id.slice('explosion:'.length));
+      const start = Number(row.fields.lightstartradius ?? 0);
+
+      expect(light).toBeDefined();
+      if (start > 0) {
+        expect({ id: row.id, radius: light?.startRadius }).toEqual({ id: row.id, radius: start });
+      } else {
+        expect({ flash: light?.flash, id: row.id }).toEqual({ flash: Number(row.fields.lightendradius ?? 0) <= 0, id: row.id });
+      }
+    }
+  });
+
+  test('effect particles glow at the fire or the smoke gain by their texture', () => {
+    expect(particleEmissionOf('WeaponExplosionFire2')).toBe('fire');
+    expect(particleEmissionOf('WeaponExplosionSmoke3')).toBe('smoke');
+    expect(particleEmissionOf('WeaponBoltParticle5')).toBe('trail');
+    expect(particleEmissionOf('MagmaSmoke')).toBe('plume');
+    expect(particleEmissionOf('NoSuchParticle')).toBeUndefined();
   });
 });
 
