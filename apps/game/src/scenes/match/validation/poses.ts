@@ -18,7 +18,8 @@ export const SINK_POSES = [
   'liquid',
   'sky',
   'overview',
-  'fx'
+  'fx',
+  'sunward'
 ] as const;
 
 /** One pose name. */
@@ -43,6 +44,8 @@ export type SinkLayout = Readonly<{
   poses: Readonly<Record<SinkPoseName, string>>;
   /** Where a triggered lightning strike lands (x, y; the strike finds its own ground). */
   strike: readonly [number, number];
+  /** The caster the `sunward` pose looks past, or null without one. */
+  sunwardCaster: null | SunwardCaster;
 }>;
 
 /** What the layout is computed from. */
@@ -64,6 +67,10 @@ export type SinkLayoutInputs = Readonly<{
   }>;
   /** The mission's `Sun.azimuth`, degrees clockwise from north. */
   sunAzimuth: number;
+  /** The mission's sun elevation, degrees over the horizon (`sunward` pitches toward it; 25 when absent). */
+  sunElevation?: number;
+  /** The tall static shape the `sunward` pose looks past at the sun (see {@link SunwardCaster}), when the map has one. */
+  sunwardCaster?: SunwardCaster;
 }>;
 
 /**
@@ -77,6 +84,23 @@ const FX_RINGS = [12, 24] as const;
 
 /** Samples along a sight line the `fx` frame tests against the ground. */
 const SIGHT_SAMPLES = 32;
+
+/**
+ * A caster for the `sunward` pose: a static shape at least `SUNWARD_MIN_HEIGHT` tall near the bot (world_1's rib bones
+ * and skull), its footprint centre on the ground (Torque x, y), its base and its height, metres.
+ */
+export type SunwardCaster = Readonly<{
+  base: number;
+  centre: readonly [number, number];
+  height: number;
+  name: string;
+}>;
+
+/** The least height of a `sunward` caster, metres (a bot is about 2 m tall; beams need a caster well above the eye). */
+export const SUNWARD_MIN_HEIGHT = 8;
+
+/** How far the `sunward` eye steps across the sun's line, as a share of its distance back from the caster. */
+const SUNWARD_SIDE = -0.3;
 
 /** How high above the ground an eye is kept, at least. */
 const EYE_CLEARANCE = 1.5;
@@ -100,6 +124,77 @@ const heading = (degrees: number): readonly [number, number] => {
 };
 
 /**
+ * The sun's flat direction from its azimuth and elevation, and the elevation folded under 90 (swamp's 170 is a sun 10
+ * degrees up behind the zenith, seen the other way).
+ */
+const sunFrame = (azimuth: number, elevation: number) => {
+  const raised = elevation > 90 ? 180 - elevation : elevation;
+  const [hx, hy] = heading(elevation > 90 ? azimuth + 180 : azimuth);
+
+  return {
+    raised: Math.max(0, Math.min(89, raised)),
+    toward: [hx, hy] as const
+  };
+};
+
+/**
+ * The `sunward` eye (T-450 fix wave, light shafts): 1.8 m above the ground on the far side of `caster` from the sun, at
+ * the distance where the line to the sun crosses the caster at 0.6 of its height, so the sun stands behind the caster's
+ * upper part and its beams reach the eye between the ribs or around the skull; with no caster, 12 m on the bot's far side
+ * from the sun. Returns the eye, the pitch (0.6 of the sun's elevation, the sun in the upper frame) and the flat
+ * direction toward the sun.
+ */
+// spec: docs/specs/game/scenes/validation.md#the-kitchen-sink-scene
+export const sunwardEye = (
+  bot: Point,
+  groundAt: SinkLayoutInputs['groundAt'],
+  azimuth: number,
+  elevation: number,
+  caster?: SunwardCaster
+): { eye: Point; pitch: number; toward: readonly [number, number] } => {
+  const { raised, toward } = sunFrame(azimuth, elevation);
+  const pitch = (raised * 0.6 * Math.PI) / 180;
+  const slope = Math.tan((Math.max(raised, 5) * Math.PI) / 180);
+  /** 1.8 m above the ground at `(x, y)`, or above `fallback` where there is none. */
+  const eyeAt = (x: number, y: number, fallback: number): Point => {
+    const ground = groundAt(x, y);
+
+    return [x, y, (Number.isFinite(ground) ? ground : fallback) + 1.8];
+  };
+
+  if (caster !== undefined) {
+    const aim = caster.base + caster.height * 0.6;
+    // Off the sun's line by `SUNWARD_SIDE` of the distance back, to the right of the sun: the caster's shadow then
+    // crosses the view on a slant beside the sun instead of hiding behind the caster itself.
+    const across = [toward[1], -toward[0]] as const;
+    // The eye's own ground is unknown until placed: start from the caster's base, then settle twice.
+    let back = Math.max(6, (aim - caster.base - 1.8) / slope);
+    let eye = eyeAt(
+      caster.centre[0] - toward[0] * back + across[0] * back * SUNWARD_SIDE,
+      caster.centre[1] - toward[1] * back + across[1] * back * SUNWARD_SIDE,
+      caster.base
+    );
+
+    for (let pass = 0; pass < 2; pass += 1) {
+      back = Math.max(6, (aim - eye[2]) / slope);
+      eye = eyeAt(
+        caster.centre[0] - toward[0] * back + across[0] * back * SUNWARD_SIDE,
+        caster.centre[1] - toward[1] * back + across[1] * back * SUNWARD_SIDE,
+        caster.base
+      );
+    }
+
+    return { eye, pitch, toward };
+  }
+
+  return {
+    eye: eyeAt(bot[0] - toward[0] * 12, bot[1] - toward[1] * 12, bot[2]),
+    pitch,
+    toward
+  };
+};
+
+/**
  * The layout of the sink on one map. The `bot` pose stands on the sun's side of the bot, so the bot is lit from the
  * front; `emitter` looks at the looping emitter from its sun side; the explosion lands behind the bot, the strike
  * further out; the `liquid` pose looks from above the bot at the nearest point of the liquid block (or straight ahead when the map
@@ -112,7 +207,9 @@ export const sinkLayout = ({
   emitter,
   groundAt,
   liquid,
-  sunAzimuth
+  sunAzimuth,
+  sunElevation = 25,
+  sunwardCaster
 }: SinkLayoutInputs): SinkLayout => {
   const [bx, by, bz] = bot.position;
   // The direction from the bot towards the sun, flat: the sun's azimuth is where the sun stands.
@@ -277,6 +374,21 @@ export const sinkLayout = ({
       .map(({ anchor, turn }) => fxFrame(anchor, turn))
       .find((frame) => frame.clear) ?? fxFrame(bot.position, 0);
 
+  // `sunward` (T-450 fix wave, light shafts): an eye at bot height looking toward the sun past a caster, so the beams
+  // between casters show (`sunwardEye`); pitched up to 0.6 of the sun's elevation, so the sun sits in the upper frame.
+  const sunward = sunwardEye(
+    bot.position,
+    groundAt,
+    sunAzimuth,
+    sunElevation,
+    sunwardCaster
+  );
+  const sunwardTarget: Point = [
+    sunward.eye[0] + sunward.toward[0] * 60,
+    sunward.eye[1] + sunward.toward[1] * 60,
+    sunward.eye[2] + 60 * Math.tan(sunward.pitch)
+  ];
+
   return {
     emitter,
     explosion,
@@ -291,8 +403,10 @@ export const sinkLayout = ({
       sky: poseText(
         [head[0], head[1], above(head[0], head[1], head[2])],
         skyTarget
-      )
+      ),
+      sunward: poseText(sunward.eye, sunwardTarget)
     },
-    strike
+    strike,
+    sunwardCaster: sunwardCaster ?? null
   };
 };

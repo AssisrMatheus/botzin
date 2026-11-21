@@ -60,6 +60,7 @@ import {
   Vector3
 } from 'three/webgpu';
 
+import { SHADOWLESS } from '../../../render-kit/stack/scene-lighting.ts';
 import { flareBlendMode } from './sun-flare-blend.ts';
 import { sunFlareParams } from './sun-flare-params.ts';
 import {
@@ -274,7 +275,8 @@ export const createSunFlare = ({
   // The positions are computed on the GPU from the centre uniform.
   mesh.frustumCulled = false;
   mesh.visible = false;
-  mesh.userData = { class: 'fxSunLight' };
+  // A screen effect over the frame: never in a shadow pass (`SHADOWLESS`, T-450 fix wave).
+  mesh.userData = { class: 'fxSunLight', [SHADOWLESS]: true };
 
   // The local flare (`FlareTP` only): the same quad with its own radius and no depth test, drawn after the remote one
   // (`prepRenderImage` inserts the remote sort type 6 and the local 5, both translucent, in the same position).
@@ -289,7 +291,7 @@ export const createSunFlare = ({
     localMesh.frustumCulled = false;
     localMesh.visible = false;
     localMesh.renderOrder = mesh.renderOrder + 1;
-    localMesh.userData = { class: 'fxSunLight' };
+    localMesh.userData = { class: 'fxSunLight', [SHADOWLESS]: true };
   }
 
   /** The ray's ends in Torque axes, reused every frame. */

@@ -1,6 +1,6 @@
 // The sun's real-time shadow (T-454; lighting-shadows.md, "Sun shadows as built"): cascaded shadow maps on the scene's one
 // `DirectionalLight` (r187 `CSMShadowNode`, practical splits, stabilised by the node), the level's filter (`pcf` is
-// 16 hardware comparisons on a fixed disc; `pcf-wide` 32 on a fixed disc; `pcss` a 24-load blocker search then a
+// 24 hardware comparisons on a fixed disc; `pcf-wide` 32 on a fixed disc; `pcss` a 24-load blocker search then a
 // penumbra-sized 32-tap fixed disc: no per-pixel noise, T-454 attempt 3), biases and filter radii set per cascade in metres from the `shadows` levers, and
 // contact shadows (`contact-shadows.ts`, a fixed-step march over the pre-pass depth on r187 `SSSNode`'s pass) multiplied into the sun's shadow only, through the
 // `lighting` seam's `getShadow` hook. The cascades follow the sun the `sky` levers move. The static sun shadow (wave B)
@@ -91,8 +91,11 @@ const discTap = (index: number, taps: number): readonly [number, number] => {
   return [radius * Math.cos(angle), radius * Math.sin(angle)];
 };
 
-/** Taps of `pcf` (`low`, `medium`: radii of about 2 to 6 texels) and of `pcf-wide` and `pcss` (up to 24 texels). */
-const PCF_TAPS = 16;
+/**
+ * Taps of `pcf` (`low`, `medium`: radii of about 2.5 to 6 texels; 24 since the T-450 fix wave, where 16 left fine teeth on
+ * `medium`'s far cascade, lighting-shadows.md) and of `pcf-wide` and `pcss` (up to 24 texels).
+ */
+const PCF_TAPS = 24;
 const WIDE_TAPS = 32;
 
 /**

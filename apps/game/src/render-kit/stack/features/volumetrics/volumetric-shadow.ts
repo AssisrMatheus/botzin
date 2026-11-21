@@ -110,7 +110,13 @@ export const createVolumetricShadow = (
   );
   const material = new NodeMaterial();
 
-  material.colorNode = vec4(
+  // The stored value is the material's output, not its colour (T-450 fix wave): in a shadow pass three.js replaces an
+  // override's `colorNode` with the caster's own alpha (`vec4( 0, alpha )`, r187 `Renderer.js:3960-3976`) for every
+  // caster with a map or a colour node, so on the real maps (textured terrain, statics, interiors) the map stored 0, "no
+  // caster", everywhere (coverage 0 on world_1, `work/t-450/fix-a/w3-vol`) and the shafts had nothing to cut them; the
+  // feature scene's plain materials hid it. The output keeps the caster's alpha test and discard (its `colorNode` still
+  // runs in `setupDiffuseColor`) and writes the distance.
+  material.outputNode = vec4(
     positionWorld.dot(sunAxis).add(AXIS_OFFSET),
     0,
     0,
@@ -119,7 +125,7 @@ export const createVolumetricShadow = (
   material.blending = NoBlending;
   material.fog = false;
   material.name = 'volumetrics: shadow pass';
-  // The flag three's shadow pass sets, so a material's own shadow node does not replace this colour.
+  // The flag three's shadow pass sets: the caster's shadow side, alpha test and mask apply.
   (
     material as NodeMaterial & { isShadowPassMaterial?: boolean }
   ).isShadowPassMaterial = true;

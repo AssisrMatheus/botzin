@@ -240,3 +240,31 @@ sink:metalworld_2,sink:world_4 --poses bot,sky --variants work/gaps/variants.jso
   iceland 0.41 / 0.36 / 0.93: the all-highest mix fails on world_1 and iceland.
 - **Not fixed here:** the fill balance and the cloud coverage (other agents' scopes, reported); "beside a building"
   in the guard (the bot only).
+
+### T-450 fix wave, agent 1 (re-architect, 2026-11-21, `work/wt/modern-fix-a` on `e7595332`)
+
+- **Saw-tooth at Shadow `medium`: FIXED.** Reproduced on the `gi` scene's `bleed` pose with GI `high` (the validator's
+  mix). Two causes: the static sun shadow (one or two metres per texel) entered under the `min` from 80 % of the
+  cascades' reach and drew its texels over the cascade edge (the large teeth); it now fades in across the cascades' end
+  only (95 % to 110 % of `shadows.distance`, `ambient.ts`); the fine teeth left were the cascade texel steps at 16 taps
+  on a 2-texel disc: `pcf` takes 24 taps, the floor is 2.5 texels. Frames viewed: `work/t-450/fix-a/w3-item4-bleed-sheet.png`
+  (before, static fade, high), `w3-item4-taps-zoom.png` (16 against 24 taps).
+- **Guard made strict.** The verdict is the mission's own sun, over the predicted shadow footprint (0.6 to 2.2 m up,
+  0.7 m across), not the darkest of nine suns within 4 m; `--guard-search` keeps the nine suns as a diagnostic; a sun
+  under 5 degrees gives no verdict (a dusk mix finished in 24 s, `w3-dusk`). `shadow.<mix>.json` adds `groundSunFacing`
+  and a `why` when the ground faces away. Mission-sun readings, 2560x1440, real GPU (`w3-final-a`, `-b`, `-c`):
+
+  | Sink | low | medium | all-highest |
+  | --- | --- | --- | --- |
+  | world_1 (25 deg) | 0.997 | 1.000 | 0.992 (ground N.L -0.08: the bot stands on a slope turned from its sun) |
+  | swamp (10 deg) | 0.777 | 0.725 | 0.876 |
+  | world_4 | 0.839 | 0.740 | 0.558 |
+  | metalworld_2 | 0.383 | 0.398 | 0.344 |
+  | iceland (15 deg) | | | 0.893 (N.L 0.17) |
+
+  The strict guard fails world_1 at every level (placement: no cast shadow can show on its ground at 25 degrees),
+  swamp and iceland at all-highest, world_4 at `low`. Not fixed here: the sink's bot is the simulation's tick-0 bot;
+  the cloud cover and the dim low suns are other scopes.
+- **Oracle 4** on the final tree (`w3-t454-<level>`): classic near/overview 1.000/1.000; low 0.413/1.000; medium, high,
+  ultra 0.413/0.415; grain 0.0039 / 0.0022 / 0.0069 / 0.0070 (bound 0.02); 0 console errors.
+- **Unverified:** the cost of 24 taps (not separated from shared-GPU noise); the guard on deadcolony.

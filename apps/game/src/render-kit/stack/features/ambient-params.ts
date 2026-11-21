@@ -30,6 +30,12 @@ export type AmbientSetup = {
   };
   /** The static sun shadow (Shadow quality's `shadows.terrainHorizon`); `null` when the level has none. */
   readonly staticSun: boolean;
+  /**
+   * The view depth, metres, where the cascades end (`shadows.distance`): inside it the cascades carry every caster at
+   * their own resolution and the static term (one texel per half terrain square) fades out (T-450 fix wave: its texels
+   * drew a saw-tooth over the cascades' edges); `null` without cascades.
+   */
+  readonly staticSunNear: null | number;
 };
 
 /** A positive number parameter, or `null`. */
@@ -88,7 +94,8 @@ export const ambientSetupOf = (
     staticSun:
       params['shadows.terrainHorizon'] === true &&
       typeof params['shadows.cascades'] === 'number' &&
-      params['shadows.cascades'] > 0
+      params['shadows.cascades'] > 0,
+    staticSunNear: positive(params['shadows.distance'])
   };
 };
 
@@ -112,6 +119,10 @@ export const sameAo = (left: AmbientSetup['ao'], right: AmbientSetup['ao']) =>
 export const ambientLevers = defineLevers(
   'ambient',
   {
+    aoDirect: {
+      cite: "share of the AO micro-shadow on the sun term: `saturate( NoL / sqrt( 1 - ao ) )` (Filament `computeMicroShadowing`, after Chan 2018), so creases and a prop's base darken in sun as in shade (T-450 fix wave, T-458). 1: the full micro-shadow; 0: AO on the ambient only (T-458's first build)",
+      number: [1, 0, 1, 0.05]
+    },
     aoIntensity: {
       cite: 'screen-space AO strength: `pow( ao, intensity )` (ambient-occlusion.md "Parameters", SSAONode `intensity`, GTAONode `scale`). T-467 look value: 2 (was 1); the reference runs ASSAO at power 3 (capture-lighting-shadows-ao.md section 3)',
       number: [2, 0, 4, 0.05]
@@ -174,6 +185,7 @@ export const ambientLevers = defineLevers(
 
 /** The tuning record the `ambient` levers write in place. */
 export type AmbientTuning = {
+  aoDirect: number;
   aoIntensity: number;
   aoRadius: number;
   aoThickness: number;
@@ -189,21 +201,13 @@ export type AmbientTuning = {
   staticSunRays: number;
 };
 
-/** The source defaults (the levers' defaults). */
+/**
+ * The source defaults: the levers' own defaults, read from them (T-450 fix wave). A separate copy here had drifted:
+ * T-467 raised the `aoIntensity` lever to 2 and this record kept 1, so a page that never reset its levers drew AO at
+ * half the strength the levers report (the final validator's 1 % T-458 reading).
+ */
 export const DEFAULT_AMBIENT_TUNING: Readonly<AmbientTuning> = {
-  aoIntensity: 1,
-  aoRadius: 1,
-  aoThickness: 1,
-  cutouts: 'exclude',
-  groundAlbedo: 0.3,
-  intensity: 1,
-  skyBias: 0.05,
-  skyLift: 2,
-  skyRange: 64,
-  staticSunBias: 0.1,
-  staticSunDisc: 1,
-  staticSunFade: 4,
-  staticSunRays: 8
+  ...(ambientLevers.defaults as AmbientTuning)
 };
 
 /** Which part of the ambient a tuning key changes. */
@@ -213,6 +217,7 @@ export type TuningEffect = 'bvh' | 'live' | 'look' | 'sky-bake' | 'sun-bake';
 export const TUNING_EFFECT: Readonly<
   Record<keyof AmbientTuning, TuningEffect>
 > = {
+  aoDirect: 'live',
   aoIntensity: 'live',
   aoRadius: 'live',
   aoThickness: 'live',

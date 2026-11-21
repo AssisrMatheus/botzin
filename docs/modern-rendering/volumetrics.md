@@ -561,6 +561,29 @@ Beyond the shared oracles in [`frame.md`](frame.md):
    fog's luminance within 300 m of it during the envelope, and once the envelope ends the frame equals the frame
    before the flash within 1 LSB per channel ([`time-of-day-weather.md`](time-of-day-weather.md), "10. Oracles by level", oracle 14).
 
+### Fix wave (T-450, 2026-11-21)
+
+- **The volumetric shadow map was empty on every real map.** `volumetric-shadow.ts` wrote each caster's sun-axis
+  distance as the override material's `colorNode` and set `isShadowPassMaterial`; in such a pass three.js r187 replaces
+  the override's `colorNode` with the caster's own alpha, `vec4( 0, alpha )`, for every caster with a map or a colour
+  node (`Renderer.js:3960-3976`), so the textured terrain, statics and interiors stored 0, "no caster" (coverage 0 on
+  world_1 with 280 casters, `work/t-450/fix-a/w3-vol`; the slat scene's plain materials hid it). The distance is now the
+  material's `outputNode` (`NodeMaterial.js:547-549`), which keeps the caster's alpha test and mask: coverage 0.11 on the
+  same view (`w3-vol2`). This is why god rays did not read on real maps: forcing the map lit changed nothing there.
+- **The shaft medium** (`volumetrics.beamMedium`, `beamLobe`, `beamScatter`, `beamExtinction`): a density of its own
+  within the shadow map's reach, independent of the playfield haze (`airDensity`, cut to 0.0005 by T-467), scattering only
+  the sun through its own lobe where the map sees it, in the volume's inject and in the `medium` march. Its default is 0:
+  on the `sunward` pose (world_1, past the ribcage and skull, `work/t-450/fix-a/w3-sunward*`) values of 0.001 to 0.006
+  veiled the sun's side without a readable beam, so a look pass has to tune it with the map fix in place.
+- **The slat check's spread rule** fails at `medium`, `high` and `ultra` on this tree with the pre-T-467 air values too
+  (`airDensity` 0.0015, `airAmbient` 0.4: spread 4.81 against 4.39 all-lit, `w3-t462c`): the band (0.52 to 0.62 of the
+  height) lies on the far haze and the horizon, where the sheets under the slats add nothing that varies across the
+  columns; the look pass's medium is not the cause. Open.
+- **The fog scene's check at `high` and `ultra`** is back to the march's rules (4 levels per channel, the measured fog
+  growing with distance, no slice bracket), with the volume forced lit, the noise and both beam media off, and 120 settle
+  frames (0.95^120: 0.2 % of the state before the check; 60 left 4.6 %, 11 levels on swamp's high row). world_1 and swamp
+  pass at both levels; world_4 reads 7 and 8 levels off at its 420 m probes (`w3-fog-swamp3`).
+
 ## Covers
 
 - `apps/game/src/render-kit/stack/features/volumetrics/volumetric-params.ts` the setup per level, the levers, the slices, the CPU integrator and the inputs' shapes

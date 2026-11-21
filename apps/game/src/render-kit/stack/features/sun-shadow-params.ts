@@ -180,9 +180,10 @@ export const SHADOW_NEAR = 0.5;
  * along the ground by `1 / sin( elevation )`; a disc of one texel then leaves the shadow map's texel steps on the edge
  * as a saw-tooth of about 1 m. Two texels merge them into one ramp (measured on the `gi` scene's block shadow from above:
  * 1 and 1.3 texels toothed, 2 and 2.6 smooth, `work/t-450/fix-a/shadowgi-sweep-sheet.png`); the softness in metres
- * still rules wherever it spans more.
+ * still rules wherever it spans more. 2.5 since the T-450 fix wave: with GI on, 2 texels and 16 taps still left fine
+ * teeth on that view (`work/t-450/fix-a/w3-item4-taps-zoom.png`).
  */
-export const MIN_FILTER_TEXELS = 2;
+export const MIN_FILTER_TEXELS = 2.5;
 
 /**
  * One cascade's values from its square's side (`width`, metres), the map size and the tuning. The far plane covers the
