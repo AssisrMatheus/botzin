@@ -1049,8 +1049,12 @@ mod tests {
         let content: Value =
             serde_json::from_slice(&fs::read(root.join(crate::FIXTURE)).unwrap()).unwrap();
         let registry = content["bots"].as_object().unwrap();
-        assert_eq!(registry.len(), 10, "script:base/main.cs:672-682");
-        assert!(!bundles.contains_key("bots/bot07"));
+        assert_eq!(
+            registry.len(),
+            11,
+            "ten shipped rows and the Bot07 port extension"
+        );
+        assert_eq!(registry["Bot07Shape"]["shapePath"], "player/bot07/");
         for bot in registry.values() {
             let shape = bot["shapePath"].as_str().unwrap().trim_end_matches('/');
             let slug = shape.rsplit('/').next().unwrap();

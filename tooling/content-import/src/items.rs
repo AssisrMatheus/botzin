@@ -25,6 +25,8 @@ const PLAYER: &str = "base/server/player.cs";
 pub(crate) struct ItemRow {
     /// The arguments, unquoted.
     args: Vec<String>,
+    /// Shipped main script or the owner-authorized port item table.
+    source: &'static str,
     /// 1-based line of the call.
     line: usize,
 }
@@ -36,7 +38,7 @@ impl ItemRow {
             .get(index)
             .map(String::as_str)
             .ok_or_else(|| ImportError::BadValue {
-                path: MAIN.to_owned(),
+                path: self.source.to_owned(),
                 line: self.line,
                 expected: format!("registerItem argument {index}"),
             })
@@ -48,13 +50,13 @@ impl ItemRow {
             .arg(index)?
             .parse()
             .map_err(|_| ImportError::BadValue {
-                path: MAIN.to_owned(),
+                path: self.source.to_owned(),
                 line: self.line,
                 expected: format!("registerItem argument {index} to be a number"),
             })?;
         Ok(Found {
             value,
-            path: MAIN.to_owned(),
+            path: self.source.to_owned(),
             line: self.line,
         })
     }
@@ -63,7 +65,7 @@ impl ItemRow {
     fn text(&self, index: usize) -> Result<Found<String>, ImportError> {
         Ok(Found {
             value: self.arg(index)?.to_owned(),
-            path: MAIN.to_owned(),
+            path: self.source.to_owned(),
             line: self.line,
         })
     }
@@ -85,21 +87,46 @@ fn split_args(text: &str) -> Vec<String> {
     args
 }
 
-/// The original shop rows in registration order, retaining line numbers for provenance.
+/// Port-only shop data, shared with the release asset scanner.
+pub(crate) const EXTRA_BOTS: &str = "tooling/content-import/data/extra-bots.cs";
+
+/// Parse a shop table, retaining the source of each item field.
+fn table_rows<'a>(
+    text: &'a str,
+    source: &'static str,
+    first_line: usize,
+) -> impl Iterator<Item = ItemRow> + 'a {
+    text.lines().enumerate().filter_map(move |(offset, line)| {
+        let call = line.trim().strip_prefix("registerItem(")?;
+        Some(ItemRow {
+            args: split_args(call.trim_end_matches(';').trim_end_matches(')')),
+            source,
+            line: first_line + offset,
+        })
+    })
+}
+
+/// The shipped shop rows followed by playable port extensions missing from the source.
 pub(crate) fn shop_rows(main: &str) -> Result<Vec<ItemRow>, ImportError> {
     let scan = crate::script::Cursor::function(MAIN, main, "scanItems")?;
-    Ok(scan
-        .window()
-        .lines()
-        .enumerate()
-        .filter_map(|(offset, line)| {
-            let call = line.trim().strip_prefix("registerItem(")?;
-            Some(ItemRow {
-                args: split_args(call.trim_end_matches(';').trim_end_matches(')')),
-                line: scan.line() + offset,
-            })
-        })
-        .collect())
+    let mut rows: Vec<_> = table_rows(scan.window(), MAIN, scan.line()).collect();
+    for extra in table_rows(include_str!("../data/extra-bots.cs"), EXTRA_BOTS, 1) {
+        let class = extra.arg(2)?;
+        if rows
+            .iter()
+            .any(|r| r.arg(2).is_ok_and(|c| c.eq_ignore_ascii_case(class)))
+        {
+            continue;
+        }
+        let id = extra.arg(0)?;
+        if rows.iter().any(|r| r.arg(0).is_ok_and(|value| value == id)) {
+            return Err(ImportError::Inconsistent(format!(
+                "port item {class} conflicts with shipped item ID {id}"
+            )));
+        }
+        rows.push(extra);
+    }
+    Ok(rows)
 }
 
 /// The shop row for the named class.

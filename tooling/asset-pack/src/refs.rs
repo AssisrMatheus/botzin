@@ -177,6 +177,19 @@ impl Scripts {
                 }
             }
         }
+        // T-486: honor the same port extensions as content-import when their PlayerData exists.
+        for line in include_str!("../../content-import/data/extra-bots.cs").lines() {
+            let Some(call) = line.trim().strip_prefix("registerItem(") else {
+                continue;
+            };
+            let args = split_call_args(call.trim_end_matches(';').trim_end_matches(')'));
+            if let (Some(class), Some(directory)) = (args.get(2), args.get(17))
+                && self.datablock(class).is_some()
+                && seen.insert(class.to_ascii_lowercase())
+            {
+                out.push((class.clone(), Some(directory.clone())));
+            }
+        }
         out
     }
 

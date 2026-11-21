@@ -610,7 +610,7 @@ one `--dif` (a copy under `work/`) per interior chunk, in chunk order; each chun
 `base + diff` per byte, wrapping at 8 bits (`bin:0x5d6c10`), written as one lossless WebP atlas per instance
 (`<stem>_interior<k>_lm.webp`). Rule and evidence: `docs/research/world-lighting.md`, "Interior lighting (T-270)".
 
-Roots: the mission `world_1` (every property of every object), the MVP datablocks `Bot01Shape`, `SingleCannon`, `BoobyTrap`, `DoubleDamage`, `HealthPack`, the client's `new AudioProfile(AudioClockEnding)` (the 2D clock warning, `gui/timeout.ogg`, T-142), and (unless `--mvp` is passed) every `$ItemType::Weapon`, `$ItemType::Engineering` and `$ItemType::Bot` class registered in `base/main.cs` `scanItems()`. It follows
+Roots: the mission `world_1` (every property of every object), the MVP datablocks `Bot01Shape`, `SingleCannon`, `BoobyTrap`, `DoubleDamage`, `HealthPack`, the client's `new AudioProfile(AudioClockEnding)` (the 2D clock warning, `gui/timeout.ogg`, T-142), and (unless `--mvp` is passed) every `$ItemType::Weapon`, `$ItemType::Engineering` and `$ItemType::Bot` class registered in `base/main.cs` `scanItems()`, plus the port’s playable `Bot07Shape`. It follows
 datablock names, parents, the functions of a datablock's namespaces, and helper free functions called from a datablock's own namespace (such as `spawnTeleportEffect` -> `TeleportEffectData`), expands `~/`, `./` and `base/` paths the way the engine
 does (extension-less textures try `.jpg`, `.png`, `.gif`, `.bmp`; names match ignoring case), and adds the textures a `.ter` and a `.dml`
 name and the `.dsq` files a `TSShapeConstructor` names. `build` writes under `work/converted` (refused outside `work/`,

@@ -10,7 +10,7 @@ The content importer reads the selected shape's constructor, motion tracks and m
 The simulation uses its movement timing, attributes and animated mounts. The renderer loads the
 matching model and skin, with its own gesture order, footsteps, shadow bounds and water coverage.
 Each versioned bot bundle includes a match model, a lobby preview and ten audio dependencies.
-The separate Bot07 model converts successfully. The original shop leaves it unregistered.
+The port also makes Bot07 playable at the owner’s request. Select `?match&roster=Bot07Shape` in a G1 room.
 
 Five mixed-class matches on an RTX 3070 exercised all ten models, four bodies per match. The G2
 destruction check observed 34 pieces for G201, another 25 for G202, and zero after a restart.

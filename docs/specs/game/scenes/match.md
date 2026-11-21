@@ -180,6 +180,7 @@ item class names. The server keeps items of the room's generation as in `base/se
 
 The optional `roster=` takes one original PlayerData key for both clients, or two comma-separated
 keys in client order. For example, `?match&roster=Bot04Shape,Bot12Shape` pits Babyfat against Thinsmart.
+The port additionally accepts `Bot07Shape` in G1 rooms using its shipped player model and constructor.
 Each client uses its choice for both bots when `bots=2`, following `base/server/game.cs:675,689`.
 The simulation checks the selected definitions against the loaded content and room generation.
 

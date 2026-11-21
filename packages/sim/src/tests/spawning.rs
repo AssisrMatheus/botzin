@@ -400,3 +400,20 @@ fn match_setup_refuses_what_the_lobby_would() {
     bad_bot[0].bot_def = "Nope".to_owned();
     assert!(start_match(&content, &world, &config([1, 2]), &bad_bot).is_err());
 }
+
+/// T-486: selecting the extension through the normal seat setup keeps its authored `PlayerData` and rig.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn bot07_spawns_from_its_selected_class() {
+    let content = content();
+    let world = MissionAreaWorld::new(content.maps["world_1"].mission_area);
+    let mut clients = setups(&[1, 2]);
+    "Bot07Shape".clone_into(&mut clients[0].bot_def);
+    let (state, _) = start_match(&content, &world, &config([1, 2]), &clients).unwrap();
+    let selected = bot(&state, state.clients[0].bots[0]).unwrap();
+    assert_eq!(selected.def_id, "Bot07Shape");
+    let definition = &content.bots[&selected.def_id];
+    assert_eq!(definition.shape_path, "player/bot07/");
+    assert_ne!(definition.rig, content.bots["Bot01Shape"].rig);
+    assert!(definition.rig.is_some());
+}

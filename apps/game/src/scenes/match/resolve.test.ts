@@ -141,13 +141,13 @@ describe('resolveMatch: valid input', () => {
   });
 
   test('one roster choice equips both clients and two choices equip them separately', async () => {
-    for (const roster of [['Bot04Shape'], ['Bot04Shape', 'Bot12Shape']]) {
+    for (const roster of [['Bot07Shape'], ['Bot07Shape', 'Bot12Shape']]) {
       const data = await resolved(
         withPart({ setup: { ...PARAMS.setup, roster } })
       );
       expect(data.setup.clients.map(({ botDef }) => botDef)).toEqual([
-        'Bot04Shape',
-        roster[1] ?? 'Bot04Shape'
+        'Bot07Shape',
+        roster[1] ?? 'Bot07Shape'
       ]);
     }
   });

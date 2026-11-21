@@ -6,7 +6,7 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-21_
 
-T-486 recovered the ten registered bots and verified all five mixed-class pairings on the RTX 3070. [Playable bot roster](handoff/2026-11-21-playable-bot-presentation.md).
+T-486 recovered the ten registered bots and added Bot07 as an owner-requested G1 selection. All eleven models ran in mixed-class matches on the RTX 3070. [Playable bot roster](handoff/2026-11-21-playable-bot-presentation.md).
 
 T-485 completed the match keyboard map, camera and spectator controls, browser demos and shortcut editor. [Keyboard handoff](handoff/2026-11-21-match-keyboard.md).
 
