@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-21_
 
+T-483 passed independent validation for Modern bot entry spray and wet footfalls. See the [capture and handoff](handoff/2026-11-21-bot-water-particles.md).
+
 T-482 passed independent feature validation on the shoreline worktree. Repository lint and formatting remain open. See the [liquid rendering handoff](handoff/2026-11-21-shoreline-foam.md).
 
 | Goal                          | Status                                                                                                                                                                | Tasks                                    |

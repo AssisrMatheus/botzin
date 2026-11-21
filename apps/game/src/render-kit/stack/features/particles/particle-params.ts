@@ -185,6 +185,14 @@ export const particleLevers = defineLevers(
       cite: "lit particles: the sun's share against the ambient (an isotropic phase over a thin medium; look value, T-465)",
       number: [0.5, 0, 1, 0.05]
     },
+    playerImpactLift: {
+      cite: 'Modern player entry drop maximum extra ballistic lift in metres (T-483)',
+      number: [0.84, 0, 2, 0.02]
+    },
+    playerSprayScale: {
+      cite: 'Modern bot water contact silhouette scale relative to its authored particle quad (T-483)',
+      number: [1, 0.25, 1.5, 0.05]
+    },
     puddleCoverage: {
       cite: 'puddles: the share of flat ground under water, 0 to 1 (look value, T-465)',
       number: [0.35, 0, 1, 0.01]

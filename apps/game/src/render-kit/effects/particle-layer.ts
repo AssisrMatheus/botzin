@@ -57,6 +57,7 @@ import {
 } from 'three/webgpu';
 
 import type { EmissionClass } from '../stack/features/emissive/emissive-decisions.ts';
+import type { PlayerSprayShape } from '../stack/features/particles/player-spray.ts';
 
 import {
   emissionGainOf,
@@ -130,14 +131,15 @@ export const whiteTexture = () => {
 export const createParticleLayer = ({
   capacity,
   emission,
-  overdraw = 1,
   lazy = false,
   map,
   name,
   oriented,
+  overdraw = 1,
   renderOrder,
   rule,
   slots,
+  spray,
   useInverseAlpha
 }: {
   readonly capacity: number;
@@ -147,20 +149,21 @@ export const createParticleLayer = ({
    * is on. Nothing changes in Classic.
    */
   readonly emission?: EmissionClass;
+  /** A layer that is rarely used sleeps while it holds no particle: no advance, no record copy, until something emits (T-184). */
+  readonly lazy?: boolean;
+  readonly map: Texture;
+  readonly name: string;
+  readonly oriented: boolean;
   /**
    * The emitter's expected overdraw (T-463): how many of its particles stack on a pixel, from its datablocks (the square
    * root of the particle lifetime over the ejection period, 1 to 16). The emitted colour is divided by it, so a dense
    * emitter glows like a sparse one instead of summing to white.
    */
   readonly overdraw?: number;
-  /** A layer that is rarely used sleeps while it holds no particle: no advance, no record copy, until something emits (T-184). */
-  readonly lazy?: boolean;
-  readonly map: Texture;
-  readonly name: string;
-  readonly oriented: boolean;
   readonly renderOrder: number;
   readonly rule: LayerRule;
   readonly slots: number;
+  readonly spray?: PlayerSprayShape | undefined;
   readonly useInverseAlpha: boolean;
 }) => {
   const stride = oriented ? ORIENTED_RECORD_FLOATS : PARTICLE_RECORD_FLOATS;
@@ -212,6 +215,7 @@ export const createParticleLayer = ({
   );
   const sample = texture(map, uv());
 
+  let lift: Node<'float'> | undefined;
   if (oriented) {
     // The velocity in scene axes; a particle with none has no direction and is not drawn.
     const velocity = vec3(
@@ -219,6 +223,14 @@ export const createParticleLayer = ({
       records.element(offset.add(10)),
       records.element(offset.add(9)).negate()
     );
+    // Entry alpha decreases linearly with age. Vary the arc by the authored launch speed.
+    if (spray !== undefined && name === 'PlayerSplashEmitter') {
+      const remaining = records.element(offset.add(7));
+      lift = remaining
+        .mul(remaining.oneMinus())
+        .mul(4)
+        .mul(velocity.xz.length().mul(0.35).clamp(0.35, 1));
+    }
     const direction = normalize(velocity);
     const side = normalize(cross(center.sub(cameraPosition), direction));
     const width = select(
@@ -253,19 +265,25 @@ export const createParticleLayer = ({
   const modulated = sample.rgb.mul(tint.rgb);
   const linear = sRGBTransferEOTF(modulated) as Node<'vec3'>;
 
-  const drawnColour = useInverseAlpha ? linear : mix(linear, modulated, encodedAdditive);
+  const drawnColour = useInverseAlpha
+    ? linear
+    : mix(linear, modulated, encodedAdditive);
 
   // Modern (T-463, owner 2026-11-20): a weapon effect's smoke is drawn at `emissive.smokeSceneGain` of its colour, so
   // it stays darker than the fire; the uniform is 1 in every Classic mix, so Classic draws the datablock colour.
   material.colorNode = vec4(
-    emission === 'smoke' ? drawnColour.mul(emissionTuningNodes().smokeScene) : drawnColour,
+    emission === 'smoke'
+      ? drawnColour.mul(emissionTuningNodes().smokeScene)
+      : drawnColour,
     sample.a.mul(tint.a)
   );
   // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
   if (emission !== undefined) {
     markEmittedColour(
       material,
-      linear.mul(emissionGainOf(emission)).div(Math.min(16, Math.max(1, overdraw)))
+      linear
+        .mul(emissionGainOf(emission))
+        .div(Math.min(16, Math.max(1, overdraw)))
     );
   }
   material.transparent = true;
@@ -281,6 +299,11 @@ export const createParticleLayer = ({
     blend: useInverseAlpha ? 'inverse-alpha' : 'additive',
     /** The layer's live record count now. */
     count: () => geometry.instanceCount,
+    ...(spray === undefined
+      ? {}
+      : {
+          spray: { shape: spray, tint, ...(lift === undefined ? {} : { lift }) }
+        }),
     records: recordsBuffer,
     stride
   });

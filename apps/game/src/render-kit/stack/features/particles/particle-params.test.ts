@@ -2,15 +2,20 @@
 import { resolveSettings } from '@botzin/graphics-presets/resolve-settings';
 import { SettingsError } from '@botzin/graphics-presets/settings';
 import { describe, expect, mock, test } from 'bun:test';
-import { texture } from 'three/tsl';
+import { float, texture, vec3, vec4 } from 'three/tsl';
 import {
+  BufferGeometry,
   Color,
+  Mesh,
+  MeshBasicNodeMaterial,
   PerspectiveCamera,
   Scene,
+  StorageBufferAttribute,
   Texture,
   type WebGPURenderer
 } from 'three/webgpu';
 
+import { markModernParticle } from './particle-mark.ts';
 import {
   CLASSIC_PARTICLES,
   emberCount,
@@ -19,6 +24,7 @@ import {
   particleSetupOf
 } from './particle-params.ts';
 import { createParticles } from './particles.ts';
+import { playerSprayShape } from './player-spray.ts';
 
 /** The params of one Particle quality level over all-classic. */
 const paramsAt = (level: string) => {
@@ -142,4 +148,57 @@ test('snow and liquid rain build independent Ultra weather in the same scene', (
   expect(particles.ownedResources()).toBe(0);
   particles.dispose();
   depth.value.dispose();
+});
+
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+test('all Modern particle levels dress contact without spark pools and restore both Classic nodes', () => {
+  const scene = new Scene();
+  const material = new MeshBasicNodeMaterial();
+  const colour = vec4(1);
+  const position = vec3(0);
+  material.colorNode = colour;
+  material.positionNode = position;
+  const shape = playerSprayShape('PlayerSplashEmitter');
+  expect(playerSprayShape('WeaponSplashEmitter1')).toBeUndefined();
+  if (shape === undefined) throw new Error('entry shape missing');
+  markModernParticle(material, {
+    blend: 'additive',
+    /** No particles are required to build the material. */
+    count: () => 0,
+    records: new StorageBufferAttribute(new Float32Array(11), 1),
+    spray: { lift: float(0.5), shape, tint: colour },
+    stride: 11
+  });
+  const mesh = new Mesh(new BufferGeometry(), material);
+  scene.add(mesh);
+  const particles = createParticles({
+    /** Accepts the optional weather stage. */
+    addStage: () => undefined,
+    ambient: { color: new Color(), intensity: 1 },
+    camera: new PerspectiveCamera(),
+    inputs: {
+      /** Uses the no-prepass variant. */
+      get: () => undefined
+    },
+    /** Releases the weather stage. */
+    removeStage: () => undefined,
+    renderer: {} as WebGPURenderer,
+    scene,
+    /** This fixture has no ripple field. */
+    stamp: () => false,
+    sunColour: new Color()
+  });
+  for (const level of ['low', 'medium', 'high', 'ultra']) {
+    particles.set(particleSetupOf(paramsAt(level)));
+    expect(material.positionNode).not.toBe(position);
+    expect(material.colorNode).not.toBe(colour);
+    expect(particles.describe().embers).toBe(0);
+  }
+  particles.set(CLASSIC_PARTICLES);
+  expect(material.positionNode).toBe(position);
+  expect(material.colorNode).toBe(colour);
+  expect(particles.ownedResources()).toBe(0);
+  particles.dispose();
+  mesh.geometry.dispose();
+  material.dispose();
 });

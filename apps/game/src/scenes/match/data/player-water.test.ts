@@ -162,7 +162,7 @@ type Emission = {
 };
 
 /** A world over recording hooks, and a bot builder. */
-const setup = () => {
+const setup = (steppedSpray = false) => {
   const emissions: Emission[] = [];
   const splashes: Vector[] = [];
   let slot = 0;
@@ -188,6 +188,8 @@ const setup = () => {
         splashes.push([...point]);
       }
     },
+    /** Selects animated foot contact in this fixture. */
+    steppedSpray: () => steppedSpray,
     water
   });
 
@@ -399,4 +401,34 @@ describe('the bubbles and the foam (updateFroth)', () => {
     expect(bubble[0]?.point[0]).toBeCloseTo(X + 0.25, 9);
     expect(bubble[0]?.velocity[0]).toBeCloseTo(1 / 0.032, 6);
   });
+});
+
+// spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
+test('Modern wading places a short kick at each wet footfall, once across repeated frames', () => {
+  const { emissions, rules } = setup(true);
+  const at = SURFACE - 0.2;
+  const moving = bot([X, Y, at], [X, Y + 0.1, at]);
+  /** Advance the bot's actual run sequence to the supplied normalized position. */
+  const frame = (bodyPosition: number) => {
+    rules.update(
+      [{ ...moving, bodyPosition, bodySequence: 2 }],
+      { alpha: 1 },
+      16
+    );
+  };
+  frame(0);
+  frame(0.04); // right foot
+  frame(0.04);
+  frame(0.52); // between footfalls
+  frame(0.59); // left foot
+  const droplets = emissions.filter(
+    (e) => e.name === 'PlayerFoamDropletsEmitter' && e.ms > 0
+  );
+  expect(droplets.map((e) => e.point[0])).toEqual([X + 0.25, X - 0.25]);
+  expect(droplets.every((e) => e.point[2] === SURFACE)).toBe(true);
+  expect(droplets.map((e) => e.ms)).toEqual([35, 35]);
+  rules.clear();
+  emissions.length = 0;
+  frame(0);
+  expect(emissions).toHaveLength(0);
 });

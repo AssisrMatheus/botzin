@@ -63,6 +63,7 @@ import {
   particleTuning,
   RAIN_BOX
 } from './particle-params.ts';
+import { playerSprayColour } from './player-spray.ts';
 import { createRainComposite, createRainSplashes } from './rain.ts';
 import { weatherStageNode, weatherStageUniforms } from './weather-stage.ts';
 
@@ -147,7 +148,10 @@ const setIfChanged = (node: { value: number }, value: number) => {
   if (node.value !== value) node.value = value;
 };
 /** One re-dressed material's own nodes, put back at `classic`. */
-type Kept = { readonly colorNode: Node | null };
+type Kept = {
+  readonly colorNode: Node | null;
+  readonly positionNode: Node | null;
+};
 
 /** The ripple a raindrop stamps: radius and strength (look values, T-465). */
 const DROP_RIPPLE = { radius: 0.35, strength: 0.25 } as const;
@@ -210,6 +214,8 @@ export const createParticles = (context: ParticlesContext) => {
   const frameValues = new Vector4();
   const frameUniform = uniform(frameValues);
   const seconds = frameUniform.x;
+  const impactLift = uniform(particleTuning.playerImpactLift);
+  const playerSprayScale = uniform(particleTuning.playerSprayScale);
   const softDistance = uniform(1);
   const flashLift = frameUniform.y;
   const sunShare = uniform(particleTuning.litSunShare);
@@ -267,13 +273,37 @@ export const createParticles = (context: ParticlesContext) => {
   const dress = (material: Material, mark: ParticleMark) => {
     const nodeMaterial = material as Material & {
       colorNode: Node | null;
+      positionNode: Node | null;
     };
 
     if (nodeMaterial.colorNode === null) return;
     if (!kept.has(material))
-      kept.set(material, { colorNode: nodeMaterial.colorNode });
+      kept.set(material, {
+        colorNode: nodeMaterial.colorNode,
+        positionNode: nodeMaterial.positionNode
+      });
 
     const own = kept.get(material)?.colorNode as Node<'vec4'>;
+    if (mark.spray !== undefined) {
+      if (mark.spray.lift !== undefined && nodeMaterial.positionNode !== null) {
+        nodeMaterial.positionNode = (
+          nodeMaterial.positionNode as Node<'vec3'>
+        ).add(vec3(0, mark.spray.lift.mul(impactLift), 0));
+      }
+      const ink = playerSprayColour(
+        mark.spray.shape,
+        mark.spray.tint,
+        playerSprayScale,
+        relativeLight
+      );
+      // Shallow contact needs a centimetre-scale fade, including when the generic smoke fade spans metres.
+      nodeMaterial.colorNode =
+        depth !== undefined && setup.soft > 0
+          ? vec4(ink.rgb, ink.a.mul(softFade(depth).mul(16).min(1)))
+          : ink;
+      material.needsUpdate = true;
+      return;
+    }
     const rgb =
       setup.lit && mark.blend === 'inverse-alpha'
         ? own.rgb.mul(relativeLight)
@@ -338,9 +368,13 @@ export const createParticles = (context: ParticlesContext) => {
   /** Puts every material back, frees the sparks and the rain parts, and gives the scene its own rain. */
   const undress = () => {
     for (const [material, own] of kept) {
-      const nodeMaterial = material as Material & { colorNode: Node | null };
+      const nodeMaterial = material as Material & {
+        colorNode: Node | null;
+        positionNode: Node | null;
+      };
 
       nodeMaterial.colorNode = own.colorNode;
+      nodeMaterial.positionNode = own.positionNode;
       material.needsUpdate = true;
     }
 
@@ -684,6 +718,8 @@ export const createParticles = (context: ParticlesContext) => {
         fogGain = nextFog;
         setFogGain?.(nextFog);
       }
+      setIfChanged(impactLift, particleTuning.playerImpactLift);
+      setIfChanged(playerSprayScale, particleTuning.playerSprayScale);
       setIfChanged(softDistance, setup.soft * particleTuning.softDistance);
       setIfChanged(sunShare, particleTuning.litSunShare);
       setIfChanged(rainOpacity, particleTuning.rainOpacity);

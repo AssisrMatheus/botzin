@@ -1,10 +1,12 @@
+import type { Material, Node, StorageBufferAttribute } from 'three/webgpu';
+
 // How a particle layer marks its material for the Modern particle path (T-465): `userData.modernParticle`, which three's
 // material cache key ignores, so the mark changes nothing in Classic. The mark carries what the path reads: the blend
 // (inverse-alpha particles are lit, additive ones feed the bloom input and seed the extra GPU particles), the layer's
 // record buffer and stride (`particle-layer.ts`: centre at 0..2 in Torque axes, size at 3, tint at 4..7) and its live
 // count. Imports no three.js value, so the effects can depend on it without pulling the feature in.
 // spec: docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465
-import type { Material, StorageBufferAttribute } from 'three/webgpu';
+import type { PlayerSprayShape } from './player-spray.ts';
 
 /** What the Modern particle path reads of one layer. */
 export type ParticleMark = {
@@ -13,6 +15,12 @@ export type ParticleMark = {
   readonly count: () => number;
   /** The layer's record buffer (Torque axes). */
   readonly records: StorageBufferAttribute;
+  /** Authored player-water role and its untextured particle tint, before the Modern silhouette. */
+  readonly spray?: {
+    readonly lift?: Node<'float'>;
+    readonly shape: PlayerSprayShape;
+    readonly tint: Node<'vec4'>;
+  };
   /** Floats per record. */
   readonly stride: number;
 };

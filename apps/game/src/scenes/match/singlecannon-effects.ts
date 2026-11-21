@@ -30,6 +30,7 @@ import {
   Group,
   Mesh,
   MeshBasicNodeMaterial,
+  NormalBlending,
   type Object3D,
   PointLight,
   RepeatWrapping,
@@ -82,6 +83,8 @@ import {
   type WaterPlacement
 } from '../../render-kit/effects/water-volume.ts';
 import { particleEmissionOf } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
+import { liquidKindOf } from '../../render-kit/stack/features/liquids/liquid-params.ts';
+import { playerSprayShape } from '../../render-kit/stack/features/particles/player-spray.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { cameraTaste } from '../../renderer/camera-taste.ts';
 import {
@@ -191,12 +194,18 @@ type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
 const loadParticleTexture = (name: string) =>
   new TextureLoader().loadAsync(`/__dev/particles/${name}.webp`);
 
+type MatchWater = WaterPlacement & {
+  readonly liquidType?: string;
+  readonly surfaceTexture?: string;
+};
+
 /** Loads the effects: the Rust emitters, the textures and the three shapes; the failure is a value. */
 export const loadSingleCannonEffects = async ({
   additive,
   castRay,
   ktx,
   lighting,
+  modernParticles = () => false,
   wasm,
   water: waterBlock = WORLD_1_WATER
 }: {
@@ -213,9 +222,10 @@ export const loadSingleCannonEffects = async ({
   readonly castRay: RayCast;
   readonly ktx: KTX2Loader;
   readonly lighting: SceneLighting;
+  readonly modernParticles?: () => boolean;
   readonly wasm: MovieWasm;
   /** The map's `WaterBlock` placements (`map-environment.ts`, none on some maps); world_1's `River` by default. */
-  readonly water?: readonly WaterPlacement[] | WaterPlacement;
+  readonly water?: MatchWater | readonly MatchWater[];
 }) => {
   const names = Object.keys(LAYER_POOLS) as (keyof typeof LAYER_POOLS)[];
   const textureNames = [
@@ -288,21 +298,40 @@ export const loadSingleCannonEffects = async ({
   const additiveMeshes: Mesh[] = [];
   /** Whether the additive layers draw in the exact accumulation's scene. */
   let exactOn = false;
+  let sprayOn = false;
+  const sprayMeshes: ParticleLayer['mesh'][] = [];
 
   /** Moves the additive layers to the exact accumulation's layer or back to the scene pass's, and switches the composite. */
   const applyExact = (on: boolean) => {
-    if (additive === undefined || on === exactOn) {
+    const spray = plainWater && modernParticles();
+    if ((on && additive !== undefined) === exactOn && spray === sprayOn) {
       return;
     }
-    exactOn = on;
+    exactOn = on && additive !== undefined;
+    sprayOn = spray;
     for (const mesh of additiveMeshes) {
-      mesh.layers.set(on ? additive.layer : 0);
+      mesh.layers.set(on ? (additive?.layer ?? 0) : 0);
     }
-    additive.setEnabled(on);
+    // Water droplets need a coloured body and full-resolution coverage. The exact pass sums encoded light at half size.
+    for (const mesh of sprayMeshes) {
+      mesh.layers.set(spray || !on ? 0 : (additive?.layer ?? 0));
+      mesh.material.blending = spray ? NormalBlending : AdditiveBlending;
+      mesh.material.forceSinglePass = spray;
+    }
+    additive?.setEnabled(on);
   };
 
   group.name = 'singleCannonEffects';
 
+  const placements: readonly MatchWater[] =
+    'position' in waterBlock ? [waterBlock] : waterBlock;
+  // A layer shares one material across the mission. Preserve its original look on hazard or mixed maps.
+  const plainWater =
+    placements.length > 0 &&
+    placements.every(
+      (block) =>
+        liquidKindOf(block.liquidType ?? '', block.surfaceTexture) === 'water'
+    );
   for (const [order, name] of names.entries()) {
     const emitter = EMITTERS[name];
     const particle = PARTICLES[emitter.particles];
@@ -325,6 +354,7 @@ export const loadSingleCannonEffects = async ({
       return rule;
     }
 
+    const spray = plainWater ? playerSprayShape(name) : undefined;
     const layer = createParticleLayer({
       capacity: pool.cap,
       emission: particleEmissionOf(emitter.particles),
@@ -340,9 +370,11 @@ export const loadSingleCannonEffects = async ({
       renderOrder: 10 + order,
       rule,
       slots: pool.slots,
+      spray,
       useInverseAlpha: particle.useInverseAlpha
     });
 
+    if (spray !== undefined) sprayMeshes.push(layer.mesh);
     layers.set(name, layer);
     group.add(layer.mesh);
     if (!particle.useInverseAlpha) {
@@ -441,7 +473,27 @@ export const loadSingleCannonEffects = async ({
   const splashes = createSplashes({
     block: SPLASH,
     hooks: {
-      begin,
+      /** Emit the short Modern entry fan once, in the same slots and cones as the original streams. */
+      begin: (name, point) => {
+        const layer = layerOf(name);
+        const slot = layer?.begin() ?? -1;
+        if (sprayOn && layer !== undefined) {
+          const duration =
+            name === 'PlayerSplashEmitter'
+              ? 14
+              : name === 'PlayerSplashMistEmitter'
+                ? 35
+                : 0;
+          if (duration > 0) {
+            if (effectsParams.particles) {
+              layer.wake();
+              layer.rule.emit(slot, point, UP, ZERO, duration);
+            }
+            return -1;
+          }
+        }
+        return slot;
+      },
       /** Emits at the splash point along +z. */
       emit: (name, slot, point, ms) => {
         const layer = layerOf(name);
@@ -527,6 +579,8 @@ export const loadSingleCannonEffects = async ({
         starts.queuePlayerSplash(point);
       }
     },
+    /** Use the animated foot contacts only with the Modern surface materials. */
+    steppedSpray: () => sprayOn,
     water
   });
 
@@ -1127,7 +1181,11 @@ export const loadSingleCannonEffects = async ({
       // (two passes, it is transparent and double-sided) for an instance count of 0. `warm` shows every layer once.
       layer.mesh.visible = effectsParams.particles && drawn > 0;
 
-      if (additiveMeshes.includes(layer.mesh)) {
+      if (
+        exactOn &&
+        additive !== undefined &&
+        layer.mesh.layers.isEnabled(additive.layer)
+      ) {
         additiveAlive += drawn;
       }
     }

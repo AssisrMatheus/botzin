@@ -21,6 +21,7 @@ import type { Vector } from '../../render-kit/effects/effect-blocks.ts';
 import type { WaterVolume } from '../../render-kit/effects/water-volume.ts';
 
 import { hypot3 } from '../../render-kit/effects/hypot.ts';
+import { createFootstepTracker, type Foot } from './audio/footsteps.ts';
 
 /**
  * `PlayerData` of `DefaultShape` (`script:base/server/player.cs:581`; every `BotNNShape` inherits it): the water fields.
@@ -123,11 +124,14 @@ type BotWater = {
 /** The rules for every bot. */
 export const createPlayerWater = ({
   hooks,
+  steppedSpray,
   water
 }: {
   readonly hooks: PlayerWaterHooks;
+  readonly steppedSpray?: () => boolean;
   readonly water: WaterVolume;
 }) => {
+  const steps = createFootstepTracker();
   const bots = new Map<number, BotWater>();
   /** The same states in insertion order (the order a `Map` walks), so a frame walks them by index, no iterator. */
   const botList: BotWater[] = [];
@@ -175,7 +179,10 @@ export const createPlayerWater = ({
     height: number,
     speed: number,
     dt: number,
-    ms: number
+    ms: number,
+    stepped: boolean,
+    foot: Foot | undefined,
+    yaw: number
   ) => {
     state.bubbleTime += dt;
 
@@ -199,6 +206,27 @@ export const createPlayerWater = ({
       return;
     }
 
+    if (stepped) {
+      // A surface-straddling footfall plants a small kick at its decal offset (DefaultShape, player.cs:632).
+      // Seed the slot at the new foot before emitting so it never connects two steps across the stride.
+      if (
+        foot !== undefined &&
+        speed >= PLAYER_WATER.splashVelEpsilon &&
+        state.bubbleTime >= PLAYER_WATER.bubbleEmitTime
+      ) {
+        const side = foot === 'left' ? -0.25 : 0.25;
+        point[0] += Math.cos(yaw) * side;
+        point[1] += Math.sin(yaw) * side;
+        for (let index = 0; index < BUBBLE; index += 1) {
+          const name = names[index] ?? '';
+          const slot = slotOf(state, index);
+          hooks.emit(name, slot, point, velocity, 0);
+          hooks.emit(name, slot, point, velocity, 35);
+        }
+      }
+      state.seeded = false;
+      return;
+    }
     const rate = Math.trunc(
       (speed < PLAYER_WATER.splashVelEpsilon ? 0 : speed) *
         PLAYER_WATER.splashFreqMod *
@@ -235,6 +263,7 @@ export const createPlayerWater = ({
       return;
     }
 
+    const stepped = steppedSpray?.() === true;
     for (
       let knownAt = 0, knownCount = botList.length;
       knownAt < knownCount;
@@ -301,7 +330,17 @@ export const createPlayerWater = ({
       here[2] = current[2];
 
       updateSplash(state, here, speed);
-      updateFroth(state, here, height, speed, ms / 1000, ms);
+      updateFroth(
+        state,
+        here,
+        height,
+        speed,
+        ms / 1000,
+        ms,
+        stepped,
+        stepped ? steps.step(entity) : undefined,
+        entity.curr.yaw
+      );
       state.lastPosition[0] = here[0];
       state.lastPosition[1] = here[1];
       state.lastPosition[2] = here[2];
@@ -328,11 +367,13 @@ export const createPlayerWater = ({
       }
     }
     botList.length = kept;
+    steps.endTick();
   };
 
   return {
     /** Forgets every bot (a match restart). */
     clear: () => {
+      steps.clear();
       bots.clear();
       botList.length = 0;
     },

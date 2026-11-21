@@ -38,7 +38,7 @@ const GRAVITY = 9.8;
 
 /** What the splash asks of its emitters: `emitParticles(pos, pos, (0, 0, 1), (0, 0, 0), ms)`. */
 export type SplashHooks = {
-  readonly begin: (emitter: string) => number;
+  readonly begin: (emitter: string, point: Vector) => number;
   readonly emit: (
     emitter: string,
     slot: number,
@@ -253,7 +253,10 @@ export const createSplashes = ({
     }
     splash.emitterSlots.length = data.emitters.length;
     for (let index = 0; index < data.emitters.length; index += 1) {
-      splash.emitterSlots[index] = hooks.begin(data.emitters[index] ?? '');
+      splash.emitterSlots[index] = hooks.begin(
+        data.emitters[index] ?? '',
+        position
+      );
     }
 
     return true;

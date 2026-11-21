@@ -480,6 +480,9 @@ export const composeMatch = async (
       castRay: rayCast,
       ktx,
       lighting,
+      /** Per-setting quality also covers custom mixes and every apply-to-all Modern level. */
+      modernParticles: () =>
+        matchWorld.graphics.get('particleQuality') !== 'classic',
       wasm: sceneObjects.wasm,
       water: mapEnvironment.waters
     })
