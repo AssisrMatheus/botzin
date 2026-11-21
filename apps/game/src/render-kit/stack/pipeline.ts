@@ -22,8 +22,11 @@ import {
 } from 'three/webgpu';
 
 import type { BloomParams } from './features/bloom.ts';
+import type { LiquidSetup } from './features/liquids/liquid-params.ts';
+import type { VolumetricsSetup } from './features/volumetrics/volumetric-params.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
+import type { LayerFogUniforms } from './world-fog-layers-node.ts';
 
 import {
   createDynamicResolution,
@@ -56,10 +59,8 @@ import {
   createMotionBlurStage,
   type LensStage
 } from './features/lens.ts';
-import { createModernOutput } from './features/output-transform.ts';
-import type { LiquidSetup } from './features/liquids/liquid-params.ts';
-
 import { createLiquids } from './features/liquids/liquids.ts';
+import { createModernOutput } from './features/output-transform.ts';
 import { prePassFeature } from './features/pre-pass.ts';
 import {
   type ReflectionSetup,
@@ -80,6 +81,7 @@ import {
   type SunShadowParams
 } from './features/sun-shadow-params.ts';
 import { createSunShadows, type SunShadows } from './features/sun-shadows.ts';
+import { createVolumetrics } from './features/volumetrics/volumetrics.ts';
 import {
   CLASSIC_FRAME,
   createFrameInputs,
@@ -130,12 +132,15 @@ const TONE_MAPPING_NAMES = [
 /** Creates the match pipeline over the renderer, the scene and the camera. */
 export const createPipeline = ({
   camera,
+  fogUniforms,
   lighting,
   preset,
   renderer,
   scene
 }: {
   readonly camera: Camera;
+  /** The Modern fog's layer uniforms, which the volumetrics read (T-462); none: no volumetrics are built. */
+  readonly fogUniforms?: LayerFogUniforms;
   readonly lighting: SceneLighting;
   readonly preset: {
     readonly features: { readonly bloom?: BloomParams };
@@ -241,6 +246,36 @@ export const createPipeline = ({
   // The Modern liquids (T-461): nothing in Classic; a level's instance is retired like any feature.
   const liquids = createLiquids(
     { camera, inputs, renderer, sun: lighting.sun },
+    (old) => {
+      retired.push(old);
+    }
+  );
+  // The Modern volumetrics (T-462): the volumetric shadow map, the shafts stage and the fog volume; nothing in Classic.
+  const volumetrics = createVolumetrics(
+    {
+      /** Adds the shafts stage and rebuilds the graph. */
+      addStage: (stage) => {
+        const failure = stages.add(stage);
+
+        if (failure === undefined) rebuild();
+
+        return failure;
+      },
+      camera,
+      /** The fog's layer uniforms. */
+      fog: () => fogUniforms,
+      /** Drops a stage and rebuilds the graph. */
+      removeStage: (id) => {
+        const failure = stages.remove(id);
+
+        if (failure === undefined) rebuild();
+
+        return failure;
+      },
+      renderer,
+      scene,
+      sun: lighting.sun
+    },
     (old) => {
       retired.push(old);
     }
@@ -514,6 +549,8 @@ export const createPipeline = ({
       ...(reflections.active() ? { reflections: reflections.describe() } : {}),
       // Only listed while built, so the Classic description is unchanged (T-461).
       ...(liquids.active() ? { liquids: liquids.describe() } : {}),
+      // Only listed while built, so the Classic description is unchanged (T-462).
+      ...(volumetrics.active() ? { volumetrics: volumetrics.describe() } : {}),
       // Only listed while built, so the Classic description is unchanged (T-458).
       ...(ambient.describe().model === null
         ? {}
@@ -531,6 +568,7 @@ export const createPipeline = ({
     dispose: () => {
       reflections.dispose();
       liquids.dispose();
+      volumetrics.dispose();
       pipeline.dispose();
       ambient.dispose();
       for (const old of retired) old.dispose();
@@ -552,6 +590,16 @@ export const createPipeline = ({
     frameInputs: inputs,
     /** The frame setup built now. */
     frameSetup: () => frame,
+    /**
+     * The liquids feature (T-461): a scene attaches its water, acid and lava blocks (`attach`, returns the detach);
+     * `stamp` adds a ripple from a presentation event; `describe` reads the level built now.
+     */
+    liquids: {
+      attach: liquids.attach,
+      cascades: liquids.cascades,
+      describe: liquids.describe,
+      stamp: liquids.stamp
+    },
     /** Draws the frame: the scene pass, the enabled stages, the output transform. Into the current render target. */
     /** The overlay layers the output stage composites (`overlay-layers.ts`). */
     overlays,
@@ -575,6 +623,9 @@ export const createPipeline = ({
         ? { reflections: reflections.ownedResources() }
         : {}),
       ...(liquids.active() ? { liquids: liquids.ownedResources() } : {}),
+      ...(volumetrics.active()
+        ? { volumetrics: volumetrics.ownedResources() }
+        : {}),
       ...(ambient.ownedResources() === 0
         ? {}
         : { ambient: ambient.ownedResources() }),
@@ -596,16 +647,6 @@ export const createPipeline = ({
       describe: reflections.describe,
       /** The live `reflections` tuning the built level reads (the levers write the same record). */
       tuning: () => reflectionTuning
-    },
-    /**
-     * The liquids feature (T-461): a scene attaches its water, acid and lava blocks (`attach`, returns the detach);
-     * `stamp` adds a ripple from a presentation event; `describe` reads the level built now.
-     */
-    liquids: {
-      attach: liquids.attach,
-      cascades: liquids.cascades,
-      describe: liquids.describe,
-      stamp: liquids.stamp
     },
     /** Drops a `lighting` contribution and rebuilds the graph; an unknown id is an error. */
     removeLighting: (id: string) => {
@@ -642,6 +683,8 @@ export const createPipeline = ({
       ambient.frame();
       // The liquids' compute jobs (T-461): the FFT cascades and the ripple steps, before the scene pass reads them.
       liquids.frame();
+      // The volumetrics (T-462): the volumetric shadow map when due, then the fog volume's inject and integrate.
+      volumetrics.frame();
       // The contact shadow pass draws here, before the scene pass and never nested in it (T-454 attempt 2).
       sunShadows?.beforeFrame(renderer);
       // A frame that throws inside a pass skips that pass's restore of the render target; without this every later
@@ -651,7 +694,8 @@ export const createPipeline = ({
       try {
         pipeline.render();
       } finally {
-        if (renderer.getRenderTarget() !== target) renderer.setRenderTarget(target);
+        if (renderer.getRenderTarget() !== target)
+          renderer.setRenderTarget(target);
       }
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {
@@ -705,6 +749,8 @@ export const createPipeline = ({
         inputs.set('skySH', clouds.skySh);
       }
 
+      // The volumetrics' sun visibility takes the new cloud shadow (T-462): their passes rebuild, not their volumes.
+      volumetrics.setCloudShadow(clouds?.shadowAt);
       applyLighting();
       rebuild();
 
@@ -964,6 +1010,13 @@ export const createPipeline = ({
       return undefined;
     },
     /**
+     * Builds the liquids of a resolved Liquid quality level (T-461) at a frame boundary, after `setFrame` (the refraction
+     * reads its pre-pass depth when one is built): Classic sets no hook, any change builds the new level and retires the
+     * old after a frame.
+     */
+    // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+    setLiquids: (next: LiquidSetup) => liquids.set(next),
+    /**
      * Dev inspector only: changes the `output` stage's tone mapping and output colour space, and rebuilds the graph.
      * ADR 0015 fixes the shipped values (identity, sRGB); this is how a look change is tried before its own ADR.
      */
@@ -982,13 +1035,6 @@ export const createPipeline = ({
      */
     // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
     setReflections: (next: ReflectionSetup) => reflections.set(next),
-    /**
-     * Builds the liquids of a resolved Liquid quality level (T-461) at a frame boundary, after `setFrame` (the refraction
-     * reads its pre-pass depth when one is built): Classic sets no hook, any change builds the new level and retires the
-     * old after a frame.
-     */
-    // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
-    setLiquids: (next: LiquidSetup) => liquids.set(next),
     /**
      * Applies a resolved setup's resolve and render scale (T-456) at a frame boundary: the scene pass's samples (in place,
      * with the additive pass that shares its depth), the `resolve` stage when its graph changes (the old one freed after
@@ -1144,10 +1190,25 @@ export const createPipeline = ({
         rebuild();
       }
     },
+    /** Builds the volumetrics a resolved Volumetrics level asks for (T-462, `volumetricsSetupOf`). */
+    setVolumetrics: (next: VolumetricsSetup) => volumetrics.set(next),
     /** Development and debug builds (`shadows` levers): the sun shadow's live tuning, applied by `setShadowTuning`. */
     shadowTuning: (): Readonly<ShadowTuning> => shadowTuning,
     /** The record the scene writes each frame before `render`: the render clock and the gameplay wind (T-460). */
-    skyFrame
+    skyFrame,
+    /**
+     * The volumetrics (T-462): the fog volume the fog reads, and the inputs other phases drive (lightning flashes,
+     * local-light in-scatter sources, local fog volumes).
+     */
+    volumetrics: {
+      describe: volumetrics.describe,
+      setFlashes: volumetrics.setFlashes,
+      setLamps: volumetrics.setLamps,
+      setLocalVolumes: volumetrics.setLocalVolumes,
+      setup: volumetrics.setup,
+      shadowCoverage: volumetrics.shadowCoverage,
+      volume: volumetrics.volume
+    }
   };
 };
 

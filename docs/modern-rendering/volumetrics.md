@@ -1,6 +1,8 @@
 # Volumetrics: the fog volume and light shafts
 
-> **Status:** Planned
+> **Status:** Built (T-462): the screen-march shafts at Volumetrics `medium`, the froxel fog volume at `high` and
+> `ultra`, the volumetric shadow map, and the inputs for local fog volumes, placed lamps and lightning. See
+> ["Volumetrics as built (T-462)"](#volumetrics-as-built-t-462).
 
 Fog that is lit and shadowed by the sun, so that shafts of light cross the air between trees and the shadowed side
 of a hill holds darker haze, and the light shafts themselves. The analytic fog every tier has is on
@@ -363,6 +365,101 @@ export const createFogVolume = (
 `sunDirection` uniforms are the feature's helpers, described above and in [`fog.md`](fog.md). The history adds one
 volume, a reprojected filtered read in `integrate`, and a swap.
 
+## Volumetrics as built (T-462)
+
+Where the build differs from the plan above, this section is the record. Code: `apps/game/src/render-kit/stack/
+features/volumetrics/`; wiring in `pipeline.ts` (`setVolumetrics`, `volumetrics`), `graphics-settings.ts` (step
+`volumetrics`, after `clouds`, before `fog`) and `render-stack.ts` (`setFog` hands the fog the built volume).
+
+- **What each level builds** (`volumetricsSetupOf`, `quality-tiers.md` "Volumetrics"). `classic` and `low`: nothing.
+  `medium`: the volumetric shadow map (512) and the shafts stage. `high`/`ultra`: the shadow map (1024) and the fog
+  volume (96 x 54 x 64, history 0.9; 160 x 90 x 128, history 0.95, placed lamps on). The resolver's
+  `shafts-need-shadows` rule turns both off with Shadow quality `classic`. `fog.volumeNoise` (ultra) is not built and
+  `describe().notBuilt` says so.
+- **The volumetric shadow map** (`volumetric-shadow.ts`) is a plain pass, not a second `DirectionalLight` (any light
+  in the scene joins every material's lights node): three's caster filter (`object.castShadow`, as r187
+  `ShadowBaseNode.js` `_getShadowRenderObjectFunction`) and an override material that writes each caster's distance
+  along the sun axis, plus 10 000 m, into a float red target cleared to 0 ("no caster"). A point is lit when the stored
+  distance is below its own plus 0.3 m. Metres compare exactly and need no depth convention; a depth texture read with
+  `textureLoad` was tried first and gave the same results, so it was not the cause of attempt 1's lattice (below). An
+  orthographic box of `volumetrics.shadowRange` (150 m) half size, centred on the camera snapped to an eighth of it, at
+  2 000 m along the sun; it re-renders when the snapped centre or the sun moves and every `volumetrics.shadowInterval`
+  (4) frames for moving casters, at the top level before the scene pass. The doc's `HYPOTHESIS` about a zero-intensity
+  light is therefore not needed.
+- **Shafts at `medium`** (`light-shafts.ts`) are their own march, not r187 `GodraysNode` (it reads
+  `light.shadow.map` and `lightShadowMatrix( light )`, which only a shadow-casting scene light has). A mask at
+  `shafts.scale` of the frame (an `RTTNode`, so it draws once per animation frame) marches each pixel's ray to the
+  scene depth, clipped to `volumetrics.shaftRange` (200 m), in `shafts.steps` jittered steps (interleaved gradient
+  noise plus the golden ratio per frame) and stores two weights: the lit in-scatter and the shadowed in-scatter (each
+  step's extinction times the transmittance before it). The composite, after the resolve in the `resolve` slot (order
+  0.5, before depth of field), blurs both with five taps, **subtracts** the shadowed weight times what a shadowed fog
+  cell loses (`1 - shadowAmbient` of the first layer's ambient and `shadowStrength` of its sun lobe, the volume's own
+  rule below) and adds `min( 1 - exp( -shaftDensity x lit ), shaftMaxDensity )` of the sun's colour through the first
+  layer's phase (normalised to 1 at isotropy). The subtraction is the change from the plan: the analytic fog under the
+  stage is lit everywhere, and in a bright haze an additive shaft is lost in the tone curve while the shadowed side
+  reads at once.
+- **The fog volume** (`fog-volume.ts`) follows "Structure" with these differences:
+  - Slices are cubic in **distance from the camera** along each cell's centre ray, not view depth: a sky fragment
+    (distance `R`) then reads the last slice exactly, and the screen edge needs no extra slices.
+  - The **history is in the in-scatter volume**, as Hillaire's and Wronski's: inject blends `( S, sigma )` with last
+    frame's value at the cell's point reprojected into last frame's camera (one filtered read), weight 0 on a camera
+    cut (a move over 20 m or a turn past cos 0.9) and outside last frame's frustum. Two in-scatter volumes swap per
+    frame (two pairs of passes, so no texture is rebound); integrate always writes the one integrated volume the
+    materials read. Three volumes in all, 8 MB at `high` and 44 MB at `ultra` (half-float RGBA).
+  - Each cell stores in-scatter per unit extinction times extinction (`S = sigma x colour`) and `sigma`; integrate
+    takes `colour = S / sigma`, so `L += T x colour x ( 1 - e^-d )` is Hillaire's exact form and stays finite at
+    `sigma -> 0`. `integrateColumn` (`volumetric-params.ts`) is the same sum on the CPU, pinned by oracle 1.
+  - Inject evaluates the fog's own layer slots (the uniforms the per-fragment evaluators read, `world-fog-layers-node.ts`
+    `heightsNode( slot, eyeY )` with the volume's camera, never three's `cameraPosition` in compute) at the jittered
+    cell point. Sun visibility is the volumetric shadow map times the cloud shadow (T-460 `clouds.shadowAt`, the ground's
+    function at any point). A cell's colour is the per-fragment colour when lit (fog.md "Sun", the zero-mean lobe);
+    shadowed, its ambient keeps `volumetrics.shadowAmbient` (0.6) of itself and it loses `volumetrics.shadowStrength`
+    (3) of its sun lobe. Both are look values: at the seeded sun weight of 0.25 a physical lobe alone does not show a
+    shaft, and the doc's own aim is that "the shadowed side of a hill holds darker haze".
+  - The ambient is each layer's ambient (the mission's anchored fog colour, scaled by the sky state's tint through the
+    sky-to-fog hook, T-460), not the sky SH: the volume keeps the per-fragment fog's colour where nothing shadows it.
+- **Applying it** (`world-fog-layers-node.ts`, evaluator `volume`). The scene fog node reads the integrated volume with
+  one filtered `texture3D` at the fragment's projection in the volume's camera (`lookup`), so opaque and transparent
+  draws (water, particles, the sky's bans) take it alike with their blend forms. A point outside that frustum (another
+  camera's render: a cube face, a mirror) takes the closed form instead, a dynamic branch. A pixel beyond `R` reads the
+  last slice (the far plane is at the visible distance, so none is drawn). With no volume built (a device without
+  compute), the fog feature draws the march and reports the fallback.
+- **Underwater.** The underwater switch rewrites the same layer slots (`world-fog-modern.ts`), so the volume injects
+  the underwater medium with no code of its own, shadowed by the same map (the rays under walls and bridges).
+  `HYPOTHESIS` until a frame shows it: no feature scene puts the camera under water with the volume on yet.
+- **Inputs other phases drive** (`pipeline.volumetrics`): `setLamps` takes placed lamps in the shape of T-463's
+  `StaticEmitter` (scene-axes position, colour, intensity, cutoff), at most 16, injected only at `ultra`, unshadowed,
+  r187's windowed falloff (`getDistanceAttenuation`, decay 2) and a Henyey-Greenstein lobe of `g` 0.3, weighted by the
+  cell's extinction; at merge `setLamps( localLights.statics() )` wires them. `setFlashes` takes at most four lightning
+  flashes (position, intensity with the envelope applied, colour, half-light radius): integrate adds their isotropic
+  in-scatter after the history, so the frame after a flash equals a no-flash frame (T-465 drives it). `setLocalVolumes`
+  takes at most four boxes or ellipsoids of extra extinction with a soft edge, on their owner's clock (no map defines
+  one yet; the plan names explosion smoke and mist over water as later content).
+- **Levers** (the `volumetrics` group, `volumetric-params.ts`): `shaftDensity` 0.35, `shaftMaxDensity` 0.5, `shaftRange`
+  200, `shadowRange` 150, `shadowInterval` 4, `shadowStrength` 3, `shadowAmbient` 0.6, `range` 0 (the map's fog range),
+  `jitter` on, and the debug `forceLit` (the map reads all-lit, oracle 3) and `view` (1 the shafts' two weights, 2 the
+  visibility at the scene depth, 3 the map over the frame, 4 whether a caster covers the scene point's texel).
+- **Attempt 1's lattice.** The first map (2.5 m slots, 250 m half size at 512 texels) showed the ground's visibility as
+  a lattice of rectangles: a 2.5 m slot seen obliquely is about one texel wide and rasterises as dashes. The default
+  half size is now 150 m (0.6 m a texel at 512, 0.3 m at 1024); detail finer than about two texels does not shaft.
+
+### Measured (T-462)
+
+The `volumetrics` feature scene at 2560x1440 on the host (RTX 3070, `nvidia/ampere`), pose `under`, Shadow quality
+`medium`, lever `fog.distanceScale` 0.3 (world_1), 240 frames, Inspector GPU p50 per pass
+(`work/t-462/run10/feature-volumetrics/perf.<level>.json` in the `modern-volumetrics` worktree):
+
+| Volumetrics | Frame p50 | Scene pass | Inject   | Integrate | Shaft mask | Shadow map (per render, cadence) | Over `low` |
+| ----------- | --------- | ---------- | -------- | --------- | ---------- | -------------------------------- | ---------- |
+| `low`       | 0.407 ms  | 0.287 ms   | —        | —         | —          | —                                | —          |
+| `medium`    | 0.659 ms  | 0.435 ms   | —        | —         | 0.069 ms   | 0.009 ms, 1 frame in 6           | +0.25 ms   |
+| `high`      | 0.462 ms  | 0.280 ms   | 0.031 ms | 0.026 ms  | —          | 0.011 ms, 1 in 4                 | +0.06 ms   |
+| `ultra`     | 1.107 ms  | 0.474 ms   | 0.260 ms | 0.122 ms  | —          | 0.021 ms, 1 in 3                 | +0.70 ms   |
+
+`medium`'s scene pass carries the 12-step fog march (+0.15 ms, T-455); `high` replaces it with one volume read, so it
+costs less than `medium`. Every level is inside the plan's shares (0.2 ms on `medium` at 1080p, 0.7 ms on `high`, 1.5 ms
+on `ultra`). The feature scene has a few casters; on a map the shadow map's re-render grows with the casters.
+
 ## Underwater shafts
 
 When the camera is underwater ([`fog.md`](fog.md), "Underwater"), the reference's shafts are the same mechanism: the
@@ -438,3 +535,12 @@ Beyond the shared oracles in [`frame.md`](frame.md):
 6. **Lightning in the fog, no trail.** A strike forced at a fixed point (T-203's debug lever, manual clock) raises the
    fog's luminance within 300 m of it during the envelope, and once the envelope ends the frame equals the frame
    before the flash within 1 LSB per channel ([`time-of-day-weather.md`](time-of-day-weather.md), "10. Oracles by level", oracle 14).
+
+## Covers
+
+- `apps/game/src/render-kit/stack/features/volumetrics/volumetric-params.ts` the setup per level, the levers, the slices, the CPU integrator and the inputs' shapes
+- `apps/game/src/render-kit/stack/features/volumetrics/volumetric-shadow.ts` the volumetric shadow map
+- `apps/game/src/render-kit/stack/features/volumetrics/fog-volume.ts` the froxel fog volume: inject, history, integrate, lookup
+- `apps/game/src/render-kit/stack/features/volumetrics/light-shafts.ts` the screen-march shafts stage
+- `apps/game/src/render-kit/stack/features/volumetrics/volumetrics.ts` what a level builds, and the inputs other phases drive
+- `apps/game/src/scenes/match/validation/features/volumetrics.ts` the volumetrics feature scene and its frame check

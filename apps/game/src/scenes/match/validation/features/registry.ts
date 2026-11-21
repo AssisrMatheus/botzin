@@ -84,7 +84,9 @@ export const featureModules = {
   /** A bot, a tall column and an alpha-tested screen on a mounded ground under a low sun (the sun shadow phase, T-454). */
   shadows: () => import('./shadows.ts'),
   /** Open sky over a flat ground and a tall column under the map's sun (the Modern sky and clouds phase, T-460). */
-  sky: () => import('./sky.ts')
+  sky: () => import('./sky.ts'),
+  /** A slatted roof over a plane: sheets of sunlight through the slots in the fog (the volumetrics phase, T-462). */
+  volumetrics: () => import('./volumetrics.ts')
 } satisfies Record<string, () => Promise<FeatureModule>>;
 
 /** Whether `name` is a registered feature (a name read from a URL is untrusted). */

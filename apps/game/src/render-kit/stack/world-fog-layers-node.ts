@@ -12,6 +12,7 @@ import {
   exp,
   float,
   Fn,
+  If,
   int,
   Loop,
   max,
@@ -104,11 +105,24 @@ const createSlot = () => ({
 /** The sun light the in-scatter follows: a three.js `DirectionalLight`'s colour and position (toward the sun). */
 export type FogSunLight = Readonly<{ color: Color; position: Vector3 }>;
 
-/** The evaluator a node is built for. */
-export type LayerEvaluator = 'closed-form' | 'march';
+/**
+ * The fog volume's per-fragment read (T-462, `fog-volume.ts` `lookup`): the transmittance and in-scatter to a world point
+ * at a distance from the volume's camera, and whether the point is inside the volume's frustum.
+ */
+export type FogVolumeLookup = (
+  point: Node<'vec3'>,
+  distance: Node<'float'>
+) => Readonly<{
+  inside: Node<'bool'>;
+  light: Node<'vec3'>;
+  transmittance: Node<'float'>;
+}>;
+
+/** The evaluator a node is built for: `volume` reads the froxel fog volume (T-462) and takes the closed form outside it. */
+export type LayerEvaluator = 'closed-form' | 'march' | 'volume';
 
 /** One slot. */
-type Slot = ReturnType<typeof createSlot>;
+export type Slot = ReturnType<typeof createSlot>;
 
 /** Writes one layer into a slot. */
 const writeSlot = (slot: Slot, layer: FogLayer | undefined, range: number) => {
@@ -174,7 +188,7 @@ const pieceNode = (
 };
 
 /** A slot's height exponent at height `h` (`<= 0`). */
-const exponentNode = (
+export const exponentNode = (
   slot: Slot,
   h: Node<'float'>,
   floorH: Node<'float'>,
@@ -184,9 +198,15 @@ const exponentNode = (
     min(slot.heights.w.negate().mul(h.sub(ceilingH)), 0)
   );
 
-/** A slot's floor and ceiling heights for the current camera. */
-const heightsNode = (slot: Slot) => {
-  const lift = slot.shape.w.mul(cameraPosition.y);
+/**
+ * A slot's floor and ceiling heights for the current camera; `eyeY` is the camera height (the render's own camera by
+ * default; the fog volume's compute passes its camera, T-462).
+ */
+export const heightsNode = (
+  slot: Slot,
+  eyeY: Node<'float'> = cameraPosition.y
+) => {
+  const lift = slot.shape.w.mul(eyeY);
 
   return {
     ceilingH: slot.heights.z.add(lift),
@@ -229,7 +249,7 @@ const layerDepthNode = (
 };
 
 /** Henyey-Greenstein phase on nodes (`world-fog-layers.ts` `henyeyGreenstein`). */
-const phaseNode = (mu: Node<'float'>, g: Node<'float'>) => {
+export const phaseNode = (mu: Node<'float'>, g: Node<'float'>) => {
   const g2 = g.mul(g);
 
   return float(1)
@@ -238,7 +258,11 @@ const phaseNode = (mu: Node<'float'>, g: Node<'float'>) => {
 };
 
 /** A slot's in-scatter colour for a ray at cosine `mu` to the sun. */
-const colourNode = (slot: Slot, sunColour: Node<'vec3'>, mu: Node<'float'>) =>
+export const colourNode = (
+  slot: Slot,
+  sunColour: Node<'vec3'>,
+  mu: Node<'float'>
+) =>
   max(
     vec3(slot.ambient).add(
       vec3(slot.sun)
@@ -307,7 +331,8 @@ export const layerFogNode = (
   fog: LayerFogUniforms,
   sun: FogSunLight,
   evaluator: LayerEvaluator,
-  layers: number
+  layers: number,
+  volume?: FogVolumeLookup
 ): Node<'vec4'> => {
   // The light's own colour object, read by reference: a `sky` lever write reaches the fog with no copy. A `color` uniform
   // is a `vec3` in the shader; the types keep the two apart.
@@ -332,7 +357,8 @@ export const layerFogNode = (
     const transmittance = float(1).toVar();
     const light = vec3(0).toVar();
 
-    if (evaluator === 'closed-form') {
+    /** The closed form over the active slots, into `transmittance` and `light`. */
+    const closedForm = () => {
       const depth = float(0).toVar();
       const weighted = vec3(0).toVar();
 
@@ -347,6 +373,20 @@ export const layerFogNode = (
       light.assign(
         weighted.mul(float(1).sub(transmittance).div(max(depth, 1e-6)))
       );
+    };
+
+    if (evaluator === 'volume' && volume !== undefined) {
+      // The volume covers the camera's frustum out to its range; a point outside it (another camera's render: a cube
+      // face, a mirror) takes the closed form (T-462).
+      const point = sky ? cameraPosition.add(d.mul(fog.range)) : positionWorld;
+      const read = volume(point, t);
+
+      If(read.inside, () => {
+        transmittance.assign(read.transmittance);
+        light.assign(read.light);
+      }).Else(closedForm);
+    } else if (evaluator === 'closed-form') {
+      closedForm();
     } else {
       const length = t.div(fog.marchSteps.toFloat());
       const colours = active.map((slot) =>

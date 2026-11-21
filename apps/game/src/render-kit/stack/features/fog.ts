@@ -4,6 +4,7 @@ import type { FeatureInstance, GraphicsFeature } from './feature.ts';
 
 import {
   type FogSunLight,
+  type FogVolumeLookup,
   layerFogNode,
   modernFogMarkOf
 } from '../world-fog-layers-node.ts';
@@ -13,7 +14,7 @@ import { createWorldFogModel, type FogSky, installFog } from '../world-fog.ts';
 /** What the fog reports: Classic's model alone, or the Modern layers with the evaluator drawn and the one asked for. */
 export type FogDescription =
   | {
-      readonly evaluator: 'closed-form' | 'march';
+      readonly evaluator: 'closed-form' | 'march' | 'volume';
       /** Why the drawn evaluator differs from the requested one, when it does. */
       readonly fallback: null | string;
       readonly layers: number;
@@ -47,6 +48,8 @@ export const fogFeature = {
     let node: Scene['fogNode'] = null;
     let modernNode: Scene['fogNode'] = null;
     let setup: FogSetup = CLASSIC_FOG;
+    /** The fog volume the installed node reads (T-462), when the level asks for it and one is built. */
+    let volumeRead: FogVolumeLookup | undefined;
     const kept = new Map<Foggable, Kept>();
     /** Puts every marked material back to its Classic fog and visibility. */
     const restoreMarked = () => {
@@ -116,9 +119,12 @@ export const fogFeature = {
         setup.model === 'original' || setup.evaluator === 'classic'
           ? { model: 'original' }
           : {
-              evaluator: setup.evaluator,
+              evaluator:
+                setup.evaluator === 'volume' && volumeRead === undefined
+                  ? 'march'
+                  : setup.evaluator,
               fallback:
-                setup.requested === 'volume'
+                setup.requested === 'volume' && volumeRead === undefined
                   ? 'the fog volume is not built: the march draws the layers'
                   : null,
               layers: Math.min(setup.maxLayers, model.modern.layerSlots()),
@@ -145,14 +151,22 @@ export const fogFeature = {
        * setup changes nothing; a new one disposes the node it replaces.
        */
       // spec: docs/modern-rendering/fog.md#the-modern-fog-as-built
-      setModel: (next: FogSetup, sun: FogSunLight): Error | undefined => {
+      setModel: (
+        next: FogSetup,
+        sun: FogSunLight,
+        volume?: FogVolumeLookup
+      ): Error | undefined => {
         if (scene === undefined)
           return new Error('the fog is not installed in a scene');
-        if (sameFog(next, setup)) return undefined;
+
+        const read = next.evaluator === 'volume' ? volume : undefined;
+
+        if (sameFog(next, setup) && read === volumeRead) return undefined;
 
         if (next.model === 'original') {
           backToClassic();
           setup = next;
+          volumeRead = undefined;
 
           return undefined;
         }
@@ -162,9 +176,15 @@ export const fogFeature = {
         modernNode = layerFogNode(
           model.modern.uniforms,
           sun,
-          next.evaluator === 'closed-form' ? 'closed-form' : 'march',
-          Math.min(next.maxLayers, model.modern.layerSlots())
+          next.evaluator === 'closed-form'
+            ? 'closed-form'
+            : read === undefined
+              ? 'march'
+              : 'volume',
+          Math.min(next.maxLayers, model.modern.layerSlots()),
+          read
         );
+        volumeRead = read;
         scene.fogNode = modernNode;
         previous?.dispose();
         model.setClassicHaze(false);

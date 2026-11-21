@@ -125,6 +125,7 @@ export const createRenderStack = (
 
   const pipeline = createPipeline({
     camera,
+    fogUniforms: fog.model.modern.uniforms,
     lighting,
     preset,
     renderer,
@@ -180,7 +181,8 @@ export const createRenderStack = (
     render: () => {
       pipeline.render();
     },
-    /** Draws the fog a Volumetrics level asks for, over the lighting's sun. */
-    setFog: (setup) => fog.setModel(setup, lighting.sun)
+    /** Draws the fog a Volumetrics level asks for, over the lighting's sun; `high`/`ultra` read the built fog volume (T-462). */
+    setFog: (setup) =>
+      fog.setModel(setup, lighting.sun, pipeline.volumetrics.volume()?.lookup)
   };
 };
