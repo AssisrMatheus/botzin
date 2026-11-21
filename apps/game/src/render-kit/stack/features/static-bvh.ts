@@ -80,18 +80,24 @@ export const buildStaticBvh = async (
       type: 'module'
     }
   );
-  // The arrays are copied to the thread (not transferred): the packing below reads them again.
+  // The arrays are copied to the thread (not transferred): the packing below reads them again. The listeners remove
+  // themselves (`once`): a build per level change left two on every terminated worker (T-466 leaks walk).
   const reply = await new Promise<{ error?: string; serialized?: unknown }>(
     (resolve) => {
       worker.addEventListener(
         'message',
         (event: MessageEvent<{ error?: string; serialized?: unknown }>) => {
           resolve(event.data);
-        }
+        },
+        { once: true }
       );
-      worker.addEventListener('error', (event) => {
-        resolve({ error: event.message });
-      });
+      worker.addEventListener(
+        'error',
+        (event) => {
+          resolve({ error: event.message });
+        },
+        { once: true }
+      );
       worker.postMessage({ index, position });
     }
   );

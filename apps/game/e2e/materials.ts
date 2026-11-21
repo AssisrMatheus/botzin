@@ -106,6 +106,9 @@ const waitFor = async (browser: Browser, expression: string, what: string) => {
 const ENVIRONMENT_OWNERS = [
   'sky:box',
   'sky:bans',
+  // T-455 attempt 3, T-466: the sky backdrop, a sphere of the clear colour with its own TSL graph, hidden in Classic
+  // (`material.visible` false, nothing drawn) and fogged as the sky by the Modern fog; it is a sky mesh like the box.
+  'sky:backdrop',
   'water:River',
   'sunFlare',
   'smokeTrail',

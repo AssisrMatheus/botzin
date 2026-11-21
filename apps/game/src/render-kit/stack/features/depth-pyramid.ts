@@ -134,7 +134,13 @@ class DepthPyramidNode extends Node {
       this.resize(width, height);
     }
 
-    for (const kernel of this.kernels) void renderer.compute(kernel);
+    // Indexed: a `for...of` here left an iterator per frame (T-466 allocation profile).
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- an indexed loop makes no iterator on the frame path (T-466)
+    for (let index = 0; index < this.kernels.length; index += 1) {
+      const kernel = this.kernels[index];
+
+      if (kernel !== undefined) void renderer.compute(kernel);
+    }
 
     return undefined;
   }

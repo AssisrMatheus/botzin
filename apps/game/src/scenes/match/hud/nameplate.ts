@@ -576,6 +576,11 @@ export const createNameplates = (
   const makeBarMesh = (geometry: BufferGeometry) => {
     const mesh = new Mesh(geometry, barMaterial);
 
+    // A restart's clear disposes the layer (`dispose`) and the layer is used again: the material is registered again with
+    // every new bar mesh (a no-op while it is registered), so the velocity override never reaches a pass that cannot
+    // hide it (T-466).
+    markScreenAnchored(barMaterial);
+
     mesh.renderOrder = 1002;
     mesh.frustumCulled = false;
     // The mesh sits at the camera (`update` writes its matrix), so the scene's fog, which every world material carries

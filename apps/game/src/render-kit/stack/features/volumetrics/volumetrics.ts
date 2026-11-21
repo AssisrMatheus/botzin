@@ -98,6 +98,27 @@ export const createVolumetrics = (
     position: [0, 0, 0] as [number, number, number],
     radius: 300
   }));
+  /** Writes one strike flash the lightning reports into {@link strikeFlashes} (made once, T-466). */
+  const visitFlash = (
+    index: number,
+    x: number,
+    y: number,
+    z: number,
+    value: number,
+    colour: Readonly<{ b: number; g: number; r: number }>
+  ) => {
+    const flash = strikeFlashes[index];
+
+    if (flash === undefined) return;
+    flash.position[0] = x;
+    flash.position[1] = y + FLASH_LIFT;
+    flash.position[2] = z;
+    flash.intensity = value * volumetricTuning.flashScatter;
+    flash.colour[0] = colour.r;
+    flash.colour[1] = colour.g;
+    flash.colour[2] = colour.b;
+    flash.radius = volumetricTuning.flashRadius;
+  };
   let localVolumes: readonly LocalFogVolume[] = [];
   let frameIndex = 0;
 
@@ -230,20 +251,14 @@ export const createVolumetrics = (
     ) => {
       if (!setup.flashes || built.volume === undefined) return;
 
-      for (const flash of strikeFlashes) flash.intensity = 0;
-      read((index, x, y, z, value, colour) => {
+      // An indexed loop and a visitor made once: a closure and an iterator per frame were this path's allocation (T-466).
+      // eslint-disable-next-line @typescript-eslint/prefer-for-of -- an indexed loop makes no iterator on the frame path (T-466)
+      for (let index = 0; index < strikeFlashes.length; index += 1) {
         const flash = strikeFlashes[index];
 
-        if (flash === undefined) return;
-        flash.position[0] = x;
-        flash.position[1] = y + FLASH_LIFT;
-        flash.position[2] = z;
-        flash.intensity = value * volumetricTuning.flashScatter;
-        flash.colour[0] = colour.r;
-        flash.colour[1] = colour.g;
-        flash.colour[2] = colour.b;
-        flash.radius = volumetricTuning.flashRadius;
-      });
+        if (flash !== undefined) flash.intensity = 0;
+      }
+      read(visitFlash);
       built.volume.setFlashes(strikeFlashes);
     },
     /**

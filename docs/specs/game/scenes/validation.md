@@ -260,6 +260,45 @@ of `{ name, settings?, levers? }`; for each, after the scene's own frames and sn
 sets every setting to `classic`, applies the variant, takes `<pose>.<name>.png` per pose and `perf.<name>.json`, and
 writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) and one more verdict line.
 
+## The match harness (T-466)
+
+`apps/game/e2e/modern-match.ts` checks a real match (not the kitchen sink) at every setting's highest level
+(`graphics.applyToAll('ultra')`), on the real GPU, at `--size` (default 2560x1440), in one of five modes:
+
+- `shots` (default maps world_1, iceland, swamp): the manual clock with the scripted shot (`?clock=manual&script=fire`),
+  stepped by `match.advance(96)` with a frame between steps. Frames `start`, `projectile` (three steps after the
+  projectile appears, then 24 frames) and `explosion` (the first step with an explosion in the effects pool). The shot
+  passes when the projectile is on screen, the pipeline draws more local lights than before the shot, and its 1/30-height box
+  holds pixels above luma 200 (`brightIn`); the explosion when it draws more local lights than before the shot. A storm
+  map (swamp, deadcolony) adds `match.strike` beside the bot and four steps (0.38 s: every bolt past its render delay of
+  at most 0.25 s, none faded), and passes when bolt segments are drawn. Every map ends with the console check
+  (`modern-console.ts`).
+- `motion` (world_1, real clock): motion blur, depth of field and camera shake set to `classic`, the camera frozen
+  13 m to the side of the controlled bot, which the dev pose (`match.pose`) runs back and forth along its heading
+  (`run` sequence, 4 m/s, legs of 10 m). The velocity view (`frame.view` `velocity`) must mark the bot's box (at least
+  5 % moving, five times the box 6 m above it, which is at most 2 %; `movingShare`: red or green off 128 by more than 6).
+  The ghost check takes a frame once the bot is 4.5 to 7 m into a leg and compares the path 1.5 to 3.5 m behind it with
+  the same pixels after the bot stops and 90 frames converge (`boxDifference`): the share of pixels off by more than 24
+  LSB must stay within the same measure 3 m higher plus 0.02.
+- `memory` (world_1, manual clock): the owned counters of `window.botzin.resources()` (`renderer.info.memory`, the
+  features' and effects' pools, the scene's children and holders, the live listeners and timers, the `SkyViewLUT` render
+  objects; not per-context render objects, uniform groups or programs, which follow what was drawn) after a settle to
+  every field item, at all-highest, then after three HUD restarts (restarts 2 and 3 equal restart 1), then over three
+  cycles that take every setting to its highest level and back one by one, then all at once up and back (cycles 2 and 3
+  equal cycle 1, whose one-time caches are reported, not gated). Console problems are counted per phase.
+- `leaks` (diagnostic): each setting away and back twice from all-classic (`--base ultra`: from all-highest to
+  `classic` and back); the counters that changed over the second round trip and the console problems it added.
+- `probe` (diagnostic): all-highest, the page expression in `--before FILE`, one restart, then `--expression FILE`,
+  printed as `PROBE <json>`.
+
+Output under `--out`, by default `work/runs/<key>/modern-match/`: `<mode>/<map>/*.png`, `*.json`, `console.json`, one
+`PASS|FAIL` line per check and `PASS|FAIL modern-match summary: ...`. Lifecycle as every harness (T-281). The pure
+measures are in `e2e/modern-match-checks.ts`, frames 8-bit RGB as `decodePng` gives them.
+
+`e2e/allocation.ts --settings <level>` (T-466) profiles a match at that level for every setting: the page opens with
+`?debug` (the settings handle) and the level is applied after READY. It is a profile, not the gate: the gate stays the
+all-classic match without the debug handle, and the debug handle's own sites (`src/debug/`) are read apart.
+
 ## Covers
 
 - `apps/game/src/scenes/match/validation/route.ts` the routing of a `devScene` request
@@ -291,3 +330,5 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 - `apps/game/src/scenes/match/validation/shadow-probe.ts` the sink's sun-shadow guard points (T-450 wave-B shadow fix)
 - `apps/game/src/scenes/match/validation/scene-stats.ts` the scene's HUD-free frame numbers (T-450 wave-B fix)
 - `apps/game/e2e/modern-variants.ts` the harness's variants (T-457)
+- `apps/game/e2e/modern-match.ts` the match harness (T-466)
+- `apps/game/e2e/modern-match-checks.ts` its pure measures (T-466)

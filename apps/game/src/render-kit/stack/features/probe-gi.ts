@@ -81,7 +81,9 @@ export const createProbeGi = (context: ProbeGiContext) => {
   const share = uniform(tuning.share);
   const normalBias = uniform(tuning.normalBias);
   let fading = false;
-  let lastFrameAt: number | undefined;
+  // The last frame's clock (NaN: none yet) in a typed-array cell: a double stored in a closure variable is a new heap
+  // number per frame (T-466, `docs/research/hud-allocation.md`).
+  const frameClock = new Float64Array([Number.NaN]);
   const timings: Record<string, number> = {};
   const skyTail = new Float64Array(27);
   /** Bumped when the layout is dropped, so a stale load measurement is ignored. */
@@ -292,7 +294,7 @@ export const createProbeGi = (context: ProbeGiContext) => {
       });
       timings.loadSubmitCpuMs = performance.now() - light;
       fading = true;
-      lastFrameAt = undefined;
+      frameClock[0] = Number.NaN;
 
       return undefined;
     },
@@ -343,11 +345,15 @@ export const createProbeGi = (context: ProbeGiContext) => {
         }
       }
 
-      const now = performance.now();
-      const frameMs = lastFrameAt === undefined ? 0 : now - lastFrameAt;
-
-      lastFrameAt = now;
+      // The clock is read only while the load fade runs (the fade's start resets it): `performance.now()` is a new heap
+      // number per call, paid every frame by the all-classic match before (T-466 allocation gate).
       if (!fading) return;
+
+      const now = performance.now();
+      const last = frameClock[0] ?? Number.NaN;
+      const frameMs = Number.isNaN(last) ? 0 : now - last;
+
+      frameClock[0] = now;
       shown.value = Math.min(1, shown.value + frameMs / Math.max(1, blendMs));
       if (shown.value >= 1) fading = false;
     },

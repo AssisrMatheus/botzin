@@ -488,6 +488,14 @@ change in `scene-lighting.ts` and T-454's caster registration; (2) the near fiel
 (2 per terrain square) against a cascade's centimetres, so a hill's own shadow edge near the camera coarsens; (3) the
 cascade time it saves, measured on world_1 at each level. T-466 decides with those numbers.
 
+**Decided in T-466 (2026-11-21): not flipped.** The change is not contained and has no need behind it. (1) The caster
+role would follow the static term's readiness through `scene-lighting.ts` and T-454's caster registration, a new
+lifecycle on the shadow path. (2) The near field coarsens: a hill's own shadow edge near the camera would come from
+1 m texels instead of the cascades', a look change the owner reviews before it ships. (3) The frame has the headroom
+the saving would buy: at every setting's highest level the GPU frame is 6.6 to 10.0 ms p50 against the 12.5 to 14.3 ms
+target (`work/t-450/validator-wave-b.md`), and the terrain's share of the cascade draws was never isolated. It is
+reopened by a measured cascade cost on world_1 that the frame needs back, with a near-field look check beside it.
+
 **Not built here.** Cascade caching (section 1, "Caching"), the screen-space shadow mask (roadmap ADR E), local
 lights and their pool (section 5, T-463: `lights.*` of the level files stay unread). The Classic projected bot shadow
 is untouched at `classic`; in the real-time model it is not drawn on the terrain (the lit terrain material has no

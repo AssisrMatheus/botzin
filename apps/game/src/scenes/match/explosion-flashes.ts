@@ -55,10 +55,12 @@ export const createExplosionFlashes = (sink: LocalLightSink) => {
   return {
     /** Ages every slot by `ms` and submits the live ones while the Modern local lights are on. */
     frame: (ms: number) => {
-      for (const slot of slots) {
-        const light = slot.light;
+      // An indexed loop: `for...of` left an iterator per frame in the all-classic match (T-466 allocation gate).
+      for (let index = 0; index < FLASH_SLOTS; index += 1) {
+        const slot = slots[index];
+        const light = slot?.light;
 
-        if (light === undefined) continue;
+        if (slot === undefined || light === undefined) continue;
 
         slot.ageMs += ms;
         if (slot.ageMs >= light.lifetimeMs) {
