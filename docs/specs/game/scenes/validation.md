@@ -228,6 +228,17 @@ cloud-shadow ratio pooled over the nine ground patches, the horizon band against
 `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
 
+Under `--mixes` on a sink, every mix whose Shadow quality builds a sun shadow also runs the sink's sun-shadow guard
+(`sink.shadowCheck()`, `validation/shadow-probe.ts`; T-450 wave-B shadow fix). The sun is set through the `sky`
+levers (`elevationOffset`, `azimuthOffset`, put back after) to 45, 60 and 75 degrees at the mission's azimuth and at
+120 and 240 degrees from it, nine readings of which the darkest counts: the missions' low suns, and a ridge on one side,
+can leave the ground around the bot unlit with or without a caster (an elevation past 90, swamp's 170, is reached
+from the far side). For each, the camera looks down at the bot from across the sun's direction and the frame is read
+with the bots shown and again with their materials hidden (the match's driver sets the holders' own visibility every
+frame); within 4 m of the drawn bot's feet, off its own pixels, the darkest ratio of the two is the bot's shadow. The
+scene fails when it is above 0.8 (the bot casts no shadow that reads); `shadow.<mix>.json` and `shadow.<mix>.png` (the
+check's own view) are kept.
+
 Every scene also keeps its page's console (T-450 wave-B fix, `modern-console.ts`): after the scene, `agent-browser console
 --json` and `errors --json` go to `<scene>/console.json` with the problems found, and one verdict fails the scene on any
 console `error` (three.js reports an uncaptured WebGPU error as one: `WebGPURenderer: Uncaptured WebGPU
@@ -277,5 +288,6 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 - `apps/game/e2e/modern.ts` the harness
 - `apps/game/e2e/modern-frames.ts` the harness's frame numbers
 - `apps/game/e2e/modern-console.ts` the harness's console check (T-450 wave-B fix)
+- `apps/game/src/scenes/match/validation/shadow-probe.ts` the sink's sun-shadow guard points (T-450 wave-B shadow fix)
 - `apps/game/src/scenes/match/validation/scene-stats.ts` the scene's HUD-free frame numbers (T-450 wave-B fix)
 - `apps/game/e2e/modern-variants.ts` the harness's variants (T-457)

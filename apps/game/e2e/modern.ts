@@ -415,6 +415,35 @@ const runMixes = async (
       );
     }
 
+    if (seam === 'sink') {
+      // The sun-shadow guard (T-450 wave-B shadow fix): the ground in the bot's shadow against the ground beside it, at
+      // the `bot` pose; `shadow.<mix>.json` and one verdict whenever a sun shadow is built.
+      await browser.evaluate("window.botzin.sink.setPose('bot')");
+      await drawFrames(browser, SETTLE_FRAMES);
+
+      const shadow = await browser.evaluate<null | {
+        pass?: boolean;
+        ratio?: number;
+      }>(
+        'window.botzin.sink.shadowCheck?.(true).then((result) => JSON.parse(JSON.stringify(result))) ?? null'
+      );
+
+      if (shadow !== null && shadow !== undefined) {
+        // The check's own view, kept for a look, then the pose back.
+        await shoot(browser, join(dir, `shadow.${mix.name}.png`));
+        await browser.evaluate("window.botzin.sink.setPose('bot')");
+        writeFileSync(
+          join(dir, `shadow.${mix.name}.json`),
+          `${JSON.stringify(shadow, undefined, 1)}\n`
+        );
+        results.push({
+          detail: `ratio ${String(shadow.ratio?.toFixed(3))}; see ${join(dir, `shadow.${mix.name}.json`)}`,
+          item: `${label} ${mix.name}: the bot's sun shadow reads darker than the ground beside it`,
+          ok: shadow.pass === true
+        });
+      }
+    }
+
     if (seam === 'feature') {
       // T-459: a feature's own frame check, per mix, at the first pose: `check.<mix>.json` and one verdict.
       await browser.evaluate(

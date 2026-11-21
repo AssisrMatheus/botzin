@@ -221,3 +221,22 @@ sink:metalworld_2,sink:world_4 --poses bot,sky --variants work/gaps/variants.jso
   validator would make it robust.
 - **Unverified:** the floor's effect on `low`/`high` cascades' look beyond the `gi` view (softer far edges by design);
   oracle 4 probes re-run at medium only (`PROBE` ratio 0.803, unchanged).
+
+### Owner defect "no shadows at all-highest" (re-architect fix agent, 2026-11-20, `work/wt/modern-fix-a` on `9282f745`)
+
+- **Casting and receiving work.** World_1 sink, Shadow `high` alone: the bones cast long shadows on the sunlit ground
+  (`work/t-450/fix-a/shrefl-crops.png`); the bot casts on an interior deck (metalworld_2, `g5a-mw2.png`) and on terrain
+  (world_1 0.41 to 0.43 bot-shadow ratio once the sun is off the slope's back); terrain casts (`view-highsun.png`).
+  Every caster group under the world roots carries `castShadow` (bones, skull, interiors, foliage, bot meshes).
+- **Why the all-highest frames show none.** (1) The missions' suns are low (world_1 25, iceland 15, swamp 10 degrees
+  behind the zenith: `elevation = "170"`) and the sink's bot poses look at slopes facing away from them: unlit ground
+  shows no cast shadow. (2) At all-highest on world_1 the bot's shadow ratio is 0.944 against 0.58 without Clouds and
+  0.59 without GI, unchanged with `clouds.shadowStrength` 0 (`guard13`): the fill from the Modern sky's SH through the
+  sky ambient and the probe GI flattens the sunlit/shadowed difference (the sun/ambient balance: the look agent's).
+  (3) On iceland and swamp Clouds `ultra` (map coverage 0.75, 0.8) covers the bot's ground (iceland 0.36 to 0.41 without,
+  0.93 with).
+- **Guard added:** `sink.shadowCheck()` (`validation/shadow-probe.ts`, spec validation.md "The harness"), bound 0.8.
+  Readings: world_1 0.43 / 0.41 / 0.94 (low / high / all), swamp 0.48 / 0.48 / 0.76, metalworld_2 0.48 / 0.61 / 0.60,
+  iceland 0.41 / 0.36 / 0.93: the all-highest mix fails on world_1 and iceland.
+- **Not fixed here:** the fill balance and the cloud coverage (other agents' scopes, reported); "beside a building"
+  in the guard (the bot only).
