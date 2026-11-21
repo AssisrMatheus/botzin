@@ -51,6 +51,7 @@ import {
   type SkyHost
 } from './features/clouds/clouds.ts';
 import { depthPyramidFeature } from './features/depth-pyramid.ts';
+import { softKnee } from './features/emissive/emissive-output.ts';
 import {
   type FrameView,
   type FrameViewInputs,
@@ -827,6 +828,7 @@ export const createPipeline = ({
       ambient.beforeFrame();
       // One scene draw per pipeline render, whatever reads the pass (T-457, `scene-pass.ts` `markFresh`).
       chain.feature.markFresh();
+      chain.additive.markFresh();
       // The ambient's frame (T-458): change events, the rebake scheduler's chunks and blend; nothing in Classic.
       ambient.frame();
       // The local lights' frame (T-463): the steal rule over this frame's submissions; Classic only clears the sink.
@@ -974,9 +976,12 @@ export const createPipeline = ({
         // accumulation (ADR 0022) is outside the scene pass's MRT.
         bloom = FEATURES.bloom.create(
           {
-            emissive: chain.feature.scenePass
-              .getTextureNode('emissive')
-              .add(chain.additive.emissive())
+            // The soft knee keeps a pile of emitters from washing the frame white (`emissive.knee`, T-463).
+            emissive: softKnee(
+              chain.feature.scenePass
+                .getTextureNode('emissive')
+                .add(chain.additive.emissive())
+            )
           },
           features.bloom
         );

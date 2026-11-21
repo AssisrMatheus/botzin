@@ -21,6 +21,7 @@ import type {
 import type { SimFiles } from '../sim/sim-files.ts';
 import type { MatchWorld } from '../world.ts';
 
+import { WEAPONS_WITH_PROJECTILES } from '../../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import {
   bindSkyLookLevers,
   weatherLookParams,
@@ -32,6 +33,7 @@ import { createTickDriver } from '../sim/tick-driver.ts';
 import { bindSinkLevers } from './levers.ts';
 import { SINK_POSES, type SinkLayout, sinkLayout } from './poses.ts';
 import { readSceneStats } from './scene-stats.ts';
+import { createSinkFx } from './sink-fx.ts';
 import { stillDriverOf } from './still-sim.ts';
 
 const log = createLogger().scope('sink');
@@ -86,6 +88,8 @@ export const composeSink = async (
   { composeMatch, matchModules }: MatchComposition
 ): ReturnType<CreateMatchBody> => {
   const still = stillDriverOf(createTickDriver);
+  /** Whether the static effects hold the effects' frame clock (`sink-fx.ts`). */
+  let fxHeld = false;
   const captured: {
     effects?: ReturnType<MatchModules['createMatchEffects']>;
     emitterPoint?: readonly [number, number, number];
@@ -102,8 +106,13 @@ export const composeSink = async (
     /** The match's effects, kept so the sink can hand them an explosion. */
     createMatchEffects: (deps) => {
       const effects = matchModules.createMatchEffects(deps);
+      const frameAdvance = effects.advanceFrom;
 
       captured.effects = effects;
+      /** The static effects' hold (T-463, `sink-fx.ts`): the frame clock stops reaching the effects while a phase is held. */
+      (effects as { advanceFrom: typeof frameAdvance }).advanceFrom = (clock, snapshot) => {
+        if (!fxHeld) frameAdvance(clock, snapshot);
+      };
 
       return effects;
     },
@@ -198,6 +207,43 @@ export const composeSink = async (
     sunAzimuth: mapEnvironment.sun.azimuth
   });
   const seam = body.match as MatchSeam | undefined;
+  // The static projectile and explosion (T-463, owner 2026-11-20), through the match's own paths.
+  const effects = captured.effects;
+  const mounted = bot.mountedWeapon;
+  const fx = createSinkFx(
+    layout.fx,
+    {
+      /** Steps the effects past the hold. */
+      advanceEffects: (ms) => {
+        effects?.advance(ms);
+      },
+      /** The still snapshot. */
+      base: () => {
+        const base = still.snapshot.base();
+
+        return base instanceof Error ? undefined : base;
+      },
+      /** One tick of the effects. */
+      onTick: (tickSnapshot, events) => {
+        effects?.onTick({ events, snapshot: tickSnapshot });
+      },
+      setExtraEntities: still.snapshot.setExtraEntities,
+      /** Holds the effects' frame clock. */
+      setHeld: (next) => {
+        fxHeld = next;
+      }
+    },
+    {
+      explosion: true,
+      explosionPeriod: 3,
+      explosionPhase: -1,
+      projectile: true,
+      weapon:
+        mounted !== null && WEAPONS_WITH_PROJECTILES.includes(mounted)
+          ? mounted
+          : EFFECT_WEAPON
+    }
+  );
   let pose: string = SINK_POSES[0];
   let strikes = 0;
   let explosions = 0;
@@ -266,6 +312,7 @@ export const composeSink = async (
       bot: { position: bot.curr.position, yaw: bot.curr.yaw },
       emitter: captured.emitterPoint ?? null,
       explosions,
+      fx: fx.describe(),
       layout,
       map: data.params.map,
       pose,
@@ -273,6 +320,7 @@ export const composeSink = async (
       wind: weatherLookParams
     }),
     explode,
+    fx,
     /** The named poses as dev-camera text (a Classic match opened with `?camera=<text>` draws from the same eye). */
     poses: () => ({ ...layout.poses }),
     /** The scene's frame numbers without the canvas HUD (`scene-stats.ts`), for the harness's drawn check. */
@@ -332,6 +380,7 @@ export const composeSink = async (
           );
         }
 
+        fx.frame(info.deltaS);
         body.scene.frame(info);
       }
     },

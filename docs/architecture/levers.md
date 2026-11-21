@@ -164,8 +164,8 @@ against the drawing buffer) and `staticShare` (0.5, the static emitters' slots a
 a level change); the lights read them each frame
 ([`modern-rendering/lighting-shadows.md`](../modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)). The
 group `emissive` (T-463, bound with `graphics`) holds `gain` (1, the HDR scale of a self-lit texel or an emitting
-particle's colour) and `lavaGain` (4, the lava's self-lit mark)
-([`modern-rendering/emissives.md`](../modern-rendering/emissives.md#emissive-pass-as-built-t-463)). The `lights` feature
+particle's colour), `lavaGain` (4, the lava's self-lit mark), and the per-source gains of the weapons' effects `effectGain` (2), `trailGain` (0.6), `smokeGain` (0.15), `plumeGain` (0.3) with the bloom input's soft `knee` (4) (T-463, owner 2026-11-20); `localLights.flashRadius` (6) is the radius of an explosion light with none in its datablock
+([`modern-rendering/emissives.md`](../modern-rendering/emissives.md#emissive-pass-as-built-t-463)). The sink adds `sink.projectile`, `sink.explosion`, `sink.weapon`, `sink.explosionPeriod` and `sink.explosionPhase` (its static weapon effects, T-463). The `lights` feature
 scene adds `lightsScene.explode`, `lightsScene.explosionPhase` and `lightsScene.projectileSpeed`. T-463 adds the
 `frame.view` views `emissive` (the scene pass's emissive attachment), `localLights` (the light buffer) and
 `particleEmissive` (the additive particle pass's emissive attachment, bloom's second input).

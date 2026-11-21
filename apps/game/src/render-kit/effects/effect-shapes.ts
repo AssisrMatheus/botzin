@@ -32,6 +32,7 @@ import {
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { convertNodeMaterials } from '../shapes/node-materials.ts';
+import { markSelfLit } from '../stack/features/emissive/emissive-output.ts';
 import { markFogOrigin } from '../stack/world-fog-shapes.ts';
 
 /** The DTS flags a material carries (`extras.dts.dtsFlagNames`). */
@@ -62,6 +63,10 @@ export const unlitEffectMaterial = (source: Material) => {
   made.blending = flags.has('additive') ? AdditiveBlending : NormalBlending;
   made.side = source.side;
   made.name = source.name;
+  // T-463 (owner 2026-11-20): a weapon effect's shape (the projectile, the explosion shapes) glows in Modern: its own
+  // colour into the emissive attachment at `emissive.effectGain`; a mark Classic never reads.
+  // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+  markSelfLit(made, 'effect');
 
   return made;
 };

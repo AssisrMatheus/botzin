@@ -49,6 +49,10 @@ export const localLightLevers = defineLevers(
       cite: 'the falloff exponent of both paths (r187 getDistanceAttenuation). 1 = the stock GL point light, GL_LINEAR_ATTENUATION 1 and no constant or quadratic term (vendor/tge14 lightManager.cc:284-286; HYPOTHESIS for the binary)',
       number: [1, 0, 2, 0.1]
     },
+    flashRadius: {
+      cite: 'the radius of an explosion light with none in its datablock (owner 2026-11-20: every explosion carries a light); 6 = the lightStartRadius most explosion datablocks give (script:server/weapons/*.cs), look value',
+      number: [6, 0, 20, 0.5]
+    },
     gain: {
       cite: 'the intensity a datablock colour is drawn at. pi = the stock GL light (diffuse = colour x N.L, no 1/pi), as REALTIME_LIGHT_INTENSITY does for the sun (realtime-lambert.ts); look value',
       number: [Math.PI, 0, 20, 0.05]

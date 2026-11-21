@@ -31,6 +31,7 @@ import { createDecals } from '../../render-kit/effects/decals.ts';
 import { createFootprints } from '../../render-kit/effects/footprints.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { ADDITIVE_LAYER } from '../../render-kit/stack/features/additive-pass.ts';
+import { markSelfLit } from '../../render-kit/stack/features/emissive/emissive-output.ts';
 import { bindGraphicsLevers } from '../../render-kit/stack/graphics-levers.ts';
 import { fluidRegion } from '../../render-kit/world/water-depth.ts';
 import { cameraParams } from '../../renderer/camera-params.ts';
@@ -381,6 +382,9 @@ export const composeMatch = async (
     color: PROJECTILE_COLOUR
   });
   projectileMaterial.colorNode = materialColor;
+  // T-463 (owner 2026-11-20): every weapon's projectile glows in Modern; the ball another weapon wears too.
+  // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+  markSelfLit(projectileMaterial, 'effect');
 
   /** The original's keyboard and mouse bindings (T-140). */
   const controls = modules.createControls();

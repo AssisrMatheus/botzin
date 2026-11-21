@@ -81,7 +81,7 @@ import {
   createWaterVolume,
   type WaterPlacement
 } from '../../render-kit/effects/water-volume.ts';
-import { particleFeedsBloom } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
+import { particleEmissionOf } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { cameraTaste } from '../../renderer/camera-taste.ts';
 import {
@@ -105,6 +105,7 @@ import {
   explosionScale,
   orientFromDirection
 } from './explosion-director.ts';
+import { createExplosionFlashes } from './explosion-flashes.ts';
 import { createPlayerWater } from './player-water.ts';
 
 /** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
@@ -326,7 +327,7 @@ export const loadSingleCannonEffects = async ({
 
     const layer = createParticleLayer({
       capacity: pool.cap,
-      emits: particleFeedsBloom(emitter.particles),
+      emission: particleEmissionOf(emitter.particles),
       lazy: name.startsWith('Player'),
       map: particle.texture === null ? white : textureOf(particle.texture),
       name,
@@ -683,10 +684,16 @@ export const loadSingleCannonEffects = async ({
   const shakeSpan: Vector = [0, 0, 0];
 
   /** The triggers of the snapshot's projectiles and events (`effect-triggers.ts`): they start these kits' effects, once per tick. */
+  // T-463 (owner 2026-11-20): every other weapon's impact carries its explosion datablock's light in Modern.
+  const flashes = createExplosionFlashes(lighting.localLights);
   const triggers = createCannonTriggers({
     begin: starts.queueBegin,
     director,
     dryTrailHandle,
+    /** Starts another weapon's explosion light. */
+    flash: (weapon, position) => {
+      flashes.start(weapon, position[0], position[1], position[2]);
+    },
     layerList,
     layerOf,
     queueExplosion: starts.queueExplosion,
@@ -720,6 +727,7 @@ export const loadSingleCannonEffects = async ({
       playerWater.update(snapshot.entities, snapshot, ms);
     }
     director.advance(ms);
+    flashes.frame(ms);
     debris.advance(ms);
     botDebris.advance(ms);
     splashes.advance(ms);
@@ -1258,6 +1266,7 @@ export const loadSingleCannonEffects = async ({
 
   /** Returns every pool to its baseline (a match restart). */
   const reset = () => {
+    flashes.reset();
     director.clear();
     debris.clear();
     botDebris.clear();

@@ -20,7 +20,14 @@ export const SCAN_CLASSES = [
   'sun-flare',
   'static-light',
   'interior',
-  'terrain-material'
+  'terrain-material',
+  // The weapons' effects (T-463, owner 2026-11-20: "the projectile and its particles are emissive; also for
+  // explosions"): every projectile datablock, every explosion, every debris and every particle a projectile, an
+  // explosion or a debris emits, whatever its blend.
+  'projectile',
+  'explosion',
+  'debris',
+  'effect-particle'
 ] as const;
 
 /** One scan class. */
@@ -80,7 +87,7 @@ const fieldsOf = (body: string) => {
 const lineOf = (text: string, offset: number) => text.slice(0, offset).split('\n').length;
 
 /** Every datablock of the server scripts, parents merged (a parent declared later is merged when found). */
-const readDatablocks = (base: string) => {
+export const readDatablocks = (base: string) => {
   const server = join(base, 'server');
   const blocks = new Map<string, Datablock & { parent?: string }>();
 
@@ -197,6 +204,108 @@ export const scanDataPresent = (roots: ScanRoots) =>
 /** A number field, 0 when absent. */
 const num = (fields: Readonly<Record<string, string>>, key: string) => Number(fields[key] ?? 0) || 0;
 
+/** The particle datablock names of an emitter's `particles` field (a tab- or space-separated list). */
+const particleNames = (value: string | undefined) => (value ?? '').split(/\s+/u).filter(Boolean);
+
+/** The fields of a datablock that name the emitters, explosions and debris it starts. */
+const REFERENCES = {
+  debrisdata: ['emitters[0]', 'emitters[1]'],
+  explosiondata: [
+    'particleemitter',
+    'emitter[0]',
+    'emitter[1]',
+    'emitter[2]',
+    'emitter[3]',
+    'debris',
+    'subexplosion[0]',
+    'subexplosion[1]',
+    'subexplosion[2]',
+    'subexplosion[3]',
+    'subexplosion[4]'
+  ],
+  guidedprojectiledata: ['particleemitter', 'particlewateremitter', 'explosion', 'waterexplosion'],
+  projectiledata: ['particleemitter', 'particlewateremitter', 'explosion', 'waterexplosion']
+} as const satisfies Record<string, readonly string[]>;
+
+/**
+ * The weapons' effect rows: `projectile:<ProjectileData>` (with `weapons`, the images that fire it), `explosion:`,
+ * `debris:` and `effect-particle:<ParticleData>` for every particle a projectile, explosion or debris reaches through
+ * its emitters (`ParticleEmitterData.particles`), sub-explosions and debris.
+ */
+const weaponEffectRows = (datablocks: readonly Datablock[]): ScanRow[] => {
+  const byName = new Map(datablocks.map((block) => [block.name.toLowerCase(), block]));
+  const rows: ScanRow[] = [];
+  const weaponsOf = new Map<string, string[]>();
+
+  for (const block of datablocks) {
+    const projectile = block.fields.projectile;
+
+    if (block.kind.toLowerCase() !== 'shapebaseimagedata' || projectile === undefined) continue;
+
+    const list = weaponsOf.get(projectile.toLowerCase()) ?? [];
+
+    list.push(block.name.replace(/Image$/u, ''));
+    weaponsOf.set(projectile.toLowerCase(), list);
+  }
+
+  const particles = new Set<string>();
+  /** Walks what a block starts, collecting the particles. */
+  const walk = (name: string | undefined, seen: Set<string>) => {
+    const block = name === undefined ? undefined : byName.get(name.toLowerCase());
+
+    if (block === undefined || seen.has(block.name)) return;
+    seen.add(block.name);
+
+    const kind = block.kind.toLowerCase();
+
+    if (kind === 'particleemitterdata') {
+      for (const particle of particleNames(block.fields.particles)) {
+        if (byName.get(particle.toLowerCase())?.kind.toLowerCase() === 'particledata') {
+          particles.add(byName.get(particle.toLowerCase())?.name ?? particle);
+        }
+      }
+
+      return;
+    }
+
+    for (const field of (REFERENCES as Record<string, readonly string[] | undefined>)[kind] ?? []) {
+      walk(block.fields[field], seen);
+    }
+  };
+
+  for (const block of datablocks) {
+    const kind = block.kind.toLowerCase();
+    /** Adds this block's row of `kindOf`. */
+    const row = (kindOf: ScanClass, fields: Readonly<Record<string, string>>) => {
+      rows.push({ class: kindOf, evidence: block.evidence, fields, id: `${kindOf}:${block.name}`, maps: [] });
+    };
+
+    if (kind === 'projectiledata' || kind === 'guidedprojectiledata') {
+      row('projectile', {
+        ...block.fields,
+        weapons: (weaponsOf.get(block.name.toLowerCase()) ?? []).sort().join(' ')
+      });
+      walk(block.name, new Set());
+    } else if (kind === 'explosiondata') {
+      row('explosion', block.fields);
+      walk(block.name, new Set());
+    } else if (kind === 'debrisdata') {
+      row('debris', block.fields);
+      walk(block.name, new Set());
+    }
+  }
+
+  for (const name of particles) {
+    const block = byName.get(name.toLowerCase());
+
+    if (block !== undefined) {
+      rows.push({ class: 'effect-particle', evidence: block.evidence, fields: block.fields, id: `effect-particle:${block.name}`, maps: [] });
+    }
+  }
+
+  return rows;
+};
+
 /** Runs the scan: every candidate row, sorted by id. */
 // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
 export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
@@ -223,8 +332,10 @@ export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
     }
   }
 
+  const datablocks = readDatablocks(roots.scripts);
+
   // 2. Datablocks: projectile and explosion lights, item lights, additive particles.
-  for (const block of readDatablocks(roots.scripts)) {
+  for (const block of datablocks) {
     const { fields } = block;
     const kind = block.kind.toLowerCase();
 
@@ -241,6 +352,8 @@ export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
       rows.push({ class: 'particle', evidence: block.evidence, fields, id: `particle:${block.name}`, maps: [] });
     }
   }
+
+  rows.push(...weaponEffectRows(datablocks));
 
   // 3. Mission objects: liquids other than water, lightning, sun flares, static lights, interiors; terrain materials.
   const missionsDir = join(roots.scripts, 'data/missions');

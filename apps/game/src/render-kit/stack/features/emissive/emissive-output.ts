@@ -18,7 +18,16 @@ import type { Material, Node } from 'three/webgpu';
 // `userData` that no Classic shader reads.
 // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
 import { defineLevers } from '@botzin/levers/schema';
-import { diffuseColor, emissive, Fn, uniform, vec4 } from 'three/tsl';
+import {
+  diffuseColor,
+  emissive,
+  float,
+  Fn,
+  luminance,
+  select,
+  uniform,
+  vec4
+} from 'three/tsl';
 
 import {
   isLayerFogNode,
@@ -37,13 +46,33 @@ export const EMITTED_COLOUR = 'botzinEmittedColour';
 export const emissiveLevers = defineLevers(
   'emissive',
   {
+    effectGain: {
+      cite: 'weapons\' projectiles, trails and explosions (owner 2026-11-20, emissives.md "Weapons\' projectiles and explosions"): the projectile and explosion shapes, the plain projectile ball and the fire and spark particles, over the gain; look value',
+      number: [2, 0, 16, 0.1]
+    },
     gain: {
       cite: 'emissives.md "Parameters" emissive.gain: the HDR scale of an LDR self-illuminated texel, the one number the data cannot give; HYPOTHESIS start 1 (a self-lit texel at its own colour), look value',
       number: [1, 0, 16, 0.1]
     },
+    knee: {
+      cite: 'the soft knee of the bloom input (scene and particle emissive summed): x / (1 + luminance(x) / knee), so an overlapping pile of emitters saturates instead of washing the frame white; 0 turns it off; look value',
+      number: [4, 0, 32, 0.25]
+    },
     lavaGain: {
       cite: 'the lava surface\'s self-lit mark over the gain (emissives.md "Glowing terrain and liquids"); look value, tuned on the lights feature scene',
       number: [4, 0, 16, 0.1]
+    },
+    plumeGain: {
+      cite: 'the other emitting particles (the world emitters\' plumes, `MagmaSmoke`, `VolcanoSmoke`), over the gain: a dense plume at 1 washed world_4\'s emitter view toward white (T-463); look value',
+      number: [0.3, 0, 4, 0.05]
+    },
+    smokeGain: {
+      cite: 'the smoke, vapour and bubble particles of a weapon effect, over the gain: emissive so they keep their colour in the bloom input, low so a smoke column does not bloom (owner answer 4); look value',
+      number: [0.15, 0, 4, 0.05]
+    },
+    trailGain: {
+      cite: "a projectile's trail particles (its `particleEmitter`), over the gain: a trail is a dense pile of additive particles the original already saturates to white (T-154), so it glows lower than the fire; look value",
+      number: [0.6, 0, 8, 0.05]
     }
   },
   {
@@ -62,12 +91,51 @@ const gain = uniform(emissiveLevers.defaults.gain).onFrameUpdate(
   () => emissiveTuning.gain
 );
 
+/** The per-class gains, refreshed from the levers once a frame (T-463). */
+const CLASS_GAINS = {
+  effect: uniform(emissiveLevers.defaults.effectGain).onFrameUpdate(() => emissiveTuning.effectGain),
+  fire: uniform(emissiveLevers.defaults.effectGain).onFrameUpdate(() => emissiveTuning.effectGain),
+  plume: uniform(emissiveLevers.defaults.plumeGain).onFrameUpdate(() => emissiveTuning.plumeGain),
+  smoke: uniform(emissiveLevers.defaults.smokeGain).onFrameUpdate(() => emissiveTuning.smokeGain),
+  trail: uniform(emissiveLevers.defaults.trailGain).onFrameUpdate(() => emissiveTuning.trailGain)
+} as const;
+
+/**
+ * The gain node of an emission class (T-463): `effect` (weapon effect shapes and the plain projectile ball) and `fire`
+ * at `emissive.effectGain`, `smoke` at `emissive.smokeGain`, `plume` at `emissive.plumeGain`.
+ */
+// spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+export const emissionGainOf = (kind: keyof typeof CLASS_GAINS): Node<'float'> =>
+  CLASS_GAINS[kind];
+
+/** The knee uniform. */
+const knee = uniform(emissiveLevers.defaults.knee).onFrameUpdate(() => emissiveTuning.knee);
+
+/**
+ * The soft knee of the bloom input (T-463): `x / ( 1 + luminance( x ) / knee )`, so many overlapping emitters approach a
+ * ceiling instead of washing the frame white; `knee` 0 passes the input through.
+ */
+// spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
+export const softKnee = (input: Node<'vec4'>): Node<'vec4'> => {
+  const rgb = input.rgb;
+  const scale = select(
+    knee.greaterThan(0),
+    float(1).div(float(1).add(luminance(rgb).div(knee.max(1e-4)))),
+    float(1)
+  );
+
+  return vec4(rgb.mul(scale), input.a);
+};
+
 /**
  * Marks a material as self-lit with `scale` times the `emissive.gain` lever (or a node, for a lever that moves live).
  * Its shader must be rebuilt for a new mark to take effect (`needsUpdate`).
  */
 // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
-export const markSelfLit = (material: Material, scale: Node<'float'> | number) => {
+export const markSelfLit = (
+  material: Material,
+  scale: keyof typeof CLASS_GAINS | Node<'float'> | number
+) => {
   (material.userData as Record<string, unknown>)[SELF_LIT] = scale;
   material.needsUpdate = true;
 };
@@ -108,8 +176,13 @@ const hasDtsFlag = (material: Material, flag: string) => {
 export const selfLitOf = (material: Material): Node<'float'> | number | undefined => {
   const mark = (material.userData as Record<string, unknown>)[SELF_LIT];
 
-  if (typeof mark === 'number' || (typeof mark === 'object' && mark !== null)) {
-    return mark as Node<'float'> | number;
+  if (typeof mark === 'number') return mark;
+  // A class name survives `Material.clone()`, which copies `userData` through JSON (a node would not, T-463).
+  if (typeof mark === 'string' && Object.hasOwn(CLASS_GAINS, mark)) {
+    return CLASS_GAINS[mark as keyof typeof CLASS_GAINS];
+  }
+  if (typeof mark === 'object' && mark !== null && (mark as { isNode?: boolean }).isNode === true) {
+    return mark as Node<'float'>;
   }
 
   if (LEVEL_LIMITED.has(material.name)) return undefined;

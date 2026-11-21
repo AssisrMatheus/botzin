@@ -224,7 +224,7 @@ export const feature: FeatureDefinition = {
       createParticleLayer({
         capacity: PARTICLES,
         // A fire emits: it reaches bloom through the emissive output (T-463).
-        emits: true,
+        emission: 'fire',
         map: puff,
         name: 'feature fire',
         oriented: false,
