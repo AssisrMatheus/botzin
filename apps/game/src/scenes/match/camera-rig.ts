@@ -25,6 +25,7 @@ import {
   type DevCamera,
   verticalFov
 } from '../../renderer/dev-camera.ts';
+import { PROJECTILE_CAMERA } from './data/weapon-presentation.ts';
 
 /** The camera values (the lever group `camera`, `renderer/camera-params.ts`). */
 export type CameraParams = {
@@ -246,6 +247,8 @@ export type RigTarget = {
   readonly kind: 'bot' | 'other';
   /** A bot's aim elevation (`Pose.pitch`), radians. */
   readonly pitch: number;
+  /** The firing client sends its Move to the followed projectile (game.cs:1051). */
+  readonly projectileControl?: boolean;
   /** Where an orbit starts and, in mode 2, where it points while following; level and facing +Y when absent. */
   readonly start?: { readonly elevation: number; readonly yaw: number };
   /** The current turn, so a bot can receive a fresh chase attachment on consecutive turns. */
@@ -471,6 +474,12 @@ export const createCameraRig = (params: CameraParams) => {
       orbitPrev.yaw = orbit.yaw;
       orbitPrev.elevation = orbit.elevation;
 
+      if (target.projectileControl && target.start !== undefined) {
+        orbit.yaw = target.start.yaw;
+        orbit.elevation = target.start.elevation;
+        return look;
+      }
+
       // `Camera::processTick` (`bin:0x47aac0`): the deltas add to `mRot` (pitch clamped to +-1.3962, `bin:0x47ab39`);
       // a delta resets the idle counter (`bin:0x47ab9d`), an idle tick in mode 2 counts it (`bin:0x47ab92`).
       orbit.yaw -= look.yaw;
@@ -611,6 +620,8 @@ const LOOK_HEIGHT = 1;
 export type MatchRigDeps = {
   /** The match's one camera (the world creates it); stable for the rig's life. */
   readonly camera: PerspectiveCamera;
+  /** Original controllable projectile definitions from the match content. */
+  readonly controlledProjectiles?: ReadonlySet<string>;
   /** The original's key and mouse bindings: first person, the zoomed FOV. */
   readonly controls: {
     readonly view: () => {
@@ -664,6 +675,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     kind: 'bot' as 'bot' | 'other',
     mode: 'bot' as CameraMode,
     pitch: 0,
+    projectileControl: false,
     start: { elevation: 0, yaw: 0 },
     turn: 0
   };
@@ -693,6 +705,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   /** The fov and aspect the listeners were last told about. */
   const announced = new Float64Array(2);
   let listeners: (() => void)[] = [];
+  let projectileCamera: (typeof PROJECTILE_CAMERA)[string];
   let focus: null | number = null;
   /** The camera `?debug&camera=` or `match.camera()` froze (T-096), in Torque coordinates; `null` follows the match. */
   let devCamera: DevCamera | null = null;
@@ -783,12 +796,17 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     const id = snapshot.camera.follow;
     const entity = id === null ? undefined : entityById(snapshot, id);
     const projectile = entity?.kind === 'projectile';
+    rigState.projectileControl =
+      projectile &&
+      !waitingClient(snapshot) &&
+      deps.controlledProjectiles?.has(entity.defId) === true;
     const dying =
       !projectile && deathFocusPhase(snapshot.hud.phase)
         ? dyingBot(snapshot)
         : undefined;
 
     if (entity !== undefined && projectile) {
+      projectileCamera = PROJECTILE_CAMERA[entity.defId];
       director.markSim(
         entity.curr.position[0],
         entity.curr.position[1],
@@ -837,7 +855,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
       rigState.start.elevation = entity.curr.pitch - params.itemRotPitch;
     } else if (entity !== undefined && projectile) {
       rigState.start.yaw = entity.curr.yaw;
-      rigState.start.elevation = entity.curr.pitch - params.orbitRotPitch;
+      rigState.start.elevation =
+        entity.curr.pitch - (projectileCamera?.pitch ?? params.orbitRotPitch);
     }
 
     return rigState;
@@ -987,7 +1006,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
           ? params.botMaxDist - params.botMinDist
           : target.mode === 'item'
             ? params.itemMaxDist - params.itemMinDist
-            : params.orbitMaxDist - params.orbitMinDist;
+            : (projectileCamera?.distance ??
+              params.orbitMaxDist - params.orbitMinDist);
       orbitPose(params, rayCast, cameraScratch, orbitInput, cameraPose);
     }
 

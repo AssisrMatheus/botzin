@@ -28,7 +28,7 @@ use crate::turn::{deadline, next_turn};
 /// Nothing is mounted at spawn: the only script that mounts slot 0 is `Weapon::onUse`, reached from the player's
 /// `EquipItem` command (`script:base/server/weapon.cs:53 "%obj.mountImage(%data.image, \"0\")"`, trace evidence in
 /// `docs/research/sim-core.md`, "First weapon mount"; T-144 row 58). [`crate::action::equip_inputs`] mounts.
-fn create_bot(
+pub(crate) fn create_bot(
     state: &mut MatchState,
     ctx: &Ctx<'_>,
     client_id: u8,
@@ -80,6 +80,8 @@ fn create_bot(
         life: Life::Alive,
         damage: 0.0,
         damage_display: None,
+        decoy_source: None,
+        engineering_fade: None,
         position: [0.0; 3],
         velocity: [0.0; 3],
         yaw: 0.0,
@@ -139,7 +141,7 @@ pub fn shape_name(name_base: &str, slot: usize) -> String {
 
 /// `%i` of `addPlayer`: the first slot of `client_id` that holds no bot (`players[i]` is not an object,
 /// `script:base/server/game.cs:657`..`:659`). `None` when all ten slots are taken.
-fn free_slot(state: &MatchState, client_id: u8) -> Option<usize> {
+pub(crate) fn free_slot(state: &MatchState, client_id: u8) -> Option<usize> {
     let owner = client(state, client_id)?;
 
     (0..MAX_PLAYERS_PER_CLIENT).find(|slot| {
@@ -298,15 +300,47 @@ pub fn remove_player(
     let Some(client_id) = bot(state, bot_id).map(|bot| bot.client_id) else {
         return Ok(());
     };
+    let decoy = bot(state, bot_id).is_some_and(|bot| bot.decoy_source.is_some());
+    if !decoy {
+        // Armor::onRemove detaches source-linked decoys before removing their source (player.cs:1216–1231).
+        for slot in 0..MAX_PLAYERS_PER_CLIENT {
+            let child = state
+                .bots
+                .iter()
+                .find(|bot| bot.decoy_source == Some(bot_id) && usize::from(bot.slot) == slot)
+                .map(|bot| bot.id);
+            if let Some(id) = child {
+                if let Some(owner) = client_mut(state, client_id) {
+                    owner.bots.retain(|&bot| bot != id);
+                }
+                if let Some(child) = bot_mut(state, id) {
+                    child.decoy_source = None;
+                    child.engineering_fade = Some(botzin_game_schema::state::EngineeringFade {
+                        start_ms: now,
+                        hidden: false,
+                        delete: true,
+                        destination: None,
+                        yaw: None,
+                    });
+                    child.name.clear();
+                    child.remove_at_ms = None;
+                }
+                if client(state, client_id).is_some_and(|owner| owner.player == Some(id)) {
+                    let _changed = tab_players(state, client_id);
+                }
+            }
+        }
+    }
     let Some(owner) = client_mut(state, client_id) else {
         return Ok(());
     };
-
     if !owner.bots.contains(&bot_id) {
         return Ok(());
     }
     owner.bots.retain(|id| *id != bot_id);
-    owner.parked_bots.push(bot_id);
+    if !decoy {
+        owner.parked_bots.push(bot_id);
+    }
     let was_player = owner.player == Some(bot_id);
 
     if let Some(bot) = bot_mut(state, bot_id) {
@@ -317,6 +351,9 @@ pub fn remove_player(
     }
     if was_player && !tab_players(state, client_id) && turn_client_id(state) == Some(client_id) {
         add_player(state, ctx, now, client_id)?;
+    }
+    if decoy {
+        state.bots.retain(|bot| bot.id != bot_id);
     }
     check_game_state(state, ctx, now)
 }

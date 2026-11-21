@@ -76,6 +76,11 @@ const log = createLogger().scope('match');
 
 /** The converted `Bot01Shape` the match loads. */
 export const BOT_SHAPE_URL = '/__dev/bot01.ktx2.glb';
+/** Player image selected by the generation-specific setup (base/main.cs:672,681). */
+export const botShapeUrl = (bot: string | undefined) =>
+  bot === 'BotG201Shape'
+    ? '/__dev/player/botg2_01/player.ktx2.glb'
+    : BOT_SHAPE_URL;
 
 /** Which builds the debug params apply to. */
 export type WorldBuild = Readonly<{
@@ -402,7 +407,12 @@ export const createMatchWorld = async (
 
   const { environment, interiors, statics, terrain } = world;
   const botModel = await parts
-    .loadBotModel(BOT_SHAPE_URL, ktx, lighting, gpu)
+    .loadBotModel(
+      botShapeUrl(data.setup.clients[0]?.botDef),
+      ktx,
+      lighting,
+      gpu
+    )
     .catch(asError);
 
   if (botModel instanceof Error) return fail(botModel);

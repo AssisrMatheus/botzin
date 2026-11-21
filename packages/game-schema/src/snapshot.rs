@@ -94,6 +94,8 @@ pub enum EntityKind {
     Projectile,
     /// A field item (T-145); `defId` is a key of `field_items.defs`.
     Item,
+    /// Persistent `StaticShape` deployed by the weapon keyed by defId.
+    StaticShape,
 }
 
 /// Position and orientation.
@@ -227,6 +229,11 @@ pub enum GameEvent {
         turn_time_ms: u32,
         /// Active client.
         client_id: u8,
+    },
+    /// `spawnTeleportEffect` creates `TeleportEffectData` at this position.
+    TeleportEffect {
+        /// Effect origin.
+        position: Vec3,
     },
     /// `sendClockEnding`.
     ClockWarning,

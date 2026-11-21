@@ -75,6 +75,11 @@ pub struct Layout {
     pub lang: PathBuf,
     /// Missions to resolve besides [`MISSION`], by file stem (`iceland`, T-192); empty for the MVP pack alone.
     pub missions: Vec<String>,
+    /// Extra weapon datablock roots to resolve besides [`DATABLOCKS`] (`DualCannon`, `SubFlakCannon`, ...).
+    pub weapons: Vec<String>,
+    /// When true, resolve only the MVP [`DATABLOCKS`] (plus any explicit [`Self::weapons`]), skipping automatic
+    /// registration of all `$ItemType::Weapon` and `$ItemType::Engineering` items from `base/main.cs`.
+    pub mvp_only: bool,
 }
 
 impl Layout {
@@ -98,6 +103,8 @@ impl Layout {
             out,
             lang: root.join("work").join("lang").join("en-us"),
             missions: Vec::new(),
+            weapons: Vec::new(),
+            mvp_only: false,
         })
     }
 
@@ -105,6 +112,21 @@ impl Layout {
     #[must_use]
     pub fn with_missions(mut self, stems: Vec<String>) -> Self {
         self.missions = stems;
+        self
+    }
+
+    /// The same layout that also resolves the weapon datablocks `names` (e.g. `DualCannon`, `SubFlakCannon`).
+    #[must_use]
+    pub fn with_weapons(mut self, names: Vec<String>) -> Self {
+        self.weapons = names;
+        self
+    }
+
+    /// The same layout restricted to the MVP roots when `mvp_only` is true (keeping the MVP oracle usable without
+    /// staging every registered weapon).
+    #[must_use]
+    pub const fn with_mvp_only(mut self, mvp_only: bool) -> Self {
+        self.mvp_only = mvp_only;
         self
     }
 }
@@ -146,8 +168,23 @@ pub fn resolve(layout: &Layout) -> Result<Resolved, PackError> {
         walks.push((stem.clone(), scripts.walk_file(&file, stem)?.files));
         stems.push(stem.clone());
     }
+    let mut seen_roots = std::collections::BTreeSet::new();
     for name in DATABLOCKS {
-        walks.push((name.to_owned(), scripts.walk_datablock(name)?.files));
+        if seen_roots.insert(name.to_ascii_lowercase()) {
+            walks.push((name.to_owned(), scripts.walk_datablock(name)?.files));
+        }
+    }
+    if !layout.mvp_only {
+        for name in scripts.registered_weapons_and_engineering() {
+            if seen_roots.insert(name.to_ascii_lowercase()) {
+                walks.push((name.clone(), scripts.walk_datablock(&name)?.files));
+            }
+        }
+    }
+    for name in &layout.weapons {
+        if seen_roots.insert(name.to_ascii_lowercase()) {
+            walks.push((name.clone(), scripts.walk_datablock(name)?.files));
+        }
     }
     let plan = plan::build(&scripts, &layout.assets, &walks)?;
     let statics = stems

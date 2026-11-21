@@ -505,7 +505,7 @@ const bed = (options: Options = {}) => {
       options.host === true
         ? { kind: 'host', roomId: 'room-1', secret: 'secret-1' }
         : { kind: 'local' },
-    setup: { setup: true },
+    setup: { clients: [{ botDef: 'Bot01Shape' }], setup: true },
     transport:
       options.host === true
         ? {

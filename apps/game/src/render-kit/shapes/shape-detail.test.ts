@@ -181,16 +181,35 @@ describe('detail level of a shape (T-108)', () => {
     expect(shapeFactsOf('/__dev/singlecannon/weapon.ktx2.glb')).toBe(
       SHAPE_FACTS.singlecannon
     );
-    expect(shapeFactsOf('/__dev/vulcan/weapon.ktx2.glb')).toBeUndefined();
+    expect(shapeFactsOf('/__dev/weapons/singlecannon/weapon.ktx2.glb')).toBe(
+      SHAPE_FACTS.singlecannon
+    );
+    expect(shapeFactsOf('/__dev/weapons/dualcannon/weapon.ktx2.glb')).toBe(
+      SHAPE_FACTS.dualcannon
+    );
+    expect(shapeFactsOf('/__dev/weapons/dualcannon_g2/weapon.ktx2.glb')).toBe(
+      SHAPE_FACTS.dualcannon_g2
+    );
+    expect(shapeFactsOf('/__dev/weapons/flakcannon_g2/weapon.ktx2.glb')).toBe(
+      SHAPE_FACTS.flakcannon_g2
+    );
+    expect(shapeFactsOf('/__dev/vulcan/weapon.ktx2.glb')).toBe(
+      SHAPE_FACTS.vulcan
+    );
+    expect(shapeFactsOf('/__dev/unknown/weapon.ktx2.glb')).toBeUndefined();
     expect(shapeFactsOf('/__dev/toString/weapon.ktx2.glb')).toBeUndefined();
   });
 });
 
-const SHAPES = join(
-  import.meta.dir,
-  '../../../../..',
-  'work/assets/data/shapes'
-);
+const SHAPES = existsSync(
+  join(
+    import.meta.dir,
+    '../../../../..',
+    'originals/game/base/data/shapes/player/bot01/player.dts'
+  )
+)
+  ? join(import.meta.dir, '../../../../..', 'originals/game/base/data/shapes')
+  : join(import.meta.dir, '../../../../..', 'work/assets/data/shapes');
 const present = existsSync(join(SHAPES, 'player/bot01/player.dts'));
 
 describe('shape facts (T-108)', () => {
@@ -198,7 +217,34 @@ describe('shape facts (T-108)', () => {
     const files = {
       assaultrifle: 'weapons/assaultrifle/weapon.dts',
       bot01: 'player/bot01/player.dts',
-      singlecannon: 'weapons/singlecannon/weapon.dts'
+      botg2_01: 'player/botg2_01/player.dts',
+      decoyproducer: 'weapons/decoyproducer/weapon.dts',
+      dualcannon: 'weapons/dualcannon/weapon.dts',
+      dualcannon_g2: 'weapons/dualcannon_g2/weapon.dts',
+      flakcannon: 'weapons/flakcannon/weapon.dts',
+      flakcannon_g2: 'weapons/flakcannon_g2/weapon.dts',
+      gluepistol: 'weapons/gluepistol/weapon.dts',
+      grenadelauncher: 'weapons/grenadelauncher/weapon.dts',
+      guidedmissile: 'weapons/guidedmissile/weapon.dts',
+      lightdualcannon: 'weapons/lightdualcannon/weapon.dts',
+      lightdualcannon_g2: 'weapons/lightdualcannon_g2/weapon.dts',
+      lightflakcannon: 'weapons/lightflakcannon/weapon.dts',
+      lightflakcannon_g2: 'weapons/lightflakcannon_g2/weapon.dts',
+      lightrocketlauncher: 'weapons/lightrocketlauncher/weapon.dts',
+      lightrollinggrenade: 'weapons/lightrollinggrenade/weapon.dts',
+      lightsniperrifle: 'weapons/lightsniperrifle/weapon.dts',
+      lightvulcan: 'weapons/lightvulcan/weapon.dts',
+      machinegun: 'weapons/machinegun/weapon.dts',
+      novagun: 'weapons/novagun/weapon.dts',
+      pistol: 'weapons/pistol/weapon.dts',
+      rocketlauncher: 'weapons/rocketlauncher/weapon.dts',
+      rollinggrenade: 'weapons/rollinggrenade/weapon.dts',
+      singlecannon: 'weapons/singlecannon/weapon.dts',
+      sniperrifle: 'weapons/sniperrifle/weapon.dts',
+      teleport: 'weapons/teleport/weapon.dts',
+      teleport_g2: 'weapons/teleport_g2/weapon.dts',
+      vulcan: 'weapons/vulcan/weapon.dts',
+      wall: 'weapons/wall/weapon.dts'
     } as const;
 
     const facts: Readonly<Record<string, ShapeHeader>> = SHAPE_FACTS;

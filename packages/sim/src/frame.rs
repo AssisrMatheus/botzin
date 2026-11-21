@@ -170,6 +170,7 @@ pub const fn event_code(event: &GameEvent) -> u8 {
         GameEvent::GestureStarted { .. } => 11,
         GameEvent::Destroyed { .. } => 12,
         GameEvent::CombatFeedback { .. } => 13,
+        GameEvent::TeleportEffect { .. } => 14,
     }
 }
 
@@ -266,6 +267,7 @@ pub(crate) fn put_event(
             first = *turn_num;
             second = *turn_time_ms;
         }
+        GameEvent::TeleportEffect { position: at } => position = *at,
         GameEvent::ClockWarning => {}
         GameEvent::ShotFired { bot_id, weapon_id }
         | GameEvent::WeaponEquipped { bot_id, weapon_id } => {

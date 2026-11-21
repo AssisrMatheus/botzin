@@ -139,7 +139,8 @@ pub fn next_turn(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Resul
     let Some(client_id) = turn_client_id(state) else {
         return Ok(());
     };
-    let has = client(state, client_id).map_or(0, |client| client.bots.len());
+    let has =
+        client(state, client_id).map_or(0, |client| crate::engineering::num_players(state, client));
 
     if has < usize::from(state.settings.players_per_client) {
         crate::respawn::add_player(state, ctx, now, client_id)?;
@@ -295,6 +296,10 @@ pub fn on_fire(
         .get_key_value(weapon_id)
         .ok_or_else(|| SimError::UnknownWeapon(weapon_id.to_owned()))?;
 
+    if weapon.engineering == Some(botzin_game_schema::content::Engineering::Decoy) {
+        crate::engineering::create_decoy(state, ctx, bot_id, weapon_id, now)?;
+        return Ok(None);
+    }
     if !weapon.disable_end_turn {
         if state.schedules.end_turn.is_some() {
             return Ok(None);
@@ -383,7 +388,9 @@ pub fn on_projectile_removed(
     }
     // `%obj.Player.setInventory("DoubleDamage", "0")` (`script:base/server/weapon.cs:221`): the shot that ends the
     // turn uses the doubling up.
-    crate::field_items::clear_double_damage(state, removed.owner_bot);
+    if ctx.content.weapons.contains_key(&removed.weapon_id) {
+        crate::field_items::clear_double_damage(state, removed.owner_bot);
+    }
     Ok(())
 }
 
@@ -405,6 +412,11 @@ pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Res
     for item in state.items.drain(..) {
         ctx.recycle_text(item.item);
     }
+    // missionLoad.cs:69 assigns newly deployed shapes to MissionCleanup, which endMission deletes.
+    state.walls.clear();
+    state.bots.retain(|bot| {
+        bot.decoy_source.is_none() && bot.engineering_fade.is_none_or(|fade| !fade.delete)
+    });
     state.spawn_use.fill(0);
     for client in &mut state.clients {
         client.ready = false;
@@ -498,6 +510,7 @@ fn restart_bot(
     bot.destroy_at_ms = None;
     bot.remove_at_ms = None;
     bot.fade_until_ms = None;
+    bot.engineering_fade = None;
     bot.in_liquid = false;
     bot.liquid_damage_at_ms = None;
     bot.recovering = false;

@@ -317,7 +317,7 @@ fn diff2(a: f32, b: f32, c: f32, d: f32) -> f32 {
 
 /// `QuatF::set(EulerF)` (`bin:0x5a9bd0`, stock `math/mQuat.cc:9`): `x, y, z, w` of the quaternion for the euler
 /// angles, each half angle negated.
-fn quaternion(euler: Vec3) -> [f32; 4] {
+pub(crate) fn quaternion(euler: Vec3) -> [f32; 4] {
     // `-angle * 0.5` is exact in `f32`.
     let half = |angle: f32| {
         let argument = -angle * 0.5;

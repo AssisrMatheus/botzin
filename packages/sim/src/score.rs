@@ -96,6 +96,9 @@ pub fn on_death(
     now: SimMs,
     bot_id: u32,
 ) -> Result<(), SimError> {
+    if bot(state, bot_id).is_some_and(|bot| bot.decoy_source.is_some()) {
+        return Ok(());
+    }
     let scores = ctx.content.ruleset.score;
     let victim_client = bot(state, bot_id)
         .ok_or(SimError::Dangling {
@@ -184,7 +187,7 @@ pub fn team_totals(state: &MatchState) -> TeamTotals {
             if let Some(size) = totals.size.get_mut(slot) {
                 *size += 1;
             }
-            totals.bots += client.bots.len();
+            totals.bots += crate::engineering::num_players(state, client);
         }
     }
     totals

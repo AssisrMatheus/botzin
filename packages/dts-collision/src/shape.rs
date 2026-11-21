@@ -119,6 +119,8 @@ struct Mesh {
 struct Tables {
     /// `TSShape::bounds`.
     bounds: [Vec3; 2],
+    /// Name table index of each node.
+    node_names: Vec<i32>,
     /// Node parent indices.
     node_parents: Vec<i32>,
     /// First node and node count of each sub-shape.
@@ -126,7 +128,7 @@ struct Tables {
     /// First object and object count of each sub-shape.
     sub_shape_objects: Vec<(i32, i32)>,
     /// Default rotation `(x, y, z, w)` per node.
-    default_rotations: Vec<[f32; 4]>,
+    default_rotations: Vec<[i16; 4]>,
     /// Default translation per node.
     default_translations: Vec<Vec3>,
     /// Visibility of each object (`ObjectState.vis`).
@@ -157,12 +159,14 @@ fn read_mesh(
     streams: &mut Streams<'_>,
     version: u32,
     previous: &[Option<Mesh>],
+    image: bool,
 ) -> Result<Option<Mesh>, ShapeError> {
     let kind = streams.i32()?;
 
     match kind {
         4 => return Ok(None),
         0 => {}
+        1 if image => {}
         other => return Err(ShapeError::MeshType(other)),
     }
     streams.guard()?;
@@ -210,6 +214,9 @@ fn read_mesh(
     let _flags = streams.i32()?;
     streams.guard()?;
 
+    if kind == 1 {
+        skip_skin(streams, shared.is_some())?;
+    }
     let primitives = words
         .as_chunks::<2>()
         .0
@@ -231,6 +238,24 @@ fn read_mesh(
         primitives,
         indices,
     }))
+}
+
+/// Skips the additional `TSSkinMesh::assemble` tables of a weapon image. A child
+/// skin stores the counts but shares the actual arrays with its parent
+/// (original `dualcannon/weapon.dts`, T-011).
+fn skip_skin(streams: &mut Streams<'_>, shared: bool) -> Result<(), ShapeError> {
+    let vertices = count(streams)?;
+    if !shared {
+        streams.skip_words(vertices.saturating_mul(6))?;
+        streams.skip_bytes(vertices)?;
+    }
+    for stride in [16, 3, 1] {
+        let entries = count(streams)?;
+        if !shared {
+            streams.skip_words(entries.saturating_mul(stride))?;
+        }
+    }
+    streams.guard()
 }
 
 /// Reads the NUL-terminated names of the byte stream.
@@ -333,7 +358,7 @@ fn read_counts(streams: &mut Streams<'_>, version: u32) -> Result<Counts, ShapeE
 }
 
 /// Walks the memory buffer in `TSShape::assembleShape` order.
-fn assemble(streams: &mut Streams<'_>, version: u32) -> Result<Tables, ShapeError> {
+fn assemble(streams: &mut Streams<'_>, version: u32, image: bool) -> Result<Tables, ShapeError> {
     let counts = read_counts(streams, version)?;
     let header = streams.floats(2 + 3 + 6)?;
     streams.guard()?;
@@ -385,7 +410,7 @@ fn assemble(streams: &mut Streams<'_>, version: u32) -> Result<Tables, ShapeErro
     let mut meshes = Vec::new();
 
     for _ in 0..counts.meshes {
-        let mesh = read_mesh(streams, version, &meshes)?;
+        let mesh = read_mesh(streams, version, &meshes, image)?;
 
         meshes.push(mesh);
     }
@@ -395,13 +420,11 @@ fn assemble(streams: &mut Streams<'_>, version: u32) -> Result<Tables, ShapeErro
 
     Ok(Tables {
         bounds,
+        node_names: node_words.iter().map(|word| word[0]).collect(),
         node_parents: node_words.iter().map(|word| word[1]).collect(),
         sub_shape_nodes: first_nodes.into_iter().zip(num_nodes).collect(),
         sub_shape_objects: first_objects.into_iter().zip(num_objects).collect(),
-        default_rotations: chunks::<i16, 4>(&rotations)
-            .into_iter()
-            .map(|q| q.map(|v| f32::from(v) / QUAT16_MAX))
-            .collect(),
+        default_rotations: chunks::<i16, 4>(&rotations),
         default_translations: chunks::<f32, 3>(&translations),
         object_vis: chunks::<i32, 3>(&state_words)
             .into_iter()
@@ -449,7 +472,7 @@ fn node_transforms(tables: &Tables, sub_shape: usize) -> Result<Vec<Affine>, Sha
             .default_translations
             .get(node)
             .ok_or(ShapeError::Structure("node without a default translation"))?;
-        let [x, y, z, w] = *rotation;
+        let [x, y, z, w] = rotation.map(|v| f32::from(v) / QUAT16_MAX);
         let mut local = quat_matrix(x, y, z, w);
 
         for (row, value) in local.iter_mut().zip(translation) {
@@ -583,6 +606,102 @@ fn build_hull(tables: &Tables, detail: &Detail, slot: usize) -> Result<Hull, Sha
     Ok(Hull { slot, objects })
 }
 
+/// Reads the default-pose and mesh tables from the DTS memory buffer.
+fn read_tables(bytes: &[u8], image: bool) -> Result<Tables, ShapeError> {
+    let mut reader = Cursor::new(bytes);
+    let version = reader.u32()? & 0xff;
+
+    if !(22..=24).contains(&version) {
+        return Err(ShapeError::Version(version));
+    }
+    let size = usize::try_from(reader.u32()?).map_err(|_| ShapeError::Truncated)?;
+    let start16 = usize::try_from(reader.u32()?).map_err(|_| ShapeError::Truncated)?;
+    let start8 = usize::try_from(reader.u32()?).map_err(|_| ShapeError::Truncated)?;
+    let buffer = reader.take(size.checked_mul(4).ok_or(ShapeError::Truncated)?)?;
+    let mut streams = Streams::new(buffer, start16, start8)?;
+    assemble(&mut streams, version, image)
+}
+
+/// Applies the normalized DTS quaternion to a point in the column-vector convention
+/// used by the verified T-086 muzzle solver. DTS stores the conjugate.
+fn rotate_image_point(rotation: [i16; 4], point: [f64; 3], inverse: bool) -> [f64; 3] {
+    let rotation = rotation.map(f64::from);
+    let length = rotation.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if length == 0.0 {
+        return point;
+    }
+    let [mut x, mut y, mut z, w] = rotation.map(|v| v / length);
+    if !inverse {
+        (x, y, z) = (-x, -y, -z);
+    }
+    let [px, py, pz] = point;
+    let tx = 2.0 * (y * pz - z * py);
+    let ty = 2.0 * (z * px - x * pz);
+    let tz = 2.0 * (x * py - y * px);
+    [
+        px + w * tx + y * tz - z * ty,
+        py + w * ty + z * tx - x * tz,
+        pz + w * tz + x * ty - y * tx,
+    ]
+}
+
+/// Composes the image node hierarchy; preload inverts the leaf-to-root product of
+/// mount transforms, while the muzzle uses the ordinary root-to-leaf product.
+fn image_chain(
+    tables: &Tables,
+    mut node: Option<usize>,
+    mut point: [f64; 3],
+    inverse: bool,
+) -> Result<[f64; 3], ShapeError> {
+    while let Some(index) = node {
+        let bad = ShapeError::Structure("image node outside hierarchy");
+        let rotation = *tables.default_rotations.get(index).ok_or(bad)?;
+        let translation = tables
+            .default_translations
+            .get(index)
+            .ok_or(bad)?
+            .map(f64::from);
+        if inverse {
+            let [x, y, z] = point;
+            point = rotate_image_point(
+                rotation,
+                [x - translation[0], y - translation[1], z - translation[2]],
+                true,
+            );
+        } else {
+            let [x, y, z] = rotate_image_point(rotation, point, false);
+            point = [x + translation[0], y + translation[1], z + translation[2]];
+        }
+        node = usize::try_from(*tables.node_parents.get(index).ok_or(bad)?).ok();
+        if node.is_some_and(|p| p >= index) {
+            return Err(ShapeError::Structure("node parent comes after the node"));
+        }
+    }
+    Ok(point)
+}
+
+/// The mounted image's default-pose muzzle position in mount space. The engine falls
+/// back to the image transform when the image has no muzzle node (`bin:0x4d1fe0`).
+/// Original weapon images use identity mount offsets; a shape mount node, if present,
+/// offsets the image by its inverse (`ShapeBaseImageData::preload`).
+///
+/// # Errors
+///
+/// Returns the shape reader error for invalid data.
+pub fn image_muzzle_point(bytes: &[u8]) -> Result<[f64; 3], ShapeError> {
+    let tables = read_tables(bytes, true)?;
+    let named = |wanted: &str| {
+        tables.node_names.iter().position(|id| {
+            usize::try_from(*id)
+                .ok()
+                .and_then(|i| tables.names.get(i))
+                .is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+        })
+    };
+    let muzzle = image_chain(&tables, named("muzzlePoint"), [0.0; 3], false)?;
+    image_chain(&tables, named("mountPoint"), muzzle, true)
+}
+
 impl CollisionShape {
     /// Collision-detail triangles in shape space and collision-slot order.
     #[must_use]
@@ -603,18 +722,7 @@ impl CollisionShape {
     /// [`ShapeError`] for a truncated or inconsistent file, a version outside 22 to 24, or a mesh this reader
     /// does not parse.
     pub fn parse(bytes: &[u8]) -> Result<Self, ShapeError> {
-        let mut reader = Cursor::new(bytes);
-        let version = reader.u32()? & 0xff;
-
-        if !(22..=24).contains(&version) {
-            return Err(ShapeError::Version(version));
-        }
-        let size = usize::try_from(reader.u32()?).map_err(|_| ShapeError::Truncated)?;
-        let start16 = usize::try_from(reader.u32()?).map_err(|_| ShapeError::Truncated)?;
-        let start8 = usize::try_from(reader.u32()?).map_err(|_| ShapeError::Truncated)?;
-        let buffer = reader.take(size.checked_mul(4).ok_or(ShapeError::Truncated)?)?;
-        let mut streams = Streams::new(buffer, start16, start8)?;
-        let tables = assemble(&mut streams, version)?;
+        let tables = read_tables(bytes, false)?;
         let mut hulls = Vec::new();
 
         for slot in 1..=MAX_COLLISION_SHAPES {

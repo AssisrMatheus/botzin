@@ -80,7 +80,8 @@ fn entity(
     let content = usize::from(bytes.u16(start + 8)?);
     let def_id = match kind {
         botzin_game_schema::snapshot::EntityKind::Bot => index.bots.get(content),
-        botzin_game_schema::snapshot::EntityKind::Projectile => index.weapons.get(content),
+        botzin_game_schema::snapshot::EntityKind::Projectile
+        | botzin_game_schema::snapshot::EntityKind::StaticShape => index.weapons.get(content),
         botzin_game_schema::snapshot::EntityKind::Item => index.items.get(content),
     }
     .ok_or(ReadError::Code("content index"))?

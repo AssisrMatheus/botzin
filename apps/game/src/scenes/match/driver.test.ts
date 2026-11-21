@@ -1326,7 +1326,7 @@ describe('inFlightPeaks', () => {
     expect(inFlightPeaks(null)).toEqual({ items: 0, projectiles: 0 });
   });
 
-  test('the shipped content gives the original’s $Game::MaxItems of 4 and one shot per volley', () => {
+  test('the full registry uses four field items and the VulcanGun’s 22-shot volley (vulcangun.cs:262)', () => {
     const content: unknown = JSON.parse(
       readFileSync(
         join(
@@ -1337,6 +1337,188 @@ describe('inFlightPeaks', () => {
       )
     );
 
-    expect(inFlightPeaks(content)).toEqual({ items: 4, projectiles: 1 });
+    expect(inFlightPeaks(content)).toEqual({ items: 4, projectiles: 22 });
+  });
+});
+
+describe('non-effects projectile shapes', () => {
+  test('preloads and renders cannon projectile shapes with flight orientation, animation and clean disposal', async () => {
+    const requested: string[] = [];
+    const placed: {
+      forward: readonly [number, number, number];
+      position: readonly [number, number, number];
+    }[] = [];
+    const advanced: number[] = [];
+    let resets = 0;
+    let disposed = 0;
+    const { driver, scene, weaponLoads } = setup();
+    const projectileModel = {
+      /** Fake pooled projectile instance. */
+      create: () => {
+        const holder = new Group();
+
+        return {
+          /** Records animation advance. */
+          advance: (seconds: number) => {
+            advanced.push(seconds);
+          },
+          holder,
+          model: new Group(),
+          /** Records flight placement. */
+          place: (
+            position: readonly [number, number, number],
+            forward: readonly [number, number, number]
+          ) => {
+            placed.push({ forward: [...forward], position: [...position] });
+          },
+          /** Records reset on spawn and release. */
+          reset: () => {
+            resets += 1;
+          }
+        };
+      },
+      /** Records disposal. */
+      dispose: () => {
+        disposed += 1;
+      },
+      /** Reports no meshes. */
+      meshCount: () => 0
+    };
+
+    // Build a driver with the optional `projectile` loader wired.
+    const projectileLoads = new Map<
+      string,
+      ReturnType<typeof deferred<typeof projectileModel>>
+    >();
+    const customDriver = createMatchDriver({
+      /** Fake ball. */
+      ball: () => new Mesh(),
+      bots: {
+        /** Fake animator. */
+        animate: () => ({
+          /** Fake active state. */
+          active: () => ({}) as never,
+          /** Fake node matrices. */
+          nodes: () => ({ bot: {}, weapon: null }),
+          /** Fake pin. */
+          pin: () => undefined,
+          /** Fake cell sync. */
+          syncFromCells: () => undefined,
+          /** Fake update. */
+          updateFrom: () => undefined
+        }),
+        /** Fake bot. */
+        create: () => {
+          const holder = new Group();
+
+          return {
+            bones: [],
+            holder,
+            rig: undefined,
+            view: createShapeView(holder)
+          };
+        }
+      },
+      debugLabels: false,
+      dev: true,
+      effects: undefined,
+      effectWeapon: 'SingleCannon',
+      labels: {
+        /** Fake label add. */
+        add: () => undefined,
+        /** Fake label remove. */
+        remove: () => undefined
+      },
+      lighting: {
+        /** Fake lighting register. */
+        register: () => undefined,
+        /** Fake lighting unregister. */
+        unregister: () => undefined
+      },
+      loaders: {
+        /** Fake item loader. */
+        item: () => new Promise(() => undefined),
+        /** Fake projectile loader. */
+        projectile: (url) => {
+          requested.push(url);
+          const load = deferred<typeof projectileModel>();
+
+          projectileLoads.set(url, load);
+
+          return load.promise;
+        },
+        /** Fake weapon loader. */
+        weapon: (url) => {
+          const load = deferred<WeaponModel>();
+
+          weaponLoads.set(url, load);
+
+          return load.promise;
+        }
+      },
+      maxRenderDpr: 1.5,
+      peaks: { items: 1, projectiles: 2 },
+      plates: {
+        /** Fake plate remove. */
+        remove: () => undefined,
+        /** Fake plate set. */
+        set: () => undefined
+      },
+      scene,
+      shadowBounds: undefined,
+      shadows: undefined,
+      weaponsAvailable: true
+    });
+
+    // Mounting DualCannonG2 preloads its projectile shape.
+    customDriver.weaponModelFor('DualCannonG2');
+    expect(requested).toEqual([
+      '/__dev/weapons/dualcannon_g2/projectile.ktx2.glb'
+    ]);
+
+    projectileLoads
+      .get('/__dev/weapons/dualcannon_g2/projectile.ktx2.glb')
+      ?.resolve(projectileModel);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Spawning a DualCannonG2 projectile acquires the loaded projectile shape, not the plain ball.
+    customDriver.place(
+      snapshotOf(1, [
+        entityOf(10, 'projectile', {
+          curr: { pitch: 0.25, position: [1, 2, 3], yaw: 0 },
+          defId: 'DualCannonG2',
+          prev: { pitch: 0.25, position: [1, 2, 3], yaw: 0 }
+        })
+      ])
+    );
+    expect(customDriver.entities.get(10)?.shape).toBeDefined();
+    expect(placed).toHaveLength(1);
+    expect(placed[0]?.position).toEqual([1, 2, 3]);
+
+    customDriver.stepTime.seconds = 0.016;
+    customDriver.step();
+    expect(advanced).toEqual([0.016]);
+
+    // Dropping the projectile returns it to the pool; disposing frees the template.
+    customDriver.place(snapshotOf(2, []));
+    expect(resets).toBeGreaterThanOrEqual(2);
+    customDriver.weaponModelFor('SubFlakCannon');
+    const childUrl = '/__dev/weapons/flakcannon_g2/subprojectile.ktx2.glb';
+    expect(requested).toContain(childUrl);
+    const children = Array.from({ length: 8 }, (_, i) =>
+      entityOf(20 + i, 'projectile', { defId: 'SubFlakCannonSubProjectile' })
+    );
+    customDriver.place(snapshotOf(3, children));
+    expect(customDriver.entities.get(20)?.shape).toBeUndefined();
+    projectileLoads.get(childUrl)?.resolve(projectileModel);
+    await Promise.resolve();
+    customDriver.place(snapshotOf(4, children));
+    for (const child of children) {
+      expect(customDriver.entities.get(child.id)?.shape).toBeDefined();
+    }
+    customDriver.dispose();
+    expect(disposed).toBe(2);
+    driver.dispose();
   });
 });

@@ -248,7 +248,7 @@ fn apply_repair(found: &mut BotState, amount: f32) {
 
 /// Whether the boxes of a bot and an item touch (`Box3F::isOverlapped`: touching counts), the test of
 /// `Player::findContact` (`player.cc:2784`..`:2788`).
-fn overlaps(bot_box: &WorldBox, low: Vec3, high: Vec3) -> bool {
+pub(crate) fn overlaps(bot_box: &WorldBox, low: Vec3, high: Vec3) -> bool {
     (0..3).all(|axis| {
         bot_box.min.get(axis).copied().unwrap_or(0.0) <= high.get(axis).copied().unwrap_or(0.0)
             && bot_box.max.get(axis).copied().unwrap_or(0.0)
@@ -257,7 +257,7 @@ fn overlaps(bot_box: &WorldBox, low: Vec3, high: Vec3) -> bool {
 }
 
 /// The world box of an item: its shape's box moved to its position (an item keeps the identity rotation).
-fn item_box(rules: &FieldItems, item: &FieldItemState) -> Option<(Vec3, Vec3)> {
+pub(crate) fn item_box(rules: &FieldItems, item: &FieldItemState) -> Option<(Vec3, Vec3)> {
     let def = rules.defs.get(&item.item)?;
     let low = [0, 1, 2].map(|axis| {
         item.position.get(axis).copied().unwrap_or(0.0)

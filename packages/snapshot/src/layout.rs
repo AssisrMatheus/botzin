@@ -90,7 +90,12 @@ pub const NO_SEQUENCE: u16 = 0xFFFF;
 pub const FLAG_CORRECTED: u8 = 1;
 
 /// Entity kinds in code order.
-pub const KINDS: [EntityKind; 3] = [EntityKind::Bot, EntityKind::Projectile, EntityKind::Item];
+pub const KINDS: [EntityKind; 4] = [
+    EntityKind::Bot,
+    EntityKind::Projectile,
+    EntityKind::Item,
+    EntityKind::StaticShape,
+];
 /// Life states in code order.
 pub const LIVES: [Life; 4] = [Life::Alive, Life::Dead, Life::Destroyed, Life::Parked];
 /// Image states in code order (the declaration order of [`ImageStateName`]).

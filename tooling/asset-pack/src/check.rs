@@ -94,6 +94,106 @@ pub struct OggInfo {
     pub seconds: f64,
 }
 
+/// What parsing a RIFF WAVE PCM header found.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WavInfo {
+    /// Channels.
+    pub channels: u16,
+    /// Sample rate in Hz.
+    pub sample_rate: u32,
+    /// Bits per sample.
+    pub bits_per_sample: u16,
+    /// Duration in seconds.
+    pub seconds: f64,
+}
+
+/// Reads a little-endian `u16` at `at`.
+fn half_word(bytes: &[u8], at: usize) -> Option<u16> {
+    let end = at.checked_add(2)?;
+    Some(u16::from_le_bytes(bytes.get(at..end)?.try_into().ok()?))
+}
+
+/// Parses a RIFF WAVE PCM file header and checks its `fmt ` and `data` chunks.
+///
+/// # Errors
+///
+/// If the bytes are not a valid uncompressed PCM RIFF WAVE file.
+pub fn parse_wav_info(bytes: &[u8]) -> Result<WavInfo, String> {
+    if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
+        return Err("not a RIFF WAVE file".to_owned());
+    }
+    let mut at = 12_usize;
+    let mut fmt: Option<(u16, u32, u16, u16)> = None;
+    let mut data_size: Option<u32> = None;
+    while at < bytes.len() {
+        let Some(id) = bytes.get(at..at.saturating_add(4)) else {
+            return Err("truncated WAVE chunk header".to_owned());
+        };
+        let Some(size) = word(bytes, at + 4) else {
+            return Err("truncated WAVE chunk size".to_owned());
+        };
+        let body_start = at.checked_add(8).ok_or("WAVE chunk offset overflows")?;
+        let body_len = usize::try_from(size).map_err(|_| "WAVE chunk too large")?;
+        let body_end = body_start
+            .checked_add(body_len)
+            .ok_or("WAVE chunk end overflows")?;
+        let body = bytes
+            .get(body_start..body_end)
+            .ok_or("WAVE chunk extends past end of file")?;
+        if id == b"fmt " {
+            let format = half_word(body, 0).ok_or("truncated WAVE fmt chunk")?;
+            if format != 1 {
+                return Err(format!(
+                    "unsupported WAVE format tag {format} (expected PCM 1)"
+                ));
+            }
+            let channels = half_word(body, 2).ok_or("truncated WAVE channels")?;
+            let sample_rate = word(body, 4).ok_or("truncated WAVE sample rate")?;
+            let block_align = half_word(body, 12).ok_or("truncated WAVE block align")?;
+            let bits_per_sample = half_word(body, 14).ok_or("truncated WAVE bits per sample")?;
+            if channels == 0 || sample_rate == 0 {
+                return Err("WAVE fmt has zero channels or sample rate".to_owned());
+            }
+            if !matches!(bits_per_sample, 8 | 16 | 24 | 32) {
+                return Err(format!("unsupported WAVE bit depth {bits_per_sample}"));
+            }
+            let expected_align = channels.saturating_mul(bits_per_sample / 8);
+            if block_align == 0 || block_align != expected_align {
+                return Err(format!(
+                    "WAVE block align {block_align} disagrees with {channels} ch x {bits_per_sample} bit"
+                ));
+            }
+            fmt = Some((channels, sample_rate, block_align, bits_per_sample));
+        } else if id == b"data" {
+            data_size = Some(size);
+        }
+        let padded = body_len
+            .checked_add(body_len & 1)
+            .ok_or("WAVE chunk padding overflows")?;
+        at = body_start
+            .checked_add(padded)
+            .ok_or("WAVE next chunk offset overflows")?;
+    }
+    let (channels, sample_rate, block_align, bits_per_sample) =
+        fmt.ok_or("WAVE file has no fmt chunk")?;
+    let data_bytes = data_size.ok_or("WAVE file has no data chunk")?;
+    let frames = u64::from(data_bytes) / u64::from(block_align);
+    if frames == 0 {
+        return Err("WAVE file holds no audio frames".to_owned());
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a duration for display and validation; frame counts are far below 2^52"
+    )]
+    let seconds = frames as f64 / f64::from(sample_rate);
+    Ok(WavInfo {
+        channels,
+        sample_rate,
+        bits_per_sample,
+        seconds,
+    })
+}
+
 /// The largest Vorbis block (samples): a decoder that does not trim the final packet returns up to one block more
 /// than the last page's granule position says, and some encoders (ffmpeg's libvorbis) write a granule up to one
 /// block past what a decoder returns.

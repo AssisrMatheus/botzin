@@ -333,6 +333,7 @@ impl crate::world::WorldQuery for PlayerWorld<'_> {
         visit: &mut dyn FnMut(crate::world::CollisionFace<'_>),
     ) -> Option<()> {
         self.world.visit_collision_faces(min, max, visit)?;
+        crate::engineering::wall_faces(self.state, self.content, &mut *visit);
         for (index, other) in self.state.bots.iter().enumerate() {
             if index == self.index || other.life != Life::Alive {
                 continue;
@@ -459,7 +460,7 @@ fn step_selected(
         .iter_mut()
         .filter(|live| live.life != Life::Parked && selected.is_none_or(|id| live.id == id))
     {
-        crate::action::advance(&mut live.action, &mut live.action_playback);
+        crate::action::advance_for_bot(&live.def_id, &mut live.action, &mut live.action_playback);
         // The idle countdown follows `updateAnimation` in the same `processTick` (`bin:0x4b0712`), before the selector.
         crate::action::tick_idle(&mut live.action_playback, live.life == Life::Alive);
     }

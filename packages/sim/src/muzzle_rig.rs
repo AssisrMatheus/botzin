@@ -262,9 +262,36 @@ fn root_pose(node: &RigNode, keys: &RootKeys, position: f64) -> ([f64; 4], [f64;
     (rotation, translation)
 }
 
+/// Linearly interpolates a noncyclic DSQ blend translation at arm-thread position.
+fn look_translation(keys: &[[f64; 3]], position: f64) -> Option<[f64; 3]> {
+    let last = keys.len().checked_sub(1)?;
+    let scaled = position * f64::from(u32::try_from(last).ok()?);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "position is clamped to the key range"
+    )]
+    let lower = scaled.floor() as usize;
+    let a = keys.get(lower)?;
+    let b = keys.get((lower + 1).min(last))?;
+    let t = scaled.fract();
+    let [ax, ay, az] = *a;
+    let [bx, by, bz] = *b;
+    Some([
+        (bx - ax).mul_add(t, ax),
+        (by - ay).mul_add(t, ay),
+        (bz - az).mul_add(t, az),
+    ])
+}
+
 /// The model-space transform of the last node of `chain` for `look` thread position `position`: each node's
 /// `parent * base * look delta`, where the base is the `root` pose at `root` (keys and thread position) when given.
-fn chain_transform(chain: &[RigNode], root: Option<(&[RootKeys], f64)>, position: f64) -> Affine {
+fn chain_transform(
+    chain: &[RigNode],
+    root: Option<(&[RootKeys], f64)>,
+    position: f64,
+    shifts: &[&[[f64; 3]]],
+) -> Affine {
     chain
         .iter()
         .enumerate()
@@ -275,8 +302,21 @@ fn chain_transform(chain: &[RigNode], root: Option<(&[RootKeys], f64)>, position
                     None => (node.rotation, node.translation),
                 };
             let base = local(rotation, translation);
-            let posed = look_delta(node.look, position)
-                .map_or(base, |delta| mul(&base, &local(delta, [0.0; 3])));
+            let delta = look_delta(node.look, position);
+            let shift = shifts
+                .get(i)
+                .and_then(|keys| look_translation(keys, position));
+            let posed = if delta.is_some() || shift.is_some() {
+                mul(
+                    &base,
+                    &local(
+                        delta.unwrap_or([0.0, 0.0, 0.0, 1.0]),
+                        shift.unwrap_or([0.0; 3]),
+                    ),
+                )
+            } else {
+                base
+            };
 
             mul(&parent, &posed)
         })
@@ -287,15 +327,31 @@ fn chain_transform(chain: &[RigNode], root: Option<(&[RootKeys], f64)>, position
 /// `root` thread position `root_position` in `0..1` ([`root_thread_position`]; ignored for the static [`ActionPose::ShotRifle`]).
 #[must_use]
 pub(crate) fn muzzle_offset_for(pose: ActionPose, head_x: f32, root_position: f64) -> Vec3 {
+    muzzle_offset_for_image("Bot01Shape", pose, head_x, root_position, 0, None)
+}
+
+/// Composes the equipped image muzzle with the selected player body mount. The neutral
+/// pose uses the normal root/look pair even while an image is mounted; equipping an
+/// item selects its shot root/look pair (`script:base/server/player.cs:1506-1515`).
+pub(crate) fn muzzle_offset_for_image(
+    bot_def: &str,
+    pose: ActionPose,
+    head_x: f32,
+    root_position: f64,
+    mount_point: u8,
+    muzzle: Option<[f64; 3]>,
+) -> Vec3 {
     let position = ((f64::from(head_x) + ARM_RANGE) / (2.0 * ARM_RANGE)).clamp(0.0, 1.0);
-    let mount = match pose {
-        ActionPose::Root => {
-            chain_transform(&PLAYER_CHAIN, Some((&PLAYER_ROOT, root_position)), position)
-        }
-        ActionPose::ShotRifle => chain_transform(&RIFLE_CHAIN, None, position),
+    let mount = if bot_def == crate::muzzle_g2::BOT_DEF {
+        g2_mount(pose, mount_point, position, root_position)
+    } else {
+        bot01_mount(pose, mount_point, position, root_position)
     };
-    let muzzle = chain_transform(&WEAPON_CHAIN, None, 0.0);
-    let image = mul(&mount, &muzzle);
+    let socket = muzzle.map_or_else(
+        || chain_transform(&WEAPON_CHAIN, None, 0.0, &[]),
+        |point| local([0.0, 0.0, 0.0, 1.0], point),
+    );
+    let image = mul(&mount, &socket);
     let [x, y, z] = image.map(|row| row.get(3).copied().unwrap_or(0.0));
 
     #[expect(
@@ -305,6 +361,76 @@ pub(crate) fn muzzle_offset_for(pose: ActionPose, head_x: f32, root_position: f6
     let narrow = |v: f64| v as f32;
 
     [narrow(x), narrow(y), narrow(z)]
+}
+
+/// Original Bot01 body animation channels for the equipped image.
+fn bot01_mount(pose: ActionPose, mount_point: u8, position: f64, root_position: f64) -> Affine {
+    use crate::muzzle_mounts as mounts;
+    match pose {
+        ActionPose::Root if mount_point == 1 => chain_transform(
+            &mounts::PLAIN_CHAIN,
+            Some((&PLAYER_ROOT[..2], root_position)),
+            position,
+            &mounts::PLAIN_LOOK_SHIFTS,
+        ),
+        ActionPose::Root => chain_transform(
+            &PLAYER_CHAIN,
+            Some((&PLAYER_ROOT, root_position)),
+            position,
+            &[],
+        ),
+        ActionPose::ShotRifle => chain_transform(&RIFLE_CHAIN, None, position, &[]),
+        ActionPose::ShotBackpack => chain_transform(
+            &mounts::BACKPACK_CHAIN,
+            Some((&mounts::BACKPACK_ROOT, root_position)),
+            position,
+            &mounts::BACKPACK_LOOK_SHIFTS,
+        ),
+        ActionPose::ShotPistol => chain_transform(
+            &mounts::PISTOL_CHAIN,
+            None,
+            position,
+            &mounts::PISTOL_LOOK_SHIFTS,
+        ),
+        ActionPose::ShotLauncher => chain_transform(
+            &mounts::LAUNCHER_CHAIN,
+            None,
+            position,
+            &mounts::LAUNCHER_LOOK_SHIFTS,
+        ),
+    }
+}
+
+/// `PlayerG0201Dts` registers normal, pistol, backpack and rifle sequence pairs
+/// (script:base/data/shapes/player/botg2_01/player.cs:6-21).
+fn g2_mount(pose: ActionPose, mount_point: u8, position: f64, root_position: f64) -> Affine {
+    use crate::muzzle_g2 as rig;
+    match pose {
+        ActionPose::ShotBackpack => chain_transform(
+            &rig::BACKPACK_CHAIN,
+            None,
+            position,
+            &rig::BACKPACK_LOOK_SHIFTS,
+        ),
+        ActionPose::ShotPistol => {
+            chain_transform(&rig::PISTOL_CHAIN, None, position, &rig::PISTOL_LOOK_SHIFTS)
+        }
+        ActionPose::ShotRifle => {
+            chain_transform(&rig::RIFLE_CHAIN, None, position, &rig::RIFLE_LOOK_SHIFTS)
+        }
+        ActionPose::Root | ActionPose::ShotLauncher if mount_point == 1 => chain_transform(
+            &rig::BACK_CHAIN,
+            Some((&rig::BACK_ROOT, root_position)),
+            position,
+            &rig::BACK_LOOK_SHIFTS,
+        ),
+        ActionPose::Root | ActionPose::ShotLauncher => chain_transform(
+            &rig::HAND_CHAIN,
+            Some((&rig::HAND_ROOT, root_position)),
+            position,
+            &rig::HAND_LOOK_SHIFTS,
+        ),
+    }
 }
 
 /// [`muzzle_offset_for`] with [`ActionPose::Root`] at key 93 of the loop: the stateless pose of [`crate::flight::muzzle_point`]

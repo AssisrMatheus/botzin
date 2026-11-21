@@ -79,7 +79,9 @@ const fixture = ({
   bone.userData.dtsNode = 0;
   const mount = new Object3D();
   mount.name = MOUNT_NODE;
-  model.add(bone, mount);
+  const mount1 = new Object3D();
+  mount1.name = 'Mount1';
+  model.add(bone, mount, mount1);
   const x = new Quaternion()
     .setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2)
     .toArray();
@@ -215,18 +217,22 @@ describe('animation mechanics on synthetic shapes', () => {
     expect(bone.matrix.elements[12]).toBeCloseTo(10);
   });
 
-  // The weapon shape follows the entity's mounted weapon: a switch unmounts the old shape and mounts the new one, so
-  // only one weapon is ever drawn on `Mount0`.
+  // The weapon shape follows the entity's mounted weapon and its `mountPoint` (`Mount0` vs `Mount1`): a switch unmounts
+  // the old shape and mounts the new one on its own mount node.
   // spec: docs/specs/game/engine/animation.md#drivers-decide-what-plays
-  test('a weapon switch takes the old weapon off the bot and mounts the new one', () => {
+  test('a weapon switch takes the old weapon off the bot and mounts the new one on its mountPoint node', () => {
     const { animator, roots, weapon } = fixture();
     animator.sync(entity, 0, weapon);
     expect(roots).toHaveLength(1);
-    expect(roots[0]?.parent).not.toBeNull();
-    animator.sync({ ...entity, mountedWeapon: 'NovaGun' }, 0, weapon);
+    expect(roots[0]?.parent?.name).toBe('Mount0');
+    animator.sync({ ...entity, mountedWeapon: 'DualCannon' }, 0, weapon);
     expect(roots).toHaveLength(2);
     expect(roots[0]?.parent ?? null).toBeNull();
-    expect(roots[1]?.parent).not.toBeNull();
+    expect(roots[1]?.parent?.name).toBe('Mount1');
+    animator.sync({ ...entity, mountedWeapon: 'NovaGun' }, 0, weapon);
+    expect(roots).toHaveLength(3);
+    expect(roots[1]?.parent ?? null).toBeNull();
+    expect(roots[2]?.parent?.name).toBe('Mount1');
   });
 });
 

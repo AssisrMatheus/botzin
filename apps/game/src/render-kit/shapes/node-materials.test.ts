@@ -13,7 +13,7 @@ import {
 
 import { createSceneLighting } from '../stack/scene-lighting.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
-import { convertNodeMaterials } from './node-materials.ts';
+import { convertNodeMaterials, createActorFade } from './node-materials.ts';
 
 describe('glTF node materials', () => {
   test('preserves shared maps and alpha while using the standard TSL colour graph', () => {
@@ -38,6 +38,39 @@ describe('glTF node materials', () => {
     expect(second.material).toEqual([first.material, first.material]);
   });
 
+  test('teleport fades only the actor and restores its shared materials on removal', () => {
+    const actor = new Group();
+    const model = new Mesh(
+      new BoxGeometry(),
+      new MeshStandardMaterial({ opacity: 0.8 })
+    );
+    actor.add(model);
+    const lighting = createSceneLighting(
+      { shadowMap: { enabled: false } } as unknown as WebGPURenderer,
+      WORLD_1_SUN
+    );
+    convertNodeMaterials(actor, lighting, 'dynamic');
+    const peer = model.clone();
+    const shared = model.material;
+    const fade = createActorFade();
+    fade.update(actor, 0.25);
+    expect(model.material.opacity).toBe(0.2);
+    expect(peer.material.opacity).toBe(0.8);
+    expect(model.material.customProgramCacheKey()).toBe(
+      shared.customProgramCacheKey()
+    );
+    const mounted = peer.clone();
+    actor.add(mounted);
+    fade.update(actor, 0.5);
+    expect(mounted.material.opacity).toBe(0.4);
+    fade.dispose();
+    expect(model.material).toBe(shared);
+    expect(mounted.material).toBe(shared);
+    shared.dispose();
+    model.geometry.dispose();
+    lighting.dispose();
+  });
+
   // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
   test('a lit shape keeps its Classic program key while baked and gets its own once real-time (T-453)', () => {
     const lighting = createSceneLighting(
@@ -57,7 +90,9 @@ describe('glTF node materials', () => {
     );
     expect(classicKey).not.toContain('realtime');
     lighting.setModel('realtime');
-    expect(material?.customProgramCacheKey()).toBe(`${String(classicKey)}:realtime`);
+    expect(material?.customProgramCacheKey()).toBe(
+      `${String(classicKey)}:realtime`
+    );
     lighting.setModel('baked');
     expect(material?.customProgramCacheKey()).toBe(classicKey);
     material?.dispose();

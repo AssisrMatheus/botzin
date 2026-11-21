@@ -40,11 +40,11 @@ import {
   transitionBodySequence
 } from '../../render-kit/animation/thread-pose.ts';
 import { torqueNodeMatrices } from '../../render-kit/animation/torque-nodes.ts';
-import { MOUNT_NODE } from '../../render-kit/shapes/shape-template.ts';
 import {
   bodySequences,
   imageTimeoutMs,
   imageTimeScale,
+  mountNodeOf,
   newImageThread,
   placeLookThreadsFrom,
   stepImageThreadInto,
@@ -371,7 +371,7 @@ export const createBotAnimator = (
     }
   };
 
-  /** Mounts or unmounts the weapon shape on `Mount0` so it follows the entity's mounted weapon. */
+  /** Mounts or unmounts the weapon shape on its `mountPoint` node (`Mount0` or `Mount1`) so it follows the entity's mounted weapon. */
   const syncWeapon = (mounted: null | string, model?: WeaponModel) => {
     if (mounted !== weaponKey && weapon !== undefined) {
       weapon.root.removeFromParent();
@@ -384,14 +384,13 @@ export const createBotAnimator = (
 
     weaponKey = mounted;
 
-    if (
-      weapon === undefined &&
-      model !== undefined &&
-      bot.mount !== undefined
-    ) {
-      weapon = model.create();
-      bot.view.mount(weapon.root, MOUNT_NODE);
-      pendingEntry = thread?.sequence !== undefined;
+    if (weapon === undefined && model !== undefined) {
+      const created = model.create();
+
+      if (bot.view.mount(created.root, mountNodeOf(mounted))) {
+        weapon = created;
+        pendingEntry = thread?.sequence !== undefined;
+      }
     }
   };
 

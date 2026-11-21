@@ -17,11 +17,18 @@ import type { ImageStateName } from '@botzin/snapshot/types';
 export type ImageSequences = Partial<Record<ImageStateName, string>>;
 
 /** The `itemType` of a weapon image; it picks the body's `shot<itemType>root` and `shot<itemType>look`. */
-export type ItemType = 'backpack' | 'launcher' | 'pistol' | 'ranged' | 'rifle';
+export type ItemType = 'backpack' | 'launcher' | 'pistol' | 'rifle';
 
-/** What one weapon's image datablock says about animation. */
+/** The player shape mount point index (`mountPoint` of `ShapeBaseImageData`: `0` -> `Mount0`, `1` -> `Mount1`). */
+export type MountPoint = 0 | 1;
+
+/** What one weapon's image datablock says about animation, mounting and its projectile shape. */
 export type WeaponImage = {
   readonly itemType: ItemType;
+  /** Which player mount node the image attaches to (`mountPoint` in `ShapeBaseImageData`). */
+  readonly mountPoint: MountPoint;
+  /** The projectile shape path under `data/shapes/` without `.dts` (`projectileShapeName`), when the weapon fires one. */
+  readonly projectileShape?: string;
   readonly sequences: ImageSequences;
   /** The weapon's shape folder under `data/shapes/` (`shapeFile` of the image datablock). */
   readonly shape: string;
@@ -55,144 +62,246 @@ const ACTIVATE_ONLY = {
 
 /**
  * Every weapon image of the original (29), by the item's name, which is the key the content and the snapshot use.
- * Source: `script:base/server/weapons/<name>.cs`, the `ShapeBaseImageData` of each item (`itemType`, `shapeFile`,
- * `stateSequence`).
+ * Source: `script:base/server/weapons/<name>.cs`, the `ShapeBaseImageData` (`itemType`, `mountPoint`, `shapeFile`,
+ * `stateSequence`) and `ProjectileData` (`projectileShapeName`) of each item.
  */
 export const WEAPON_IMAGES = {
   AssaultPistol: {
     itemType: 'pistol',
+    mountPoint: 0,
+    projectileShape: 'weapons/vulcan/projectile',
     sequences: STANDARD,
     shape: 'weapons/pistol'
   },
   AssaultRifle: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/assaultrifle/projectile',
     sequences: STANDARD,
     shape: 'weapons/assaultrifle'
   },
   CyclonePistol: {
     itemType: 'pistol',
+    mountPoint: 0,
+    projectileShape: 'weapons/assaultrifle/projectile',
     sequences: STANDARD,
     shape: 'weapons/cyclonepistol'
   },
   DecoyProducer: {
     itemType: 'pistol',
+    mountPoint: 0,
     sequences: ACTIVATE_ONLY,
     shape: 'weapons/decoyproducer'
   },
   DualCannon: {
     itemType: 'backpack',
+    mountPoint: 1,
+    projectileShape: 'weapons/singlecannon/projectile',
     sequences: STANDARD,
     shape: 'weapons/dualcannon'
   },
   DualCannonG2: {
     itemType: 'backpack',
+    mountPoint: 1,
+    projectileShape: 'weapons/dualcannon_g2/projectile',
     sequences: FIRING,
     shape: 'weapons/dualcannon_g2'
   },
   FlakCannon: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/singlecannon/projectile',
     sequences: STANDARD,
     shape: 'weapons/flakcannon'
   },
   GluePistol: {
     itemType: 'pistol',
+    mountPoint: 0,
+    projectileShape: 'weapons/assaultrifle/projectile',
     sequences: STANDARD,
     shape: 'weapons/gluepistol'
   },
   GrenadeLauncher: {
-    itemType: 'ranged',
+    itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/grenadelauncher/projectile',
     sequences: STANDARD,
     shape: 'weapons/grenadelauncher'
   },
   GuidedMissile: {
     itemType: 'launcher',
+    mountPoint: 0,
+    projectileShape: 'weapons/guidedmissile/projectile',
     sequences: STANDARD,
     shape: 'weapons/guidedmissile'
   },
   GuidedTeleport: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/teleport_g2/projectile',
     sequences: STANDARD,
     shape: 'weapons/teleport_g2'
   },
   LightDualCannon: {
     itemType: 'backpack',
+    mountPoint: 1,
+    projectileShape: 'weapons/lightdualcannon/projectile',
     sequences: STANDARD,
     shape: 'weapons/lightdualcannon'
   },
   LightDualCannonG2: {
     itemType: 'backpack',
+    mountPoint: 1,
+    projectileShape: 'weapons/dualcannon_g2/projectile',
     sequences: FIRING,
     shape: 'weapons/lightdualcannon_g2'
   },
   LightFlakCannon: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/singlecannon/projectile',
     sequences: STANDARD,
     shape: 'weapons/lightflakcannon'
   },
   LightRocketLauncher: {
-    itemType: 'rifle',
+    itemType: 'backpack',
+    mountPoint: 1,
+    projectileShape: 'weapons/lightrocketlauncher/projectile',
     sequences: STANDARD,
     shape: 'weapons/lightrocketlauncher'
   },
   LightRollingGrenade: {
-    itemType: 'ranged',
+    itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/grenadelauncher/projectile',
     sequences: STANDARD,
     shape: 'weapons/lightrollinggrenade'
   },
   LightSniperRifle: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/assaultrifle/projectile',
     sequences: STANDARD,
     shape: 'weapons/lightsniperrifle'
   },
   LightSubFlakCannon: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/flakcannon_g2/projectile',
     sequences: STANDARD,
     shape: 'weapons/lightflakcannon_g2'
   },
   LightVulcanGun: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/vulcan/projectile',
     sequences: VULCAN,
     shape: 'weapons/lightvulcan'
   },
   MachineGun: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/machinegun/projectile',
     sequences: STANDARD,
     shape: 'weapons/machinegun'
   },
-  NovaGun: { itemType: 'rifle', sequences: STANDARD, shape: 'weapons/novagun' },
+  NovaGun: {
+    itemType: 'backpack',
+    mountPoint: 1,
+    projectileShape: 'weapons/grenadelauncher/projectile',
+    sequences: STANDARD,
+    shape: 'weapons/novagun'
+  },
   RocketLauncher: {
-    itemType: 'rifle',
+    itemType: 'backpack',
+    mountPoint: 1,
+    projectileShape: 'weapons/rocketlauncher/projectile',
     sequences: STANDARD,
     shape: 'weapons/rocketlauncher'
   },
   RollingGrenade: {
-    itemType: 'ranged',
+    itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/grenadelauncher/projectile',
     sequences: STANDARD,
     shape: 'weapons/rollinggrenade'
   },
   SingleCannon: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/singlecannon/projectile',
     sequences: STANDARD,
     shape: 'weapons/singlecannon'
   },
   SniperRifle: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/assaultrifle/projectile',
     sequences: STANDARD,
     shape: 'weapons/sniperrifle'
   },
   SubFlakCannon: {
     itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/flakcannon_g2/projectile',
     sequences: STANDARD,
     shape: 'weapons/flakcannon_g2'
   },
   TeleportGun: {
     itemType: 'pistol',
+    mountPoint: 0,
+    projectileShape: 'weapons/singlecannon/projectile',
     sequences: STANDARD,
     shape: 'weapons/teleport'
   },
-  VulcanGun: { itemType: 'rifle', sequences: VULCAN, shape: 'weapons/vulcan' },
-  WallPistol: { itemType: 'pistol', sequences: STANDARD, shape: 'weapons/wall' }
+  VulcanGun: {
+    itemType: 'rifle',
+    mountPoint: 0,
+    projectileShape: 'weapons/vulcan/projectile',
+    sequences: VULCAN,
+    shape: 'weapons/vulcan'
+  },
+  WallPistol: {
+    itemType: 'pistol',
+    mountPoint: 0,
+    projectileShape: 'weapons/singlecannon/projectile',
+    sequences: STANDARD,
+    shape: 'weapons/wall'
+  }
 } as const satisfies Record<string, WeaponImage>;
+
+/**
+ * Secondary projectile datablocks whose shape differs from their parent weapon's primary projectile
+ * (`script:base/server/weapons/subflakcannon.cs:111`, `script:base/server/weapons/lightsubflakcannon.cs:111`).
+ */
+const SUB_PROJECTILE_SHAPES: Readonly<Record<string, string>> = {
+  LightSubFlakCannonSubProjectile: 'weapons/flakcannon_g2/subprojectile',
+  SubFlakCannonSubProjectile: 'weapons/flakcannon_g2/subprojectile'
+};
+
+/** The player mount node name (`Mount0` or `Mount1`) for a weapon key (`ShapeBaseImageData.mountPoint`). */
+export const mountNodeOf = (weapon: null | string): 'Mount0' | 'Mount1' =>
+  weaponImageOf(weapon)?.mountPoint === 1 ? 'Mount1' : 'Mount0';
+
+/**
+ * The projectile shape path under `data/shapes/` (without `.dts`) for a projectile entity's `defId` (either a weapon
+ * key or a sub-projectile datablock name), or `undefined` when the datablock names no projectile shape.
+ */
+export const projectileShapeOf = (defId: null | string): string | undefined => {
+  if (defId === null) {
+    return undefined;
+  }
+
+  const image = weaponImageOf(defId);
+
+  if (image !== undefined) {
+    return image.projectileShape;
+  }
+
+  return Object.hasOwn(SUB_PROJECTILE_SHAPES, defId)
+    ? SUB_PROJECTILE_SHAPES[defId]
+    : undefined;
+};
 
 /**
  * Whether the mounted weapon is drawn in an image state. The original draws no weapon in `Moving`: the image slot of a
@@ -272,6 +381,7 @@ export const imageTimeScale = (durationS: number, timeoutMs: number) =>
 /** The content key of each state's timeout; one table, so a state entry makes no object (T-329). */
 const TIMEOUT_KEYS: Partial<Record<ImageStateName, string>> = {
   activate: 'activateMs',
+  dryFire: 'dryFireMs',
   fire: 'fireMs',
   reload: 'reloadMs',
   startFire: 'startFireMs'

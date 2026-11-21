@@ -54,7 +54,9 @@ pub fn tab_players(state: &mut MatchState, client_id: u8) -> bool {
         return false;
     };
 
-    if owner.bots.is_empty() || state.turn.fire_client == Some(client_id) {
+    if crate::engineering::num_players(state, owner) == 0
+        || state.turn.fire_client == Some(client_id)
+    {
         return false;
     }
     let charging = owner

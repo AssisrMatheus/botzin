@@ -12,7 +12,7 @@ use asset_pack::hud::produce_hud;
 use asset_pack::outcome::{Entry, Outcome};
 use asset_pack::paths::Kind;
 use asset_pack::plan::{Citation, Plan};
-use asset_pack::produce::{AssetHeaders, Context, DifToGltf, DtsToGltf, produce};
+use asset_pack::produce::{AssetHeaders, Context, DifToGltf, DtsToGltf, FfmpegSoundTool, produce};
 use asset_pack::report::{Summary, render};
 use asset_pack::{Layout, Resolved, compare, encode_ktx2, ktx_pack, resolve};
 use botzin_log::{Value, logger};
@@ -21,7 +21,7 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|check-bundles|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]...
+synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|check-bundles|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]
 
 - bundle          write an immutable version under work/cdn/assets (or --out)
 - push            copy the newest released version under work/cdn/assets (or --out; or --version) into each app's
@@ -62,10 +62,16 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|
 - --ktx <path>    KTX-Software 4.4.2 executable (default: ktx on PATH)
 - --mission <stem> also resolve and convert base/data/missions/<stem>.mis (repeatable; `iceland`, T-192); the
                   default is world_1 alone, whose output does not change
+- --weapon <name> also resolve and convert the weapon datablock <name> (repeatable; e.g. `DualCannon`, `SubFlakCannon`)
+- --mvp           resolve only the MVP roots (`world_1`, `Bot01Shape`, `SingleCannon`, `BoobyTrap`, `DoubleDamage`,
+                  `HealthPack`, `AudioClockEnding`, plus any explicit `--mission`/`--weapon`), skipping automatic
+                  staging of all registered `$ItemType::Weapon` and `$ItemType::Engineering` items from `base/main.cs`
 
-Roots: mission world_1, datablocks Bot01Shape and SingleCannon. Reads work/scripts/decompiled and work/assets.
-Shapes are converted by tooling/dts-to-gltf through pnpm (needs `pnpm install` done); images become WebP, Ogg is
-copied, MV is decoded by tooling/asset-headers (T-013), DIF waits on T-012. Last line of output is PASS or FAIL.
+Roots: mission world_1, datablocks Bot01Shape, SingleCannon, BoobyTrap, DoubleDamage, HealthPack, AudioClockEnding, and
+(unless `--mvp` is passed) every registered weapon and engineering class from `base/main.cs` (`scanItems()`). Reads
+work/scripts/decompiled and work/assets. Shapes are converted by tooling/dts-to-gltf through pnpm (needs `pnpm install`
+done); images become WebP, Ogg is copied, PCM WAV is encoded to deterministic Ogg Vorbis via ffmpeg, MV is decoded by
+tooling/asset-headers (T-013), DIF by tooling/dif-to-gltf (T-012). Last line of output is PASS or FAIL.
 Exit code 0 on PASS, 1 on FAIL, 2 on a usage or I/O error.
 Diagnostics go to stderr through botzin-log (docs/architecture/logging.md): BOTZIN_LOG=info or =debug shows them.
 ";
@@ -75,26 +81,33 @@ enum Request {
     /// Print the usage text.
     Help,
     /// Run a command.
-    Run {
-        /// `build` or `list`.
-        command: String,
-        /// Repository root override.
-        root: Option<PathBuf>,
-        /// Output root override.
-        out: Option<PathBuf>,
-        /// Language folder copy override.
-        lang: Option<PathBuf>,
-        /// KTX-Software executable override.
-        ktx: Option<PathBuf>,
-        /// Input mission-lighting cache for `lighting`.
-        input: Option<PathBuf>,
-        /// Extra missions to resolve, by file stem.
-        missions: Vec<String>,
-        /// The interiors of `interior-lighting`, in chunk order.
-        difs: Vec<PathBuf>,
-        /// The release commands' options, boxed to keep the request small.
-        release: Box<ReleaseArgs>,
-    },
+    Run(Box<RunArgs>),
+}
+
+/// Parsed arguments for a `Request::Run` invocation, boxed to keep `Request` small.
+struct RunArgs {
+    /// `build` or `list`.
+    command: String,
+    /// Repository root override.
+    root: Option<PathBuf>,
+    /// Output root override.
+    out: Option<PathBuf>,
+    /// Language folder copy override.
+    lang: Option<PathBuf>,
+    /// KTX-Software executable override.
+    ktx: Option<PathBuf>,
+    /// Input mission-lighting cache for `lighting`.
+    input: Option<PathBuf>,
+    /// Extra missions to resolve, by file stem.
+    missions: Vec<String>,
+    /// Extra weapon datablocks to resolve, by name.
+    weapons: Vec<String>,
+    /// Restrict to the MVP roots only, skipping automatic registered weapon/engineering discovery.
+    mvp: bool,
+    /// The interiors of `interior-lighting`, in chunk order.
+    difs: Vec<PathBuf>,
+    /// The release commands' options.
+    release: ReleaseArgs,
 }
 
 /// The options of `bundle`, `check-bundles` and `push`.
@@ -110,6 +123,8 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
     let (mut command, mut root, mut out, mut lang, mut ktx, mut input) =
         (None, None, None, None, None, None);
     let mut missions = Vec::new();
+    let mut weapons = Vec::new();
+    let mut mvp = false;
     let mut difs = Vec::new();
     let mut apps = Vec::new();
     let mut version = None;
@@ -134,6 +149,18 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
                 }
                 missions.push(stem);
             }
+            "--weapon" => {
+                let name = args
+                    .next()
+                    .ok_or("--weapon needs a weapon datablock name")?;
+                if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    return Err(format!(
+                        "--weapon {name}: a name is letters, digits and `_`"
+                    ));
+                }
+                weapons.push(name);
+            }
+            "--mvp" => mvp = true,
             "build" | "list" | "encoders" | "lighting" | "interior-lighting" | "sounds" | "hud"
             | "atlas" | "bundle" | "check-bundles" | "push"
                 if command.is_none() =>
@@ -143,7 +170,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             other => return Err(format!("unknown argument: {other}")),
         }
     }
-    Ok(Request::Run {
+    Ok(Request::Run(Box::new(RunArgs {
         command: command.unwrap_or_else(|| "build".to_owned()),
         root,
         out,
@@ -151,9 +178,11 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
         ktx,
         input,
         missions,
+        weapons,
+        mvp,
         difs,
-        release: Box::new(ReleaseArgs { version, apps }),
-    })
+        release: ReleaseArgs { version, apps },
+    })))
 }
 
 /// The repository root: the nearest ancestor of `start` that holds `pnpm-workspace.yaml`.
@@ -167,68 +196,64 @@ fn find_repo_root(start: &Path) -> Option<PathBuf> {
 /// Runs the tool and returns its exit code, or an I/O error from writing the report.
 fn run() -> io::Result<ExitCode> {
     let mut out = io::stdout().lock();
-    let (command, root, output, lang, ktx, input, missions, difs, release) =
-        match parse_args(std::env::args().skip(1)) {
-            Ok(Request::Help) => {
-                write!(out, "{HELP}")?;
-                return Ok(ExitCode::SUCCESS);
-            }
-            Ok(Request::Run {
-                command,
-                root,
-                out,
-                lang,
-                ktx,
-                input,
-                missions,
-                difs,
-                release,
-            }) => (
-                command, root, out, lang, ktx, input, missions, difs, release,
-            ),
-            Err(message) => {
-                logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
-                writeln!(io::stderr().lock(), "{message}\n\n{HELP}")?;
-                return Ok(ExitCode::from(2));
-            }
-        };
+    let run = match parse_args(std::env::args().skip(1)) {
+        Ok(Request::Help) => {
+            write!(out, "{HELP}")?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Ok(Request::Run(run)) => *run,
+        Err(message) => {
+            logger::error("asset-pack", "bad arguments", &[message.as_str().into()]);
+            writeln!(io::stderr().lock(), "{message}\n\n{HELP}")?;
+            return Ok(ExitCode::from(2));
+        }
+    };
     let cwd = std::env::current_dir()?;
-    let root = root.map_or_else(
+    let root = run.root.map_or_else(
         || find_repo_root(&cwd).unwrap_or_else(|| cwd.clone()),
         |r| cwd.join(r),
     );
     if let Some(result) = bundles_command(
         &mut out,
-        &command,
+        &run.command,
         &root,
-        output.as_deref(),
-        release.version.as_deref(),
-        &release.apps,
+        run.out.as_deref(),
+        run.release.version.as_deref(),
+        &run.release.apps,
     )? {
         return Ok(result);
     }
-    if command == "lighting" {
-        let result = lighting(&root, input.as_deref(), output.as_deref());
+    if run.command == "lighting" {
+        let result = lighting(&root, run.input.as_deref(), run.out.as_deref());
         return report_command(&mut out, "lighting", result);
     }
-    if command == "interior-lighting" {
-        let stem = missions.first().map(String::as_str);
-        let result = interior_lighting(&root, input.as_deref(), output.as_deref(), stem, &difs);
+    if run.command == "interior-lighting" {
+        let stem = run.missions.first().map(String::as_str);
+        let result = interior_lighting(
+            &root,
+            run.input.as_deref(),
+            run.out.as_deref(),
+            stem,
+            &run.difs,
+        );
         return report_command(&mut out, "interior-lighting", result);
     }
-    let layout = match Layout::new(&root, output.map(|path| cwd.join(path)).as_deref()) {
+    let layout = match Layout::new(&root, run.out.map(|path| cwd.join(path)).as_deref()) {
         Ok(mut layout) => {
-            if let Some(lang) = lang {
+            if let Some(lang) = run.lang {
                 layout.lang = cwd.join(lang);
             }
-            layout.with_missions(missions)
+            layout
+                .with_missions(run.missions)
+                .with_weapons(run.weapons)
+                .with_mvp_only(run.mvp)
         }
         Err(error) => {
             writeln!(out, "FAIL asset-pack: {error}")?;
             return Ok(ExitCode::from(2));
         }
     };
-    log_resolving(&command, &layout);
+    log_resolving(&run.command, &layout);
     let resolved = match resolve(&layout) {
         Ok(resolved) => resolved,
         Err(error) => {
@@ -241,19 +266,21 @@ fn run() -> io::Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
     };
-    if command == "list" {
+    if run.command == "list" {
         return list(&mut out, &resolved);
     }
-    if command == "hud" {
+    if run.command == "hud" {
         return hud(&mut out, &layout);
     }
-    if command == "atlas" {
+    if run.command == "atlas" {
         return atlas(&mut out, &layout);
     }
-    if command == "sounds" {
+    if run.command == "sounds" {
         return sounds(&mut out, &layout, &resolved);
     }
-    let ktx = ktx.unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "ktx.exe" } else { "ktx" }));
+    let ktx = run
+        .ktx
+        .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "ktx.exe" } else { "ktx" }));
     if let Err(error) = encode_ktx2::check_version(&ktx) {
         writeln!(
             out,
@@ -261,7 +288,7 @@ fn run() -> io::Result<ExitCode> {
         )?;
         return Ok(ExitCode::from(2));
     }
-    if command == "encoders" {
+    if run.command == "encoders" {
         return encoders(&mut out, &layout, &resolved, &ktx);
     }
     build(&mut out, &layout, &resolved, &ktx)
@@ -633,6 +660,7 @@ fn sounds(out: &mut impl Write, layout: &Layout, resolved: &Resolved) -> io::Res
     let interiors = DifToGltf {
         root: layout.root.clone(),
     };
+    let sounds_tool = FfmpegSoundTool;
     let context = Context {
         root: &layout.root,
         assets: &layout.assets,
@@ -640,6 +668,7 @@ fn sounds(out: &mut impl Write, layout: &Layout, resolved: &Resolved) -> io::Res
         shapes: &tool,
         movies: &movies,
         interiors: &interiors,
+        sounds: &sounds_tool,
     };
     let plan = Plan {
         assets: resolved
@@ -656,6 +685,9 @@ fn sounds(out: &mut impl Write, layout: &Layout, resolved: &Resolved) -> io::Res
             for entry in &entries {
                 let verdict = match &entry.outcome {
                     Outcome::Copied { detail, .. } => format!("copied, {detail}"),
+                    Outcome::Converted { output, detail } => {
+                        format!("converted -> {output}, {detail}")
+                    }
                     Outcome::Absent => "absent from the install".to_owned(),
                     other => {
                         failed += 1;
@@ -780,6 +812,7 @@ fn build(
     let interiors = DifToGltf {
         root: layout.root.clone(),
     };
+    let sounds_tool = FfmpegSoundTool;
     let context = Context {
         root: &layout.root,
         assets: &layout.assets,
@@ -787,6 +820,7 @@ fn build(
         shapes: &tool,
         movies: &movies,
         interiors: &interiors,
+        sounds: &sounds_tool,
     };
     match produce(&context, &resolved.plan) {
         Ok(entries) => {

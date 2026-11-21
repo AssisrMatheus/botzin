@@ -1,5 +1,6 @@
 import { materialColor } from 'three/tsl';
 import {
+  type Material,
   Mesh,
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
@@ -110,4 +111,58 @@ export const convertNodeMaterials = (
   });
 
   return [...converted.values()];
+};
+
+/**
+ * Gives one fading actor its own opacity while its model and textures remain shared.
+ * TeleportGun and DecoyProducer call startFade on individual players.
+ */
+export const createActorFade = () => {
+  const meshes = new Map<Mesh, Material | Material[]>();
+  const copies = new Map<Material, Material>();
+  let alpha = 1;
+  /** Preserve the shape lighting registration on each temporary material. */
+  const copy = (material: Material) => {
+    let local = copies.get(material);
+    if (local === undefined) {
+      local =
+        material instanceof ShapeMaterial
+          ? new ShapeMaterial(material.lighting, material.kind).copy(material)
+          : material.clone();
+      local.transparent = true;
+      local.opacity = alpha * material.opacity;
+      if (local instanceof ShapeMaterial) trackReflectiveMaterial(local);
+      copies.set(material, local);
+    }
+    return local;
+  };
+  /** Picks up weapon meshes that finish loading during the fade. */
+  const visit = (object: Object3D) => {
+    if (!(object instanceof Mesh)) return;
+    const mesh = object as Mesh;
+    if (meshes.has(mesh)) return;
+    meshes.set(mesh, mesh.material);
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(copy)
+      : copy(mesh.material);
+  };
+  /** Apply the snapshot opacity relative to the original material opacity. */
+  const updateOpacity = (local: Material, source: Material) => {
+    local.opacity = alpha * source.opacity;
+  };
+  return {
+    /** Restore the shared materials before releasing the actor or ending the fade. */
+    dispose() {
+      for (const [mesh, material] of meshes) mesh.material = material;
+      for (const local of copies.values()) local.dispose();
+      meshes.clear();
+      copies.clear();
+    },
+    /** Apply the current fade to the actor and its currently mounted image. */
+    update(root: Object3D, opacity: number) {
+      alpha = opacity;
+      root.traverse(visit);
+      copies.forEach(updateOpacity);
+    }
+  };
 };

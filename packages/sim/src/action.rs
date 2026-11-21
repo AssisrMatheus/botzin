@@ -10,6 +10,9 @@ const fn root_sequence(pose: ActionPose) -> u16 {
     match pose {
         ActionPose::Root => 0,
         ActionPose::ShotRifle => 10,
+        ActionPose::ShotBackpack => 12,
+        ActionPose::ShotPistol => 14,
+        ActionPose::ShotLauncher => 16,
     }
 }
 
@@ -43,7 +46,8 @@ const fn duration(sequence: u16) -> Option<f32> {
         4 | 5 | IMPACT_SEQUENCE => 0.833_334_4,
         6 | 8 | 9 => 0.500_001,
         7 => 0.400_001,
-        10 => 10.000_002,
+        10 | 12 | 16 => 10.000_002,
+        14 => 10.666_669,
         18 => 1.666_667_7,
         19 => 5.333_334_4,
         20 => 2.866_667_7,
@@ -58,7 +62,7 @@ const fn duration(sequence: u16) -> Option<f32> {
 
 /// Whether the sequence is cyclic, as stored in the Bot01 DSQs.
 const fn cyclic(sequence: u16) -> bool {
-    matches!(sequence, 0 | 2..=5 | 10)
+    matches!(sequence, 0 | 2..=5 | 10 | 12 | 14 | 16)
 }
 
 /// Ground-transform data of one action (`PlayerData::getGroundInfo`, `bin:0x49ea30`).
@@ -203,10 +207,24 @@ pub fn play_gesture(
 
 /// Advances a thread once on the server (`bin:0x4b054a`, `bin:0x651650`).
 pub fn advance(action: &mut ActionThread, playback: &mut ActionPlayback) {
+    advance_for_bot("Bot01Shape", action, playback);
+}
+
+/// Samples the original idle and equipped DSQ durations of the current player shape.
+pub(crate) fn advance_for_bot(
+    bot_def: &str,
+    action: &mut ActionThread,
+    playback: &mut ActionPlayback,
+) {
     if !playback.animate {
         return;
     }
-    let Some(duration) = duration(playback.sequence) else {
+    let sequence_duration = match (bot_def, playback.sequence) {
+        (crate::muzzle_g2::BOT_DEF, 0) => Some(10.400_002),
+        (crate::muzzle_g2::BOT_DEF, 10 | 12 | 14) => Some(0.800_001),
+        (_, sequence) => duration(sequence),
+    };
+    let Some(duration) = sequence_duration else {
         return;
     };
     let delta = (0.032_f32 * playback.time_scale) / duration;
@@ -515,6 +533,9 @@ pub fn equip_item(
         match weapon.image.item_type.as_str() {
             "" => ActionPose::Root,
             "rifle" => ActionPose::ShotRifle,
+            "pistol" => ActionPose::ShotPistol,
+            "backpack" => ActionPose::ShotBackpack,
+            "launcher" => ActionPose::ShotLauncher,
             _ => return Err(crate::error::SimError::Unsupported("weapon animation type")),
         }
     } else {

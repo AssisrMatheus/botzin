@@ -192,6 +192,7 @@ fn event(bytes: &Bytes<'_>, at: usize, pool: usize) -> EventView {
                 other => panic!("unknown combat feedback {other}"),
             },
         },
+        14 => GameEvent::TeleportEffect { position },
         other => panic!("unknown event code {other}"),
     };
 

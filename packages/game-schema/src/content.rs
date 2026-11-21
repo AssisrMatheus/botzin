@@ -32,6 +32,23 @@ pub struct ContentPack {
     pub field_items: FieldItems,
 }
 
+impl ContentPack {
+    /// Resolves the snapshot key of a primary shot or an explosion’s child to its flight and damage rules.
+    #[must_use]
+    pub fn projectile(&self, key: &str) -> Option<&ProjectileDef> {
+        self.weapons
+            .get(key)
+            .filter(|weapon| weapon.engineering != Some(Engineering::Decoy))
+            .map(|weapon| &weapon.projectile)
+            .or_else(|| {
+                self.weapons
+                    .values()
+                    .filter_map(|weapon| weapon.sub_projectile.as_ref())
+                    .find(|child| child.name == key)
+            })
+    }
+}
+
 /// Match rules (`base/server/game.cs`, `gamelobby.cs`, `player.cs`, `radiusDamage.cs`).
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -368,18 +385,73 @@ pub struct WeaponDef {
     pub disable_end_turn: bool,
     /// Delay from the followed projectile's removal to `endTurn`; `null` uses `delaysMs.turnEnd`.
     pub end_turn_time_ms: Option<u32>,
-    /// The projectile datablock.
+    /// Script callback selected by the registered engineering item's image or projectile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engineering: Option<Engineering>,
+    /// `StaticShapeData` shape placed by the collision callback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployed_shape: Option<String>,
+    /// Object-space collision faces from the deployed DTS.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deployed_faces: Vec<[Vec3; 3]>,
+    /// The projectile datablock, absent from a direct-fire tool's wire representation.
+    #[serde(default, skip_serializing_if = "ProjectileDef::absent")]
     pub projectile: ProjectileDef,
+    /// Secondary projectile spawned by the primary projectile’s explosion callback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_projectile: Option<ProjectileDef>,
     /// The weapon image (state machine) datablock.
     pub image: ImageDef,
     /// Ammunition.
     pub ammo: AmmoDef,
 }
 
+/// Original engineering callback families (base/server/weapons).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Engineering {
+    /// Place a `StaticShape` on contact.
+    Wall,
+    /// Move the shooter after finding a clear destination.
+    Teleport,
+    /// Create a second controllable player at the muzzle.
+    Decoy,
+}
+
+impl ProjectileDef {
+    /// An image with no projectile datablock or lifetime.
+    fn absent(&self) -> bool {
+        self.name.is_empty() && self.lifetime_ms == 0
+    }
+}
+
+/// Original projectile engine class selected by the image.
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectileKind {
+    /// The ordinary projectile tick.
+    #[default]
+    Standard,
+    /// Applies the guided movement step before the ordinary tick.
+    Guided,
+}
+
 /// `ProjectileData` fields.
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[derive(Default, Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ProjectileDef {
+    /// Original datablock name, also used for a secondary projectile’s snapshot key.
+    #[serde(default)]
+    pub name: String,
+    /// The followed projectile accepts moves after the camera handover.
+    #[serde(default)]
+    pub is_controllable: bool,
+    /// Trigger zero detonates this projectile once it has control.
+    #[serde(default)]
+    pub trigger_explosion: bool,
+    /// Engine class that advances this projectile.
+    #[serde(default)]
+    pub kind: ProjectileKind,
     /// Damage to a shape the projectile touches.
     pub direct_damage: f32,
     /// Damage at the centre of the explosion.
@@ -421,6 +493,21 @@ pub struct ImageDef {
     pub num_projectiles: u8,
     /// Time between the projectiles of one shot.
     pub shot_interval_ms: u32,
+    /// Player shape mount node index from the weapon image.
+    #[serde(default)]
+    pub mount_point: u8,
+    /// Muzzle in the image’s attachment frame, from the weapon DTS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muzzle_point: Option<[f64; 3]>,
+    /// Scripted vertical spread in degrees.
+    #[serde(default)]
+    pub spread_pitch: f32,
+    /// Scripted horizontal spread in degrees.
+    #[serde(default)]
+    pub spread_yaw: f32,
+    /// Alternating distance along the shooter’s right axis per projectile.
+    #[serde(default)]
+    pub muzzle_offset: f32,
     /// Power gained per second in the `Power` state (`HYPOTHESIS` mapping, T-037).
     pub power_rate: f32,
     /// `Activate` state timeout.
@@ -431,6 +518,14 @@ pub struct ImageDef {
     pub fire_ms: u32,
     /// `Reload` state timeout.
     pub reload_ms: u32,
+    /// Empty-trigger animation timeout from the image's `DryFire` state.
+    #[serde(default = "default_dry_fire_ms")]
+    pub dry_fire_ms: u32,
+}
+
+/// All original images declare one second for dry fire (machinegun.cs:302).
+const fn default_dry_fire_ms() -> u32 {
+    1000
 }
 
 /// Ammunition given at spawn and its inventory cap.

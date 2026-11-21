@@ -267,10 +267,11 @@ fn validate(
             "playersPerClient is not between 1 and the ruleset maximum",
         ));
     }
-    // `$Server::MissionType` is a room 1 to 3 (`script:base/client/ui/mainMenuGui.gui:30,47,64`); the G2 room (888) and
-    // the menu's `"Any"` are not rooms of the MVP (`docs/research/difficulty-rooms.md`).
+    // `$Server::MissionType` is a room 1 to 3 (`script:base/client/ui/mainMenuGui.gui:30,47,64`); the G2 room is 888 (base/main.cs:5).
     if !crate::aim::is_room(config.settings.mission_type) {
-        return Err(SimError::Setup("missionType is not a room (1, 2 or 3)"));
+        return Err(SimError::Setup(
+            "missionType is not a room (1, 2, 3 or 888)",
+        ));
     }
     if !rules
         .turn_time
@@ -441,6 +442,7 @@ fn initial_state(
         items: Vec::with_capacity(
             usize::try_from(content.field_items.max_items).unwrap_or_default(),
         ),
+        walls: Vec::new(),
         next_entity_id: 1,
         scenario_wind: None,
     })

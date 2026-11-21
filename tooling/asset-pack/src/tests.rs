@@ -332,6 +332,122 @@ fn ogg_decoding_rejects_what_is_not_vorbis() {
     assert!(crate::check::decode_ogg(&[]).is_err());
 }
 
+/// Builds a minimal uncompressed PCM RIFF WAVE buffer for tests.
+fn pcm_wav(channels: u16, sample_rate: u32, bits_per_sample: u16, frames: u32) -> Vec<u8> {
+    let block_align = channels * (bits_per_sample / 8);
+    let byte_rate = sample_rate * u32::from(block_align);
+    let data_len = frames * u32::from(block_align);
+    let riff_len = 36 + data_len;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_len.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16_u32.to_le_bytes());
+    out.extend_from_slice(&1_u16.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&bits_per_sample.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    out.resize(out.len() + data_len as usize, 0);
+    out
+}
+
+/// PCM WAV parsing validates RIFF/WAVE headers, audio format, channels, sample rate and frame count.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn wav_header_parsing_validates_pcm_and_rejects_corrupt_files() {
+    let wav = pcm_wav(1, 22050, 16, 11025);
+    let info = crate::check::parse_wav_info(&wav).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(info.channels, 1);
+    assert_eq!(info.sample_rate, 22050);
+    assert_eq!(info.bits_per_sample, 16);
+    assert!((info.seconds - 0.5).abs() < 1e-6);
+
+    assert!(crate::check::parse_wav_info(b"RIFF").is_err());
+    assert!(crate::check::parse_wav_info(b"OggS....").is_err());
+    let mut non_pcm = wav;
+    if let Some(slot) = non_pcm.get_mut(20) {
+        *slot = 3;
+    }
+    assert!(crate::check::parse_wav_info(&non_pcm).is_err());
+}
+
+/// `scanItems()` in `base/main.cs` registers weapons, engineering items and the primary G2 bot (`BotG201Shape`);
+/// G1 bots, extra G2 bots and drones are excluded.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn registered_weapons_and_engineering_reads_scan_items() {
+    let main_cs = "\
+function scanItems() {
+  registerItem(\"5\", $ItemType::Weapon, \"SingleCannon\", $Str::Desc, \"1\", \"50\");
+  registerItem(\"8\", $ItemType::Engineering, \"WallPistol\", $Str::Desc, \"2\", \"0\");
+  registerItem(\"15\", $ItemType::Drone, \"RepairDrone\", $Str::Desc, \"0\", \"0\");
+  registerItem(\"17\", $ItemType::Bot, \"Bot01Shape\", \"G1\", \"10\", \"100\", \"100\", \"100\", \"100\", \"0\", \"1\", \"0\", \"0\", \"0\", \"100000\", \"0\", \"0\", \"player/bot01/\", \"1\");
+  registerItem(\"33\", $ItemType::Engineering, \"GuidedTeleport\", $Str::Desc, \"3\", \"0\");
+  registerItem(\"42\", $ItemType::Bot, \"BotG201Shape\", \"G2 BOT-G201\", \"12\", \"115\", \"115\", \"115\", \"115\", \"0\", \"1\", \"420000\", \"0\", \"0\", \"10000\", \"1\", \"1\", \"player/botg2_01/\", \"2\");
+  registerItem(\"43\", $ItemType::Bot, \"BotG202Shape\", \"G2 BOT-G202\", \"13\", \"115\", \"110\", \"110\", \"125\", \"0\", \"1\", \"480000\", \"0\", \"0\", \"10000\", \"1\", \"1\", \"player/botg2_02/\", \"2\");
+}
+";
+    let scripts = Scripts::from_texts([("base/main.cs", main_cs)]);
+    assert_eq!(
+        scripts.registered_weapons_and_engineering(),
+        vec![
+            "SingleCannon".to_owned(),
+            "WallPistol".to_owned(),
+            "GuidedTeleport".to_owned(),
+            "BotG201Shape".to_owned(),
+        ]
+    );
+}
+
+/// A free helper function called from a datablock's own namespace (like `spawnTeleportEffect` from
+/// `TeleportGunProjectile::onCollision`) is followed so its spawned datablocks and assets are staged, while calls from
+/// generic base-class namespaces do not pull unrelated helpers into unrelated roots.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn helper_function_calls_from_own_namespace_stage_dependent_assets() {
+    let text = "\
+datablock AudioProfile(TeleportBoom) {
+  fileName = \"~/data/sound/weapons/guidedteleport_explosion.ogg\";
+};
+datablock ExplosionData(RespawnExplosion) {
+  soundProfile = TeleportBoom;
+};
+datablock StaticShapeData(TeleportEffectData) {
+  Explosion = RespawnExplosion;
+};
+function spawnTeleportEffect(%transform) {
+  %obj = new StaticShape() { dataBlock = \"TeleportEffectData\"; };
+}
+datablock ProjectileData(TeleportGunProjectile) {
+  projectileShapeName = \"~/data/shapes/weapons/singlecannon/projectile.dts\";
+};
+function TeleportGunProjectile::onCollision(%this, %obj, %col, %fade, %pos, %normal) {
+  spawnTeleportEffect(%pos);
+}
+datablock ItemData(TeleportGun) {
+  className = \"Weapon\";
+  image = TeleportGunImage;
+};
+datablock ShapeBaseImageData(TeleportGunImage) {
+  Projectile = TeleportGunProjectile;
+};
+";
+    let scripts = Scripts::from_texts([("base/server/weapons/teleportgun.cs", text)]);
+    let walk = scripts.walk_datablock("TeleportGun").unwrap_or_default();
+    assert_eq!(
+        raw_paths(&walk),
+        [
+            "~/data/shapes/weapons/singlecannon/projectile.dts",
+            "~/data/sound/weapons/guidedteleport_explosion.ogg",
+        ]
+    );
+}
+
 /// A client script's `new AudioProfile(Name)` is a root like a datablock: its file and its description's are found
 /// (`AudioClockEnding`, `script:base/client/audioProfiles.cs`).
 #[test]
@@ -372,7 +488,22 @@ mod native {
     use crate::outcome::Outcome;
     use crate::paths::{Kind, find_case_insensitive, locate};
     use crate::plan::Plan;
-    use crate::produce::{Context, InteriorTool, MovieTool, ShapeTool, movie_detail, produce};
+    use crate::produce::{
+        Context, FfmpegSoundTool, InteriorTool, MovieTool, ShapeTool, SoundTool, movie_detail,
+        produce,
+    };
+
+    /// A sound encoder that fails if called: tests that do not expect WAV encoding use it.
+    struct NoSounds;
+
+    impl SoundTool for NoSounds {
+        fn wav_to_ogg(&self, _input: &Path, _output: &Path) -> Result<(), PackError> {
+            Err(PackError::Tool {
+                tool: "none".to_owned(),
+                what: "not expected".to_owned(),
+            })
+        }
+    }
 
     /// A shape tool that must not be called: no test here converts a shape.
     struct NoShapes;
@@ -578,6 +709,7 @@ mod native {
             shapes: &NoShapes,
             movies: &FakeMovies,
             interiors: &FakeInteriors,
+            sounds: &NoSounds,
         };
         let entries = produce(&context, &plan).unwrap_or_default();
         let outcome = |path: &str| {
@@ -693,6 +825,7 @@ mod native {
             shapes: &tool,
             movies: &FakeMovies,
             interiors: &FakeInteriors,
+            sounds: &NoSounds,
         };
         let entries = produce(&context, &plan).unwrap_or_default();
         assert!(
@@ -738,6 +871,8 @@ mod native {
             out: scratch.0.join("out"),
             lang,
             missions: Vec::new(),
+            weapons: Vec::new(),
+            mvp_only: false,
         }
     }
 
@@ -847,6 +982,147 @@ mod native {
             decode_ogg(&truncated).is_err()
                 || decode_ogg(&truncated).is_ok_and(|i| i.seconds < info.seconds)
         );
+    }
+
+    /// `guidedmissile_projectile.wav` (16-bit mono 22050 Hz PCM WAV) encodes deterministically to `.ogg` and decodes
+    /// to the end with matching channels, sample rate and duration.
+    #[test]
+    #[ignore = "reads originals/game/base/data/sound/weapons/guidedmissile_projectile.wav and runs ffmpeg"]
+    fn guided_missile_wav_converts_deterministically_to_ogg() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source =
+            root.join("originals/game/base/data/sound/weapons/guidedmissile_projectile.wav");
+        let bytes = fs::read(&source).unwrap_or_else(|e| panic!("{}: {e}", source.display()));
+        let wav = crate::check::parse_wav_info(&bytes).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            (wav.channels, wav.sample_rate, wav.bits_per_sample),
+            (1, 22050, 16)
+        );
+
+        let scratch = Scratch::new();
+        let assets = scratch.0.join("assets");
+        let out_a = scratch.0.join("out_a");
+        let out_b = scratch.0.join("out_b");
+        fs::create_dir_all(assets.join("data/sound/weapons")).unwrap();
+        fs::write(
+            assets.join("data/sound/weapons/guidedmissile_projectile.wav"),
+            &bytes,
+        )
+        .unwrap();
+        let plan = Plan {
+            assets: vec![asset(
+                Kind::Sound,
+                "data/sound/weapons/guidedmissile_projectile.wav",
+            )],
+        };
+        for out in [&out_a, &out_b] {
+            let context = Context {
+                root: &scratch.0,
+                assets: &assets,
+                out,
+                shapes: &NoShapes,
+                movies: &FakeMovies,
+                interiors: &FakeInteriors,
+                sounds: &FfmpegSoundTool,
+            };
+            let entries = produce(&context, &plan).unwrap();
+            assert!(matches!(
+                entries.first().map(|e| &e.outcome),
+                Some(Outcome::Converted { output, .. })
+                    if output == "data/sound/weapons/guidedmissile_projectile.ogg"
+            ));
+        }
+        let a = fs::read(out_a.join("data/sound/weapons/guidedmissile_projectile.ogg")).unwrap();
+        let b = fs::read(out_b.join("data/sound/weapons/guidedmissile_projectile.ogg")).unwrap();
+        assert_eq!(a, b, "WAV -> Ogg output must be byte-identical across runs");
+        let ogg = decode_ogg(&a).unwrap();
+        assert_eq!((ogg.channels, ogg.sample_rate), (1, 22050));
+    }
+
+    /// Normal resolution stages all registered weapon and engineering items (and their dependent helper-spawned
+    /// datablocks) from `base/main.cs`, while `with_mvp_only(true)` restricts to the MVP roots.
+    #[test]
+    fn resolve_stages_registered_weapons_by_default_and_keeps_mvp_only_mode() {
+        let scratch = Scratch::new();
+        let scripts = scratch.0.join("work/scripts/decompiled");
+        let assets = scratch.0.join("work/assets");
+        fs::create_dir_all(scripts.join("base/data/missions")).unwrap();
+        fs::create_dir_all(scripts.join("base/server")).unwrap();
+        fs::create_dir_all(assets.join("data/shapes")).unwrap();
+        fs::create_dir_all(assets.join("data/sound")).unwrap();
+        fs::write(
+            scripts.join("base/data/missions/world_1.mis"),
+            "new SimGroup(MissionGroup) {\n};\n",
+        )
+        .unwrap();
+        fs::write(
+            scripts.join("base/main.cs"),
+            "\
+function scanItems() {
+  registerItem(\"5\", $ItemType::Weapon, \"SingleCannon\", $Str::D, \"1\", \"50\");
+  registerItem(\"8\", $ItemType::Engineering, \"WallPistol\", $Str::D, \"2\", \"0\");
+}
+",
+        )
+        .unwrap();
+        fs::write(
+            scripts.join("base/server/all.cs"),
+            "\
+datablock PlayerData(Bot01Shape) {
+};
+datablock ItemData(SingleCannon) {
+  shapeFile = \"~/data/shapes/single.dts\";
+};
+datablock ItemData(BoobyTrap) {
+};
+datablock ItemData(DoubleDamage) {
+};
+datablock ItemData(HealthPack) {
+};
+new AudioProfile(AudioClockEnding) {
+  fileName = \"~/data/sound/timeout.ogg\";
+};
+datablock StaticShapeData(EnergyWall) {
+  shapeFile = \"~/data/shapes/wall.dts\";
+};
+datablock ProjectileData(WallPistolProjectile) {
+};
+function WallPistolProjectile::onCollision(%this, %obj, %col, %fade, %pos, %normal) {
+  %w = new StaticShape() { dataBlock = EnergyWall; };
+}
+datablock ShapeBaseImageData(WallPistolImage) {
+  Projectile = WallPistolProjectile;
+};
+datablock ItemData(WallPistol) {
+  shapeFile = \"~/data/shapes/wallpistol.dts\";
+  image = WallPistolImage;
+};
+",
+        )
+        .unwrap();
+
+        let layout = crate::Layout::new(&scratch.0, None).unwrap();
+        let full = crate::resolve(&layout).unwrap();
+        let full_paths: Vec<&str> = full
+            .plan
+            .assets
+            .iter()
+            .map(|a| a.install_path.as_str())
+            .collect();
+        assert!(full_paths.contains(&"base/data/shapes/single.dts"));
+        assert!(full_paths.contains(&"base/data/shapes/wallpistol.dts"));
+        assert!(full_paths.contains(&"base/data/shapes/wall.dts"));
+
+        let mvp = crate::resolve(&layout.with_mvp_only(true)).unwrap();
+        let mvp_paths: Vec<&str> = mvp
+            .plan
+            .assets
+            .iter()
+            .map(|a| a.install_path.as_str())
+            .collect();
+        assert!(mvp_paths.contains(&"base/data/shapes/single.dts"));
+        assert!(!mvp_paths.contains(&"base/data/shapes/wallpistol.dts"));
+        assert!(!mvp_paths.contains(&"base/data/shapes/wall.dts"));
     }
 
     /// T-192: `--mission iceland` adds the snow map's terrain textures, sky faces and statics to the plan and

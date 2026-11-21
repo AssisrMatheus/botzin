@@ -28,6 +28,7 @@ import {
   MeshBasicNodeMaterial,
   OneFactor,
   OneMinusSrcAlphaFactor,
+  Sphere,
   Vector2,
   Vector3,
   Vector4
@@ -72,6 +73,9 @@ export const createCombatFeedback = (
   const box = uniform(new Vector4(0, 0, 1, 1));
 
   const geometry = new BufferGeometry();
+  // The shader places screen-space glyphs. Transparent sorting needs the mesh origin, while CPU
+  // bounds computed from the two-component glyph offsets would read a nonexistent Z component.
+  geometry.boundingSphere = new Sphere(new Vector3(), 0);
   const offsets = new Float32Array(CAPACITY * VERTICES_PER_SLOT * 2);
   const uvs = new Float32Array(offsets.length);
   const slots = new Float32Array(CAPACITY * VERTICES_PER_SLOT);

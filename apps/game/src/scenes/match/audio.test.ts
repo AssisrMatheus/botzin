@@ -206,7 +206,7 @@ const bot = (id: number, position: [number, number, number], yaw = 0) =>
 const report = (
   events: EventView['event'][],
   follow: number,
-  entities: ReturnType<typeof bot>[]
+  entities: readonly EntityView[]
 ) =>
   ({
     events: events.map((event, index) => ({
@@ -330,6 +330,35 @@ describe('createMatchAudio', () => {
     expect(fetched).toContain('/s/weapons/singlecannon_firing.ogg');
     expect(fetched).toContain('/s/gui/timeout.ogg');
     expect(new Set(fetched).size).toBe(fetched.length);
+  });
+
+  test('the guided missile flight loop stops on removal and tracks a reused projectile id once', async () => {
+    const { audio, fake, fetched, settle, target } = setup();
+    target.dispatchEvent(new Event('keydown'));
+    const shooter = bot(1, [0, 0, 0]);
+    const missile = {
+      ...bot(2, [2, 0, 0]),
+      defId: 'GuidedMissile',
+      kind: 'projectile'
+    } as const;
+    audio.handleTick(report([], 1, [shooter, missile]));
+    await settle();
+    expect(fetched).toContain('/s/weapons/guidedmissile_projectile.ogg');
+    expect(fake.started).toHaveLength(1);
+    expect(fake.started[0]).toMatchObject({
+      loop: true,
+      panner: { maxDistance: 15, refDistance: 5 }
+    });
+    audio.handleTick(report([], 1, [shooter, missile]));
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    audio.handleTick(report([], 1, [shooter]));
+    await settle();
+    expect(audio.stats().tracked).toBe(0);
+    audio.handleTick(report([], 1, [shooter, missile]));
+    await settle();
+    expect(fake.started).toHaveLength(2);
+    audio.dispose();
   });
 
   test('a shot starts the fire sound through a PannerNode at the bot with the AudioClose3d distances', async () => {

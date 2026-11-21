@@ -43,7 +43,10 @@ impl Block {
     /// The field named `key`, ignoring case as Torque does.
     #[must_use]
     pub fn field(&self, key: &str) -> Option<&Field> {
-        self.fields.iter().find(|f| f.key.eq_ignore_ascii_case(key))
+        self.fields
+            .iter()
+            .rev()
+            .find(|f| f.key.eq_ignore_ascii_case(key))
     }
 
     /// The field named `key`, or an error naming the block.

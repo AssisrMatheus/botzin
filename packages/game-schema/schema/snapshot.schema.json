@@ -232,6 +232,11 @@
           "description": "A field item (T-145); `defId` is a key of `field_items.defs`.",
           "type": "string",
           "const": "item"
+        },
+        {
+          "description": "Persistent `StaticShape` deployed by the weapon keyed by defId.",
+          "type": "string",
+          "const": "staticShape"
         }
       ]
     },
@@ -412,6 +417,28 @@
           },
           "additionalProperties": false,
           "required": ["kind", "turnNum", "turnTimeMs", "clientId"]
+        },
+        {
+          "description": "`spawnTeleportEffect` creates `TeleportEffectData` at this position.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "teleportEffect"
+            },
+            "position": {
+              "description": "Effect origin.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "position"]
         },
         {
           "description": "`sendClockEnding`.",

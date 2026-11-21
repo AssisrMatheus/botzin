@@ -86,6 +86,9 @@ pub struct MatchState {
     /// Field items on the map; `$Game::NumItems` is the length (T-145).
     #[serde(default)]
     pub items: Vec<FieldItemState>,
+    /// Persistent `StaticShape` instances created by engineering callbacks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub walls: Vec<DeployedWall>,
     /// Next entity id to assign; ids are never reused within a match.
     pub next_entity_id: u32,
     /// A dev scenario's held wind (T-164). Absent in every match without a scenario, and then neither serialised nor
@@ -139,16 +142,30 @@ pub struct MatchSettings {
     pub players_per_client: u8,
     /// Wind on (`$Game::Wind`).
     pub wind_enabled: bool,
-    /// The room the match is played in, `$Server::MissionType` (T-156): 1 NOVICE, 2 ADVANCED, 3 PRO
+    /// The room the match is played in, `$Server::MissionType` (T-156): 1 NOVICE, 2 ADVANCED, 3 PRO, 888 G2
     /// (`script:base/client/ui/mainMenuGui.gui:30,47,64`, `base/main.cs:436-438`). It sets the trajectory-aid ceiling and the
     /// content generation (`script:base/server/game.cs:414-416`, `server/server.cs:27-35`). A setup without it is a
     /// NOVICE match (owner decision 2026-11-07).
-    #[serde(default = "default_mission_type")]
-    pub mission_type: u8,
+    #[serde(default = "default_mission_type", serialize_with = "serialize_room")]
+    pub mission_type: u16,
+}
+
+/// Preserve the original single-byte room encoding used by replay hashes. The G2 room
+/// (base/main.cs:5) requires the extended numeric representation.
+fn serialize_room<S: serde::Serializer>(
+    value: impl std::borrow::Borrow<u16>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let value = *value.borrow();
+    if let Ok(room) = u8::try_from(value) {
+        serializer.serialize_u8(room)
+    } else {
+        serializer.serialize_u16(value)
+    }
 }
 
 /// NOVICE, the room a setup without `missionType` plays in.
-const fn default_mission_type() -> u8 {
+const fn default_mission_type() -> u16 {
     1
 }
 
@@ -341,6 +358,12 @@ pub struct BotState {
     /// Damage accumulated by `Armor::onDamage` and the pending `Player::calcDamage` deadline (T-343).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_display: Option<DamageDisplay>,
+    /// Original player cloned by `createDecoy`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoy_source: Option<u32>,
+    /// Scripted teleport or deletion fade, including its scheduled transform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engineering_fade: Option<EngineeringFade>,
     /// Position.
     pub position: Vec3,
     /// Velocity.
@@ -406,6 +429,12 @@ pub enum ActionPose {
     /// `shotrifleroot` (every key equal: a static pose) and `shotriflelook`: the pose after `Player::setItemAnim("rifle")`
     /// (`script:base/server/player.cs:1506`, run by `Player::equipItem`, `player.cs:1445`).
     ShotRifle,
+    /// `shotbackpackroot` and `shotbackpacklook`, Bot01 DSQ sequence indices 12/13.
+    ShotBackpack,
+    /// `shotpistolroot` and `shotpistollook`, Bot01 DSQ sequence indices 14/15.
+    ShotPistol,
+    /// `shotlauncherroot` and `shotlauncherlook`, Bot01 DSQ sequence indices 16/17.
+    ShotLauncher,
 }
 
 /// A player's action thread, as far as the muzzle point needs it (T-086 (a)).
@@ -632,6 +661,13 @@ pub struct ProjectileState {
     pub exploded_at_ms: Option<SimMs>,
     /// The turn waits for this projectile.
     pub follow: bool,
+    /// Scheduled volley round awaiting the source velocity read in `WeaponImage::shootFrom`.
+    /// Older saves already include the velocity inherited at fire time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pending_inheritance: bool,
+    /// `GuidedProjectile`’s commanded velocity (+0x864), which actual velocity approaches each controlled tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guided_velocity: Option<Vec3>,
 }
 
 /// A field item: an `Item` object created by `respawnItems` (`script:base/server/game.cs:1564`), non-static, so it
@@ -659,6 +695,36 @@ pub struct FieldItemState {
     pub delete_at_ms: Option<SimMs>,
 }
 
+/// A static wall placed by `WallPistolProjectile::onCollision`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DeployedWall {
+    /// Stable entity ID.
+    pub id: u32,
+    /// Registered item that supplied its model and collision faces.
+    pub item_id: u32,
+    /// Impact position.
+    pub position: Vec3,
+    /// Shooter heading at impact.
+    pub yaw: f32,
+}
+
+/// The 500 ms fade-out, 100 ms delay and 500 ms fade-in of the engineering scripts.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct EngineeringFade {
+    /// Simulation time of the initial `startFade` call.
+    pub start_ms: SimMs,
+    /// A new decoy begins fully hidden.
+    pub hidden: bool,
+    /// Source removal deletes the decoy when fade-out completes.
+    pub delete: bool,
+    /// Position to apply after fade-out; cleared immediately on delivery.
+    pub destination: Option<Vec3>,
+    /// `setTransform` replaces yaw; `setPosition` preserves it.
+    pub yaw: Option<f32>,
+}
+
 state_clone!(MatchState {
     copy: [
         schema_version,
@@ -683,7 +749,8 @@ state_clone!(MatchState {
         spawn_use,
         bots,
         projectiles,
-        items
+        items,
+        walls
     ],
 });
 
@@ -722,6 +789,8 @@ state_clone!(BotState {
         life,
         damage,
         damage_display,
+        decoy_source,
+        engineering_fade,
         position,
         velocity,
         yaw,
@@ -765,6 +834,8 @@ state_clone!(ProjectileState {
         position,
         velocity,
         spawned_at_ms,
+        pending_inheritance,
+        guided_velocity,
         counter,
         exploded_at_ms,
         follow

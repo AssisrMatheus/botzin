@@ -117,21 +117,28 @@ const PRINT_FONT_DIR = `${ROOT}work/assets/client/ui/cache`;
 const HUD_IMAGE_DIR = `${ROOT}work/converted/client/ui/hud`;
 const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;
 const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
-// T-150: SingleCannon's `projectile` and `debris` shapes sit beside its `weapon` shape.
-const WEAPON_URL = /^\/weapons\/(\w+)\/(weapon|projectile|debris)\.ktx2\.glb$/;
+// T-150: SingleCannon's `projectile` and `debris` shapes sit beside its `weapon` shape; SubFlakCannon adds `subprojectile`.
+const WEAPON_URL =
+  /^\/weapons\/(\w+)\/(weapon|projectile|subprojectile|debris|wall)\.ktx2\.glb$/;
 // T-150, T-183: the particle textures of the effects, `shockwave.dts` and the booby trap's `sphere.dts` (no KTX2 copy exists) (`work/converted/data/shapes/particles`).
 const PARTICLE_DIR = `${ROOT}work/converted/data/shapes/particles`;
 // T-224: any file of that directory by name (the datablocks of every map name their own particle textures).
 const PARTICLE_URL = /^\/particles\/(\w+(?:\.ktx2)?\.(?:glb|webp))$/;
-// T-185: the bots' footprint decals (`DecalData` `textureName`, `script:base/server/player.cs:541-555`).
+// Weapon particle and debris paths preserve the directory named by the datablock.
+const WEAPON_FX_PNG =
+  /^\/weapon-fx\/((?:fx\/exp_particles|shapes\/particles)\/\w+\.png)$/;
+const WEAPON_FX_SHAPE =
+  /^\/weapon-fx\/((?:shapes\/weapons\/\w+\/debris|fx\/exp_debris\/invisible)\.glb)$/;
+// T-185: the bots' footprint decals (player.cs:541-555).
 const PLAYER_DIR = `${ROOT}work/converted/data/shapes/player`;
 const PLAYER_URL = /^\/player\/(footprint(?:_g2_0[12])?\.webp)$/;
 const SOUNDS = [
   `${ROOT}work/converted/data/sound`,
-  `${ROOT}work/assets/data/sound`
+  `${ROOT}work/assets/data/sound`,
+  `${ROOT}originals/game/base/data/sound`
 ];
 // T-224: any folder of `data/sound` (a mission's `AudioProfile`s name `environment/`, `bgm/`, `levels/` and others).
-const SOUND_URL = /^\/sound\/(\w+(?:\/\w+)*\.ogg)$/;
+const SOUND_URL = /^\/sound\/(\w+(?:\/\w+)*\.(?:ogg|wav))$/;
 const ENVIRONMENT = {
   // T-110: the sun flare's `corona` and the dirigible smoke's `smoke2`.
   '/environment/corona.webp': `${ROOT}work/converted/data/lighting/corona.webp`,
@@ -232,6 +239,8 @@ const devAssets = () => ({
       const environmentName = ENVIRONMENT_URL.exec(pathname)?.[1];
       const weapon = WEAPON_URL.exec(pathname);
       const particle = PARTICLE_URL.exec(pathname)?.[1];
+      const effectTexture = WEAPON_FX_PNG.exec(pathname)?.[1];
+      const effectShape = WEAPON_FX_SHAPE.exec(pathname)?.[1];
       const playerImage = PLAYER_URL.exec(pathname)?.[1];
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const printFont = PRINT_FONT_URL.exec(pathname)?.[1];
@@ -244,6 +253,8 @@ const devAssets = () => ({
         '/content.json': CONTENT,
         '/ktx2-manifest.json': KTX_MANIFEST,
         '/movie.wasm': MOVIE_WASM,
+        '/player/botg2_01/player.ktx2.glb':
+          CONVERTED_SHAPES + '/player/botg2_01/player.ktx2.glb',
         '/sim.wasm': SIM_WASM,
         '/terrain.wasm': TERRAIN_WASM,
         // T-157: the wind arrow's shape (`dts-to-gltf convert work/assets/data/shapes/markers/windarrow.dts`).
@@ -273,6 +284,15 @@ const devAssets = () => ({
           ? undefined
           : `${WEAPON_MODELS}/${weapon[1]}/${weapon[2]}.ktx2.glb`) ??
         (particle === undefined ? undefined : `${PARTICLE_DIR}/${particle}`) ??
+        (effectTexture === undefined
+          ? undefined
+          : findInRoots(
+              [`${ROOT}work/assets/data`, `${ROOT}originals/game/base/data`],
+              effectTexture
+            )) ??
+        (effectShape === undefined
+          ? undefined
+          : `${ROOT}work/converted/data/${effectShape}`) ??
         (playerImage === undefined
           ? undefined
           : `${PLAYER_DIR}/${playerImage}`) ??

@@ -27,7 +27,7 @@ export type CombatFeedback =
 export type DamageKind = 'direct' | 'environment' | 'impact' | 'radius';
 
 /** Entity kinds the MVP draws. */
-export type EntityKind = 'bot' | 'item' | 'projectile';
+export type EntityKind = 'bot' | 'item' | 'projectile' | 'staticShape';
 
 /** One entity's transforms at the previous and the latest tick. */
 export type EntityView = {
@@ -100,6 +100,11 @@ export type GameEvent =
       readonly botId: number;
       readonly kind: 'weaponEquipped';
       readonly weaponId: string;
+    }
+  | {
+      /** A teleport emitter spawned at a world position (fxdata.cs:2469). */
+      readonly kind: 'teleportEffect';
+      readonly position: Vec3;
     }
   | {
       readonly amount: number;

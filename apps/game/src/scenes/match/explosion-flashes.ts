@@ -35,7 +35,10 @@ const weaponExplosionLight = (weapon: string) => {
   if (!lightOfWeapon.has(weapon)) {
     const name = projectileLightOf(weapon)?.explosion;
 
-    lightOfWeapon.set(weapon, name === undefined || name === '' ? undefined : explosionLightOf(name));
+    lightOfWeapon.set(
+      weapon,
+      name === undefined || name === '' ? undefined : explosionLightOf(name)
+    );
   }
 
   return lightOfWeapon.get(weapon);
@@ -82,9 +85,15 @@ export const createExplosionFlashes = (sink: LocalLightSink) => {
           slot.y,
           slot.z,
           radius,
-          (light.startColour[0] + (light.endColour[0] - light.startColour[0]) * t) * fade,
-          (light.startColour[1] + (light.endColour[1] - light.startColour[1]) * t) * fade,
-          (light.startColour[2] + (light.endColour[2] - light.startColour[2]) * t) * fade,
+          (light.startColour[0] +
+            (light.endColour[0] - light.startColour[0]) * t) *
+            fade,
+          (light.startColour[1] +
+            (light.endColour[1] - light.startColour[1]) * t) *
+            fade,
+          (light.startColour[2] +
+            (light.endColour[2] - light.startColour[2]) * t) *
+            fade,
           1
         );
       }
@@ -99,9 +108,13 @@ export const createExplosionFlashes = (sink: LocalLightSink) => {
      * Starts the explosion light of `weapon`'s impact at a Torque point, lifted half a metre off the surface; the oldest
      * slot is reused when every slot is live.
      */
-    start: (weapon: string, x: number, y: number, z: number) => {
-      const light = weaponExplosionLight(weapon);
-
+    start: (
+      weapon: string,
+      x: number,
+      y: number,
+      z: number,
+      light = weaponExplosionLight(weapon)
+    ) => {
       if (light === undefined) return;
 
       let slot = slots[0];
@@ -112,7 +125,8 @@ export const createExplosionFlashes = (sink: LocalLightSink) => {
           break;
         }
 
-        if (slot === undefined || candidate.ageMs > slot.ageMs) slot = candidate;
+        if (slot === undefined || candidate.ageMs > slot.ageMs)
+          slot = candidate;
       }
 
       if (slot === undefined) return;

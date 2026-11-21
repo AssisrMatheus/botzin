@@ -109,14 +109,15 @@ pub fn validate_content(content: &ContentPack) -> Result<(), Vec<ValidationError
     }
     for (id, weapon) in &content.weapons {
         c.check(
-            weapon.image.num_projectiles >= 1,
+            weapon.image.num_projectiles >= 1
+                || weapon.engineering == Some(crate::content::Engineering::Decoy),
             &format!("/weapons/{id}/image/numProjectiles"),
             "must be at least 1",
         );
         c.check(
-            weapon.image.power_rate > 0.0,
+            weapon.image.power_rate >= 0.0,
             &format!("/weapons/{id}/image/powerRate"),
-            "must be positive",
+            "must be nonnegative (zero skips charging)",
         );
     }
     for (id, map) in &content.maps {
@@ -334,7 +335,7 @@ fn check_entities(
     for (i, projectile) in state.projectiles.iter().enumerate() {
         let at = format!("/projectiles/{i}");
         c.check(
-            content.weapons.contains_key(&projectile.weapon_id),
+            content.projectile(&projectile.weapon_id).is_some(),
             &format!("{at}/weaponId"),
             "unknown weapon",
         );
@@ -409,7 +410,11 @@ pub fn validate_snapshot(
     for (i, entity) in snapshot.entities.iter().enumerate() {
         let known = match entity.kind {
             EntityKind::Bot => content.bots.contains_key(&entity.def_id),
-            EntityKind::Projectile => content.weapons.contains_key(&entity.def_id),
+            EntityKind::StaticShape => content
+                .weapons
+                .get(&entity.def_id)
+                .is_some_and(|def| def.deployed_shape.is_some()),
+            EntityKind::Projectile => content.projectile(&entity.def_id).is_some(),
             EntityKind::Item => content.field_items.defs.contains_key(&entity.def_id),
         };
         c.check(

@@ -27,8 +27,7 @@
 //! 5. A segment cast from the old to the new position (`Container::castRay`, mask `0x801400d`, the projectile's own mask;
 //!    the shooter is disabled for the first 7 steps, `0x4e7de9..0x4e7e1e`) ends the path when the step is past the arming
 //!    ticks (`projectile +0x36c`, `0x4e7e2f`): the chord from the last sample to the hit point is added to the total
-//!    (`0x4e8229..0x4e826f`). A hit before arming bounces in the original (`0x4e7e3b..0x4e8080`); it is not ported
-//!    (`HYPOTHESIS`: only step 0 of `SingleCannon`, `armingDelay 0`, and the sim's own shot does the same).
+//!    (`0x4e8229..0x4e826f`). A hit before arming bounces in the original (`0x4e7e3b..0x4e8080`); it shares the sim's contact response.
 //! 6. Drawing walks the samples and stops at the first whose `cumulative / total` exceeds `maxpercent` (`0x4e83c0..0x4e83e0`).
 //!    This module returns that fraction with each sample; the ceiling is the room's ([`crate::aim::max_trajectory`]).
 //!
@@ -42,7 +41,7 @@ use crate::access::{bot, client, turn_client_id};
 use crate::ballistics::{MissionBounds, ProjectileState, TickEnvironment, ballistic_tick};
 use crate::flight::{
     DRAG, GRAVITY_REDUCTION, GRAVITY_SCALE, ProjectileWorld, START_BACK, aim_vector,
-    mission_bounds, muzzle_point_for_playback, wind_vector,
+    mission_bounds, mounted_muzzle_point, wind_vector,
 };
 use crate::world::WorldQuery;
 
@@ -92,6 +91,8 @@ struct Launch {
     lifetime: u32,
     /// Steps before a hit counts (`projectile +0x36c`).
     arming: u32,
+    /// The contact response of the previewed projectile.
+    bounce: [f32; 2],
     /// The mission area, when the map has one.
     area: Option<MissionBounds>,
 }
@@ -102,10 +103,8 @@ fn launch(content: &ContentPack, state: &MatchState) -> Option<Launch> {
         .and_then(|id| client(state, id))
         .and_then(|owner| owner.player)
         .and_then(|id| bot(state, id))?;
-    let def = &content
-        .weapons
-        .get(shooter.mounted_weapon.as_deref()?)?
-        .projectile;
+    let weapon = content.weapons.get(shooter.mounted_weapon.as_deref()?)?;
+    let def = &weapon.projectile;
     // The charge only: the original draws the aid while the trigger is held and nothing from the release on (T-172, original
     // frames `work/t-172/cap1/play.mkv` 11.65-12.05 s and the stop after the release, `work/t-172/cap/stops.json` A1: the
     // fallback `ShapeBase +0x744` of `0x4e790c..0x4e7934` reads 0.0 after a shot, so it never carries the last shot's power).
@@ -115,13 +114,7 @@ fn launch(content: &ContentPack, state: &MatchState) -> Option<Launch> {
         return None;
     }
     let tick_ms = content.ruleset.tick_ms.max(1);
-    let point = muzzle_point_for_playback(
-        shooter.position,
-        shooter.yaw,
-        shooter.pitch,
-        &shooter.action,
-        &shooter.action_playback,
-    );
+    let point = mounted_muzzle_point(shooter, &weapon.image, &shooter.action_playback);
     let front = aim_vector(shooter.yaw, shooter.pitch);
     let speed = def.muzzle_velocity * power;
 
@@ -145,6 +138,7 @@ fn launch(content: &ContentPack, state: &MatchState) -> Option<Launch> {
         },
         lifetime: def.lifetime_ms / tick_ms,
         arming: def.arming_delay_ms / tick_ms,
+        bounce: [def.bounce_elasticity, def.bounce_friction],
         area: content
             .maps
             .get(&state.map_id)
@@ -246,11 +240,20 @@ pub fn trace_path_end(
             content,
             owner: (step < 7).then_some(shot.shooter),
             hit: std::cell::Cell::new(None),
+            wall_hit: std::cell::Cell::new(false),
         };
 
-        if let Some(hit) = cast.cast_hit(previous, flying.position)
-            && step > shot.arming
-        {
+        if step <= shot.arming {
+            if let Some(hit) = cast.cast_bounce_hit(previous, flying.position) {
+                flying = crate::ballistics::bounce(
+                    flying.velocity,
+                    hit.point,
+                    hit.normal,
+                    shot.bounce[0],
+                    shot.bounce[1],
+                );
+            }
+        } else if let Some(hit) = cast.cast_hit(previous, flying.position) {
             total += length(difference(hit.point, last_sample));
             *end = [
                 1.0,

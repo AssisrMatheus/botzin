@@ -6,7 +6,7 @@
 // they already do for `seed` and `bots`, so they start from one value; the value is part of the match setup and of its hash.
 
 /** The rooms of the original, in the order of their mission types. */
-export const DIFFICULTIES = ['novice', 'advanced', 'pro'] as const;
+export const DIFFICULTIES = ['novice', 'advanced', 'pro', 'g2'] as const;
 
 /** One of the original's rooms. */
 export type Difficulty = (typeof DIFFICULTIES)[number];
@@ -17,6 +17,7 @@ export const DEFAULT_DIFFICULTY: Difficulty = 'novice';
 /** The labels the original's rooms carry on screen. */
 const LABELS: Readonly<Record<Difficulty, string>> = {
   advanced: 'ADVANCED',
+  g2: 'G2',
   novice: 'NOVICE',
   pro: 'PRO'
 };
@@ -26,7 +27,7 @@ export const difficultyLabel = (difficulty: Difficulty) => LABELS[difficulty];
 
 /** `$Server::MissionType` of a room: 1, 2 or 3 (`mainMenuGui.gui:30,47,64`). */
 export const missionTypeOf = (difficulty: Difficulty) =>
-  DIFFICULTIES.indexOf(difficulty) + 1;
+  difficulty === 'g2' ? 888 : DIFFICULTIES.indexOf(difficulty) + 1;
 
 /**
  * Reads `?difficulty=`. Absent gives NOVICE. The names match without regard to case. `HYPOTHESIS`: a value that names no

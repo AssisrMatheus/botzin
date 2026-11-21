@@ -116,6 +116,12 @@ pub trait WorldQuery {
     /// `0x801400d`, `bin:0x4b5f45`).
     fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit>;
 
+    /// Cast for an unarmed bounce. Interiors report +Z when the segment starts inside
+    /// (`bin:0x4b60f0` and the trajectory preview at `bin:0x4e7e3b`).
+    fn cast_bounce_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
+        self.cast_hit(from, to)
+    }
+
     /// Explosion coverage cast with the mask from `script:base/server/radiusDamage.cs:27`.
     /// `TSStatic` is excluded (`bin:0x4e20b7`); other worlds may use their ordinary cast.
     fn cast_coverage(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {

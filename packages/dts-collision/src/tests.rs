@@ -298,3 +298,39 @@ fn centroid_and_world_points() {
         "{side:?}"
     );
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+#[ignore = "requires the original weapon DTS assets"]
+/// All installed weapon image shapes can be read. Spot coordinates are the independent
+/// T-011 GLB converter's node hierarchy in Torque axes, including a skinned image and
+/// the image-transform fallback (`bin:0x4d1fe0`).
+fn original_weapon_image_muzzles() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../originals/game/base/data/shapes/weapons");
+    let mut points = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path().join("weapon.dts");
+        if path.exists() {
+            let point = crate::image_muzzle_point(&std::fs::read(&path).unwrap())
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            assert!(point.into_iter().all(f64::is_finite));
+            let _ = points.insert(entry.file_name().to_string_lossy().into_owned(), point);
+        }
+    }
+    for (name, expected) in [
+        ("singlecannon", [-0.000_099, 1.279_194, 0.278_329]),
+        ("dualcannon", [0.000_204, 1.439_983, 0.988_119]),
+        ("guidedmissile", [0.0; 3]),
+        ("pistol", [-0.000_005, 0.811_067, -0.607_637]),
+        ("vulcan", [-0.002_859, 1.727_739, -2.085_653]),
+    ] {
+        for (actual, want) in points[name].into_iter().zip(expected) {
+            assert!(
+                (actual - want).abs() < 0.0003,
+                "{name}: {actual} versus {want}"
+            );
+        }
+    }
+}

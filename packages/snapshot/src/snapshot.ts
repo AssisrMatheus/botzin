@@ -34,7 +34,8 @@ const NAMES = new TextDecoder('utf-8');
 const KINDS = [
   'bot',
   'projectile',
-  'item'
+  'item',
+  'staticShape'
 ] as const satisfies readonly EntityKind[];
 const LIVES = [
   'alive',
@@ -156,6 +157,7 @@ const EVENT_SHAPES = {
   },
   shotFired: { botId: isNumber, weaponId: isString },
   spawned: { botId: isNumber, position: isVec3 },
+  teleportEffect: { position: isVec3 },
   turnStarted: { clientId: isNumber, turnNum: isNumber, turnTimeMs: isNumber },
   weaponEquipped: { botId: isNumber, weaponId: isString },
   windChanged: { speed: isNumber }
@@ -399,5 +401,14 @@ export const contentKeys = (content: {
 }): ContentKeys => ({
   bots: Object.keys(content.bots).toSorted(),
   items: Object.keys(content.fieldItems.defs).toSorted(),
-  weapons: Object.keys(content.weapons).toSorted()
+  weapons: [
+    ...new Set(
+      Object.entries(content.weapons).flatMap(
+        ([key, weapon]: [
+          string,
+          null | { subProjectile?: { name: string } }
+        ]) => (weapon?.subProjectile ? [key, weapon.subProjectile.name] : [key])
+      )
+    )
+  ].toSorted()
 });

@@ -20,17 +20,17 @@ use botzin_game_schema::state::MatchState;
 
 use crate::access::client;
 
-/// The rooms the MVP plays in: NOVICE, ADVANCED, PRO (`mainMenuGui.gui:30,47,64`).
+/// The three G1 difficulty rooms and the G2 room (`mainMenuGui.gui:30,47,64`, base/main.cs:5).
 #[must_use]
-pub const fn is_room(mission_type: u8) -> bool {
-    mission_type >= 1 && mission_type <= 3
+pub const fn is_room(mission_type: u16) -> bool {
+    matches!(mission_type, 1..=3 | 888)
 }
 
 /// `baseTraj` of a mission type (`script:base/server/game.cs:411-416`): 1.0, 0.5 and 0.0 for types 1 to 3 (the
 /// content's `baseTrajectoryByMissionType`, index `type - 1`) and 0 for any other value, including the menu's
 /// `"Any"` (`script:base/main.cs:319`).
 #[must_use]
-pub fn base_trajectory(aim: &AimRules, mission_type: u8) -> f64 {
+pub fn base_trajectory(aim: &AimRules, mission_type: u16) -> f64 {
     if !is_room(mission_type) {
         return 0.0;
     }
@@ -42,11 +42,14 @@ pub fn base_trajectory(aim: &AimRules, mission_type: u8) -> f64 {
 }
 
 /// `$Server::Generation` (`script:base/server/server.cs:27-35`): 1 for the three rooms, 0 (everything allowed)
-/// for any other type. The G2 room, `$G2_MissionType` 888 (`script:base/main.cs:5`), gives 2 in the original; it does
-/// not fit `u8` and is not a room of the MVP, so a setup naming it is refused.
+/// for any other type. The G2 room, `$G2_MissionType` 888 (`script:base/main.cs:5`), gives 2 in the original; it uses G2 bots and equipment.
 #[must_use]
-pub const fn server_generation(mission_type: u8) -> u8 {
-    if is_room(mission_type) { 1 } else { 0 }
+pub const fn server_generation(mission_type: u16) -> u8 {
+    match mission_type {
+        1..=3 => 1,
+        888 => 2,
+        _ => 0,
+    }
 }
 
 /// `IQMod` of `client_id`: `(account IQ + bot IQ) / statScale` (`script:base/server/clientConnection.cs:192,196`

@@ -7,9 +7,11 @@ import {
   imageTimeoutMs,
   imageTimeScale,
   lookPositions,
+  mountNodeOf,
   newImageThread,
   placeLookThreads,
   placeLookThreadsFrom,
+  projectileShapeOf,
   stepImageThread,
   stepImageThreadInto,
   weaponImageOf,
@@ -286,5 +288,57 @@ describe('placeLookThreads (T-329)', () => {
       root: 'shotrifleroot'
     });
     expect(bodySequences(null)).toEqual({ arm: 'look', root: 'root' });
+  });
+
+  test('mountNodeOf and projectileShapeOf follow each cannon script datablock', () => {
+    expect(mountNodeOf('SingleCannon')).toBe('Mount0');
+    expect(mountNodeOf('FlakCannon')).toBe('Mount0');
+    expect(mountNodeOf('LightFlakCannon')).toBe('Mount0');
+    expect(mountNodeOf('SubFlakCannon')).toBe('Mount0');
+    expect(mountNodeOf('LightSubFlakCannon')).toBe('Mount0');
+    expect(mountNodeOf('DualCannon')).toBe('Mount1');
+    expect(mountNodeOf('DualCannonG2')).toBe('Mount1');
+    expect(mountNodeOf('LightDualCannon')).toBe('Mount1');
+    expect(mountNodeOf('LightDualCannonG2')).toBe('Mount1');
+    expect(mountNodeOf(null)).toBe('Mount0');
+
+    expect(projectileShapeOf('SingleCannon')).toBe(
+      'weapons/singlecannon/projectile'
+    );
+    expect(projectileShapeOf('DualCannon')).toBe(
+      'weapons/singlecannon/projectile'
+    );
+    expect(projectileShapeOf('DualCannonG2')).toBe(
+      'weapons/dualcannon_g2/projectile'
+    );
+    expect(projectileShapeOf('LightDualCannon')).toBe(
+      'weapons/lightdualcannon/projectile'
+    );
+    expect(projectileShapeOf('LightDualCannonG2')).toBe(
+      'weapons/dualcannon_g2/projectile'
+    );
+    expect(projectileShapeOf('FlakCannon')).toBe(
+      'weapons/singlecannon/projectile'
+    );
+    expect(projectileShapeOf('SubFlakCannon')).toBe(
+      'weapons/flakcannon_g2/projectile'
+    );
+    expect(projectileShapeOf('SubFlakCannonSubProjectile')).toBe(
+      'weapons/flakcannon_g2/subprojectile'
+    );
+    expect(projectileShapeOf('LightSubFlakCannonSubProjectile')).toBe(
+      'weapons/flakcannon_g2/subprojectile'
+    );
+    expect(projectileShapeOf('DecoyProducer')).toBeUndefined();
+    expect(projectileShapeOf('toString')).toBeUndefined();
+    expect(projectileShapeOf(null)).toBeUndefined();
+
+    // Script-verified itemType corrections (GrenadeLauncher/RollingGrenade: rifle; RocketLauncher/NovaGun: backpack).
+    expect(weaponImageOf('GrenadeLauncher')?.itemType).toBe('rifle');
+    expect(weaponImageOf('RollingGrenade')?.itemType).toBe('rifle');
+    expect(weaponImageOf('LightRollingGrenade')?.itemType).toBe('rifle');
+    expect(weaponImageOf('RocketLauncher')?.itemType).toBe('backpack');
+    expect(weaponImageOf('LightRocketLauncher')?.itemType).toBe('backpack');
+    expect(weaponImageOf('NovaGun')?.itemType).toBe('backpack');
   });
 });

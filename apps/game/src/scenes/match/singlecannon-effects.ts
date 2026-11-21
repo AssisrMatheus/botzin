@@ -1,5 +1,5 @@
 import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
-// SingleCannon's projectile, explosion, debris, water splash and camera shake, wired together (T-150). The rules are in
+// Match projectile trails, explosions, debris, water splashes and camera shake, wired together (T-150). The rules are in
 // `explosion-director.ts`, `debris.ts`, `splash.ts` and `camera-shake.ts`; the particles are the Rust emitters of
 // `packages/movie` drawn by `particle-layer.ts` (T-126's storage-buffer approach); this file owns the pools, the shapes and
 // the lights, and turns the simulation's reports into calls. Nothing here is a game rule (INV-STRUCTURE-005): it reads the
@@ -82,7 +82,10 @@ import {
   createWaterVolume,
   type WaterPlacement
 } from '../../render-kit/effects/water-volume.ts';
-import { particleEmissionOf } from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
+import {
+  explosionLightOf,
+  particleEmissionOf
+} from '../../render-kit/stack/features/emissive/emissive-decisions.ts';
 import { liquidKindOf } from '../../render-kit/stack/features/liquids/liquid-params.ts';
 import { playerSprayShape } from '../../render-kit/stack/features/particles/player-spray.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
@@ -92,11 +95,18 @@ import {
   DEBRIS_SHAPE_DIRS,
   EMITTERS,
   EXPLOSIONS,
-  PARTICLES,
   PROJECTILES,
   SPLASHES
 } from './data/datablocks.ts';
 import { effectsParams } from './data/effects-params.ts';
+import { WEAPON_DEBRIS } from './data/weapon-effect-blocks.ts';
+import {
+  MATCH_EMITTERS,
+  MATCH_EXPLOSIONS,
+  MATCH_PARTICLES,
+  weaponEffectInventory
+} from './data/weapon-effect-inventory.ts';
+import { namedBlock, WEAPON_PROJECTILES } from './data/weapon-presentation.ts';
 import { createEffectStarts } from './effect-starts.ts';
 import {
   createCannonTriggers,
@@ -191,8 +201,13 @@ const MAINTAIN = 'maintain';
 type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
 
 /** A texture loaded from the dev route of the converted particle textures. */
-const loadParticleTexture = (name: string) =>
-  new TextureLoader().loadAsync(`/__dev/particles/${name}.webp`);
+const loadParticleTexture = (name: string) => {
+  const url =
+    name.startsWith('fx/') || name.startsWith('shapes/')
+      ? `/__dev/weapon-fx/${name}.png`
+      : `/__dev/particles/${name}.webp`;
+  return new TextureLoader().loadAsync(url);
+};
 
 type MatchWater = WaterPlacement & {
   readonly liquidType?: string;
@@ -206,8 +221,10 @@ export const loadSingleCannonEffects = async ({
   ktx,
   lighting,
   modernParticles = () => false,
+  volleySize = 1,
   wasm,
-  water: waterBlock = WORLD_1_WATER
+  water: waterBlock = WORLD_1_WATER,
+  weapons = Object.keys(WEAPON_PROJECTILES)
 }: {
   /**
    * The exact additive accumulation (ADR 0022): the camera layer the additive particle layers draw on while it is on,
@@ -223,18 +240,24 @@ export const loadSingleCannonEffects = async ({
   readonly ktx: KTX2Loader;
   readonly lighting: SceneLighting;
   readonly modernParticles?: () => boolean;
+  readonly volleySize?: number;
   readonly wasm: MovieWasm;
   /** The map's `WaterBlock` placements (`map-environment.ts`, none on some maps); world_1's `River` by default. */
   readonly water?: MatchWater | readonly MatchWater[];
+  readonly weapons?: readonly string[];
 }) => {
-  const names = Object.keys(LAYER_POOLS) as (keyof typeof LAYER_POOLS)[];
+  const inventory = weaponEffectInventory(weapons);
+  const names = (
+    Object.keys(MATCH_EMITTERS) as (keyof typeof MATCH_EMITTERS)[]
+  ).filter((name) => inventory.emitters.has(name));
   const textureNames = [
-    ...new Set(
-      Object.values(PARTICLES).flatMap((block) =>
-        block.texture === null ? [] : [block.texture]
-      )
-    ),
-    SPLASH.texture
+    ...new Set([
+      ...names.flatMap((name) => {
+        const particle = MATCH_PARTICLES[MATCH_EMITTERS[name].particles];
+        return particle.texture === null ? [] : [particle.texture];
+      }),
+      SPLASH.texture
+    ])
   ];
   const [
     textureList,
@@ -242,7 +265,9 @@ export const loadSingleCannonEffects = async ({
     shockwaveShape,
     debrisShape,
     sphereShape,
-    botDebrisShape
+    botDebrisShape,
+    mixShape,
+    extraDebrisShapes
   ] = await Promise.all([
     Promise.all(textureNames.map(loadParticleTexture)),
     loadEffectShape({
@@ -276,7 +301,29 @@ export const loadSingleCannonEffects = async ({
       lighting,
       lit: true,
       url: `/__dev/weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris4}/${BOT_DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
-    })
+    }),
+    inventory.shapes.has('shockwave_mix.dts')
+      ? loadEffectShape({
+          ktx,
+          lighting,
+          lit: false,
+          url: '/__dev/particles/shockwave_mix.glb'
+        })
+      : undefined,
+    Promise.all(
+      Object.entries(WEAPON_DEBRIS)
+        .filter(([name]) => inventory.bodies.has(name))
+        .map(async ([name, block]) => ({
+          block: block.data,
+          name,
+          shape: await loadEffectShape({
+            ktx,
+            lighting,
+            lit: true,
+            url: `/__dev/weapon-fx/${block.data.shapeFile.replace('.dts', '.glb')}`
+          })
+        }))
+    )
   ]);
   const textures = new Map<string, Texture>(
     textureNames.map((name, index) => [name, textureList[index] as Texture])
@@ -333,9 +380,30 @@ export const loadSingleCannonEffects = async ({
         liquidKindOf(block.liquidType ?? '', block.surfaceTexture) === 'water'
     );
   for (const [order, name] of names.entries()) {
-    const emitter = EMITTERS[name];
-    const particle = PARTICLES[emitter.particles];
-    const pool = LAYER_POOLS[name];
+    const emitter = MATCH_EMITTERS[name];
+    const particle = MATCH_PARTICLES[emitter.particles];
+    const period = Math.max(
+      1,
+      emitter.data.ejectionPeriodMs - emitter.data.periodVarianceMs
+    );
+    const particleLife =
+      particle.data.lifetimeMs + particle.data.lifetimeVarianceMs;
+    const emissionLife =
+      emitter.data.lifetimeMs + emitter.data.lifetimeVarianceMs;
+    const lifetime =
+      emissionLife > 0 ? Math.min(emissionLife, particleLife) : particleLife;
+    const slotCapacity = Math.max(256, Math.ceil(lifetime / period) + 1);
+    const basePool = namedBlock(LAYER_POOLS, name) ?? {
+      cap: 24 * slotCapacity,
+      slots: 24
+    };
+    const slots = inventory.trails.has(name)
+      ? Math.max(basePool.slots, volleySize)
+      : basePool.slots;
+    const pool = {
+      cap: Math.ceil(basePool.cap / basePool.slots) * slots,
+      slots
+    };
     const rule = wasm.createParticles({
       cap: pool.cap,
       emitter: {
@@ -358,7 +426,7 @@ export const loadSingleCannonEffects = async ({
     const layer = createParticleLayer({
       capacity: pool.cap,
       emission: particleEmissionOf(emitter.particles),
-      lazy: name.startsWith('Player'),
+      lazy: name.startsWith('Player') || !Object.hasOwn(EMITTERS, name),
       map: particle.texture === null ? white : textureOf(particle.texture),
       name,
       oriented: emitter.orientParticles,
@@ -404,13 +472,20 @@ export const loadSingleCannonEffects = async ({
   const layerOf = (name: string) => layers.get(name);
 
   /** A fresh emitter of `name`: its slot, or -1. */
-  const begin = (name: string) => layerOf(name)?.begin() ?? -1;
+  const begin = (name: string) => {
+    const layer = layerOf(name);
+    layer?.wake();
+    return layer?.begin() ?? -1;
+  };
 
   const director = createExplosionDirector({
-    blocks: EXPLOSIONS,
+    blocks: MATCH_EXPLOSIONS,
     capacity: POOLS.explosions,
     durations: {
       'shockwave.dts': shockwaveShape.clip('ambient')?.duration ?? 0,
+      ...(mixShape === undefined
+        ? {}
+        : { 'shockwave_mix.dts': mixShape.clip('ambient')?.duration ?? 0 }),
       'sphere.dts': sphereShape.clip('ambient')?.duration ?? 0
     },
     hooks: {
@@ -420,6 +495,7 @@ export const loadSingleCannonEffects = async ({
         const layer = layerOf(name);
 
         if (layer !== undefined && effectsParams.particles) {
+          layer.wake();
           const slot = layer.begin();
 
           layer.rule.burst(slot, center, normal, radius, ZERO, count);
@@ -428,16 +504,15 @@ export const loadSingleCannonEffects = async ({
       /** Records a launched debris. */
       debris: (name, position, velocity) => {
         if (effectsParams.debris) {
-          (name === BOT_DEBRIS_NAME ? botDebris : debris).launch(
-            position,
-            velocity
-          );
+          debrisByName.get(name)?.launch(position, velocity);
         }
       },
       /** Emits at the explosion point along its normal. */
       emit: (name, slot, point, normal, ms) => {
         if (effectsParams.particles) {
-          layerOf(name)?.rule.emit(slot, point, normal, ZERO, ms);
+          const layer = layerOf(name);
+          layer?.wake();
+          layer?.rule.emit(slot, point, normal, ZERO, ms);
         }
       },
       /** Starts a camera shake when the control object is in range. */
@@ -508,7 +583,7 @@ export const loadSingleCannonEffects = async ({
     begin,
     director,
     emitterNames: names,
-    explosionNames: Object.keys(EXPLOSIONS),
+    explosionNames: Object.keys(MATCH_EXPLOSIONS),
     playerSplash: PLAYER_SPLASH,
     splashes
   });
@@ -537,7 +612,9 @@ export const loadSingleCannonEffects = async ({
     /** Emits from the debris' last position to this one. */
     emit: (name, slot, _from, to, axis, velocity, ms) => {
       if (effectsParams.particles) {
-        layerOf(name)?.rule.emit(slot, to, axis, velocity, ms);
+        const layer = layerOf(name);
+        layer?.wake();
+        layer?.rule.emit(slot, to, axis, velocity, ms);
       }
     },
     /** Starts the debris' own explosion. */
@@ -545,19 +622,33 @@ export const loadSingleCannonEffects = async ({
       starts.explodeDebris(name, position);
     }
   };
-  const debris = createDebris({
-    block: DEBRIS_BLOCK,
-    capacity: POOLS.debris,
-    hooks: debrisHooks,
-    random
-  });
-  /** The pieces of a destroyed bot or booby trap (`WeaponExplosionDebris4`, T-183). */
-  const botDebris = createDebris({
-    block: BOT_DEBRIS_BLOCK,
-    capacity: POOLS.botDebris,
-    hooks: debrisHooks,
-    random
-  });
+  const debrisKinds = [
+    {
+      block: DEBRIS_BLOCK,
+      capacity: POOLS.debris,
+      name: 'WeaponExplosionDebris2',
+      shape: debrisShape
+    },
+    {
+      block: BOT_DEBRIS_BLOCK,
+      capacity: POOLS.botDebris,
+      name: BOT_DEBRIS_NAME,
+      shape: botDebrisShape
+    },
+    ...extraDebrisShapes.map((row) => ({ ...row, capacity: POOLS.botDebris }))
+  ].map(({ block, capacity, name, shape }) => ({
+    bodies: Array.from({ length: capacity }, () => {
+      const made = shape.create({ ownMaterials: false });
+      made.holder.visible = false;
+      group.add(made.holder);
+      return made;
+    }),
+    name,
+    rule: createDebris({ block, capacity, hooks: debrisHooks, random })
+  }));
+  const debrisByName = new Map(
+    debrisKinds.map((kind) => [kind.name, kind.rule])
+  );
 
   /** A bot's water rules (T-184): its splash, foam, droplets and bubbles. */
   const playerWater = createPlayerWater({
@@ -643,7 +734,16 @@ export const loadSingleCannonEffects = async ({
   // `sphere.dts` is the booby trap's (T-183). An explosion takes a free entry made from its own `explosionShape`.
   const explosionShapes = [
     { count: POOLS.shockwaves, file: 'shockwave.dts', shape: shockwaveShape },
-    { count: POOLS.spheres, file: 'sphere.dts', shape: sphereShape }
+    { count: POOLS.spheres, file: 'sphere.dts', shape: sphereShape },
+    ...(mixShape === undefined
+      ? []
+      : [
+          {
+            count: POOLS.shockwaves,
+            file: 'shockwave_mix.dts',
+            shape: mixShape
+          }
+        ])
   ].flatMap(({ count, file, shape }) => {
     const duration = shape.clip('ambient')?.duration ?? 1;
     const clip = shape.clip('ambient');
@@ -672,25 +772,6 @@ export const loadSingleCannonEffects = async ({
         visibility
       };
     });
-  });
-
-  // Debris bodies: lit clones.
-  const debrisBodies = Array.from({ length: POOLS.debris }, () => {
-    const made = debrisShape.create({ ownMaterials: false });
-
-    made.holder.visible = false;
-    group.add(made.holder);
-
-    return made;
-  });
-  // The pieces of a destroyed bot or booby trap (T-183).
-  const botDebrisBodies = Array.from({ length: POOLS.botDebris }, () => {
-    const made = botDebrisShape.create({ ownMaterials: false });
-
-    made.holder.visible = false;
-    group.add(made.holder);
-
-    return made;
   });
 
   // Projectile shapes: `activate` once, then `maintain` looping.
@@ -733,11 +814,6 @@ export const loadSingleCannonEffects = async ({
    * and the emits (`packages/movie/src/trail.rs`), so no 31 Hz TypeScript computes doubles (T-328).
    */
   const trail = wasm.createTrail();
-  /** The projectile emitters' handles, read once: the layers never change after setup. */
-  const dryTrailHandle =
-    layers.get(PROJECTILE.particleEmitter)?.rule.handle ?? 0;
-  const wetTrailHandle =
-    layers.get(PROJECTILE.particleWaterEmitter)?.rule.handle ?? 0;
   /** The result cell of `hypotInto` and the shake's offset (a returned double is boxed when the callee is not inlined, T-328). */
   const lengthCell = new Float64Array(1);
   const shakeSpan: Vector = [0, 0, 0];
@@ -745,13 +821,17 @@ export const loadSingleCannonEffects = async ({
   /** The triggers of the snapshot's projectiles and events (`effect-triggers.ts`): they start these kits' effects, once per tick. */
   // T-463 (owner 2026-11-20): every other weapon's impact carries its explosion datablock's light in Modern.
   const flashes = createExplosionFlashes(lighting.localLights);
+  const fallbackLights = new Map(
+    Object.keys(MATCH_EXPLOSIONS).map((name) => [name, explosionLightOf(name)])
+  );
   const triggers = createCannonTriggers({
     begin: starts.queueBegin,
     director,
-    dryTrailHandle,
     /** Starts another weapon's explosion light. */
-    flash: (weapon, position) => {
-      flashes.start(weapon, position[0], position[1], position[2]);
+    flash: (weapon, position, name) => {
+      const light = fallbackLights.get(name);
+      if (light?.flash)
+        flashes.start(weapon, position[0], position[1], position[2], light);
     },
     layerList,
     layerOf,
@@ -760,8 +840,7 @@ export const loadSingleCannonEffects = async ({
     splashes,
     trail,
     view: triggerView,
-    water,
-    wetTrailHandle
+    water
   });
 
   /**
@@ -787,8 +866,8 @@ export const loadSingleCannonEffects = async ({
     }
     director.advance(ms);
     flashes.frame(ms);
-    debris.advance(ms);
-    botDebris.advance(ms);
+    for (let count = debrisKinds.length, index = 0; index < count; index += 1)
+      debrisKinds[index]?.rule.advance(ms);
     splashes.advance(ms);
     shakes.update(ms);
 
@@ -993,7 +1072,10 @@ export const loadSingleCannonEffects = async ({
   const bodyK: Vector = [0, 0, 0];
 
   /** Places one debris body of `bodies`. */
-  const placeBody = (bodies: typeof debrisBodies, body: VisibleBody) => {
+  const placeBody = (
+    bodies: (typeof debrisKinds)[number]['bodies'],
+    body: VisibleBody
+  ) => {
     const made = bodies[body.index];
 
     if (made === undefined) {
@@ -1022,14 +1104,14 @@ export const loadSingleCannonEffects = async ({
     );
     made.holder.matrixWorldNeedsUpdate = true;
   };
-  /** The visitor of the single-cannon debris (named, so a frame makes no closure, T-158). */
-  const placeDebris = (body: VisibleBody) => {
-    placeBody(debrisBodies, body);
-  };
-  /** The bot debris' visitor. */
-  const placeBotDebris = (body: VisibleBody) => {
-    placeBody(botDebrisBodies, body);
-  };
+  const debrisVisitors = debrisKinds.map(({ bodies, rule }) => ({
+    /** Places a debris instance from the matching datablock's shape pool. */
+    place: (body: VisibleBody) => {
+      placeBody(bodies, body);
+    },
+    rule
+  }));
+  const debrisBodies = debrisKinds.flatMap(({ bodies }) => bodies);
 
   // The per-frame loops walk arrays made once: a `Map` iterator or an array literal per frame is garbage (T-158).
   const splashAttributes = ['position', 'uv', 'splashColour'].map(
@@ -1072,20 +1154,6 @@ export const loadSingleCannonEffects = async ({
 
       made.holder.visible = false;
     }
-    for (
-      let madeAt = 0, madeCount = botDebrisBodies.length;
-      madeAt < madeCount;
-      madeAt += 1
-    ) {
-      const made = botDebrisBodies[madeAt];
-
-      if (made === undefined) {
-        continue;
-      }
-
-      made.holder.visible = false;
-    }
-
     explosionLit = false;
     explosionLight.intensity = 0;
     director.visit(showExplosion);
@@ -1105,8 +1173,10 @@ export const loadSingleCannonEffects = async ({
         shape.holder.visible = false;
       }
     }
-    debris.visit(placeDebris);
-    botDebris.visit(placeBotDebris);
+    for (let at = 0, count = debrisVisitors.length; at < count; at += 1) {
+      const visitor = debrisVisitors[at];
+      if (visitor !== undefined) visitor.rule.visit(visitor.place);
+    }
 
     // The projectile's own light follows its shape (`Projectile::registerLights`).
     projectileLight.intensity = 0;
@@ -1274,7 +1344,7 @@ export const loadSingleCannonEffects = async ({
       explosionShapes[0]?.holder,
       explosionShapes.find((shape) => shape.file === 'sphere.dts')?.holder,
       debrisBodies[0]?.holder,
-      botDebrisBodies[0]?.holder,
+      ...debrisKinds.slice(1).map(({ bodies }) => bodies[0]?.holder),
       projectileVisuals[0]?.holder
     ].filter((holder) => holder !== undefined);
     const culled: { readonly culled: boolean; readonly mesh: Object3D }[] = [];
@@ -1342,8 +1412,7 @@ export const loadSingleCannonEffects = async ({
   const reset = () => {
     flashes.reset();
     director.clear();
-    debris.clear();
-    botDebris.clear();
+    for (const kind of debrisKinds) kind.rule.clear();
     splashes.clear();
     playerWater.clear();
     shakes.clear();
@@ -1357,7 +1426,7 @@ export const loadSingleCannonEffects = async ({
 
   /** What is live, for the memory check and the tests. */
   const stats = () => ({
-    debris: debris.live() + botDebris.live(),
+    debris: debrisKinds.reduce((sum, kind) => sum + kind.rule.live(), 0),
     explosions: director.live(),
     explosionsCreated: director.created(),
     layers: layers.size,
@@ -1413,7 +1482,7 @@ export const loadSingleCannonEffects = async ({
   /** What is drawn now, for the end-to-end check: the visible meshes of each kind and the live pools. */
   const describe = () => ({
     ...stats(),
-    debrisMeshes: [...debrisBodies, ...botDebrisBodies].reduce(
+    debrisMeshes: debrisBodies.reduce(
       (sum, made) => sum + meshesOf(made.holder),
       0
     ),
@@ -1449,6 +1518,8 @@ export const loadSingleCannonEffects = async ({
     projectileShape.dispose();
     shockwaveShape.dispose();
     sphereShape.dispose();
+    mixShape?.dispose();
+    for (const { shape } of extraDebrisShapes) shape.dispose();
     botDebrisShape.dispose();
     debrisShape.dispose();
     for (const map of textures.values()) {

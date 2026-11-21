@@ -63,6 +63,8 @@ pub struct Ctx<'a> {
     pub world: &'a dyn WorldQuery,
     /// The tick being simulated.
     pub tick: u32,
+    /// Move from the active client for an object controlled in flight.
+    pub(crate) projectile_move: Option<botzin_game_schema::input::ClientInput>,
     /// Events reported so far this tick.
     events: EventStorage<'a>,
     /// Reusable text buffers supplied by the tick caller.
@@ -93,6 +95,7 @@ impl<'a> Ctx<'a> {
             content,
             world,
             tick,
+            projectile_move: None,
             events: EventStorage::Owned(Vec::new()),
             strings: None,
             removed: None,
@@ -122,6 +125,7 @@ impl<'a> Ctx<'a> {
             content,
             world,
             tick,
+            projectile_move: None,
             events: EventStorage::Borrowed(events),
             strings: Some(strings),
             removed: Some(removed),
@@ -589,12 +593,16 @@ pub fn tick_with(
             state.turn.followed_projectile = Some(id);
         }
     }
+    ctx.projectile_move = turn_client_id(state)
+        .and_then(|id| inputs.inputs.iter().find(|input| input.client_id == id))
+        .copied();
     let mut removed = projectiles.step(&mut ctx, state, now)?;
     for projectile in removed.drain(..) {
         on_projectile_removed(state, &mut ctx, now, &projectile)?;
         ctx.recycle_text(projectile.weapon_id);
     }
     ctx.return_removed(removed);
+    crate::engineering::step(state, now);
     run_due_events(state, &mut ctx, now)?;
     crate::action::equip_inputs(state, &mut ctx, inputs, now)?;
     Ok(())

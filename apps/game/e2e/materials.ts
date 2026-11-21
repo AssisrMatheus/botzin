@@ -15,7 +15,7 @@
 import type { Browser } from './browser.ts';
 
 import { DECAL_TEXTURES } from '../src/render-kit/effects/footprints.ts';
-import { EMITTERS } from '../src/scenes/match/data/datablocks.ts';
+import { weaponEffectInventory } from '../src/scenes/match/data/weapon-effect-inventory.ts';
 
 /** One check's verdict. */
 export type MaterialCheck = {
@@ -103,7 +103,7 @@ const waitFor = async (browser: Browser, expression: string, what: string) => {
  * smoke `ParticleEmitter::renderObject` set no fog, `sun-flare.ts`, `smoke-trail.ts`). Each must still exist as a node
  * material with a TSL colour graph; none is a fogged world material or the terrain blend.
  */
-const ENVIRONMENT_OWNERS = [
+const environmentOwners = (weapons: readonly string[]) => [
   'sky:box',
   'sky:bans',
   // T-455 attempt 3, T-466: the sky backdrop, a sphere of the clear colour with its own TSL graph, hidden in Classic
@@ -114,7 +114,9 @@ const ENVIRONMENT_OWNERS = [
   'smokeTrail',
   // T-150: SingleCannon's particle layers (one per emitter datablock, `ParticleEmitter::renderObject` sets no fog) and the
   // water splash rings (`Splash::render`, no fog), each a node material with its own TSL colour graph.
-  ...Object.keys(EMITTERS).map((name) => `particles:${name}`),
+  ...[...weaponEffectInventory(weapons).emitters].map(
+    (name) => `particles:${name}`
+  ),
   'splash',
   // T-156 (orchestrator-approved, 2026-11-08): the trajectory aid, drawn by the HUD control `GuiTrajectoryHud`
   // (`bin:0x4e7830`), not a world object; one instanced node material with its own TSL graph.
@@ -135,6 +137,13 @@ const offenders = (audit: Audit) =>
 
 /** All the material checks. */
 export const materialChecks = async (browser: Browser, url: string) => {
+  const response = await fetch(
+    new URL('/__dev/sim/dev/world_1/content.json', url)
+  );
+  if (!response.ok)
+    throw new Error(`World 1 content HTTP ${String(response.status)}`);
+  const pack = (await response.json()) as { weapons: Record<string, unknown> };
+  const owners = environmentOwners(Object.keys(pack.weapons));
   const checks: MaterialCheck[] = [];
   /** Records one check. */
   const add = (name: string, ok: boolean, detail: string) => {
@@ -195,12 +204,10 @@ export const materialChecks = async (browser: Browser, url: string) => {
   );
 
   const custom = liveAudit.filter(
-    (entry) => entry.custom && !ENVIRONMENT_OWNERS.includes(entry.owner)
+    (entry) => entry.custom && !owners.includes(entry.owner)
   );
 
-  const world = liveAudit.filter(
-    (entry) => !ENVIRONMENT_OWNERS.includes(entry.owner)
-  );
+  const world = liveAudit.filter((entry) => !owners.includes(entry.owner));
   add(
     'materials: world materials use the scene fog node',
     world.length > 0 && world.every((entry) => entry.fogged),
@@ -215,7 +222,7 @@ export const materialChecks = async (browser: Browser, url: string) => {
     `custom: ${JSON.stringify(custom)}`
   );
 
-  for (const owner of ENVIRONMENT_OWNERS) {
+  for (const owner of owners) {
     const atStart = startAudit.filter((entry) => entry.owner === owner);
     const inFlight = liveAudit.filter((entry) => entry.owner === owner);
 

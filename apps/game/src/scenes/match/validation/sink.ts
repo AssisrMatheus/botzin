@@ -267,6 +267,12 @@ export const composeSink = async (
 
       return files;
     },
+    /** Every weapon in the sink's selector needs its original particle layers, including weapons outside this scenario. */
+    loadSingleCannonEffects: (options) =>
+      matchModules.loadSingleCannonEffects({
+        ...options,
+        weapons: WEAPONS_WITH_PROJECTILES
+      }),
     /** The map's world emitters, with the sink's looping emitter as one more node (drawn by the match's own path). */
     readWorldEmitters: (content, map) => {
       const own = matchModules.readWorldEmitters(content, map);
@@ -410,8 +416,7 @@ export const composeSink = async (
 
     const text = (
       (name === 'sunward' ? sunward?.poses : layout.poses) as
-        | Readonly<Record<string, string>>
-        | undefined
+        Readonly<Record<string, string>> | undefined
     )?.[name];
 
     if (text === undefined)
@@ -609,8 +614,11 @@ export const composeSink = async (
 
     // `search` (a diagnostic, never the verdict): the same reading at each guard sun, to tell a placement that hides the
     // shadow at the mission's sun from a shadow that does not draw.
-    const readings: { elevation: number; ratio: null | number; turn: number }[] =
-      [];
+    const readings: {
+      elevation: number;
+      ratio: null | number;
+      turn: number;
+    }[] = [];
 
     try {
       const mission = mapEnvironment.sun.elevation;
@@ -640,9 +648,7 @@ export const composeSink = async (
           readings.push({
             elevation,
             ratio:
-              reading !== null && 'ratio' in reading
-                ? reading.ratio
-                : null,
+              reading !== null && 'ratio' in reading ? reading.ratio : null,
             turn
           });
         }
@@ -715,11 +721,15 @@ export const composeSink = async (
           casterBox.max.x - casterBox.min.x,
           casterBox.max.z - casterBox.min.z
         ) / 2;
-      const distance = Math.hypot(x - bot.curr.position[0], y - bot.curr.position[1]);
+      const distance = Math.hypot(
+        x - bot.curr.position[0],
+        y - bot.curr.position[1]
+      );
 
       if (
         // Standing on the ground, not flying (the dirigible).
-        (!Number.isNaN(ground) && casterBox.min.y - ground > CASTER_MIN_HEIGHT) ||
+        (!Number.isNaN(ground) &&
+          casterBox.min.y - ground > CASTER_MIN_HEIGHT) ||
         height < CASTER_MIN_HEIGHT ||
         half < CASTER_MIN_HALF ||
         half > CASTER_MAX_HALF ||
@@ -780,7 +790,9 @@ export const composeSink = async (
       const z = groundAt(x, y);
       const at = Number.isNaN(z) ? null : pixelOf([x, y, z], width, height);
 
-      return at === null ? Number.NaN : lumaAround(pixels, width, height, ...at);
+      return at === null
+        ? Number.NaN
+        : lumaAround(pixels, width, height, ...at);
     };
     // Along the shadow: the ground at the shadow of each share of the caster's height against the ground as far from
     // the caster turned 90 degrees across the sun (both sides, mean), the darkest ratio.
@@ -946,9 +958,7 @@ export const composeSink = async (
     // any ground within 4 m of the feet, where the bot's contact darkening also read as a shadow.
     const drawnFeet = bots[0]?.getWorldPosition(probeWorld);
     const feetT: TorquePoint =
-      drawnFeet === undefined
-        ? feet
-        : [drawnFeet.x, -drawnFeet.z, -Infinity];
+      drawnFeet === undefined ? feet : [drawnFeet.x, -drawnFeet.z, -Infinity];
     // The drawn feet's height: the bot's own (it may stand above the ground the ray reads), else the ground.
     const feetZ = Number.isFinite(feetT[2]) ? feetT[2] : feet[2];
     /** The pixel box of a Torque box around the feet, from its eight corners. */

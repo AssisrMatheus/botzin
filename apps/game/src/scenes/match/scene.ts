@@ -43,7 +43,11 @@ import { createBotAnimator } from './animation-driver.ts';
 import { createMatchAudio } from './audio.ts';
 import { createMatchRig } from './camera-rig.ts';
 import { createControls } from './controls.ts';
-import { inFlightPeaks } from './data/in-flight-data.ts';
+import {
+  controlledProjectileKeys,
+  deployedShapeUrls,
+  inFlightPeaks
+} from './data/in-flight-data.ts';
 import { readWorldEmitters } from './data/world-emitter-data.ts';
 import { createMatchDriver } from './driver.ts';
 import {
@@ -73,7 +77,7 @@ import { loadSingleCannonEffects } from './singlecannon-effects.ts';
 import { createDispose, createFailBoot } from './teardown.ts';
 import { createTickFanout } from './tick-fanout.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
-import { BOT_SHAPE_URL, createMatchWorld } from './world.ts';
+import { botShapeUrl, createMatchWorld } from './world.ts';
 import { shapeBoundsOf } from './world/projected-shadow.ts';
 import { loadWorldEmitters } from './world/world-emitters.ts';
 
@@ -459,7 +463,7 @@ export const composeMatch = async (
 
   // The additive pass is shared by SingleCannon's particles and the world's emitters: each reports whether it has an additive
   // particle alive, and the pass runs when either does (T-225).
-  // SingleCannon's projectile, explosion, debris, splash and shake (T-150). Optional: a checkout without the converted
+  // Match weapon trails, explosions, debris, splash and shake (T-150). A checkout without the converted
   // shapes and particle textures keeps the plain projectile ball and no explosion.
   const loadedEffects = await modules
     .loadSingleCannonEffects({
@@ -480,8 +484,10 @@ export const composeMatch = async (
       /** Per-setting quality also covers custom mixes and every apply-to-all Modern level. */
       modernParticles: () =>
         matchWorld.graphics.get('particleQuality') !== 'classic',
+      volleySize: inFlightPeaks(content).projectiles,
       wasm: sceneObjects.wasm,
-      water: mapEnvironment.waters
+      water: mapEnvironment.waters,
+      weapons: keys.weapons
     })
     .catch((error: unknown) =>
       error instanceof Error ? error : new MatchStartError(String(error))
@@ -508,6 +514,7 @@ export const composeMatch = async (
       create: () => botModel.create()
     },
     debugLabels,
+    deployedShapes: deployedShapeUrls(content),
     dev: import.meta.env.DEV,
     effects,
     effectWeapon: EFFECT_WEAPON,
@@ -525,7 +532,7 @@ export const composeMatch = async (
     peaks: inFlightPeaks(content),
     plates: hud.plates,
     scene,
-    shadowBounds: shapeBoundsOf(BOT_SHAPE_URL),
+    shadowBounds: shapeBoundsOf(botShapeUrl(data.setup.clients[0]?.botDef)),
     shadows: projectedShadows,
     weaponsAvailable: manifest.weapons
   });
@@ -533,6 +540,7 @@ export const composeMatch = async (
   // The match camera (T-385): the director, the chase and orbit poses, the FOV and aspect, over the driver's holders.
   const matchRig = modules.createMatchRig({
     camera,
+    controlledProjectiles: controlledProjectileKeys(content),
     controls,
     holderOf: driver.holderOf,
     /** The client of this peer in a networked match. */

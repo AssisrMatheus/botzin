@@ -118,6 +118,13 @@
       "description": "The turn loop.",
       "$ref": "#/$defs/TurnState"
     },
+    "walls": {
+      "description": "Persistent `StaticShape` instances created by engineering callbacks.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DeployedWall"
+      }
+    },
     "wind": {
       "description": "Current wind.",
       "$ref": "#/$defs/WindState"
@@ -273,6 +280,21 @@
           "description": "`shotrifleroot` (every key equal: a static pose) and `shotriflelook`: the pose after `Player::setItemAnim(\"rifle\")`\n(`script:base/server/player.cs:1506`, run by `Player::equipItem`, `player.cs:1445`).",
           "type": "string",
           "const": "shotRifle"
+        },
+        {
+          "description": "`shotbackpackroot` and `shotbackpacklook`, Bot01 DSQ sequence indices 12/13.",
+          "type": "string",
+          "const": "shotBackpack"
+        },
+        {
+          "description": "`shotpistolroot` and `shotpistollook`, Bot01 DSQ sequence indices 14/15.",
+          "type": "string",
+          "const": "shotPistol"
+        },
+        {
+          "description": "`shotlauncherroot` and `shotlauncherlook`, Bot01 DSQ sequence indices 16/17.",
+          "type": "string",
+          "const": "shotLauncher"
         }
       ]
     },
@@ -384,6 +406,12 @@
             }
           ]
         },
+        "decoySource": {
+          "description": "Original player cloned by `createDecoy`.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
         "defId": {
           "description": "Key in `ContentPack.bots`.",
           "type": "string"
@@ -393,6 +421,17 @@
           "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
+        },
+        "engineeringFade": {
+          "description": "Scripted teleport or deletion fade, including its scheduled transform.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EngineeringFade"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "fadeUntilMs": {
           "description": "End of the respawn fade-in.",
@@ -748,6 +787,78 @@
         }
       ]
     },
+    "DeployedWall": {
+      "description": "A static wall placed by `WallPistolProjectile::onCollision`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Stable entity ID.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "itemId": {
+          "description": "Registered item that supplied its model and collision faces.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "position": {
+          "description": "Impact position.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "yaw": {
+          "description": "Shooter heading at impact.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id", "itemId", "position", "yaw"]
+    },
+    "EngineeringFade": {
+      "description": "The 500 ms fade-out, 100 ms delay and 500 ms fade-in of the engineering scripts.",
+      "type": "object",
+      "properties": {
+        "delete": {
+          "description": "Source removal deletes the decoy when fade-out completes.",
+          "type": "boolean"
+        },
+        "destination": {
+          "description": "Position to apply after fade-out; cleared immediately on delivery.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "hidden": {
+          "description": "A new decoy begins fully hidden.",
+          "type": "boolean"
+        },
+        "startMs": {
+          "description": "Simulation time of the initial `startFade` call.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "yaw": {
+          "description": "`setTransform` replaces yaw; `setPosition` preserves it.",
+          "type": ["number", "null"],
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["startMs", "hidden", "delete"]
+    },
     "FieldItemState": {
       "description": "A field item: an `Item` object created by `respawnItems` (`script:base/server/game.cs:1564`), non-static, so it\nfalls to the ground and is deleted when picked up (T-145).",
       "type": "object",
@@ -1032,11 +1143,11 @@
       "type": "object",
       "properties": {
         "missionType": {
-          "description": "The room the match is played in, `$Server::MissionType` (T-156): 1 NOVICE, 2 ADVANCED, 3 PRO\n(`script:base/client/ui/mainMenuGui.gui:30,47,64`, `base/main.cs:436-438`). It sets the trajectory-aid ceiling and the\ncontent generation (`script:base/server/game.cs:414-416`, `server/server.cs:27-35`). A setup without it is a\nNOVICE match (owner decision 2026-11-07).",
+          "description": "The room the match is played in, `$Server::MissionType` (T-156): 1 NOVICE, 2 ADVANCED, 3 PRO, 888 G2\n(`script:base/client/ui/mainMenuGui.gui:30,47,64`, `base/main.cs:436-438`). It sets the trajectory-aid ceiling and the\ncontent generation (`script:base/server/game.cs:414-416`, `server/server.cs:27-35`). A setup without it is a\nNOVICE match (owner decision 2026-11-07).",
           "type": "integer",
-          "format": "uint8",
+          "format": "uint16",
           "default": 1,
-          "maximum": 255,
+          "maximum": 65535,
           "minimum": 0
         },
         "playersPerClient": {
@@ -1146,6 +1257,16 @@
           "description": "The turn waits for this projectile.",
           "type": "boolean"
         },
+        "guidedVelocity": {
+          "description": "`GuidedProjectile`’s commanded velocity (+0x864), which actual velocity approaches each controlled tick.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
         "id": {
           "description": "Entity id.",
           "type": "integer",
@@ -1164,6 +1285,10 @@
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
+        },
+        "pendingInheritance": {
+          "description": "Scheduled volley round awaiting the source velocity read in `WeaponImage::shootFrom`.\nOlder saves already include the velocity inherited at fire time.",
+          "type": "boolean"
         },
         "position": {
           "description": "Position.",

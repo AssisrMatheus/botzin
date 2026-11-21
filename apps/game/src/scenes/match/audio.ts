@@ -41,6 +41,7 @@ import {
   MASTER_VOLUME,
   PROFILES
 } from './data/audio-table.ts';
+import { FLIGHT_SOUNDS, namedBlock } from './data/weapon-presentation.ts';
 import { createTriggerQueue } from './trigger-queue.ts';
 
 const log = createLogger().scope('audio');
@@ -155,6 +156,17 @@ export const createMatchAudio = ({
    */
   const seen = new Map<number, { bot: EntityView; mark: number }>();
   const seenList: { bot: EntityView; mark: number }[] = [];
+  // GuidedProjectileData.sound follows its source until the projectile leaves the scene.
+  const flights = new Map<
+    number,
+    { entity: EntityView; id: number; mark: number; stopped: boolean }
+  >();
+  const flightList: {
+    entity: EntityView;
+    id: number;
+    mark: number;
+    stopped: boolean;
+  }[] = [];
   const profiles = Object.keys(PROFILES) as ProfileName[];
   const profileIndices = new Map(
     profiles.map((profile, index) => [profile, index])
@@ -309,6 +321,32 @@ export const createMatchAudio = ({
     for (let at = 0, count = entities.length; at < count; at += 1) {
       const bot = entities[at];
 
+      if (bot?.kind === 'projectile') {
+        const profile = namedBlock(FLIGHT_SOUNDS, bot.defId);
+        if (profile !== undefined) {
+          let flight = flights.get(bot.id);
+          if (flight === undefined) {
+            const token = {
+              entity: bot,
+              id: bot.id,
+              mark: tickNo,
+              stopped: false
+            };
+            flight = token;
+            flights.set(bot.id, token);
+            flightList.push(token);
+            trackLoop({
+              delayMs: 0,
+              /** The projectile position most recently reported by the simulation. */
+              position: () => token.entity.curr.position,
+              profile,
+              stop: token
+            });
+          }
+          flight.entity = bot;
+          flight.mark = tickNo;
+        }
+      }
       if (bot?.kind !== 'bot') {
         continue;
       }
@@ -335,6 +373,14 @@ export const createMatchAudio = ({
       }
     }
 
+    for (let at = flightList.length - 1; at >= 0; at -= 1) {
+      const flight = flightList[at];
+      if (flight !== undefined && flight.mark !== tickNo) {
+        flight.stopped = true;
+        flights.delete(flight.id);
+        flightList.splice(at, 1);
+      }
+    }
     footsteps.endTick();
     waterSounds.endTick(sink);
     tickNo += 1;
@@ -353,7 +399,11 @@ export const createMatchAudio = ({
         continue;
       }
 
-      for (const cue of cuesFor(event)) {
+      for (const cue of cuesFor(
+        event,
+        event.kind === 'explosion' &&
+          (water?.containsAt(event.position) ?? false)
+      )) {
         const bot =
           cue.anchor === 'bot' && 'botId' in event
             ? snapshot.entities.find((entity) => entity.id === event.botId)
@@ -394,6 +444,8 @@ export const createMatchAudio = ({
     stopWaiting();
     player.dispose();
     botLoops.clear();
+    flights.clear();
+    flightList.length = 0;
   };
 
   /** The loops the graph holds now, for the restart check (T-220): fixed emitters, tracked loops and the bots' stop tokens. */

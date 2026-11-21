@@ -8,6 +8,7 @@ import type { ShapeLoaders } from './driver.ts';
 
 import {
   loadItemModel,
+  loadProjectileModel,
   loadWeaponModel
 } from '../../render-kit/shapes/shape-template.ts';
 
@@ -24,12 +25,17 @@ export type ShapeLoaderInputs = Readonly<{
 /** The template loaders: the real ones by default, fakes in a test. */
 export type ShapeLoaderParts = Readonly<{
   loadItemModel: typeof loadItemModel;
+  loadProjectileModel?: typeof loadProjectileModel;
   loadWeaponModel: typeof loadWeaponModel;
 }>;
 
-const REAL_PARTS: ShapeLoaderParts = { loadItemModel, loadWeaponModel };
+const REAL_PARTS: ShapeLoaderParts = {
+  loadItemModel,
+  loadProjectileModel,
+  loadWeaponModel
+};
 
-/** The driver's item and weapon loaders over the engine's cache. */
+/** The driver's item, projectile and weapon loaders over the engine's cache. */
 // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
 export const createShapeLoaders = (
   { gpu, ktx, lighting }: ShapeLoaderInputs,
@@ -37,6 +43,9 @@ export const createShapeLoaders = (
 ): ShapeLoaders => ({
   /** Leases the field item's shape. */
   item: (url) => parts.loadItemModel(url, ktx, lighting, gpu),
+  /** Leases a projectile's shape. */
+  projectile: (url) =>
+    (parts.loadProjectileModel ?? loadProjectileModel)(url, ktx, lighting, gpu),
   /** Leases a weapon's shape. */
   weapon: (url) => parts.loadWeaponModel(url, ktx, lighting, gpu)
 });

@@ -47,17 +47,20 @@ import {
 } from '../../renderer/lightning.ts';
 import { createFootstepTracker } from './audio/footsteps.ts';
 import { blowUpPoint } from './blow-up-point.ts';
-import { PROJECTILES } from './data/datablocks.ts';
 import { effectsParams } from './data/effects-params.ts';
+import {
+  impactBlock,
+  namedBlock,
+  WEAPON_PROJECTILES
+} from './data/weapon-presentation.ts';
 import { createTriggerQueue, type TriggerSlot } from './trigger-queue.ts';
 
-/** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
+/** The projectile model owned by the T-150 effects assembly. */
 export const EFFECT_WEAPON = 'SingleCannon';
 
 /** The simulation tick, in milliseconds. */
 const TICK_MS = 32;
 
-const PROJECTILE = PROJECTILES.SingleCannonProjectile.data;
 const ZERO: readonly [number, number, number] = [0, 0, 0];
 const UP: readonly [number, number, number] = [0, 0, 1];
 
@@ -65,9 +68,8 @@ const UP: readonly [number, number, number] = [0, 0, 1];
 export type CannonTriggerDeps = {
   readonly begin: (name: string) => number;
   readonly director: ReturnType<typeof createExplosionDirector>;
-  readonly dryTrailHandle: number;
   /** Starts the Modern explosion light of another weapon's impact (T-463, `explosion-flashes.ts`); none in Classic. */
-  readonly flash?: (weapon: string, position: Vec3) => void;
+  readonly flash?: (weapon: string, position: Vec3, explosion: string) => void;
   readonly layerList: readonly ParticleLayer[];
   readonly layerOf: (name: string) => ParticleLayer | undefined;
   /** Queues the projectile's explosion. */
@@ -82,7 +84,6 @@ export type CannonTriggerDeps = {
   readonly trail: ReturnType<MovieWasm['createTrail']>;
   readonly view: TriggerView;
   readonly water: WaterVolume;
-  readonly wetTrailHandle: number;
 };
 
 /** What the trigger half publishes for the kit half to read: the followed bot's place, and whether any shot is in water. */
@@ -95,12 +96,18 @@ export type TriggerView = {
 
 /** One projectile in flight: the emitter slots it owns, whether it was in water and whether its trail has started. */
 type Flight = {
+  dryHandle: number;
   drySlot: number;
+  dryWake: (() => void) | undefined;
   emitting: boolean;
   id: number;
   inWater: boolean;
   seen: boolean;
+  splash: boolean;
+  weapon: string;
+  wetHandle: number;
   wetSlot: number;
+  wetWake: (() => void) | undefined;
 };
 
 /** The movie module as the triggers use it (the trail block). */
@@ -113,7 +120,6 @@ type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
 export const createCannonTriggers = ({
   begin,
   director,
-  dryTrailHandle,
   flash,
   layerList,
   layerOf,
@@ -122,8 +128,7 @@ export const createCannonTriggers = ({
   splashes,
   trail,
   view,
-  water,
-  wetTrailHandle
+  water
 }: CannonTriggerDeps) => {
   /** The projectiles the snapshots show: the emitter slots they own, whether they were in water and whether their trail has started. */
   const flying = new Map<number, Flight>();
@@ -134,10 +139,10 @@ export const createCannonTriggers = ({
   const crossing: [number, number, number] = [0, 0, 0];
 
   /** The water or dry explosion of a projectile datablock at `position`. */
-  const explode = (position: Vec3, normal: Vec3) => {
-    const name = water.containsAt(position)
-      ? PROJECTILE.underwaterExplosion
-      : PROJECTILE.explosion;
+  const explode = (weapon: string, position: Vec3, normal: Vec3) => {
+    const name = impactBlock(weapon, water.containsAt(position));
+    if (name === '') return;
+    flash?.(weapon, position, name);
 
     if (queueExplosion === undefined) {
       director.spawn(name, position as Vector, normal as Vector, 1);
@@ -179,11 +184,7 @@ export const createCannonTriggers = ({
    * the trail block and the Rust module emits (the velocity is the displacement over the tick, the axis the negated unit
    * velocity, `trail.rs`).
    */
-  const emitTrail = (
-    state: { drySlot: number; inWater: boolean; wetSlot: number },
-    from: Vec3,
-    to: Vec3
-  ) => {
+  const emitTrail = (state: Flight, from: Vec3, to: Vec3) => {
     const fromWater = water.containsAt(from);
     const toWater = water.containsAt(to);
 
@@ -201,17 +202,23 @@ export const createCannonTriggers = ({
       mode = TRAIL_MODE.wet;
     } else if (water.surfaceCrossing(from, to, crossing)) {
       // Entering or leaving: a splash at the surface point, and each emitter takes its part of the segment.
-      if (queueSplash === undefined) splashes.spawn(crossing);
-      else queueSplash(crossing);
+      if (state.splash) {
+        if (queueSplash === undefined) splashes.spawn(crossing);
+        else queueSplash(crossing);
+      }
       mode = fromWater ? TRAIL_MODE.leaving : TRAIL_MODE.entering;
     }
 
+    if (mode !== TRAIL_MODE.none) {
+      if (mode !== TRAIL_MODE.wet) state.dryWake?.();
+      if (mode !== TRAIL_MODE.dry) state.wetWake?.();
+    }
     const cells = trail.cells();
 
     cells[TRAIL.mode] = mode;
-    cells[TRAIL.dryHandle] = dryTrailHandle;
+    cells[TRAIL.dryHandle] = state.dryHandle;
     cells[TRAIL.drySlot] = state.drySlot;
-    cells[TRAIL.wetHandle] = wetTrailHandle;
+    cells[TRAIL.wetHandle] = state.wetHandle;
     cells[TRAIL.wetSlot] = state.wetSlot;
     cells[TRAIL.ms] = TICK_MS;
     // Literal indices: `from[axis] ?? 0` over a loop index is a tagged value that the lower tiers box (T-331).
@@ -339,20 +346,35 @@ export const createCannonTriggers = ({
         continue;
       }
 
-      if (entity.kind !== 'projectile' || entity.defId !== EFFECT_WEAPON) {
+      if (entity.kind !== 'projectile') {
         continue;
       }
 
+      const block = namedBlock(WEAPON_PROJECTILES, entity.defId);
+      if (block === undefined) continue;
       let state = flying.get(entity.id);
 
+      if (state !== undefined && state.weapon !== entity.defId) {
+        // The validation sink can change the held image while keeping its projectile entity id.
+        flyingList.splice(flyingList.indexOf(state), 1);
+        state = undefined;
+      }
       if (state === undefined) {
+        const dry = layerOf(block.dry);
+        const wet = layerOf(block.wet);
         state = {
-          drySlot: begin(PROJECTILE.particleEmitter),
+          dryHandle: dry?.rule.handle ?? 0,
+          drySlot: block.dry ? begin(block.dry) : -1,
+          dryWake: dry?.wake,
           emitting: false,
           id: entity.id,
           inWater: false,
           seen: true,
-          wetSlot: begin(PROJECTILE.particleWaterEmitter)
+          splash: block.splash !== '',
+          weapon: entity.defId,
+          wetHandle: wet?.rule.handle ?? 0,
+          wetSlot: block.wet ? begin(block.wet) : -1,
+          wetWake: wet?.wake
         };
         flying.set(entity.id, state);
         flyingList.push(state);
@@ -381,20 +403,8 @@ export const createCannonTriggers = ({
         launch[0] = 2 * px - cx;
         launch[1] = 2 * py - cy;
         launch[2] = 2 * pz - cz;
-        layerOf(PROJECTILE.particleEmitter)?.rule.emit(
-          state.drySlot,
-          launch,
-          UP,
-          ZERO,
-          0
-        );
-        layerOf(PROJECTILE.particleWaterEmitter)?.rule.emit(
-          state.wetSlot,
-          launch,
-          UP,
-          ZERO,
-          0
-        );
+        layerOf(block.dry)?.rule.emit(state.drySlot, launch, UP, ZERO, 0);
+        layerOf(block.wet)?.rule.emit(state.wetSlot, launch, UP, ZERO, 0);
         emitTrail(state, launch, entity.prev.position);
       }
 
@@ -437,11 +447,23 @@ export const createCannonTriggers = ({
         continue;
       }
 
-      if (event.kind === 'explosion' && event.weaponId === EFFECT_WEAPON) {
-        explode(event.position, event.normal);
-      } else if (event.kind === 'explosion') {
-        // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
-        flash?.(event.weaponId, event.position);
+      if (event.kind === 'explosion') {
+        explode(event.weaponId, event.position, event.normal);
+      } else if (event.kind === 'teleportEffect') {
+        // TeleportEffectData's destruction in spawnTeleportEffect (fxdata.cs:2464-2487), at each supplied transform.
+        if (queueExplosion === undefined)
+          director.spawn(
+            'RespawnTeleportExplosion',
+            event.position as Vector,
+            BLOW_UP_NORMAL,
+            1
+          );
+        else
+          queueExplosion(
+            'RespawnTeleportExplosion',
+            event.position,
+            BLOW_UP_NORMAL
+          );
       } else if (event.kind === 'destroyed') {
         blowUp(
           snapshot,

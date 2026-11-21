@@ -197,7 +197,20 @@ fn output(source: &str, kind: Kind, textures: &Value) -> Option<String> {
     let extension = match kind {
         Kind::Shape | Kind::Interior => "glb",
         Kind::Image => "webp",
-        Kind::Sound => return Some(source.to_owned()),
+        Kind::Sound => {
+            if Path::new(source)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+            {
+                return Some(
+                    Path::new(source)
+                        .with_extension("ogg")
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+            return Some(source.to_owned());
+        }
         Kind::Movie => "json",
         Kind::Animation | Kind::Terrain | Kind::List => return None,
     };
@@ -245,7 +258,9 @@ fn role(path: &str, kind: Kind) -> &'static str {
 
 /// Resolves the MVP's bundle membership from the asset plan and existing converted outputs.
 fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
-    let layout = Layout::new(root, None).map_err(|e| e.to_string())?;
+    let layout = Layout::new(root, None)
+        .map_err(|e| e.to_string())?
+        .with_mvp_only(true);
     let resolved = resolve(&layout).map_err(|e| e.to_string())?;
     let ktx: Value =
         serde_json::from_slice(&read_under(&layout.out, Path::new("ktx2-manifest.json"))?)

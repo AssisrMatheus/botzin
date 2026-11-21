@@ -76,7 +76,9 @@ const fixture = (content: unknown = {}) => {
   bone.userData.dtsNode = 0;
   const mount = new Object3D();
   mount.name = MOUNT_NODE;
-  model.add(bone, mount);
+  const mount1 = new Object3D();
+  mount1.name = 'Mount1';
+  model.add(bone, mount, mount1);
   const x = new Quaternion()
     .setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2)
     .toArray();

@@ -432,6 +432,8 @@ mod tests {
             out: scratch.0.join("out"),
             lang: scratch.0.join("lang"),
             missions: Vec::new(),
+            weapons: Vec::new(),
+            mvp_only: false,
         };
         let cache = CACHE_DIR.iter().fold(layout.out.clone(), |p, s| p.join(s));
         fs::create_dir_all(&cache).unwrap_or_default();

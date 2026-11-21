@@ -14,7 +14,8 @@ const MESSAGES: Readonly<Record<string, unknown>> = m;
  * @returns the description
  */
 export const itemDescription = (item: string): string | undefined => {
-  const message = MESSAGES[`ItemDesc_${item}`];
+  const message =
+    MESSAGES[`ItemDesc_${item}`] ?? MESSAGES[`port_weapon_${item}`];
 
   return typeof message === 'function'
     ? String((message as () => unknown)())

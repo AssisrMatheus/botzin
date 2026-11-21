@@ -459,6 +459,26 @@
       "additionalProperties": false,
       "required": ["start", "turnStart", "turnEnd", "end"]
     },
+    "Engineering": {
+      "description": "Original engineering callback families (base/server/weapons).",
+      "oneOf": [
+        {
+          "description": "Place a `StaticShape` on contact.",
+          "type": "string",
+          "const": "wall"
+        },
+        {
+          "description": "Move the shooter after finding a clear destination.",
+          "type": "string",
+          "const": "teleport"
+        },
+        {
+          "description": "Create a second controllable player at the muzzle.",
+          "type": "string",
+          "const": "decoy"
+        }
+      ]
+    },
     "FieldItemDef": {
       "description": "An `ItemData` datablock of a field item.",
       "type": "object",
@@ -685,6 +705,13 @@
           "format": "uint32",
           "minimum": 0
         },
+        "dryFireMs": {
+          "description": "Empty-trigger animation timeout from the image's `DryFire` state.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1000,
+          "minimum": 0
+        },
         "fireMs": {
           "description": "`Fire` state timeout.",
           "type": "integer",
@@ -695,6 +722,30 @@
           "description": "Item animation type used by `Player::setItemAnim`.",
           "type": "string",
           "default": ""
+        },
+        "mountPoint": {
+          "description": "Player shape mount node index from the weapon image.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "muzzleOffset": {
+          "description": "Alternating distance along the shooter’s right axis per projectile.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "muzzlePoint": {
+          "description": "Muzzle in the image’s attachment frame, from the weapon DTS.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
         },
         "numProjectiles": {
           "description": "Projectiles per shot.",
@@ -719,6 +770,18 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "spreadPitch": {
+          "description": "Scripted vertical spread in degrees.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "spreadYaw": {
+          "description": "Scripted horizontal spread in degrees.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
         },
         "startFireMs": {
           "description": "`StartFire` state timeout: from trigger release to `onFire`.",
@@ -1247,6 +1310,16 @@
           "description": "Gravity applies.",
           "type": "boolean"
         },
+        "isControllable": {
+          "description": "The followed projectile accepts moves after the camera handover.",
+          "type": "boolean",
+          "default": false
+        },
+        "kind": {
+          "description": "Engine class that advances this projectile.",
+          "$ref": "#/$defs/ProjectileKind",
+          "default": "standard"
+        },
         "lifetimeMs": {
           "description": "Lifetime (`HYPOTHESIS`: milliseconds, T-037).",
           "type": "integer",
@@ -1258,6 +1331,11 @@
           "type": "number",
           "format": "float"
         },
+        "name": {
+          "description": "Original datablock name, also used for a secondary projectile’s snapshot key.",
+          "type": "string",
+          "default": ""
+        },
         "radiusDamage": {
           "description": "Damage at the centre of the explosion.",
           "type": "number",
@@ -1267,6 +1345,11 @@
           "description": "Impulse at the centre of the explosion.",
           "type": "number",
           "format": "float"
+        },
+        "triggerExplosion": {
+          "description": "Trigger zero detonates this projectile once it has control.",
+          "type": "boolean",
+          "default": false
         },
         "velInheritFactor": {
           "description": "Share of the shooter's velocity added at launch.",
@@ -1295,6 +1378,21 @@
         "isBallistic",
         "gravityMod",
         "windMod"
+      ]
+    },
+    "ProjectileKind": {
+      "description": "Original projectile engine class selected by the image.",
+      "oneOf": [
+        {
+          "description": "The ordinary projectile tick.",
+          "type": "string",
+          "const": "standard"
+        },
+        {
+          "description": "Applies the guided movement step before the ordinary tick.",
+          "type": "string",
+          "const": "guided"
+        }
       ]
     },
     "RadiusDamageRules": {
@@ -2036,6 +2134,28 @@
           "description": "Ammunition.",
           "$ref": "#/$defs/AmmoDef"
         },
+        "deployedFaces": {
+          "description": "Object-space collision faces from the deployed DTS.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            },
+            "maxItems": 3,
+            "minItems": 3
+          }
+        },
+        "deployedShape": {
+          "description": "`StaticShapeData` shape placed by the collision callback.",
+          "type": ["string", "null"]
+        },
         "disableEndTurn": {
           "description": "Engineering tools never end the turn (`disableEndTurn`).",
           "type": "boolean"
@@ -2045,6 +2165,17 @@
           "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
+        },
+        "engineering": {
+          "description": "Script callback selected by the registered engineering item's image or projectile.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Engineering"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "generation": {
           "description": "Generation.",
@@ -2071,8 +2202,19 @@
           "minimum": 0
         },
         "projectile": {
-          "description": "The projectile datablock.",
+          "description": "The projectile datablock, absent from a direct-fire tool's wire representation.",
           "$ref": "#/$defs/ProjectileDef"
+        },
+        "subProjectile": {
+          "description": "Secondary projectile spawned by the primary projectile’s explosion callback.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectileDef"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -2081,7 +2223,6 @@
         "generation",
         "payload",
         "disableEndTurn",
-        "projectile",
         "image",
         "ammo"
       ]

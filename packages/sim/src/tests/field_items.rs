@@ -1,8 +1,6 @@
 //! T-145: field items (`respawnItems`, `getItemSpawnPoint`, `item.cs`), `DoubleDamage` wiring and the repair reserve.
 //!
-//! Drones and the decoy producer are not ported (they need a lobby choice, see `docs/research/match-rules.md`,
-//! "Field items, drones and decoys (T-145)"); `drones_and_the_decoy_producer_are_not_equippable_without_a_lobby`
-//! pins that.
+//! Drones require a lobby choice. The decoy producer is available in explicitly equipped loadouts.
 
 use botzin_game_schema::state::{
     FieldItemState, InventoryEntry, Life, MatchState, RunStage, TurnPhase,
@@ -734,10 +732,9 @@ fn a_new_game_starts_without_items_or_double_damage() {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-/// Drones and the decoy producer exist only for a client that enabled them in the lobby
-/// (`script:base/server/game.cs:251`, `:569`, `:680`), and the MVP has no lobby: the content has no such weapon, so a
-/// client cannot be set up with one, and a default client has none (`SingleCannon` only).
-fn drones_and_the_decoy_producer_are_not_equippable_without_a_lobby() {
+/// The four drones are outside the weapon registry. The engineering decoy is an explicit
+/// loadout choice (base/main.cs:640 and game.cs:680).
+fn decoys_are_selectable_and_drones_stay_outside_the_weapon_registry() {
     let content = content();
     let world = MissionAreaWorld::new(content.maps["world_1"].mission_area);
 
@@ -746,7 +743,6 @@ fn drones_and_the_decoy_producer_are_not_equippable_without_a_lobby() {
         "RepairDroneG2",
         "ShieldDrone",
         "ShieldDroneG2",
-        "DecoyProducer",
     ] {
         let mut clients = setups(&[1, 2]);
 
@@ -756,6 +752,9 @@ fn drones_and_the_decoy_producer_are_not_equippable_without_a_lobby() {
             "{name}"
         );
     }
+    let mut clients = setups(&[1, 2]);
+    clients[0].items = vec!["DecoyProducer".to_owned()];
+    assert!(start_match(&content, &world, &config([1, 2]), &clients).is_ok());
     assert!(
         setups(&[1, 2])
             .iter()

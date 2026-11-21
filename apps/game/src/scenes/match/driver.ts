@@ -13,6 +13,8 @@ import type { ClipSampler } from '../../render-kit/animation/clip-sampler.ts';
 import type { Pool } from '../../render-kit/pools/object-pool.ts';
 import type {
   BotInstance,
+  ProjectileInstance,
+  ProjectileModel,
   WeaponModel
 } from '../../render-kit/shapes/shape-template.ts';
 import type { ShapeView } from '../../render-kit/shapes/shape-view.ts';
@@ -29,6 +31,7 @@ import {
   toScene
 } from '../../render-kit/interpolation.ts';
 import { createPool } from '../../render-kit/pools/object-pool.ts';
+import { createActorFade } from '../../render-kit/shapes/node-materials.ts';
 import { SHAPE_FACTS } from '../../render-kit/shapes/shape-detail.ts';
 import {
   createShapeView,
@@ -45,7 +48,10 @@ import {
 import { pulsingLightIntensity } from '../../render-kit/stack/features/local-lights/pool.ts';
 import { markFogOrigin } from '../../render-kit/stack/world-fog-shapes.ts';
 import { SYNC_ALPHA, SYNC_PITCH } from './animation-driver.ts';
-import { weaponImageOf } from './data/image-animation-table.ts';
+import {
+  projectileShapeOf,
+  weaponImageOf
+} from './data/image-animation-table.ts';
 import { plateFields, plateFieldsInto } from './hud/nameplate-rules.ts';
 
 /** The field items' light (`emissive-decisions.json`, the three `item-light` rows agree), read once (T-463). */
@@ -79,6 +85,7 @@ export type EntityParts = {
   readonly animator?: EntityAnimator | undefined;
   readonly handle?: number | undefined;
   readonly pool?: Pool<PooledView> | undefined;
+  readonly projectileInstance?: ProjectileInstance | undefined;
   readonly shadow?: ShadowSlot | undefined;
   readonly shape?: ProjectileShape | undefined;
 };
@@ -110,6 +117,8 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
   bots: { animate(bot: Bot): EntityAnimator; create(): Bot };
   /** Whether a bot gets a `Bot n` debug label (`?debug&labels`). */
   debugLabels: boolean;
+  /** Deployed static-shape models by the item that creates them. */
+  deployedShapes?: ReadonlyMap<string, string>;
   /** A development build: the plate-name override applies. */
   dev: boolean;
   /** SingleCannon's effects: the projectile shape, or `undefined` without them. */
@@ -180,9 +189,10 @@ export type ProjectileShape = {
 /** A bot's projected shadow slot (T-216), released with the entity. */
 export type ShadowSlot = { release(): void };
 
-/** The shapes the driver loads: the field item and each weapon, from the url it asks for. */
+/** The shapes the driver loads: the field item, each projectile and each weapon, from the url it asks for. */
 export type ShapeLoaders = {
   item(url: string): Promise<ItemModel>;
+  projectile?(url: string): Promise<ProjectileModel>;
   weapon(url: string): Promise<WeaponModel>;
 };
 
@@ -204,6 +214,8 @@ type ProjectileView = PooledView & { ball: Mesh | undefined };
 export class EntityObject {
   /** A bot's animator. */
   animator: EntityAnimator | undefined;
+  /** Per-instance materials during a scripted player fade. */
+  fade: ReturnType<typeof createActorFade> | undefined;
   /** A pooled view's handle in `pool` (a projectile or an item), given back when the entity is dropped. */
   handle: number | undefined;
   /** The entity's holder in the scene. */
@@ -220,11 +232,13 @@ export class EntityObject {
     undefined;
   /** The pool the entity's holder came from; a bot's holder comes from the bot model. */
   pool: Pool<PooledView> | undefined;
+  /** A non-effects projectile's animated shape instance, advanced in `stepEntity`. */
+  projectileInstance: ProjectileInstance | undefined;
   /** The `place` pass that last saw this entity (an integer epoch; `Set.clear` allocates a new table, T-330). */
   seen = 0;
   /** A bot's projected shadow slot (T-216), released with the entity. */
   shadow: ShadowSlot | undefined;
-  /** A projectile's shape from the effects (T-150), released with the entity. */
+  /** A projectile's shape from the effects (T-150) or a weapon's projectile template, released with the entity. */
   shape: ProjectileShape | undefined;
   /** The holder's write methods: where the entity is and whether it is drawn (render-kit.md, "Shape templates and views"). */
   view: ShapeView;
@@ -240,6 +254,7 @@ export class EntityObject {
     this.handle = parts.handle;
     this.holder = holder;
     this.pool = parts.pool;
+    this.projectileInstance = parts.projectileInstance;
     this.shadow = parts.shadow;
     this.shape = parts.shape;
     this.view = view;
@@ -292,9 +307,19 @@ export const createMatchDriver = <Bot extends DriverBot>(
   let listTick = -1;
   let disposed = false;
   // The field-item shape (T-145), loaded on the first item: a model, or null once the dev server had no file for it.
-  let itemShape: LoadedShape<ItemModel>;
+  const itemShapes = new Map<string, LoadedShape<ItemModel>>();
   // Weapon shapes, loaded on first use: a model, or null once the dev server had no file for it.
   const weaponModels = new Map<string, LoadedShape<WeaponModel>>();
+  // Projectile shapes (`weapons/<dir>/projectile.ktx2.glb` or `subprojectile.ktx2.glb`), loaded on first use.
+  const projectileModels = new Map<string, LoadedShape<ProjectileModel>>();
+  /** Pooled instances per projectile shape path, each built once the shape template loads. */
+  const projectileShapePools = new Map<
+    string,
+    Pool<{
+      readonly instance: ProjectileInstance;
+      readonly shape: ProjectileShape;
+    }>
+  >();
   /** Hides or shows every bot's holder, for the with/without comparison. */
   let botsVisible = true;
   /** The bot pose `?debug&pose=` or `match.pose()` holds (T-028), in Torque coordinates; `null` follows the match. */
@@ -377,11 +402,13 @@ export const createMatchDriver = <Bot extends DriverBot>(
     true,
     peaks.projectiles
   );
-  // The effects' shape is only taken while they exist, so no empty holder is built without them.
+  // An empty holder is built whenever effects or projectile shape templates can supply a projectile's own shape.
   const shapePool = makeProjectilePool(
     'shape projectile views',
     false,
-    effects === undefined ? 0 : peaks.projectiles
+    effects === undefined && loaders.projectile === undefined
+      ? 0
+      : peaks.projectiles
   );
   const itemPool = createPool<PooledView>({
     /** Builds a view: an empty holder marked as a field item. */
@@ -472,44 +499,35 @@ export const createMatchDriver = <Bot extends DriverBot>(
   };
 
   /** Gives a field item its model, now or when the first load ends (a failed load leaves the holder empty). */
-  const dressItem = (object: {
-    holder: Group;
-    itemSampler?: ClipSampler;
-    itemTime?: Float64Array;
-    mixer?: AnimationMixer;
-  }) => {
+  const dressItem = (object: EntityObject, url: string) => {
+    const itemShape = itemShapes.get(url);
     if (itemShape === undefined) {
-      itemShape = loaders.item('/__dev/itempack_g2.ktx2.glb').then(
-        (model) => {
-          if (disposed) {
-            model.dispose();
-            itemShape = null;
-
-            return;
-          }
-
-          itemShape = model;
-
-          for (const found of entities.values()) {
-            if (found.holder.userData.fieldItem === true) {
-              dressItem(found);
+      itemShapes.set(
+        url,
+        loaders.item(url).then(
+          (model) => {
+            if (disposed) {
+              model.dispose();
+              return;
             }
+            itemShapes.set(url, model);
+            for (const found of entities.values()) {
+              if (found.holder.userData.modelUrl === url) dressItem(found, url);
+            }
+          },
+          () => {
+            if (!disposed) itemShapes.set(url, null);
           }
-        },
-        () => {
-          itemShape = null;
-        }
+        )
       );
+      return;
     }
-
     if (
       itemShape === null ||
       itemShape instanceof Promise ||
       object.itemTime !== undefined
-    ) {
+    )
       return;
-    }
-
     const made = itemShape.create();
 
     object.holder.add(made.holder);
@@ -547,25 +565,48 @@ export const createMatchDriver = <Bot extends DriverBot>(
 
   /** Makes the object for an entity the snapshot introduces: a bot model with a label, a projectile ball or an item. */
   const createEntity = (entity: EntityView): EntityObject => {
-    if (entity.kind === 'item') {
+    if (entity.kind === 'item' || entity.kind === 'staticShape') {
       const handle = itemPool.acquire();
       const { holder, view } = viewOf(itemPool, handle);
       const object = new EntityObject(holder, view, { handle, pool: itemPool });
 
       scene.add(holder);
       lighting.register(holder, { cast: true, receive: true });
-      dressItem(object);
+      const url =
+        entity.kind === 'item'
+          ? '/__dev/itempack_g2.ktx2.glb'
+          : deps.deployedShapes?.get(entity.defId);
+      holder.userData.modelUrl = url;
+      if (url !== undefined) dressItem(object, url);
 
       return object;
     }
 
     if (entity.kind === 'projectile') {
-      // SingleCannon's own shape (`projectile.dts`, T-150); another weapon, or no effects, keeps the plain ball.
-      const shape =
-        effects !== undefined && entity.defId === effectWeapon
-          ? effects.acquireProjectile()
-          : undefined;
-      const pool = shape === undefined ? projectilePool : shapePool;
+      // SingleCannon's own shape (`projectile.dts`, T-150); other weapons load their own `projectileShapeName` template
+      // when available, and fall back to the plain ball when no converted shape is loaded.
+      let shape: ProjectileShape | undefined;
+      let projectileInstance: ProjectileInstance | undefined;
+
+      if (effects !== undefined && entity.defId === effectWeapon) {
+        shape = effects.acquireProjectile();
+      } else {
+        const acquired = acquireProjectileModel(entity.defId);
+
+        if (acquired !== undefined) {
+          shape = acquired.shape;
+          projectileInstance = acquired.instance;
+        }
+      }
+
+      // An authored shape can finish loading after the entity appears. Hold its place so
+      // the next snapshot can attach the template without changing the view pool.
+      const awaitingModel =
+        weaponsAvailable &&
+        loaders.projectile !== undefined &&
+        projectileShapeOf(entity.defId) !== undefined;
+      const pool =
+        shape !== undefined || awaitingModel ? shapePool : projectilePool;
       const handle = pool.acquire();
       const { holder, view } = viewOf(pool, handle);
 
@@ -574,7 +615,12 @@ export const createMatchDriver = <Bot extends DriverBot>(
       scene.add(holder);
       lighting.register(holder, { cast: true, receive: false });
 
-      return new EntityObject(holder, view, { handle, pool, shape });
+      return new EntityObject(holder, view, {
+        handle,
+        pool,
+        projectileInstance,
+        shape
+      });
     }
 
     const bot = bots.create();
@@ -588,14 +634,18 @@ export const createMatchDriver = <Bot extends DriverBot>(
 
     // `Player` casts the stock projected shadow (`mGenerateShadow`, `bin:0x4a30b0`); its mounted weapon is drawn into the
     // same bitmap (`shapeBase.cc:2577-2590`).
+    const shapeHeader =
+      entity.defId === 'BotG201Shape'
+        ? SHAPE_FACTS.botg2_01
+        : SHAPE_FACTS.bot01;
     const shadow =
       shadowBounds === undefined || shadows === undefined
         ? undefined
         : shadows.acquire(holder, {
             bounds: shadowBounds,
             nodeOffset: shadowNodeOffset(bot),
-            radius: SHAPE_FACTS.bot01.radius,
-            smallestVisibleSize: SHAPE_FACTS.bot01.smallestVisibleSize
+            radius: shapeHeader.radius,
+            smallestVisibleSize: shapeHeader.smallestVisibleSize
           });
 
     if (debugLabels) {
@@ -610,6 +660,144 @@ export const createMatchDriver = <Bot extends DriverBot>(
       animator: bots.animate(bot),
       shadow
     });
+  };
+
+  /** Starts the load of a projectile shape: the answer lands in `projectileModels` (a failed load leaves `null`). */
+  const startProjectileLoad = (shapePath: string) => {
+    if (loaders.projectile === undefined) {
+      return;
+    }
+
+    projectileModels.set(
+      shapePath,
+      loaders.projectile(`/__dev/${shapePath}.ktx2.glb`).then(
+        (model) => {
+          if (disposed) {
+            model.dispose();
+
+            return;
+          }
+
+          projectileModels.set(shapePath, model);
+        },
+        () => {
+          projectileModels.set(shapePath, null);
+        }
+      )
+    );
+  };
+
+  /** The projectile shape template for `shapePath` once loaded; the first request starts the load. */
+  const projectileModelFor = (shapePath: string) => {
+    if (!weaponsAvailable || loaders.projectile === undefined) {
+      return undefined;
+    }
+
+    const known = projectileModels.get(shapePath);
+
+    if (known === undefined) {
+      startProjectileLoad(shapePath);
+    }
+
+    return known instanceof Promise || known === null ? undefined : known;
+  };
+
+  /** The pool of projectile instances for `shapePath`, built once on first spawn after the template loads. */
+  const projectileShapePoolFor = (
+    shapePath: string,
+    model: ProjectileModel
+  ) => {
+    let pool = projectileShapePools.get(shapePath);
+
+    if (pool === undefined) {
+      const created = createPool<{
+        readonly instance: ProjectileInstance;
+        readonly shape: ProjectileShape;
+      }>({
+        /** Builds one pooled projectile shape and its reusable handle. */
+        create: () => {
+          const instance = model.create();
+          let activeHandle = -1;
+          const shape: ProjectileShape = {
+            /** Moves and orients the projectile shape along its flight vector. */
+            place: (position, direction) => {
+              instance.place(position, direction);
+              instance.holder.visible = true;
+            },
+            /** Hides the projectile shape and returns its slot to the pool. */
+            release: () => {
+              lighting.unregister(instance.holder);
+              instance.holder.visible = false;
+              instance.holder.removeFromParent();
+              if (activeHandle >= 0) {
+                const released = activeHandle;
+
+                activeHandle = -1;
+                created.release(released);
+              }
+            }
+          };
+
+          return {
+            instance,
+            shape: Object.assign(shape, {
+              /** Binds the pool handle so `release()` returns this exact slot. */
+              bindHandle: (slot: number) => {
+                activeHandle = slot;
+              }
+            })
+          };
+        },
+        /** Frees the pooled instance's render objects on teardown. */
+        dispose: (pooled) => {
+          releaseMeshes(pooled.instance.holder);
+          pooled.instance.holder.removeFromParent();
+        },
+        ...(log === undefined ? {} : { log }),
+        maxRetained: peaks.projectiles,
+        name: `projectile shape ${shapePath}`,
+        /** Resets the instance to its spawn state. */
+        reset: (pooled) => {
+          pooled.instance.holder.visible = false;
+          pooled.instance.reset();
+        },
+        size: peaks.projectiles
+      });
+
+      pool = created;
+      projectileShapePools.set(shapePath, created);
+    }
+
+    return pool;
+  };
+
+  /** Acquires a pooled projectile shape for `defId` once its template is loaded, or `undefined` to fall back to the ball. */
+  const acquireProjectileModel = (defId: string) => {
+    const shapePath = projectileShapeOf(defId);
+
+    if (shapePath === undefined) {
+      return undefined;
+    }
+
+    const model = projectileModelFor(shapePath);
+
+    if (model === undefined) {
+      return undefined;
+    }
+
+    const pool = projectileShapePoolFor(shapePath, model);
+    const slot = pool.acquire();
+    const pooled = viewOf(pool, slot);
+
+    (
+      pooled.shape as ProjectileShape & { bindHandle(h: number): void }
+    ).bindHandle(slot);
+    pooled.instance.reset();
+    pooled.instance.holder.visible = false;
+    scene.add(pooled.instance.holder);
+    lighting.register(pooled.instance.holder, { cast: true, receive: false });
+
+    return pooled;
   };
 
   /** Starts the load of a weapon shape: the answer lands in `weaponModels` (a failed load leaves `null`). */
@@ -631,6 +819,17 @@ export const createMatchDriver = <Bot extends DriverBot>(
         }
       )
     );
+
+    // Preload the weapon's projectile shape when it is not served by SingleCannon's effects, so the first shot has it.
+    if (mounted !== effectWeapon || effects === undefined) {
+      const projectileShape = weaponImageOf(mounted)?.projectileShape;
+
+      if (projectileShape !== undefined) {
+        projectileModelFor(projectileShape);
+      }
+      const childShape = projectileShapeOf(mounted + 'SubProjectile');
+      if (childShape !== undefined) projectileModelFor(childShape);
+    }
   };
 
   /** The weapon shape of a mounted-weapon key once it is loaded; the first request starts the load. */
@@ -684,6 +883,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
   const dropIfGone = (object: EntityObject, id: number) => {
     if (object.seen !== placeEpoch) {
       object.shadow?.release();
+      object.fade?.dispose();
       object.shape?.release();
       releaseHolder(object.holder);
       givePooledViewBack(object);
@@ -726,6 +926,14 @@ export const createMatchDriver = <Bot extends DriverBot>(
         noteAppeared(entity.id);
       }
 
+      if (object.pool === shapePool && object.shape === undefined) {
+        const loaded = acquireProjectileModel(entity.defId);
+        if (loaded !== undefined) {
+          object.shape = loaded.shape;
+          object.projectileInstance = loaded.instance;
+        }
+      }
+
       entities.set(entity.id, object);
       object.seen = placeEpoch;
 
@@ -756,13 +964,23 @@ export const createMatchDriver = <Bot extends DriverBot>(
         object.animator?.pin(undefined);
       }
 
+      if (entity.kind === 'bot') {
+        if (entity.opacity < 1) {
+          object.fade ??= createActorFade();
+          object.fade.update(object.holder, entity.opacity);
+        } else if (object.fade !== undefined) {
+          object.fade.dispose();
+          object.fade = undefined;
+        }
+      }
+
       // A field item is drawn once its fade-in has begun (`startFade`, T-145); the fade itself is not drawn.
       // A bot is drawn until `Destroyed` (`renderWhenDestroyed = 0`, `player.cs:753`); a dead one keeps its body action.
       object.view.setVisible(
         (entity.life === 'alive' ||
           (entity.kind === 'bot' && entity.life === 'dead')) &&
           (entity.kind === 'bot'
-            ? botsVisible
+            ? botsVisible && entity.opacity > 0
             : entity.kind === 'item'
               ? entity.opacity > 0
               : true)
@@ -796,10 +1014,14 @@ export const createMatchDriver = <Bot extends DriverBot>(
       }
 
       // Modern local lights (T-463, owner 2026-11-20): a projectile the effects do not draw (every weapon but SingleCannon,
-      // the plain ball) submits its weapon's projectile light, the datablock's colour and radius; nothing in Classic.
+      // or SingleCannon when effects are absent) submits its weapon's projectile light, the datablock's colour and radius; nothing in Classic.
       if (
         entity.kind === 'projectile' &&
-        object.shape === undefined &&
+        !(
+          effects !== undefined &&
+          entity.defId === effectWeapon &&
+          object.shape !== undefined
+        ) &&
         lighting.localLights?.active === true
       ) {
         const light = projectileLightOf(entity.defId);
@@ -842,14 +1064,16 @@ export const createMatchDriver = <Bot extends DriverBot>(
     entities.forEach(dropIfGone);
   };
 
-  /** Advances one entity's animator and mixer by the step cell's seconds. */
+  /** Advances one entity's animator, projectile clips and mixer by the step cell's seconds. */
   const stepEntity = ({
     animator,
     itemSampler,
     itemTime,
-    mixer
+    mixer,
+    projectileInstance
   }: EntityObject) => {
     animator?.updateFrom(stepTime);
+    projectileInstance?.advance(stepTime.seconds);
     mixer?.update(stepTime.seconds);
     if (itemSampler !== undefined && itemTime !== undefined) {
       itemTime[0] = (itemTime[0] ?? 0) + stepTime.seconds;
@@ -861,6 +1085,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
   const clear = () => {
     for (const object of entities.values()) {
       object.shadow?.release();
+      object.fade?.dispose();
       object.shape?.release();
       releaseHolder(object.holder);
       givePooledViewBack(object);
@@ -900,15 +1125,27 @@ export const createMatchDriver = <Bot extends DriverBot>(
     shapePool.dispose();
     itemPool.dispose();
 
-    if (
-      itemShape !== undefined &&
-      itemShape !== null &&
-      !(itemShape instanceof Promise)
-    ) {
-      itemShape.dispose();
+    for (const model of itemShapes.values()) {
+      if (model != null && !(model instanceof Promise)) model.dispose();
+    }
+    itemShapes.clear();
+    for (const pool of projectileShapePools.values()) {
+      pool.dispose();
     }
 
-    itemShape = undefined;
+    projectileShapePools.clear();
+
+    for (const model of projectileModels.values()) {
+      if (
+        model !== undefined &&
+        model !== null &&
+        !(model instanceof Promise)
+      ) {
+        model.dispose();
+      }
+    }
+
+    projectileModels.clear();
 
     for (const model of weaponModels.values()) {
       if (

@@ -70,12 +70,12 @@ fn layout_is_pinned() {
         "name pool offset"
     );
     // Entity 1: a bot (kind 0), alive (0), not corrected, team 1, Bot01Shape (index 0),
-    // mounted SingleCannon (sorted after AssaultRifle: 1), image `reload`.
+    // mounted SingleCannon (index 22 in the full sorted registry with flak children), image `reload`.
     let bot = &bytes[HEADER_LEN..HEADER_LEN + ENTITY_STRIDE];
     assert_eq!(u32_at(bot, 0), 1);
     assert_eq!(bot[4..8], [0, 0, 0, 1]);
     assert_eq!(u16::from_le_bytes([bot[8], bot[9]]), 0);
-    assert_eq!(bot[10], 1, "mounted weapon");
+    assert_eq!(bot[10], 22, "mounted weapon");
     assert_eq!(
         usize::from(bot[11]),
         IMAGE_STATES
@@ -111,7 +111,7 @@ fn layout_is_pinned() {
     // Entity 3: a projectile (kind 1), corrected (flag bit 0), no team, no mounted weapon, no image state.
     let shot = &bytes[HEADER_LEN + 2 * ENTITY_STRIDE..HEADER_LEN + 3 * ENTITY_STRIDE];
     assert_eq!(shot[4..8], [1, 0, 1, 0]);
-    assert_eq!(u16::from_le_bytes([shot[8], shot[9]]), 1, "SingleCannon");
+    assert_eq!(u16::from_le_bytes([shot[8], shot[9]]), 22, "SingleCannon");
     assert_eq!(shot[10..12], [NONE, NONE]);
     assert_eq!(shot[56..64], [0; 8], "a projectile has no health");
     assert_eq!(u32_at(shot, 68), 0, "a projectile has no name");

@@ -68,7 +68,7 @@ const DEBUG_OFF: MatchData['params']['debug'] = {
 const dataOf = (map: string, debug: DebugParams = {}) =>
   ({
     params: { debug: { ...DEBUG_OFF, ...debug }, map },
-    setup: { mapId: map }
+    setup: { clients: [{ botDef: 'Bot01Shape' }], mapId: map }
   }) as never as MatchData;
 
 /** The files of one map: the real content and environment, with a one-sample height field. */

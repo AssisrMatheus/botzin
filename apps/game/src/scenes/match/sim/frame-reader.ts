@@ -68,7 +68,8 @@ const NAMES = new TextDecoder('utf-8');
 const KINDS = [
   'bot',
   'projectile',
-  'item'
+  'item',
+  'staticShape'
 ] as const satisfies readonly EntityKind[];
 const LIVES = [
   'alive',
@@ -539,6 +540,10 @@ export const createFrameReader = (keys: ContentKeys) => {
           kind: 'combatFeedback',
           position: vec(24)
         };
+        break;
+      }
+      case 14: {
+        event = { kind: 'teleportEffect', position: vec(24) };
         break;
       }
       default: {

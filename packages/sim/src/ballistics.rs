@@ -105,6 +105,40 @@ pub fn ballistic_tick(state: ProjectileState, environment: TickEnvironment) -> P
     }
 }
 
+/// Resolve an unarmed ballistic hit (`bin:0x4b610f..0x4b630f`, preview `bin:0x4e7e73..0x4e8080`).
+/// Contact friction can remove at most the tangential speed. The normal impulse includes
+/// the original's 0.002 separation speed and the new position clears the surface by 0.05.
+pub(crate) fn bounce(
+    velocity: [f32; 3],
+    point: [f32; 3],
+    normal: [f32; 3],
+    elasticity: f32,
+    friction: f32,
+) -> ProjectileState {
+    use crate::fmath::{add, dot, scale, sub};
+
+    let approach = -dot(velocity, normal);
+    let outgoing = if approach >= 0.0 {
+        let tangent = add(velocity, scale(normal, approach));
+        let speed = dot(tangent, tangent).sqrt();
+        let limit = friction * approach;
+        let loss = if limit < speed && speed != 0.0 {
+            scale(tangent, limit / speed)
+        } else {
+            tangent
+        };
+        let impulse = narrow((1.0 + f64::from(elasticity)) * f64::from(approach));
+        let impulse = narrow(f64::from(impulse) + 0.002);
+        sub(add(velocity, scale(normal, impulse)), loss)
+    } else {
+        velocity
+    };
+    ProjectileState {
+        position: add(point, scale(normal, 0.05)),
+        velocity: outgoing,
+    }
+}
+
 /// Calculates the launch velocity from the muzzle direction, last image power, and source velocity.
 ///
 /// This mirrors `WeaponImage::shootFrom` in `base/server/weapon.cs:149-155`;
@@ -205,8 +239,10 @@ pub enum FlightTick {
         /// Counter after the clamp.
         counter: u32,
     },
-    /// A collision before arming; the bounce itself is not modelled (`SingleCannon` has `armingTicks 0`).
+    /// A collision before arming, with the incoming velocity after gravity, wind and drag.
     UnarmedCollision {
+        /// Unobstructed endpoint and incoming velocity.
+        incoming: ProjectileState,
         /// World-space raw hit point.
         point: [f32; 3],
         /// The hit normal.
@@ -237,13 +273,19 @@ pub fn flight_tick(
         return FlightTick::Expired { counter };
     }
     let next = ballistic_tick(state, environment);
-    match world.cast_hit(state.position, next.position) {
+    let hit = if counter > arming {
+        world.cast_hit(state.position, next.position)
+    } else {
+        world.cast_bounce_hit(state.position, next.position)
+    };
+    match hit {
         Some(hit) if counter > arming => FlightTick::Impact {
             point: hit.impact_point(),
             normal: hit.normal,
             counter,
         },
         Some(hit) => FlightTick::UnarmedCollision {
+            incoming: next,
             point: hit.point,
             normal: hit.normal,
             counter,

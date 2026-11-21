@@ -12,6 +12,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { materialColor } from 'three/tsl';
 import {
   AdditiveBlending,
+  AnimationClip,
   AnimationMixer,
   Group,
   Mesh,
@@ -24,8 +25,13 @@ import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import type { RigData } from '../animation/thread-pose.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
-import { createClipSampler } from '../animation/clip-sampler.ts';
+import {
+  createClipPlayer,
+  createClipSampler
+} from '../animation/clip-sampler.ts';
 import { skeletonNodes } from '../animation/rig-data.ts';
+import { setTorqueBasis } from '../effects/effect-shapes.ts';
+import { markFogOrigin } from '../stack/world-fog-shapes.ts';
 import { convertNodeMaterials, type ShapeKind } from './node-materials.ts';
 import {
   createShapeDetail,
@@ -307,6 +313,224 @@ export type BotInstance = ReturnType<
 
 /** A weapon shape loaded by {@link loadWeaponModel}. */
 export type WeaponModel = Awaited<ReturnType<typeof loadWeaponModel>>;
+
+/** A single unit scale vector shared across projectile transforms. */
+const UNIT_SCALE: readonly [number, number, number] = [1, 1, 1];
+
+/**
+ * `MathUtils::createOrientFromDir` (`mathUtils.cc:18`): builds orthonormal Torque basis columns `i` and `k` for a
+ * forward unit direction `j` with no allocations.
+ */
+const orientBasisFromDir = (
+  j: readonly [number, number, number],
+  i: [number, number, number],
+  k: [number, number, number]
+) => {
+  i[0] = j[1];
+  i[1] = -j[0];
+  i[2] = 0;
+
+  const length = Math.hypot(i[0], i[1]);
+
+  if (length === 0) {
+    i[0] = 0;
+    i[1] = -1;
+    i[2] = 0;
+  } else {
+    i[0] /= length;
+    i[1] /= length;
+  }
+
+  k[0] = i[1] * j[2] - i[2] * j[1];
+  k[1] = i[2] * j[0] - i[0] * j[2];
+  k[2] = i[0] * j[1] - i[1] * j[0];
+};
+
+/** Keeps only the tracks whose target node survived collision-detail pruning (`shape-source.ts`). */
+const filterClipToScene = (
+  clip: AnimationClip | undefined,
+  present: ReadonlySet<string>
+): AnimationClip | undefined => {
+  if (clip === undefined) {
+    return undefined;
+  }
+
+  const tracks = clip.tracks.filter((track) =>
+    present.has(track.name.slice(0, track.name.lastIndexOf('.')))
+  );
+
+  return tracks.length === clip.tracks.length
+    ? clip
+    : new AnimationClip(clip.name, clip.duration, tracks);
+};
+
+/**
+ * Loads a projectile shape (`weapons/<name>/projectile.ktx2.glb` or `subprojectile.ktx2.glb`): a template cloned per
+ * pooled projectile. The model flies nose-first (`Projectile::interpolateTick`, `projectile.cc:900`) and plays
+ * `activate` once followed by looping `maintain` (`Projectile::advanceTime`) through `createClipPlayer` with zero
+ * per-frame allocation.
+ */
+export const loadProjectileModel = async (
+  url: string,
+  ktx: KTX2Loader,
+  lighting: SceneLighting,
+  cache: GpuContentCache,
+  load: ShapeLoad = loadShapeSource
+) => {
+  const shape = await leaseShape(cache, url, ktx, lighting, load);
+  const extraMaterials = upgradeUnlitAndAdditive(shape.scene);
+  const present = new Set<string>();
+
+  shape.scene.traverse((node) => {
+    present.add(node.name);
+  });
+
+  const activateClip = filterClipToScene(shape.clip('activate'), present);
+  const maintainClip = filterClipToScene(shape.clip('maintain'), present);
+  const activateDuration = activateClip?.duration ?? 0;
+  const maintainDuration = maintainClip?.duration ?? 1;
+
+  /** Makes one pooled projectile instance: a scene-space holder around the half-turned model and its clip player. */
+  const create = () => {
+    const holder = new Group();
+    const pivot = new Group();
+    const model = clone(shape.scene);
+    const player = createClipPlayer(model);
+    const activateIndex =
+      activateClip === undefined ? -1 : player.add(activateClip);
+    const maintainIndex =
+      maintainClip === undefined ? -1 : player.add(maintainClip);
+    const clock = new Float64Array(1);
+    const basisI: [number, number, number] = [0, 0, 0];
+    const basisK: [number, number, number] = [0, 0, 0];
+    let seconds = 0;
+
+    pivot.rotation.y = Math.PI;
+    pivot.add(model);
+    holder.add(pivot);
+    holder.matrixAutoUpdate = false;
+    markFogOrigin(holder);
+
+    /** Resets the projectile's `activate` / `maintain` playback to the spawn instant. */
+    const reset = () => {
+      seconds = 0;
+      clock[0] = 0;
+      if (activateIndex >= 0) {
+        player.apply(activateIndex, clock, true);
+      } else if (maintainIndex >= 0) {
+        player.apply(maintainIndex, clock, true);
+      }
+    };
+
+    /** Advances `activate` once, then loops `maintain` (`Projectile::advanceTime`). */
+    const advance = (dtSeconds: number) => {
+      if (activateIndex < 0 && maintainIndex < 0) {
+        return;
+      }
+
+      if (activateIndex >= 0 && seconds + dtSeconds < activateDuration) {
+        seconds += dtSeconds;
+        clock[0] = seconds;
+        player.apply(activateIndex, clock, true);
+      } else if (maintainIndex >= 0) {
+        seconds += dtSeconds;
+        clock[0] =
+          maintainDuration > 0
+            ? (seconds - activateDuration) % maintainDuration
+            : 0;
+        player.apply(maintainIndex, clock, true);
+      }
+    };
+
+    /** Places the holder at `position` oriented nose-first along `forward` (Torque axes). */
+    const place = (
+      position: readonly [number, number, number],
+      forward: readonly [number, number, number]
+    ) => {
+      orientBasisFromDir(forward, basisI, basisK);
+      setTorqueBasis(
+        holder.matrix,
+        basisI,
+        forward,
+        basisK,
+        UNIT_SCALE,
+        position
+      );
+      holder.matrixWorldNeedsUpdate = true;
+    };
+
+    reset();
+
+    return { advance, holder, model, place, reset };
+  };
+
+  return {
+    create,
+    /** Frees the scene's materials and releases the GPU cache lease. */
+    dispose: () => {
+      for (const material of extraMaterials) {
+        material.dispose();
+      }
+      shape.dispose();
+    },
+    meshCount: shape.meshCount
+  };
+};
+
+/** One pooled instance created by {@link ProjectileModel.create}. */
+export type ProjectileInstance = ReturnType<ProjectileModel['create']>;
+
+/** A projectile shape loaded by {@link loadProjectileModel}. */
+export type ProjectileModel = Awaited<ReturnType<typeof loadProjectileModel>>;
+
+/**
+ * Upgrades self-illuminated `MeshBasicMaterial`s to `MeshBasicNodeMaterial` and applies `additive` DTS blending
+ * without re-running `convertNodeMaterials` on already-converted `ShapeMaterial`s. Returns newly created materials.
+ */
+const upgradeUnlitAndAdditive = (root: Object3D) => {
+  const converted = new Map<Material, Material>();
+  const created: Material[] = [];
+
+  /** Returns the node-material form of a material, once per shared material. */
+  const prepare = (material: Material) => {
+    let result = converted.get(material);
+
+    if (result === undefined) {
+      if (
+        material instanceof MeshBasicMaterial &&
+        !(material instanceof MeshBasicNodeMaterial)
+      ) {
+        result = Object.assign(new MeshBasicNodeMaterial(), material);
+        created.push(result);
+      } else {
+        result = material;
+      }
+
+      if (result instanceof MeshBasicNodeMaterial) {
+        result.colorNode = materialColor;
+      }
+      if (hasDtsFlag(result, 'additive')) {
+        result.blending = AdditiveBlending;
+        result.depthWrite = false;
+      }
+      converted.set(material, result);
+    }
+
+    return result;
+  };
+
+  root.traverse((node) => {
+    if (node instanceof Mesh) {
+      const mesh = node as Mesh;
+
+      mesh.material = Array.isArray(mesh.material)
+        ? mesh.material.map((item: Material) => prepare(item))
+        : prepare(mesh.material);
+    }
+  });
+
+  return created;
+};
 
 /** Whether a converted DTS material carries a flag (`extras.dts.dtsFlagNames`, which glTF keeps in `userData`). */
 const hasDtsFlag = (material: Material, flag: string) => {

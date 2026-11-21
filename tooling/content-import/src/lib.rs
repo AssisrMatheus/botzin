@@ -13,7 +13,7 @@
 //! `terrain` and `terrainFile` in its map record and `terrainDetailTexture` in its environment.
 //!
 //! Three kinds of value have no source and are declared, not read: the selection of MVP content
-//! ([`MVP_BOTS`], [`MVP_WEAPONS`]), values the code leaves out (an absent field takes the
+//! ([`MVP_BOTS`]), values the code leaves out (an absent field takes the
 //! default the engine gives it), and values the engine computes that are not recovered yet, which are
 //! `HYPOTHESIS` constants naming the task that recovers them ([`rules`]). Every value's origin is listed in
 //! [`Imported::facts`].
@@ -51,9 +51,7 @@ pub const SCHEMA_VERSION: u32 = 10;
 /// Identifies this content pack; a match state names the pack it runs against.
 pub const CONTENT_VERSION: &str = "mvp-1";
 /// Bots in the MVP pack, by original datablock name (`research/game-rules.md`, "MVP content").
-pub const MVP_BOTS: [&str; 1] = ["Bot01Shape"];
-/// Weapons in the MVP pack, by original item name.
-pub const MVP_WEAPONS: [&str; 2] = ["AssaultRifle", "SingleCannon"];
+pub const MVP_BOTS: [&str; 2] = ["Bot01Shape", "BotG201Shape"];
 
 /// Where a value came from.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -70,6 +68,8 @@ pub enum Origin {
         /// The address (`bin:0x...`).
         address: u32,
     },
+    /// Muzzle and mountPoint node transforms in the named image shape.
+    Shape(String),
     /// A declared constant; the text says why and, for a `HYPOTHESIS`, which task recovers it.
     Constant(&'static str),
 }
@@ -195,8 +195,9 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
         let _previous = bots.insert(name.to_owned(), items::bot(&mut importer, name)?);
     }
     let mut weapons = BTreeMap::new();
-    for name in MVP_WEAPONS {
-        let _previous = weapons.insert(name.to_owned(), items::weapon(&mut importer, name)?);
+    for name in items::weapon_classes(sources.text("base/main.cs")?)? {
+        let weapon = items::weapon(&mut importer, &name)?;
+        let _previous = weapons.insert(name, weapon);
     }
     let mut maps = BTreeMap::new();
     let mut environments = BTreeMap::new();
@@ -233,6 +234,7 @@ pub fn render_facts(imported: &Imported) -> String {
     for fact in &imported.facts {
         let origin = match &fact.origin {
             Origin::Script { path, line } => format!("script:{path}:{line}"),
+            Origin::Shape(path) => format!("shape:{path} (muzzle relative to mountPoint)"),
             Origin::Binary { address } => format!("bin:{address:#x}"),
             Origin::Constant(why) => format!("constant: {why}"),
         };

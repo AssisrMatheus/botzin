@@ -4,6 +4,14 @@
 // scripts), `tge:` under `vendor/tge14/$HWNDPARENT/engine/` (stock Torque 1.4, read only, no code copied).
 import type { GameEvent } from '@botzin/snapshot/types';
 
+import {
+  FIRE_SOUNDS,
+  IMPACT_SOUNDS,
+  impactBlock,
+  namedBlock,
+  WEAPON_PROFILES
+} from './weapon-presentation.ts';
+
 /** Where a cue sounds: on a bot, at the explosion, or nowhere (a 2D sound). */
 export type Anchor = 'bot' | 'explosion' | 'none';
 
@@ -91,6 +99,15 @@ export const DESCRIPTIONS = {
     referenceDistance: 5,
     volume: 1
   },
+  AudioClosestLooping3d: {
+    channel: 'sim',
+    cite: 'script:base/server/audioProfiles.cs:53-60',
+    isLooping: true,
+    maxDistance: 15,
+    positional: true,
+    referenceDistance: 5,
+    volume: 1
+  },
   AudioDefault3d: {
     channel: 'sim',
     cite: 'script:base/server/audioProfiles.cs:13-20',
@@ -113,16 +130,7 @@ export const DESCRIPTIONS = {
 
 /** Every `AudioProfile` the MVP events use. */
 export const PROFILES = {
-  AssaultRifleExplosionSound: {
-    cite: 'script:base/server/weapons/assaultrifle.cs:11-15',
-    description: 'AudioDefault3d',
-    file: 'weapons/assaultrifle_explosion.ogg'
-  },
-  AssaultRifleFireSound: {
-    cite: 'script:base/server/weapons/assaultrifle.cs:1-5',
-    description: 'AudioClose3d',
-    file: 'weapons/assaultrifle_firing.ogg'
-  },
+  ...WEAPON_PROFILES,
   AudioClockEnding: {
     cite: 'script:base/client/audioProfiles.cs:20-24',
     description: 'Audio2DClient',
@@ -203,16 +211,6 @@ export const PROFILES = {
     description: 'AudioActorHalfLooping3d',
     file: 'levels/rockets_loop.ogg'
   },
-  SingleCannonExplosionSound: {
-    cite: 'script:base/server/weapons/singlecannon.cs:11-15',
-    description: 'AudioDefault3d',
-    file: 'weapons/singlecannon_explosion.ogg'
-  },
-  SingleCannonFireSound: {
-    cite: 'script:base/server/weapons/singlecannon.cs:1-5',
-    description: 'AudioClose3d',
-    file: 'weapons/singlecannon_firing.ogg'
-  },
   ThunderCrash1Sound: {
     cite: 'script:base/server/environment.cs:21-25 (thunder1.ogg, AudioThunder3d), named by `LightningStorm.thunderSounds[0]` (:44)',
     description: 'AudioThunder3d',
@@ -240,39 +238,17 @@ export const PROFILES = {
   }
 } as const satisfies Record<string, Profile>;
 
-/**
- * Per weapon (the content key the simulation reports in `weaponId`): the profile of the image's Fire state
- * (`stateSound["4"]`) and of the projectile's explosion (`ExplosionData.soundProfile`; the underwater explosion names
- * the same profile).
- */
+/** The original MVP table exposed to the existing sound audit. The match resolves every weapon through the same profiles. */
 export const WEAPON_SOUNDS = {
   AssaultRifle: {
-    explosion: {
-      cite: 'script:base/server/weapons/assaultrifle.cs:23 (soundProfile), :54 (water), :90-91 (Explosion =, underwaterExplosion =)',
-      profile: 'AssaultRifleExplosionSound'
-    },
-    fire: {
-      cite: 'script:base/server/weapons/assaultrifle.cs:280 (stateSound["4"])',
-      profile: 'AssaultRifleFireSound'
-    }
+    explosion: IMPACT_SOUNDS.AssaultRifleExplosion,
+    fire: FIRE_SOUNDS.AssaultRifle
   },
   SingleCannon: {
-    explosion: {
-      cite: 'script:base/server/weapons/singlecannon.cs:23 (soundProfile), :55 (water), :91-92 (Explosion =, underwaterExplosion =)',
-      profile: 'SingleCannonExplosionSound'
-    },
-    fire: {
-      cite: 'script:base/server/weapons/singlecannon.cs:279 (stateSound["4"] in Fire)',
-      profile: 'SingleCannonFireSound'
-    }
+    explosion: IMPACT_SOUNDS.SingleCannonExplosion,
+    fire: FIRE_SOUNDS.SingleCannon
   }
-} as const satisfies Record<
-  string,
-  Record<
-    'explosion' | 'fire',
-    { readonly cite: string; readonly profile: keyof typeof PROFILES }
-  >
->;
+} as const;
 
 /** The event kinds that name no weapon: their cues, or the reason the original plays nothing. */
 export const FIXED_EVENT_SOUNDS = {
@@ -329,6 +305,16 @@ export const FIXED_EVENT_SOUNDS = {
     cues: [],
     silent:
       'no sound call in script:base/server/player.cs for a spawn (Armor::onAdd and the respawn path play none)'
+  },
+  teleportEffect: {
+    cues: [
+      {
+        anchor: 'explosion',
+        cite: 'script:base/server/fxdata.cs:2454-2462 (RespawnTeleportExplosion.delayMS=50, soundProfile). Explosion::processTick starts it when age exceeds delay, on the second 32 ms tick.',
+        delayMs: 64,
+        profile: 'GuidedTeleportExplosionSound'
+      }
+    ]
   },
   turnStarted: {
     cues: [],
@@ -389,19 +375,22 @@ export const GESTURE_PROFILES = [
 ] as const satisfies readonly (keyof typeof PROFILES)[];
 
 /** The cues one event starts; empty for an event the original plays nothing for, or a weapon with no table row. */
-export const cuesFor = (event: GameEvent): readonly Cue[] => {
-  if (event.kind === 'shotFired' || event.kind === 'explosion') {
-    const weapon = Object.hasOwn(WEAPON_SOUNDS, event.weaponId)
-      ? WEAPON_SOUNDS[event.weaponId as keyof typeof WEAPON_SOUNDS]
-      : undefined;
-
-    if (weapon === undefined) {
-      return [];
-    }
-
-    return event.kind === 'shotFired'
-      ? [{ anchor: 'bot', delayMs: 0, ...weapon.fire }]
-      : [{ anchor: 'explosion', delayMs: 0, ...weapon.explosion }];
+export const cuesFor = (
+  event: GameEvent,
+  underwater = false
+): readonly Cue[] => {
+  if (event.kind === 'shotFired') {
+    const cue = namedBlock(FIRE_SOUNDS, event.weaponId);
+    return cue === undefined ? [] : [{ anchor: 'bot', delayMs: 0, ...cue }];
+  }
+  if (event.kind === 'explosion') {
+    const cue = namedBlock(
+      IMPACT_SOUNDS,
+      impactBlock(event.weaponId, underwater)
+    );
+    return cue === undefined
+      ? []
+      : [{ anchor: 'explosion', delayMs: 0, ...cue }];
   }
 
   if (event.kind === 'gestureStarted') {

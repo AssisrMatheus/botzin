@@ -472,6 +472,53 @@ describe('the cannon triggers start an event once, on the tick it arrives', () =
     expect(ofKind(calls, 'spawn')[0]?.[1]).toBe(PROJECTILE.underwaterExplosion);
   });
 
+  test('launch and impact use the resolved image projectile and the child flak datablock', () => {
+    const { calls, triggers } = triggerHarness();
+    triggers.onTick(
+      tickSnapshot([shot(8, [0, 0, 1], [0, 0, 1], 'AssaultPistol')]),
+      []
+    );
+    expect(ofKind(calls, 'begin').map((call) => call[1])).toEqual([
+      'WeaponBoltEmitter2Fast',
+      'WeaponBoltBubbleEmitter1'
+    ]);
+    triggers.onTick(tickSnapshot([]), [
+      {
+        event: {
+          kind: 'explosion',
+          normal: [0, 0, 1],
+          position: [1, 2, -3],
+          weaponId: 'AssaultPistol'
+        }
+      },
+      {
+        event: {
+          kind: 'explosion',
+          normal: [0, 0, 1],
+          position: [1, 2, 3],
+          weaponId: 'SubFlakCannonSubProjectile'
+        }
+      }
+    ]);
+    // assaultpistol.cs:57-58 deliberately points both media at the dry explosion.
+    expect(ofKind(calls, 'spawn').map((call) => call[1])).toEqual([
+      'AssaultPistolExplosion',
+      'SubFlakCannonSubExplosion'
+    ]);
+  });
+
+  test('two independent teleport effects start at their original transforms', () => {
+    const { calls, triggers } = triggerHarness();
+    triggers.onTick(tickSnapshot([]), [
+      { event: { kind: 'teleportEffect', position: [1, 2, 3] } },
+      { event: { kind: 'teleportEffect', position: [4, 5, 6] } }
+    ]);
+    expect(ofKind(calls, 'spawn')).toEqual([
+      ['spawn', 'RespawnTeleportExplosion', [1, 2, 3], [0, 0, 1], 1],
+      ['spawn', 'RespawnTeleportExplosion', [4, 5, 6], [0, 0, 1], 1]
+    ]);
+  });
+
   test('an explosion of another weapon starts nothing', () => {
     const { calls, triggers } = triggerHarness();
 

@@ -145,6 +145,7 @@ export const matchParamsFromUrl = ({
   search
 }: PageUrl): MatchUrlParams => {
   const query = new URLSearchParams(search);
+  const difficulty = parseDifficulty(query.get('difficulty'));
 
   return {
     // spec: docs/specs/game/engine/shader-warm-up.md#rules
@@ -159,8 +160,8 @@ export const matchParamsFromUrl = ({
     room: roomOf(query, hash),
     setup: {
       botsPerPlayer: parseBotsPerPlayer(query.get('bots')),
-      difficulty: parseDifficulty(query.get('difficulty')),
-      items: parseItems(query.get('items')),
+      difficulty,
+      items: parseItems(query.get('items'), difficulty),
       scenario: present(query.get('scenario')),
       seed: [
         Number(query.get('seed') ?? DEFAULT_SEED[0]),

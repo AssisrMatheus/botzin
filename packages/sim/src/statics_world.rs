@@ -416,6 +416,11 @@ impl StaticsWorld {
     /// space, as the engine dispatches it (`StaticHit::normal`).
     #[must_use]
     pub fn cast(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
+        self.cast_surfaces(from, to, false)
+    }
+
+    /// Selects the closest surface with the projectile-specific interior normal on a bounce.
+    fn cast_surfaces(&self, from: Vec3, to: Vec3, bounce: bool) -> Option<WorldHit> {
         let mut best = self
             .terrain
             .as_ref()
@@ -432,15 +437,24 @@ impl StaticsWorld {
                 });
             }
         }
-        self.cast_interiors(from, to, best)
+        self.cast_interiors(from, to, best, bounce)
     }
 
     /// Folds the interiors into `best`: the object whose `t` is strictly smaller wins (`Container::castRay`).
-    fn cast_interiors(&self, from: Vec3, to: Vec3, mut best: Option<WorldHit>) -> Option<WorldHit> {
+    fn cast_interiors(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        mut best: Option<WorldHit>,
+        bounce: bool,
+    ) -> Option<WorldHit> {
         for object in &self.interiors {
-            if let Some(hit) = object.cast_ray(from, to)
+            if let Some(mut hit) = object.cast_ray(from, to)
                 && best.is_none_or(|current| hit.t < current.t)
             {
+                if bounce && hit.t == 0.0 {
+                    hit.normal = [0.0, 0.0, 1.0];
+                }
                 best = Some(hit);
             }
         }
@@ -515,6 +529,11 @@ impl WorldQuery for StaticsWorld {
         self.cast(from, to)
     }
 
+    /// Includes the zero-fraction interior bounce rule.
+    fn cast_bounce_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
+        self.cast_surfaces(from, to, true)
+    }
+
     /// Coverage excludes `TSStatic` (`bin:0x4e20b7`) but not interiors: the mask names `InteriorObjectType`
     /// (`script:base/server/radiusDamage.cs:27`) and an `InteriorInstance` has it (`bin:0x58bf09`).
     fn cast_coverage(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
@@ -523,7 +542,7 @@ impl WorldQuery for StaticsWorld {
             .as_ref()
             .and_then(|terrain| terrain.cast_hit(from, to));
 
-        self.cast_interiors(from, to, ground)
+        self.cast_interiors(from, to, ground, false)
     }
 
     /// `HYPOTHESIS` rectangle test, see [`crate::world::in_area_rect`].

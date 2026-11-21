@@ -97,6 +97,7 @@ impl StateCopier {
             bots,
             projectiles,
             items,
+            walls,
             next_entity_id,
             scenario_wind,
         } = into;
@@ -129,6 +130,7 @@ impl StateCopier {
             copy_projectile,
         );
         copy_vec(items, &from.items, spare_items, copy_item);
+        walls.clone_from(&from.walls);
         *next_entity_id = from.next_entity_id;
         *scenario_wind = from.scenario_wind;
     }
@@ -194,6 +196,8 @@ impl Spare for ProjectileState {
             position: source.position,
             velocity: source.velocity,
             spawned_at_ms: source.spawned_at_ms,
+            pending_inheritance: source.pending_inheritance,
+            guided_velocity: source.guided_velocity,
             counter: source.counter,
             exploded_at_ms: source.exploded_at_ms,
             follow: source.follow,
@@ -358,6 +362,8 @@ fn copy_bot(
         life,
         damage,
         damage_display,
+        decoy_source,
+        engineering_fade,
         position,
         velocity,
         yaw,
@@ -391,6 +397,8 @@ fn copy_bot(
     copy_text(name, &from.name);
     *life = from.life;
     *damage = from.damage;
+    *decoy_source = from.decoy_source;
+    *engineering_fade = from.engineering_fade;
     *damage_display = from.damage_display;
     *position = from.position;
     *velocity = from.velocity;
@@ -461,6 +469,8 @@ fn copy_projectile(into: &mut ProjectileState, from: &ProjectileState) {
         position,
         velocity,
         spawned_at_ms,
+        pending_inheritance,
+        guided_velocity,
         counter,
         exploded_at_ms,
         follow,
@@ -473,6 +483,8 @@ fn copy_projectile(into: &mut ProjectileState, from: &ProjectileState) {
     *position = from.position;
     *velocity = from.velocity;
     *spawned_at_ms = from.spawned_at_ms;
+    *pending_inheritance = from.pending_inheritance;
+    *guided_velocity = from.guided_velocity;
     *counter = from.counter;
     *exploded_at_ms = from.exploded_at_ms;
     *follow = from.follow;

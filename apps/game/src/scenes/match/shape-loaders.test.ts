@@ -37,6 +37,12 @@ describe('createShapeLoaders', () => {
         return Promise.resolve(standIn(1));
       },
       /** Records the call and resolves a stand-in template. */
+      loadProjectileModel: (...args: unknown[]) => {
+        calls.push(['projectile', ...args]);
+
+        return Promise.resolve(standIn(3));
+      },
+      /** Records the call and resolves a stand-in template. */
       loadWeaponModel: (...args: unknown[]) => {
         calls.push(['weapon', ...args]);
 
@@ -50,8 +56,9 @@ describe('createShapeLoaders', () => {
 
     await loaders.item('/i.glb');
     await loaders.weapon('/w.glb');
+    await loaders.projectile?.('/p.glb');
 
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(calls[0]?.[0]).toBe('item');
     expect(calls[0]?.[1]).toBe('/i.glb');
     expect(calls[0]?.[2]).toBe(KTX);
@@ -62,5 +69,10 @@ describe('createShapeLoaders', () => {
     expect(calls[1]?.[2]).toBe(KTX);
     expect(calls[1]?.[3]).toBe(LIGHTING);
     expect(calls[1]?.[4]).toBe(gpu);
+    expect(calls[2]?.[0]).toBe('projectile');
+    expect(calls[2]?.[1]).toBe('/p.glb');
+    expect(calls[2]?.[2]).toBe(KTX);
+    expect(calls[2]?.[3]).toBe(LIGHTING);
+    expect(calls[2]?.[4]).toBe(gpu);
   });
 });

@@ -46,6 +46,53 @@
       "name": "G1 BABYBOY",
       "payloadCapacity": 10,
       "shapePath": "player/bot01/"
+    },
+    "BotG201Shape": {
+      "armor": {
+        "boundingBox": [0.951, 0.672, 2.187],
+        "density": 10,
+        "drag": 0.3,
+        "horizMaxSpeed": 68,
+        "horizResistFactor": 0.35,
+        "horizResistSpeed": 33,
+        "jumpDelay": 15,
+        "jumpForce": 747,
+        "jumpSurfaceAngle": 80,
+        "mass": 80,
+        "maxBackwardSpeed": 1.8,
+        "maxForwardSpeed": 5.6,
+        "maxJumpSpeed": 30,
+        "maxLookAngle": 1.4,
+        "maxSideSpeed": 2,
+        "maxStepHeight": 1,
+        "maxUnderwaterBackwardSpeed": 1.8,
+        "maxUnderwaterForwardSpeed": 4.8,
+        "maxUnderwaterSideSpeed": 2,
+        "minImpactSpeed": 45,
+        "minJumpSpeed": 20,
+        "minLookAngle": -1.4,
+        "recoverDelay": 9,
+        "recoverRunForceScale": 1.2,
+        "repairRate": 100,
+        "runForce": 3840,
+        "runSurfaceAngle": 60,
+        "speedDamageScale": 0.4,
+        "upMaxSpeed": 80,
+        "upResistFactor": 0.3,
+        "upResistSpeed": 25
+      },
+      "attributes": {
+        "dx": 115,
+        "ht": 115,
+        "iq": 115,
+        "st": 115
+      },
+      "generation": 2,
+      "itemId": 42,
+      "maxDamage": 100,
+      "name": "G2 BOT-G201",
+      "payloadCapacity": 12,
+      "shapePath": "player/botg2_01/"
     }
   },
   "contentVersion": "mvp-1",
@@ -9362,6 +9409,55 @@
   },
   "schemaVersion": 10,
   "weapons": {
+    "AssaultPistol": {
+      "ammo": {
+        "initial": 999,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 2,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "pistol",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -4.76837158203125e-6, 0.8110671625121497, -0.6076368826025002
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 32,
+      "payload": 1,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 25,
+        "damageType": "AssaultPistolProjectile",
+        "directDamage": 10,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 100,
+        "name": "AssaultPistolProjectile",
+        "radiusDamage": 20,
+        "radiusImpulse": 80,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
     "AssaultRifle": {
       "ammo": {
         "initial": 999,
@@ -9372,12 +9468,20 @@
       "generation": 1,
       "image": {
         "activateMs": 600,
+        "dryFireMs": 1000,
         "fireMs": 200,
         "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00044391238433869073, 1.1927443476964372, 0.2316619209716576
+        ],
         "numProjectiles": 1,
         "powerRate": 0.3333,
         "reloadMs": 800,
         "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
         "startFireMs": 1000
       },
       "itemId": 1,
@@ -9391,12 +9495,945 @@
         "directDamage": 10,
         "gravityMod": 1,
         "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
         "lifetimeMs": 15000,
         "muzzleVelocity": 100,
+        "name": "AssaultRifleProjectile",
         "radiusDamage": 20,
         "radiusImpulse": 80,
+        "triggerExplosion": false,
         "velInheritFactor": 0.3,
         "windMod": 1
+      }
+    },
+    "DecoyProducer": {
+      "ammo": {
+        "initial": 1,
+        "max": 10
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "engineering": "decoy",
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "pistol",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [0, 0, 0],
+        "numProjectiles": 0,
+        "powerRate": 0,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 0
+      },
+      "itemId": 10,
+      "payload": 2
+    },
+    "DualCannon": {
+      "ammo": {
+        "initial": 6,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "backpack",
+        "mountPoint": 1,
+        "muzzleOffset": 1,
+        "muzzlePoint": [
+          0.0002037584355018685, 1.4399834066340538, 0.9881190984785952
+        ],
+        "numProjectiles": 2,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 500,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 6,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 20,
+        "damageType": "DualCannonProjectile",
+        "directDamage": 15,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 50,
+        "name": "DualCannonProjectile",
+        "radiusDamage": 35,
+        "radiusImpulse": 1440,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "DualCannonG2": {
+      "ammo": {
+        "initial": 6,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 2,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "backpack",
+        "mountPoint": 1,
+        "muzzleOffset": 1,
+        "muzzlePoint": [
+          0.0008567810291426298, -0.4684592680538593, 1.5972001490781154
+        ],
+        "numProjectiles": 2,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 500,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 36,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 20,
+        "damageType": "DualCannonG2Projectile",
+        "directDamage": 20,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 60,
+        "name": "DualCannonG2Projectile",
+        "radiusDamage": 40,
+        "radiusImpulse": 1440,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "FlakCannon": {
+      "ammo": {
+        "initial": 3,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00009930961581954586, 1.27919368371419, 0.27832889360082114
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 13,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0.1,
+        "bounceFriction": 0.05,
+        "damageRadius": 50,
+        "damageType": "FlakCannonProjectile",
+        "directDamage": 15,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": true,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 60,
+        "name": "FlakCannonProjectile",
+        "radiusDamage": 35,
+        "radiusImpulse": 1200,
+        "triggerExplosion": true,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "GrenadeLauncher": {
+      "ammo": {
+        "initial": 5,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.000014560042490879762, 0.7838575791651125, 0.23162907289612605
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 2,
+      "payload": 1,
+      "projectile": {
+        "armingDelayMs": 5000,
+        "bounceElasticity": 0.5,
+        "bounceFriction": 0.9,
+        "damageRadius": 15,
+        "damageType": "GrenadeLauncherProjectile",
+        "directDamage": 10,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 80,
+        "name": "GrenadeLauncherProjectile",
+        "radiusDamage": 40,
+        "radiusImpulse": 2000,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0.5
+      }
+    },
+    "GuidedMissile": {
+      "ammo": {
+        "initial": 1,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 500,
+        "itemType": "launcher",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [0, 0, 0],
+        "numProjectiles": 1,
+        "powerRate": 0,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 3,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 20,
+        "damageType": "GuidedMissileProjectile",
+        "directDamage": 20,
+        "gravityMod": 1,
+        "isBallistic": false,
+        "isControllable": true,
+        "kind": "guided",
+        "lifetimeMs": 8000,
+        "muzzleVelocity": 60,
+        "name": "GuidedMissileProjectile",
+        "radiusDamage": 30,
+        "radiusImpulse": 800,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "GuidedTeleport": {
+      "ammo": {
+        "initial": 1,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "engineering": "teleport",
+      "generation": 2,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 500,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.03324501216411361, 0.9285166735397914, -1.3027586490188356
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 33,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 20,
+        "damageType": "GuidedTeleportProjectile",
+        "directDamage": 0,
+        "gravityMod": 1,
+        "isBallistic": false,
+        "isControllable": true,
+        "kind": "guided",
+        "lifetimeMs": 10000,
+        "muzzleVelocity": 20,
+        "name": "GuidedTeleportProjectile",
+        "radiusDamage": 0,
+        "radiusImpulse": 800,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "LightDualCannon": {
+      "ammo": {
+        "initial": 6,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "backpack",
+        "mountPoint": 1,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00034093843413719, 1.3160569921870444, 1.145389447198036
+        ],
+        "numProjectiles": 2,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 1000,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 27,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 20,
+        "damageType": "LightDualCannonProjectile",
+        "directDamage": 8,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 50,
+        "name": "LightDualCannonProjectile",
+        "radiusDamage": 17,
+        "radiusImpulse": 1440,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "LightDualCannonG2": {
+      "ammo": {
+        "initial": 6,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 2,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "backpack",
+        "mountPoint": 1,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -1.874081075315454e-24, -0.8695976720634921, 1.610984409633645
+        ],
+        "numProjectiles": 2,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 1000,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 37,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 20,
+        "damageType": "LightDualCannonG2Projectile",
+        "directDamage": 10,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 50,
+        "name": "LightDualCannonG2Projectile",
+        "radiusDamage": 20,
+        "radiusImpulse": 1440,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "LightFlakCannon": {
+      "ammo": {
+        "initial": 3,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00009930961581954586, 1.27919368371419, 0.27832889360082114
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 28,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0.1,
+        "bounceFriction": 0.05,
+        "damageRadius": 60,
+        "damageType": "LightFlakCannonProjectile",
+        "directDamage": 8,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": true,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 60,
+        "name": "LightFlakCannonProjectile",
+        "radiusDamage": 17,
+        "radiusImpulse": 1200,
+        "triggerExplosion": true,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "LightRocketLauncher": {
+      "ammo": {
+        "initial": 20,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 1500,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "backpack",
+        "mountPoint": 1,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00042286309099248806, -0.36008210443111144, -0.1991484516106039
+        ],
+        "numProjectiles": 3,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 200,
+        "spreadPitch": 1,
+        "spreadYaw": 1,
+        "startFireMs": 1000
+      },
+      "itemId": 29,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 10,
+        "damageType": "LightRocketLauncherProjectile",
+        "directDamage": 10,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 100,
+        "name": "LightRocketLauncherProjectile",
+        "radiusDamage": 7,
+        "radiusImpulse": 80,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "LightRollingGrenade": {
+      "ammo": {
+        "initial": 20,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00009930961581954586, 1.27919368371419, 0.27832889360082114
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 30,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 5000,
+        "bounceElasticity": 0.01,
+        "bounceFriction": 0,
+        "damageRadius": 15,
+        "damageType": "LightRollingGrenadeProjectile",
+        "directDamage": 5,
+        "gravityMod": 2.5,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 80,
+        "name": "LightRollingGrenadeProjectile",
+        "radiusDamage": 20,
+        "radiusImpulse": 2000,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0.1
+      }
+    },
+    "LightSniperRifle": {
+      "ammo": {
+        "initial": 3,
+        "max": 3
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.001959684459547521, 1.303882243425201, 0.22001315905905725
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 31,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 0,
+        "damageType": "LightSniperRifleProjectile",
+        "directDamage": 5,
+        "gravityMod": 1,
+        "isBallistic": false,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 100,
+        "name": "LightSniperRifleProjectile",
+        "radiusDamage": 0,
+        "radiusImpulse": 80,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "LightSubFlakCannon": {
+      "ammo": {
+        "initial": 3,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": 6000,
+      "generation": 2,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -4.7779089982213766e-6, 1.0950360882731085, -1.2489588884190037
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 39,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0.1,
+        "bounceFriction": 0.05,
+        "damageRadius": 20,
+        "damageType": "LightSubFlakCannonProjectile",
+        "directDamage": 8,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": true,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 60,
+        "name": "LightSubFlakCannonProjectile",
+        "radiusDamage": 15,
+        "radiusImpulse": 1200,
+        "triggerExplosion": true,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      },
+      "subProjectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0.1,
+        "bounceFriction": 0.05,
+        "damageRadius": 12,
+        "damageType": "LightSubFlakCannonProjectile",
+        "directDamage": 5,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": true,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 60,
+        "name": "LightSubFlakCannonSubProjectile",
+        "radiusDamage": 8,
+        "radiusImpulse": 600,
+        "triggerExplosion": true,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "LightVulcanGun": {
+      "ammo": {
+        "initial": 100,
+        "max": 99
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 2,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 1500,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.001911714323796332, 2.0403144739413266, -1.7016160417426929
+        ],
+        "numProjectiles": 11,
+        "powerRate": 0,
+        "reloadMs": 800,
+        "shotIntervalMs": 100,
+        "spreadPitch": 0,
+        "spreadYaw": 3,
+        "startFireMs": 1000
+      },
+      "itemId": 35,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 1,
+        "damageType": "LightVulcanGunProjectile",
+        "directDamage": 6,
+        "gravityMod": 0.5,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 10000,
+        "muzzleVelocity": 100,
+        "name": "LightVulcanGunProjectile",
+        "radiusDamage": 0,
+        "radiusImpulse": 80,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "MachineGun": {
+      "ammo": {
+        "initial": 50,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.0005385950515114586, 1.1809201024021028, 0.1990175466296831
+        ],
+        "numProjectiles": 10,
+        "powerRate": 0,
+        "reloadMs": 800,
+        "shotIntervalMs": 100,
+        "spreadPitch": 0,
+        "spreadYaw": 5,
+        "startFireMs": 1000
+      },
+      "itemId": 9,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 1,
+        "damageType": "MachineGunProjectile",
+        "directDamage": 0,
+        "gravityMod": 0.5,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 100,
+        "name": "MachineGunProjectile",
+        "radiusDamage": 10,
+        "radiusImpulse": 80,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "NovaGun": {
+      "ammo": {
+        "initial": 20,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 1500,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "backpack",
+        "mountPoint": 1,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00033874274109257755, -0.6525371294013901, -0.31207247013342154
+        ],
+        "numProjectiles": 10,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 200,
+        "spreadPitch": 1,
+        "spreadYaw": 1,
+        "startFireMs": 1000
+      },
+      "itemId": 26,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 5000,
+        "bounceElasticity": 0.5,
+        "bounceFriction": 0.9,
+        "damageRadius": 20,
+        "damageType": "NovaGunProjectile",
+        "directDamage": 5,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 80,
+        "name": "NovaGunProjectile",
+        "radiusDamage": 10,
+        "radiusImpulse": 2000,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0.5
+      }
+    },
+    "RocketLauncher": {
+      "ammo": {
+        "initial": 20,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 1500,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "backpack",
+        "mountPoint": 1,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00042286309099248806, -0.36008210443111144, -0.1991484516106039
+        ],
+        "numProjectiles": 10,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 200,
+        "spreadPitch": 1,
+        "spreadYaw": 1,
+        "startFireMs": 1000
+      },
+      "itemId": 25,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 10,
+        "damageType": "RocketLauncherProjectile",
+        "directDamage": 5,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 100,
+        "name": "RocketLauncherProjectile",
+        "radiusDamage": 5,
+        "radiusImpulse": 80,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "RollingGrenade": {
+      "ammo": {
+        "initial": 20,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00009930961581954586, 1.27919368371419, 0.27832889360082114
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 14,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 5000,
+        "bounceElasticity": 0.01,
+        "bounceFriction": 0,
+        "damageRadius": 15,
+        "damageType": "RollingGrenadeProjectile",
+        "directDamage": 10,
+        "gravityMod": 2.5,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 80,
+        "name": "RollingGrenadeProjectile",
+        "radiusDamage": 40,
+        "radiusImpulse": 2000,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0.1
       }
     },
     "SingleCannon": {
@@ -9409,12 +10446,20 @@
       "generation": 1,
       "image": {
         "activateMs": 600,
+        "dryFireMs": 1000,
         "fireMs": 200,
         "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00009930961581954586, 1.27919368371419, 0.27832889360082114
+        ],
         "numProjectiles": 1,
         "powerRate": 0.3333,
         "reloadMs": 800,
         "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
         "startFireMs": 1000
       },
       "itemId": 5,
@@ -9428,10 +10473,524 @@
         "directDamage": 15,
         "gravityMod": 1,
         "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
         "lifetimeMs": 15000,
         "muzzleVelocity": 60,
+        "name": "SingleCannonProjectile",
         "radiusDamage": 35,
         "radiusImpulse": 1440,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "SniperRifle": {
+      "ammo": {
+        "initial": 3,
+        "max": 3
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.0012954560638794906, 1.53577014444091, 0.21996432594417603
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 12,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 0,
+        "damageType": "SniperRifleProjectile",
+        "directDamage": 10,
+        "gravityMod": 1,
+        "isBallistic": false,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 100,
+        "name": "SniperRifleProjectile",
+        "radiusDamage": 0,
+        "radiusImpulse": 80,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "SubFlakCannon": {
+      "ammo": {
+        "initial": 3,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": 6000,
+      "generation": 2,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -4.777908543474041e-6, 1.0950157399936364, -1.2490302352986509
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 38,
+      "payload": 3,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0.1,
+        "bounceFriction": 0.05,
+        "damageRadius": 35,
+        "damageType": "SubFlakCannonProjectile",
+        "directDamage": 15,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": true,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 60,
+        "name": "SubFlakCannonProjectile",
+        "radiusDamage": 30,
+        "radiusImpulse": 1200,
+        "triggerExplosion": true,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      },
+      "subProjectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0.1,
+        "bounceFriction": 0.05,
+        "damageRadius": 16,
+        "damageType": "SubFlakCannonProjectile",
+        "directDamage": 10,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": true,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 50,
+        "name": "SubFlakCannonSubProjectile",
+        "radiusDamage": 12,
+        "radiusImpulse": 900,
+        "triggerExplosion": true,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "TeleportGun": {
+      "ammo": {
+        "initial": 2,
+        "max": 100
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "engineering": "teleport",
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "pistol",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.0001006233685396096, 0.5429693419684225, 0.23158831068450889
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 11,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 13,
+        "damageType": "TeleportGunProjectile",
+        "directDamage": 28,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 50,
+        "name": "TeleportGunProjectile",
+        "radiusDamage": 30,
+        "radiusImpulse": 1200,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 1
+      }
+    },
+    "VulcanGun": {
+      "ammo": {
+        "initial": 100,
+        "max": 88
+      },
+      "disableEndTurn": false,
+      "endTurnTimeMs": null,
+      "generation": 2,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 2600,
+        "itemType": "rifle",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.002858651569113136, 1.7277388448754794, -2.085653077494496
+        ],
+        "numProjectiles": 22,
+        "powerRate": 0,
+        "reloadMs": 800,
+        "shotIntervalMs": 100,
+        "spreadPitch": 0,
+        "spreadYaw": 3,
+        "startFireMs": 1000
+      },
+      "itemId": 34,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 1,
+        "damageType": "VulcanGunProjectile",
+        "directDamage": 6,
+        "gravityMod": 0.5,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 10000,
+        "muzzleVelocity": 100,
+        "name": "VulcanGunProjectile",
+        "radiusDamage": 0,
+        "radiusImpulse": 80,
+        "triggerExplosion": false,
+        "velInheritFactor": 0.3,
+        "windMod": 0
+      }
+    },
+    "WallPistol": {
+      "ammo": {
+        "initial": 3,
+        "max": 100
+      },
+      "deployedFaces": [
+        [
+          [2.1664011, 3.2084305, -1.9719508],
+          [1.7470099, 2.394708, -1.9719509],
+          [0.79858464, 1.1660346, 6.068817]
+        ],
+        [
+          [0.79858464, 1.1660346, 6.068817],
+          [1.7470099, 2.394708, -1.9719509],
+          [0.6570716, 0.91934377, 6.0688148]
+        ],
+        [
+          [1.7470099, 2.394708, -1.9719509],
+          [2.1664011, 3.2084305, -1.9719508],
+          [-1.7521533, 2.4391005, -1.9719505]
+        ],
+        [
+          [-1.7521533, 2.4391005, -1.9719505],
+          [2.1664011, 3.2084305, -1.9719508],
+          [-2.1767673, 3.2084777, -1.9719504]
+        ],
+        [
+          [0.6570716, 0.91934377, 6.0688148],
+          [-0.6806165, 0.9193577, 6.0688157],
+          [0.79858464, 1.1660346, 6.068817]
+        ],
+        [
+          [0.79858464, 1.1660346, 6.068817],
+          [-0.6806165, 0.9193577, 6.0688157],
+          [-0.8310882, 1.1660521, 6.068818]
+        ],
+        [
+          [1.7470099, 2.394708, -1.9719509],
+          [-1.7521533, 2.4391005, -1.9719505],
+          [0.6570716, 0.91934377, 6.0688148]
+        ],
+        [
+          [0.6570716, 0.91934377, 6.0688148],
+          [-1.7521533, 2.4391005, -1.9719505],
+          [-0.6806165, 0.9193577, 6.0688157]
+        ],
+        [
+          [-2.1767673, 3.2084777, -1.9719504],
+          [2.1664011, 3.2084305, -1.9719508],
+          [-0.8310882, 1.1660521, 6.068818]
+        ],
+        [
+          [-0.8310882, 1.1660521, 6.068818],
+          [2.1664011, 3.2084305, -1.9719508],
+          [0.79858464, 1.1660346, 6.068817]
+        ],
+        [
+          [-1.7521533, 2.4391005, -1.9719505],
+          [-2.1767673, 3.2084777, -1.9719504],
+          [-0.6806165, 0.9193577, 6.0688157]
+        ],
+        [
+          [-0.6806165, 0.9193577, 6.0688157],
+          [-2.1767673, 3.2084777, -1.9719504],
+          [-0.8310882, 1.1660521, 6.068818]
+        ],
+        [
+          [-2.197885, 3.219393, -1.9901922],
+          [-1.7803708, 2.4689531, -1.9901922],
+          [-0.8276378, 1.1645571, 6.068818]
+        ],
+        [
+          [-0.8276378, 1.1645571, 6.068818],
+          [-1.7803708, 2.4689531, -1.9901922],
+          [-0.6921164, 0.92604214, 6.068818]
+        ],
+        [
+          [-1.7803708, 2.4689531, -1.9901922],
+          [-2.197885, 3.219393, -1.9901922],
+          [-3.1622343, 0.21370715, -1.9901919]
+        ],
+        [
+          [-3.1622343, 0.21370715, -1.9901919],
+          [-2.197885, 3.219393, -1.9901922],
+          [-4.8823214, 0.41442508, -1.9901918]
+        ],
+        [
+          [-0.6921164, 0.92604214, 6.068818],
+          [-1.469385, 0.08153838, 6.0688186],
+          [-0.8276378, 1.1645571, 6.068818]
+        ],
+        [
+          [-0.8276378, 1.1645571, 6.068818],
+          [-1.469385, 0.08153838, 6.0688186],
+          [-1.783744, 0.15374798, 6.0688195]
+        ],
+        [
+          [-1.7803708, 2.4689531, -1.9901922],
+          [-3.1622343, 0.21370715, -1.9901919],
+          [-0.6921164, 0.92604214, 6.068818]
+        ],
+        [
+          [-0.6921164, 0.92604214, 6.068818],
+          [-3.1622343, 0.21370715, -1.9901919],
+          [-1.469385, 0.08153838, 6.0688186]
+        ],
+        [
+          [-4.8823214, 0.41442508, -1.9901918],
+          [-2.197885, 3.219393, -1.9901922],
+          [-1.783744, 0.15374798, 6.0688195]
+        ],
+        [
+          [-1.783744, 0.15374798, 6.0688195],
+          [-2.197885, 3.219393, -1.9901922],
+          [-0.8276378, 1.1645571, 6.068818]
+        ],
+        [
+          [-3.1622343, 0.21370715, -1.9901919],
+          [-4.8823214, 0.41442508, -1.9901918],
+          [-1.469385, 0.08153838, 6.0688186]
+        ],
+        [
+          [-1.469385, 0.08153838, 6.0688186],
+          [-4.8823214, 0.41442508, -1.9901918],
+          [-1.783744, 0.15374798, 6.0688195]
+        ],
+        [
+          [-4.853569, 0.39477652, -2.007171],
+          [-3.194106, 0.2431969, -2.0043635],
+          [-1.7818271, 0.1542837, 6.067805]
+        ],
+        [
+          [-1.7818271, 0.1542837, 6.067805],
+          [-3.194106, 0.2431969, -2.0043635],
+          [-1.4814149, 0.0740934, 6.069289]
+        ],
+        [
+          [-3.194106, 0.2431969, -2.0043635],
+          [-4.853569, 0.39477652, -2.007171],
+          [-4.0095153, -3.5588973, -2.004363]
+        ],
+        [
+          [-4.0095153, -3.5588973, -2.004363],
+          [-4.853569, 0.39477652, -2.007171],
+          [-4.853336, -3.5588882, -2.0071707]
+        ],
+        [
+          [-1.4814149, 0.0740934, 6.069289],
+          [-1.4813348, -1.285248, 6.069289],
+          [-1.7818271, 0.1542837, 6.067805]
+        ],
+        [
+          [-1.7818271, 0.1542837, 6.067805],
+          [-1.4813348, -1.285248, 6.069289],
+          [-1.7817417, -1.2852442, 6.067806]
+        ],
+        [
+          [-3.194106, 0.2431969, -2.0043635],
+          [-4.0095153, -3.5588973, -2.004363],
+          [-1.4814149, 0.0740934, 6.069289]
+        ],
+        [
+          [-1.4814149, 0.0740934, 6.069289],
+          [-4.0095153, -3.5588973, -2.004363],
+          [-1.4813348, -1.285248, 6.069289]
+        ],
+        [
+          [-4.853336, -3.5588882, -2.0071707],
+          [-4.853569, 0.39477652, -2.007171],
+          [-1.7817417, -1.2852442, 6.067806]
+        ],
+        [
+          [-1.7817417, -1.2852442, 6.067806],
+          [-4.853569, 0.39477652, -2.007171],
+          [-1.7818271, 0.1542837, 6.067805]
+        ],
+        [
+          [-4.0095153, -3.5588973, -2.004363],
+          [-4.853336, -3.5588882, -2.0071707],
+          [-1.4813348, -1.285248, 6.069289]
+        ],
+        [
+          [-1.4813348, -1.285248, 6.069289],
+          [-4.853336, -3.5588882, -2.0071707],
+          [-1.7817417, -1.2852442, 6.067806]
+        ],
+        [
+          [4.8489156, 0.39467174, -2.0071719],
+          [1.777204, 0.15424526, 6.067804],
+          [3.1894708, 0.24312806, -2.0043643]
+        ],
+        [
+          [3.1894708, 0.24312806, -2.0043643],
+          [1.777204, 0.15424526, 6.067804],
+          [1.4768016, 0.074061334, 6.0692883]
+        ],
+        [
+          [3.1894708, 0.24312806, -2.0043643],
+          [4.0053287, -3.5589836, -2.004364],
+          [4.8489156, 0.39467174, -2.0071719]
+        ],
+        [
+          [4.8489156, 0.39467174, -2.0071719],
+          [4.0053287, -3.5589836, -2.004364],
+          [4.849149, -3.558993, -2.0071716]
+        ],
+        [
+          [1.4768016, 0.074061334, 6.0692883],
+          [1.777204, 0.15424526, 6.067804],
+          [1.4768819, -1.2852798, 6.0692887]
+        ],
+        [
+          [1.4768819, -1.2852798, 6.0692887],
+          [1.777204, 0.15424526, 6.067804],
+          [1.7772889, -1.2852829, 6.067805]
+        ],
+        [
+          [3.1894708, 0.24312806, -2.0043643],
+          [1.4768016, 0.074061334, 6.0692883],
+          [4.0053287, -3.5589836, -2.004364]
+        ],
+        [
+          [4.0053287, -3.5589836, -2.004364],
+          [1.4768016, 0.074061334, 6.0692883],
+          [1.4768819, -1.2852798, 6.0692887]
+        ],
+        [
+          [4.849149, -3.558993, -2.0071716],
+          [1.7772889, -1.2852829, 6.067805],
+          [4.8489156, 0.39467174, -2.0071719]
+        ],
+        [
+          [4.8489156, 0.39467174, -2.0071719],
+          [1.7772889, -1.2852829, 6.067805],
+          [1.777204, 0.15424526, 6.067804]
+        ],
+        [
+          [4.0053287, -3.5589836, -2.004364],
+          [1.4768819, -1.2852798, 6.0692887],
+          [4.849149, -3.558993, -2.0071716]
+        ],
+        [
+          [4.849149, -3.558993, -2.0071716],
+          [1.4768819, -1.2852798, 6.0692887],
+          [1.7772889, -1.2852829, 6.067805]
+        ]
+      ],
+      "deployedShape": "~/data/shapes/weapons/wall/wall.dts",
+      "disableEndTurn": true,
+      "endTurnTimeMs": null,
+      "engineering": "wall",
+      "generation": 1,
+      "image": {
+        "activateMs": 600,
+        "dryFireMs": 1000,
+        "fireMs": 200,
+        "itemType": "pistol",
+        "mountPoint": 0,
+        "muzzleOffset": 0,
+        "muzzlePoint": [
+          -0.00009879134449874982, 0.4322636562646424, 0.23158616190720135
+        ],
+        "numProjectiles": 1,
+        "powerRate": 0.3333,
+        "reloadMs": 800,
+        "shotIntervalMs": 0,
+        "spreadPitch": 0,
+        "spreadYaw": 0,
+        "startFireMs": 1000
+      },
+      "itemId": 8,
+      "payload": 2,
+      "projectile": {
+        "armingDelayMs": 0,
+        "bounceElasticity": 0,
+        "bounceFriction": 0,
+        "damageRadius": 13,
+        "damageType": "WallPistolProjectile",
+        "directDamage": 28,
+        "gravityMod": 1,
+        "isBallistic": true,
+        "isControllable": false,
+        "kind": "standard",
+        "lifetimeMs": 15000,
+        "muzzleVelocity": 60,
+        "name": "WallPistolProjectile",
+        "radiusDamage": 30,
+        "radiusImpulse": 1200,
+        "triggerExplosion": false,
         "velInheritFactor": 0.3,
         "windMod": 1
       }

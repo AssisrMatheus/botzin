@@ -51,14 +51,14 @@ export const hotSeatSetup = (
   ({
     clients: [
       {
-        botDef: 'Bot01Shape',
+        botDef: missionType === 888 ? 'BotG201Shape' : 'Bot01Shape',
         id: 0,
         isAdmin: true,
         items,
         team: 1
       },
       {
-        botDef: 'Bot01Shape',
+        botDef: missionType === 888 ? 'BotG201Shape' : 'Bot01Shape',
         id: 1,
         isAdmin: false,
         items,

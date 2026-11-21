@@ -19,7 +19,9 @@ use std::process::Command;
 use botzin_log::{Value, logger};
 use image::ImageFormat;
 
-use crate::check::{GlbInfo, check_glb, check_interior_glb, compare_images, decode_ogg};
+use crate::check::{
+    GlbInfo, check_glb, check_interior_glb, compare_images, decode_ogg, parse_wav_info,
+};
 use crate::encode::{LOSSY_QUALITY, LOSSY_QUALITY_LADDER, encode_webp_at};
 use crate::error::PackError;
 use crate::outcome::{Entry, Outcome};
@@ -314,6 +316,63 @@ pub(crate) fn movie_detail(report: &str) -> Option<String> {
     ))
 }
 
+/// The WAV-to-Ogg encoder, as a seam so unit tests need no external `ffmpeg`.
+pub trait SoundTool {
+    /// Encodes a RIFF WAVE PCM file at `input` into a deterministic Ogg Vorbis file at `output` (INV-ASSETS-001).
+    ///
+    /// # Errors
+    ///
+    /// If the encoder cannot run or fails.
+    fn wav_to_ogg(&self, input: &Path, output: &Path) -> Result<(), PackError>;
+}
+
+/// `ffmpeg` with `libvorbis`, run from `PATH` with deterministic Ogg output (`-fflags +bitexact`, INV-PLATFORM-005).
+pub struct FfmpegSoundTool;
+
+impl SoundTool for FfmpegSoundTool {
+    fn wav_to_ogg(&self, input: &Path, output: &Path) -> Result<(), PackError> {
+        let program = if cfg!(windows) {
+            "ffmpeg.exe"
+        } else {
+            "ffmpeg"
+        };
+        let result = Command::new(program)
+            .args(["-y", "-v", "error", "-i"])
+            .arg(input)
+            .args([
+                "-map_metadata",
+                "-1",
+                "-fflags",
+                "+bitexact",
+                "-c:a",
+                "libvorbis",
+                "-q:a",
+                "4",
+                "-f",
+                "ogg",
+            ])
+            .arg(output)
+            .output()
+            .map_err(|e| PackError::Tool {
+                tool: "ffmpeg".to_owned(),
+                what: format!("cannot run {program}: {e}"),
+            })?;
+        if result.status.success() {
+            Ok(())
+        } else {
+            let stderr = String::from_utf8_lossy(&result.stderr).trim().to_owned();
+            Err(PackError::Tool {
+                tool: "ffmpeg".to_owned(),
+                what: if stderr.is_empty() {
+                    format!("exited with {}", result.status)
+                } else {
+                    stderr
+                },
+            })
+        }
+    }
+}
+
 /// Where things are.
 pub struct Context<'a> {
     /// The repository root.
@@ -328,6 +387,8 @@ pub struct Context<'a> {
     pub movies: &'a dyn MovieTool,
     /// The interior converter.
     pub interiors: &'a dyn InteriorTool,
+    /// The WAV-to-Ogg encoder.
+    pub sounds: &'a dyn SoundTool,
 }
 
 /// Replaces the extension of a `/`-separated path.
@@ -567,35 +628,83 @@ fn image(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
     })
 }
 
-/// An Ogg is copied unchanged and decoded; a WAV needs an encoder the pack does not have yet.
+/// An Ogg is copied unchanged and decoded; a PCM WAV is validated, encoded to `.ogg` (INV-ASSETS-001) and decoded to
+/// the end so `/__dev/sound/*.ogg` and bundles serve one format.
 fn sound(context: &Context<'_>, source: &str) -> Result<Outcome, PackError> {
     let path = os_path(context.assets, source);
     let bytes = fs::read(&path).map_err(|e| PackError::io(&path, e))?;
-    if !source.to_ascii_lowercase().ends_with(".ogg") {
-        return Err(PackError::Check {
+    let ext = Path::new(source).extension();
+    if ext.is_some_and(|e| e.eq_ignore_ascii_case("ogg")) {
+        write(&os_path(context.out, source), &bytes)?;
+        let copied = fs::read(os_path(context.out, source))
+            .map_err(|e| PackError::io(os_path(context.out, source), e))?;
+        if copied != bytes {
+            return Err(PackError::Check {
+                path: source.to_owned(),
+                what: "the copy differs from the source".to_owned(),
+            });
+        }
+        let info = decode_ogg(&copied).map_err(|what| PackError::Check {
             path: source.to_owned(),
-            what: "a WAV needs an Ogg encode, which no MVP asset has needed so far".to_owned(),
+            what,
+        })?;
+        return Ok(Outcome::Copied {
+            output: source.to_owned(),
+            detail: format!(
+                "Vorbis {} ch {} Hz {:.1} s, decoded to the end",
+                info.channels, info.sample_rate, info.seconds
+            ),
         });
     }
-    write(&os_path(context.out, source), &bytes)?;
-    let copied = fs::read(os_path(context.out, source))
-        .map_err(|e| PackError::io(os_path(context.out, source), e))?;
-    if copied != bytes {
-        return Err(PackError::Check {
+    if ext.is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
+        let wav = parse_wav_info(&bytes).map_err(|what| PackError::Check {
             path: source.to_owned(),
-            what: "the copy differs from the source".to_owned(),
+            what,
+        })?;
+        let output = with_extension(source, "ogg");
+        let target = os_path(context.out, &output);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| PackError::io(parent, e))?;
+        }
+        context.sounds.wav_to_ogg(&path, &target)?;
+        let encoded = fs::read(&target).map_err(|e| PackError::io(&target, e))?;
+        let info = decode_ogg(&encoded).map_err(|what| PackError::Check {
+            path: output.clone(),
+            what,
+        })?;
+        if u16::from(info.channels) != wav.channels || info.sample_rate != wav.sample_rate {
+            return Err(PackError::Check {
+                path: output,
+                what: format!(
+                    "encoded Vorbis ({} ch {} Hz) disagrees with WAV ({} ch {} Hz)",
+                    info.channels, info.sample_rate, wav.channels, wav.sample_rate
+                ),
+            });
+        }
+        if (info.seconds - wav.seconds).abs() > 0.25 {
+            return Err(PackError::Check {
+                path: output,
+                what: format!(
+                    "encoded Vorbis duration ({:.2} s) disagrees with WAV ({:.2} s)",
+                    info.seconds, wav.seconds
+                ),
+            });
+        }
+        return Ok(Outcome::Converted {
+            output,
+            detail: format!(
+                "WAV -> Vorbis {} ch {} Hz {:.1} s ({} -> {} bytes), decoded to the end",
+                info.channels,
+                info.sample_rate,
+                info.seconds,
+                bytes.len(),
+                encoded.len()
+            ),
         });
     }
-    let info = decode_ogg(&copied).map_err(|what| PackError::Check {
+    Err(PackError::Check {
         path: source.to_owned(),
-        what,
-    })?;
-    Ok(Outcome::Copied {
-        output: source.to_owned(),
-        detail: format!(
-            "Vorbis {} ch {} Hz {:.1} s, decoded to the end",
-            info.channels, info.sample_rate, info.seconds
-        ),
+        what: "unsupported sound extension (expected .ogg or .wav)".to_owned(),
     })
 }
 

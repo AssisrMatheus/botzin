@@ -19,8 +19,7 @@
 //! 3. The exploded shell stays hidden and is deleted [`DELETE_WAIT_MS`] later; the deletion runs
 //!    `ProjectileData::onRemove`, which ends the turn (`:206`).
 //!
-//! Not modelled (each `HYPOTHESIS` or open task): a bounce before arming (`SingleCannon` has `armingTicks 0`),
-//! spread for volleys, `DoubleDamage`, shield drones and decoys.
+//! Shield drones and decoys have their own script callbacks.
 
 use std::cell::Cell;
 
@@ -34,7 +33,7 @@ use botzin_log::Value;
 
 use crate::access::{alloc_entity_id, bot, bot_mut, client};
 use crate::ballistics::{
-    FlightTick, MissionBounds, ProjectileState as FlightState, TickEnvironment, ballistic_tick,
+    FlightTick, MissionBounds, ProjectileState as FlightState, TickEnvironment, bounce,
     flight_tick, launch_velocity, next_counter,
 };
 use crate::damage::{DamageKind, apply_damage_double};
@@ -132,6 +131,24 @@ pub fn muzzle_point_for_playback(
     )
 }
 
+/// World-space muzzle of the currently mounted image. Image mount and shape socket
+/// enter both `WeaponImage::onStartFire` and the trajectory preview from the same pose.
+pub(crate) fn mounted_muzzle_point(
+    shooter: &botzin_game_schema::state::BotState,
+    image: &botzin_game_schema::content::ImageDef,
+    playback: &ActionPlayback,
+) -> Vec3 {
+    let offset = muzzle_rig::muzzle_offset_for_image(
+        &shooter.def_id,
+        shooter.action.pose,
+        -shooter.pitch,
+        f64::from(playback.position),
+        image.mount_point,
+        image.muzzle_point,
+    );
+    place_muzzle(shooter.position, shooter.yaw, offset)
+}
+
 /// [`muzzle_point`] for a bot whose player pressed the weapon key: `serverCmdEquipItem` (`script:base/server/game.cs:1190`)
 /// runs `Player::equipItem` (`script:base/server/player.cs:1445`), which switches the action thread to `shotrifleroot` and
 /// the arm thread to `shotriflelook` (`player.cs:1511-1512`; `SingleCannon`'s `itemType` is `rifle`,
@@ -197,12 +214,42 @@ pub(crate) fn mission_bounds(area: &MissionArea) -> MissionBounds {
     }
 }
 
+/// The script converts Euler angles to a quaternion (`bin:0x5a9bd0`), passes an
+/// axis-angle through a six-digit console string, and multiplies the muzzle vector by
+/// its rotation matrix (`script:base/server/weapon.cs:140-143`).
+pub(crate) fn spread_vector(front: Vec3, pitch: f32, yaw: f32) -> Vec3 {
+    let [x, y, z, w] = crate::replicator::quaternion([
+        script_f32(pitch * (core::f32::consts::PI / 180.0)),
+        0.0,
+        script_f32(yaw * (core::f32::consts::PI / 180.0)),
+    ]);
+    let divisor = (1.0 - w * w).sqrt();
+    if divisor == 0.0 {
+        return front;
+    }
+    let angle = script_f32(crate::collide::store(
+        2.0 * crate::dmath::acos(f64::from(w)),
+    ));
+    let (sin, cos) = crate::dmath::sin_cosf(angle * 0.5);
+    let [qx, qy, qz] = [x, y, z].map(|axis| script_f32(axis / divisor) * sin);
+    botzin_dts_collision::quat_matrix(qx, qy, qz, cos)
+        .map(|[a, b, c, _]| script_f32(crate::fmath::dot([a, b, c], front)))
+}
+
+/// Two independent `getRandom()` draws for each non-followed projectile
+/// (`script:base/server/weapon.cs:134-143`, ADR 0011).
+fn spread_angle(seed: [u32; 2], id: u32, axis: u32, degrees: f32) -> f32 {
+    let key = 0xc000_0000_0000_0000 | u64::from(id);
+    let draw = crate::rng::draw_keyed(seed, key, axis);
+    let mantissa = u32::try_from(draw >> 41).unwrap_or(0);
+    let unit = f32::from_bits(0x3f80_0000 | mantissa) - 1.0;
+    -degrees + unit * (2.0 * degrees)
+}
+
 impl ProjectileStep for BallisticFlight {
     /// Launches the volley of `shot` from the shooter's muzzle: every projectile gets the launch velocity of
     /// `shootFrom` at the charge the trigger release recorded; one launches every `shot_interval_ms`
-    /// (`schedule(%i * %shotInterval, "shootFrom", ...)`), so a later one is pending until its time. The
-    /// shooter's velocity at the fire tick stands in for its velocity at each later launch. Spread
-    /// (`spreadPitch`, `spreadYaw`) is not modelled.
+    /// (`schedule(%i * %shotInterval, "shootFrom", ...)`), so a later one is pending until its time. Each scheduled round samples the shooter velocity when due.
     fn fire(
         &self,
         ctx: &mut Ctx<'_>,
@@ -224,26 +271,51 @@ impl ProjectileStep for BallisticFlight {
             id: shot.bot_id,
         })?;
         let front = sample.vector;
-        let base = sample.point;
-        let [bx, by, bz] = base;
-        let [fx, fy, fz] = front;
-        let position = [
-            bx + fx * -START_BACK,
-            by + fy * -START_BACK,
-            bz + fz * -START_BACK,
-        ];
-        let velocity = launch_velocity(
-            front,
-            shot.last_power,
-            shooter.velocity,
-            weapon.projectile.muzzle_velocity,
-            weapon.projectile.vel_inherit_factor,
-        );
-
+        let source_velocity = shooter.velocity;
+        let [fx, fy, _] = front;
+        let horizontal = crate::fmath::length([fx, fy, 0.0]);
+        let right = if horizontal > 0.0 {
+            [fy / horizontal, -fx / horizontal, 0.0]
+        } else {
+            [0.0; 3]
+        };
+        let back = crate::fmath::scale(front, -START_BACK);
         for index in 0..shot.projectiles {
             let id = alloc_entity_id(state);
             let delay = u32::from(index).saturating_mul(shot.shot_interval_ms);
-
+            let follow = shot.follows && index + 1 == shot.projectiles;
+            // DualCannonMuzzleMod alternates left, right starting at shot 0.
+            // script:base/server/weapons/dualcannon.cs:247-256; script:base/server/weapon.cs:122-132
+            let offset = if index % 2 == 0 {
+                -weapon.image.muzzle_offset
+            } else {
+                weapon.image.muzzle_offset
+            };
+            let position = crate::fmath::add(
+                sample.point,
+                crate::fmath::add(back, crate::fmath::scale(right, offset)),
+            );
+            let direction =
+                if follow || (weapon.image.spread_pitch == 0.0 && weapon.image.spread_yaw == 0.0) {
+                    front
+                } else {
+                    spread_vector(
+                        front,
+                        spread_angle(state.rng.seed, id, 0, weapon.image.spread_pitch),
+                        spread_angle(state.rng.seed, id, 1, weapon.image.spread_yaw),
+                    )
+                };
+            let velocity = launch_velocity(
+                direction,
+                shot.last_power,
+                if delay == 0 {
+                    source_velocity
+                } else {
+                    [0.0; 3]
+                },
+                weapon.projectile.muzzle_velocity,
+                weapon.projectile.vel_inherit_factor,
+            );
             state.projectiles.push(ProjectileState {
                 id,
                 weapon_id: ctx.copy_text(&shot.weapon_id),
@@ -252,9 +324,11 @@ impl ProjectileStep for BallisticFlight {
                 position,
                 velocity,
                 spawned_at_ms: now.saturating_add(delay),
+                pending_inheritance: delay != 0,
+                guided_velocity: None,
                 counter: 0,
                 exploded_at_ms: None,
-                follow: shot.follows && index + 1 == shot.projectiles,
+                follow,
             });
         }
         Ok(())
@@ -281,7 +355,9 @@ impl ProjectileStep for BallisticFlight {
         };
         let mut removed = ctx.take_removed();
         let mut index = 0;
-        while index < state.projectiles.len() {
+        // Objects added by an explosion callback join the process list for the next tick.
+        let mut original_count = state.projectiles.len();
+        while index < original_count {
             let current = state.projectiles.remove(index);
             if current.spawned_at_ms > now {
                 state.projectiles.insert(index, current);
@@ -291,6 +367,7 @@ impl ProjectileStep for BallisticFlight {
             let (advance, direct) = tick_projectile(ctx, state, current, &shared)?;
             match advance {
                 Advance::Gone(projectile) => {
+                    original_count -= 1;
                     removed.push(RemovedProjectile {
                         id: projectile.id,
                         follow: projectile.follow,
@@ -303,7 +380,7 @@ impl ProjectileStep for BallisticFlight {
                     state.projectiles.insert(index, next);
                     index += 1;
                 }
-                Advance::Exploded(next, normal) => {
+                Advance::Exploded(next, normal, wall_hit) => {
                     // The original state exposes the exploded projectile before damage callbacks.
                     let snapshot = ProjectileState {
                         id: next.id,
@@ -313,21 +390,26 @@ impl ProjectileStep for BallisticFlight {
                         position: next.position,
                         velocity: next.velocity,
                         spawned_at_ms: next.spawned_at_ms,
+                        pending_inheritance: false,
+                        guided_velocity: next.guided_velocity,
                         counter: next.counter,
                         exploded_at_ms: next.exploded_at_ms,
                         follow: next.follow,
                     };
                     state.projectiles.insert(index, next);
+                    if engineering_collision(ctx, state, now, &snapshot, normal, wall_hit) {
+                        ctx.recycle_text(snapshot.weapon_id);
+                        index += 1;
+                        continue;
+                    }
                     if let Some(bot_id) = direct {
-                        let def = &ctx
+                        let def = ctx
                             .content
-                            .weapons
-                            .get(&snapshot.weapon_id)
-                            .ok_or_else(|| SimError::UnknownWeapon(snapshot.weapon_id.clone()))?
-                            .projectile;
+                            .projectile(&snapshot.weapon_id)
+                            .ok_or_else(|| SimError::UnknownWeapon(snapshot.weapon_id.clone()))?;
                         let source = client(state, snapshot.owner_client).map(|owner| owner.id);
-                        let double =
-                            crate::field_items::has_double_damage(state, snapshot.owner_bot);
+                        let double = source_player(ctx, &snapshot)
+                            .is_some_and(|id| crate::field_items::has_double_damage(state, id));
                         apply_damage_double(
                             state,
                             ctx,
@@ -341,12 +423,88 @@ impl ProjectileStep for BallisticFlight {
                         )?;
                     }
                     explode(ctx, state, now, &snapshot, normal)?;
+                    if let Some(child) = ctx
+                        .content
+                        .weapons
+                        .get(&snapshot.weapon_id)
+                        .and_then(|weapon| weapon.sub_projectile.as_ref())
+                    {
+                        spawn_fragments(ctx, state, &snapshot, &child.name, now);
+                    }
                     ctx.recycle_text(snapshot.weapon_id);
                     index += 1;
                 }
             }
         }
         Ok(removed)
+    }
+}
+
+/// Engineering scripts replace both generic damage callbacks. The client still draws the impact.
+fn engineering_collision(
+    ctx: &mut Ctx<'_>,
+    state: &mut MatchState,
+    now: SimMs,
+    snapshot: &ProjectileState,
+    normal: Vec3,
+    wall_hit: Option<bool>,
+) -> bool {
+    if let Some(weapon) = ctx
+        .content
+        .weapons
+        .get(&snapshot.weapon_id)
+        .filter(|def| def.engineering.is_some())
+    {
+        if let Some(wall_hit) = wall_hit {
+            crate::engineering::impact(state, ctx, now, snapshot, normal, wall_hit, weapon);
+        }
+        let weapon_id = ctx.copy_text(&snapshot.weapon_id);
+        ctx.emit(
+            now,
+            TickEventKind::Game(GameEvent::Explosion {
+                normal,
+                position: snapshot.position,
+                weapon_id,
+            }),
+        );
+        return true;
+    }
+    false
+}
+
+/// `SubFlakCannonProjectile::onExplode` and its light variant (subflakcannon.cs:257–278).
+/// Each callback creates eight followed shells, with integer pitch and speed and equally spaced yaw.
+fn spawn_fragments(
+    ctx: &mut Ctx<'_>,
+    state: &mut MatchState,
+    parent: &ProjectileState,
+    child: &str,
+    now: SimMs,
+) {
+    let key = 0xd000_0000_0000_0000 | u64::from(parent.id);
+    for index in 0_u16..8 {
+        let draw = |n, width| {
+            u16::try_from(crate::rng::draw_keyed(state.rng.seed, key, n) % width)
+                .unwrap_or_default()
+        };
+        let pitch = 45 + draw(u32::from(index) * 2, 16);
+        let speed = 10 + draw(u32::from(index) * 2 + 1, 9);
+        let direction = spread_vector([0.0, 1.0, 0.0], f32::from(pitch), f32::from(index * 45));
+        let id = alloc_entity_id(state);
+        state.projectiles.push(ProjectileState {
+            id,
+            weapon_id: ctx.copy_text(child),
+            owner_client: parent.owner_client,
+            owner_bot: parent.owner_bot,
+            position: parent.position,
+            velocity: direction.map(|v| script_f32(v * f32::from(speed))),
+            spawned_at_ms: now,
+            counter: 0,
+            exploded_at_ms: None,
+            follow: true,
+            pending_inheritance: false,
+            guided_velocity: None,
+        });
     }
 }
 
@@ -363,6 +521,81 @@ struct TickContext<'a> {
     map: &'a botzin_game_schema::content::MapDef,
 }
 
+/// Reads the source velocity once, at the scheduled `shootFrom` event.
+fn inherit_source_velocity(current: &mut ProjectileState, state: &MatchState, factor: f32) {
+    if current.pending_inheritance {
+        if let Some(owner) = bot(state, current.owner_bot) {
+            current.velocity = crate::fmath::add(
+                current.velocity,
+                crate::fmath::scale(owner.velocity, factor),
+            );
+        }
+        current.pending_inheritance = false;
+    }
+}
+
+/// Applies the owning client's projectile move after the scripted camera handover.
+fn apply_projectile_move(
+    ctx: &Ctx<'_>,
+    state: &MatchState,
+    current: &mut ProjectileState,
+    def: &botzin_game_schema::content::ProjectileDef,
+    now: SimMs,
+) -> bool {
+    // GameConnection::controlObject (game.cs:1040) runs after shootFrom’s camera delay (weapon.cs:172).
+    if def.is_controllable
+        && state.turn.followed_projectile == Some(current.id)
+        && now
+            >= current
+                .spawned_at_ms
+                .saturating_add(ctx.content.ruleset.shot.camera_follow_delay_ms)
+        && let Some(input) = ctx
+            .projectile_move
+            .filter(|input| input.client_id == current.owner_client)
+    {
+        if def.kind == botzin_game_schema::content::ProjectileKind::Guided {
+            crate::guided_flight::steer(current, input.yaw, input.pitch);
+        }
+        return def.trigger_explosion && input.fire;
+    }
+    false
+}
+
+/// The primary image shot has a player source. The flak child names its parent projectile as
+/// both sourceObject and Player (subflakcannon.cs:277).
+fn source_player(ctx: &Ctx<'_>, projectile: &ProjectileState) -> Option<u32> {
+    ctx.content
+        .weapons
+        .contains_key(&projectile.weapon_id)
+        .then_some(projectile.owner_bot)
+}
+
+/// Gravity and wind at the current projectile position.
+fn flight_environment(
+    def: &botzin_game_schema::content::ProjectileDef,
+    shared: &TickContext<'_>,
+    position: Vec3,
+) -> TickEnvironment {
+    let ballistic = def.is_ballistic;
+    // `Projectile` inherits `ShapeBase`: `Projectile::processTick` (`bin:0x4b5d71`) multiplies gravity by
+    // `mGravityMod` (`+0x6ac`), updated by `ShapeBase::updateContainer` (`bin:0x4b59b7`, `Projectile::buildPolyList`
+    // `bin:0x4b1f10`). `HYPOTHESIS` (T-239): evaluated at `current.position` on every tick (the original starts at
+    // `1.0` in `ShapeBase::ShapeBase` `bin:0x4c2053` and updates at the end of tick 1 in `simulate`).
+    let gravity_scale = if ballistic {
+        crate::hazard::physical_zone_gravity_mod(shared.map, position)
+    } else {
+        GRAVITY_SCALE
+    };
+    TickEnvironment {
+        gravity_modifier: if ballistic { def.gravity_mod } else { 0.0 },
+        gravity_scale,
+        gravity_reduction: GRAVITY_REDUCTION,
+        wind_modifier: if ballistic { def.wind_mod } else { 0.0 },
+        wind: shared.wind,
+        drag: DRAG,
+    }
+}
+
 /// One tick of one launched projectile (`Projectile::processTick`, `bin:0x4b5a90`): the counter, the
 /// `MissionArea` clamp and the lifetime check come first; an exploded shell only waits for its delete event; a
 /// flying one integrates and casts (`ballistics::flight_tick`).
@@ -372,23 +605,22 @@ fn tick_projectile(
     mut current: ProjectileState,
     shared: &TickContext<'_>,
 ) -> Result<(Advance, Option<u32>), SimError> {
-    let def = &ctx
+    let def = ctx
         .content
-        .weapons
-        .get(&current.weapon_id)
-        .ok_or_else(|| SimError::UnknownWeapon(current.weapon_id.clone()))?
-        .projectile;
+        .projectile(&current.weapon_id)
+        .ok_or_else(|| SimError::UnknownWeapon(current.weapon_id.clone()))?;
+    inherit_source_velocity(&mut current, state, def.vel_inherit_factor);
+    if def.kind == botzin_game_schema::content::ProjectileKind::Guided
+        && current.guided_velocity.is_none()
+    {
+        current.guided_velocity = Some(current.velocity);
+    }
     // `lifetime` and `armingDelay` are milliseconds in the datablock and ticks in the object
     // (`bin:0x4b5a90+0x368`, `+0x36c`; 15000 ms is 468 ticks in the golden traces).
     let tick_ms = ctx.content.ruleset.tick_ms;
     let lifetime = def.lifetime_ms / tick_ms;
     let arming = def.arming_delay_ms / tick_ms;
-    let TickContext {
-        now,
-        area,
-        wind,
-        map,
-    } = *shared;
+    let TickContext { now, area, .. } = *shared;
 
     if let Some(at) = current.exploded_at_ms {
         let counter = next_counter(current.counter, lifetime, area, current.position);
@@ -403,24 +635,16 @@ fn tick_projectile(
             None,
         ));
     }
-    let ballistic = def.is_ballistic;
-    // `Projectile` inherits `ShapeBase`: `Projectile::processTick` (`bin:0x4b5d71`) multiplies gravity by
-    // `mGravityMod` (`+0x6ac`), updated by `ShapeBase::updateContainer` (`bin:0x4b59b7`, `Projectile::buildPolyList`
-    // `bin:0x4b1f10`). `HYPOTHESIS` (T-239): evaluated at `current.position` on every tick (the original starts at
-    // `1.0` in `ShapeBase::ShapeBase` `bin:0x4c2053` and updates at the end of tick 1 in `simulate`).
-    let gravity_scale = if ballistic {
-        crate::hazard::physical_zone_gravity_mod(map, current.position)
-    } else {
-        GRAVITY_SCALE
-    };
-    let env = TickEnvironment {
-        gravity_modifier: if ballistic { def.gravity_mod } else { 0.0 },
-        gravity_scale,
-        gravity_reduction: GRAVITY_REDUCTION,
-        wind_modifier: if ballistic { def.wind_mod } else { 0.0 },
-        wind,
-        drag: if ballistic { DRAG } else { 0.0 },
-    };
+    if apply_projectile_move(ctx, state, &mut current, def, now) {
+        current.counter = next_counter(current.counter, lifetime, area, current.position);
+        if current.counter >= lifetime {
+            return Ok((Advance::Gone(current), None));
+        }
+        current.velocity = [0.0; 3];
+        current.exploded_at_ms = Some(now);
+        return Ok((Advance::Exploded(current, [0.0, 0.0, 1.0], None), None));
+    }
+    let env = flight_environment(def, shared, current.position);
     let flying = FlightState {
         position: current.position,
         velocity: current.velocity,
@@ -430,8 +654,9 @@ fn tick_projectile(
         world: ctx.world,
         state,
         content: ctx.content,
-        owner: (current.counter < 7).then_some(current.owner_bot),
+        owner: source_player(ctx, &current).filter(|_| current.counter < 7),
         hit: Cell::new(None),
+        wall_hit: Cell::new(false),
     };
     let advance = match flight_tick(&world, flying, env, current.counter, lifetime, arming, area) {
         FlightTick::Flying { state: to, counter } => {
@@ -450,12 +675,25 @@ fn tick_projectile(
             current.velocity = [0.0; 3];
             current.counter = counter;
             current.exploded_at_ms = Some(now);
-            Advance::Exploded(current, normal)
+            Advance::Exploded(current, normal, Some(world.wall_hit.get()))
         }
-        // A collision before arming bounces in the original (`bin:0x4b5a90`); not modelled
-        // (`SingleCannon` has `armingTicks 0`), so the shell passes through.
-        FlightTick::UnarmedCollision { counter, .. } => {
-            let to = ballistic_tick(flying, env);
+        FlightTick::UnarmedCollision {
+            incoming,
+            point,
+            normal,
+            counter,
+        } => {
+            let to = if def.is_ballistic {
+                bounce(
+                    incoming.velocity,
+                    point,
+                    normal,
+                    def.bounce_elasticity,
+                    def.bounce_friction,
+                )
+            } else {
+                incoming
+            };
             current.position = to.position;
             current.velocity = to.velocity;
             current.counter = counter;
@@ -477,6 +715,8 @@ pub(crate) struct ProjectileWorld<'a> {
     pub(crate) owner: Option<u32>,
     /// Player selected by the latest cast.
     pub(crate) hit: Cell<Option<u32>>,
+    /// Whether the nearest object is a deployed `EnergyWall`.
+    pub(crate) wall_hit: Cell<bool>,
 }
 
 impl WorldQuery for ProjectileWorld<'_> {
@@ -492,8 +732,38 @@ impl WorldQuery for ProjectileWorld<'_> {
 
     /// Selects the closest static or player hit.
     fn cast_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
+        self.with_players(from, to, self.world.cast_hit(from, to))
+    }
+    /// Uses the unarmed interior normal while preserving closest-player ordering.
+    fn cast_bounce_hit(&self, from: Vec3, to: Vec3) -> Option<WorldHit> {
+        self.with_players(from, to, self.world.cast_bounce_hit(from, to))
+    }
+    /// Delegates mission bounds.
+    fn inside_mission_area(&self, position: Vec3) -> bool {
+        self.world.inside_mission_area(position)
+    }
+    /// Delegates ground height.
+    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
+        self.world.ground_height(x, y)
+    }
+}
+
+impl ProjectileWorld<'_> {
+    /// Folds enabled player boxes into the geometry hit, retaining the direct damage target.
+    fn with_players(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        mut closest: Option<WorldHit>,
+    ) -> Option<WorldHit> {
         self.hit.set(None);
-        let mut closest = self.world.cast_hit(from, to);
+        self.wall_hit.set(false);
+        if let Some(hit) = crate::engineering::wall_ray(self.state, self.content, from, to)
+            && closest.is_none_or(|old| hit.t < old.t)
+        {
+            closest = Some(hit);
+            self.wall_hit.set(true);
+        }
         for player in &self.state.bots {
             if Some(player.id) == self.owner || player.life != Life::Alive {
                 continue;
@@ -506,17 +776,10 @@ impl WorldQuery for ProjectileWorld<'_> {
             {
                 closest = Some(hit);
                 self.hit.set(Some(player.id));
+                self.wall_hit.set(false);
             }
         }
         closest
-    }
-    /// Delegates mission bounds.
-    fn inside_mission_area(&self, position: Vec3) -> bool {
-        self.world.inside_mission_area(position)
-    }
-    /// Delegates ground height.
-    fn ground_height(&self, x: f32, y: f32) -> Option<f32> {
-        self.world.ground_height(x, y)
     }
 }
 
@@ -526,7 +789,7 @@ enum Advance {
     Moved(ProjectileState),
     /// It hit something this tick and exploded.
     /// With the hit surface's normal, which the client's explosion takes as its axis.
-    Exploded(ProjectileState, Vec3),
+    Exploded(ProjectileState, Vec3, Option<bool>),
     /// It was deleted: lifetime reached, or the delete event of an exploded shell came due.
     Gone(ProjectileState),
 }
@@ -572,11 +835,9 @@ fn explode(
     normal: Vec3,
 ) -> Result<(), SimError> {
     let content = ctx.content;
-    let def = &content
-        .weapons
-        .get(&projectile.weapon_id)
-        .ok_or_else(|| SimError::UnknownWeapon(projectile.weapon_id.clone()))?
-        .projectile;
+    let def = content
+        .projectile(&projectile.weapon_id)
+        .ok_or_else(|| SimError::UnknownWeapon(projectile.weapon_id.clone()))?;
     let position = projectile.position;
     let mut scratch = ctx.take_explosion();
     scratch.targets.clear();
@@ -614,6 +875,7 @@ fn explode(
             boxes.get(index).map_or(0.0, |found| {
                 explosion_coverage(position, found.center(), |from, to| {
                     world.cast_coverage(from, to).is_some()
+                        || crate::engineering::wall_ray(state, content, from, to).is_some()
                 })
             })
         },
@@ -623,7 +885,8 @@ fn explode(
     // `%sourceObject.client`: the shooter's client, when it is still known.
     let source = client(state, projectile.owner_client).map(|owner| owner.id);
     // `%sourceObject.Player.getInventory("DoubleDamage") > 0` (`script:base/server/player.cs:1245`).
-    let double = crate::field_items::has_double_damage(state, projectile.owner_bot);
+    let double = source_player(ctx, projectile)
+        .is_some_and(|id| crate::field_items::has_double_damage(state, id));
 
     let weapon_id = ctx.copy_text(&projectile.weapon_id);
     ctx.emit(
@@ -721,6 +984,7 @@ pub(crate) fn radius_damage_at(
             boxes.get(index).map_or(0.0, |found| {
                 explosion_coverage(position, found.center(), |from, to| {
                     world.cast_coverage(from, to).is_some()
+                        || crate::engineering::wall_ray(state, content, from, to).is_some()
                 })
             })
         },

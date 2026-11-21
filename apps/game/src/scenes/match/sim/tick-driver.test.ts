@@ -56,10 +56,12 @@ const load = async () => {
 };
 
 /** A session of the hot-seat setup on the flat terrain. */
-const start = async () => {
+const start = async (items?: readonly string[], missionType = 1) => {
   const session = (await load()).createSession({
     content: CONTENT,
-    setup: JSON.stringify(hotSeatSetup('world_1', [1, 2])),
+    setup: JSON.stringify(
+      hotSeatSetup('world_1', [1, 2], 1, missionType, undefined, items)
+    ),
     terrain: flatTerrain()
   });
 
@@ -169,6 +171,35 @@ describe('the match driver over the WebAssembly simulation', () => {
         .every((bot) => bot.health > 0 && bot.health <= bot.maxHealth)
     ).toBe(true);
   });
+
+  // T-484: exercise every registered image through normal match setup, input and the WASM wire.
+  test.each(Object.entries(content.weapons))(
+    '%s equips and fires in a match',
+    async (weapon, definition) => {
+      const session = await start(
+        [weapon],
+        definition.generation === 2 ? 888 : 1
+      );
+      try {
+        const { driver, reports } = drive(session, 1);
+        let fired = false;
+        for (let frame = 0; frame < 600 && !fired; frame += 1) {
+          const view = driver.advance(TICK_MS);
+          if (view instanceof Error) throw view;
+          fired =
+            reports
+              .at(-1)
+              ?.events.some(
+                ({ event }) =>
+                  event.kind === 'shotFired' && event.weaponId === weapon
+              ) === true;
+        }
+        expect(fired).toBe(true);
+      } finally {
+        session.free();
+      }
+    }
+  );
 
   test('a refused setup is reported as a value with its code', async () => {
     const module = await load();

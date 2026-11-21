@@ -185,6 +185,14 @@ impl<'a> Streams<'a> {
         self.bytes.take(count).map(|_| ())
     }
 
+    /// Skips 32-bit values in a mesh stream without allocating.
+    pub(crate) fn skip_words(&mut self, count: usize) -> Result<(), ShapeError> {
+        let _ = self
+            .words
+            .take(count.checked_mul(4).ok_or(ShapeError::Truncated)?)?;
+        Ok(())
+    }
+
     /// Reads and checks the guard of all three streams (`checkGuard`: `S32`, `S16` and `S8` of one counter).
     pub(crate) fn guard(&mut self) -> Result<(), ShapeError> {
         let want = self.guard;

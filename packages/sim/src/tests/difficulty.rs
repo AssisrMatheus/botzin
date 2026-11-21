@@ -22,7 +22,7 @@ use crate::trajectory::{END_FLOATS, MAX_SAMPLES, SAMPLE_FLOATS, trace_path, trac
 use crate::world::{FlatWorld, MissionAreaWorld};
 
 /// A started match in room `mission_type` with Bot01 and `SingleCannon` for two clients.
-fn room_sim(mission_type: u8, account_iq: u16) -> Sim {
+fn room_sim(mission_type: u16, account_iq: u16) -> Sim {
     let mut settings = config([1, 2]);
 
     settings.settings.mission_type = mission_type;
@@ -77,7 +77,7 @@ fn base_trajectory_is_one_half_zero_for_the_three_rooms_and_zero_otherwise() {
 #[test]
 fn max_trajectory_is_base_plus_iq_mod_minus_one_between_base_and_one() {
     for (room, account_iq, expected) in [
-        (1_u8, 0_u16, 1.0_f64),
+        (1_u16, 0_u16, 1.0_f64),
         (2, 0, 0.5),
         (3, 0, 0.0),
         (1, 10, 1.0),
@@ -99,7 +99,7 @@ fn max_trajectory_is_base_plus_iq_mod_minus_one_between_base_and_one() {
 /// client's ceiling, as `float`.
 #[test]
 fn the_snapshot_carries_each_rooms_ceiling() {
-    for (room, expected) in [(1_u8, 1.0_f32), (2, 0.5), (3, 0.0)] {
+    for (room, expected) in [(1_u16, 1.0_f32), (2, 0.5), (3, 0.0)] {
         let sim = room_sim(room, 0);
 
         assert!(
@@ -119,6 +119,7 @@ fn server_generation_is_one_for_the_three_rooms_and_zero_otherwise() {
     assert_eq!(server_generation(3), 1);
     assert_eq!(server_generation(0), 0);
     assert_eq!(server_generation(4), 0);
+    assert_eq!(server_generation(888), 2);
 }
 
 /// Row 7: a client's items of another generation are dropped when its profile is read, without an error
@@ -144,13 +145,13 @@ fn a_room_drops_items_of_another_generation_and_refuses_a_bot_of_another() {
     assert!(start_match(&pack, &world, &config, &clients).is_err());
 }
 
-/// Row 2 and the owner's rule: a setup naming a mission type that is not a room (0, 4, or the G2 room, out of scope) is
+/// Row 2 and the owner's rule: a setup naming a mission type that is not a room (0, 4, or 255) is
 /// refused rather than played with another room's rules.
 #[test]
 fn a_setup_with_a_mission_type_that_is_not_a_room_is_refused() {
     let pack = content();
 
-    for mission_type in [0_u8, 4, 255] {
+    for mission_type in [0_u16, 4, 255] {
         let mut config = config([1, 2]);
 
         config.settings.mission_type = mission_type;

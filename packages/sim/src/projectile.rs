@@ -117,6 +117,8 @@ impl ProjectileStep for FixedFlight {
                 position,
                 velocity: [0.0; 3],
                 spawned_at_ms: now,
+                pending_inheritance: false,
+                guided_velocity: None,
                 counter: 0,
                 exploded_at_ms: None,
                 follow: shot.follows && index + 1 == shot.projectiles,

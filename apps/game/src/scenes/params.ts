@@ -96,7 +96,7 @@ export type MatchSetupParams = {
   /** Bots each player controls, 1 or 2 (`serverCmdSelectNumBotz`). */
   readonly botsPerPlayer: number;
   /** The original's room: `$Server::MissionType` 1, 2 or 3 by name. */
-  readonly difficulty: 'advanced' | 'novice' | 'pro';
+  readonly difficulty: 'advanced' | 'g2' | 'novice' | 'pro';
   /** The item keys every bot is given, in equip order. */
   readonly items: readonly string[];
   /** A dev scenario: compact JSON or the name of a file under `apps/game/scenarios/`; null plays the ported start. */

@@ -26,20 +26,50 @@ export const SHAPE_OWNER_KEY = 'shapeOwner';
 
 /**
  * The header facts the level choice needs, read from each shape's `.dts` (`readShapeHeader`: `TSShape::radius` and
- * `mSmallestVisibleSize`; `work/t-108/headers.ts` prints them, a test re-reads the files). The MVP's shapes only
- * (`content.mvp.json`: `Bot01Shape`, `AssaultRifle`, `SingleCannon`); any other shape keeps its largest level.
+ * `mSmallestVisibleSize`; `work/t-108/headers.ts` prints them, a test re-reads the files). Covers `Bot01Shape`,
+ * `AssaultRifle` and all nine playable cannon weapon shapes; any other shape keeps its largest level.
  */
 export const SHAPE_FACTS = {
   assaultrifle: { radius: 0.889_718_47, smallestVisibleSize: 1 },
   bot01: { radius: 1.732_050_8, smallestVisibleSize: 3 },
-  singlecannon: { radius: 0.943_845_99, smallestVisibleSize: 1 }
+  botg2_01: { radius: 1.73916376, smallestVisibleSize: 3 },
+  decoyproducer: { radius: 0.881453335, smallestVisibleSize: 1 },
+  dualcannon: { radius: 1.396_473_77, smallestVisibleSize: 1 },
+  dualcannon_g2: { radius: 2.713_920_83, smallestVisibleSize: 1 },
+  flakcannon: { radius: 0.929_778_99, smallestVisibleSize: 1 },
+  flakcannon_g2: { radius: 1.944_238_07, smallestVisibleSize: 1 },
+  gluepistol: { radius: 0.528635025, smallestVisibleSize: 1 },
+  grenadelauncher: { radius: 0.791204453, smallestVisibleSize: 1 },
+  guidedmissile: { radius: 0.8142609, smallestVisibleSize: 2 },
+  lightdualcannon: { radius: 1.265_230_66, smallestVisibleSize: 1 },
+  lightdualcannon_g2: { radius: 2.645_145_65, smallestVisibleSize: 1 },
+  lightflakcannon: { radius: 0.932_777_23, smallestVisibleSize: 1 },
+  lightflakcannon_g2: { radius: 1.801_113_37, smallestVisibleSize: 1 },
+  lightrocketlauncher: { radius: 0.942979455, smallestVisibleSize: 1 },
+  lightrollinggrenade: { radius: 0.936956227, smallestVisibleSize: 1 },
+  lightsniperrifle: { radius: 1.10929549, smallestVisibleSize: 1 },
+  lightvulcan: { radius: 2.17234516, smallestVisibleSize: 1 },
+  machinegun: { radius: 0.921521068, smallestVisibleSize: 1 },
+  novagun: { radius: 0.906683743, smallestVisibleSize: 1 },
+  pistol: { radius: 1.20761573, smallestVisibleSize: 1 },
+  rocketlauncher: { radius: 0.942979395, smallestVisibleSize: 1 },
+  rollinggrenade: { radius: 0.934844375, smallestVisibleSize: 1 },
+  singlecannon: { radius: 0.943_845_99, smallestVisibleSize: 1 },
+  sniperrifle: { radius: 1.10929549, smallestVisibleSize: 1 },
+  teleport: { radius: 0.471137792, smallestVisibleSize: 1 },
+  teleport_g2: { radius: 1.84604311, smallestVisibleSize: 1 },
+  vulcan: { radius: 2.35709643, smallestVisibleSize: 2 },
+  wall: { radius: 0.452293485, smallestVisibleSize: 1 }
 } as const satisfies Record<string, ShapeHeader>;
 
-/** The header facts of a converted shape's URL (`/__dev/bot01.ktx2.glb`, `/__dev/<weapon>/weapon.ktx2.glb`), if known. */
+/** The header facts of a converted shape's URL (`/__dev/bot01.ktx2.glb`, `/__dev/weapons/<weapon>/weapon.ktx2.glb`), if known. */
 export const shapeFactsOf = (url: string): ShapeHeader | undefined => {
   const key =
-    /\/__dev\/(?<weapon>[a-z0-9_]+)\/weapon\.ktx2\.glb$/u.exec(url)?.groups
-      ?.weapon ?? /\/__dev\/(?<bot>bot\d+)\.ktx2\.glb$/u.exec(url)?.groups?.bot;
+    /\/__dev\/(?:weapons\/)?(?<weapon>[a-z0-9_]+)\/weapon\.ktx2\.glb$/u.exec(
+      url
+    )?.groups?.weapon ??
+    /\/player\/(?<bot>botg2_\d+)\/player\.ktx2\.glb$/u.exec(url)?.groups?.bot ??
+    /\/__dev\/(?<bot>bot\d+)\.ktx2\.glb$/u.exec(url)?.groups?.bot;
 
   const facts: Readonly<Record<string, ShapeHeader>> = SHAPE_FACTS;
 

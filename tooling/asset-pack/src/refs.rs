@@ -35,6 +35,8 @@ pub struct Scripts {
     functions: Vec<Function>,
     /// Function namespace (lower case) to indices in `functions`.
     namespaces: HashMap<String, Vec<usize>>,
+    /// Free functions without a namespace (lower case) to indices in `functions`.
+    free_functions: HashMap<String, Vec<usize>>,
 }
 
 /// A file named by the scripts, with where it was named.
@@ -109,6 +111,12 @@ impl Scripts {
                         .entry(namespace.to_ascii_lowercase())
                         .or_default()
                         .push(scripts.functions.len());
+                } else if !function.name.is_empty() {
+                    scripts
+                        .free_functions
+                        .entry(function.name.to_ascii_lowercase())
+                        .or_default()
+                        .push(scripts.functions.len());
                 }
                 scripts.functions.push(function);
             }
@@ -134,6 +142,53 @@ impl Scripts {
         self.blocks
             .iter()
             .filter(|block| block.class.eq_ignore_ascii_case("TSShapeConstructor"))
+    }
+
+    /// Every weapon (`$ItemType::Weapon`) and engineering (`$ItemType::Engineering`) class, plus the primary G2 bot
+    /// (`BotG201Shape`, first generation-2 `$ItemType::Bot`) registered in `base/main.cs`'s `scanItems()`
+    /// (`registerItem(id, type, className, ..., generation)`), in script order.
+    #[must_use]
+    pub fn registered_weapons_and_engineering(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut has_g2_bot = false;
+        for &index in self.free_functions.get("scanitems").into_iter().flatten() {
+            let Some(function) = self.functions.get(index) else {
+                continue;
+            };
+            if !function.file.eq_ignore_ascii_case("base/main.cs") {
+                continue;
+            }
+            for (_, text) in &function.body {
+                let Some(call) = text.trim().strip_prefix("registerItem(") else {
+                    continue;
+                };
+                let args = split_call_args(call.trim_end_matches(';').trim_end_matches(')'));
+                let Some(kind) = args.get(1).map(String::as_str) else {
+                    continue;
+                };
+                let include = match kind {
+                    "$ItemType::Weapon" | "$ItemType::Engineering" => true,
+                    "$ItemType::Bot"
+                        if !has_g2_bot && args.get(18).map(String::as_str) == Some("2") =>
+                    {
+                        has_g2_bot = true;
+                        true
+                    }
+                    _ => false,
+                };
+                if !include {
+                    continue;
+                }
+                if let Some(class) = args.get(2).map(String::as_str)
+                    && !class.is_empty()
+                    && seen.insert(class.to_ascii_lowercase())
+                {
+                    out.push(class.to_owned());
+                }
+            }
+        }
+        out
     }
 
     /// The properties a datablock ends up with: its parents' first, each overridden by the child's own value for
@@ -240,13 +295,15 @@ impl Scripts {
         Ok(walk)
     }
 
-    /// Visits queued datablocks until none are left: their properties, then the functions of their namespaces.
+    /// Visits queued datablocks until none are left: their properties, the functions of their namespaces, and
+    /// helper free functions called from each datablock's own namespace (such as `spawnTeleportEffect`).
     fn drain<'s>(
         &'s self,
         queue: &mut VecDeque<(&'s Block, Vec<String>)>,
         visited: &mut BTreeSet<String>,
         walk: &mut Walk,
     ) {
+        let mut visited_free: BTreeSet<String> = BTreeSet::new();
         while let Some((block, via)) = queue.pop_front() {
             walk.datablocks.push(block.name.clone());
             let mut named: Vec<(String, String, usize)> = Vec::new();
@@ -255,12 +312,44 @@ impl Scripts {
                     named.push((prop.value.clone(), owner.file.clone(), prop.line));
                 }
             }
+            let own_namespace = block.name.to_ascii_lowercase();
+            let mut free_queue: VecDeque<String> = VecDeque::new();
             for namespace in self.namespaces_of(block) {
+                let follow_helpers = namespace == own_namespace;
                 for &index in self.namespaces.get(&namespace).into_iter().flatten() {
                     if let Some(function) = self.functions.get(index) {
                         for (line, text) in &function.body {
                             for token in tokens(text) {
                                 named.push((token, function.file.clone(), *line));
+                            }
+                            if follow_helpers {
+                                for callee in called_functions(text) {
+                                    let key = callee.to_ascii_lowercase();
+                                    if self.free_functions.contains_key(&key)
+                                        && visited_free.insert(key.clone())
+                                    {
+                                        free_queue.push_back(key);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            while let Some(helper) = free_queue.pop_front() {
+                for &index in self.free_functions.get(&helper).into_iter().flatten() {
+                    if let Some(function) = self.functions.get(index) {
+                        for (line, text) in &function.body {
+                            for token in tokens(text) {
+                                named.push((token, function.file.clone(), *line));
+                            }
+                            for callee in called_functions(text) {
+                                let key = callee.to_ascii_lowercase();
+                                if self.free_functions.contains_key(&key)
+                                    && visited_free.insert(key.clone())
+                                {
+                                    free_queue.push_back(key);
+                                }
                             }
                         }
                     }
@@ -353,6 +442,61 @@ fn tokens(line: &str) -> Vec<String> {
             let call_or_namespace = matches!(after, Some('(' | ':'));
             if !member_or_variable && !call_or_namespace {
                 out.push(chars.iter().skip(start).take(at - start).collect());
+            }
+        } else {
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Splits a call's argument text on commas outside quotes and unquotes each argument.
+fn split_call_args(text: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_quote = false;
+    for c in text.chars() {
+        match c {
+            '"' => in_quote = !in_quote,
+            ',' if !in_quote => args.push(std::mem::take(&mut current).trim().to_owned()),
+            other => current.push(other),
+        }
+    }
+    args.push(current.trim().to_owned());
+    args
+}
+
+/// Free function calls on a script line (`foo(...)`, skipping variables, methods, namespaces and keywords).
+fn called_functions(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let chars: Vec<char> = line.chars().collect();
+    let mut at = 0;
+    while let Some(&c) = chars.get(at) {
+        if c == '"' {
+            at += 1;
+            while chars.get(at).is_some_and(|&d| d != '"') {
+                at += if chars.get(at) == Some(&'\\') { 2 } else { 1 };
+            }
+            at += 1;
+        } else if c.is_ascii_alphabetic() || c == '_' {
+            let start = at;
+            while chars
+                .get(at)
+                .is_some_and(|d| d.is_ascii_alphanumeric() || *d == '_')
+            {
+                at += 1;
+            }
+            let before = start.checked_sub(1).and_then(|i| chars.get(i));
+            let after = chars.get(at);
+            let free = !matches!(before, Some('%' | '$' | '.' | ':')) && after == Some(&'(');
+            if free {
+                let name: String = chars.iter().skip(start).take(at - start).collect();
+                if !matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "if" | "for" | "while" | "switch" | "switch$" | "return" | "new"
+                ) {
+                    out.push(name);
+                }
             }
         } else {
             at += 1;

@@ -49,11 +49,11 @@ const fn timeout_ms(image: &ImageDef, state: ImageStateName) -> Option<u32> {
         ImageStateName::StartFire => image.start_fire_ms,
         ImageStateName::Fire => image.fire_ms,
         ImageStateName::Reload => image.reload_ms,
+        ImageStateName::DryFire => image.dry_fire_ms,
         ImageStateName::Preactivate
         | ImageStateName::Ready
         | ImageStateName::Power
         | ImageStateName::NoAmmo
-        | ImageStateName::DryFire
         | ImageStateName::Moving => 0,
     };
 
@@ -126,7 +126,7 @@ pub const fn flag_transition(state: ImageStateName, flags: Flags) -> Option<Imag
         ImageStateName::Ready if trigger_down => Some(ImageStateName::Power),
         ImageStateName::Power if !trigger_down => Some(ImageStateName::StartFire),
         ImageStateName::Preactivate => Some(ImageStateName::Activate),
-        ImageStateName::DryFire => Some(ImageStateName::NoAmmo),
+        ImageStateName::NoAmmo if trigger_down => Some(ImageStateName::DryFire),
         _ => None,
     }
 }
@@ -137,6 +137,7 @@ const fn timeout_transition(state: ImageStateName) -> Option<ImageStateName> {
         ImageStateName::Activate | ImageStateName::Reload => Some(ImageStateName::Ready),
         ImageStateName::StartFire => Some(ImageStateName::Fire),
         ImageStateName::Fire => Some(ImageStateName::Reload),
+        ImageStateName::DryFire => Some(ImageStateName::NoAmmo),
         _ => None,
     }
 }
@@ -153,6 +154,22 @@ struct Step<'a> {
     tick_ms: u32,
 }
 
+impl Step<'_> {
+    /// `Ready` enters `StartFire` directly when the image has no charge state.
+    fn transition(&self, state: ImageStateName) -> Option<ImageStateName> {
+        match flag_transition(state, self.flags) {
+            Some(ImageStateName::Power) if self.image.power_rate == 0.0 => {
+                Some(if self.image.num_projectiles == 0 {
+                    ImageStateName::Fire
+                } else {
+                    ImageStateName::StartFire
+                })
+            }
+            target => target,
+        }
+    }
+}
+
 /// `setImageState`: enters `new_state`, following the immediate ammo and trigger transitions, and records the
 /// scripts the entries run.
 fn enter(
@@ -167,10 +184,16 @@ fn enter(
     while let Some(state) = next.take() {
         guard += 1;
         image.state = state;
+        if step.image.power_rate == 0.0 {
+            // No charge state (datablock +0xf60 == -1): setImageState installs full lastPower.
+            // bin:0x4d4a70..0x4d4a7c; MachineGunImage, script:base/server/weapons/machinegun.cs:264
+            image.last_power = 1.0;
+            image.power = 0.0;
+        }
         if guard > 16 {
             break;
         }
-        if let Some(target) = flag_transition(state, step.flags) {
+        if let Some(target) = step.transition(state) {
             next = Some(target);
             continue;
         }
@@ -217,7 +240,7 @@ fn update(image: &mut ImageState, step: &Step<'_>, scripts: &mut [Option<Script>
     }
     let state = image.state;
 
-    if let Some(target) = flag_transition(state, step.flags) {
+    if let Some(target) = step.transition(state) {
         if state == ImageStateName::Power {
             // Entering the fire state (`StartFire`) copies the charge for `getImageLastPower`; entering any state other
             // than the charge state empties the accumulator (`bin:0x4d49f0`, the `+0xf60`/`+0xf64` tests at its top).
@@ -336,13 +359,11 @@ pub fn update_images(
                         // advances the stored state later in our tick, so sample that pending advance.
                         let mut action = shooter.action;
                         let mut playback = shooter.action_playback;
-                        crate::action::advance(&mut action, &mut playback);
+                        crate::action::advance_for_bot(&shooter.def_id, &mut action, &mut playback);
                         let sample = MuzzleSample {
-                            point: crate::flight::muzzle_point_for_playback(
-                                shooter.position,
-                                shooter.yaw,
-                                shooter.pitch,
-                                &action,
+                            point: crate::flight::mounted_muzzle_point(
+                                shooter,
+                                &weapon.image,
                                 &playback,
                             ),
                             vector: crate::flight::aim_vector(shooter.yaw, shooter.pitch),

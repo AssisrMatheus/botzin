@@ -43,3 +43,37 @@ export const inFlightPeaks = (content: unknown): InFlightPeaks => {
     projectiles
   };
 };
+
+/** Projectile keys for which GameConnection::controlObject gives the firing client the Move (game.cs:1051). */
+export const controlledProjectileKeys = (
+  content: unknown
+): ReadonlySet<string> => {
+  const weapons = field(content, 'weapons');
+  const keys = new Set<string>();
+  if (typeof weapons === 'object' && weapons !== null) {
+    for (const [key, weapon] of Object.entries(weapons)) {
+      if (field(field(weapon, 'projectile'), 'isControllable') === true)
+        keys.add(key);
+    }
+  }
+  return keys;
+};
+
+/** Shapes placed by equipment. The image script names the deployed StaticShapeData's original shapeFile. */
+export const deployedShapeUrls = (
+  content: unknown
+): ReadonlyMap<string, string> => {
+  const urls = new Map<string, string>();
+  const weapons = field(content, 'weapons');
+  if (typeof weapons === 'object' && weapons !== null) {
+    for (const [id, weapon] of Object.entries(weapons)) {
+      const shape = field(weapon, 'deployedShape');
+      const match =
+        typeof shape === 'string'
+          ? /^~\/data\/shapes\/(weapons\/\w+\/\w+)\.dts$/iu.exec(shape)
+          : undefined;
+      if (match?.[1] !== undefined) urls.set(id, `/__dev/${match[1]}.ktx2.glb`);
+    }
+  }
+  return urls;
+};

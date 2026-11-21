@@ -142,6 +142,10 @@ not hold as a number stays `NaN` for `resolve` to refuse.
 and hashed before anything runs; an `IntegrityError` fails the scene before tick 0. The body passes
 `data.params.versions` to the net session (the active-match record) and to the transport's `hello`.
 
+A `difficulty=g2` setup selects original mission type 888 and `BotG201Shape`. Its default equipment in the port is
+`AssaultPistol`, the first free G2 weapon in the item registry. A match can select a loadout with `items=` and comma-separated
+item class names. The server keeps items of the room's generation as in `base/server/clientConnection.cs:116`.
+
 ## Resolve
 
 `resolve` (`scenes/match/resolve.ts`) turns untrusted input into the data the match is created from, or returns the
@@ -272,6 +276,8 @@ item in the snapshot one holder in the scene, its shadow slot, its projectile sh
 holds no game rule; everything it writes is read from the snapshot. The GPU-bound parts come in as capabilities (the bot
 model and its animator, the shadows, the effects' projectile, the lighting, the two shape loaders, the plates and label
 sinks, the scene), so a test drives it with fakes. The body creates one driver after the effects and disposes it with the match.
+The driver places deployed walls by their source shape, applies each bot’s fade to its own mesh materials and mounts each image on its authored player socket. Animated projectile instances use the primary or child projectile’s shape.
+
 It also takes `peaks` (`inFlightPeaks(content)`, `scenes/match/data/in-flight-data.ts`) and a growth `log`.
 Its item and weapon loaders are `createShapeLoaders({ gpu, ktx, lighting })` (`scenes/match/shape-loaders.ts`, T-390):
 each template leases its shape from the engine's GPU content cache, and the driver's `dispose` gives the leases back. The
@@ -308,10 +314,7 @@ offset. This also applies when the incoming bot has the same id.
   preallocated `Int32Array` lists with their counts: the ids built on first sight and the ids dropped, since the lists were
   last emptied. They empty when `place` sees another `snapshot.tick` (and on `clear`), so every `place` of one tick adds to
   the same lists. A list doubles its store when full (a rare growth, not a per-tick allocation).
-- **First sight.** A bot is a bot-model instance (fogged by its origin, registered with the lighting, with a projected
-  shadow slot where the bot shape has bounds, a `Bot n` label under `?debug&labels`, then its animator); a projectile takes a view from a pool (marked as a fog origin): of the effects' weapon it takes the effects' shape
-  and an empty holder from the shape pool, any other (or the shape when all are taken) a holder wearing the plain ball from the projectile pool; an item takes an empty holder from the item pool and is dressed with the item shape once it
-  has loaded. An entity is built once: its id stays in the map until the snapshot drops it.
+- **First sight.** A bot takes an instance of its generation's player model, registers with lighting and receives an animator and projected shadow. A projectile with an authored model takes a pooled shape holder. Mounting the weapon starts loading both the primary and secondary projectile templates. If a shell appears during loading, the next snapshot with the template available attaches it to the same holder. The SingleCannon effects system supplies its own projectile shape. A projectile without a model uses the plain ball. Field items and deployed walls take an item holder and acquire their model when it loads. Each entity keeps its view until its id disappears from the snapshot.
 - **View pools** ([pools.md](../engine/pools.md#rules), T-384). The projectile, shape and item views come from three pools the
   driver builds at `create`, each sized (and `maxRetained`) at the original's in-flight peak: items `fieldItems.maxItems`
   (`$Game::MaxItems`, `script:base/server/game.cs:6`), projectiles the largest `numProjectiles` of the content's weapons

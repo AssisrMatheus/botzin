@@ -62,6 +62,9 @@ fn projectile_pose(projectile: &ProjectileState) -> Pose {
     reason = "fade times are far below 2^24 ms, so the conversion to f32 is exact"
 )]
 fn opacity(content: &ContentPack, bot: &BotState, now_ms: u32) -> f32 {
+    if let Some(fade) = bot.engineering_fade {
+        return crate::engineering::opacity(fade, now_ms);
+    }
     let fade = content.ruleset.respawn.fade_in_ms;
 
     match bot.fade_until_ms {
@@ -118,11 +121,10 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
         });
     }
     // An exploded shell is hidden (`Projectile::explode` sets `mHidden`) until its delete event.
-    for current in view
-        .curr
-        .projectiles
-        .iter()
-        .filter(|candidate| candidate.exploded_at_ms.is_none())
+    for current in
+        view.curr.projectiles.iter().filter(|candidate| {
+            candidate.exploded_at_ms.is_none() && candidate.spawned_at_ms <= now_ms
+        })
     {
         let before = view
             .prev
@@ -187,7 +189,47 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             body_blend: 1.0,
         });
     }
+    append_walls(view, &mut out);
     out
+}
+
+/// Adds the persistent wall instances using the source weapon as their content key.
+fn append_walls(view: &View<'_>, out: &mut Vec<EntityView>) {
+    for wall in &view.curr.walls {
+        let Some((key, _)) = view
+            .content
+            .weapons
+            .iter()
+            .find(|(_, def)| def.item_id == wall.item_id)
+        else {
+            continue;
+        };
+        let pose = Pose {
+            position: wall.position,
+            yaw: wall.yaw,
+            pitch: 0.0,
+        };
+        out.push(EntityView {
+            id: wall.id,
+            kind: EntityKind::StaticShape,
+            def_id: key.clone(),
+            prev: pose,
+            curr: pose,
+            corrected: false,
+            life: Life::Alive,
+            opacity: 1.0,
+            team: None,
+            mounted_weapon: None,
+            image_state: None,
+            health: 0.0,
+            max_health: 0.0,
+            name: String::new(),
+            body_sequence: None,
+            body_position: 0.0,
+            body_time_scale: 0.0,
+            body_blend: 1.0,
+        });
+    }
 }
 
 /// The camera target: the item `endTurn` spawned (until `nextTurn`), else the followed projectile once the hand-off
@@ -286,7 +328,8 @@ fn hud(view: &View<'_>) -> HudView {
                 score: owner.score,
                 kills: owner.kills,
                 name: owner.name_base.clone(),
-                num_players: u8::try_from(owner.bots.len()).unwrap_or(u8::MAX),
+                num_players: u8::try_from(crate::engineering::num_players(state, owner))
+                    .unwrap_or(u8::MAX),
                 order: state
                     .playing_order
                     .iter()

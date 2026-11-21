@@ -6,7 +6,9 @@
 //! the engine gives them (`disableEndTurn` false, `endTurnTime` none).
 
 use botzin_game_schema::common::Attributes;
-use botzin_game_schema::content::{AmmoDef, ArmorDef, BotDef, ImageDef, ProjectileDef, WeaponDef};
+use botzin_game_schema::content::{
+    AmmoDef, ArmorDef, BotDef, Engineering, ImageDef, ProjectileDef, ProjectileKind, WeaponDef,
+};
 
 use crate::Importer;
 use crate::block::{Block, Datablocks, inherited, parse};
@@ -104,8 +106,35 @@ fn register_item(imp: &Importer<'_>, class: &str) -> Result<ItemRow, ImportError
     )))
 }
 
+/// Weapon classes registered by the original shop, in registration order.
+pub(crate) fn weapon_classes(main: &str) -> Result<Vec<String>, ImportError> {
+    let scan = crate::script::Cursor::function(MAIN, main, "scanItems")?;
+    let mut classes = Vec::new();
+    for call in scan
+        .window()
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("registerItem("))
+    {
+        let args = split_args(call.trim_end_matches(';').trim_end_matches(')'));
+        if let [_, kind, class, ..] = args.as_slice()
+            && matches!(
+                kind.as_str(),
+                "$ItemType::Weapon" | "$ItemType::Engineering"
+            )
+        {
+            classes.push(class.clone());
+        }
+    }
+    Ok(classes)
+}
+
+/// Weapon script linked by the registered item class.
+pub(crate) fn weapon_path(class: &str) -> String {
+    format!("base/server/weapons/{}.cs", class.to_ascii_lowercase())
+}
+
 /// The datablocks of one script file.
-fn datablocks(imp: &Importer<'_>, path: &'static str) -> Result<Datablocks, ImportError> {
+fn datablocks(imp: &Importer<'_>, path: &str) -> Result<Datablocks, ImportError> {
     Ok(Datablocks::new(parse(path, imp.sources.text(path)?)?))
 }
 
@@ -231,7 +260,7 @@ fn vec3(found: &Found<Vec<f64>>) -> Result<[f32; 3], ImportError> {
 pub fn weapon(imp: &mut Importer<'_>, class: &str) -> Result<WeaponDef, ImportError> {
     let row = register_item(imp, class)?;
     let base = format!("/weapons/{class}");
-    if row.arg(1)? != "$ItemType::Weapon" {
+    if !matches!(row.arg(1)?, "$ItemType::Weapon" | "$ItemType::Engineering") {
         return Err(ImportError::Inconsistent(format!(
             "{class} is not a weapon item"
         )));
@@ -246,10 +275,43 @@ pub fn weapon(imp: &mut Importer<'_>, class: &str) -> Result<WeaponDef, ImportEr
     ] {
         imp.record(&format!("{base}/{pointer}"), found);
     }
-    let path: &'static str = script_path(class)?;
+    let script = weapon_path(class);
+    let path = script.as_str();
     let blocks = datablocks(imp, path)?;
     let image = blocks.find_by_field("ShapeBaseImageData", "Item", class)?;
-    let projectile = blocks.find("ProjectileData", &image.text("Projectile")?.value)?;
+    let engineering = if row.arg(1)? == "$ItemType::Engineering" {
+        Some(engineering_callback(imp, &base, path)?)
+    } else {
+        None
+    };
+    let deployed_shape = if engineering == Some(Engineering::Wall) {
+        let shape = blocks
+            .find("StaticShapeData", "EnergyWall")?
+            .text("shapeFile")?;
+        imp.record(&format!("{base}/deployedShape"), &shape);
+        Some(shape.value)
+    } else {
+        None
+    };
+    let deployed_faces = if let Some(shape) = &deployed_shape {
+        imp.facts.push(crate::Fact {
+            pointer: format!("{base}/deployedFaces"),
+            origin: crate::Origin::Shape(shape.clone()),
+        });
+        imp.sources
+            .deployed_faces
+            .get(shape)
+            .ok_or_else(|| ImportError::MissingSource(shape.clone()))?
+            .clone()
+    } else {
+        Vec::new()
+    };
+    let projectile = if engineering == Some(Engineering::Decoy) {
+        None
+    } else {
+        let class = format!("{}Data", image.text("projectileType")?.value);
+        Some(blocks.find(&class, &image.text("Projectile")?.value)?)
+    };
     let ammo_name = image.text("ammo")?;
 
     let disable_end_turn = image
@@ -260,8 +322,8 @@ pub fn weapon(imp: &mut Importer<'_>, class: &str) -> Result<WeaponDef, ImportEr
         imp.record(&format!("{base}/disableEndTurn"), found);
     }
     let end_turn_time = projectile
-        .field("endTurnTime")
-        .map(|_| projectile.number("endTurnTime"))
+        .filter(|block| block.field("endTurnTime").is_some())
+        .map(|block| block.number("endTurnTime"))
         .transpose()?;
     if let Some(found) = &end_turn_time {
         imp.record(&format!("{base}/endTurnTimeMs"), found);
@@ -272,21 +334,75 @@ pub fn weapon(imp: &mut Importer<'_>, class: &str) -> Result<WeaponDef, ImportEr
         payload: int(&payload)?,
         disable_end_turn: disable_end_turn.is_some_and(|f| flag(f.value)),
         end_turn_time_ms: end_turn_time.map(|f| int(&f)).transpose()?,
-        projectile: projectile_def(imp, &base, projectile)?,
+        engineering,
+        deployed_shape,
+        deployed_faces,
+        projectile: projectile
+            .map(|block| projectile_def(imp, &format!("{base}/projectile"), block))
+            .transpose()?
+            .unwrap_or_default(),
+        sub_projectile: projectile
+            .map(|block| sub_projectile(imp, &base, path, &blocks, block))
+            .transpose()?
+            .flatten(),
+
         image: image_def(imp, &base, image)?,
         ammo: ammo_def(imp, &base, class, path, &ammo_name.value)?,
     })
 }
 
-/// The weapon script of `class`: `base/server/weapons/<lower-case name>.cs`.
-fn script_path(class: &str) -> Result<&'static str, ImportError> {
-    match class {
-        "AssaultRifle" => Ok("base/server/weapons/assaultrifle.cs"),
-        "SingleCannon" => Ok("base/server/weapons/singlecannon.cs"),
-        other => Err(ImportError::Inconsistent(format!(
-            "no weapon script is loaded for {other}"
-        ))),
+/// Distinguishes the collision and direct-fire callbacks by their script calls.
+fn engineering_callback(
+    imp: &mut Importer<'_>,
+    base: &str,
+    path: &str,
+) -> Result<Engineering, ImportError> {
+    let text = imp.sources.text(path)?;
+    // The decoy also spawns teleport effects, so its creation call takes precedence.
+    for (anchor, kind) in [
+        ("createDecoy(", Engineering::Decoy),
+        ("spawnTeleportEffect(", Engineering::Teleport),
+        ("dataBlock = EnergyWall;", Engineering::Wall),
+    ] {
+        if let Some(line) = text.lines().position(|line| line.contains(anchor)) {
+            imp.record_line(&format!("{base}/engineering"), path, line + 1);
+            return Ok(kind);
+        }
     }
+    Err(ImportError::Inconsistent(format!(
+        "unknown engineering callback in {path}"
+    )))
+}
+
+/// Reads the projectile created by a scripted onExplode callback when one is present.
+fn sub_projectile(
+    imp: &mut Importer<'_>,
+    base: &str,
+    path: &str,
+    blocks: &Datablocks,
+    projectile: &Block,
+) -> Result<Option<ProjectileDef>, ImportError> {
+    let function = format!("{}::onExplode", projectile.label());
+    let text = imp.sources.text(path)?;
+    if !text.contains(&format!("function {function}(")) {
+        return Ok(None);
+    }
+    let callback = crate::script::Cursor::function(path, text, &function)?;
+    let Some((_, initializer)) = callback
+        .window()
+        .split_once("new Projectile() { dataBlock = ")
+    else {
+        return Ok(None);
+    };
+    let (name, _) = initializer.split_once(';').ok_or_else(|| {
+        ImportError::Inconsistent(format!("missing projectile datablock in {function}"))
+    })?;
+    projectile_def(
+        imp,
+        &format!("{base}/subProjectile"),
+        blocks.find("ProjectileData", name.trim())?,
+    )
+    .map(Some)
 }
 
 /// The `ProjectileData` fields.
@@ -297,7 +413,7 @@ fn projectile_def(
 ) -> Result<ProjectileDef, ImportError> {
     let mut number = |key: &str, pointer: &str| -> Result<Found<f64>, ImportError> {
         let found = block.number(key)?;
-        imp.record(&format!("{base}/projectile/{pointer}"), &found);
+        imp.record(&format!("{base}/{pointer}"), &found);
         Ok(found)
     };
     let direct = number("directDamage", "directDamage")?;
@@ -312,10 +428,35 @@ fn projectile_def(
     let friction = number("bounceFriction", "bounceFriction")?;
     let ballistic = number("isBallistic", "isBallistic")?;
     let gravity = number("gravityMod", "gravityMod")?;
-    let wind = number("windMod", "windMod")?;
+    let wind = if block.field("windMod").is_some() {
+        number("windMod", "windMod")?.value
+    } else {
+        // ProjectileData constructor: fldz at bin:0x4b453b, store to +0x358 at bin:0x4b4543.
+        imp.record_binary(&format!("{base}/windMod"), 0x004b_4543);
+        0.0
+    };
     let damage_type = block.text("damageType")?;
-    imp.record(&format!("{base}/projectile/damageType"), &damage_type);
+    imp.record(&format!("{base}/damageType"), &damage_type);
+    for field in ["name", "kind", "isControllable", "triggerExplosion"] {
+        let line = block.field(field).map_or(block.line, |field| field.line);
+        imp.record_line(&format!("{base}/{field}"), &block.path, line);
+    }
+    let script_flag = |field| {
+        block
+            .field(field)
+            .map(|_| block.number(field))
+            .transpose()
+            .map(|value| value.is_some_and(|found| flag(found.value)))
+    };
     Ok(ProjectileDef {
+        name: block.label(),
+        is_controllable: script_flag("isControllable")?,
+        trigger_explosion: script_flag("triggerExplosion")?,
+        kind: if block.class == "GuidedProjectileData" {
+            ProjectileKind::Guided
+        } else {
+            ProjectileKind::Standard
+        },
         direct_damage: to_f32(direct.value),
         radius_damage: to_f32(radius.value),
         damage_radius: to_f32(area.value),
@@ -329,7 +470,7 @@ fn projectile_def(
         bounce_friction: to_f32(friction.value),
         is_ballistic: flag(ballistic.value),
         gravity_mod: to_f32(gravity.value),
-        wind_mod: to_f32(wind.value),
+        wind_mod: to_f32(wind),
     })
 }
 
@@ -348,16 +489,92 @@ fn state_index(image: &Block, name: &str) -> Result<String, ImportError> {
         .ok_or_else(|| ImportError::Inconsistent(format!("image has no state `{name}`")))
 }
 
+/// Reads the original lateral offset callback of a volley; a direct image does not shoot a volley.
+fn muzzle_mod(imp: &Importer<'_>, image: &Block, direct: bool) -> Result<Found<f64>, ImportError> {
+    let callback = if direct {
+        Found {
+            value: "0".to_owned(),
+            path: image.path.clone(),
+            line: image.line,
+        }
+    } else {
+        image.text("muzzleModFunction")?
+    };
+    if callback.value == "0" {
+        Ok(callback.map(|_| 0.0))
+    } else {
+        crate::script::Cursor::function(
+            &image.path,
+            imp.sources.text(&image.path)?,
+            &callback.value,
+        )?
+        .after_all(&[
+            "%dir = %shotNum % 2 ? 1.0 : -1.0;",
+            "VectorScale(%right, %dir * ",
+        ])?
+        .number()
+    }
+}
+
 /// The `ShapeBaseImageData` fields the turn and charge read.
 fn image_def(imp: &mut Importer<'_>, base: &str, image: &Block) -> Result<ImageDef, ImportError> {
     let item_type = image.text("itemType")?;
     imp.record(&format!("{base}/image/itemType"), &item_type);
-    let projectiles = image.number("numProjectiles")?;
+    // A direct Fire callback has no volley fields (decoyproducer.cs).
+    let direct = image.field("Projectile").is_none();
+    let shot_number = |key| {
+        if direct {
+            Ok(Found {
+                value: 0.0,
+                path: image.path.clone(),
+                line: image.line,
+            })
+        } else {
+            image.number(key)
+        }
+    };
+    let projectiles = shot_number("numProjectiles")?;
     imp.record(&format!("{base}/image/numProjectiles"), &projectiles);
-    let interval = image.number("shotInterval")?;
+    let interval = shot_number("shotInterval")?;
     imp.record(&format!("{base}/image/shotIntervalMs"), &interval);
-    let power = image.number(&format!("statePowerRate[{}]", state_index(image, "Power")?))?;
+    let ready = state_index(image, "Ready")?;
+    let trigger = image.text(&format!("stateTransitionOnTriggerDown[{ready}]"))?;
+    let power = if matches!(trigger.value.as_str(), "StartFire" | "Fire") {
+        trigger.map(|_| 0.0)
+    } else {
+        image.number(&format!("statePowerRate[{}]", state_index(image, "Power")?))?
+    };
     imp.record(&format!("{base}/image/powerRate"), &power);
+    let shape = image.text("shapeFile")?;
+    let muzzle_point = imp
+        .sources
+        .image_muzzles
+        .get(&shape.value)
+        .copied()
+        .ok_or_else(|| ImportError::MissingSource(shape.value.clone()))?;
+    imp.facts.push(crate::Fact {
+        pointer: format!("{base}/image/muzzlePoint"),
+        origin: crate::Origin::Shape(shape.value),
+    });
+    let mount_point = image.number("mountPoint")?;
+    imp.record(&format!("{base}/image/mountPoint"), &mount_point);
+    let spread_pitch = shot_number("spreadPitch")?;
+    let spread_yaw = shot_number("spreadYaw")?;
+    let muzzle_offset = muzzle_mod(imp, image, direct)?;
+    for (key, found) in [
+        ("spreadPitch", &spread_pitch),
+        ("spreadYaw", &spread_yaw),
+        ("muzzleOffset", &muzzle_offset),
+    ] {
+        imp.record(&format!("{base}/image/{key}"), found);
+    }
+    if direct {
+        imp.record_line(
+            &format!("{base}/image/startFireMs"),
+            &image.path,
+            image.line,
+        );
+    }
     let mut timeout = |state: &str, pointer: &str| -> Result<u32, ImportError> {
         let found = image.number(&format!(
             "stateTimeoutValue[{}]",
@@ -371,10 +588,20 @@ fn image_def(imp: &mut Importer<'_>, base: &str, image: &Block) -> Result<ImageD
         num_projectiles: int(&projectiles)?,
         shot_interval_ms: int(&interval)?,
         power_rate: to_f32(power.value),
+        mount_point: int(&mount_point)?,
+        muzzle_point: Some(muzzle_point),
+        spread_pitch: to_f32(spread_pitch.value),
+        spread_yaw: to_f32(spread_yaw.value),
+        muzzle_offset: to_f32(muzzle_offset.value),
         activate_ms: timeout("Activate", "activateMs")?,
-        start_fire_ms: timeout("StartFire", "startFireMs")?,
+        start_fire_ms: if direct {
+            0
+        } else {
+            timeout("StartFire", "startFireMs")?
+        },
         fire_ms: timeout("Fire", "fireMs")?,
         reload_ms: timeout("Reload", "reloadMs")?,
+        dry_fire_ms: timeout("DryFire", "dryFireMs")?,
     })
 }
 
@@ -383,13 +610,17 @@ fn ammo_def(
     imp: &mut Importer<'_>,
     base: &str,
     class: &str,
-    path: &'static str,
+    path: &str,
     ammo: &str,
 ) -> Result<AmmoDef, ImportError> {
     let initial = imp.number(
         &format!("{base}/ammo/initial"),
-        imp.function(path, &format!("{class}::equipPlayer"))?
-            .after(&format!("setInventory({ammo}, "))?,
+        crate::script::Cursor::function(
+            path,
+            imp.sources.text(path)?,
+            &format!("{class}::equipPlayer"),
+        )?
+        .after(&format!("setInventory({ammo}, "))?,
     )?;
     let max = imp.number(
         &format!("{base}/ammo/max"),

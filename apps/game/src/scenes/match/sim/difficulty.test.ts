@@ -18,6 +18,7 @@ describe('parseDifficulty', () => {
     expect(missionTypeOf(parseDifficulty('novice'))).toBe(1);
     expect(missionTypeOf(parseDifficulty('advanced'))).toBe(2);
     expect(missionTypeOf(parseDifficulty('pro'))).toBe(3);
+    expect(missionTypeOf(parseDifficulty('g2'))).toBe(888);
   });
 
   test('names match without regard to case or surrounding space', () => {

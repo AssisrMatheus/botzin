@@ -130,7 +130,7 @@ pub fn apply_damage_double(
         double_damage,
         target_ht_mod: modifier(content, state, target.client_id, |attributes| attributes.ht),
         shield: Shield::None,
-        decoy: false,
+        decoy: target.decoy_source.is_some(),
     };
     let Some(amount) = armour_step(amount, target.life != Life::Alive, armour) else {
         return Ok(());
