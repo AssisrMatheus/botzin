@@ -212,15 +212,19 @@ if (import.meta.main) {
   );
 
   const ground = shadowRatios(
-    GROUND_POSES.map((pose) => [frame(onDir, pose), frame(offDir, pose)] as const)
+    GROUND_POSES.map(
+      (pose) => [frame(onDir, pose), frame(offDir, pose)] as const
+    )
   );
 
+  // T-450 final validator: the owner's cap (clouds never shade the whole map: about half at most, and a patch keeps at
+  // least 45 % of the sun), not only "some shadow, not all": shadowed share at most 0.55, the darkest 5 % at least 0.45.
   check(
     'shadow',
     ground.p5 <= 0.85 &&
-      ground.p5 >= 0.3 &&
+      ground.p5 >= 0.45 &&
       ground.shadowed > 0.02 &&
-      ground.shadowed < 0.98,
+      ground.shadowed <= 0.55,
     `ground luma on/off over ${String(GROUND_POSES.length)} patches p5 ${ground.p5.toFixed(3)}, shadowed share ${ground.shadowed.toFixed(3)}`
   );
 

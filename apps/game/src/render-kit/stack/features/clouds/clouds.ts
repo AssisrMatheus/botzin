@@ -54,7 +54,8 @@ import {
 import {
   type CloudsParams,
   cloudsTuning,
-  groundShadowEdge,
+  groundShadowBand,
+  type GroundShadowBand,
   mapCoverage,
   TILE_METRES
 } from './clouds-params.ts';
@@ -224,6 +225,7 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
   let shRuns = 0;
   const toSun = new Vector3();
   const size = new Vector2();
+  const shadowBand: GroundShadowBand = { lower: 2, upper: 2.001 };
   const drift: Drift = { angle: 0, speed: 0 };
   const target: Drift = { angle: 0, speed: 0 };
   const offset = [0, 0];
@@ -316,12 +318,8 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     u.ambUp.value.set(...ambient.up);
     // T-460 fix: the side and down ambient take the horizon's hue (time-of-day-weather.md 2.3), so at a low sun the
     // bases warm with the horizon; exactly the mission's at its own sun (the hue is 1 there).
-    u.ambSide.value
-      .set(...ambient.side)
-      .multiply(hueVector.set(...horizonHue));
-    u.ambDown.value
-      .set(...ambient.down)
-      .multiply(hueVector.set(...horizonHue));
+    u.ambSide.value.set(...ambient.side).multiply(hueVector.set(...horizonHue));
+    u.ambDown.value.set(...ambient.down).multiply(hueVector.set(...horizonHue));
   };
 
   /** Re-bakes when the sun or a shape lever changed; re-renders every cube face after. */
@@ -369,8 +367,10 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
     u.g1.value = cloudsTuning.phaseG1;
     u.phaseMix.value = cloudsTuning.phaseMix;
     u.shadowStrength.value = cloudsTuning.shadowStrength;
-    u.shadowEdge.value = groundShadowEdge(bakedCoverage, cloudsTuning);
-    u.shadowSoftness.value = cloudsTuning.shadowSoftness;
+    // The band from the bake's own density spread (`groundShadowBand`): its centre and half-width.
+    groundShadowBand(bakedCoverage, cloudsTuning, shadowBand);
+    setIfChanged(u.shadowEdge, (shadowBand.lower + shadowBand.upper) / 2);
+    setIfChanged(u.shadowSoftness, (shadowBand.upper - shadowBand.lower) / 2);
     u.sigma.value = cloudsTuning.density * 0.01;
     u.skyAffect.value = cloudsTuning.skyAffect;
     u.steps.value =
@@ -505,7 +505,10 @@ export const createClouds = (context: CloudsContext, params: CloudsParams) => {
           (Math.sin(drift.angle) * drift.speed * dt) / TILE_METRES,
         1
       );
-      u.wind.value.set(offset[0], offset[1]);
+      // The maps are read at `xz / tile + wind`, so a feature at map point `c` stands at `(c - wind) x tile`: the sampled
+      // offset is the drift's negative, so clouds and their ground shadows move with the wind (T-450 final validator:
+      // with `+offset` they moved upwind, measured by `modern-match.ts --mode drift`).
+      u.wind.value.set(-offset[0], -offset[1]);
 
       twoPhaseInto(state.seconds, cloudsTuning.evolvePeriod, phases);
 

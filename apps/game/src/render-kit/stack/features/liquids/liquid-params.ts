@@ -228,6 +228,10 @@ export const liquidLevers = defineLevers(
       cite: 'JONSWAP fetch in metres (horvath); a river is fetch-limited; rebuilds h0',
       number: [20000, 100, 500000, 100]
     },
+    foamBrightness: {
+      cite: "foam's energy over a white Lambert surface under the same light (sea foam scatters more than a matte white; T-450 final validator fix: at 1 the shore foam read as the sand it covers); look value",
+      number: [1.6, 0.5, 4, 0.05]
+    },
     foamCore: {
       cite: 'field offset above foamEdge where the brighter inner tone starts; cartoon two-tone look (owner 2026-11-10)',
       number: [0.15, 0, 0.5, 0.01]
@@ -272,9 +276,9 @@ export const liquidLevers = defineLevers(
       cite: 'multiplier on the FFT vertex height (Decision 7); 1 is the spectrum as built',
       number: [1, 0, 3, 0.01]
     },
-    lavaCrust: {
-      cite: 'lava: share of the surface covered by dark crust plates (the baked cell pattern, T-461 look value)',
-      number: [0.55, 0, 1, 0.01]
+    lavaCrack: {
+      cite: 'lava: width in metres of the glowing cracks between the crust plates (owner, T-450 final validator: thin bright cracks); look value',
+      number: [0.25, 0.02, 2, 0.01]
     },
     lavaFlow: {
       cite: 'lava: drift of the crust in metres per second along the flow (slow, T-461 look value)',
@@ -285,8 +289,8 @@ export const liquidLevers = defineLevers(
       number: [2.5, 0, 10, 0.05]
     },
     lavaScale: {
-      cite: 'lava: metres per tile of the crust pattern (8 cells a tile: plates of about 5 m at 40, read at world_4 scale; T-461 look fix, was 8 m: a fine net)',
-      number: [40, 4, 200, 1]
+      cite: 'lava: metres across a crust plate (owner, T-450 final validator: large irregular plates of several metres; was 40 m a tile of the baked cell pattern, which read as a net); look value',
+      number: [6, 1, 40, 0.1]
     },
     lowSlope: {
       cite: 'Low: slope amplitude of the four analytic wave trains that animate its normal (water.md section 12, the cheap path)',

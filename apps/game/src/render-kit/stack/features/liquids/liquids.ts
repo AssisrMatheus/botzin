@@ -108,7 +108,7 @@ export const buildBedDepth = (surface: LiquidSurface) => {
 
 /**
  * Whether a block's Modern hook reads the FFT cascades and the ripple field: water always, acid when the level draws
- * acid and lava with the Modern model; lava never (its hook reads only the foam pattern, `lavaHook`).
+ * acid and lava with the Modern model; lava never (its plates are procedural, `lavaHook`).
  */
 // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
 export const surfaceReadsWaves = (
@@ -128,7 +128,7 @@ const createInstance = (
   surfaces: readonly LiquidSurface[]
 ) => {
   const { camera, inputs, renderer, sun } = context;
-  // T-461 fix: the FFT cascades and the ripple field feed only the water and acid hooks (lava reads the foam pattern),
+  // T-461 fix: the FFT cascades and the ripple field feed only the water and acid hooks (lava reads neither),
   // so a map whose blocks are all lava (world_4) builds and runs neither: its 0.4 ms of water compute was spent for
   // nothing.
   const waves = surfaces.some((surface) => surfaceReadsWaves(surface, plan));
@@ -213,6 +213,7 @@ const createInstance = (
     setIfChanged(u.acidViscosity, tuning.acidViscosity);
     setIfChanged(u.causticDepth, tuning.causticDepth);
     setIfChanged(u.causticStrength, tuning.causticStrength);
+    setIfChanged(u.foamBrightness, tuning.foamBrightness);
     setIfChanged(u.foamCore, tuning.foamCore);
     setIfChanged(u.foamEdge, tuning.foamEdge);
     setIfChanged(u.foamScale, tuning.foamScale);
@@ -221,7 +222,7 @@ const createInstance = (
     setIfChanged(u.foamShoreSpacing, tuning.foamShoreSpacing);
     setIfChanged(u.foamStrength, tuning.foamStrength);
     setIfChanged(u.heightScale, tuning.heightScale);
-    setIfChanged(u.lavaCrust, tuning.lavaCrust);
+    setIfChanged(u.lavaCrack, tuning.lavaCrack);
     setIfChanged(u.lavaFlow, tuning.lavaFlow);
     setIfChanged(u.lavaGlow, tuning.lavaGlow);
     setIfChanged(u.lavaScale, tuning.lavaScale);
@@ -239,6 +240,7 @@ const createInstance = (
       .set(sun.color.r, sun.color.g, sun.color.b)
       .multiplyScalar(sun.intensity);
     u.ambient.value.copy(u.sunColour.value).multiplyScalar(0.25);
+    setIfChanged(u.sunIntensity, Math.max(sun.intensity, 1e-3));
     u.sky.value
       .set(0.45, 0.6, 0.85)
       .lerp(u.sunColour.value, 0.25)
@@ -359,12 +361,8 @@ const createInstance = (
       parts.filter((part) => part.bed !== undefined).length,
     /** Adds a ripple stamp (scene axes, metres); `false` without ripples or when the frame's stamps are full. */
     stamp: (x: number, z: number, radius: number, strength: number) =>
-      ripples?.addStamp(
-        x,
-        z,
-        radius,
-        strength * liquidTuning.rippleStrength
-      ) ?? false
+      ripples?.addStamp(x, z, radius, strength * liquidTuning.rippleStrength) ??
+      false
   };
 };
 

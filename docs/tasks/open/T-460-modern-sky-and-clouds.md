@@ -205,3 +205,46 @@ every run on port 4372, adapter nvidia/ampere, muted.
 - Merged-tree smoke: `modern-sky-check` Low 4/4 (`p-low*`, dusk R/B 1.663 vs 0.949) and Ultra 4/4 (`p-u-*`, cover
   0.568, shadow share 0.641, horizon 4.1 LSB, dusk R/B 1.561 vs 0.936), every run `PASS modern summary` with its
   console check.
+
+### Final-validator fix wave, agent 2 (re-architect, 2026-11-21)
+
+Tree `work/wt/modern-fix-b` (`modern/fix-b` at `e7595332`), real GPU (nvidia/ampere), port 4372. Evidence under
+`work/t-450/fix-b/`.
+
+- **Page errors after Clouds level changes: FIXED.** Reproduced first with the new `modern-match.ts --mode cycle`
+  (Clouds classic..ultra..classic twice, settled and fast, plus six reset-and-rebuild mixes, at noon and dusk) on the
+  base `modern-sky.ts`: world_1 `Sky: instance is disposed` (`cycle-before2.log`). Causes: (1) `measureHorizon` and
+  `measureAnchor` read `sky.baker` after an `await`; the library throws on any `baker` read once disposed. Every
+  post-await read now checks the life record, and `frame` returns once disposed. (2) The iceland `TransmittanceLUT`
+  "Async render pipeline creation failed ... 'format' ... undefined" is the same teardown inside a table's
+  `compileAsync` (the texture freed before r187 built its pipeline): `dispose` now frees the library sky only once
+  that compile settles. After: `cycle-after.log` 4/4, 0 console problems on world_1 and iceland. The TransmittanceLUT
+  error did not reproduce in my runs; its fix rests on the code path (`HYPOTHESIS` that it was the validator's cause).
+- **No ground cloud shadow at Clouds low and medium: FIXED.** Not a level difference: the mask is one node at every
+  level; the band `1 - share / coverage` assumed densities spread evenly over 0..1, while the bake's at the default
+  coverage 0.5 stop near 0.6 (90 % under 0.23), so 0.9 % of the map was shaded (the validator's high/ultra runs used
+  coverage 0.75). `groundShadowBand` now reads the band from the bake's own density spread (64² `cloudColumn` table
+  per coverage), and each wind phase is thresholded before blending. `shadowSoftness` is now the rim's share of a
+  patch (0.5). Unit test measures the share on the bake twin at every coverage (fails on the old band: 0.009 at 0.5).
+- **Drift: PROVEN, and a sign defect FIXED.** New `modern-match.ts --mode drift` (on/off ground ratio from
+  `feature:sky`'s new `groundWide` pose, two frames 3 s apart vs the integrated scroll). Before: the patches moved at
+  the wind's speed but exactly upwind (`drift3.log`: mask -47.9,+28.0 blocks vs scroll +48.0,-27.7; upwind miss 0.34).
+  Every cloud read is `xz / tile + wind`, so the uniform now takes the offset's negative: sky clouds, cirrus, slab and
+  ground shadow all move with the wind. After (`drift4.log`): miss 0.28 to 0.40 blocks of 55 at low..ultra, rate
+  40.0 m/s = 4 x 10, cos 1.000; masks at medium/high/ultra correlate 0.999-1.000 with low's (same mask). Frames:
+  `drift4/drift/feature-sky/low.a.png`, `low.b.png` (viewed). The mask-equality clause was then changed from a share
+  bound to a shape bound (one 800 m view is no share sample; the cap stays in `modern-sky-check.ts`, tightened to
+  shadowed <= 0.55 and p5 >= 0.45); that clause is not yet re-run (final runs below).
+- **world_4 hatching at Clouds medium: FIXED.** The medium march's per-pixel interleaved-gradient jitter drew fine
+  horizontal hatching through the all-medium upscale; samples now sit at their step's middle. Same cloud state A/B,
+  `w4-jitter-ab.png` (top IGN, bottom fix; viewed).
+- **Final runs on the formatted tree (2026-11-21):** `cycleF` 4/4 (world_1, iceland: 24 level changes and 12
+  reset-and-rebuild mixes each, 0 page errors); `driftF2` 13/13 (the mask pass now runs first, before any wind, at one
+  scroll offset and coverage 1: every level's mask, spread 0.11-0.12, correlates 1.000 with low's; drift miss 0.2-0.7
+  blocks of 56); T-460 oracles 4 and 5 (`sky-*`): low and medium 4/4 (shadowed share 0.238, p5 0.750 under the
+  tightened bounds; dusk R/B 1.871 vs 0.937), high and ultra `--tone modern` 4/4 (cover 0.578, shadowed share 0.311,
+  horizon within 5.5 LSB, dusk R/B 1.799 vs 1.077). world_1 overview at Clouds low/medium/ultra:
+  `w1-cloud-shadows.png` (viewed; the pose looks through a sign, the patches read only as darker ground, alike at the
+  three levels). Unit suites: `src/render-kit/stack` 443 pass, `src/scenes/match` 1212 pass, graphics-presets 31 pass;
+  doc-links PASS 0 broken. **Unverified:** the TransmittanceLUT error never reproduced here (fix by code path); the
+  clouds' drift in a real match (the gameplay wind's sign was taken from the particles' `windDirection x windSpeed`).

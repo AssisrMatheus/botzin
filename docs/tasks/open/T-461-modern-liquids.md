@@ -191,3 +191,34 @@ Worktree `work/wt/modern-fix-b`; evidence `work/t-450/fix-b/`, port 4372, adapte
   the sun glint path is kept. Swamp at all-`ultra`: `work/t-450/fix-b/q-max-sheet.png`.
 - Merged-tree smoke (port 4372, nvidia/ampere): liquids oracle `q-liq` 11/11 (medium shore 3.7 %, ultra 5.0 %, foam
   off 0, caustics 1.10), 0 console errors; swamp and world_1 all-`ultra` `q-max` 6/6, 0 console errors.
+
+### Final-validator fix wave, agent 2 (re-architect, 2026-11-21)
+
+Tree `work/wt/modern-fix-b`, real GPU, port 4372, evidence `work/t-450/fix-b/`.
+
+- **Shore foam 0 % at medium to ultra: FIXED.** Reproduced: `liq1` foam.shore 0 at every level; with the shore levers
+  opened wide (`liqp2`, levers inside the mix: `--levers` is reset by `--mixes`) the band drew grey, not white. Causes:
+  (1) T-467's foam light `/ pi` fits only the real-time sun (intensity pi); under the baked model (intensity 1, the
+  feature's default Shadow `classic`) the foam got a third of a white surface; (2) the foam was mixed in before the
+  surface's shore fade-in and faded out with the water at the waterline. Now: light over the sun's own intensity
+  (`u.sunIntensity`), times `foamBrightness` 1.6 (new lever), capped hue-preserving at 0.95 (never clips); the foam is
+  composited after the shore fade with its own fade over a tenth of it. Band width unchanged. `liq2`: oracle 11/11,
+  shore foam 2.27 / 2.89 / 2.80 % at medium / high / ultra, off 0, 0 console errors. Frame `liq2-sheet.png` (viewed:
+  a thin soft white line at the waterline). All-classic shore and pools frames match the validator's base-tree `t461`
+  classic frames except the wading bot's walk pose (`shore-classic-diff.png`).
+- **world_4 lava reads as a net: FIXED (look; owner's eye pending).** The baked foam pattern drew two wall networks,
+  one at twice the other's frequency. Now a procedural Voronoi crust: plates `lavaScale` 6 m with a bent domain, cracks
+  `lavaCrack` 0.25 m (renamed from `lavaCrust`), orange rim and yellow core, emissive only in the cracks, crust a fixed
+  dark red-brown; cracks thinner than a pixel fade to their mean coverage (no net at distance). A first version with
+  chained `select` nodes picked the nearest cell wrongly on the GPU (wedges and solid yellow areas; the CPU replica of
+  the same sums was clean, `edge-cpu.png`): rewritten as a `Fn` with `toVar`/`If`. Opacity six times the Classic
+  coverage (three let the sand show through in wedges). Frames viewed: `lava-crop3.png` (feature pool),
+  `w4lava-sheet.png` (world_4 liquid, overview, fx at ultra), `w4lv-sheet.png` (glow 2.5 / 0 / no bloom).
+- **Open, not mine:** at all-ultra the world_4 crust reads orange-red. Bisected with a black crust colour
+  (`w4bis`): Liquid `ultra` alone (61, 29, 0) (the Classic fog), plus Volumetrics `ultra` (120, 33, 0); every other
+  setting adds under 8. The fog volume's orange in-scatter over world_4's dense fog veils the crust as it does the
+  ground; Volumetrics belongs to agent 1.
+- **Final run (2026-11-21, `liqF`, formatted tree):** 11/11; shore foam 2.57 / 2.69 / 2.74 % at medium / high / ultra,
+  foam off 0, lava pool luma 80 (was 170: the crust is now opaque and dark), 0 console errors. **Unverified:** the
+  foam's look under the real-time model at swamp all-`ultra` beyond the `fx` frames (`swamp-fx5.png`: a thin white line
+  at the waterline); the owner's eye on the lava.

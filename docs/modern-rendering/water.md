@@ -1349,6 +1349,17 @@ refraction read as foam with the threshold out of reach), and probes caustics on
 saturated blue-green: the `liquids` defaults are now absorption 0.45 / 0.14 / 0.08 per metre and scatter `#0e4650`
 (were 0.45 / 0.09 / 0.06 and `#1d5a52`, the plan's values in the lever block above).
 
+**Shore foam after the final validator (2026-11-21, `work/t-450/fix-b/liq2/`).** The shore foam had gone (0 % at
+medium, high and ultra against the oracle's 2 %) for two reasons. (1) T-467 lit the foam as a Lambert surface over pi,
+which fits only the real-time sun (intensity pi); under the baked model (intensity 1) the foam got a third of a white
+surface's light and read grey, within a few levels of the sand it covers. Its light is now the sun's irradiance plus
+the ambient over the sun's own intensity, times `foamBrightness` (1.6: sea foam scatters more than a matte white),
+capped by its largest channel at 0.95 so it never clips; the ambient keeps it visible in shade. (2) The surface fades
+in from the plain bed over `shoreFade` of water thickness, and the foam, mixed in before that fade, faded out at the
+waterline with it: the foam now goes on after the fade, with its own over a tenth of that thickness. The band's width
+is unchanged (`foamShallowDepth`, `foamShoreBand`): a thin soft white line at the waterline (shore foam 2.3, 2.9 and
+2.8 % at medium, high and ultra; foam off 0).
+
 ### Caustics as built (T-461)
 
 Ultra lights the bed seen through the water with the **area-ratio gain** (`wallace-caustics`): for the bed point along
@@ -1370,14 +1381,20 @@ a Modern look choice. From `low` both take the Modern model when `liquids.acidLa
 - **acid**: the water model with its waves slowed and flattened (`acidViscosity`), a murky per-metre extinction
   tinted green (`acidAbsorption`, `acidTint`) and a faint emissive glow of that tint (`acidGlow`, the hook the local
   lights read);
-- **lava**: its own surface, no waves: dark crust plates from the baked cell pattern (`lavaCrust`) drifting slowly
-  along the flow (`lavaFlow`), with emissive molten cracks between them (`lavaGlow`, the emissive output bloom reads).
-  Wave-B fixes: the pattern is laid in world units (`lavaScale`, 40 m a tile: plates of about 5 m; at 8 m world_4's
-  lava read as a fine net); the melt is the Classic surface textures alone (`LiquidClassicNodes.surface`: without the
-  specular and environment passes, whose white highlights glowed as blue-white specks); the lava is opaque inside its
-  shore edge (three times the Classic coverage, clamped); and the Classic haze blends in the encoded domain as the
-  original's pass 6 does (in linear light world_4's dense fog lifted the crust to orange). Under the Modern fog the
-  plates still take the fog's orange in-scatter, as the ground beside them does.
+- **lava**: its own surface, no waves. T-450 final validator rewrite (owner: "dark crust plates separated by glowing
+  cracks: large irregular plates of several metres, thin bright orange-yellow cracks, slow flow, crust dark red-brown
+  and not emissive, cracks emissive and blooming, no fine mesh pattern at any distance"): the plates are a Voronoi
+  field `lavaScale` (6) metres a plate with its domain bent a little so the edges wander (`plateField`, Quilez's border
+  distance, a WGSL function with mutable variables), drifting `lavaFlow` metres a second; a crack is the band `lavaCrack`
+  (0.25) metres wide along the plates' edges, orange at its rim and yellow at its core, the only emissive part
+  (`lavaGlow`). It is filtered by its pixel footprint: where a crack is thinner than a pixel it fades to its mean
+  coverage (two units of edge per unit area of a unit-density Voronoi field), so a far lava field reads as a dim even
+  glow. The crust is a fixed dark red-brown, each plate a little apart. The baked foam pattern it read before drew two
+  wall networks, one at twice the other's frequency: the net at every scale. The lava is opaque inside its shore edge
+  (six times the Classic coverage, clamped: three let the ground show through in wedges), and the Classic haze blends
+  in the encoded domain as the original's pass 6 does. Under Volumetrics `ultra` world_4's fog volume adds its orange
+  in-scatter over the crust as over the ground beside it (about +60 on red at the sink's `liquid` pose; the crust alone
+  reads (61, 29, 0) there with a black crust colour and the Classic fog only).
 
 **The Nyquist row and column carry no energy** (`initialSpectrum`). The evolution packs two real fields into each
 complex transform (`h + i dDx/dz`, `Dx + i Dz`, the slopes, the Jacobian terms), which holds only where the spectrum

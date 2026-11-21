@@ -18,7 +18,9 @@ import {
   float,
   floor,
   Fn,
+  fract,
   fwidth,
+  If,
   int,
   ivec2,
   length,
@@ -78,6 +80,7 @@ export const createLiquidUniforms = () => ({
   ambient: uniform(new Vector3(0.3, 0.32, 0.35)),
   causticDepth: uniform(6),
   causticStrength: uniform(0.8),
+  foamBrightness: uniform(1.6),
   foamCore: uniform(0.15),
   foamEdge: uniform(0.5),
   foamScale: uniform(6),
@@ -86,10 +89,10 @@ export const createLiquidUniforms = () => ({
   foamShoreSpacing: uniform(0.6),
   foamStrength: uniform(1),
   heightScale: uniform(1),
-  lavaCrust: uniform(0.55),
+  lavaCrack: uniform(0.25),
   lavaFlow: uniform(0.25),
   lavaGlow: uniform(2.5),
-  lavaScale: uniform(40),
+  lavaScale: uniform(6),
   lowSlope: uniform(0.06),
   phaseG: uniform(0.5),
   refractionScale: uniform(0.005),
@@ -102,6 +105,7 @@ export const createLiquidUniforms = () => ({
   sunColour: uniform(new Vector3(1, 1, 1)),
   /** Toward the sun, scene axes. */
   sunDirection: uniform(new Vector3(0.3, 0.8, 0.2)),
+  sunIntensity: uniform(1),
   time: uniform(0),
   windCos: uniform(1),
   windSin: uniform(0)
@@ -484,6 +488,10 @@ export const createSurfaceHook = (
         .add(sky.mul(fresnel))
         .add(glint);
 
+      // The foam's colour and coverage, composited after the shore fade-in (below); none: no coverage.
+      let foamColour: Node<'vec3'> = vec3(0, 0, 0);
+      let foamShape: Node<'float'> = float(0);
+
       if (plan.foam !== 'none') {
         // The cartoon two-tone foam (owner 2026-11-10; water.md "Foam look and pattern").
         const at = xz.div(u.foamScale);
@@ -562,20 +570,22 @@ export const createSurfaceHook = (
           .min(1)
           .mul(opacity);
         const core = softstep(u.foamEdge.add(u.foamCore), field, 0.08);
-        // T-467: foam is a Lambert surface like the ground beside it: the sun's irradiance (`u.sunColour` is the light's
-        // colour times intensity pi) times N.L, over pi. It took the full sun through a hard step and no 1/pi, so it
-        // drew about 3 times too bright, and 6 times the ground under swamp's 10-degree sun: a clipped white sheet once
-        // the Modern look raised the sun (reference-frame.md "Look calibration"). The two tones stay the colours below.
+        // T-467: foam is a Lambert surface like the ground beside it: the sun's irradiance times N.L plus the ambient. T-450
+        // final validator fix: over the sun's own intensity, not over pi. The real-time sun's intensity is pi (a white
+        // Lambert surface then shows the mission's colour), the baked model's is 1, so the T-467 `/ pi` left the foam at a
+        // third of a white surface under the baked model: grey, and within a few levels of the sand it covers (shore foam
+        // 0 % at medium to ultra). `foamBrightness` is its energy over a white surface (sea foam's bubbles scatter more
+        // than a matte white), capped by its largest channel at 0.95 so it reads near white in the sun and never clips;
+        // in shade the ambient term keeps it visible.
         const light = u.ambient
           .add(u.sunColour.mul(max(dot(normal, u.sunDirection), 0)))
-          .div(Math.PI);
-        const foam = mix(
-          vec3(0.6, 0.7, 0.74),
-          vec3(0.96, 0.97, 0.98),
-          core
-        ).mul(light);
+          .div(u.sunIntensity);
+        const lit = mix(vec3(0.6, 0.7, 0.74), vec3(0.96, 0.97, 0.98), core)
+          .mul(light)
+          .mul(u.foamBrightness);
 
-        surfaceColour = mix(surfaceColour, foam, shape);
+        foamColour = lit.div(max(max(lit.x, max(lit.y, lit.z)).div(0.95), 1));
+        foamShape = shape;
       }
 
       if (acid)
@@ -585,7 +595,21 @@ export const createSurfaceHook = (
 
       const fogged = mix(surfaceColour, classic.fogLinear, classic.haze);
       const plain = viewportSharedTexture(screenUV).rgb;
-      const out = mix(plain, fogged, clamp(thickness.div(u.shoreFade), 0, 1));
+      const surface = mix(
+        plain,
+        fogged,
+        clamp(thickness.div(u.shoreFade), 0, 1)
+      );
+      // T-450 final validator fix: the foam goes on after the surface's shore fade-in. Mixed in before it, the foam at the
+      // waterline, where the shore foam is, faded out with the water to the plain bed: shore foam 0 %. It keeps a fade of
+      // its own over a tenth of the water's, so it still meets the shore without a hard line.
+      const out = mix(
+        surface,
+        mix(foamColour, classic.fogLinear, classic.haze),
+        foamShape.mul(
+          clamp(thickness.div(u.shoreFade.mul(0.1).max(1e-3)), 0, 1)
+        )
+      );
 
       return mix(
         vec4(classic.premultiplied, classic.coverage),
@@ -600,6 +624,68 @@ export const createSurfaceHook = (
 /** The length of a 2-vector node. */
 const length2 = (v: Node<'vec2'>) => length(v);
 
+/** A plate cell's point in [0, 1)² (the sin-dot hash; the lava's cell indices stay small enough for f32). */
+const cellHash = (cell: Node<'vec2'>) =>
+  fract(
+    sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)))).mul(
+      43758.5453
+    )
+  );
+
+/**
+ * The lava's crust plates: a Voronoi field in plate units (one plate a unit), the distance to the nearest plate edge
+ * (Quilez's border distance: the nearest cell point, then each neighbour's bisector) in `x` and the plate's own hash in
+ * `y`. Mutable variables and branches, as a WGSL function: a chain of `select` nodes picked the nearest point wrongly
+ * on the GPU (wedge-shaped plates and solid crack areas, T-450 final validator), where the same sums on the CPU did not.
+ */
+const plateField = Fn(([p]: [Node<'vec2'>]) => {
+  const cell = floor(p).toVar();
+  const local = fract(p).toVar();
+  const best = float(8).toVar();
+  const nearest = vec2(0, 0).toVar();
+  const nearestCell = vec2(0, 0).toVar();
+
+  for (let j = -1; j <= 1; j += 1) {
+    for (let i = -1; i <= 1; i += 1) {
+      const offset = vec2(i, j);
+      const toPoint = offset
+        .add(cellHash(cell.add(offset)))
+        .sub(local)
+        .toVar();
+      const distance = dot(toPoint, toPoint);
+
+      If(distance.lessThan(best), () => {
+        best.assign(distance);
+        nearest.assign(toPoint);
+        nearestCell.assign(offset);
+      });
+    }
+  }
+
+  const edge = float(8).toVar();
+
+  for (let j = -1; j <= 1; j += 1) {
+    for (let i = -1; i <= 1; i += 1) {
+      const offset = nearestCell.add(vec2(i, j));
+      const toPoint = offset.add(cellHash(cell.add(offset))).sub(local);
+      const between = toPoint.sub(nearest).toVar();
+      const apart = dot(between, between);
+
+      // The nearest point itself has no bisector (a zero vector does not normalize).
+      If(apart.greaterThan(1e-6), () => {
+        edge.assign(
+          min(
+            edge,
+            dot(nearest.add(toPoint).mul(0.5), between.div(sqrt(apart)))
+          )
+        );
+      });
+    }
+  }
+
+  return vec2(edge, cellHash(cell.add(nearestCell)).x);
+});
+
 /**
  * Lava (world_4): slow crust plates over molten cracks from the baked cell pattern, drifting along the wind, the Classic
  * colour as the melt, the cracks an emissive output (bloom and the local lights read the MRT `emissive`); no sky reflection (T-459)
@@ -610,48 +696,68 @@ const lavaHook = (
   context: SurfaceContext,
   waveFrame: (xz: Node<'vec2'>) => Node<'vec2'>
 ): LiquidHook => {
-  const { pattern, u } = context;
-  /** The crust and crack fields at the fragment. */
+  const { u } = context;
+  /**
+   * The crust and crack fields at the fragment (T-450 final validator fix, owner: "dark crust plates separated by
+   * glowing cracks: large irregular plates (several metres) with thin bright orange-yellow cracks, slow flow, no fine
+   * mesh pattern at any distance"). The plates are a Voronoi field `lavaScale` metres a plate, its domain bent a little
+   * so the edges wander, drifting `lavaFlow` metres a second; a crack is the band `lavaCrack` metres wide along the
+   * plates' edges. It is filtered by its pixel footprint: where a crack is thinner than a pixel it fades to its mean
+   * coverage (a Voronoi field of unit density has 2 units of edge per unit area), so a far lava field reads as a dim
+   * even glow instead of a bright net. The baked foam pattern drew two overlaid wall networks, one at twice the other's
+   * frequency: a net at every scale.
+   */
   const fields = () => {
-    // T-461 look fix: the pattern in world units (`lavaScale` metres a tile), so the plates read as plates at the
-    // map's scale; at 8 m a tile world_4's lava read as a fine bright net.
-    const p = waveFrame(positionWorld.xz)
-      .div(u.lavaScale)
-      .sub(vec2(u.time.mul(u.lavaFlow).div(u.lavaScale), 0));
-    const a = texture(pattern, p);
-    const b = texture(pattern, p.mul(0.62).add(vec2(0.31, 0.17)));
-    const walls = max(a.r, b.g.mul(0.8));
-    const crust = smoothstep(
-      u.lavaCrust.sub(0.12),
-      u.lavaCrust.add(0.12),
-      walls.oneMinus()
+    const flowed = waveFrame(positionWorld.xz)
+      .sub(vec2(u.time.mul(u.lavaFlow), 0))
+      .div(u.lavaScale);
+    const p = flowed.add(
+      vec2(
+        sin(flowed.y.mul(2.3).add(1.3)),
+        sin(flowed.x.mul(2.1).add(4.1))
+      ).mul(0.12)
     );
-    const pulse = sin(u.time.mul(1.3).add(a.b.mul(2 * Math.PI)))
+    const plate = plateField(p);
+    const edge = plate.x;
+    const id = plate.y;
+    const half = u.lavaCrack.div(u.lavaScale).mul(0.5);
+    const footprint = fwidth(edge).max(1e-5);
+    const sharp = float(1).sub(
+      smoothstep(half.sub(footprint), half.add(footprint), edge)
+    );
+    const far = smoothstep(0.5, 2, footprint.div(half.max(1e-5)));
+    const crack = mix(sharp, half.mul(4).min(1), far);
+    // The crack's hot core: yellow at its middle, orange at its rim (the far field keeps the rim's orange).
+    const core = float(1)
+      .sub(smoothstep(0, half.max(1e-5), edge))
+      .mul(far.oneMinus());
+    const pulse = sin(u.time.mul(0.8).add(id.mul(2 * Math.PI)))
       .mul(0.15)
       .add(0.85);
 
-    return { crust, pulse };
+    return { core, crack, id, pulse };
   };
+  /** The cracks' molten colour: orange at the rim, yellow at the core (linear). */
+  const molten = (core: Node<'float'>) =>
+    mix(vec3(1, 0.22, 0.02), vec3(1, 0.62, 0.14), core);
+  /** The crust: dark red-brown, each plate a little apart from its neighbours (linear). */
+  const crustColour = (id: Node<'float'>) =>
+    vec3(0.05, 0.02, 0.012).mul(id.mul(0.5).add(0.75));
   /**
-   * The Classic surface textures as the melt, linear (T-461 look fix: without the Classic specular and environment
-   * passes, whose white highlights glowed as blue-white specks once the cracks took the melt as their emissive).
-   */
-  const melt = (classic: LiquidClassicNodes) => classic.surface;
-  /**
-   * Molten rock is opaque (T-461 look fix): the Classic coverage, three times over and clamped, keeps the soft edge at
+   * Molten rock is opaque (T-461 look fix): the Classic coverage, six times over and clamped (three left the sand showing
+   * through in wedges inside world_4's and the feature's pools, T-450 final validator), keeps the soft edge at
    * the shore and covers the rest. At the Classic coverage the lit ground under the block showed through the plates,
    * which read orange-tan instead of dark, and its texture's cracks drew grey lines across them.
    */
   const opacity = (classic: LiquidClassicNodes) =>
-    classic.coverage.mul(3).clamp(0, 1);
+    classic.coverage.mul(6).clamp(0, 1);
 
   return {
     /** The lava's colour: dark crust plates over the melt, hazed as the Classic passes are, opaque inside. */
     colour: (classic) =>
       Fn(() => {
-        const { crust } = fields();
-        const molten = melt(classic);
-        const surfaceColour = mix(molten, molten.mul(0.12), crust);
+        const { core, crack, id } = fields();
+        const surfaceColour = mix(crustColour(id), molten(core), crack);
         const covered = opacity(classic);
 
         // The Classic haze blends in the encoded domain, as the original's pass 6 does (`water.ts`): blended in linear
@@ -668,10 +774,11 @@ const lavaHook = (
     /** The molten cracks' glow (the MRT `emissive` attachment, bloom and the local lights). */
     emissive: (classic) =>
       Fn(() => {
-        const { crust, pulse } = fields();
+        const { core, crack, pulse } = fields();
 
-        return melt(classic)
-          .mul(crust.oneMinus())
+        // The crust is not emissive; only the cracks glow.
+        return molten(core)
+          .mul(crack)
           .mul(u.lavaGlow)
           .mul(pulse)
           .mul(classic.haze.oneMinus())

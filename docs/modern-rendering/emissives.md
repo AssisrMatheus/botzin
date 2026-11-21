@@ -341,6 +341,14 @@ projectile as a plain ball with no explosion; each gets what exists of it:
   took the frame from 2.07 to 6.06 ms at bloom 1; with the bloom input derived from the sum the additive pass is 1.1 to
   2.2 ms at every bloom level (it varies with the explosion's phase) and bloom adds its own 0.17 ms
   (`work/t-463/weapons/mixes4/`).
+- **Half resolution (T-450 final validator).** With every setting at its highest level and the sink's effects on, the
+  additive pass was the frame's costliest (1.8 to 3.4 ms at 2560x1440: world_1, swamp, metalworld_2, iceland;
+  `work/t-450/fix-b/fx1/`). While the particles fade against the pre-pass depth (`particles.halfAdditive()`: Particle
+  quality `high` and up; the dev lever `particles.fullResAdditive` keeps it whole for an A/B), the pass draws at half the scene pass's resolution with no depth attachment and no
+  multisampling (`additive.setHalf`, set by the pipeline each frame): additive sums are order-independent and the layers
+  write no depth, and an occluded fragment's soft fade is 0, so it adds nothing. The composite and the bloom input read
+  the half-resolution sum filtered. Classic never turns it on: its sum stays the original's exact full-resolution
+  `min(1, d + S)`.
 
 **Gains** (`emissive` levers, look values for the look agent to balance): `gain` 1, `effectGain` 2, `trailGain` 0.6,
 `smokeGain` 0, `smokeSceneGain` 0.45, `plumeGain` 0.3, `additiveKnee` 0.3, `additiveThreshold` 0.35, `additiveGain` 1,

@@ -849,6 +849,8 @@ export const createPipeline = ({
       textureFiltering.frame();
       // The Modern particles' sparks, flash lift, rain sheets and ripple stamps (T-465); nothing in Classic.
       particles.frame();
+      // The additive pass at half resolution while the particles fade against the depth (T-450 final validator).
+      chain.additive.setHalf(exactAdditive && particles.halfAdditive());
       // The volumetrics (T-462): the placed lamps of the local lights (T-463 static emitters, read only at `ultra`), the
       // volumetric shadow map when due, then the fog volume's inject and integrate, all at the top level.
       volumetrics.setLamps(localLights.statics());

@@ -186,6 +186,13 @@ the snapshots the sink hands them every 32 ms of render time; the explosion is t
 the bot's mounted weapon by default), `sink.explosionPeriod` (seconds per loop, 3) and `sink.explosionPhase` (-1 runs;
 0 to 1 replays the explosion and steps every effect to that share of the period, then holds the effects' frame clock
 for a capture). The `fx` pose frames both, the projectile on the left, the explosion on the right and the bot between them, and is one of the harness's sink poses.
+Its frame turns round its anchor in 45 degree steps, the sun's side first, and takes the first whose eye needs no
+lift over the ground, whose explosion lands on the anchor's own floor, and whose sight lines to the explosion, the
+projectile and the anchor stay above the ground (`groundAt`, sampled over their first 90 %). The anchor is the bot,
+then the emitter point, then points 12 and 24 m around the bot, each only where nothing stands over it; none: the
+bot's sun-side frame (T-450 final validator: metalworld_2's bot stands under a deck roof, and the sun-side eye stood
+over that roof and saw neither effect). The explosion sits 5 m to the side and 1.5 m toward the eye, inside its light's
+6 m radius on the camera's side, so at dusk its light shows on the bot's visible side.
 
 ## Measurement
 
@@ -270,7 +277,7 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 ## The match harness (T-466)
 
 `apps/game/e2e/modern-match.ts` checks a real match (not the kitchen sink) at every setting's highest level
-(`graphics.applyToAll('ultra')`), on the real GPU, at `--size` (default 2560x1440), in one of six modes:
+(`graphics.applyToAll('ultra')`), on the real GPU, at `--size` (default 2560x1440), in one of eight modes:
 
 - `shots` (default maps world_1, iceland, swamp): the manual clock with the scripted shot (`?clock=manual&script=fire`),
   stepped by `match.advance(96)` with a frame between steps. Frames `start`, `projectile` (three steps after the
@@ -278,7 +285,12 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
   passes when the projectile is on screen, the pipeline draws more local lights than before the shot, and at least 5 %
   of its 1/30-height box is brighter than in the `start` frame by more than 40 LSB (`brighterShare`; an absolute luma bar
   failed swamp's darker look, whose halo is plain in the frame); the explosion when it draws more local lights than before
-  the shot. A storm
+  the shot. Both write their own emissive output (T-450 final validator: zeroing the effect and fire emission gains,
+  mutation M8, survived every other check): the projectile in flight lights at least one pixel of its box by more than
+  64 LSB in the `emissive` view at `frame.viewStretch` 1 against the same view before the shot (the MRT attachment the
+  scene-pass emitters write; M8 leaves none), and the explosion lights at least 0.2 % of the frame by more than 24 LSB
+  in the `particleEmissive` view against the same view after it (its layers are additive: their output is the additive
+  pass's sum, bloom's input). A storm
   map (swamp, deadcolony) adds `match.strike` beside the bot and four steps (0.38 s: every bolt past its render delay of
   at most 0.25 s, none faded), and passes when bolt segments are drawn. Every map ends with the console check
   (`modern-console.ts`).
@@ -301,6 +313,19 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
   reads the shown and live sky SH (`match.ambientRead('skySh' | 'skyShLive')`) before the change and once the
   scheduler is idle again. PASS: shown equals live before and after, the live SH moved, `sky-cube` is a scheduler
   entry, and the blend spans at least 20 frames and 300 ms.
+- `cycle` (T-450 final validator; maps from `--maps`): the map's kitchen sink at all-highest, at noon and at dusk
+  (`sky.elevationOffset` 35 and -22): Clouds quality classic, low, medium, high, ultra and back to classic twice, once
+  settled (90 frames a level) and once fast (2 to 45 frames, so a level is torn down inside its compile, its anchor
+  readbacks or its first bakes), then six reset-and-rebuild mixes (`levers.reset`, all-classic, Clouds and Shadow
+  `ultra` in one call, as `modern.ts --mixes` does). PASS: no console error, WebGPU validation message or page error.
+- `drift` (T-450 final validator): `feature:sky`'s `groundWide` pose (straight down from 400 m), wind overridden to
+  azimuth 60 and speed 4, `clouds.speed` 10, at Clouds low, medium, high and ultra on the real-time lighting model.
+  Two frames 3 s apart and one with the coverage at 0; the on/off ground ratio, 8-pixel blocks (`ratioMap`), must move
+  between them by the clouds' integrated scroll (`describe().feature.clouds.offset` around each screenshot, times the
+  tile) within 25 % or 2 blocks plus the reads' spread, the best match under 0.6 of the unmoved one (`bestShift`); the
+  scroll must run along the wind (cosine 0.996) at wind x `clouds.speed` within 15 %. First, before any wind is set
+  (each level change rebuilds the clouds at scroll 0, so one offset) and at coverage 1, each level's mask must
+  correlate with low's at 0.9 or more, both with shape (spread 0.02).
 - `leaks` (diagnostic): each setting away and back twice from all-classic (`--base ultra`: from all-highest to
   `classic` and back); the counters that changed over the second round trip and the console problems it added.
 - `probe` (diagnostic): all-highest, the page expression in `--before FILE`, one restart, then `--expression FILE`,

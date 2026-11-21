@@ -70,6 +70,8 @@ import { type FogSetup, fogSetupOf } from './world-fog-layers.ts';
 /** The debug view of a frame input (`frame.view`, `frame.viewLevel`; T-453). */
 export type FrameViewChoice = {
   readonly level: number;
+  /** What an HDR view (`emissive`, `localLights`, `particleEmissive`) is divided by; the pipeline's 20 when unset. */
+  readonly stretch?: number;
   readonly view: FrameView;
 };
 
