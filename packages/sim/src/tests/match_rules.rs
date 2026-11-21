@@ -10,6 +10,7 @@ use crate::access::{bot, client};
 use crate::damage::apply_damage;
 use crate::players::{TAB_PLAYERS_SLOT, controlled_bot, tab_players};
 use crate::projectile::FixedFlight;
+use crate::render::{View, render_snapshot_for_client};
 use crate::tests::tick_with_compat as tick_with;
 use botzin_game_schema::state::DamageKind;
 
@@ -154,6 +155,78 @@ fn tab_players_cycles_through_the_filled_slots_and_wraps() {
         controlled_bot(&sim.state, 1),
         Some(bots_of(&sim, 1)[0].1),
         "the other client's Player did not move"
+    );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// `tabPlayers` refocuses spectators only when it switches a Player control object
+/// (`script:base/server/game.cs:1007-1012,1040-1062`).
+fn tab_players_refocuses_the_orbit_only_while_controlling_a_bot() {
+    let mut sim = two_bot_sim(2);
+    let follow = |sim: &Sim, viewer| {
+        render_snapshot_for_client(
+            View {
+                content: &sim.content,
+                curr: &sim.state,
+                prev: &sim.state,
+                alpha: 0.0,
+                events: Vec::new(),
+            },
+            viewer,
+        )
+        .camera
+        .follow
+    };
+    sim.content.field_items.max_items = 0;
+    for viewer in [0, 1] {
+        assert_eq!(follow(&sim, Some(viewer)), Some(bots_of(&sim, viewer)[0].1));
+    }
+    press(&mut sim, 0, Some(TAB_PLAYERS_SLOT), false);
+    assert_eq!(controlled_bot(&sim.state, 0), Some(bots_of(&sim, 0)[1].1));
+    assert_eq!(follow(&sim, Some(0)), Some(bots_of(&sim, 0)[0].1));
+    press(&mut sim, 0, Some(TAB_PLAYERS_SLOT), false);
+    sim.run_to(6100);
+    let turn = sim.turn_client();
+    let waiting = 1 - turn;
+    assert_eq!(sim.state.turn.phase, TurnPhase::Active);
+    assert_eq!(follow(&sim, Some(waiting)), Some(bots_of(&sim, turn)[0].1));
+
+    press(&mut sim, waiting, Some(TAB_PLAYERS_SLOT), false);
+    assert_eq!(
+        controlled_bot(&sim.state, waiting),
+        Some(bots_of(&sim, waiting)[1].1)
+    );
+    assert_eq!(follow(&sim, Some(waiting)), Some(bots_of(&sim, turn)[0].1));
+    press(&mut sim, turn, Some(TAB_PLAYERS_SLOT), false);
+    let watched = Some(bots_of(&sim, turn)[1].1);
+    assert_eq!(follow(&sim, Some(waiting)), watched);
+
+    sim.run_to(sim.state.schedules.end_turn.unwrap());
+    assert_eq!(sim.state.turn.phase, TurnPhase::Ending);
+    press(&mut sim, turn, Some(TAB_PLAYERS_SLOT), false);
+    assert_eq!(
+        controlled_bot(&sim.state, turn),
+        Some(bots_of(&sim, turn)[0].1)
+    );
+    assert_eq!(follow(&sim, Some(waiting)), watched);
+    press(&mut sim, turn, Some(0), false);
+    assert!(
+        sim.state
+            .bots
+            .iter()
+            .all(|bot| bot.mounted_weapon.is_none())
+    );
+
+    sim.run_to(sim.state.schedules.next_turn.unwrap());
+    assert_eq!(sim.turn_client(), waiting);
+    assert_eq!(
+        follow(&sim, Some(waiting)),
+        controlled_bot(&sim.state, waiting)
+    );
+    assert_eq!(
+        follow(&sim, Some(waiting)),
+        Some(bots_of(&sim, waiting)[1].1)
     );
 }
 

@@ -19,6 +19,19 @@ use crate::image::ammo_item;
 /// (`script:base/server/player.cs:733 "maxTray = \"10\""`, in `DefaultShape`, which every bot datablock extends).
 pub const MAX_TRAY: usize = 10;
 
+/// Holds the same bounded slot order for `getTrayItem` and the inventory sent to the client.
+pub(crate) fn weapon_slots<'a>(
+    content: &'a ContentPack,
+    bot: &BotState,
+) -> impl Iterator<Item = &'a str> {
+    bot.inventory
+        .iter()
+        .filter(|entry| entry.count > 0)
+        .filter_map(|entry| content.weapons.get_key_value(&entry.item))
+        .map(|(key, _)| key.as_str())
+        .take(MAX_TRAY)
+}
+
 /// The tray list of `bot`, one entry per held weapon in slot order.
 ///
 /// - `mounted`: the tray's image is the pending image, else the mounted one
@@ -26,16 +39,13 @@ pub const MAX_TRAY: usize = 10;
 /// - `ammo`: the count held of the weapon's ammo item, `0` when it holds none (`:1471-1478`).
 #[must_use]
 pub fn tray(content: &ContentPack, bot: &BotState) -> Vec<TrayView> {
-    bot.inventory
-        .iter()
-        .filter(|entry| entry.count > 0 && content.weapons.contains_key(&entry.item))
-        .take(MAX_TRAY)
-        .map(|entry| {
-            let ammo = ammo_item(&entry.item);
+    weapon_slots(content, bot)
+        .map(|item| {
+            let ammo = ammo_item(item);
 
             TrayView {
-                mounted: bot.mounted_weapon.as_deref() == Some(entry.item.as_str()),
-                item: entry.item.clone(),
+                mounted: bot.mounted_weapon.as_deref() == Some(item),
+                item: item.to_owned(),
                 ammo: bot
                     .inventory
                     .iter()

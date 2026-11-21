@@ -136,6 +136,7 @@ pub fn next_turn(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Resul
     if state.run_stage == RunStage::Over {
         return Ok(());
     }
+    state.turn.spectated_bot = None;
     let Some(client_id) = turn_client_id(state) else {
         return Ok(());
     };
@@ -458,6 +459,7 @@ pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Res
         turn_client: u8::try_from(count.saturating_sub(1)).ok(),
         fire_client: None,
         followed_projectile: None,
+        spectated_bot: None,
         clock_warning_sent: false,
     };
     for index in 0..count {

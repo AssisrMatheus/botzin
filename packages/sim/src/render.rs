@@ -233,9 +233,19 @@ fn append_walls(view: &View<'_>, out: &mut Vec<EntityView>) {
 }
 
 /// The camera target: the item `endTurn` spawned (until `nextTurn`), else the followed projectile once the hand-off
-/// delay has passed, else the active bot.
-fn camera(view: &View<'_>) -> CameraView {
+/// delay has passed, else the bot selected when the camera last took control.
+fn camera(view: &View<'_>, viewer: Option<u8>) -> CameraView {
     let state = view.curr;
+    let turn_client = turn_client_id(state);
+    if state.turn.phase == TurnPhase::Pending {
+        // `clientSpawn` focuses on the viewer's first Player before any turn or Tab command
+        // (`script:base/server/game.cs:537-540,732`). A hot-seat view follows the turn-order seed client.
+        let follow = viewer
+            .or(turn_client)
+            .and_then(|id| client(state, id))
+            .and_then(|owner| owner.bots.first().copied());
+        return CameraView { follow };
+    }
     let now_ms = state.tick.saturating_mul(view.content.ruleset.tick_ms);
     let delay = view.content.ruleset.shot.camera_follow_delay_ms;
     let followed = state.turn.followed_projectile.filter(|id| {
@@ -245,14 +255,14 @@ fn camera(view: &View<'_>) -> CameraView {
             .find(|projectile| projectile.id == *id)
             .is_some_and(|projectile| now_ms >= projectile.spawned_at_ms.saturating_add(delay))
     });
-    let active = turn_client_id(state)
+    let active = turn_client
         .and_then(|id| client(state, id))
         .and_then(|owner| owner.player);
     // `endTurn` ends with `respawnItems`, whose new item takes every client's camera until `nextTurn` (T-170).
     let focus = crate::field_items::end_turn_focus(state, view.content.ruleset.delays_ms.turn_end);
 
     CameraView {
-        follow: focus.or(followed).or(active),
+        follow: focus.or(followed).or(state.turn.spectated_bot).or(active),
     }
 }
 
@@ -347,6 +357,12 @@ fn hud(view: &View<'_>) -> HudView {
 /// Projects the state into a snapshot.
 #[must_use]
 pub fn render_snapshot(view: View<'_>) -> RenderSnapshot {
+    render_snapshot_for_client(view, None)
+}
+
+/// Projects the state for a viewer, whose private spawn orbit precedes the shared turn focus.
+#[must_use]
+pub fn render_snapshot_for_client(view: View<'_>, viewer: Option<u8>) -> RenderSnapshot {
     RenderSnapshot {
         schema_version: SNAPSHOT_VERSION,
         tick: view.curr.tick,
@@ -355,7 +371,7 @@ pub fn render_snapshot(view: View<'_>) -> RenderSnapshot {
         // One machine, no rollback: every simulated tick is confirmed.
         confirmed_tick: view.curr.tick,
         entities: entities(&view),
-        camera: camera(&view),
+        camera: camera(&view, viewer),
         hud: hud(&view),
         events: view.events,
         cancelled_events: Vec::new(),

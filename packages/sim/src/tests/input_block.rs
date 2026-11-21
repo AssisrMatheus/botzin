@@ -181,7 +181,11 @@ fn varied(tick: u32, clients: u8) -> Vec<ClientInput> {
                 pitch: f32::from(i8::try_from(phase % 5).unwrap() - 2) * 0.005,
                 fire: phase % 90 < 12,
                 jump: phase.is_multiple_of(61),
-                equip_slot: phase.is_multiple_of(40).then_some(0),
+                equip_slot: if phase.is_multiple_of(71) {
+                    Some(crate::players::TAB_PLAYERS_SLOT)
+                } else {
+                    phase.is_multiple_of(40).then_some(0)
+                },
             }
         })
         .collect()

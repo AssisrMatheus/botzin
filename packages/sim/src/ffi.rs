@@ -35,7 +35,7 @@ use crate::hash::state_hash;
 use crate::net::message::{decode_message, encode_message};
 use crate::net::replay::{ReplayHeader, ReplayLimits};
 use crate::net::{Env, NetSession, StepOutcome};
-use crate::render::{View, event_view, render_snapshot};
+use crate::render::{View, event_view, render_snapshot_for_client};
 use crate::setup::{ClientSetup, MatchConfig, start_match_with};
 use crate::state_copy::StateCopier;
 use crate::statics_world::{ShapeLibrary, StaticsWorld};
@@ -733,13 +733,16 @@ impl Run {
         alpha: f32,
         events: Vec<botzin_game_schema::snapshot::EventView>,
     ) -> botzin_game_schema::snapshot::RenderSnapshot {
-        render_snapshot(View {
-            content: &self.content,
-            curr: &self.state,
-            prev: &self.prev,
-            alpha: clamp_alpha(alpha),
-            events,
-        })
+        render_snapshot_for_client(
+            View {
+                content: &self.content,
+                curr: &self.state,
+                prev: &self.prev,
+                alpha: clamp_alpha(alpha),
+                events,
+            },
+            self.net.as_deref().map(NetSession::local),
+        )
     }
 
     /// Writes the frame for the current state ([`crate::frame`], T-165): the v5 header and entity table, and the tail
