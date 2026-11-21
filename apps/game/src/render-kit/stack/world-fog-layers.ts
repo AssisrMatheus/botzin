@@ -508,13 +508,16 @@ export const foggedColour = (surface: Rgb, sample: FogSample): Rgb => [
   surface[2] * sample.transmittance + sample.inscatter[2]
 ];
 
-/** The evaluators a level can ask for; `volume` is the fog volume (not built yet). */
+/** The evaluators a level can ask for; `volume` is the froxel fog volume (T-462). */
 export type FogEvaluatorId = 'classic' | 'closed-form' | 'march' | 'volume';
 
 /** What the fog feature builds for a resolved settings mix. */
 export type FogSetup = Readonly<{
-  /** The evaluator drawn: `volume` falls back to `march` until the fog volume is built. */
-  evaluator: 'classic' | 'closed-form' | 'march';
+  /**
+   * The evaluator asked of the fog node: `volume` reads the fog volume the volumetrics built (T-462); the fog feature
+   * draws the march when none is built (a device without compute).
+   */
+  evaluator: 'classic' | 'closed-form' | 'march' | 'volume';
   /** Layers evaluated (the level's cap; the map may define fewer). */
   maxLayers: number;
   model: 'layers' | 'original';
@@ -545,8 +548,8 @@ export const fogSetupOf = (
   const cap = params['fog.maxLayers'];
 
   return {
-    // The seam the fog volume replaces: until it is built, `high` and `ultra` draw the march.
-    evaluator: requested === 'closed-form' ? 'closed-form' : 'march',
+    // `high` and `ultra` read the fog volume (T-462); the feature falls back to the march when none is built.
+    evaluator: requested,
     maxLayers:
       typeof cap === 'number' && cap >= 1
         ? Math.min(MAX_FOG_LAYERS, Math.floor(cap))

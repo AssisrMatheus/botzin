@@ -161,6 +161,8 @@ export const createParticles = (context: ParticlesContext) => {
   let stageBuilt = false;
   /** The fog gain last handed to the fog (`setFogGain`). */
   let fogGain = 0;
+  /** The flashes' reduction this frame (the lift's over the raw envelope; 0 without a flash), for `flashes()`. */
+  let flashScale = 0;
   /** The hook the stack sets: the rain's near-ground fog gain into the Modern fog. */
   let setFogGain: ((gain: number) => void) | undefined;
   /** Per strike slot, the envelope this frame (the lift, the lights and the map read it). */
@@ -417,7 +419,10 @@ export const createParticles = (context: ParticlesContext) => {
 
         if (held && index !== latest) value = 0;
         else if (particleTuning.reduceFlashing)
-          value = t >= 0 && t < REDUCED.pulse ? Math.sin((Math.PI * t) / REDUCED.pulse) : 0;
+          value =
+            t >= 0 && t < REDUCED.pulse
+              ? Math.sin((Math.PI * t) / REDUCED.pulse)
+              : 0;
         else value = flashEnvelope(strike.renderTimes, t);
       }
 
@@ -471,6 +476,34 @@ export const createParticles = (context: ParticlesContext) => {
       rain = undefined;
       flashEvents.reset();
     },
+    /**
+     * The live strike flashes this frame for the fog volume (T-462, `weather.flashInFogVolume`): calls `visit` per
+     * recent strike with its end point (scene axes), its envelope times the reduction, and the flash colour. Reads the
+     * feature's own rings; allocates nothing.
+     */
+    flashes: (
+      visit: (
+        index: number,
+        x: number,
+        y: number,
+        z: number,
+        value: number,
+        colour: Color
+      ) => void
+    ) => {
+      for (let index = 0; index < flashEvents.recent.length; index += 1) {
+        const strike = flashEvents.recent[index];
+
+        visit(
+          index,
+          strike?.point[0] ?? 0,
+          strike?.point[1] ?? 0,
+          strike?.point[2] ?? 0,
+          (envelopes[index] ?? 0) * flashScale,
+          weatherStageUniforms.flashColour.value
+        );
+      }
+    },
     /** Once a frame, before the scene pass: the levers, the flash lift, the sparks, the rain's sheets and stamps. */
     frame: () => {
       if (setup.level === 'classic') return;
@@ -490,7 +523,10 @@ export const createParticles = (context: ParticlesContext) => {
         ? Math.min(envelope * particleTuning.flashGain, REDUCED.cap)
         : envelope * particleTuning.flashGain;
       // The map and the lights take the same reduction as the lift.
-      const scale = envelope > 0 ? lift / (envelope * particleTuning.flashGain || 1) : 0;
+      const scale =
+        envelope > 0 ? lift / (envelope * particleTuning.flashGain || 1) : 0;
+
+      flashScale = storm ? scale : 0;
 
       flashLift.value = lift;
       ambient.intensity = baseAmbient * (1 + lift);
@@ -504,7 +540,12 @@ export const createParticles = (context: ParticlesContext) => {
           const value = (envelopes[index] ?? 0) * scale;
 
           if (index < FLASH_SLOTS)
-            flashMap?.flash(index, strike?.point[0] ?? 0, strike?.point[2] ?? 0, value);
+            flashMap?.flash(
+              index,
+              strike?.point[0] ?? 0,
+              strike?.point[2] ?? 0,
+              value
+            );
           if (
             value > 0 &&
             strike !== undefined &&

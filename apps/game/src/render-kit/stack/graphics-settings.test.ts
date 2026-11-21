@@ -192,6 +192,9 @@ describe('the graphics lever group and console commands', () => {
     expect(commands.preset()).toEqual(classic);
     expect(commands.list()).toHaveLength(SETTINGS.length);
     expect(commands.applyToAll('high')).not.toHaveProperty('error');
+    // Every setting's `high` is built now (T-462, T-465): a rule's adaptation is what the report lists, here the
+    // volumetric shadow map dropped with Shadow quality `classic` (`shafts-need-shadows`).
+    commands.set('shadowQuality', 'classic');
     expect(commands.report().length).toBeGreaterThan(0);
   });
 });

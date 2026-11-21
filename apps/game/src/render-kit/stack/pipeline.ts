@@ -28,8 +28,10 @@ import type { LiquidSetup } from './features/liquids/liquid-params.ts';
 import type { LocalLightParams } from './features/local-lights/params.ts';
 import type { ParticleSetup } from './features/particles/particle-params.ts';
 import type { TextureFilterSetup } from './features/texture-filter-params.ts';
+import type { VolumetricsSetup } from './features/volumetrics/volumetric-params.ts';
 import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
+import type { LayerFogUniforms } from './world-fog-layers-node.ts';
 
 import {
   createDynamicResolution,
@@ -88,6 +90,7 @@ import {
 } from './features/sun-shadow-params.ts';
 import { createSunShadows, type SunShadows } from './features/sun-shadows.ts';
 import { createTextureFiltering } from './features/texture-filtering.ts';
+import { createVolumetrics } from './features/volumetrics/volumetrics.ts';
 import {
   CLASSIC_FRAME,
   createFrameInputs,
@@ -138,12 +141,15 @@ const TONE_MAPPING_NAMES = [
 /** Creates the match pipeline over the renderer, the scene and the camera. */
 export const createPipeline = ({
   camera,
+  fogUniforms,
   lighting,
   preset,
   renderer,
   scene
 }: {
   readonly camera: Camera;
+  /** The Modern fog's layer uniforms, which the volumetrics read (T-462); none: no volumetrics are built. */
+  readonly fogUniforms?: LayerFogUniforms;
   readonly lighting: SceneLighting;
   readonly preset: {
     readonly features: { readonly bloom?: BloomParams };
@@ -249,6 +255,26 @@ export const createPipeline = ({
   // The Modern liquids (T-461): nothing in Classic; a level's instance is retired like any feature.
   const liquids = createLiquids(
     { camera, inputs, renderer, sun: lighting.sun },
+    (old) => {
+      retired.push(old);
+    }
+  );
+  // The Modern volumetrics (T-462): the volumetric shadow map, the shafts stage and the fog volume; nothing in Classic.
+  const volumetrics = createVolumetrics(
+    {
+      camera,
+      /** The frame clock and the drawn wind the scene writes. */
+      clock: () => skyFrame,
+      /** The fog's layer uniforms. */
+      fog: () => fogUniforms,
+      /** Rebuilds the graph: the scene stage composites the shafts. */
+      rebuild: () => {
+        rebuild();
+      },
+      renderer,
+      scene,
+      sun: lighting.sun
+    },
     (old) => {
       retired.push(old);
     }
@@ -368,7 +394,11 @@ export const createPipeline = ({
     ...chain.feature.stage,
     /** The scene pass, with the additive particles composited onto it while the exact accumulation is on. */
     build: () => {
-      const color = chain.feature.stage.build();
+      // The `medium` light shafts on the scene's colour, before the additive particles and the resolve (T-462).
+      const color = volumetrics.composite(
+        chain.feature.stage.build(),
+        chain.feature.scenePass
+      );
 
       return exactAdditive ? chain.additive.composite(color) : color;
     }
@@ -609,6 +639,8 @@ export const createPipeline = ({
       ...(reflections.active() ? { reflections: reflections.describe() } : {}),
       // Only listed while built, so the Classic description is unchanged (T-461).
       ...(liquids.active() ? { liquids: liquids.describe() } : {}),
+      // Only listed while built, so the Classic description is unchanged (T-462).
+      ...(volumetrics.active() ? { volumetrics: volumetrics.describe() } : {}),
       // Only listed while a Modern level is on, so the Classic description is unchanged (T-465).
       // Only listed while a Modern level is on, so the Classic description is unchanged (T-465).
       ...(particles.describe().level === 'classic'
@@ -638,6 +670,7 @@ export const createPipeline = ({
     dispose: () => {
       reflections.dispose();
       liquids.dispose();
+      volumetrics.dispose();
       textureFiltering.dispose();
       particles.dispose();
       pipeline.dispose();
@@ -697,6 +730,9 @@ export const createPipeline = ({
         ? { reflections: reflections.ownedResources() }
         : {}),
       ...(liquids.active() ? { liquids: liquids.ownedResources() } : {}),
+      ...(volumetrics.active()
+        ? { volumetrics: volumetrics.ownedResources() }
+        : {}),
       ...(particles.ownedResources() === 0
         ? {}
         : { particles: particles.ownedResources() }),
@@ -790,6 +826,12 @@ export const createPipeline = ({
       textureFiltering.frame();
       // The Modern particles' sparks, flash lift, rain sheets and ripple stamps (T-465); nothing in Classic.
       particles.frame();
+      // The volumetrics (T-462): the placed lamps of the local lights (T-463 static emitters, read only at `ultra`), the
+      // volumetric shadow map when due, then the fog volume's inject and integrate, all at the top level.
+      volumetrics.setLamps(localLights.statics());
+      // The storm's lightning in the volume (`weather.flashInFogVolume`), from the particles' frame above (T-465).
+      volumetrics.readFlashes(particles.flashes);
+      volumetrics.frame();
       // The contact shadow pass draws here, before the scene pass and never nested in it (T-454 attempt 2).
       sunShadows?.beforeFrame(renderer);
       // A frame that throws inside a pass skips that pass's restore of the render target; without this every later
@@ -854,6 +896,8 @@ export const createPipeline = ({
         inputs.set('skySH', clouds.skySh);
       }
 
+      // The volumetrics' sun visibility takes the new cloud shadow (T-462): their passes rebuild, not their volumes.
+      volumetrics.setCloudShadow(clouds?.shadowAt);
       applyLighting();
       rebuild();
 
@@ -1341,10 +1385,25 @@ export const createPipeline = ({
         rebuild();
       }
     },
+    /** Builds the volumetrics a resolved Volumetrics level asks for (T-462, `volumetricsSetupOf`). */
+    setVolumetrics: (next: VolumetricsSetup) => volumetrics.set(next),
     /** Development and debug builds (`shadows` levers): the sun shadow's live tuning, applied by `setShadowTuning`. */
     shadowTuning: (): Readonly<ShadowTuning> => shadowTuning,
     /** The record the scene writes each frame before `render`: the render clock and the gameplay wind (T-460). */
-    skyFrame
+    skyFrame,
+    /**
+     * The volumetrics (T-462): the fog volume the fog reads, and the inputs other phases drive (lightning flashes,
+     * local-light in-scatter sources, local fog volumes).
+     */
+    volumetrics: {
+      describe: volumetrics.describe,
+      setFlashes: volumetrics.setFlashes,
+      setLamps: volumetrics.setLamps,
+      setLocalVolumes: volumetrics.setLocalVolumes,
+      setup: volumetrics.setup,
+      shadowCoverage: volumetrics.shadowCoverage,
+      volume: volumetrics.volume
+    }
   };
 };
 

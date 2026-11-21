@@ -57,6 +57,10 @@ import {
   type TextureFilterSetup,
   textureFilterSetupOf
 } from './features/texture-filter-params.ts';
+import {
+  type VolumetricsSetup,
+  volumetricsSetupOf
+} from './features/volumetrics/volumetric-params.ts';
 import { type FrameSetup, frameSetupOf } from './frame-setup.ts';
 import { cameraTasteOf, type LensSetup, lensSetupOf } from './lens-setup.ts';
 import { type ResolveSetup, resolveSetupOf } from './resolve-setup.ts';
@@ -118,6 +122,8 @@ export type GraphicsTarget = {
   ) => Error | undefined;
   /** View distance (T-465): the far plane, the haze and the sky times the scale, where the target owns them. */
   readonly setViewDistance?: (scale: number) => Error | undefined;
+  /** The volumetrics (T-462): the volumetric shadow map, the shafts stage and the fog volume. */
+  readonly setVolumetrics?: (setup: VolumetricsSetup) => Error | undefined;
   /** The sun shadow's tuning now. */
   readonly shadowTuning?: () => Readonly<ShadowTuning>;
 };
@@ -228,6 +234,12 @@ export const createGraphicsSettings = ({
       /** The Modern liquids (T-461): after the frame (the pre-pass depth their refraction reads); the reflection hook composes inside them. */
       apply: ({ params }) => target.setLiquids?.(liquidSetupOf(params)),
       id: 'liquids'
+    },
+    {
+      /** The volumetrics (T-462): after the clouds (whose shadow they read), before the fog (which reads their volume). */
+      apply: ({ params }) =>
+        target.setVolumetrics?.(volumetricsSetupOf(params)),
+      id: 'volumetrics'
     },
     {
       /** The Modern fog. */

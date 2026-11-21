@@ -51,6 +51,11 @@ import {
   shadowLevers,
   type ShadowTuning
 } from './features/sun-shadow-params.ts';
+import {
+  volumetricLevers,
+  type VolumetricTuning,
+  volumetricTuning
+} from './features/volumetrics/volumetric-params.ts';
 
 /** One setting's lever declaration. */
 const leverOf = (setting: (typeof SETTINGS)[number]): LeverSpec => {
@@ -324,6 +329,31 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof reflectionLevers.spec>>[1]
   );
 
+  // The `volumetrics` group (T-462): the shafts' and the fog volume's look and debug values, read once a frame.
+  const unbindVolumetrics = binder.bind(
+    volumetricLevers,
+    Object.fromEntries(
+      Object.keys(volumetricLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => volumetricTuning[key as keyof VolumetricTuning],
+          /** Writes the value; the next frame reads it. */
+          write: (value: unknown) => {
+            const tuning = volumetricTuning as Record<string, boolean | number>;
+
+            tuning[key] =
+              typeof volumetricLevers.defaults[
+                key as keyof VolumetricTuning
+              ] === 'boolean'
+                ? value === true || value === 'true'
+                : Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof volumetricLevers.spec>>[1]
+  );
+
   // The `liquids` group (T-461): the water, acid and lava look values, read once a frame by the built level (a spectrum
   // key rebuilds the waves' h0).
   const unbindLiquids = binder.bind(
@@ -506,6 +536,7 @@ export const bindGraphicsLevers = (
     Object.assign(localLightTuning, localLightLevers.defaults);
     unbindReflections();
     unbindLiquids();
+    unbindVolumetrics();
     unbindAmbient?.();
     unbindGi?.();
     unbindRebake?.();

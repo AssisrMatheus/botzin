@@ -1,7 +1,8 @@
 # Fog
 
 > **Status:** Built for Volumetrics `low` (closed form) and `medium` (march), with the underwater medium (T-455);
-> `high` and `ultra` draw the march until the fog volume (T-462) replaces it. See "The Modern fog as built".
+> `high` and `ultra` read the froxel fog volume (T-462, [`volumetrics.md`](volumetrics.md#volumetrics-as-built-t-462)).
+> See "The Modern fog as built".
 
 The Modern fog model, a short list of fog **layers**, and the per-fragment evaluator that draws it on the tiers
 without the fog volume, plus the underwater mode. On `high` and `ultra` the same layers are drawn by the fog volume,
@@ -220,8 +221,9 @@ plan above, this section is the record.
   of the depth, times `1 - T`.
 - **March.** `fog.marchSteps` equal segments (lever, 4 to 16, default 12), every layer's extinction at the segment's
   middle times the share of the segment past its start, Hillaire's per-segment integral. `high` and `ultra` resolve to
-  `fog.evaluator: volume`; until T-462 the feature draws the march for them and `describe()` reports
-  `requested: volume` with the fallback. That is the seam T-462 replaces.
+  `fog.evaluator: volume`: the node reads the fog volume the volumetrics built (T-462, one `texture3D` per fragment,
+  the closed form outside the volume's frustum); with none built the feature draws the march and `describe()` reports
+  the fallback ([`volumetrics.md`](volumetrics.md#volumetrics-as-built-t-462)).
 - **Sun.** The in-scatter reads the scene lighting's `DirectionalLight` itself (`sun.color`, `sun.position`), so the
   `sky` levers move the lobe with no copy. Henyey-Greenstein computed directly; no table. The lobe is zero-mean:
   `ambient + sunTint x sunColour x sunWeight x ( phase( mu, g ) - 1 / ( 4 pi ) )`, never below 0, seed weight 0.25, so

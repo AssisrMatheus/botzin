@@ -290,7 +290,7 @@ test('the underwater medium is one dense camera-relative layer, the reference fr
   expect((water?.density ?? 0) / 1.1e-3).toBeCloseTo(13.6, 1);
 });
 
-test('the levels resolve to the evaluators; the fog volume falls back to the march until it is built', () => {
+test('the levels resolve to the evaluators; high and ultra ask for the fog volume (T-462)', () => {
   expect(fogSetupOf({ 'fog.model': 'original' })).toEqual(CLASSIC_FOG);
   expect(
     fogSetupOf({
@@ -318,7 +318,8 @@ test('the levels resolve to the evaluators; the fog volume falls back to the mar
       'fog.model': 'layers'
     })
   ).toEqual({
-    evaluator: 'march',
+    // T-462: the fog volume is built; the fog feature draws the march only when none is (fog.ts `setModel`).
+    evaluator: 'volume',
     maxLayers: 6,
     model: 'layers',
     requested: 'volume'
