@@ -26,6 +26,7 @@ import {
 import type { LiquidSurface } from '../../../world/liquid-surface.ts';
 import type { FrameInputs } from '../../frame-setup.ts';
 
+import { activeLook } from '../../modern-look.ts';
 import {
   createFoamPattern,
   createRippleField,
@@ -35,6 +36,7 @@ import {
 import {
   CLASSIC_LIQUIDS,
   hexColour,
+  liquidLookValue,
   type LiquidPlan,
   liquidPlan,
   type LiquidSetup,
@@ -64,11 +66,16 @@ export type LiquidsContext = {
 };
 
 /**
- * The metric depth under a block (water.md "The metric depth texture"): `max( 0, surfaceZ - bed )` over the region at
+ * The metric depth under a block (water.md "The metric depth texture"): `surfaceZ - bed` over the region at
  * the Classic maps' texel centres, half floats; a block without a bed height is `shoreDepth` deep everywhere.
  */
 // spec: docs/modern-rendering/water.md#frame-order-and-inputs
-export const buildBedDepth = (surface: LiquidSurface) => {
+export const buildBedDepth = (
+  surface: Pick<
+    LiquidSurface,
+    'bedHeight' | 'region' | 'shoreDepth' | 'surfaceY' | 'wrapsPeriod'
+  >
+) => {
   const data = new Uint16Array(BED_SIZE * BED_SIZE);
   const { region } = surface;
 
@@ -79,9 +86,7 @@ export const buildBedDepth = (surface: LiquidSurface) => {
         region.y0 + ((t + 0.5) * region.sizeY) / BED_SIZE
       );
       const metres =
-        height === undefined
-          ? surface.shoreDepth
-          : Math.max(0, surface.surfaceY - height);
+        height === undefined ? surface.shoreDepth : surface.surfaceY - height;
 
       data[t * BED_SIZE + s] = DataUtils.toHalfFloat(metres);
     }
@@ -218,9 +223,25 @@ const createInstance = (
     setIfChanged(u.foamEdge, tuning.foamEdge);
     setIfChanged(u.foamScale, tuning.foamScale);
     setIfChanged(u.foamShallowDepth, tuning.foamShallowDepth);
+    setIfChanged(
+      u.shoreFoam,
+      liquidLookValue(tuning.shoreFoam, activeLook.liquids.shoreFoam)
+    );
+    setIfChanged(
+      u.shoreWaveHeight,
+      liquidLookValue(
+        tuning.shoreWaveHeight,
+        activeLook.liquids.shoreWaveHeight
+      )
+    );
     setIfChanged(u.foamShoreBand, tuning.foamShoreBand);
     setIfChanged(u.foamShoreSpacing, tuning.foamShoreSpacing);
+    setIfChanged(u.foamStrandWidth, tuning.foamStrandWidth);
     setIfChanged(u.foamStrength, tuning.foamStrength);
+    setIfChanged(
+      u.openWaterFoam,
+      liquidLookValue(tuning.openWaterFoam, activeLook.liquids.openWaterFoam)
+    );
     setIfChanged(u.heightScale, tuning.heightScale);
     setIfChanged(u.lavaCrack, tuning.lavaCrack);
     setIfChanged(u.lavaFlow, tuning.lavaFlow);
@@ -290,12 +311,15 @@ const createInstance = (
       foam: plan.foam,
       frames,
       level: setup.level,
+      openWaterFoam: u.openWaterFoam.value,
       refraction: plan.refraction,
       ripples:
         ripples === undefined
           ? null
           : { size: ripples.size, stamps: stampsTaken, steps: stepsRun },
       seconds: clock[0] ?? 0,
+      shoreFoam: u.shoreFoam.value,
+      shoreWaveHeight: u.shoreWaveHeight.value,
       surfaces: parts.map((part) => ({
         kind: part.surface.kind,
         modern: part.hook !== undefined,

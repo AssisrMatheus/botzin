@@ -448,7 +448,9 @@ export const createWater = ({
 
   material.colorNode = classicColour;
   /** The fog colour in linear light, for the Modern hooks' re-fog (T-461). */
-  const fogLinear = sRGBTransferEOTF(scene.fog.colorEncodedNode) as Node<'vec3'>;
+  const fogLinear = sRGBTransferEOTF(
+    scene.fog.colorEncodedNode
+  ) as Node<'vec3'>;
   // The colour is already multiplied by the coverage: `ONE, ONE_MINUS_SRC_ALPHA` puts what is behind at `1 - coverage`.
   material.blending = CustomBlending;
   material.blendSrc = OneFactor;
@@ -677,6 +679,7 @@ export const createWater = ({
       },
       shoreDepth: params.shoreDepth,
       surfaceY: region.surfaceZ,
+      waveAmplitude: 2 * Math.abs(params.waveMagnitude * WAVE_FACTOR),
       wrapsPeriod
     } satisfies LiquidSurface,
     mesh,

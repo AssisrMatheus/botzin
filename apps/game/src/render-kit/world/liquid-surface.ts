@@ -47,7 +47,8 @@ export type LiquidSurface = {
    * The terrain height under a fluid-space point (Torque units; `undefined` over a hole), for the metric depth texture
    * the Modern levels build once (water.md "The metric depth texture"). Unset: the block is taken as `shoreDepth` deep.
    */
-  readonly bedHeight: ((x: number, y: number) => number | undefined) | undefined;
+  readonly bedHeight:
+    ((x: number, y: number) => number | undefined) | undefined;
   /** `FlowAngle` (degrees) and `FlowRate`, live (the inspector moves them). */
   readonly flow: { readonly angle: number; readonly rate: number };
   /** The block's kind. */
@@ -66,6 +67,8 @@ export type LiquidSurface = {
   readonly shoreDepth: number;
   /** The still surface's height, scene `y` (the sim's water plane: waves never move it). */
   readonly surfaceY: number;
+  /** Maximum vertical excursion of the two authored wave trains in metres. */
+  readonly waveAmplitude: number;
   /** Whether the block spans the terrain's period, so its depth texture repeats. */
   readonly wrapsPeriod: boolean;
 };

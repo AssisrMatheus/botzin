@@ -87,6 +87,7 @@ export const createLiquidUniforms = () => ({
   foamShallowDepth: uniform(0.8),
   foamShoreBand: uniform(4),
   foamShoreSpacing: uniform(0.6),
+  foamStrandWidth: uniform(1.55),
   foamStrength: uniform(1),
   heightScale: uniform(1),
   lavaCrack: uniform(0.2),
@@ -94,11 +95,14 @@ export const createLiquidUniforms = () => ({
   lavaGlow: uniform(1.6),
   lavaScale: uniform(9),
   lowSlope: uniform(0.06),
+  openWaterFoam: uniform(0),
   phaseG: uniform(0.5),
   refractionScale: uniform(0.005),
   roughnessBase: uniform(0.02),
   scatter: uniform(new Vector3(0.11, 0.35, 0.32)),
   shoreFade: uniform(0.5),
+  shoreFoam: uniform(1),
+  shoreWaveHeight: uniform(0.3),
   /** The sky the water reflects without a reflection hook (Reflection quality `classic`). */
   sky: uniform(new Vector3(0.5, 0.6, 0.7)),
   /** The sun's colour times its intensity, linear. */
@@ -134,13 +138,6 @@ export type SurfaceContext = {
 const rotate = (v: Node<'vec2'>, c: Node<'float'>, s: Node<'float'>) =>
   vec2(v.x.mul(c).sub(v.y.mul(s)), v.x.mul(s).add(v.y.mul(c)));
 
-/** An antialiased step: a one-pixel ramp around `edge`, at any distance (research/foam.md). */
-const aastep = (edge: Node<'float'>, x: Node<'float'>) => {
-  const w = max(fwidth(x).mul(0.7), 1e-4);
-
-  return smoothstep(edge.sub(w), edge.add(w), x);
-};
-
 /** The bed depth texture's texels a side (`liquids.ts` `BED_SIZE`). */
 const BED_TEXELS = 512;
 
@@ -175,7 +172,7 @@ export const createSurfaceHook = (
   context: SurfaceContext
 ): LiquidHook => {
   const { bed, cascades, depth, drift, pattern, plan, ripples, u } = context;
-  const { region } = surface;
+  const { region, surfaceY, waveAmplitude } = surface;
   const acid = surface.kind === 'acid';
   /** The bed depth texture's uv of a scene point (fluid space over the region, Torque y = scene -z). */
   const bedUv = (x: Node<'float'>, z: Node<'float'>) =>
@@ -189,6 +186,9 @@ export const createSurfaceHook = (
   /** The wave frame of a scene xz: rotated into the spectrum's +x by the wind, then moved by the flow. */
   const waveFrame = (xz: Node<'vec2'>) =>
     rotate(xz, u.windCos, u.windSin.negate()).add(drift);
+
+  /** Directional bank swell phase, shared by vertex displacement and the retreating foam. */
+  const swashPhase = (p: Node<'vec2'>) => p.x.mul(0.045).sub(u.time.mul(0.9));
 
   if (surface.kind === 'lava') return lavaHook(context, waveFrame);
 
@@ -215,6 +215,21 @@ export const createSurfaceHook = (
                 .depth(int(c))
                 .y.mul(fade)
             );
+          }
+
+          // Preserve authored swell. A calm block still needs a moving intersection on its shallow banks.
+          if (!acid) {
+            const swash = sin(swashPhase(p))
+              .mul(max(u.shoreWaveHeight.sub(waveAmplitude), 0))
+              .mul(
+                smoothstep(
+                  0,
+                  Math.max(surface.shoreDepth, 1e-3),
+                  metres
+                ).oneMinus()
+              );
+
+            height = height.add(swash);
           }
 
           return classic.position.add(
@@ -367,7 +382,13 @@ export const createSurfaceHook = (
           : reflection.radiance(normalize(reflected), roughness);
       // The sun glint: GGX with Smith-Schlick visibility (water.md section 8); the lobe never sharper than 0.08.
       const half = normalize(u.sunDirection.add(toEye));
-      const alpha = max(roughness, 0.08).mul(max(roughness, 0.08));
+      // GarrettGunnell/Water FFTWater.shader: accumulated crest foam broadens the specular lobe.
+      const sunRoughness = mix(
+        roughness,
+        max(roughness, 0.45),
+        whitecap.mul(u.openWaterFoam).mul(u.foamStrength).min(1)
+      ).max(0.08);
+      const alpha = sunRoughness.mul(sunRoughness);
       const a2 = alpha.mul(alpha);
       const nDotH = max(dot(normal, half), 0);
       const nDotL = max(dot(normal, u.sunDirection), 0);
@@ -420,7 +441,9 @@ export const createSurfaceHook = (
               cameraNear,
               cameraFar
             ).negate();
-      const bedMetres = texture(bed, bedUv(xz.x, xz.y)).r.max(0);
+      const bedMetres = texture(bed, bedUv(xz.x, xz.y))
+        .r.add(positionWorld.y.sub(surfaceY))
+        .max(0);
       /** The water's thickness along the view ray behind a screen uv: the scene depth, else the bed's. */
       const thicknessAt = (at: Node<'vec2'>) =>
         depth === undefined
@@ -435,15 +458,12 @@ export const createSurfaceHook = (
           ? shifted
           : sceneZ(shifted).lessThan(viewZ).select(screenUV, shifted);
       const thickness = thicknessAt(refracted);
-      // The water's vertical depth under this point: the ray's thickness times its sine, so the shore foam and its
-      // bands keep their width in metres whatever the view angle (the ray is several times longer at a grazing view).
-      const verticalDepth = toEye.y.mul(thickness).max(0);
       let behind: Node<'vec3'> = viewportSharedTexture(refracted).rgb;
 
       if (plan.caustics) {
         // Caustics on the bed seen through the water: the bed point along the ray, the surface point its sunlight
         // crossed (refracted, `WATER_IOR`), and the area-ratio gain of the waves' curvature there (`causticGain`).
-        const bedDepth = verticalDepth;
+        const bedDepth = toEye.y.mul(thickness).max(0);
         const bedXz = xz.sub(toEye.xz.mul(thickness));
         const sunDown = refract(
           u.sunDirection.negate(),
@@ -494,7 +514,7 @@ export const createSurfaceHook = (
 
       if (plan.foam !== 'none') {
         // The cartoon two-tone foam (owner 2026-11-10; water.md "Foam look and pattern").
-        const at = xz.div(u.foamScale);
+        const at = waveFrame(xz).div(u.foamScale);
         const fields =
           plan.foam === 'layers'
             ? max(
@@ -512,60 +532,112 @@ export const createSurfaceHook = (
         );
         /** The bed's depth `dx`, `dz` metres from this point. */
         const bedAt = (dx: number, dz: number) =>
-          texture(bed, bedUv(xz.x.add(dx), xz.y.add(dz))).r.max(0);
-        const slope = max(
-          length(
-            vec2(
-              bedAt(step, 0).sub(bedAt(-step, 0)),
-              bedAt(0, step).sub(bedAt(0, -step))
-            )
-          ).div(2 * step),
-          0.005
-        );
+          texture(bed, bedUv(xz.x.add(dx), xz.y.add(dz))).r;
+        const gradient = vec2(
+          bedAt(step, 0).sub(bedAt(-step, 0)),
+          bedAt(0, step).sub(bedAt(0, -step))
+        ).div(2 * step);
+        const slope = max(length(gradient), 0.005);
+        // The terrain LOD and interpolated bed can disagree inside a mesh triangle. Use the
+        // visible, unrefracted gap as well, so a clipped depth never paints that triangle solid.
+        const waterDepth = max(bedMetres, toEye.y.mul(t0));
         const fromShore = bedMetres.div(slope);
-        // A shallow depth of 0 means no shore foam: `smoothstep` with equal edges is undefined in WGSL.
-        const shore = pow(
-          smoothstep(max(u.foamShallowDepth, 1e-3), 0, verticalDepth),
-          2
-        )
-          .mul(smoothstep(max(u.foamShoreBand, 1e-3), 0, fromShore))
-          .mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
-        const bands =
-          plan.foam === 'layers'
-            ? aastep(
-                float(0.5),
-                sin(
-                  verticalDepth
-                    .div(u.foamShoreSpacing)
-                    .sub(u.time.mul(0.15))
-                    .mul(2 * Math.PI)
-                )
-                  .mul(0.5)
-                  .add(0.5)
-              ).mul(shore)
-            : float(0);
-        const crest =
-          plan.foam === 'layers'
-            ? sqrt(whitecap)
-                .mul(fields.r)
-                .add(pow(whitecap, 1.5).mul(fields.g))
-                .add(pow(whitecap, 4.5).mul(fields.b))
-            : whitecap.mul(fields.g);
-        // T-461 look fix: the shore term leans on the pattern's walls (holes in the cells) instead of a floor of 0.6, so
-        // the shore foam is solid only at the waterline and a broken lace beyond it that thins out as the water deepens
-        // (gone by about 0.3 m at the default shallow depth); the bands are cut by the pattern too. It drew a wide, solid
-        // white band on the swamp's gentle shores (`validator-wave-b/swamp-bisect-sheet.png`).
-        const field = crest
-          .add(shore.mul(fields.g.mul(0.8).add(0.65)))
-          .add(bands.mul(fields.r).mul(0.6));
-        // Soft and see-through (owner, 2026-11-20: it read as a white net): 0.8 at the waterline and on full
-        // whitecaps, 0.5 where they thin out, and the cell edges ramp over at least 0.08 of the field instead of a pixel.
-        const opacity = mix(
-          float(0.5),
-          float(0.8),
-          max(shore, whitecap.min(1))
+        // Larger authored waves break farther out and in deeper water.
+        const surfReach = u.foamShoreBand.mul(
+          1 + waveAmplitude * waveAmplitude
         );
-        const shape = softstep(u.foamEdge, field, 0.08)
+        const breakerDepth = u.foamShallowDepth.mul(
+          1 + 2.5 * waveAmplitude * waveAmplitude
+        );
+        const shore = smoothstep(0, surfReach, fromShore)
+          .oneMinus()
+          .mul(smoothstep(0, max(breakerDepth, 1e-3), waterDepth).oneMinus())
+          .mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
+
+        // Bend the crest slightly along the bank. Project the baked cell walls into along-bank
+        // and across-bank coordinates. Blending both projections keeps coves free of UV seams.
+        const meander = texture(pattern, at.mul(0.37)).a;
+        const across = fromShore.div(surfReach);
+        const wash = across.sub(meander.mul(0.1).add(0.035));
+        const along = xz.div(u.foamScale).mul(0.42);
+        const cross = wash
+          .mul(0.92)
+          .add(meander.mul(0.12))
+          .add(u.time.mul(0.035));
+        const warpedCells = mix(
+          texture(pattern, vec2(along.y, cross)).a,
+          texture(pattern, vec2(along.x, cross)).a,
+          smoothstep(0.35, 0.75, gradient.y.abs().div(slope))
+        );
+        const weave = smoothstep(
+          0.07,
+          0.27,
+          abs(warpedCells.sub(0.54)).div(u.foamStrandWidth)
+        ).oneMinus();
+        const lip = smoothstep(0.01, 0.095, wash.abs().div(u.foamStrandWidth))
+          .oneMinus()
+          .mul(meander.mul(0.5).add(0.68));
+        const lace = weave
+          .mul(smoothstep(0.1, 0.88, across).oneMinus())
+          .mul(meander.mul(0.48).add(1.05));
+        const phase = waterDepth
+          .div(u.foamShoreSpacing)
+          .add(u.time.mul(0.15))
+          .add(meander);
+        const wisp =
+          plan.foam === 'layers'
+            ? softstep(float(0.72), cos(phase.mul(2 * Math.PI)), 0.15)
+                .mul(weave)
+                .mul(meander)
+                .mul(0.85)
+            : float(0);
+        // Larger breakers leave gaps between impact sites even at the cliff face.
+        const impact = texture(pattern, xz.div(13).add(u.time.mul(0.013))).r;
+        const impactCoverage = mix(
+          float(1),
+          smoothstep(0.42, 0.62, impact),
+          Math.min(1, Math.max(0, (waveAmplitude - 0.5) * 2))
+        );
+        const shoreField = max(lip, max(lace, wisp))
+          .add(fields.g.mul(0.45))
+          .mul(shore)
+          .mul(impactCoverage);
+        // GodotOceanWaves and GarrettGunnell/Water accumulate compressed wave area in the FFT.
+        // The history itself gives the patch its silhouette and fades after the crest unfolds.
+        const grains = texture(
+          pattern,
+          waveFrame(xz)
+            .sub(vec2(u.time.mul(0.23), 0))
+            .div(5.3)
+        ).r;
+        const density = whitecap.add(grains.sub(0.5).mul(0.46));
+        const offshore = smoothstep(0.055, 0.22, density)
+          .mul(smoothstep(0.025, 0.085, whitecap))
+          .mul(smoothstep(0.5, 2, bedMetres));
+        // Apply sub-unit gains after thresholding, so a faint crest retains its shape.
+        const bank = shoreField.mul(max(u.shoreFoam, 1));
+        const sea = offshore.mul(max(u.openWaterFoam, 1));
+        const field = max(
+          bank.mul(min(u.shoreFoam, 1)),
+          sea.mul(min(u.openWaterFoam, 1))
+        );
+        // Thinner, quieter wash as the added swell runs back down the bank.
+        const addedSwell = max(u.shoreWaveHeight.sub(waveAmplitude), 0).div(
+          max(u.shoreWaveHeight, 1e-3)
+        );
+        const retreat = cos(swashPhase(waveFrame(xz)))
+          .mul(0.5)
+          .add(0.5)
+          .mul(addedSwell);
+        const opacity = mix(
+          float(0.53),
+          float(0.86),
+          max(whitecap.mul(min(u.openWaterFoam, 1)), shore)
+        ).mul(float(1).sub(retreat.mul(0.13)));
+        const shape = max(
+          softstep(u.foamEdge, bank, 0.08).mul(min(u.shoreFoam, 1)),
+          smoothstep(0, u.foamEdge.mul(1.6), sea).mul(min(u.openWaterFoam, 1))
+        )
           .mul(u.foamStrength)
           .min(1)
           .mul(opacity);
@@ -581,7 +653,7 @@ export const createSurfaceHook = (
           .add(u.sunColour.mul(max(dot(normal, u.sunDirection), 0)))
           .div(u.sunIntensity);
         const lit = mix(vec3(0.6, 0.7, 0.74), vec3(0.96, 0.97, 0.98), core)
-          .mul(light)
+          .mul(mix(light, vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), 0.55))
           .mul(u.foamBrightness);
 
         foamColour = lit.div(max(max(lit.x, max(lit.y, lit.z)).div(0.95), 1));
@@ -733,10 +805,7 @@ const lavaHook = (
     // A split plate takes the finer field's edges at 60 % of the crack's width (a finer crack, in plate units of the coarse
     // field: the fine field's distances are 2.3 times smaller).
     const split = smoothstep(0.45, 0.55, id);
-    const edge = min(
-      plate.x,
-      mix(float(8), fine.x.div(2.3).div(0.6), split)
-    );
+    const edge = min(plate.x, mix(float(8), fine.x.div(2.3).div(0.6), split));
     const half = u.lavaCrack.div(u.lavaScale).mul(0.5);
     const footprint = fwidth(edge).max(1e-5);
     const sharp = float(1).sub(

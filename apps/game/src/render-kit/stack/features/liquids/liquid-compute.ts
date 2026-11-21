@@ -140,7 +140,7 @@ export const createWaveCascades = ({
     grow: uniform(2),
     lambda: uniform(0.8),
     seconds: uniform(0),
-    whitecap: uniform(0.6)
+    whitecap: uniform(0.97)
   };
 
   // spec: docs/modern-rendering/water.md#2-time-evolution-compute
@@ -163,10 +163,7 @@ export const createWaveCascades = ({
       texel.x.add(n / 2).bitAnd(n - 1),
       texel.y.add(n / 2).bitAnd(n - 1)
     );
-    const index = cascade
-      .mul(texels)
-      .add(shifted.y.mul(n))
-      .add(shifted.x);
+    const index = cascade.mul(texels).add(shifted.y.mul(n)).add(shifted.x);
     const stride = cascades * texels;
     const ihx = hi.negate();
     const ihy = hr;
@@ -257,10 +254,7 @@ export const createWaveCascades = ({
   const assemble = Fn(() => {
     const texel = globalId.xy;
     const cascade = globalId.z.add(u.base);
-    const index = cascade
-      .mul(texels)
-      .add(texel.y.mul(n))
-      .add(texel.x);
+    const index = cascade.mul(texels).add(texel.y.mul(n)).add(texel.x);
     const stride = cascades * texels;
     const p0 = fft.element(index);
     const p1 = fft.element(index.add(stride));
@@ -399,9 +393,7 @@ export type RippleField = ReturnType<typeof createRippleField>;
 // spec: docs/modern-rendering/water.md#11-ripples-with-stamps
 export const createRippleField = (size: number) => {
   const cells = size * size;
-  const heights = instancedArray(3 * cells, 'float').setName(
-    'waterRipples'
-  );
+  const heights = instancedArray(3 * cells, 'float').setName('waterRipples');
   // The surfaces read the same buffer through a read-only binding (`toReadOnly` would change the compute's own node).
   const readable = storage(heights.value, 'float', 3 * cells).toReadOnly();
   const stampValues = Array.from(
@@ -427,7 +419,8 @@ export const createRippleField = (size: number) => {
     const current = u.slot.add(1).mod(3).mul(cells);
     const next = u.slot.add(2).mod(3).mul(cells);
     /** Texture texel to buffer index. */
-    const at = (texel: Node<'ivec2'>) => texel.y.mul(size).add(texel.x).toUint();
+    const at = (texel: Node<'ivec2'>) =>
+      texel.y.mul(size).add(texel.x).toUint();
     const local = t.sub(u.origin).mod(size).add(size).mod(size);
     const world = u.origin.add(local);
     const wasOutside = world.x
@@ -472,7 +465,10 @@ export const createRippleField = (size: number) => {
 
       const lx = float(local.x);
       const ly = float(local.y);
-      const edge = min(min(lx, ly), min(lx.oneMinus().add(size - 2), ly.oneMinus().add(size - 2)));
+      const edge = min(
+        min(lx, ly),
+        min(lx.oneMinus().add(size - 2), ly.oneMinus().add(size - 2))
+      );
 
       height.mulAssign(clamp(edge.div(size / 16), 0, 1));
     });
@@ -557,8 +553,8 @@ export const FOAM_PATTERN_SIZE = 512;
 
 /**
  * Bakes the periodic foam pattern once (water.md "Foam look and pattern", research/foam.md "Option B" turned into fields):
- * R the sparse lacy walls of large Worley cells, G the walls at twice the frequency united with R, B round blobs at three
- * times it under a cell coverage, all tiling (cell indices wrap by the period). One compute dispatch at build.
+ * R soft multiscale density noise, G the sparse and medium cell walls, A the smooth cell interiors.
+ * The cell indices wrap by the period. One compute dispatch at build.
  */
 // spec: docs/modern-rendering/water.md#foam-look-and-pattern
 export const createFoamPattern = (cells: number) => {
@@ -601,7 +597,25 @@ export const createFoamPattern = (cells: number) => {
       }
     }
 
-    return { cell: base, f1, f2 };
+    return { f1, f2 };
+  };
+
+  /** Periodic value noise for the density variations inside a breaking crest. */
+  const noise = (uv: Node<'vec2'>, period: number) => {
+    const q = uv.mul(period);
+    const cell = floor(q);
+    const blend = smoothstep(0, 1, fract(q));
+    /** Hash one wrapped lattice corner. */
+    const corner = (dx: number, dy: number) => {
+      const at = cell.add(vec2(dx, dy));
+      return feature(at.sub(floor(at.div(period)).mul(period))).x;
+    };
+
+    return mix(
+      mix(corner(0, 0), corner(1, 0), blend.x),
+      mix(corner(0, 1), corner(1, 1), blend.x),
+      blend.y
+    );
   };
 
   const bake = Fn(() => {
@@ -617,18 +631,16 @@ export const createFoamPattern = (cells: number) => {
       uv.add(warp.mul(0.5 / cells)).mul(cells * 2),
       cells * 2
     );
-    const dense = worley(uv.mul(cells * 3), cells * 3);
     const r = smoothstep(0.12, 0, sparse.f2.sub(sparse.f1));
     const g = max(smoothstep(0.2, 0, medium.f2.sub(medium.f1)), r.mul(0.8));
-    const wrappedDense = dense.cell.sub(
-      floor(dense.cell.div(cells * 3)).mul(cells * 3)
+    const froth = noise(uv, 7)
+      .mul(0.48)
+      .add(noise(uv, 19).mul(0.32))
+      .add(noise(uv, 47).mul(0.2));
+    storageTexture(pattern).store(
+      texel,
+      vec4(froth, g, 0, smoothstep(0.23, 0.67, sparse.f1).oneMinus())
     );
-    const coverage = feature(wrappedDense.add(17)).x;
-    const b = smoothstep(0.42, 0.18, dense.f1).mul(
-      smoothstep(0.35, 0.6, coverage)
-    );
-
-    storageTexture(pattern).store(texel, vec4(r, g, mix(b, 1, g.mul(0.3)), 1));
   })()
     .compute(dispatch([size / 8, size / 8, 1]), [8, 8, 1])
     .setName('water foam bake');

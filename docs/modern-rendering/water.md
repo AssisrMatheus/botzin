@@ -114,7 +114,7 @@ waves, so a wrong scale only changes the look, and `water.windSpeed` absorbs it)
 **The metric depth texture** (Modern only, built once per map at load): the Classic depth maps are alpha ramps that
 saturate at `ShoreDepth` (`research/sky-water.md`, lines 70-71), so the depth fade and shallow foam need depth in
 units. A 512x512 `RedFormat` half-float `DataTexture` over the same region and texel centres as the Classic maps:
-`max( 0, surfaceZ - terrainHeightAt( heights, x, y ) )`, with `DataUtils.toHalfFloat`
+`surfaceZ - terrainHeightAt( heights, x, y )`, with `DataUtils.toHalfFloat`
 (`three/src/extras/DataUtils.js:150`). 512 KB; linear filtering; disposed with the feature.
 
 ### Levels
@@ -1298,13 +1298,13 @@ compute before the scene pass, and every water block of the world (`world/water.
 `medium`, its vertex height; the T-459 reflection hook is composed inside it. At `classic` nothing is built and every
 block keeps its Classic nodes: the original's water, acid and lava exactly.
 
-| Level   | Waves (normals)                                          | Vertex height                | Refraction, absorption, scatter | Foam                                | Ripples       | Caustics |
-| ------- | -------------------------------------------------------- | ---------------------------- | ------------------------------- | ----------------------------------- | ------------- | -------- |
-| classic | Classic                                                  | Classic                      | Classic                         | —                                   | —             | —        |
-| low     | four analytic trains along the wind                      | Classic                      | Classic colour and coverage     | —                                   | —             | —        |
-| medium  | live FFT, 3 x 128^2, one cascade per frame (round-robin) | the two longest, depth-faded | yes                             | Jacobian, one layer, shore          | 256^2 window  | —        |
-| high    | live FFT, 4 x 256^2, all every frame                     | same                         | yes                             | Jacobian, three layers, shore bands | 512^2 window  | —        |
-| ultra   | live FFT, 7 x 256^2, all every frame                     | same                         | yes                             | same                                | 1024^2 window | yes      |
+| Level   | Waves (normals)                                          | Vertex height                | Refraction, absorption, scatter | Foam                                   | Ripples       | Caustics |
+| ------- | -------------------------------------------------------- | ---------------------------- | ------------------------------- | -------------------------------------- | ------------- | -------- |
+| classic | Classic                                                  | Classic                      | Classic                         | —                                      | —             | —        |
+| low     | four analytic trains along the wind                      | Classic                      | Classic colour and coverage     | —                                      | —             | —        |
+| medium  | live FFT, 3 x 128^2, one cascade per frame (round-robin) | the two longest, depth-faded | yes                             | FFT crest history, shore filaments     | 256^2 window  | —        |
+| high    | live FFT, 4 x 256^2, all every frame                     | same                         | yes                             | FFT crest history, layered shore wisps | 512^2 window  | —        |
+| ultra   | live FFT, 7 x 256^2, all every frame                     | same                         | yes                             | same                                   | 1024^2 window | yes      |
 
 The pieces, by file:
 
@@ -1320,8 +1320,7 @@ The pieces, by file:
   copy by the slope times the water's thickness along the ray, rejected where the pre-pass depth is in front of the
   water (or falling back to the bed's metric depth when the frame has no pre-pass). Absorption is per channel along
   the ray; scatter is Henyey-Greenstein; Fresnel is Schlick with the T-459 reflection or a fallback sky colour; the
-  sun glint is GGX. **Shore foam and its bands read the vertical water depth** (the ray thickness times the view
-  sine), so their width in metres holds at a grazing view.
+  sun glint is GGX. Shore foam uses the signed bed depth corrected by the drawn surface elevation.
 - `liquids.ts`: builds per level, keeps the bed depth textures of each block, runs the compute in frame order before
   the scene pass, and releases everything on a level change or dispose.
 
@@ -1349,7 +1348,7 @@ refraction read as foam with the threshold out of reach), and probes caustics on
 saturated blue-green: the `liquids` defaults are now absorption 0.45 / 0.14 / 0.08 per metre and scatter `#0e4650`
 (were 0.45 / 0.09 / 0.06 and `#1d5a52`, the plan's values in the lever block above).
 
-**Shore foam after the final validator (2026-11-21, `work/t-450/fix-b/liq2/`).** The shore foam had gone (0 % at
+**Earlier shore foam after the final validator (2026-11-21, `work/t-450/fix-b/liq2/`).** The shore foam had gone (0 % at
 medium, high and ultra against the oracle's 2 %) for two reasons. (1) T-467 lit the foam as a Lambert surface over pi,
 which fits only the real-time sun (intensity pi); under the baked model (intensity 1) the foam got a third of a white
 surface's light and read grey, within a few levels of the sand it covers. Its light is now the sun's irradiance plus
@@ -1359,6 +1358,63 @@ in from the plain bed over `shoreFade` of water thickness, and the foam, mixed i
 waterline with it: the foam now goes on after the fade, with its own over a tenth of that thickness. The band's width
 is unchanged (`foamShallowDepth`, `foamShoreBand`): a thin soft white line at the waterline (shore foam 2.3, 2.9 and
 2.8 % at medium, high and ultra; foam off 0).
+
+**Moving shoreline (T-482).** From Medium upward, the water mesh supplies a long directional wave on banks
+where the mission's two wave trains provide less than the map's minimum excursion. This extra
+excursion tapers to zero over the block's `ShoreDepth`. Swamp's `swamp_water` specifies zero wave magnitude
+and flow and 2 m shore depth. World_1's River and Islands' Water specify magnitudes 1 and 2, giving 0.5 and
+1 m peak excursion. At the default both already supply enough displacement. The mission evidence is the
+`WaterBlock` in `base/data/missions/{swamp,world_1,Islands}.mis`. The Modern vertex hook moves the surface
+on the liquid clock and leaves the gameplay water plane at its mission elevation.
+
+The signed bed texture retains the height of dry ground above the still plane. Adding the displaced surface
+height relative to that plane gives the depth at the moving contact. Dividing by local bed slope estimates
+horizontal distance into the water. The shallowness mask also checks the unrefracted scene depth. The foam
+bake stores rounded cell interiors in alpha alongside the shore walls and offshore density noise. The shader projects these cells
+along and across the bank, bending and cutting the lip into filaments around pockets of open water. The
+secondary wisps move shoreward on High and Ultra. The returning swash dims the foam. Wider authored waves
+broaden the breaker zone over the sloped bed. The lit foam retains some of the incident light's hue.
+
+The following gains are Modern art settings. An unlisted map keeps the mission wave excursion, with bank foam at unit strength and offshore foam off. The map selection and defaults live in the existing
+[map look](reference-frame.md#look-calibration). Offshore patches form where the simulated waves compress horizontally. The FFT assembly deposits foam
+where the Jacobian falls below 0.97 and decays the history exponentially as the crest unfolds. Summing
+the resolved cascades gives a continuous coverage field. Three scales of periodic value noise soften and
+break up its interior. The accumulated foam controls the outline, and a depth fade keeps the patches beyond
+immediate contact. Gains below one scale the resulting coverage, preserving the flecks on a lightly foaming sea.
+
+| Map                   | Shore gain | Minimum excursion (m) | Offshore gain | Direction                                                                                   |
+| --------------------- | ---------: | --------------------: | ------------: | ------------------------------------------------------------------------------------------- |
+| Islands               |       0.84 |                     1 |           1.2 | Surf on exposed banks with frequent broken crests across the open sea.                      |
+| world_3               |          0 |                     0 |          0.78 | The sea covers the playfield and the submerged ruins. Its surface carries crests.           |
+| iceland               |        0.7 |                   0.5 |          0.36 | Subdued surf and lightly traced crests beside bright snowbanks.                             |
+| world_1               |       0.91 |                   0.5 |             0 | A thin broken bank and clear water down the river channel.                                  |
+| swamp                 |       0.48 |                  0.06 |             0 | Six centimetres of added swell move the water over the shallow mud. The middle stays quiet. |
+| world_5, metalworld_2 |          0 |                     0 |             0 | The green acid surface carries the hazard cue.                                              |
+| world_4               |          0 |                     0 |             0 | Both magma blocks draw the dedicated crust and emissive cracks.                             |
+
+The dev and debug console accepts `window.botzin.levers.set('liquids.foamStrandWidth', 1.55)`.
+This live multiplier ranges from 0.25 to 3 and controls the thickness of individual filaments and
+the lip. `liquids.foamShoreBand` sets the reach into the water, in metres. The same console setter accepts
+`liquids.openWaterFoam`, `liquids.shoreFoam` and `liquids.shoreWaveHeight`: zero disables that
+contribution and −1 follows the selected map again. The master `liquids.foamStrength` scales both foam layers.
+The feature uses the existing bake, material and frame resources.
+
+The rounded silhouettes and gaps between patches take their direction from the Wind Waker HD recompilation
+project's procedural pond editor. The Warcraft harbour capture (frame 79782, p63 EID 9423 RT2 and p65 EID
+9571 composite) shows a continuous near-bank intensity gradient in RT2 and a softer contact in the composite.
+The broken patches are a Modern art choice. On banks with larger waves a drifting noise field separates the impact sites.
+[Procedural pond foam](https://github.com/ZeldaWWHDRecomp/ZeldaWWHDRecomp/blob/1af1d61b3b30ad6efd62c350fb3c85f9fa917f23/runtime/src/editor/water.cpp#L244-L279),
+[water capture analysis](research/capture-water-post-aa.md).
+
+The directional phase of the run-up adapts Garrett Gunnell's analytic water. His FFT water increases
+roughness on whitecaps, which broadens the sun glint here. [Directional wave](https://github.com/GarrettGunnell/Water/blob/1673a12e796c5745aea6fa26eda53261da8efa80/Assets/Shaders/Water.shader#L63-L155)
+and [foam roughness](https://github.com/GarrettGunnell/Water/blob/1673a12e796c5745aea6fa26eda53261da8efa80/Assets/Shaders/FFTWater.shader#L231-L283).
+
+Offshore foam adapts 2Retr0's smooth blend over summed cascade coverage and Garrett Gunnell's foam accumulation.
+The cascade assembly supplies the existing time-scaled Jacobian growth and decay.
+[Garrett Gunnell's compute assembly](https://github.com/GarrettGunnell/Water/blob/1673a12e796c5745aea6fa26eda53261da8efa80/Assets/Shaders/FFTWater.compute#L304-L334),
+[GodotOceanWaves fragment](https://github.com/2Retr0/GodotOceanWaves/blob/a171446f8174348895aaafc426576c26261058b9/assets/shaders/spatial/water.gdshader#L72-L93)
+and [history update](https://github.com/2Retr0/GodotOceanWaves/blob/a171446f8174348895aaafc426576c26261058b9/assets/shaders/compute/fft_unpack.glsl#L44-L67).
 
 ### Caustics as built (T-461)
 
@@ -1494,6 +1550,7 @@ Each named compute node (`water spectrum`, `water fft rows`, `water fft columns`
 
 ## Covers
 
+- `apps/game/src/render-kit/stack/modern-look.ts` the per-map liquid presentation defaults
 - `apps/game/src/render-kit/stack/features/liquids/liquids.ts` the liquids feature: build per level, frame compute, release
 - `apps/game/src/render-kit/stack/features/liquids/liquid-params.ts` the setup, the plan, the liquid kind and the `liquids` levers
 - `apps/game/src/render-kit/stack/features/liquids/liquid-compute.ts` the FFT cascades, the foam buffer, the ripple field and the foam pattern bake
