@@ -300,8 +300,8 @@ class SunCascades extends CSMShadowNode {
 
   /** Writes every cascade's values from its square's side and the tuning (`cascadeValues`). */
   applyCascades() {
-    for (const [index, light] of this.lights.entries()) {
-      const shadow = light.shadow;
+    for (let index = 0; index < this.lights.length; index += 1) {
+      const shadow = this.lights[index]?.shadow;
 
       if (shadow === undefined) continue;
 
@@ -336,11 +336,16 @@ class SunCascades extends CSMShadowNode {
     super.dispose();
   }
 
-  /** Refits when the view camera's projection changed (a FOV, aspect or far-plane change), then places the cascades. */
+  /**
+   * Refits when the view camera's projection changed (a FOV, aspect or far-plane change), then places the cascades.
+   * Elements 8 and 9 are skipped: the temporal resolve's sub-pixel jitter (`setViewOffset`) moves only them, every
+   * frame, which refitted the cascades and rebuilt their values on every frame (T-466 allocation profile).
+   */
   override updateBefore(frame: NodeFrame): boolean | undefined {
     const elements = this.viewCamera.projectionMatrix.elements;
 
     for (let index = 0; index < 16; index += 1) {
+      if (index === 8 || index === 9) continue;
       if (elements[index] !== this.fitted[index]) {
         this.updateFrustums();
         break;

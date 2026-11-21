@@ -12,6 +12,8 @@ import { type Material, type NodeMaterial } from 'three/webgpu';
 
 /** The registered materials. */
 const still = new Set<NodeMaterial>();
+/** The same materials in an array, walked by index on the per-frame path (no iterator, T-466). */
+const stillList: NodeMaterial[] = [];
 /** Whether the scene pass writes MRT `velocity` now. */
 let writing = false;
 /** The override, made once: the material's own colour as `output`, and zero motion weighted by its alpha. */
@@ -34,13 +36,20 @@ const apply = (material: NodeMaterial) => {
   }
 };
 
-/** Registers a screen-anchored material; it leaves the registry when it is disposed. */
+/**
+ * Registers a screen-anchored material; it leaves the registry when it is disposed. Registering again is a no-op, so an
+ * owner that keeps drawing a material after disposing it (the nameplates' restart clear) registers it again on reuse
+ * (T-466: the dropped bar material reached the planar reflection with its override and compiled an empty output struct).
+ */
 // spec: docs/modern-rendering/lens-effects.md#motion-blur-motion-blur-amount
 export const markScreenAnchored = (material: NodeMaterial) => {
+  if (still.has(material)) return;
   still.add(material);
+  stillList.push(material);
   apply(material);
   material.addEventListener('dispose', function forget(this: Material) {
     still.delete(material);
+    stillList.splice(stillList.indexOf(material), 1);
     material.removeEventListener('dispose', forget);
   });
 };
@@ -50,11 +59,16 @@ export const markScreenAnchored = (material: NodeMaterial) => {
 export const setVelocityWritten = (on: boolean) => {
   if (on === writing) return;
   writing = on;
-  for (const material of still) apply(material);
+  // eslint-disable-next-line @typescript-eslint/prefer-for-of -- an indexed loop makes no iterator on the frame path (T-466)
+  for (let index = 0; index < stillList.length; index += 1) {
+    const material = stillList[index];
+
+    if (material !== undefined) apply(material);
+  }
 };
 
-/** Each registered material's visibility before {@link withoutScreenAnchored} hid it (reused). */
-const wasVisible = new Map<NodeMaterial, boolean>();
+/** Each registered material's visibility before {@link withoutScreenAnchored} hid it, by its index (reused). */
+const wasVisible: boolean[] = [];
 
 /**
  * Runs `draw` with every screen-anchored material hidden, then restores each one's visibility. A draw from another
@@ -64,16 +78,24 @@ const wasVisible = new Map<NodeMaterial, boolean>();
  */
 // spec: docs/modern-rendering/reflections.md#reflections-as-built-t-459
 export const withoutScreenAnchored = (draw: () => void) => {
-  for (const material of still) {
-    wasVisible.set(material, material.visible);
+  const count = stillList.length;
+
+  for (let index = 0; index < count; index += 1) {
+    const material = stillList[index];
+
+    if (material === undefined) continue;
+    wasVisible[index] = material.visible;
     material.visible = false;
   }
 
   try {
     draw();
   } finally {
-    for (const [material, visible] of wasVisible) material.visible = visible;
-    wasVisible.clear();
+    for (let index = 0; index < count; index += 1) {
+      const material = stillList[index];
+
+      if (material !== undefined) material.visible = wasVisible[index] ?? true;
+    }
   }
 };
 

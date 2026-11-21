@@ -670,8 +670,19 @@ export const createFogVolume = (
           position.set(0, 0, 0, 0);
           colour.set(0, 0, 0, 1);
         } else {
-          position.set(...flash.position, Math.max(flash.intensity, 0));
-          colour.set(...flash.colour, Math.max(flash.radius, 1));
+          // Indexed, not spread: a spread call made an argument array per flash per frame (T-466 allocation profile).
+          position.set(
+            flash.position[0],
+            flash.position[1],
+            flash.position[2],
+            Math.max(flash.intensity, 0)
+          );
+          colour.set(
+            flash.colour[0],
+            flash.colour[1],
+            flash.colour[2],
+            Math.max(flash.radius, 1)
+          );
         }
       }
     },
@@ -685,7 +696,12 @@ export const createFogVolume = (
         const position = lampPositions.array[count] as Vector4;
         const colour = lampColours.array[count] as Vector4;
 
-        position.set(...lamp.position, Math.max(lamp.cutoff, 0));
+        position.set(
+          lamp.position[0],
+          lamp.position[1],
+          lamp.position[2],
+          Math.max(lamp.cutoff, 0)
+        );
         colour.set(
           lamp.colour[0] * lamp.intensity,
           lamp.colour[1] * lamp.intensity,

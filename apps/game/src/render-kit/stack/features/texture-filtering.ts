@@ -106,20 +106,32 @@ export const createTextureFiltering = ({
     }
   };
 
+  /** The nodes one sweep visited (a shared node once); cleared after each sweep, never made again (T-466). */
+  const visited = new Set<unknown>();
+
+  /** The sweep's visitor, made once: a closure per sweep every {@link SWEEP_FRAMES} frames was its allocation (T-466). */
+  const visitObject = (object: Object3D) => {
+    const owned = (object as { material?: Material | Material[] }).material;
+
+    if (owned === undefined) return;
+    if (!Array.isArray(owned)) {
+      walkMaterial(owned, visited);
+
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- an indexed loop makes no iterator on the frame path (T-466)
+    for (let index = 0; index < owned.length; index += 1) {
+      const material = owned[index];
+
+      if (material !== undefined) walkMaterial(material, visited);
+    }
+  };
+
   /** Walks every material of the scene not yet seen. Run on a change and by `frame`, never on Classic. */
   const sweep = () => {
-    const visited = new Set<unknown>();
-
-    scene.traverse((object: Object3D) => {
-      const owned = (object as { material?: Material | Material[] }).material;
-
-      if (owned === undefined) return;
-      if (Array.isArray(owned)) {
-        for (const material of owned) walkMaterial(material, visited);
-      } else {
-        walkMaterial(owned, visited);
-      }
-    });
+    scene.traverse(visitObject);
+    visited.clear();
   };
 
   /** Puts every kept texture back to its own sampling. */

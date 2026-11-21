@@ -69,4 +69,28 @@ describe('screen-anchored draws write no motion', () => {
     shown.dispose();
     hidden.dispose();
   });
+
+  // T-466: the nameplates' restart clear disposes the bar material and draws it again; it must be hidden again.
+  test('registering again is a no-op, and a material disposed then reused is registered again', () => {
+    setVelocityWritten(true);
+
+    const bars = new MeshBasicNodeMaterial({ transparent: true });
+    const before = screenAnchoredCount();
+
+    markScreenAnchored(bars);
+    markScreenAnchored(bars);
+    expect(screenAnchoredCount()).toBe(before + 1);
+    bars.dispose();
+    expect(screenAnchoredCount()).toBe(before);
+    markScreenAnchored(bars);
+    expect(screenAnchoredCount()).toBe(before + 1);
+    expect(bars.mrtNode).not.toBeNull();
+    withoutScreenAnchored(() => {
+      expect(bars.visible).toBe(false);
+    });
+    expect(bars.visible).toBe(true);
+    bars.dispose();
+    expect(screenAnchoredCount()).toBe(before);
+    setVelocityWritten(false);
+  });
 });

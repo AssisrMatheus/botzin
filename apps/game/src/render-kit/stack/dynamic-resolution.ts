@@ -69,9 +69,12 @@ export const createDynamicResolution = (signals: ResolutionSignals) => {
   };
   let scale = 1;
   let idle = 0;
-  let lastMs = Number.NaN;
+  // The last frame's clock and the refresh block's shortest interval live in typed-array cells: a double stored in a
+  // closure variable is a new heap number per frame (T-466, `docs/research/hud-allocation.md`).
+  const clock = new Float64Array([0, Number.POSITIVE_INFINITY]);
+  /** Whether `clock[0]` holds the previous sampled frame (a boolean: nothing boxed in any tier). */
+  let clockSeeded = false;
   let refreshHz = 0;
-  let blockMin = Number.POSITIVE_INFINITY;
   let blockCount = 0;
   let frames = 0;
   const trace = {
@@ -102,16 +105,25 @@ export const createDynamicResolution = (signals: ResolutionSignals) => {
     traced += 1;
   };
 
-  /** Updates the refresh-rate estimate from one frame interval: the shortest interval of the last full block. */
-  const noteInterval = (intervalMs: number) => {
+  /**
+   * Updates the refresh-rate estimate from the frame clock (`clock[0]` the last frame, `clock[1]` the block's shortest
+   * interval): the shortest interval of the last full block. Runs only while frames are sampled (T-466).
+   */
+  const noteFrame = (nowMs: number, intervalMs: number) => {
+    clock[0] = nowMs;
     if (!(intervalMs > 0)) return;
-    blockMin = Math.min(blockMin, intervalMs);
+    if (intervalMs < (clock[1] ?? Number.POSITIVE_INFINITY)) clock[1] = intervalMs;
     blockCount += 1;
     if (blockCount >= REFRESH_BLOCK) {
-      refreshHz = Math.round(1000 / blockMin);
-      blockMin = Number.POSITIVE_INFINITY;
+      const hz = Math.round(1000 / (clock[1] ?? Number.POSITIVE_INFINITY));
+
+      clock[1] = Number.POSITIVE_INFINITY;
       blockCount = 0;
-      controller.configure({ budgetMs: budget() });
+      // The controller's budget changes only with the rate; reconfiguring on every block allocated (T-466).
+      if (hz !== refreshHz) {
+        refreshHz = hz;
+        controller.configure({ budgetMs: budget() });
+      }
     }
   };
 
@@ -180,14 +192,24 @@ export const createDynamicResolution = (signals: ResolutionSignals) => {
     },
     /** Called once per drawn frame before the draw: reads the signals, steps the controller, returns the scale to draw at. */
     frame: () => {
-      const nowMs = signals.now();
-      const intervalMs = Number.isNaN(lastMs) ? Number.NaN : nowMs - lastMs;
-
-      lastMs = nowMs;
       frames += 1;
-      noteInterval(intervalMs);
 
-      if (!active()) return scale;
+      // Off and Fixed read no clock: `performance.now()` returns a new heap number per call, which the all-classic match
+      // paid every frame (T-466 allocation gate). The refresh estimate runs while frames are sampled, the only time its
+      // budget is read; an inactive gap is no interval.
+      if (!active()) {
+        clockSeeded = false;
+
+        return scale;
+      }
+
+      const nowMs = signals.now();
+      const intervalMs = clockSeeded
+        ? nowMs - (clock[0] ?? nowMs)
+        : Number.NaN;
+
+      clockSeeded = true;
+      noteFrame(nowMs, intervalMs);
 
       if (levers.forceStep >= 0) {
         scale = SCALE_STEPS[Math.min(MAX_STEP, levers.forceStep)] ?? 1;

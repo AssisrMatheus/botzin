@@ -265,7 +265,9 @@ export const createRebakeScheduler = ({
   let blendT = 0;
   /** The running bake was forced by `maxWaitMs` (a continuous burst): it is never cancelled, so a burst cannot starve it. */
   let forced = false;
-  let lastFrameAt: number | undefined;
+  // The last frame's clock (NaN: none yet) in a typed-array cell: a double stored in a closure variable is a new heap
+  // number per frame (T-466, `docs/research/hud-allocation.md`).
+  const frameClock = new Float64Array([Number.NaN]);
   const counters = {
     bakesCancelled: 0,
     bakesCompleted: 0,
@@ -437,9 +439,10 @@ export const createRebakeScheduler = ({
     /** One frame: starts a debounced bake, runs chunks, or advances the blend by the frame's own time. */
     frame: () => {
       const at = now();
-      const frameMs = lastFrameAt === undefined ? 0 : at - lastFrameAt;
+      const last = frameClock[0] ?? Number.NaN;
+      const frameMs = Number.isNaN(last) ? 0 : at - last;
 
-      lastFrameAt = at;
+      frameClock[0] = at;
 
       if (state === 'debouncing') {
         const quiet = at - lastEventAt >= tuning.debounceMs;

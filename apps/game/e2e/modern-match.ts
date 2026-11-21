@@ -1,0 +1,911 @@
+// T-466: the closing phase's match harness. A real match (not the kitchen sink) at every setting's highest level, on the
+// real GPU, in three modes:
+//
+//   shots   per map: the match loads at `graphics.applyToAll('ultra')`, the scripted shot fires (manual clock, stepped by
+//           `match.advance`, a frame drawn between steps), frames are taken with the projectile in flight and at the
+//           explosion (swamp adds a lightning strike), the local lights drawn at each are read from the pipeline, and
+//           any console error, WebGPU validation message or page error fails the map (`modern-console.ts`).
+//   motion  world_1, real clock: the camera is frozen beside the controlled bot, which the dev pose walks along a line
+//           (its `run` sequence playing) under the temporal resolve, motion blur and depth of field off; the velocity view
+//           must mark the bot and leave the box above it still, and the stretch of path the bot left behind must match the
+//           same stretch once it has walked on and the history has converged, against a control above it (no ghost trail).
+//   memory  world_1, manual clock: the owned counters (`window.botzin.resources()`: `renderer.info.memory`, the
+//           features' resources, the effects' pools, the live timers and listeners) at all-highest, after three match
+//           restarts (each equal to the first), and over three cycles that raise every setting to its highest level and
+//           back to `classic` one by one, then all at once (cycles 2 and 3 equal to cycle 1, whose one-time caches are
+//           reported); the console problems are counted per phase.
+//
+//   leaks   the memory mode's diagnostic: each setting to its highest level and back twice on all-classic (`--base ultra`:
+//           to `classic` and back on all-highest); the counters that grew over the second round trip and the console
+//           problems it added, per setting.
+//
+//   bun run e2e/modern-match.ts --mode shots|motion|memory|leaks [--maps world_1,iceland,swamp] [--size 2560x1440]
+//     [--port N] [--out DIR] [--timeout 600] [--swiftshader]
+//
+// Output: <out>/<mode>/<map>/*.png and *.json, one `PASS|FAIL <check>` line per check and
+// `PASS|FAIL modern-match summary: ...`. The default <out> is work/runs/<key>/modern-match/ (`tooling/run-record key`).
+// Same lifecycle as the other harnesses (T-281): the slice, muted, headed on the real GPU, a hard timeout, the server and
+// every browser stopped on every exit path. Console commands only (INV-LEVERS-002). Dev server only (INV-ORIGINALS-002).
+// spec: docs/specs/game/scenes/validation.md#the-match-harness-t-466
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import type { Browser } from './browser.ts';
+
+import { adapterName, createBrowser } from './browser.ts';
+import { devCache } from './dev-cache.ts';
+import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { decodePng, type Image } from './map-capture.ts';
+import { consoleProblems, parseConsole, parseErrors } from './modern-console.ts';
+import { frameStats, isDrawn } from './modern-frames.ts';
+import {
+  boxDifference,
+  brightIn,
+  type Counters,
+  countersDiffer,
+  movingShare,
+  ndcToPixel,
+  ownedCounters,
+  type PixelBox
+} from './modern-match-checks.ts';
+import { gatedCounters } from './mvp.ts';
+import { gamePageUrl } from './page-url.ts';
+import { assertNoProfile } from './srgb-capture.ts';
+
+await enterHarness('modern-match', 600);
+
+const APP = fileURLToPath(new URL('../', import.meta.url));
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const BOOT_TIMEOUT_MS = 120_000;
+const POLL_MS = 150;
+
+/** Reads `--name value` from argv. */
+const arg = (name: string) => {
+  const index = process.argv.indexOf(`--${name}`);
+
+  return index > 0 ? process.argv[index + 1] : undefined;
+};
+const mode = arg('mode') ?? 'shots';
+const sizeText = arg('size') ?? '2560x1440';
+const [width = 2560, height = 1440] = sizeText.split('x').map(Number);
+const maps = (arg('maps') ?? (mode === 'shots' ? 'world_1,iceland,swamp' : 'world_1')).split(',');
+
+/** The run-record key of this tree, or undefined when it cannot be computed. */
+const runKey = () => {
+  const child = Bun.spawnSync(['pnpm', '--filter', '@botzin/run-record', 'start', 'key', '--adapter', adapterName()], {
+    cwd: ROOT,
+    stderr: 'ignore',
+    stdout: 'pipe'
+  });
+
+  return /^key: (\S+)/mu.exec(child.stdout.toString())?.[1];
+};
+const out =
+  arg('out') ??
+  (() => {
+    const key = runKey();
+
+    return key === undefined
+      ? join(ROOT, 'work', 'modern-match', new Date().toISOString().replaceAll(':', '-'))
+      : join(ROOT, 'work', 'runs', key, 'modern-match');
+  })();
+
+/** Reserves a free local port. */
+const freePort = () => {
+  const server = Bun.serve({
+    /** Answers nothing; the server only holds the port while it is read. */
+    fetch: () => new Response(),
+    port: 0
+  });
+  const { port } = server;
+
+  void server.stop(true);
+
+  return port;
+};
+
+/** Starts `astro dev` with the e2e config and waits until it answers. */
+const startServer = async () => {
+  const port = arg('port') === undefined ? freePort() : Number(arg('port'));
+  const cache = devCache(port);
+  const child = trackProcess(
+    Bun.spawn(
+      ['bun', 'run', 'dev', '--host', '127.0.0.1', '--ignore-lock', '--port', String(port), '--config', 'e2e/astro.e2e.config.mjs'],
+      { cwd: APP, env: { ...process.env, ...cache.env, ASTRO_TELEMETRY_DISABLED: '1' }, stderr: 'pipe', stdout: 'pipe' }
+    )
+  );
+  const url = gamePageUrl(port);
+  const deadline = Date.now() + BOOT_TIMEOUT_MS;
+
+  while (Date.now() < deadline) {
+    try {
+      if ((await fetch(url)).ok) {
+        return {
+          /** Stops the server process. */
+          stop: () => {
+            child.kill();
+            cache.remove();
+          },
+          url
+        };
+      }
+    } catch {
+      // Not listening yet.
+    }
+
+    await Bun.sleep(POLL_MS);
+  }
+
+  child.kill();
+  cache.remove();
+  throw new Error(`astro dev did not answer on ${url}`);
+};
+
+/** Polls a page expression until it is truthy, or throws. */
+const waitFor = async (browser: Browser, expression: string, what: string, timeout = BOOT_TIMEOUT_MS) => {
+  const deadline = Date.now() + timeout;
+
+  while (Date.now() < deadline) {
+    if (await browser.evaluate<unknown>(expression)) return;
+    await Bun.sleep(POLL_MS);
+  }
+
+  throw new Error(`timed out waiting for ${what}`);
+};
+
+/** The match is ready with its debug handles. */
+const READY =
+  "window.botzin?.match?.effects !== undefined && window.botzin?.graphics !== undefined && window.botzin?.resources !== undefined && document.querySelector('[data-testid=hud-status]')?.textContent === 'ready'";
+
+/** Page code: draws `n` animation frames (the manual clock draws them with a zero delta). */
+const frames = (count: number) =>
+  `(async () => { for (let i = 0; i < ${String(count)}; i += 1) await new Promise((r) => requestAnimationFrame(() => r())); return true; })()`;
+
+/** Hides the DOM HUD and the Inspector, so a screenshot holds the canvas alone. */
+const HIDE = `(() => { let s = document.getElementById('modern-match-hide'); if (s === null) { s = document.createElement('style'); s.id = 'modern-match-hide'; document.head.append(s); } s.textContent = 'body > *:not(#game) { visibility: hidden !important; } #game main > *:not(canvas) { visibility: hidden !important; } [data-testid=botzin-dev-inspector], [data-testid=botzin-dev-inspector] *, .profiler-toggle, .profiler-panel, .profiler-shell { display: none !important; }'; return true; })()`;
+
+/** Takes the frame into `path`, checks it carries no colour profile and decodes it. */
+const shoot = async (browser: Browser, path: string): Promise<Image> => {
+  await browser.evaluate(HIDE);
+  await browser.run(['screenshot', path]);
+
+  const bytes = new Uint8Array(readFileSync(path));
+
+  assertNoProfile(bytes, path);
+
+  return decodePng(bytes);
+};
+
+/** One verdict. */
+type Result = { detail: string; item: string; ok: boolean };
+
+/** Applies every setting's highest level; throws on a refusal. Returns the resolver's report. */
+const applyUltra = async (browser: Browser) => {
+  const report = await browser.evaluate<unknown>("window.botzin.graphics.applyToAll('ultra')");
+
+  if (typeof report === 'object' && report !== null && 'error' in report) {
+    throw new Error(`applyToAll('ultra') refused: ${JSON.stringify(report)}`);
+  }
+
+  return report;
+};
+
+/** The console and page errors since the page opened; any problem fails (`modern-console.ts`). */
+const consoleVerdict = async (browser: Browser, dir: string, label: string): Promise<Result> => {
+  const messages = parseConsole(await browser.run(['console', '--json']));
+  const errors = parseErrors(await browser.run(['errors', '--json']));
+  const problems = consoleProblems(messages, errors);
+
+  writeFileSync(join(dir, 'console.json'), `${JSON.stringify({ errors, messages, problems }, undefined, 1)}\n`);
+
+  return {
+    detail:
+      problems.length === 0
+        ? `${String(messages.length)} console messages, none an error`
+        : `${String(problems.length)} problems, first: ${(problems[0] ?? '').slice(0, 300)}; see ${join(dir, 'console.json')}`,
+    item: `${label}: no console error, WebGPU validation error or page error`,
+    ok: problems.length === 0
+  };
+};
+
+/** Simulated milliseconds between two drawn frames of the shot run (as `effects.ts`). */
+const STEP_MS = 96;
+/** Steps one evaluation takes at most. */
+const CHUNK = 20;
+
+/**
+ * Page code: steps the match until `until` holds (an expression over `s`, the snapshot, and `d`, the effects), at most
+ * `chunk` steps; returns whether it holds and the step count so far.
+ */
+const stepUntil = (until: string, chunk = CHUNK) => `(async () => {
+  const m = window.botzin.match;
+  window.__mm ??= { step: 0, explosions: 0, seen: [] };
+  const out = window.__mm;
+  const seen = new Set(out.seen);
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  let held = false;
+  for (let n = 0; n < ${String(chunk)} && !held; n += 1) {
+    out.step += 1;
+    m.advance(${String(STEP_MS)});
+    await frame();
+    const s = m.snapshot();
+    for (const e of s.events) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      if (e.event.kind === 'explosion') out.explosions += 1;
+    }
+    const d = m.effects();
+    held = Boolean(${until});
+  }
+  out.seen = [...seen];
+  return { held, step: out.step };
+})()`;
+
+/** Steps until the expression holds, in chunks, up to `maxSteps`. */
+const stepTo = async (browser: Browser, until: string, what: string, maxSteps = 1200) => {
+  for (;;) {
+    const result = await browser.evaluate<{ held: boolean; step: number }>(stepUntil(until));
+
+    if (result?.held === true) return result.step;
+    if ((result?.step ?? maxSteps) >= maxSteps) throw new Error(`${what}: not reached in ${String(maxSteps)} steps`);
+  }
+};
+
+/** Page code: what the frame shows of the shot now: lights, effects, projectile place on screen. */
+const SHOT_STATE = `(() => {
+  const m = window.botzin.match;
+  const s = m.snapshot();
+  const p = s.entities.find((e) => e.kind === 'projectile');
+  const pipeline = m.pipeline();
+  const lights = pipeline.localLights ?? null;
+  const at = p === undefined ? null : m.screenOf(p.curr.position[0], p.curr.position[1], p.curr.position[2]);
+  return { effects: m.effects(), lights: lights === null ? null : { lights: lights.lights, submitted: lights.submitted, mode: lights.mode }, projectile: at };
+})()`;
+
+type ShotState = {
+  effects: Record<string, unknown>;
+  lights: null | { lights: number; mode?: string; submitted: number };
+  projectile: null | { front: boolean; x: number; y: number };
+};
+
+/** A box of `half` pixels around a device-coordinate point. */
+const around = (ndc: { x: number; y: number }, image: Image, half: number): PixelBox => {
+  const centre = ndcToPixel(ndc, image);
+
+  return { x0: centre.x - half, x1: centre.x + half, y0: centre.y - half, y1: centre.y + half };
+};
+
+/** The shots mode on one map. */
+const runShots = async (server: { url: string }, map: string): Promise<Result[]> => {
+  const results: Result[] = [];
+  const dir = join(out, 'shots', map);
+  const browser = createBrowser();
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser.run(['open', `${server.url}?match&debug&clock=manual&script=fire&map=${map}`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(browser, READY, `the ${map} match`);
+
+    const report = await applyUltra(browser);
+
+    writeFileSync(join(dir, 'report.json'), `${JSON.stringify(report, undefined, 1)}\n`);
+    await browser.evaluate(frames(90));
+
+    const before = await browser.evaluate<ShotState>(SHOT_STATE);
+    const baseLights = before?.lights?.lights ?? 0;
+    const start = await shoot(browser, join(dir, 'start.png'));
+    const startStats = frameStats(start);
+
+    results.push({
+      detail: `luma ${startStats.meanLuma.toFixed(1)} sd ${startStats.lumaStdev.toFixed(1)}`,
+      item: `${map}: the match loads and draws at all-highest`,
+      ok: isDrawn(startStats)
+    });
+
+    // The projectile in flight: a few steps after it appears, so its trail and light are up; the temporal history
+    // converges over the frames drawn before the shot.
+    const fired = await stepTo(browser, "s.entities.some((e) => e.kind === 'projectile')", `${map}: a shot`);
+
+    await browser.evaluate(stepUntil('false', 3));
+    await browser.evaluate(frames(24));
+
+    const flying = await browser.evaluate<ShotState>(SHOT_STATE);
+    const flight = await shoot(browser, join(dir, 'projectile.png'));
+    const glow =
+      flying?.projectile === null || flying?.projectile === undefined
+        ? { count: 0, peak: 0 }
+        : brightIn(flight, around(flying.projectile, flight, Math.round(height / 30)));
+
+    results.push({
+      detail: `fired at step ${String(fired)}; lights drawn ${JSON.stringify(flying?.lights)}; projectile on screen ${JSON.stringify(flying?.projectile)}; bright pixels near it ${String(glow.count)}, peak luma ${glow.peak.toFixed(0)}`,
+      item: `${map}: a shot fires and the projectile glows (a light drawn beyond the ${String(baseLights)} before the shot, bright pixels at it)`,
+      ok:
+        flying?.projectile !== null &&
+        flying?.projectile !== undefined &&
+        (flying.lights?.lights ?? 0) > baseLights &&
+        glow.count > 0
+    });
+
+    // The explosion: the first step with an explosion in the effects pool.
+    await stepTo(browser, 'd.explosions > 0', `${map}: the explosion`);
+    await browser.evaluate(frames(4));
+
+    const blowing = await browser.evaluate<ShotState>(SHOT_STATE);
+    const blast = await shoot(browser, join(dir, 'explosion.png'));
+    const blastStats = frameStats(blast);
+
+    results.push({
+      detail: `lights drawn ${JSON.stringify(blowing?.lights)}; effects ${JSON.stringify(blowing?.effects).slice(0, 300)}; frame luma ${blastStats.meanLuma.toFixed(1)} against ${startStats.meanLuma.toFixed(1)} before the shot`,
+      item: `${map}: the explosion lights the scene (a light drawn beyond the ${String(baseLights)} before the shot)`,
+      ok: (blowing?.lights?.lights ?? 0) > baseLights && isDrawn(blastStats)
+    });
+
+    if (map === 'swamp' || map === 'deadcolony') {
+      // A strike beside the controlled bot (the debug `strike` command). Its bolts draw after their render delay (up to
+      // 0.25 s, `packages/sim/src/lightning.rs` `RENDER_TIME_MAX`) on the render clock, which the manual clock moves
+      // with `advance`: four steps (0.38 s) later every bolt is drawn and none has faded (lifetime 1 s).
+      const placed = await browser.evaluate<boolean>(
+        `(() => { const m = window.botzin.match; const s = m.snapshot(); const b = s.entities.find((e) => e.kind === 'bot'); if (b === undefined) return false; m.strike(b.curr.position[0] + 20, b.curr.position[1] + 20); return true; })()`
+      );
+
+      await browser.evaluate(stepUntil('false', 4));
+      await browser.evaluate(frames(2));
+
+      const struck = await browser.evaluate<{ drawn?: number }[]>('window.botzin.match.lightning()');
+      const strike = await shoot(browser, join(dir, 'strike.png'));
+      const drawn = (struck ?? []).reduce((sum, entry) => sum + (entry.drawn ?? 0), 0);
+
+      results.push({
+        detail: `bolt segments drawn ${String(drawn)}; lightning ${JSON.stringify(struck).slice(0, 240)}; frame luma ${frameStats(strike).meanLuma.toFixed(1)}`,
+        item: `${map}: a lightning strike draws (bolt segments drawn)`,
+        ok: placed === true && drawn > 0 && isDrawn(frameStats(strike))
+      });
+    }
+
+    // Let the explosion end, then the console.
+    await stepTo(browser, 'd.explosions === 0 && d.particles === 0', `${map}: the explosion's end`, 2400);
+    await browser.evaluate(frames(10));
+    await shoot(browser, join(dir, 'after.png'));
+    results.push(await consoleVerdict(browser, dir, map));
+  } catch (error) {
+    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: shots run`, ok: false });
+    await browser.run(['screenshot', join(dir, 'error.png')]).catch(() => '');
+    results.push(await consoleVerdict(browser, dir, map).catch((caught: unknown) => ({ detail: String(caught), item: `${map}: console`, ok: false })));
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+
+  return results;
+};
+
+/** Page code: the controlled bot's Torque position and yaw. */
+const BOT = `(() => {
+  const s = window.botzin.match.snapshot();
+  const id = s.camera?.follow ?? null;
+  const b = s.entities.find((e) => e.kind === 'bot' && (id === null || e.id === id));
+  return b === undefined ? null : { id: b.id, position: b.curr.position, yaw: b.curr.yaw };
+})()`;
+
+type BotState = { id: number; position: [number, number, number]; yaw: number };
+
+/** The walk's half length in metres: the bot runs from `middle - HALF` to `middle + HALF` and back. */
+const HALF = 5;
+/** The walk's speed, m/s (a bot's run is about this fast). */
+const SPEED = 4;
+
+/**
+ * Page code: moves the bot back and forth on a straight Torque line through `middle` with the dev pose (`match.pose`:
+ * held at a render-side place, its `run` sequence advancing), one step per animation frame, until `window.__walk.on` is
+ * false. `window.__walk` keeps the place (`at`), the leg's sign along `direction` (`sign`) and the metres into the leg
+ * (`into`).
+ */
+const startWalk = (bot: number, middle: readonly number[], direction: readonly number[]) => `(() => {
+  const fx = ${String(direction[0])};
+  const fy = ${String(direction[1])};
+  const mx = ${String(middle[0])};
+  const my = ${String(middle[1])};
+  const mz = ${String(middle[2])};
+  const w = { at: [mx - fx * ${String(HALF)}, my - fy * ${String(HALF)}, mz], into: 0, on: true, sign: 1, t0: performance.now() };
+  window.__walk = w;
+  const step = (now) => {
+    if (!w.on) return;
+    const t = Math.max(0, (now - w.t0) / 1000);
+    const leg = ${String(2 * HALF)};
+    const u = (${String(SPEED)} * t) % (2 * leg);
+    w.sign = u < leg ? 1 : -1;
+    w.into = u < leg ? u : u - leg;
+    const s = w.sign > 0 ? -${String(HALF)} + w.into : ${String(HALF)} - w.into;
+    w.at = [mx + fx * s, my + fy * s, mz];
+    const yaw = Math.atan2(fx * w.sign, fy * w.sign);
+    window.botzin.match.pose(${String(bot)} + ';' + w.at.join(',') + ';' + yaw + ';run;' + ((t * 1.4) % 1) + ';0');
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  return true;
+})()`;
+
+/** The bot's screen box: its feet to 2.2 m up, a metre either side, in pixels; `lift` raises the whole box. */
+const botBox = async (browser: Browser, position: readonly number[], image: Image, lift = 0): Promise<null | PixelBox> => {
+  const [x = 0, y = 0, z = 0] = position;
+  const points = await browser.evaluate<{ front: boolean; x: number; y: number }[]>(
+    `[[0,0,0],[0,0,2.2],[1,0,1],[-1,0,1],[0,1,1],[0,-1,1]].map(([dx, dy, dz]) => window.botzin.match.screenOf(${String(x)} + dx, ${String(y)} + dy, ${String(z + lift)} + dz))`
+  );
+
+  if (points === undefined || points.some((point) => !point.front)) return null;
+
+  const pixels = points.map((point) => ndcToPixel(point, image));
+  const xs = pixels.map((point) => point.x);
+  const ys = pixels.map((point) => point.y);
+
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+};
+
+/** The walk's state now. */
+type Walk = { at: number[]; into: number; sign: number };
+
+/** Reads the walk's state and the camera as drawn. */
+const walkState = async (browser: Browser) =>
+  (await browser.evaluate<Walk & { camera: unknown }>(
+    '({ at: window.__walk.at, into: window.__walk.into, sign: window.__walk.sign, camera: window.botzin.match.cameraState() })'
+  )) ?? { at: [0, 0, 0], camera: null, into: 0, sign: 1 };
+
+/** The motion mode: velocity on a moving bot and no ghost trail under the temporal resolve. */
+const runMotion = async (server: { url: string }, map: string): Promise<Result[]> => {
+  const results: Result[] = [];
+  const dir = join(out, 'motion', map);
+  const browser = createBrowser();
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser.run(['open', `${server.url}?match&debug&map=${map}`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(browser, READY, `the ${map} match`);
+    await applyUltra(browser);
+    // Motion blur, depth of field and camera shake would blur or move the frame on their own: classic for this check.
+    await browser.evaluate(
+      "(() => { const g = window.botzin.graphics; const l = g.list(); const c = (id) => l.find((s) => s.id === id).levels.classic; return g.setMany({ cameraShake: c('cameraShake'), depthEffects: c('depthEffects'), motionBlur: c('motionBlur') }); })()"
+    );
+    await waitFor(browser, `(${BOT}) !== null`, 'the controlled bot');
+
+    const resolve = await browser.evaluate<unknown>('window.botzin.match.pipeline().resolve ?? null');
+    const bot = await browser.evaluate<BotState>(BOT);
+
+    if (bot === undefined) throw new Error('no controlled bot');
+    // The path along the bot's heading, centred where it stands; the camera 13 m to its side, 3 m up, aimed at the
+    // middle, frozen for the whole check.
+    const fx = Math.sin(bot.yaw);
+    const fy = Math.cos(bot.yaw);
+    const middle = bot.position;
+    const [mx, my, mz] = middle;
+    const camera = `${String(mx + fy * 13)},${String(my - fx * 13)},${String(mz + 3)};${String(mx)},${String(my)},${String(mz + 1)};55`;
+    const placed = await browser.evaluate<null | string>(`window.botzin.match.camera(${JSON.stringify(camera)})`);
+
+    if (placed !== null) throw new Error(`camera refused: ${String(placed)}`);
+    await browser.evaluate(startWalk(bot.id, middle, [fx, fy]));
+    await browser.evaluate(frames(30));
+
+    const moving = await shoot(browser, join(dir, 'moving.png'));
+    const atMoving = await walkState(browser);
+
+    await browser.evaluate("window.botzin.levers.set('frame.view', 'velocity')");
+    await browser.evaluate(frames(6));
+
+    const atVelocityBefore = await walkState(browser);
+    const velocity = await shoot(browser, join(dir, 'velocity.png'));
+    const atVelocityAfter = await walkState(browser);
+
+    await browser.evaluate("window.botzin.levers.set('frame.view', 'off')");
+
+    // Back to the resolved frame while walking, so the history holds the motion again. The measured frame is taken
+    // once the bot is at least 4.5 m into a leg, so the 1.5 to 3.5 m behind it were crossed on this leg.
+    await browser.evaluate(frames(30));
+    await waitFor(browser, 'window.__walk.into >= 4.5 && window.__walk.into <= 7', 'the bot 4.5 m into a leg', 20_000);
+
+    const atTrailBefore = await walkState(browser);
+    const trail = await shoot(browser, join(dir, 'trail.png'));
+    const atTrail = await walkState(browser);
+
+    // Stop: the bot stays held where it is, the history converges.
+    await browser.evaluate('(() => { window.__walk.on = false; return true; })()');
+    await browser.evaluate(frames(90));
+
+    const still = await shoot(browser, join(dir, 'still.png'));
+    const atStill = await walkState(browser);
+    // Velocity: the box of the path the bot covered while the velocity frame was taken moves; the box 6 m above it does
+    // not (the camera is frozen).
+    /** The middle of the path walked between two readings. */
+    const span = (from: Walk, to: Walk) => [
+      ((from.at[0] ?? 0) + (to.at[0] ?? 0)) / 2,
+      ((from.at[1] ?? 0) + (to.at[1] ?? 0)) / 2,
+      from.at[2] ?? 0
+    ];
+    const botAtVelocity = await botBox(browser, span(atVelocityBefore, atVelocityAfter), velocity);
+    const background = await botBox(browser, span(atVelocityBefore, atVelocityAfter), velocity, 6);
+    const botMoving = botAtVelocity === null ? 0 : movingShare(velocity, botAtVelocity);
+    const backgroundMoving = background === null ? 1 : movingShare(velocity, background);
+
+    results.push({
+      detail: `resolve ${JSON.stringify(resolve).slice(0, 120)}; bot box ${JSON.stringify(botAtVelocity)} moving share ${botMoving.toFixed(3)}; box 6 m above it moving share ${backgroundMoving.toFixed(3)}`,
+      item: `${map}: the walking bot writes motion vectors (velocity view: bot box >= 0.05 moving and 5x the box above it, which is <= 0.02)`,
+      ok: botMoving >= 0.05 && botMoving >= 5 * backgroundMoving && backgroundMoving <= 0.02
+    });
+
+    // Ghost: the path 1.5 to 3.5 m behind the bot at the trail frame (crossed on this leg), against the same pixels once
+    // it has stopped and the history has converged; the control is the same boxes 3 m higher (never covered by the bot,
+    // the same history age).
+    const behind = [1.5, 2.5, 3.5].map((back) => [
+      (atTrailBefore.at[0] ?? 0) - fx * atTrailBefore.sign * back,
+      (atTrailBefore.at[1] ?? 0) - fy * atTrailBefore.sign * back,
+      atTrailBefore.at[2] ?? 0
+    ]);
+    const boxes = (await Promise.all(behind.map((point) => botBox(browser, point, trail)))).filter(
+      (box): box is PixelBox => box !== null
+    );
+    const controls = (await Promise.all(behind.map((point) => botBox(browser, point, trail, 3)))).filter(
+      (box): box is PixelBox => box !== null
+    );
+    const stillBox = await botBox(browser, atStill.at, still);
+    /** Whether a box lies clear of the bot's box at the still frame. */
+    const apart = (box: PixelBox) =>
+      stillBox === null || box.x1 < stillBox.x0 || box.x0 > stillBox.x1 || box.y1 < stillBox.y0 || box.y0 > stillBox.y1;
+    const clear = boxes.filter(apart);
+    const ghost = clear.map((box) => boxDifference(trail, still, box));
+    const control = controls.map((box) => boxDifference(trail, still, box));
+    /** The entry with the largest share above the level. */
+    const worst = (list: ReturnType<typeof boxDifference>[]) =>
+      list.reduce((most, entry) => (entry.above > most.above ? entry : most), { above: 0, mean: 0, p99: 0, pixels: 0 });
+    const ghostWorst = worst(ghost);
+    const controlWorst = worst(control);
+
+    writeFileSync(
+      join(dir, 'motion.json'),
+      `${JSON.stringify({ atMoving, atStill, atTrail, atTrailBefore, atVelocityAfter, atVelocityBefore, background, botAtVelocity, boxes, camera, clear, control, controls, ghost, resolve, stillBox }, undefined, 1)}\n`
+    );
+    results.push({
+      detail: `moving frame drawn ${String(isDrawn(frameStats(moving)))}; ${String(clear.length)} boxes behind the bot clear of it at the still frame; worst share above 24 LSB ${ghostWorst.above.toFixed(4)} (mean ${ghostWorst.mean.toFixed(2)}, p99 ${String(ghostWorst.p99)}); control 3 m above ${controlWorst.above.toFixed(4)} (mean ${controlWorst.mean.toFixed(2)})`,
+      item: `${map}: no ghost trail behind the walking bot under the temporal resolve (share off by > 24 LSB <= control + 0.02)`,
+      ok: clear.length >= 2 && ghostWorst.above <= controlWorst.above + 0.02
+    });
+    results.push(await consoleVerdict(browser, dir, `${map} motion`));
+  } catch (error) {
+    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: motion run`, ok: false });
+    await browser.run(['screenshot', join(dir, 'error.png')]).catch(() => '');
+  } finally {
+    await browser.evaluate('(() => { if (window.__walk) window.__walk.on = false; return true; })()').catch(() => undefined);
+    await browser.run(['close']).catch(() => '');
+  }
+
+  return results;
+};
+
+
+/** Page code: the resources reading (as `mvp.ts` `READING`). */
+const READING =
+  "({ ...window.botzin.resources(), items: window.botzin.match.snapshot().entities.filter((e) => e.kind === 'item').length, maxItems: window.botzin.match.maxItems ?? null, live: window.botzin.live?.counts() ?? null, gpu: window.botzin.gpu === undefined ? null : { builds: window.botzin.gpu.builds(), bytes: window.botzin.gpu.bytes(), entries: window.botzin.gpu.entries() } })";
+
+/** Reads the owned counters after `count` frames. */
+const read = async (browser: Browser, count = 8): Promise<Counters> => {
+  await browser.evaluate(frames(count));
+
+  const reading = await browser.evaluate<Record<string, unknown>>(READING);
+
+  if (reading === undefined) throw new Error('no resources reading');
+
+  return ownedCounters(gatedCounters(reading));
+};
+
+/**
+ * Advances the manual clock until every field item the match allows is alive and the owned counters hold for four
+ * readings (as `mvp.ts` `settle`); returns the reading.
+ */
+const settle = async (browser: Browser): Promise<Counters> => {
+  let previous = '';
+  let equal = 0;
+
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    await browser.evaluate('window.botzin.match.advance(1000)');
+
+    const reading = await read(browser, 4);
+    const now = JSON.stringify(reading);
+    const maxItems = (await browser.evaluate<number>('window.botzin.match.maxItems ?? 0')) ?? 0;
+
+    equal = now === previous ? equal + 1 : 0;
+    previous = now;
+    if (equal >= 4 && (reading.items ?? 0) >= maxItems) return reading;
+  }
+
+  throw new Error(`the match did not settle; last ${previous.slice(0, 300)}`);
+};
+
+/**
+ * The counters a restart or a settings round trip must bring back exactly: GPU objects and their bytes, buffers, the
+ * page's live listeners and timers, the features' owned resources, the effects' pools, the scene's children and
+ * holders, and the sky's LUT render objects (one per sky mesh). Per-context render objects, uniform groups and
+ * buffers vary with what the frame drew; programs are a cache that plateaus; they are reported, not gated.
+ */
+const OWNED_KEYS =
+  /^(geometries|textures|texturesSize|renderTargets|storageAttributes|storageAttributesSize|attributes|attributesSize|indexAttributes|indexAttributesSize|live\.(listeners|intervals|timeouts)|features\..*|effects\..*|decals\.(capacity|live|meshes)|entities|sceneChildren|registered|items|renderObjects\.-\/Mesh:SkyViewLUT)$/u;
+
+/** The gated part of a reading. */
+const owned = (counters: Counters): Counters =>
+  Object.fromEntries(Object.entries(counters).filter(([key]) => OWNED_KEYS.test(key)));
+
+/** The memory mode: restarts and settings round trips at all-highest return every owned counter to its baseline. */
+const runMemory = async (server: { url: string }, map: string): Promise<Result[]> => {
+  const results: Result[] = [];
+  const dir = join(out, 'memory', map);
+  const browser = createBrowser();
+  const readings: Record<string, Counters> = {};
+  const problemsAt: Record<string, number> = {};
+  /** Records a comparison of the owned counters against a baseline. */
+  const compare = (item: string, baseline: Counters, now: Counters, gate = true) => {
+    const differences = countersDiffer(owned(baseline), owned(now));
+
+    results.push({
+      detail:
+        differences.length === 0
+          ? `${String(Object.keys(owned(now)).length)} owned counters equal`
+          : differences.slice(0, 16).join('; '),
+      item: `${map}: ${item}${gate ? '' : ' (report only)'}`,
+      ok: !gate || differences.length === 0
+    });
+  };
+  /** Counts the console problems so far under `phase`. */
+  const mark = async (phase: string) => {
+    problemsAt[phase] = consoleProblems(
+      parseConsole(await browser.run(['console', '--json'])),
+      parseErrors(await browser.run(['errors', '--json']))
+    ).length;
+  };
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser.run(['open', `${server.url}?match&debug&clock=manual&map=${map}`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(browser, `${READY} && window.botzin.live !== undefined`, `the ${map} match`);
+
+    readings.classic = await settle(browser);
+    await mark('classic');
+    await applyUltra(browser);
+    readings.ultra = await read(browser, 120);
+    await mark('ultra');
+
+    // Three restarts at all-highest (the HUD's reset: a local match restarts in place, its settings kept).
+    for (let restart = 1; restart <= 3; restart += 1) {
+      await browser.evaluate("document.querySelector('[data-testid=hud-reset]').click()");
+      await browser.evaluate(frames(4));
+
+      const level = await browser.evaluate<unknown>("window.botzin.graphics.get('shadowQuality')");
+
+      readings[`restart${String(restart)}`] = await settle(browser);
+      await mark(`restart${String(restart)}`);
+      results.push({
+        detail: `shadowQuality after the restart: ${JSON.stringify(level)}`,
+        item: `${map}: restart ${String(restart)} keeps the settings`,
+        ok: level === 'ultra'
+      });
+    }
+
+    compare('restart 2 equals restart 1 at all-highest', readings.restart1 ?? {}, readings.restart2 ?? {});
+    compare('restart 3 equals restart 1 at all-highest', readings.restart1 ?? {}, readings.restart3 ?? {});
+
+    // The settings, each to its highest level and back from all-classic, then all at once up and back; three cycles.
+    // The first cycle may leave one-time caches (as `mvp.ts` allows the item template); cycles 2 and 3 must equal it.
+    const list =
+      (await browser.evaluate<{ id: string; levels: Record<string, unknown> }[]>(
+        'window.botzin.graphics.list().map((s) => ({ id: s.id, levels: s.levels }))'
+      )) ?? [];
+
+    await browser.evaluate("window.botzin.graphics.applyToAll('classic')");
+    readings.classicAfterRestarts = await read(browser, 60);
+    await mark('classicAfterRestarts');
+
+    for (let cycle = 1; cycle <= 3; cycle += 1) {
+      for (const setting of list) {
+        await browser.evaluate(`window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(setting.levels.ultra)})`);
+        await browser.evaluate(frames(6));
+        await browser.evaluate(`window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(setting.levels.classic)})`);
+        await browser.evaluate(frames(6));
+      }
+
+      readings[`cycleClassic${String(cycle)}`] = await read(browser, 60);
+      await mark(`cycleClassic${String(cycle)}`);
+      await applyUltra(browser);
+      readings[`cycleUltra${String(cycle)}`] = await read(browser, 120);
+      await mark(`cycleUltra${String(cycle)}`);
+      await browser.evaluate("window.botzin.graphics.applyToAll('classic')");
+      readings[`cycleBack${String(cycle)}`] = await read(browser, 60);
+      await mark(`cycleBack${String(cycle)}`);
+    }
+
+    for (const cycle of [2, 3]) {
+      compare(`cycle ${String(cycle)}: every setting up and back, all-classic equals cycle 1`, readings.cycleClassic1 ?? {}, readings[`cycleClassic${String(cycle)}`] ?? {});
+      compare(`cycle ${String(cycle)}: all-highest equals cycle 1`, readings.cycleUltra1 ?? {}, readings[`cycleUltra${String(cycle)}`] ?? {});
+      compare(`cycle ${String(cycle)}: back to all-classic equals cycle 1`, readings.cycleBack1 ?? {}, readings[`cycleBack${String(cycle)}`] ?? {});
+    }
+
+    compare('all-highest after the cycles equals the settled all-highest after the restarts', readings.restart3 ?? {}, readings.cycleUltra3 ?? {});
+    compare('one-time residue: the first all-classic start against all-classic after cycle 1', readings.classic, readings.cycleBack1 ?? {}, false);
+
+    writeFileSync(join(dir, 'readings.json'), `${JSON.stringify({ problemsAt, readings }, undefined, 1)}\n`);
+    results.push({
+      detail: JSON.stringify(problemsAt),
+      item: `${map}: console problems per phase (cumulative)`,
+      ok: Object.values(problemsAt).every((count) => count === 0)
+    });
+    results.push(await consoleVerdict(browser, dir, `${map} memory`));
+  } catch (error) {
+    writeFileSync(join(dir, 'readings.json'), `${JSON.stringify({ problemsAt, readings }, undefined, 1)}\n`);
+    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: memory run`, ok: false });
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+
+  return results;
+};
+
+
+/**
+ * The probe mode (a diagnostic): all-highest on the manual clock, the page expression in `--before FILE` (if any), one
+ * restart, then the page expression in the file `--expression FILE`, whose JSON result is written to
+ * `<out>/probe/<map>/probe.json` and printed.
+ */
+const runProbe = async (server: { url: string }, map: string): Promise<Result[]> => {
+  const dir = join(out, 'probe', map);
+  const browser = createBrowser();
+  const file = arg('expression');
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    if (file === undefined) throw new Error('--expression FILE is required');
+    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser.run(['open', `${server.url}?match&debug&clock=manual&map=${map}`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(browser, `${READY} && window.botzin.live !== undefined`, `the ${map} match`);
+    await settle(browser);
+    await applyUltra(browser);
+    await browser.evaluate(frames(60));
+
+    const before = arg('before');
+
+    if (before !== undefined) await browser.evaluate(readFileSync(before, 'utf8'));
+    await browser.evaluate("document.querySelector('[data-testid=hud-reset]').click()");
+    await settle(browser);
+
+    const value = await browser.evaluate<unknown>(readFileSync(file, 'utf8'));
+
+    writeFileSync(join(dir, 'probe.json'), `${JSON.stringify(value, undefined, 1)}\n`);
+    console.log(`PROBE ${JSON.stringify(value).slice(0, 4000)}`);
+
+    return [await consoleVerdict(browser, dir, `${map} probe`)];
+  } catch (error) {
+    return [{ detail: error instanceof Error ? error.message : String(error), item: `${map}: probe`, ok: false }];
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+};
+
+/** The counters the leak walk reports: GPU objects, buffers, listeners and the sky's LUT render objects. */
+const LEAK_KEYS = /^(geometries|textures|renderTargets|storageAttributes|storageAttributesSize|uniformBuffers|attributes|indexAttributes|live\.listeners|live\.intervals|live\.timeouts|renderObjects\.-\/Mesh:SkyViewLUT|features\..*)$/u;
+
+/**
+ * The leaks mode (a diagnostic of the memory mode): on all-classic, each setting goes to its highest level and back
+ * twice; the counters that changed over the second round trip (a steady leak), and the console problems each setting
+ * added, are reported per setting.
+ */
+const runLeaks = async (server: { url: string }, map: string): Promise<Result[]> => {
+  /** `--base ultra`: start from all-highest and take each setting to `classic` and back instead. */
+  const base = arg('base') ?? 'classic';
+  const results: Result[] = [];
+  const dir = join(out, 'leaks', map);
+  const browser = createBrowser();
+  const report: Record<string, unknown> = {};
+
+  mkdirSync(dir, { recursive: true });
+
+  try {
+    await browser.run(['set', 'viewport', String(width), String(height)]).catch(() => '');
+    await browser.run(['open', `${server.url}?match&debug&clock=manual&map=${map}`]);
+    await browser.run(['set', 'viewport', String(width), String(height)]);
+    await waitFor(browser, `${READY} && window.botzin.live !== undefined`, `the ${map} match`);
+    await settle(browser);
+    if (base === 'ultra') await applyUltra(browser);
+
+    const list =
+      (await browser.evaluate<{ id: string; levels: Record<string, unknown> }[]>(
+        'window.botzin.graphics.list().map((s) => ({ id: s.id, levels: s.levels }))'
+      )) ?? [];
+    /** Problems in the console so far. */
+    const problems = async () =>
+      consoleProblems(
+        parseConsole(await browser.run(['console', '--json'])),
+        parseErrors(await browser.run(['errors', '--json']))
+      );
+    /** One round trip of a setting. */
+    const roundTrip = async (setting: { id: string; levels: Record<string, unknown> }) => {
+      const [away, home] =
+        base === 'ultra' ? [setting.levels.classic, setting.levels.ultra] : [setting.levels.ultra, setting.levels.classic];
+      const up = await browser.evaluate<unknown>(
+        `window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(away)})`
+      );
+
+      await browser.evaluate(frames(8));
+      await browser.evaluate(`window.botzin.graphics.set(${JSON.stringify(setting.id)}, ${JSON.stringify(home)})`);
+      await browser.evaluate(frames(8));
+
+      return up;
+    };
+
+    for (const setting of list) {
+      const before = (await problems()).length;
+
+      await roundTrip(setting);
+
+      const first = await read(browser, 4);
+      const up = await roundTrip(setting);
+      const second = await read(browser, 4);
+      const growth = countersDiffer(first, second).filter((line) => LEAK_KEYS.test(line.split(' ')[0] ?? ''));
+      const added = (await problems()).slice(before);
+
+      report[setting.id] = { added: added.slice(0, 3), growth, up };
+      results.push({
+        detail:
+          growth.length === 0 && added.length === 0
+            ? 'nothing grew, no console problem'
+            : `grew: ${growth.join('; ') || 'nothing'}; console problems added ${String(added.length)}${added.length > 0 ? `, first: ${(added[0] ?? '').slice(0, 200)}` : ''}`,
+        item: `${map}: ${setting.id} from all-${base} away and back twice leaks nothing`,
+        ok: growth.length === 0 && added.length === 0
+      });
+    }
+
+    writeFileSync(join(dir, 'leaks.json'), `${JSON.stringify(report, undefined, 1)}\n`);
+  } catch (error) {
+    writeFileSync(join(dir, 'leaks.json'), `${JSON.stringify(report, undefined, 1)}\n`);
+    results.push({ detail: error instanceof Error ? error.message : String(error), item: `${map}: leaks run`, ok: false });
+  } finally {
+    await browser.run(['close']).catch(() => '');
+  }
+
+  return results;
+};
+
+
+/** Runs the mode on every map; prints one line per verdict and the summary line. */
+const main = async () => {
+  mkdirSync(out, { recursive: true });
+
+  const server = await startServer();
+  const results: Result[] = [];
+
+  try {
+    for (const map of maps) {
+      const run = mode === 'motion' ? runMotion : mode === 'memory' ? runMemory : mode === 'leaks' ? runLeaks : mode === 'probe' ? runProbe : runShots;
+
+      results.push(...(await run(server, map)));
+    }
+  } finally {
+    server.stop();
+  }
+
+  for (const result of results) console.log(`${result.ok ? 'PASS' : 'FAIL'} ${result.item}: ${result.detail}`);
+
+  const passed = results.length > 0 && results.every((result) => result.ok);
+
+  writeFileSync(join(out, `summary.${mode}.json`), `${JSON.stringify({ height, maps, mode, results, width }, undefined, 1)}\n`);
+  console.log(
+    `${passed ? 'PASS' : 'FAIL'} modern-match summary: ${String(results.filter((result) => result.ok).length)}/${String(results.length)} checks, mode ${mode}, maps ${maps.join(',')} at ${sizeText}, out ${out}`
+  );
+
+  return passed ? 0 : 1;
+};
+
+process.exit(await main());

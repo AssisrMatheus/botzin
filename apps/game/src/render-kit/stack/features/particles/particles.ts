@@ -154,15 +154,16 @@ export const createParticles = (context: ParticlesContext) => {
   let composite: ReturnType<typeof createRainComposite> | undefined;
   let splashes: ReturnType<typeof createRainSplashes> | undefined;
   let frames = 0;
-  let lastNow = -1;
+  // The last frame's clock (`[0]`, -1 before the first) and the flashes' reduction this frame (`[1]`: the lift's over the
+  // raw envelope, 0 without a flash, for `flashes()`) in typed-array cells: a double
+  // stored in a closure variable is a new heap number per frame (T-466, `docs/research/hud-allocation.md`).
+  const frameCells = new Float64Array([-1, 0]);
   /** The map has a `Lightning` (`attachStorm`). */
   let storm = false;
   let flashMap: FlashMap | undefined;
   let stageBuilt = false;
   /** The fog gain last handed to the fog (`setFogGain`). */
   let fogGain = 0;
-  /** The flashes' reduction this frame (the lift's over the raw envelope; 0 without a flash), for `flashes()`. */
-  let flashScale = 0;
   /** The hook the stack sets: the rain's near-ground fog gain into the Modern fog. */
   let setFogGain: ((gain: number) => void) | undefined;
   /** Per strike slot, the envelope this frame (the lift, the lights and the map read it). */
@@ -241,22 +242,41 @@ export const createParticles = (context: ParticlesContext) => {
     }
   };
 
+  /** Dresses one material not yet seen at this level. */
+  const visitMaterial = (material: Material) => {
+    if (seen.has(material)) return;
+    seen.add(material);
+
+    const mark = modernParticleMarkOf(material);
+
+    if (mark !== undefined) dress(material, mark);
+  };
+
+  /**
+   * The sweep's visitor, made once: the sweep runs every {@link SWEEP_FRAMES} frames, and a closure and a one-element
+   * array per object per sweep were its allocation (T-465 unverified, T-466).
+   */
+  const visitObject = (object: Object3D) => {
+    const owned = (object as { material?: Material | Material[] }).material;
+
+    if (owned === undefined) return;
+    if (!Array.isArray(owned)) {
+      visitMaterial(owned);
+
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- an indexed loop makes no iterator on the frame path (T-466)
+    for (let index = 0; index < owned.length; index += 1) {
+      const material = owned[index];
+
+      if (material !== undefined) visitMaterial(material);
+    }
+  };
+
   /** Walks the scene for marked materials not yet dressed at this level. */
   const sweep = () => {
-    scene.traverse((object: Object3D) => {
-      const owned = (object as { material?: Material | Material[] }).material;
-
-      if (owned === undefined) return;
-
-      for (const material of Array.isArray(owned) ? owned : [owned]) {
-        if (seen.has(material)) continue;
-        seen.add(material);
-
-        const mark = modernParticleMarkOf(material);
-
-        if (mark !== undefined) dress(material, mark);
-      }
-    });
+    scene.traverse(visitObject);
   };
 
   /** Puts every material back, frees the sparks and the rain parts, and gives the scene its own rain. */
@@ -499,7 +519,7 @@ export const createParticles = (context: ParticlesContext) => {
           strike?.point[0] ?? 0,
           strike?.point[1] ?? 0,
           strike?.point[2] ?? 0,
-          (envelopes[index] ?? 0) * flashScale,
+          (envelopes[index] ?? 0) * (frameCells[1] ?? 0),
           weatherStageUniforms.flashColour.value
         );
       }
@@ -509,9 +529,10 @@ export const createParticles = (context: ParticlesContext) => {
       if (setup.level === 'classic') return;
 
       const now = performance.now() / 1000;
+      const lastNow = frameCells[0] ?? -1;
       const dt = lastNow < 0 ? 0 : Math.min(now - lastNow, 0.1);
 
-      lastNow = now;
+      frameCells[0] = now;
       seconds.value = now % 3600;
       if (particleTuning.strikeNow) {
         particleTuning.strikeNow = false;
@@ -526,7 +547,7 @@ export const createParticles = (context: ParticlesContext) => {
       const scale =
         envelope > 0 ? lift / (envelope * particleTuning.flashGain || 1) : 0;
 
-      flashScale = storm ? scale : 0;
+      frameCells[1] = storm ? scale : 0;
 
       flashLift.value = lift;
       ambient.intensity = baseAmbient * (1 + lift);

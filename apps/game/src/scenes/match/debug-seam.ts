@@ -119,12 +119,22 @@ export type DebugSeamDeps = Readonly<{
   uniformTracker: ReturnType<typeof trackUniformGroups> | undefined;
 }>;
 
+/** An unnamed owner's shape for the material audit (T-466): vertex count, attributes, colour texture, render order. */
+const shapeOf = (node: object, material: unknown) => {
+  const geometry = (node as { geometry?: { attributes?: Record<string, { count?: number }> } }).geometry;
+  const attributes = geometry?.attributes ?? {};
+  const map = (material as { map?: null | { name?: string } }).map;
+
+  return `${String(attributes.position?.count ?? 0)} vertices [${Object.keys(attributes).join(',')}], map ${map?.name ?? 'none'}, transparent ${String((material as { transparent?: boolean }).transparent)}, order ${String((node as { renderOrder?: number }).renderOrder)}`;
+};
+
 /**
  * Builds the seam over the match's pieces.
  * @param deps - The pieces.
  * @returns The three seam objects, and the Inspector's panel population.
  */
 // spec: docs/specs/game/scenes/match.md#the-debug-seam
+
 export const createDebugSeam = (deps: DebugSeamDeps) => {
   const {
     cells,
@@ -619,9 +629,15 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
         colorNode: null | string;
         custom: boolean;
         fogged: boolean;
+        /** The material's id, the number a WebGPU pipeline label carries (`renderPipeline_<type>_<id>`, T-466). */
+        id: number;
         isNode: boolean;
         isTslNode: boolean;
         owner: string;
+        /** The owner's parent name, to tell pooled meshes apart (T-466). */
+        parent: string;
+        /** The owner's vertex count and its colour texture's name, to name an unnamed owner (T-466). */
+        shape: string;
         type: string;
       }[] = [];
 
@@ -638,6 +654,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
           const record = item as {
             colorNode?: { constructor: { name: string }; isNode?: boolean };
             fog?: boolean;
+            id?: number;
             isNodeMaterial?: boolean;
             type?: string;
           };
@@ -647,9 +664,12 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
             colorNode: colorNode?.constructor.name ?? null,
             custom: colorNode !== undefined && colorNode !== materialColor,
             fogged: record.fog === true && scene.fogNode?.isNode === true,
+            id: record.id ?? -1,
             isNode: record.isNodeMaterial === true,
             isTslNode: colorNode?.isNode === true,
             owner: node.name || node.type,
+            parent: node.parent?.name ?? '',
+            shape: shapeOf(node, item),
             type: record.type ?? 'unknown'
           });
         }
