@@ -59,7 +59,8 @@ target: pipeline })` (`render-kit/stack/graphics-settings.ts`): it starts with e
   state. `setTint` waits for the first scene that tints a view (the customisation scene's team colour): the match has
   none today, and a method nobody calls has no test to keep it right.
 - Terrain views and interior views follow the same split: data from the sim release or the bundle, a view with write
-  methods, owned by the scene.
+  methods, owned by the scene. The real-time terrain material stores its bilinearly filtered blend weights as
+  layers of one single-channel texture array, reserving fragment texture bindings for the lighting passes.
 - Repeated static geometry uses instancing (ADR 0026) inside the view factory; a scene asks for "the statics of this
   map", not for instanced meshes.
 

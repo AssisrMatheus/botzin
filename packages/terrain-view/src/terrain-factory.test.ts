@@ -5,7 +5,12 @@ import {
   type TerrainLod
 } from '@botzin/terrain/terrain-wasm';
 import { describe, expect, test } from 'bun:test';
-import { Texture, Vector3 } from 'three/webgpu';
+import {
+  DataArrayTexture,
+  MeshStandardNodeMaterial,
+  Texture,
+  Vector3
+} from 'three/webgpu';
 
 import { createTerrainMesh } from './terrain-factory.ts';
 
@@ -49,6 +54,58 @@ describe('createTerrainMesh', () => {
     expect(mesh.position.toArray()).toEqual([-1024, 0, 512]);
     expect(positions.count).toBe((SIDE + 1) * (SIDE + 1));
     expect(positions.getX(1)).toBe(8);
+  });
+
+  // spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
+  test('binds five terrain weights as one texture and disposes it after a material swap', async () => {
+    const alphaMaps = Array.from({ length: 5 }, (_, layer) =>
+      new Uint8Array(SIDE * SIDE).fill(layer + 1)
+    );
+    const terrain = await createTerrainMesh({
+      data: {
+        ...data(),
+        alphaMaps,
+        materials: alphaMaps.map((_, layer) => `terrain-${String(layer)}`)
+      },
+      /** Supplies an albedo placeholder for each layer. */
+      loadTexture: () => Promise.resolve(new Texture()),
+      /** Uses the synthetic material names as URLs. */
+      textureUrl: (name) => name
+    });
+    const { material } = terrain.mesh;
+    const weightTextures = new Set<DataArrayTexture>();
+
+    if (!(material instanceof MeshStandardNodeMaterial)) {
+      throw new Error('missing terrain material');
+    }
+
+    material.colorNode?.traverse((node) => {
+      if ('value' in node && node.value instanceof DataArrayTexture) {
+        weightTextures.add(node.value);
+      }
+    });
+    expect(weightTextures.size).toBe(1);
+    const [weights] = weightTextures;
+
+    const pixels = weights?.image.data;
+
+    if (weights === undefined || pixels == null) {
+      throw new Error('missing weight texture data');
+    }
+    expect(weights.image.depth).toBe(alphaMaps.length);
+    for (const [layer, alpha] of alphaMaps.entries()) {
+      const offset = layer * alpha.length;
+
+      expect(pixels.slice(offset, offset + alpha.length)).toEqual(alpha);
+    }
+
+    let released = false;
+    weights.addEventListener('dispose', () => {
+      released = true;
+    });
+    terrain.mesh.material = new MeshStandardNodeMaterial();
+    terrain.dispose();
+    expect(released).toBe(true);
   });
 
   test('drives the level-of-detail mesh from the camera and skips an unchanged one (T-112)', async () => {

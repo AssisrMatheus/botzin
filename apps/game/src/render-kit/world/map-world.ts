@@ -139,10 +139,7 @@ export const loadMapWorld = async (
   }).catch(asError);
 
   if (terrain instanceof Error) return terrain;
-  disposer.add(() => {
-    terrain.lod?.dispose();
-    disposeShapeResources(terrain.mesh);
-  });
+  disposer.add(terrain.dispose);
 
   // The map's baked terrain light (T-093 world_1, T-195 iceland). A map the pack has none for draws the neutral lumel.
   const terrainLightmap = inputs.lightmap

@@ -36,6 +36,8 @@ export type TerrainLodDriver = {
 
 /** The terrain's mesh and the world height of its highest point. */
 export type TerrainMesh = {
+  /** Releases the geometry, level-of-detail state and original material, even after a material swap. */
+  dispose: () => void;
   /** World height of the highest sample, for placing things above the terrain. */
   heightMax: number;
   /** The level-of-detail driver; absent when the data has no WebAssembly level-of-detail state. */
@@ -272,5 +274,17 @@ export const createTerrainMesh = async ({
     512
   );
 
-  return { heightMax: data.heightMax * HEIGHT_SCALE, lod: driver, mesh };
+  /** Releases the mesh resources this factory created. */
+  const dispose = () => {
+    driver?.dispose();
+    mesh.geometry.dispose();
+    material.dispose();
+  };
+
+  return {
+    dispose,
+    heightMax: data.heightMax * HEIGHT_SCALE,
+    lod: driver,
+    mesh
+  };
 };

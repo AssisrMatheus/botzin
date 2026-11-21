@@ -1,16 +1,15 @@
 // TSL material for a Torque terrain block (T-014): the shell's only job here is to wire the layers the Rust
 // loader returned into a node graph.
-import { float, texture, uv, vec2, vec3 } from 'three/tsl';
+import { float, int, texture, uv, vec2, vec3 } from 'three/tsl';
 import {
-  DataTexture,
+  DataArrayTexture,
   LinearFilter,
   MeshStandardNodeMaterial,
   type Node,
   RedFormat,
   RepeatWrapping,
   SRGBColorSpace,
-  type Texture,
-  UnsignedByteType
+  type Texture
 } from 'three/webgpu';
 
 import { BLOCK_SIZE } from './terrain-mesh.ts';
@@ -21,16 +20,18 @@ import { BLOCK_SIZE } from './terrain-mesh.ts';
  */
 const REPEATS = 32;
 
-/** Wraps one opacity map in a filtered, repeating single-channel texture. */
-const alphaTexture = (alpha: Uint8Array) => {
-  const map = new DataTexture(
-    alpha,
-    BLOCK_SIZE,
-    BLOCK_SIZE,
-    RedFormat,
-    UnsignedByteType
-  );
+/** Stores the weights as array layers so real-time lighting has room for its own texture bindings. */
+const alphaTexture = (alphas: readonly Uint8Array[]) => {
+  const texels = BLOCK_SIZE * BLOCK_SIZE;
+  const data = new Uint8Array(texels * alphas.length);
 
+  for (const [layer, alpha] of alphas.entries()) {
+    data.set(alpha, layer * texels);
+  }
+
+  const map = new DataArrayTexture(data, BLOCK_SIZE, BLOCK_SIZE, alphas.length);
+
+  map.format = RedFormat;
   map.wrapS = RepeatWrapping;
   map.wrapT = RepeatWrapping;
   map.magFilter = LinearFilter;
@@ -44,6 +45,7 @@ const alphaTexture = (alpha: Uint8Array) => {
  * Builds the terrain material. As in the original blender, the colour is the sum of each material bitmap
  * weighted by its bilinearly filtered opacity map (`blender.cc`, `doSquare4`: `sum(alpha_i * texel_i)`).
  */
+// spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
 export const createTerrainMaterial = (
   alphaMaps: readonly Uint8Array[],
   materialTextures: readonly Texture[]
@@ -70,17 +72,25 @@ export const createTerrainMaterial = (
 
   let color: Node<'vec3'> = vec3(float(0));
 
-  for (const [layer, alpha] of alphaMaps.entries()) {
-    const bitmap = materialTextures[layer];
+  if (alphaMaps.length > 0) {
+    const weights = alphaTexture(alphaMaps);
+    const weightAt = texture(weights, uv());
 
-    if (bitmap !== undefined) {
+    /** Frees the weight texture owned by this material. */
+    const disposeWeights = () => {
+      weights.dispose();
+    };
+
+    material.addEventListener('dispose', disposeWeights);
+    for (const [layer, bitmap] of materialTextures.entries()) {
+      if (layer >= alphaMaps.length) break;
+      const tileUv =
+        'isCompressedTexture' in bitmap && bitmap.isCompressedTexture === true
+          ? tiled
+          : vec2(tiled.x, float(1).sub(tiled.y));
+
       color = color.add(
-        texture(
-          bitmap,
-          'isCompressedTexture' in bitmap && bitmap.isCompressedTexture === true
-            ? tiled
-            : vec2(tiled.x, float(1).sub(tiled.y))
-        ).rgb.mul(texture(alphaTexture(alpha), uv()).r)
+        texture(bitmap, tileUv).rgb.mul(weightAt.depth(int(layer)).r)
       );
     }
   }

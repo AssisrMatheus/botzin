@@ -33,9 +33,9 @@ await mock.module(FACTORY, () => ({
   /** A terrain whose level of detail records the scale it is given. */
   createTerrainMesh: () =>
     Promise.resolve({
+      /** Fake: dispose. */
+      dispose: () => undefined,
       lod: {
-        /** Fake: dispose. */
-        dispose: () => undefined,
         /** Fake: update. */
         update: (_eye: unknown, scale: number) => {
           seen.lodScales.push(scale);
