@@ -97,7 +97,7 @@ export type LiquidPlan = {
     /** One cascade per frame (Medium) or all every frame. */
     readonly roundRobin: boolean;
   };
-  /** The cartoon foam: none, the Jacobian term with the shore, or that with the baked pattern's three layers. */
+  /** Foam quality: none, the crest history and shore filaments, or additional shore wisps and detail. */
   readonly foam: 'layers' | 'none' | 'single';
   /** Acid and lava on the Modern model. */
   readonly modernAcidLava: boolean;
@@ -264,13 +264,17 @@ export const liquidLevers = defineLevers(
       cite: 'metres of vertical water depth between shoreline foam bands (fontmarty-foam); look value',
       number: [0.6, 0.1, 5, 0.05]
     },
+    foamStrandWidth: {
+      cite: 'width multiplier of the Modern shoreline lip and filaments; foamShoreBand controls their offshore reach',
+      number: [1.55, 0.25, 3, 0.05]
+    },
     foamStrength: {
       cite: 'multiplier after the clamped sum, as the reference (cap-water, ps_376804.txt:804-807)',
       number: [1, 0, 2, 0.01]
     },
     foamWhitecap: {
       cite: 'Jacobian bias below which foam grows (tessendorf eq. 45-47)',
-      number: [0.6, -1, 2, 0.01]
+      number: [0.97, -1, 2, 0.01]
     },
     heightScale: {
       cite: 'multiplier on the FFT vertex height (Decision 7); 1 is the spectrum as built',
@@ -295,6 +299,10 @@ export const liquidLevers = defineLevers(
     lowSlope: {
       cite: 'Low: slope amplitude of the four analytic wave trains that animate its normal (water.md section 12, the cheap path)',
       number: [0.06, 0, 0.5, 0.005]
+    },
+    openWaterFoam: {
+      cite: 'offshore foam strength; negative uses the authored map look, zero clears the crests',
+      number: [-1, -1, 2, 0.05]
     },
     phaseG: {
       cite: 'Henyey-Greenstein mean cosine of the in-water scatter (pbr-hg); look value',
@@ -327,6 +335,14 @@ export const liquidLevers = defineLevers(
     shoreFade: {
       cite: 'thickness in metres over which the water fades in: the reference 0.5 (cap-water)',
       number: [0.5, 0, 4, 0.05]
+    },
+    shoreFoam: {
+      cite: 'shore foam strength; negative uses the map look, zero clears the shore wash',
+      number: [-1, -1, 2, 0.05]
+    },
+    shoreWaveHeight: {
+      cite: 'minimum Modern water wave excursion at a bank in metres; negative uses the map look',
+      number: [-1, -1, 2, 0.01]
     },
     spectrumDepth: {
       cite: 'depth in metres of the dispersion and TMA factor (the map ShoreDepth, 20 on world_1); rebuilds h0',
@@ -416,3 +432,8 @@ export const spectrumChanged = (
 
   return changed;
 };
+
+/** A negative live override follows the current map, while zero explicitly disables the effect. */
+// spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+export const liquidLookValue = (override: number, authored: number) =>
+  override < 0 ? authored : override;

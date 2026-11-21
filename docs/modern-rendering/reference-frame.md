@@ -154,21 +154,21 @@ value guided it, the capture note is cited. Classic (every setting `classic`) re
 the port's kitchen sinks at the `bot` pose cropped to x 2 to 72 %, y 6 to 95 % (clear of the radar and wind compass),
 every setting `ultra`, after a 400-frame settle so the probe GI has baked. Luma is Rec. 601, 0 to 255.
 
-| Frame | p1 | p5 | p50 | p95 | p99 | Mean | Saturation | Local contrast | Below 32 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| reference park | 14 | 23 | 51 | 119 | 192 | 60.7 | 0.418 | 13.29 | 0.147 |
-| reference town | 13 | 21 | 45 | 92 | 122 | 48.8 | 0.377 | 11.74 | 0.190 |
-| reference vista | 25 | 38 | 113 | 242 | 246 | 130.0 | 0.282 | 11.92 | 0.024 |
-| reference harbour | 19 | 38 | 95 | 178 | 205 | 98.9 | 0.313 | 9.06 | 0.029 |
-| reference forest | 20 | 29 | 68 | 195 | 202 | 85.2 | 0.456 | 7.39 | 0.101 |
-| world_1 before | 56 | 70 | 156 | 230 | 249 | 156.8 | 0.339 | 11.76 | 0.000 |
-| **world_1 after** | 39 | 45 | 106 | 210 | 238 | 119.3 | 0.348 | 9.93 | 0.001 |
-| swamp before | 131 | 140 | 203 | 251 | 251 | 198.8 | 0.102 | 7.64 | 0.000 |
-| **swamp after** | 96 | 105 | 178 | 239 | 242 | 176.2 | 0.143 | 9.27 | 0.000 |
-| metalworld_2 before | 96 | 111 | 168 | 200 | 222 | 162.3 | 0.278 | 7.13 | 0.000 |
-| **metalworld_2 after** | 71 | 78 | 146 | 188 | 210 | 139.6 | 0.322 | 7.92 | 0.000 |
-| iceland before | 128 | 152 | 204 | 237 | 248 | 200.3 | 0.050 | 15.37 | 0.000 |
-| **iceland after** | 68 | 85 | 125 | 216 | 234 | 135.6 | 0.067 | 14.44 | 0.001 |
+| Frame                  | p1  | p5  | p50 | p95 | p99 | Mean  | Saturation | Local contrast | Below 32 |
+| ---------------------- | --- | --- | --- | --- | --- | ----- | ---------- | -------------- | -------- |
+| reference park         | 14  | 23  | 51  | 119 | 192 | 60.7  | 0.418      | 13.29          | 0.147    |
+| reference town         | 13  | 21  | 45  | 92  | 122 | 48.8  | 0.377      | 11.74          | 0.190    |
+| reference vista        | 25  | 38  | 113 | 242 | 246 | 130.0 | 0.282      | 11.92          | 0.024    |
+| reference harbour      | 19  | 38  | 95  | 178 | 205 | 98.9  | 0.313      | 9.06           | 0.029    |
+| reference forest       | 20  | 29  | 68  | 195 | 202 | 85.2  | 0.456      | 7.39           | 0.101    |
+| world_1 before         | 56  | 70  | 156 | 230 | 249 | 156.8 | 0.339      | 11.76          | 0.000    |
+| **world_1 after**      | 39  | 45  | 106 | 210 | 238 | 119.3 | 0.348      | 9.93           | 0.001    |
+| swamp before           | 131 | 140 | 203 | 251 | 251 | 198.8 | 0.102      | 7.64           | 0.000    |
+| **swamp after**        | 96  | 105 | 178 | 239 | 242 | 176.2 | 0.143      | 9.27           | 0.000    |
+| metalworld_2 before    | 96  | 111 | 168 | 200 | 222 | 162.3 | 0.278      | 7.13           | 0.000    |
+| **metalworld_2 after** | 71  | 78  | 146 | 188 | 210 | 139.6 | 0.322      | 7.92           | 0.000    |
+| iceland before         | 128 | 152 | 204 | 237 | 248 | 200.3 | 0.050      | 15.37          | 0.000    |
+| **iceland after**      | 68  | 85  | 125 | 216 | 234 | 135.6 | 0.067      | 14.44          | 0.001    |
 
 Before is the same build with the old lever values (`work/t-467/mixes.txt` mix `old`; it already carries the fog
 volume edge fix, which no lever reverts: swamp's frame before that fix measured p1 128, p50 190 in
@@ -204,30 +204,30 @@ the volume read replaces the analytic evaluator), the fog blend (extinction-weig
 
 **Values (old to new).**
 
-| Lever                            | Was    | Now    | Why                                                                                   |
-| -------------------------------- | ------ | ------ | ------------------------------------------------------------------------------------- |
-| `look.sunGain`                   | (1)    | 2.2    | the sun leads its shaded side as in the reference                                     |
-| `look.sunSaturation`             | (1)    | 1.8    | a coloured sun in the mission's own hue (2.5 turned swamp's blue sun violet)           |
-| `look.ambient`                   | (1)    | 0.3    | the sky ambient well under the sun; 0.15 to 0.35 measured alike on world_1            |
-| `tone.exposure`                  | 0.7    | 0.5    | medians and highlights near the reference's (ADR 0051 amendment 1)                    |
-| `tone.saturation`                | 1      | 1.1    | stands in for the reference's LUT grade (ADR 0051 amendment 1)                        |
-| `ambient.aoIntensity` (max 2 to 4) | 1    | 2      | contact darkening; the reference's ASSAO runs at power 3                               |
-| `volumetrics.airDensity`         | 0.0015 | 0.0005 | cause 3                                                                               |
-| `volumetrics.airAmbient`         | 0.4    | 0.2    | cause 3                                                                               |
-| fog volume edge falloff (per m)  | 0.25   | 2      | cause 2                                                                               |
-| `reflections.albedoTint`         | (0)    | 0.7    | metal reflects in its paint's colour ([`reflections.md`](reflections.md) table, retuned) |
+| Lever                              | Was    | Now    | Why                                                                                      |
+| ---------------------------------- | ------ | ------ | ---------------------------------------------------------------------------------------- |
+| `look.sunGain`                     | (1)    | 2.2    | the sun leads its shaded side as in the reference                                        |
+| `look.sunSaturation`               | (1)    | 1.8    | a coloured sun in the mission's own hue (2.5 turned swamp's blue sun violet)             |
+| `look.ambient`                     | (1)    | 0.3    | the sky ambient well under the sun; 0.15 to 0.35 measured alike on world_1               |
+| `tone.exposure`                    | 0.7    | 0.5    | medians and highlights near the reference's (ADR 0051 amendment 1)                       |
+| `tone.saturation`                  | 1      | 1.1    | stands in for the reference's LUT grade (ADR 0051 amendment 1)                           |
+| `ambient.aoIntensity` (max 2 to 4) | 1      | 2      | contact darkening; the reference's ASSAO runs at power 3                                 |
+| `volumetrics.airDensity`           | 0.0015 | 0.0005 | cause 3                                                                                  |
+| `volumetrics.airAmbient`           | 0.4    | 0.2    | cause 3                                                                                  |
+| fog volume edge falloff (per m)    | 0.25   | 2      | cause 2                                                                                  |
+| `reflections.albedoTint`           | (0)    | 0.7    | metal reflects in its paint's colour ([`reflections.md`](reflections.md) table, retuned) |
 
 **Per map (round 2).** Each map has a row in `modern-look.ts` `MAP_LOOKS` over a default (world_1's calibration);
 the `look` levers scale the active row (1 = the row; `look.exposureBias` adds stops). The match selects the row by
-map name before it builds the world. Values are authored, each answering its mission's own sun, ambient and fog:
+map name before it builds the world. The row also selects the [liquid presentation](water.md#liquids-as-built-t-461) for its shores and open water. The lighting values answer each mission's sun, ambient and fog:
 
-| Map          | Sun gain | Sun sat. | Ambient | Ambient hue | Exposure bias | Other                                                                           |
-| ------------ | -------- | -------- | ------- | ----------- | ------------- | ------------------------------------------------------------------------------- |
-| default      | 2.2      | 1.8      | 0.3     | 0.8         | 0             | fog saturation 1.4; valley haze 0.004/m from 150 m, 6 m below the eye           |
-| iceland      | 2.2      | 1.4      | 0.41    | 1           | +0.8          | snow white (p50 174), shadow guard 0.53                                         |
-| swamp        | 1.1      | 1.2      | 0.5     | 0.8         | -0.65         | cloud light 0.45; fog saturation 2; valley haze 0.02/m from 120 m, 4 m below    |
-| metalworld_2 | 2.2      | 1.8      | 0.4     | 0.8         | 0             | ground bounce (0.03, 0.12, 0.04); zenith hue 1, shade 0.45; fog volumes x 0.4   |
-| world_4      | 2.2      | 2        | 0.25    | 0.8         | 0             | ground bounce (0.1, 0.035, 0): not measured (no sink run)                        |
+| Map          | Sun gain | Sun sat. | Ambient | Ambient hue | Exposure bias | Other                                                                         |
+| ------------ | -------- | -------- | ------- | ----------- | ------------- | ----------------------------------------------------------------------------- |
+| default      | 2.2      | 1.8      | 0.3     | 0.8         | 0             | fog saturation 1.4; valley haze 0.004/m from 150 m, 6 m below the eye         |
+| iceland      | 2.2      | 1.4      | 0.41    | 1           | +0.8          | snow white (p50 174), shadow guard 0.53                                       |
+| swamp        | 1.1      | 1.2      | 0.5     | 0.8         | -0.65         | cloud light 0.45; fog saturation 2; valley haze 0.02/m from 120 m, 4 m below  |
+| metalworld_2 | 2.2      | 1.8      | 0.4     | 0.8         | 0             | ground bounce (0.03, 0.12, 0.04); zenith hue 1, shade 0.45; fog volumes x 0.4 |
+| world_4      | 2.2      | 2        | 0.25    | 0.8         | 0             | ground bounce (0.1, 0.035, 0): not measured (no sink run)                     |
 
 **Round 2 causes (fixed at the source).** (4) The foam took the sun's irradiance through a hard step with no Lambert
 1/pi: about 3 times too bright, 6 times the ground under swamp's 10-degree sun (`liquid-surface-nodes.ts`). (5) The
@@ -260,13 +260,13 @@ world_4's lit sand showing through at about half); `lavaScale` 9, `lavaCrack` 0.
 pose, every setting `ultra`, 400-frame settle, real GPU, 640-px tile, crop (13, 22, 448, 320); before = the T-450 final
 validator's frames (`work/t-450/validator-final/look-*/`), after = `work/t-467/r4/proof/{ua,ub}/`:
 
-| Sink | p1 / p5 / p50 / p95 / p99 before | after | Saturation before / after | Local contrast before / after |
-| --- | --- | --- | --- | --- |
-| world_1 | 43 / 50 / 115 / 210 / 239 | 48 / 59 / 128 / 209 / 217 | 0.325 / 0.416 | 9.64 / 11.43 |
-| swamp | 58 / 63 / 82 / 166 / 214 | 35 / 46 / 69 / 191 / 224 | 0.300 / 0.388 | 5.55 / 6.40 |
-| world_4 | 11 / 28 / 114 / 191 / 202 | 12 / 30 / 136 / 209 / 219 | 0.625 / 0.606 | 10.77 / 12.39 |
-| metalworld_2 | 41 / 48 / 153 / 198 / 215 | 24 / 33 / 135 / 193 / 217 | 0.374 / 0.424 | 9.81 / 9.83 |
-| iceland | 99 / 121 / 173 / 241 / 252 | 55 / 67 / 200 / 222 / 232 | 0.053 / 0.055 | 15.95 / 15.23 |
+| Sink         | p1 / p5 / p50 / p95 / p99 before | after                     | Saturation before / after | Local contrast before / after |
+| ------------ | -------------------------------- | ------------------------- | ------------------------- | ----------------------------- |
+| world_1      | 43 / 50 / 115 / 210 / 239        | 48 / 59 / 128 / 209 / 217 | 0.325 / 0.416             | 9.64 / 11.43                  |
+| swamp        | 58 / 63 / 82 / 166 / 214         | 35 / 46 / 69 / 191 / 224  | 0.300 / 0.388             | 5.55 / 6.40                   |
+| world_4      | 11 / 28 / 114 / 191 / 202        | 12 / 30 / 136 / 209 / 219 | 0.625 / 0.606             | 10.77 / 12.39                 |
+| metalworld_2 | 41 / 48 / 153 / 198 / 215        | 24 / 33 / 135 / 193 / 217 | 0.374 / 0.424             | 9.81 / 9.83                   |
+| iceland      | 99 / 121 / 173 / 241 / 252       | 55 / 67 / 200 / 222 / 232 | 0.053 / 0.055             | 15.95 / 15.23                 |
 
 world_1's p5 rose (50 to 59): the slope in front of the camera is now in sun, where it stood in its own shade.
 

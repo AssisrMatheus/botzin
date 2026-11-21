@@ -78,9 +78,16 @@ test('the levers are identities at their defaults', () => {
   const d = modernLookLevers.defaults;
 
   expect(d.exposureBias).toBe(0);
-  expect(
-    [d.ambient, d.cloudLight, d.fogSaturation, d.groundBounce, d.sunGain, d.sunSaturation, d.valleyDensity, d.zenithShade]
-  ).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+  expect([
+    d.ambient,
+    d.cloudLight,
+    d.fogSaturation,
+    d.groundBounce,
+    d.sunGain,
+    d.sunSaturation,
+    d.valleyDensity,
+    d.zenithShade
+  ]).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
 });
 
 // spec: docs/modern-rendering/reference-frame.md#look-calibration
@@ -101,14 +108,31 @@ test('the Modern sun: none in the look keeps the mission sun; a look sun lights 
   });
   const expected = sunDirectionFromAngles(120, 40);
 
-  for (let i = 0; i < 3; i += 1) expect(raised[i]).toBeCloseTo(expected[i] ?? 0, 9);
+  for (let i = 0; i < 3; i += 1)
+    expect(raised[i]).toBeCloseTo(expected[i] ?? 0, 9);
 
   // The `sky` levers turned the mission sun by +30 azimuth and -10 elevation: the Modern sun turns the same.
-  const moved = modernSunInto([0, 0, 0], mission, sunDirectionFromAngles(270, 15), {
-    sunAzimuth: 120,
-    sunElevation: 40
-  });
+  const moved = modernSunInto(
+    [0, 0, 0],
+    mission,
+    sunDirectionFromAngles(270, 15),
+    {
+      sunAzimuth: 120,
+      sunElevation: 40
+    }
+  );
   const movedExpected = sunDirectionFromAngles(150, 30);
 
-  for (let i = 0; i < 3; i += 1) expect(moved[i]).toBeCloseTo(movedExpected[i] ?? 0, 9);
+  for (let i = 0; i < 3; i += 1)
+    expect(moved[i]).toBeCloseTo(movedExpected[i] ?? 0, 9);
+});
+
+// spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+test('selecting the sheltered map clears the exposed ocean foam', () => {
+  selectMapLook('Islands');
+  expect(activeLook.liquids.openWaterFoam).toBe(1.2);
+  selectMapLook('swamp');
+  expect(activeLook.liquids.openWaterFoam).toBe(0);
+  selectMapLook('world_1');
+  expect(activeLook.liquids.openWaterFoam).toBe(0);
 });

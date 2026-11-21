@@ -50,6 +50,16 @@ export type MapLook = Readonly<{
   }>;
   /** Irradiance added from below (linear, down-facing normals): a bright or coloured ground's bounce (acid, lava). */
   groundBounce: LookRgb;
+  /** Authored Modern liquid presentation by map (T-481). */
+  // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+  liquids: Readonly<{
+    /** Offshore crest strength. */
+    openWaterFoam: number;
+    /** Foam strength at a bank, independent of offshore crests. */
+    shoreFoam: number;
+    /** Minimum visual wave excursion at a bank, metres. */
+    shoreWaveHeight: number;
+  }>;
   /** Multiplies `tone.saturation` for this map (1 = the shared output saturation). */
   outputSaturation: number;
   /** Multiplies `gi.intensity`, the probe GI's irradiance, for this map (1 = the shared value). */
@@ -95,6 +105,7 @@ export const DEFAULT_MAP_LOOK: MapLook = {
     volumeDensity: 1
   },
   groundBounce: [0, 0, 0],
+  liquids: { openWaterFoam: 0, shoreFoam: 1, shoreWaveHeight: 0 },
   outputSaturation: 1,
   probeGain: 1,
   sunAzimuth: Number.NaN,
@@ -113,7 +124,10 @@ export const DEFAULT_MAP_LOOK: MapLook = {
 export const MAP_LOOKS: Readonly<
   Record<
     string,
-    Partial<Omit<MapLook, 'fog'>> & { fog?: Partial<MapLook['fog']> }
+    Partial<Omit<MapLook, 'fog' | 'liquids'>> & {
+      fog?: Partial<MapLook['fog']>;
+      liquids?: MapLook['liquids'];
+    }
   >
 > = {
   // Snow (`iceland.mis`: sun (0.8, 0.8, 0.9) at 15 degrees, ambient 0.4): most snow sees the sky only, so the exposure
@@ -127,6 +141,7 @@ export const MAP_LOOKS: Readonly<
     ambientHue: 1,
     contrast: 1.15,
     exposureBias: -0.15,
+    liquids: { openWaterFoam: 0.36, shoreFoam: 0.7, shoreWaveHeight: 0.5 },
     probeGain: 0.5,
     // ADR 0057: the mission's sun (`iceland.mis`: azimuth 20, elevation 15) grazes the sink's slope; from azimuth -70
     // at 40 degrees it lights the slope and lays the bot's shadow across it.
@@ -134,6 +149,10 @@ export const MAP_LOOKS: Readonly<
     sunElevation: 40,
     sunGain: 3.5,
     sunSaturation: 1.4
+  },
+  // The open sea around the island cliffs carries persistent foam streaks between banks.
+  Islands: {
+    liquids: { openWaterFoam: 1.2, shoreFoam: 0.84, shoreWaveHeight: 1 }
   },
   // Acid (`metalworld_2.mis`: fog (0.4, 0.7, 0.4), ambient (0.2, 0.25, 0.2)): the lake below lights the undersides
   // green; the zenith keeps the map's green, darker than the haze at the horizon.
@@ -146,6 +165,7 @@ export const MAP_LOOKS: Readonly<
     // wall; 0.4 keeps the mood and reads the platforms and their shadows.
     fog: { volumeDensity: 0.4 },
     groundBounce: [0.03, 0.12, 0.04],
+    liquids: { openWaterFoam: 0, shoreFoam: 0, shoreWaveHeight: 0 },
     zenithHue: 1,
     zenithShade: 0.45
   },
@@ -164,6 +184,7 @@ export const MAP_LOOKS: Readonly<
       valleyFalloff: 0.2,
       valleyStart: 120
     },
+    liquids: { openWaterFoam: 0, shoreFoam: 0.48, shoreWaveHeight: 0.06 },
     // ADR 0057: the mission's moon sits 10 degrees up in front of the sink's view (elevation 170 from azimuth 180);
     // raised to 28 on the same bearing it keeps the glint on the water ahead and the storm's low light, and lays the
     // bot's shadow toward the camera instead of along the ground at grazing.
@@ -180,20 +201,30 @@ export const MAP_LOOKS: Readonly<
   world_1: {
     contrast: 1.25,
     exposureBias: -0.25,
+    liquids: { openWaterFoam: 0, shoreFoam: 0.91, shoreWaveHeight: 0.5 },
     outputSaturation: 1.1,
     sunAzimuth: 120,
     sunElevation: 40
+  },
+  // The submerged ruins of world_3 have offshore swell throughout the playfield.
+  world_3: {
+    liquids: { openWaterFoam: 0.78, shoreFoam: 0, shoreWaveHeight: 0 }
   },
   // Lava (`world_4.mis`): a warm sun over dark rock, the magma's orange bounce on the undersides.
   world_4: {
     ambient: 0.25,
     contrast: 1.1,
     groundBounce: [0.1, 0.035, 0],
+    liquids: { openWaterFoam: 0, shoreFoam: 0, shoreWaveHeight: 0 },
     // ADR 0057: the mission's bearing (`world_4.mis`: azimuth 120, elevation 19) raised to 35 degrees: the island's
     // casters throw readable shadows on the rock and the lava side stays in the low warm light.
     sunAzimuth: 120,
     sunElevation: 35,
     sunSaturation: 2
+  },
+  // The green acid and the lava retain their hazard materials.
+  world_5: {
+    liquids: { openWaterFoam: 0, shoreFoam: 0, shoreWaveHeight: 0 }
   }
 };
 
@@ -265,11 +296,12 @@ export const mapLookOf = (map: string): MapLook => {
 
 /** The resolved look every consumer reads: the active map's row times the levers. `version` grows on each change. */
 export type ActiveLook = Record<
-  Exclude<keyof MapLook, 'fog' | 'groundBounce'>,
+  Exclude<keyof MapLook, 'fog' | 'groundBounce' | 'liquids'>,
   number
 > & {
   fog: { -readonly [K in keyof MapLook['fog']]: number };
   groundBounce: [number, number, number];
+  liquids: MapLook['liquids'];
   version: number;
 };
 
@@ -294,6 +326,7 @@ export const activeLook: ActiveLook = {
     volumeDensity: 1
   },
   groundBounce: [0, 0, 0],
+  liquids: DEFAULT_MAP_LOOK.liquids,
   outputSaturation: 1,
   probeGain: 1,
   sunAzimuth: Number.NaN,
@@ -315,6 +348,7 @@ const resolve = () => {
   activeLook.ambientHue = row.ambientHue;
   activeLook.cloudLight = row.cloudLight * p.cloudLight;
   activeLook.contrast = row.contrast;
+  activeLook.liquids = row.liquids;
   activeLook.outputSaturation = row.outputSaturation;
   activeLook.probeGain = row.probeGain;
   activeLook.exposureBias = row.exposureBias + p.exposureBias;
@@ -417,7 +451,8 @@ const anglesOf = (direction: readonly [number, number, number]) => {
 
   return {
     azimuth: (Math.atan2(-x, -y) * 180) / Math.PI,
-    elevation: (Math.asin(Math.min(1, Math.max(-1, -z / length))) * 180) / Math.PI
+    elevation:
+      (Math.asin(Math.min(1, Math.max(-1, -z / length))) * 180) / Math.PI
   };
 };
 
