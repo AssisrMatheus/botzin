@@ -31,7 +31,7 @@ in `engine-version.md`. Q4 (no scripts beyond the 160 embedded DSOs) is in `scri
 ## Camera and controls (T-151)
 
 - **Q-T151a. RESOLVED (T-152).** The sim takes `Move` yaw and pitch in the original's signs (positive yaw right, positive pitch down): `player_physics.rs` `look` subtracts them from the stored counter-clockwise heading and up-positive elevation; the shell negation is gone (`camera.md`, "Mouse yaw and pitch").
-- **Q-T151b. What the blimp key (`q`, mouse 2) does in the engine, and whether first person (`e`) switches the camera.** Both flags go only into the `Move`; no camera reader was found (`camera.md`).
+- **Q-T151b. Chase pivot in the native render transform.** [First person and blimp](camera.md#first-person-blimp-and-zoom) are recovered. The body-origin or camera-node pivot in the native third-person render transform needs reconciliation with the eye pivot in the port.
 - **Q-T151c. The orbit's start orientation, the `cameraRotOffset` field and the 800 ms `Player` focus after `StartFire`** are `HYPOTHESIS` (`camera.md`); a Proton capture of the projectile camera would settle them.
 
 ## Performance (T-158)

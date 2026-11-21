@@ -20,6 +20,7 @@ import {
   MAX_FREELOOK,
   orbitPose,
   type RayCast,
+  SAMPLE_BLIMP,
   SAMPLE_EYE_ELEVATION,
   SAMPLE_HEAD_YAW,
   SAMPLE_ORBIT_ELEVATION,
@@ -30,11 +31,13 @@ import {
 } from './camera-rig.ts';
 
 const params: CameraParams = {
+  blimpHeight: 150,
+  blimpPitch: 0.6,
+  blimpStep: 0.064_000_003_039_836_88,
   botMaxDist: 5,
   botMinDist: 0.2,
   botOrbitRotPitch: 0.1,
   cameraRadius: 0.05,
-  cameraSpeed: 10,
   collisionAdjust: 0.1,
   headDecay: 0.5,
   itemMaxDist: 8,
@@ -44,7 +47,8 @@ const params: CameraParams = {
   orbitFollowLerp: 0.2,
   orbitMaxDist: 18,
   orbitMinDist: 2,
-  orbitRotPitch: 0.2
+  orbitRotPitch: 0.2,
+  zoomSpeedMs: 1000
 };
 
 /** A ray that never hits. */
@@ -259,13 +263,49 @@ describe('look routing', () => {
     expect(rig.orbit).toEqual({ elevation: 0, yaw: 0 });
   });
 
-  test('the third-person fraction moves at cameraSpeed per second and stops at 0 and 1', () => {
+  test('first person switches camera distance on a move and leaves look routed to the bot', () => {
     const rig = createCameraRig(params);
+    const look = { pitch: 0.08, yaw: 0.2 };
 
-    expect(rig.advance(1, false)).toBe(1);
-    expect(rig.advance(0.05, true)).toBeCloseTo(0.5);
-    expect(rig.advance(1, true)).toBe(0);
-    expect(rig.advance(0.02, false)).toBeCloseTo(0.2);
+    expect(rig.pos()).toBe(1);
+    expect(rig.route(bot, look, false, true)).toBe(look);
+    expect(rig.pos()).toBe(0);
+    expect(rig.eyeElevation(1)).toBeCloseTo(0.16, 12);
+    rig.route(bot, look, false);
+    expect(rig.pos()).toBe(1);
+  });
+
+  test('the blimp hold interpolates in both directions and saturates after sixteen moves', () => {
+    const rig = createCameraRig(params);
+    const look = { pitch: 0, yaw: 0 };
+
+    rig.sampleInput.alpha = 0.5;
+    expect(rig.route(bot, look, false, false, true)).toBe(look);
+    expect(rig.sample()[SAMPLE_BLIMP]).toBeCloseTo(0.032, 7);
+    rig.route(bot, look, false);
+    expect(rig.sample()[SAMPLE_BLIMP]).toBeCloseTo(0.032, 7);
+    rig.sampleInput.alpha = 1;
+    expect(rig.sample()[SAMPLE_BLIMP]).toBe(0);
+
+    for (let turn = 0; turn < 15; turn += 1) {
+      rig.route(bot, look, false, false, true);
+    }
+
+    expect(rig.sample()[SAMPLE_BLIMP]).toBeCloseTo(0.96, 6);
+    rig.route(bot, look, false, false, true);
+    expect(rig.sample()[SAMPLE_BLIMP]).toBe(1);
+  });
+
+  test('switching robots cuts to each robot’s own blimp state', () => {
+    const rig = createCameraRig(params);
+    const other = { ...bot, id: 2 };
+    const look = { pitch: 0, yaw: 0 };
+
+    rig.route(bot, look, false, false, true);
+    rig.attach(other);
+    expect(rig.sample()[SAMPLE_BLIMP]).toBe(0);
+    rig.attach(bot);
+    expect(rig.sample()[SAMPLE_BLIMP]).toBe(params.blimpStep);
   });
 });
 
@@ -614,8 +654,6 @@ describe('rig.sample (T-331)', () => {
       { pitch: 0.1, yaw: 0.2 },
       true
     );
-    rig.advance(0.2, false);
-
     rig.sampleInput.alpha = 0.4;
 
     const cells = rig.sample();
@@ -649,6 +687,7 @@ describe('the match rig (T-385)', () => {
   ) => {
     const camera = new PerspectiveCamera(60, 1, 0.1, 500);
     const view = {
+      blimp: false,
       firstPerson: overrides.firstPerson ?? false,
       fov: 60,
       freeLook: false
@@ -658,10 +697,13 @@ describe('the match rig (T-385)', () => {
     const holders = new Map<number, Object3D>();
     const asked: number[] = [];
     const shaken: PerspectiveCamera[] = [];
+    const lens: number[] = [];
     let unsubscribed = 0;
     const rig = createMatchRig({
       camera,
       controls: {
+        /** Records the current FOV delivered to device input. */
+        setCameraFov: (fov) => lens.push(fov),
         /** The key and mouse view. */
         view: () => view
       },
@@ -700,6 +742,7 @@ describe('the match rig (T-385)', () => {
       asked,
       camera,
       holders,
+      lens,
       rig,
       shaken,
       size,
@@ -783,21 +826,41 @@ describe('the match rig (T-385)', () => {
     expect(typeof rig.dispose).toBe('function');
   });
 
-  test('update reads the frame delta from the loop cell and clamps it as the sim does', () => {
-    const { rig, view } = build({ params: { ...params, cameraSpeed: 1 } });
+  test('zoom uses the frame delta cell and publishes the same FOV used for mouse input', () => {
+    const { holders, lens, rig, view } = build();
+    const snapshot = snapshotOf(1, [bot]);
 
+    holders.set(1, botHolder());
     view.firstPerson = true;
-    rig.cut();
-    expect(rig.state.pos()).toBe(0);
+    view.fov = 45;
+    rig.update(frameOf(0.1));
+    rig.frame(snapshot);
+    expect(rig.applied.horizontal).toBe(81);
+    expect(lens.at(-1)).toBe(81);
+    rig.update(frameOf(10));
+    rig.frame(snapshot);
+    expect(rig.applied.horizontal).toBe(58.5);
     view.firstPerson = false;
     rig.update(frameOf(0.1));
-    expect(rig.state.pos()).toBeCloseTo(0.1, 12);
-    // Ten seconds is a stall: only `maxFrameMs` of it counts.
-    rig.update(frameOf(10));
-    expect(rig.state.pos()).toBeCloseTo(0.35, 12);
+    rig.frame(snapshot);
+    expect(rig.applied.horizontal).toBe(67.5);
+  });
+
+  test('the final zoom step keeps its preference and clamps the lens to the camera minimum', () => {
+    const { holders, lens, rig, view } = build();
+
+    holders.set(1, botHolder());
     view.firstPerson = true;
-    rig.update(frameOf(0.05));
-    expect(rig.state.pos()).toBeCloseTo(0.3, 12);
+    view.fov = 4.5;
+
+    for (let frame = 0; frame < 4; frame += 1) {
+      rig.update(frameOf(0.25));
+    }
+
+    rig.frame(snapshotOf(1, [bot]));
+    expect(view.fov).toBe(4.5);
+    expect(rig.applied.horizontal).toBe(5);
+    expect(lens.at(-1)).toBe(5);
   });
 
   test('a cut snaps: the next draw shows the state, with no blend from the old pose', () => {
@@ -896,7 +959,9 @@ describe('the match rig (T-385)', () => {
   });
 
   test('the zoomed FOV of first person is applied once and announced once', () => {
-    const { camera, holders, rig, view } = build();
+    const { camera, holders, rig, view } = build({
+      params: { ...params, zoomSpeedMs: 0 }
+    });
     const holder = botHolder();
     let changes = 0;
 
@@ -910,6 +975,7 @@ describe('the match rig (T-385)', () => {
     expect(changes).toBe(0);
     view.firstPerson = true;
     view.fov = 45;
+    rig.update(frameOf(0.1));
     rig.frame(snapshot);
     expect(camera.fov).toBe(verticalFov(45, camera.aspect));
     expect(rig.applied.horizontal).toBe(45);
@@ -1070,24 +1136,73 @@ describe('the match rig (T-385)', () => {
     expect(camera.position.z).toBeCloseTo(-20 - scene[2] * reach, 9);
   });
 
-  test('a client that does not hold the turn orbits the acting bot and never zooms (T-178)', () => {
+  test('a waiting client zooms the acting bot orbit without taking control of it', () => {
     const { holders, rig, view } = build({ localClient: twoIsLocal });
 
     holders.set(1, botHolder());
     view.firstPerson = true;
     view.fov = 45;
-    rig.frame(snapshotOf(1, [bot], 'starting', 1, 1));
+    const snapshot = snapshotOf(1, [bot], 'starting', 1, 1);
+    rig.update(frameOf(0.1));
+    expect(rig.routeLook(snapshot, { pitch: 0.1, yaw: 0.2 })).toEqual({
+      pitch: 0,
+      yaw: 0
+    });
+    rig.frame(snapshot);
 
     expect(rig.readout.mode()).toBe('botOrbit');
-    expect(rig.applied.horizontal).toBe(90);
+    expect(rig.applied.horizontal).toBe(81);
   });
 
+  test.each([false, true])(
+    'blimp raises the bot camera while retaining the target (waiting = %s)',
+    (waiting) => {
+      const { camera, holders, rig, view } = build({
+        localClient: waiting ? twoIsLocal : undefined
+      });
+      const snapshot = snapshotOf(1, [bot], 'active', 0.5, 1);
+      const look = { pitch: 0, yaw: 0 };
+
+      holders.set(1, botHolder());
+      rig.frame(snapshot);
+      const before = camera.position.y;
+
+      view.blimp = true;
+      rig.routeLook(snapshot, look);
+      rig.frame(snapshot);
+
+      const blimp = params.blimpStep / 2;
+      const normalPitch = waiting
+        ? bot.curr.pitch - params.botOrbitRotPitch
+        : bot.curr.pitch;
+      const pitch = normalPitch - params.blimpPitch * blimp;
+      const chaseOffset = waiting
+        ? (params.botMaxDist - params.botMinDist) *
+          (Math.sin(normalPitch) - Math.sin(pitch))
+        : 0;
+
+      expect(camera.position.y - before).toBeCloseTo(
+        params.blimpHeight * blimp + chaseOffset,
+        6
+      );
+      expect(camera.getWorldDirection(new Vector3()).y).toBeCloseTo(
+        Math.sin(pitch),
+        7
+      );
+      expect(rig.readout.mode()).toBe(waiting ? 'botOrbit' : 'bot');
+    }
+  );
+
   test('a client that holds the turn chases its bot and zooms with first person held', () => {
-    const { holders, rig, view } = build({ localClient: twoIsLocal });
+    const { holders, rig, view } = build({
+      localClient: twoIsLocal,
+      params: { ...params, zoomSpeedMs: 0 }
+    });
 
     holders.set(1, botHolder());
     view.firstPerson = true;
     view.fov = 45;
+    rig.update(frameOf(0.1));
     rig.frame(snapshotOf(1, [bot], 'starting', 1, 2));
 
     expect(rig.readout.mode()).toBe('bot');

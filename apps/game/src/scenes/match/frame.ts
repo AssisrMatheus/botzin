@@ -223,7 +223,7 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
     );
     const milliseconds = (info.time[FRAME_ELAPSED_S] ?? 0) * 1000;
 
-    // The chase camera eases in and out of first person at `cameraSpeed` per second (`mCameraPos`).
+    // Advance the lens before sampling the next Move, so mouse sensitivity follows the rendered FOV.
     rig.update(info);
     // The animation clock (`animationSeconds`, `water-clock.ts`) written inline as two stores: a call with double arguments
     // boxes each one and its result (T-400). Only the manual clock reads the fed time, from the driver's cell: `stats()`

@@ -7,6 +7,18 @@ import { defineLevers } from '@botzin/levers/schema';
 export const cameraLevers = defineLevers(
   'camera',
   {
+    blimpHeight: {
+      cite: 'bin:0x721f80 (150 units, ShapeBase and Camera transforms at 0x4ca1e7 and 0x47a6d7)',
+      number: [150, 0, 300, 5]
+    },
+    blimpPitch: {
+      cite: 'bin:0x721f70 (0.6 radians down at full height, 0x4ca016 and 0x47a60c)',
+      number: [0.6, 0, 1.5, 0.05]
+    },
+    blimpStep: {
+      cite: 'bin:0x729798 (0.06400000303983688 per move, 0x4cd933 and 0x4cd93b)',
+      number: [0.064_000_003_039_836_88, 0, 1, 0.01]
+    },
     botMaxDist: {
       cite: 'script:base/server/player.cs:586 "cameraMaxDist"',
       number: [5, 0, 30, 0.5]
@@ -22,10 +34,6 @@ export const cameraLevers = defineLevers(
     cameraRadius: {
       cite: 'HYPOTHESIS: stock Camera.cc CameraRadius 0.05 (orbit pull-in)',
       number: [0.05, 0, 1, 0.01]
-    },
-    cameraSpeed: {
-      cite: 'HYPOTHESIS: stock GameConnection mCameraSpeed 10 per second (gameConnection.cc:60)',
-      number: [10, 1, 60, 1]
     },
     collisionAdjust: {
       cite: 'bin:0x71c590 (0.1, ShapeBase::getCameraTransform pull-in, bin:0x4bd0ff)',
@@ -66,6 +74,10 @@ export const cameraLevers = defineLevers(
     orbitRotPitch: {
       cite: 'script:base/server/weapons/singlecannon.cs:112 "cameraRotOffset" 0.2 (pitch; bin:0x47a473 adds datablock+0x94 to the orbit pitch)',
       number: [0.2, -1, 1, 0.05]
+    },
+    zoomSpeedMs: {
+      cite: 'script:base/client/defaults.cs:12, base/main.cs:415; bin:0x483403 (ms per 90 degree FOV change)',
+      number: [1000, 0, 2000, 25]
     }
   },
   { scope: 'presentation', source: 'apps/game/src/renderer/camera-params.ts' }
