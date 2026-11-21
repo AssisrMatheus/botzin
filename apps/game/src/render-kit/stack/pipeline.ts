@@ -149,6 +149,9 @@ export const createPipeline = ({
   // The scene pass and the additive pass that borrows its depth are one unit: a feature that needs MRT `emissive`
   // replaces the unit (ADR 0018 Decision 5), and the replaced one is disposed after a frame has drawn the new graph.
   let additiveActive = false;
+  /** How often the pipeline reads the sky SH's projection count, frames: a probe rebake waits at most this long. */
+  const SKY_SH_POLL_FRAMES = 16;
+
   /** Builds the scene pass (with MRT `emissive` when asked) and the additive pass over it. */
   const buildScene = (emissive: boolean) => {
     const feature = FEATURES.scene.create(
@@ -246,6 +249,9 @@ export const createPipeline = ({
       retired.push(old);
     }
   );
+  // The Modern sky's SH projections seen so far, and the frames since the last look (T-450 wave-B fix).
+  let skyShRuns = 0;
+  let skyShPoll = 0;
   // The Modern ambient (T-458): sky ambient, static BVH, sky visibility, static sun shadow, screen-space AO and the
   // lighting rebake scheduler, all on the `lighting` seam. Builds nothing until a resolved mix asks (`setAmbient`).
   const ambient = createAmbient({
@@ -279,7 +285,10 @@ export const createPipeline = ({
     /** The scene pass's colour: last frame's while the bounce draws, before the scene pass (T-463). */
     sceneColour: () => chain.feature.scenePass.getTextureNode('output'),
     /** The scene pass's last-frame colour, for the screen-space bounce (T-464); r187 keeps it once asked. */
-    sceneHistory: () => chain.feature.scenePass.getPreviousTextureNode('output')
+    sceneHistory: () =>
+      chain.feature.scenePass.getPreviousTextureNode('output'),
+    /** The Modern sky's SH projections so far (read every `SKY_SH_POLL_FRAMES` frames: `describe` makes an object). */
+    skyShRuns: () => skyShRuns
   });
 
   // The Modern local lights (T-463, lighting-shadows.md "Local lights as built"): the pool at Shadow quality `low`, the
@@ -698,6 +707,12 @@ export const createPipeline = ({
       prePass?.drawNow(renderer);
       // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
       clouds?.frame(skyFrame);
+      // The sky SH's projections, polled for the ambient's probe rebake (T-450 wave-B fix; `skyShRuns` above).
+      skyShPoll += 1;
+      if (clouds !== undefined && skyShPoll >= SKY_SH_POLL_FRAMES) {
+        skyShPoll = 0;
+        skyShRuns = clouds.describe().shRuns;
+      }
       // The top-level draws that read last frame's scene colour run before the scene pass is marked fresh, so reading it
       // never draws the scene; none of them runs nested in the scene pass (T-463, lighting-shadows.md "Local lights as
       // built"): the reflection march and sky cube (T-459), the screen-space bounce (T-464).
@@ -722,7 +737,8 @@ export const createPipeline = ({
       try {
         pipeline.render();
       } finally {
-        if (renderer.getRenderTarget() !== target) renderer.setRenderTarget(target);
+        if (renderer.getRenderTarget() !== target)
+          renderer.setRenderTarget(target);
       }
       // The replaced instances are freed only after a frame drew the new graph (ADR 0018 Decision 5).
       if (retired.length > 0) {

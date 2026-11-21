@@ -368,6 +368,46 @@ describe('the marches on a ray-cast scene', () => {
     }
   });
 
+  test('oracle 1 at `medium`: the 12-step march finds the pole up to its top for every jitter (the run ends at the mirror of the top)', () => {
+    // The feature check reads the last water row whose reflection is still the pole; the analytic one is the mirror of
+    // the pole top. Every water texel of the pole's column whose reflected ray truly enters the pole is a true hit;
+    // the march must find it whatever the per-pixel jitter, or the run ends short of the top (T-459 wave-B defect 2).
+    const [px] = project(camera, [0, 3, -29.5]);
+    const column = Math.floor(px * WIDTH);
+    let lastTrue = -1;
+    const lastFound = [-1, -1, -1, -1, -1, -1, -1, -1];
+
+    for (let y = 0; y < HEIGHT; y += 1) {
+      const ray = reflectedRay(camera, column, y, [POLE]);
+
+      if (ray === undefined) continue;
+
+      const d = reflectUp(rayOf(camera, column, y));
+
+      if (!Number.isFinite(hitBox(ray.water, d, POLE))) continue;
+      lastTrue = Math.max(lastTrue, y);
+      for (let j = 0; j < lastFound.length; j += 1) {
+        const result = marchLinear(
+          depth,
+          ray.start,
+          ray.end,
+          12,
+          j / lastFound.length,
+          DEPTH
+        );
+
+        if (result.hit && Math.abs(result.u - px) * WIDTH < 3) {
+          lastFound[j] = Math.max(lastFound[j] ?? -1, y);
+        }
+      }
+    }
+
+    expect(lastTrue).toBeGreaterThan(0);
+    for (const found of lastFound) {
+      expect(lastTrue - found).toBeLessThanOrEqual(1);
+    }
+  });
+
   test('oracle 1: no false hit: a water texel whose ray passes over the pole top does not hit the pole', () => {
     const [px] = project(camera, [0, 3, -29.5]);
     const column = Math.floor(px * WIDTH);

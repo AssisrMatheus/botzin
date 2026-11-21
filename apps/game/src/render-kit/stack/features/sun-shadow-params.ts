@@ -33,7 +33,8 @@ export type SunShadowParams = {
 
 /** Whether `value` is one of the shadow filters. */
 const isFilter = (value: unknown): value is ShadowFilter =>
-  typeof value === 'string' && (SHADOW_FILTERS as readonly string[]).includes(value);
+  typeof value === 'string' &&
+  (SHADOW_FILTERS as readonly string[]).includes(value);
 
 /**
  * Reads the sun shadow from a resolver's parameters (`ResolvedSettings.params`): `undefined` when the lighting model is
@@ -76,7 +77,10 @@ export const sunShadowParamsOf = (
  * size, fade and filter are `rebuild`; distance and the contact scale are `live`). Contact shadows on or off adds or
  * removes the `lighting` contribution, which the feature does without rebuilding the cascades.
  */
-export const shadowNeedsRebuild = (previous: SunShadowParams, next: SunShadowParams) =>
+export const shadowNeedsRebuild = (
+  previous: SunShadowParams,
+  next: SunShadowParams
+) =>
   previous.cascades !== next.cascades ||
   previous.mapSize !== next.mapSize ||
   previous.fade !== next.fade ||
@@ -162,11 +166,23 @@ export type CascadeValues = {
 
 /** The live `shadows` tuning: the levers write it, the feature applies it per cascade. */
 export type ShadowTuning = {
-  -readonly [K in keyof typeof shadowLevers.defaults]: (typeof shadowLevers.defaults)[K];
+  -readonly [
+    K in keyof typeof shadowLevers.defaults
+  ]: (typeof shadowLevers.defaults)[K];
 };
 
 /** The shadow camera's near plane, metres. */
 export const SHADOW_NEAR = 0.5;
+
+/**
+ * The smallest filter radius, texels (T-454 wave-B fix). A coarse cascade's texel can be wider than the softness (Shadow
+ * quality `medium`'s second cascade: 187 m over 1024 texels, 0.18 m, against 0.12 m), and a low sun stretches each texel
+ * along the ground by `1 / sin( elevation )`; a disc of one texel then leaves the shadow map's texel steps on the edge
+ * as a saw-tooth of about 1 m. Two texels merge them into one ramp (measured on the `gi` scene's block shadow from above:
+ * 1 and 1.3 texels toothed, 2 and 2.6 smooth, `work/t-450/fix-a/shadowgi-sweep-sheet.png`); the softness in metres
+ * still rules wherever it spans more.
+ */
+export const MIN_FILTER_TEXELS = 2;
 
 /**
  * One cascade's values from its square's side (`width`, metres), the map size and the tuning. The far plane covers the
@@ -186,7 +202,10 @@ export const cascadeValues = (
     bias: -tuning.depthBias / (far - SHADOW_NEAR),
     far,
     normalBias: tuning.normalBias * texel,
-    radius: texel > 0 ? Math.max(1, tuning.softness / texel) : 1,
+    radius:
+      texel > 0
+        ? Math.max(MIN_FILTER_TEXELS, tuning.softness / texel)
+        : MIN_FILTER_TEXELS,
     texel
   };
 };

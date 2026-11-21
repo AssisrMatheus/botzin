@@ -8,7 +8,9 @@ import {
 // holds probes. The terrain and the three objects are the pipeline's static world (the BVH the probes trace, with the
 // materials' albedo); the probe grid is centred on Torque (0, 0) so the test box sits on a probe column at 4 and 8 m
 // spacing. Lit by the map's sun through the `sky` levers. Its frame check (`check`) does what T-464's oracle asks:
-//   1. relocation: every probe whose nominal position is inside the test box is switched off or moved out of it;
+//   1. relocation: every probe whose nominal position is inside the test box is switched off or moved out of it, and the
+//      slab's sun-lit top stays even (its darkest point over its median), so no switched-off probe inside the slab
+//      takes weight in the gather;
 //   2. determinism: the target copy after a chunked rebake (`rebake.frameBudgetMs` 0.25) equals, bit for bit, the one of
 //      the load bake (every chunk in one frame) and of a second one-frame bake;
 //   3. colour bleed (the GI page's oracle 6, "Bounce present"): a grey witness wall stands 4 m off the block's sun-lit
@@ -69,7 +71,12 @@ const BOUNDS = {
   /** No pop: the change must be at least this many 8-bit luma levels for the check to mean anything. */
   popMinimum: 2,
   /** No pop: the largest one-frame step against the whole change. */
-  popStep: 0.4
+  popStep: 0.4,
+  /**
+   * Relocation: the darkest point of the slab's sun-lit top over its median, with probes (set 2026-11-20 before the first
+   * run of the measure, T-464 wave-B fix).
+   */
+  relocationEvenness: 0.9
 } as const;
 
 /** Raw heights of a flat block. */
@@ -436,6 +443,20 @@ export const feature: FeatureDefinition = {
         };
         const { far, farPose, near, nearPose } = bleedPoints();
         const under: [number, number, number] = [SLAB[0], SLAB[1], BASE];
+        // 1b. The slab's sun-lit top, a 5 x 5 grid 1 m inside its edges: probes inside the slab are switched off, and a
+        // switched-off probe must take no weight in the gather (T-464 wave-B: the validator's mutation M1 mottled it).
+        const slabTop: Record<string, [number, number, number]> = {};
+
+        for (let i = 0; i < 5; i += 1) {
+          for (let j = 0; j < 5; j += 1) {
+            slabTop[`${String(i)},${String(j)}`] = [
+              SLAB[0] - 5 + i * 2.5,
+              SLAB[1] - 5 + j * 2.5,
+              BASE + 3.5
+            ];
+          }
+        }
+
         const open: [number, number, number] = [SLAB[0], SLAB[1] - 14, BASE];
         /** Both measures at the current `gi.share`. */
         const sample = async () => {
@@ -448,13 +469,22 @@ export const feature: FeatureDefinition = {
           const bleed = { ...nearValues, ...(await measure({ far })) };
 
           look({
+            eye: [SLAB[0], SLAB[1] - 9, BASE + 15],
+            target: [SLAB[0], SLAB[1], BASE + 3.5]
+          });
+
+          const top = await measure(slabTop);
+
+          // The leak pose last: the pop check below reads the ground under the slab from it.
+
+          look({
             eye: [SLAB[0], SLAB[1] - 26, BASE + 1.5],
             target: [SLAB[0], SLAB[1], BASE + 0.5]
           });
 
           const leak = await measure({ open, under });
 
-          return { bleed, leak };
+          return { bleed, leak, top };
         };
         const withProbes = await sample();
 
@@ -497,6 +527,20 @@ export const feature: FeatureDefinition = {
           underProbes === null || underSky === null || underSky === 0
             ? null
             : underProbes / underSky;
+        // The darkest point of the slab's top against its median, with probes: an even top is near 1.
+        const topLumas = Object.values(withProbes.top)
+          .map((rgb) => lumaOf(rgb))
+          .filter((value): value is number => value !== null)
+          .toSorted((a, b) => a - b);
+        const topMedian = topLumas[Math.floor(topLumas.length / 2)] ?? 0;
+        const topEvenness =
+          topLumas.length < 20 || topMedian <= 0
+            ? null
+            : (topLumas[0] ?? 0) / topMedian;
+        const topOk =
+          topEvenness !== null && topEvenness >= BOUNDS.relocationEvenness;
+
+        relocationOk &&= topOk;
         const leakOk =
           leakRatio !== null &&
           leakLift !== null &&
@@ -577,6 +621,8 @@ export const feature: FeatureDefinition = {
             popOk,
             popTotal,
             skyOnly,
+            topEvenness,
+            topOk,
             withProbes
           },
           pass:

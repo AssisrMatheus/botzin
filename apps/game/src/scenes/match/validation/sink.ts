@@ -13,7 +13,11 @@ import { createLogger } from '@botzin/log/logger';
 import type { EngineContext } from '../../../engine/engine.ts';
 import type { SceneContext } from '../../../engine/scenes/scene-definition.ts';
 import type { MatchData } from '../resolve.ts';
-import type { CreateMatchBody, MatchComposition, MatchModules } from '../scene.ts';
+import type {
+  CreateMatchBody,
+  MatchComposition,
+  MatchModules
+} from '../scene.ts';
 import type { SimFiles } from '../sim/sim-files.ts';
 import type { MatchWorld } from '../world.ts';
 
@@ -27,6 +31,7 @@ import { EFFECT_WEAPON } from '../effect-triggers.ts';
 import { createTickDriver } from '../sim/tick-driver.ts';
 import { bindSinkLevers } from './levers.ts';
 import { SINK_POSES, type SinkLayout, sinkLayout } from './poses.ts';
+import { readSceneStats } from './scene-stats.ts';
 import { stillDriverOf } from './still-sim.ts';
 
 const log = createLogger().scope('sink');
@@ -40,11 +45,13 @@ type MatchSeam = {
   readonly strike: (x: number, y: number) => unknown;
 };
 
-
 /** The ground under `(x, y)`: the highest terrain or static hit of a vertical ray, or a liquid surface above it. */
 const groundOf =
   (
-    rayT: (from: [number, number, number], to: [number, number, number]) => number,
+    rayT: (
+      from: [number, number, number],
+      to: [number, number, number]
+    ) => number,
     waters: SimFiles['mapEnvironment']['waters']
   ) =>
   (x: number, y: number) => {
@@ -84,7 +91,10 @@ export const composeSink = async (
     emitterPoint?: readonly [number, number, number];
     files?: SimFiles;
     loop?: ReturnType<MatchModules['createSimLoop']>;
-    rayT?: (from: [number, number, number], to: [number, number, number]) => number;
+    rayT?: (
+      from: [number, number, number],
+      to: [number, number, number]
+    ) => number;
     world?: MatchWorld;
   } = {};
   const modules: MatchModules = {
@@ -128,7 +138,12 @@ export const composeSink = async (
     /** The map's world emitters, with the sink's looping emitter as one more node (drawn by the match's own path). */
     readWorldEmitters: (content, map) => {
       const own = matchModules.readWorldEmitters(content, map);
-      const added = withSinkEmitter(matchModules.readWorldEmitters, own, content, map);
+      const added = withSinkEmitter(
+        matchModules.readWorldEmitters,
+        own,
+        content,
+        map
+      );
 
       if (added === undefined) return own;
       captured.emitterPoint = added.point;
@@ -147,7 +162,12 @@ export const composeSink = async (
       ? undefined
       : snapshot.entities.find((entity) => entity.kind === 'bot');
 
-  if (files === undefined || rayT === undefined || world === undefined || bot === undefined) {
+  if (
+    files === undefined ||
+    rayT === undefined ||
+    world === undefined ||
+    bot === undefined
+  ) {
     body.scene.dispose();
 
     return new Error(
@@ -171,7 +191,8 @@ export const composeSink = async (
               firstWater.position[1] + firstWater.scale[1]
             ],
             min: [firstWater.position[0], firstWater.position[1]],
-            surfaceZ: fluidRegion(firstWater.position, firstWater.scale).surfaceZ
+            surfaceZ: fluidRegion(firstWater.position, firstWater.scale)
+              .surfaceZ
           }
         }),
     sunAzimuth: mapEnvironment.sun.azimuth
@@ -192,7 +213,8 @@ export const composeSink = async (
 
     const text = (layout.poses as Readonly<Record<string, string>>)[name];
 
-    if (text === undefined) return `no pose ${name}; poses: ${SINK_POSES.join(', ')}, match`;
+    if (text === undefined)
+      return `no pose ${name}; poses: ${SINK_POSES.join(', ')}, match`;
 
     pose = name;
 
@@ -203,7 +225,11 @@ export const composeSink = async (
   const explode = () => {
     const base = still.snapshot.base();
 
-    if (captured.effects === undefined || base === undefined || base instanceof Error) {
+    if (
+      captured.effects === undefined ||
+      base === undefined ||
+      base instanceof Error
+    ) {
       return 'the effects are not loaded';
     }
 
@@ -249,6 +275,8 @@ export const composeSink = async (
     explode,
     /** The named poses as dev-camera text (a Classic match opened with `?camera=<text>` draws from the same eye). */
     poses: () => ({ ...layout.poses }),
+    /** The scene's frame numbers without the canvas HUD (`scene-stats.ts`), for the harness's drawn check. */
+    sceneStats: () => readSceneStats(world.stack, context.renderer.domElement),
     /** Points the camera at a named pose, or `match` for the match's own camera; returns why it was refused, or null. */
     setPose,
     strike
@@ -275,7 +303,8 @@ export const composeSink = async (
               lighting: world.lighting,
               missionFog: {
                 color: mapEnvironment.sky.fogColor,
-                distance: world.switches.devFogStart ?? mapEnvironment.sky.fogDistance,
+                distance:
+                  world.switches.devFogStart ?? mapEnvironment.sky.fogDistance,
                 visibleDistance: mapEnvironment.sky.visibleDistance
               },
               missionSun: mapEnvironment.sun
@@ -297,7 +326,10 @@ export const composeSink = async (
           windKey = key;
           const speed = windInto(weatherLookParams, windDirection);
 
-          still.snapshot.setWind(overridden ? windDirection : undefined, speed ?? 0);
+          still.snapshot.setWind(
+            overridden ? windDirection : undefined,
+            speed ?? 0
+          );
         }
 
         body.scene.frame(info);
@@ -326,16 +358,31 @@ const withSinkEmitter = (
   const spawn = (
     content as {
       readonly maps?: Readonly<
-        Record<string, { readonly spawns?: readonly { readonly position?: readonly number[] }[] }>
+        Record<
+          string,
+          {
+            readonly spawns?: readonly {
+              readonly position?: readonly number[];
+            }[];
+          }
+        >
       >;
     }
   ).maps?.[map]?.spawns?.[0]?.position;
   const [x, y, z] = spawn ?? [];
 
-  if (block === undefined || x === undefined || y === undefined || z === undefined) {
+  if (
+    block === undefined ||
+    x === undefined ||
+    y === undefined ||
+    z === undefined
+  ) {
     log.warn('sink emitter unavailable', {
       map,
-      message: source instanceof Error ? source.message : 'no emitter datablock or spawn point'
+      message:
+        source instanceof Error
+          ? source.message
+          : 'no emitter datablock or spawn point'
     });
 
     return undefined;

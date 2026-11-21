@@ -380,15 +380,19 @@ water; its glow is the emissive phase's.
 - **The march pass.** A `QuadMesh` into a half-float target at `reflections.scale` of the scene pass. Per pixel it
   intersects the view ray with the plane of the first reflecting surface (view space, render-group uniforms written
   once a frame from the camera), rejects it behind the opaque depth, reflects it, cuts it at the near plane, projects
-  start and end, and marches: `screen` takes `maxSteps` jittered steps with one bisection; `screen-hiz` walks the
+  start and end, and marches: `screen` takes `maxSteps` jittered steps with one bisection, and a step that has passed
+  the depth of the surface under the last step, over something farther, tests the one point where the ray met that
+  depth (the ray crossed that surface's silhouette edge between the two steps: T-459 wave-B fix, below); `screen-hiz` walks the
   `depthPyramid` input cell by cell (one level finer on an overlap, one coarser on a miss; the hit thickness grows with
   distance, `thickness` metres at 10 m). A hit reads the scene pass's own colour texture, which still holds last frame's
   image while the water draws, at the hit reprojected through last frame's view-projection. It writes the colour and a
   weight (top/bottom `edgeFade`, sides `edgeFadeX`, the ray's last fifth); alpha -1 marks no visible water. The CPU twins
   are `reflection-march.ts`.
-- **When it runs.** A driver node in the water's and the reflective materials' graphs runs the cube and the pass once a
-  frame, only while the scene pass is the render target (the pre-pass builds the same materials and must not trigger
-  it). Like r187's reflector, it renders nested inside the scene pass; the pre-pass and pyramid it reads draw first.
+- **When it runs.** At the pipeline's top level, once a frame, before the scene pass (`beforeFrame`, T-463): the cube
+  when due, the march pass, and at `ultra` the planar render. The planar render calls r187's reflector's own
+  `updateBefore` there, its `updateBeforeType` set to none so the scene pass never runs it, with every liquid surface
+  hidden (`ReflectiveSurface.object`) and every screen-anchored HUD material hidden (`hud-velocity.ts`
+  `withoutScreenAnchored`).
 - **The water's read.** An occlusion-aware bilinear fetch of the pass at the fragment (texels without water left out),
   mixed over the fallback by the hit weight: the sky cube along `R` at `roughness x (levels - 1)`, or at `ultra` the
   planar `reflector( { bounces: false, resolutionScale: planarScale } )` on the water plane.
@@ -428,6 +432,25 @@ scale 0.75, 96 iterations, planar 0.25: march 0.33 ms, pyramid 0.20 ms, pre-pass
 Every level is inside the page's budget. At `ultra` the march runs at full scale for the water and the marked
 reflective pixels together, so the material reflections cost no extra pass; the frame's largest share is the full-scale
 march itself. The planar pass is cheap here (a small scene) and grows with the map's content.
+
+**The black scene at `ultra` (T-459 wave-B fix).** With Reflection quality `ultra` and a temporal resolve (TRAA) or
+Ultra depth of field, world_1, swamp and metalworld_2 drew a black scene, and the page stayed black until a later
+settings rebuild. The harness's console (`modern-console.ts`) showed every frame failing validation: `Destroyed texture
+[2560x1440 RGBA16Float] used in a submit`. r187's reflector renders the mirrored scene from its `updateBefore`, which ran
+nested in the scene pass while the water drew: the resolve's rebuild of the scene pass's attachments (MSAA off, MRT
+`velocity`) destroyed the colour texture that the nested render's state still submitted. Driving the planar render at the
+top level removed it (`work/t-450/fix-a/item1-before-after.png`), and showed a second fault the black frames had hidden:
+the screen-anchored HUD materials carry an MRT override (`output`, `velocity`) while velocity is written, and in the
+reflector's single unnamed target it compiled to an empty WGSL output struct (`structures must have at least one
+member`); they are hidden in the planar render, which they do not belong in.
+
+**The `medium` mirror (T-459 wave-B fix).** The pole's mirror run ended 9 rows short of the predicted row (283 against
+292, bound 8). The cause is geometric: 12 equal steps over the ray's on-screen span put about one step in 24 rows of the
+540-row check frame; near the pole's top the last step in front of the pole and the next step, already over the sky
+behind the top, both miss, so every reflected ray that meets the pole within one step of its top was lost. The CPU twin
+showed it (`reflections.test.ts`, "oracle 1 at `medium`": the run ended 4 rows of 108 short for every jitter) and the
+silhouette-edge test above closes it on the CPU and the GPU: the run ends at 290 (`work/t-450/fix-a/reflect-after`),
+`item2-medium-pole.png` (before left, after right).
 
 The frame checks (`check.<level>.json`): the pole's mirror run ends at row 286 (`medium`), 291 (`high`, `ultra`) against
 the predicted 292 of 540; no black pixel in the bottom and side bands (darkest 59 to 70); the reflective sphere gains

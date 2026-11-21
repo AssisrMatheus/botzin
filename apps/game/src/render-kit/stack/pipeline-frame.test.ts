@@ -23,6 +23,7 @@ import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
 import { depthPyramidFeature, levelSize, pyramidLevels } from './features/depth-pyramid.ts';
 import { prePassFeature } from './features/pre-pass.ts';
+import { builtPyramidLevels, PYRAMID_MIN_SIDE } from './features/pyramid-size.ts';
 import { CLASSIC_FRAME, type FrameSetup } from './frame-setup.ts';
 import { createGraphicsSettings } from './graphics-settings.ts';
 import { createPipeline } from './pipeline.ts';
@@ -251,6 +252,19 @@ describe('the pre-pass and the pyramid features', () => {
     expect(levelSize(1280, 10)).toBe(1);
     expect(levelSize(720, 3)).toBe(90);
     expect(levelSize(5, 1)).toBe(2);
+  });
+
+  // spec: docs/modern-rendering/frame.md#the-frame-backbone-as-built
+  test('the built chain stops at the last level whose larger side is at least 8 (T-450 wave-B fix)', () => {
+    expect(PYRAMID_MIN_SIDE).toBe(8);
+    // 1280x720: level 7 is 10x5, level 8 would be 5x2.
+    expect(builtPyramidLevels(1280, 720)).toBe(8);
+    expect(levelSize(1280, 7)).toBeGreaterThanOrEqual(PYRAMID_MIN_SIDE);
+    expect(levelSize(1280, 8)).toBeLessThan(PYRAMID_MIN_SIDE);
+    // 2560x1440: levels 0 to 8 (10x5 at 8), not 0 to 11.
+    expect(builtPyramidLevels(2560, 1440)).toBe(9);
+    expect(builtPyramidLevels(1024, 1024)).toBe(8);
+    expect(builtPyramidLevels(4, 2)).toBe(1);
   });
 });
 

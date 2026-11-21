@@ -776,6 +776,10 @@ export const createProbeBakes = (
         + $SH[ 1 ].xyz * ${f(BASIS[1] * FOLD[1])}
         - $SH[ 6 ].xyz * ${f(BASIS[6] * FOLD[6])}
         - $SH[ 8 ].xyz * ${f(BASIS[8] * FOLD[8])};
+      // An empty SH (the sky cube not whole yet): keep the Classic coefficients already in the tail (T-450 wave-B fix).
+      if ( any( up <= vec3f( 0.0001 ) ) ) {
+        return;
+      }
       let level = upTarget / max( up, vec3f( 0.0001 ) );
       let basis = array<f32, 9>( ${BASIS.map(f).join(', ')} );
       for ( var k = 0u; k < 9u; k = k + 1u ) {

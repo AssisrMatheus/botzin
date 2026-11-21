@@ -185,7 +185,10 @@ all-classic) and `--levers` (JSON for `levers.setMany`), takes one frame per pos
 trigger frames) (the sink adds `explosion`, and
 `strike` on a storm map) with the DOM over the canvas hidden, checks each is drawn (`modern-frames.ts`: mean luma at
 least 12, at least half the pixels not dark, and a luma standard deviation of at least 1, so a flat one-colour canvas
-fails), fires the triggers through the `sink` levers, records a feature's own `check()` as `check.json` (one verdict), then writes the perf
+fails), judged on the scene without the canvas HUD: the scene's seam (`sink.sceneStats()`, `feature.sceneStats()`,
+`scene-stats.ts`) reads its own frame back through the render stack with no overlay layer at the canvas's size (twice, keeping the
+second: a first read-back can hold a stale frame) and gives the same three numbers (T-450 wave-B fix: the radar, wind arrow and nameplates drawn over a black or flat scene kept the screenshot
+above the bounds), fires the triggers through the `sink` levers, records a feature's own `check()` as `check.json` (one verdict), then writes the perf
 snapshot over `--perf-frames` frames (default 300) and checks it complete. `--compare-classic` opens a Classic match at
 the world_1 sink's `sky` pose (`?camera=`) and passes when at least 95 % of pixels agree within 12 LSB per channel.
 Lifecycle as every harness: the slice, muted, real GPU, `--timeout` (default 900 s), sessions and server stopped on
@@ -196,6 +199,13 @@ cloud-shadow ratio, the horizon band against the mission's fog colour, and (with
 a dusk and a high sun; one `CHECK` line each and `PASS|FAIL modern-sky summary`. A feature scene whose `describe()` has `probes` gets one
 `PROBE <scene>/<pose> inside=<luma> outside=<luma> ratio=<r>` line per frame and `<scene>/probes.json` (the mean luma of
 a 15x15 square at each, `modern-frames.ts` `probeLuma`). `--port N` fixes the dev server's port (parallel worktrees).
+
+Every scene also keeps its page's console (T-450 wave-B fix, `modern-console.ts`): after the scene, `agent-browser console
+--json` and `errors --json` go to `<scene>/console.json` with the problems found, and one verdict fails the scene on any
+console `error` (three.js reports an uncaptured WebGPU error as one: `WebGPURenderer: Uncaptured WebGPU
+GPUValidationError: ...`), any `warning` that names WebGPU or a GPU error, and any page error. Under `--mixes` the
+harness logs `modern-harness: mix <name>` into the page console before each mix, and each problem names the last such
+marker (`[mix r+traa] error: ...`).
 
 `--mixes 'name=<json>|name=<json>'` (T-456) runs several settings mixes in one page instead of the pose and trigger
 flow: each mix is set over all-classic (a `"levers"` key goes to `levers.setMany`), `--mix-settle` frames are drawn
@@ -233,4 +243,6 @@ writes `<scene>/variants.json` (GPU frame ms and per-pass GPU ms per variant) an
 - `apps/game/src/debug/perf-stats.ts` its numbers
 - `apps/game/e2e/modern.ts` the harness
 - `apps/game/e2e/modern-frames.ts` the harness's frame numbers
+- `apps/game/e2e/modern-console.ts` the harness's console check (T-450 wave-B fix)
+- `apps/game/src/scenes/match/validation/scene-stats.ts` the scene's HUD-free frame numbers (T-450 wave-B fix)
 - `apps/game/e2e/modern-variants.ts` the harness's variants (T-457)

@@ -25,6 +25,11 @@ export type ReflectiveSurface = {
   /** The still surface's height, scene `y`. */
   readonly height: number;
   readonly name: string;
+  /**
+   * The surface's drawn object: the planar reflection hides it while it renders the mirrored scene, so no surface draws
+   * into the reflection it samples (T-459 wave-B fix).
+   */
+  readonly object?: { visible: boolean };
   /** Whether the liquid reflects: water and acid do; lava (molten, emissive) keeps its own look. */
   readonly reflects: boolean;
   /** Sets the hook (`undefined`: the Classic material, exactly). */

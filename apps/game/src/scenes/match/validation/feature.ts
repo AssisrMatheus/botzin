@@ -36,6 +36,7 @@ import {
 import { loadSimFiles } from '../sim/sim-files.ts';
 import { loadFeature } from './features/registry.ts';
 import { type FeaturePose, poseText } from './poses.ts';
+import { readSceneStats } from './scene-stats.ts';
 
 /** Places `camera` at a pose: Torque axes to the scene's, the player's horizontal FOV (the original's 90 by default) at the camera's aspect. */
 // spec: docs/specs/game/scenes/validation.md#feature-scenes
@@ -180,6 +181,8 @@ export const composeFeature = async (
           poseText(value.eye, value.target)
         ])
       ),
+    /** The scene's frame numbers without the canvas HUD (`scene-stats.ts`), for the harness's drawn check. */
+    sceneStats: () => readSceneStats(stack, renderer.domElement),
     /** Moves the camera to a named pose; returns why it was refused, or null. */
     setPose: (next: string) => {
       const text = built.poses[next];

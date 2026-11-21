@@ -10,6 +10,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   cascadeValues,
+  MIN_FILTER_TEXELS,
   SHADOW_NEAR,
   shadowLevers,
   shadowNeedsRebuild,
@@ -30,7 +31,9 @@ const shadowOf = (choice: Readonly<Record<string, unknown>>) => {
 describe('the sun shadow a Shadow quality level builds', () => {
   test('classic builds none, and no other setting turns it on', () => {
     expect(shadowOf({})).toBeUndefined();
-    expect(shadowOf({ aoQuality: 'ultra', reflectionQuality: 'ultra' })).toBeUndefined();
+    expect(
+      shadowOf({ aoQuality: 'ultra', reflectionQuality: 'ultra' })
+    ).toBeUndefined();
     expect(shadowOf(applyToAll('classic'))).toBeUndefined();
   });
 
@@ -107,9 +110,12 @@ describe('the sun shadow a Shadow quality level builds', () => {
     const high = shadowOf({ shadowQuality: 'high' });
     const ultra = shadowOf({ shadowQuality: 'ultra' });
 
-    if (high === undefined || ultra === undefined) throw new Error('levels missing');
+    if (high === undefined || ultra === undefined)
+      throw new Error('levels missing');
     expect(shadowNeedsRebuild(high, ultra)).toBe(true);
-    expect(shadowNeedsRebuild(high, { ...high, contactScale: 1, distance: 250 })).toBe(false);
+    expect(
+      shadowNeedsRebuild(high, { ...high, contactScale: 1, distance: 250 })
+    ).toBe(false);
     expect(shadowNeedsRebuild(high, { ...high, mapSize: 4096 })).toBe(true);
     expect(shadowNeedsRebuild(high, { ...high, fade: false })).toBe(true);
     expect(shadowNeedsRebuild(high, { ...high, filter: 'pcf' })).toBe(true);
@@ -122,7 +128,9 @@ describe('the sun shadow a Shadow quality level builds', () => {
     expect(STATIC_SUN_SHADOW_BUILT).toBe(false);
     expect(terrainCastsInCascades(low, STATIC_SUN_SHADOW_BUILT)).toBe(true);
     expect(terrainCastsInCascades(low, true)).toBe(false);
-    expect(terrainCastsInCascades({ ...low, terrainHorizon: false }, true)).toBe(true);
+    expect(
+      terrainCastsInCascades({ ...low, terrainHorizon: false }, true)
+    ).toBe(true);
   });
 });
 
@@ -135,17 +143,25 @@ describe('the per-cascade values', () => {
 
     expect(near.texel).toBeCloseTo(20 / 2048, 9);
     expect(near.normalBias).toBeCloseTo(tuning.normalBias * near.texel, 9);
-    // The radius in texels times the texel is the softness in metres, on both sides of a split (never under 1 texel).
+    // The radius in texels times the texel is the softness in metres, on both sides of a split, never under
+    // `MIN_FILTER_TEXELS` (T-454 wave-B fix: one texel left the texel steps on `medium`'s far cascade as a saw-tooth).
     expect(near.radius * near.texel).toBeCloseTo(tuning.softness, 9);
-    expect(far.radius).toBe(Math.max(1, tuning.softness / far.texel));
+    expect(far.radius).toBe(
+      Math.max(MIN_FILTER_TEXELS, tuning.softness / far.texel)
+    );
     expect(far.radius * far.texel).toBeGreaterThanOrEqual(tuning.softness);
+    // `medium`'s second cascade (T-454 wave-B, the `gi` scene from above): 0.66 texel of softness, filtered over two.
+    expect(cascadeValues(186.8, 1024, tuning).radius).toBe(MIN_FILTER_TEXELS);
   });
 
   test('the depth range covers the margin and the cascade; the bias is the metres over that range, toward the sun', () => {
     const values = cascadeValues(100, 1024, tuning);
 
     expect(values.far).toBe(tuning.lightMargin + 150);
-    expect(values.bias).toBeCloseTo(-tuning.depthBias / (values.far - SHADOW_NEAR), 12);
+    expect(values.bias).toBeCloseTo(
+      -tuning.depthBias / (values.far - SHADOW_NEAR),
+      12
+    );
     expect(values.bias).toBeLessThan(0);
   });
 
@@ -162,6 +178,7 @@ describe('the per-cascade values', () => {
       'sunAngularSize'
     ]);
     expect(shadowLevers.defaults.contactDistance).toBeLessThan(1);
-    for (const lever of shadowLevers.levers) expect(lever.cite?.length ?? 0).toBeGreaterThan(0);
+    for (const lever of shadowLevers.levers)
+      expect(lever.cite?.length ?? 0).toBeGreaterThan(0);
   });
 });

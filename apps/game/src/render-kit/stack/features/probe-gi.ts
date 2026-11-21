@@ -111,22 +111,25 @@ export const createProbeGi = (context: ProbeGiContext) => {
 
     const sky = context.sky();
 
-    if (sky.skySh === undefined) {
-      // The Classic source: radiance-ready coefficients from the ambient's folded target, uploaded into the tail.
-      skyRadianceCoefficientsInto(skyTail, sky.folded, sky.intensity);
+    // The Classic source: radiance-ready coefficients from the ambient's folded target, uploaded into the tail. With the
+    // Modern sky the kernel below overwrites them from its `skySH`, unless that SH is still empty (its first projection
+    // waits for a whole sky cube): then the bake keeps the Classic sky, not a black one (T-450 wave-B fix), and the
+    // projection's `SkyLook` event rebakes the probes over the Modern sky.
+    skyRadianceCoefficientsInto(skyTail, sky.folded, sky.intensity);
 
-      const array = buffers.rays.array as Float32Array;
+    const array = buffers.rays.array as Float32Array;
 
-      for (let k = 0; k < 9; k += 1) {
-        const at = (buffers.skyOffset + k) * 4;
+    for (let k = 0; k < 9; k += 1) {
+      const at = (buffers.skyOffset + k) * 4;
 
-        array[at] = skyTail[k * 3] ?? 0;
-        array[at + 1] = skyTail[k * 3 + 1] ?? 0;
-        array[at + 2] = skyTail[k * 3 + 2] ?? 0;
-        array[at + 3] = 0;
-      }
-      buffers.rays.needsUpdate = true;
-    } else {
+      array[at] = skyTail[k * 3] ?? 0;
+      array[at + 1] = skyTail[k * 3 + 1] ?? 0;
+      array[at + 2] = skyTail[k * 3 + 2] ?? 0;
+      array[at + 3] = 0;
+    }
+    buffers.rays.needsUpdate = true;
+
+    if (sky.skySh !== undefined) {
       bakes.skyFromSh(renderer, sky.skySh, [
         sky.upTarget[0] * sky.intensity,
         sky.upTarget[1] * sky.intensity,
