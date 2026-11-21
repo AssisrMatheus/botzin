@@ -126,6 +126,26 @@ const closeSession = (session: string) => {
   });
 };
 
+/** Lists live daemons without opening a session. An unavailable CLI leaves orphan leases for a later sweep. */
+const activeSessions = () => {
+  const result = spawnSync('agent-browser', ['session', 'list', '--json'], {
+    encoding: 'utf8',
+    timeout: 15_000
+  });
+  if (result.status !== 0) return undefined;
+
+  try {
+    const list = JSON.parse(result.stdout) as {
+      data?: { sessions?: string[] };
+    };
+    return Array.isArray(list.data?.sessions)
+      ? new Set(list.data.sessions)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** Writes this run's lease: the sessions and process ids the sweep must treat as a live run's, or as orphans if it dies. */
 const writeLease = () => {
   if (lease === undefined) return;
@@ -164,9 +184,11 @@ export const trackSession = (session: string) => {
 
   sessions.add(session);
   writeLease();
-  track(() => {
-    closeSession(session);
-  });
+};
+
+/** Removes a successfully closed session from both exit cleanup and crash recovery. */
+export const releaseSession = (session: string) => {
+  if (sessions.delete(session)) writeLease();
 };
 
 /** Runs every registered cleanup once, then drops this run's lease. */
@@ -174,6 +196,9 @@ export const cleanupAll = () => {
   if (cleaned) return;
 
   cleaned = true;
+
+  for (const session of sessions) closeSession(session);
+  sessions.clear();
 
   for (const cleanup of cleanups.splice(0).reverse()) {
     try {
@@ -309,6 +334,7 @@ export const sweepOrphans = () => {
   mkdirSync(LEASES, { recursive: true });
   const table = processTable();
 
+  let liveSessions: Set<string> | undefined;
   for (const file of readdirSync(LEASES)) {
     const owner = Number(file.replace('.json', ''));
     const path = join(LEASES, file);
@@ -325,7 +351,13 @@ export const sweepOrphans = () => {
 
     if (alive(owner)) continue;
 
-    for (const session of body.sessions ?? []) closeSession(session);
+    if (body.sessions?.length) {
+      liveSessions ??= activeSessions();
+      if (liveSessions === undefined) continue;
+      for (const session of body.sessions) {
+        if (liveSessions.delete(session)) closeSession(session);
+      }
+    }
     rmSync(path, { force: true });
   }
 

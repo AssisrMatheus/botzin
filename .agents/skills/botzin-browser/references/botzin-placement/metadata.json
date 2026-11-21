@@ -1,0 +1,9 @@
+{
+  "KPackageStructure": "KWin/Script",
+  "KPlugin": {
+    "Id": "botzin-placement",
+    "Name": "Botzin test window placement",
+    "Version": "1.0"
+  },
+  "X-Plasma-API": "javascript"
+}

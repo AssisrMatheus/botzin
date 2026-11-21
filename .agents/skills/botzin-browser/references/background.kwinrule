@@ -1,0 +1,10 @@
+[Botzin test browsers]
+Description=Botzin test browsers
+wmclass=botzin-e2e
+wmclassmatch=1
+acceptfocus=false
+acceptfocusrule=2
+below=true
+belowrule=2
+screen=1
+screenrule=2

@@ -213,11 +213,11 @@ const last =
       ? readFileSync(LAST_HEAD, 'utf8').trim()
       : '';
 if (last === head && !plan) process.exit(0);
-if (!plan) writeFileSync(LAST_HEAD, head);
 // The first time, only remember HEAD: history before the hook existed is not re-run.
 if (last === '') {
   if (plan)
     console.log('No HEAD seen yet: the next commit is the first one checked.');
+  else writeFileSync(LAST_HEAD, head);
   process.exit(0);
 }
 
@@ -230,22 +230,32 @@ if (plan) {
   );
   process.exit(0);
 }
-if (units.length === 0) process.exit(0);
+if (units.length === 0) {
+  writeFileSync(LAST_HEAD, head);
+  process.exit(0);
+}
 
 if (existsSync(RUNNING)) {
   const pid = Number(readFileSync(RUNNING, 'utf8'));
   if (alive(pid)) {
-    process.stderr.write(
-      `Closing suites: ${units.join('; ')}, but a run (pid ${String(pid)}) is still going; run the suites again when it ends.\n`
-    );
-    process.exit(BLOCK);
+    process.exit(0);
   }
 }
+// Multiple clients can observe the same commit before either advances LAST_HEAD.
+const claims = join(STATE, 'closing-commits');
+mkdirSync(claims, { recursive: true });
+const claim = join(claims, head);
+if (mkdirSync(claim, { recursive: true }) === undefined) process.exit(0);
+writeFileSync(LAST_HEAD, head);
 writeFileSync(RUNNING, String(process.pid));
 
 const lines: string[] = [];
 try {
-  for (const suite of SUITES) lines.push(runSuite(suite).line);
+  for (const suite of SUITES) {
+    const result = runSuite(suite);
+    lines.push(result.line);
+    if (!result.pass) break;
+  }
 } finally {
   rmSync(RUNNING, { force: true });
 }
@@ -255,6 +265,13 @@ process.stderr.write(
   [
     `Closing suites at ${head.slice(0, 7)} (${units.join('; ')}): ${failed.length === 0 ? 'all PASS' : `${String(failed.length)} not passing`}. Records: work/runs/<key>/closing-<suite>.{log,result}.`,
     ...lines,
+    ...(lines.length < SUITES.length
+      ? [
+          `Skipped after first failure: ${SUITES.slice(lines.length)
+            .map((suite) => suite.name)
+            .join(', ')}.`
+        ]
+      : []),
     ...(moved
       ? ['HEAD moved during the run: these results are for the commit above.']
       : []),

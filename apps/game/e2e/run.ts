@@ -63,7 +63,7 @@ import { cameraChecks, cameraProductionChecks } from './camera.ts';
 import { devCache } from './dev-cache.ts';
 import { aidPlacementChecks, difficultyChecks } from './difficulty.ts';
 import { effectsChecks } from './effects.ts';
-import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { cleanupAll, enterHarness, trackProcess } from './harness-lifecycle.ts';
 import {
   inspectorChecks,
   inspectorDefaultChecks,
@@ -1451,6 +1451,7 @@ const main = async () => {
         )
         .join('\n')
     );
+    cleanupAll();
     console.log(
       `MVP summary: ${String(steps.length - failed)}/${String(steps.length)} steps PASS, ${String(failed)} FAIL`
     );
@@ -1469,6 +1470,7 @@ const main = async () => {
         )
         .join('\n')
     );
+    cleanupAll();
     console.log(
       `restart summary: ${String(steps.length - failed)}/${String(steps.length)} PASS, ${String(failed)} FAIL${process.argv.includes('--plant') ? ' (planted leak: FAIL is the expected result)' : ''}`
     );
@@ -1603,6 +1605,7 @@ const main = async () => {
 await enterHarness('e2e', 3600);
 
 const { lines, ok } = await main();
+cleanupAll();
 
 const invalidWindows = allocationInvalid();
 

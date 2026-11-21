@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { trackSession } from './harness-lifecycle.ts';
+import { releaseSession, trackSession } from './harness-lifecycle.ts';
 import { recordCommand } from './timing.ts';
 
 /**
@@ -56,6 +56,7 @@ export const SRGB_OUTPUT_ARGS = [
 
 /** Flags of the real-GPU route (AGENTS.md "Jobs", "GPU"): never `--native`, never a minimized window; sRGB output. */
 export const REAL_GPU_ARGS = [
+  '--class=botzin-e2e',
   '--mute-audio',
   '--enable-unsafe-webgpu',
   '--ozone-platform=wayland',
@@ -158,11 +159,18 @@ export const createBrowser = ({
   let launched = false;
   let adapterLogged = false;
 
-  // T-281: the session is closed on every exit path of the harness, even when the check never reaches its own close.
-  trackSession(session);
+  let sessionTracked = false;
 
   /** Runs one CLI command and returns its output; a non-zero exit throws with both streams. */
   const run = async (args: string[]): Promise<string> => {
+    const closing = args[0] === 'close';
+
+    if (!sessionTracked) {
+      if (closing) return '';
+      trackSession(session);
+      sessionTracked = true;
+    }
+
     const begin = performance.now();
     const child = Bun.spawn(
       [
@@ -198,6 +206,11 @@ export const createBrowser = ({
       throw new Error(`agent-browser ${args[0] ?? ''}: ${stderr} ${stdout}`);
     }
 
+    if (closing) {
+      releaseSession(session);
+      sessionTracked = false;
+      adapterLogged = false;
+    }
     if (args[0] === 'open' && !adapterLogged) await logAdapter();
 
     return stdout;

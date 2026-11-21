@@ -36,7 +36,7 @@ import type { Browser } from './browser.ts';
 
 import { createBrowser, goldenName } from './browser.ts';
 import { devCache } from './dev-cache.ts';
-import { enterHarness, trackProcess } from './harness-lifecycle.ts';
+import { cleanupAll, enterHarness, trackProcess } from './harness-lifecycle.ts';
 import { materialChecks } from './materials.ts';
 import { memoryStep } from './mvp.ts';
 import { gamePageUrl } from './page-url.ts';
@@ -988,6 +988,7 @@ const main = async () => {
   const count = (verdict: Verdict) =>
     results.filter((entry) => entry.result.verdict === verdict).length;
 
+  cleanupAll();
   console.log(
     `Classic summary: ${String(count('PASS'))}/${String(results.length)} rows PASS, ${String(count('FAIL'))} FAIL, ${String(count('SKIP'))} SKIP`
   );
