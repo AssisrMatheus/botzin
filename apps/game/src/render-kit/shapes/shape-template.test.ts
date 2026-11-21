@@ -7,7 +7,8 @@ import {
   DataTexture,
   Group,
   Mesh,
-  MeshStandardMaterial
+  MeshStandardMaterial,
+  PerspectiveCamera
 } from 'three/webgpu';
 
 import type { SceneLighting } from '../stack/scene-lighting.ts';
@@ -45,12 +46,13 @@ describe('a shape template over the GPU content cache (T-390)', () => {
 
   /** A lighting stand-in: the materials only keep it. */
   const lightingOf = (name: string) =>
-    ({ /** The fixture's `model`. */
-    model: () => 'baked', /**
-     *
-     */
-    name, /** The fixture's `trackModelMaterial`. */
-    trackModelMaterial: () => undefined }) as unknown as SceneLighting;
+    ({
+      /** The fixture's `model`. */
+      model: () => 'baked',
+      name,
+      /** The fixture's material registration hook. */
+      trackModelMaterial: () => undefined
+    }) as unknown as SceneLighting;
 
   /** A source of one textured, standard-material box, with its geometry's disposal recorded. */
   const sourceOf = (freed: string[]): ShapeSource => {
@@ -177,7 +179,23 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     );
     expect(known.meshCount()).toBe(3);
     expect(unknown.meshCount()).toBe(2);
-    expect(known.create().detail).toBeDefined();
+    // r187 StandardDrawingPipeline.project visits visible children in order and updates LODs as it goes.
+    const bot = known.create();
+    const camera = new PerspectiveCamera(60, 1);
+    /** Collects the visible detail sizes for one camera traversal. */
+    const collected = (distance: number) => {
+      const levels: number[] = [];
+      camera.position.z = distance;
+      camera.updateMatrixWorld();
+      bot.holder.traverseVisible((node) => {
+        if (node === bot.detail?.lod) bot.detail.lod.update(camera);
+        const size: unknown = node.userData.dtsDetailSize;
+        if (typeof size === 'number') levels.push(size);
+      });
+      return levels;
+    };
+    expect(collected(500)).toEqual([2]);
+    expect(collected(2)).toEqual([128]);
     expect(unknown.create().detail).toBeUndefined();
     // A headerless template keeps each object's largest detail and drops the smaller ones.
     /** The detail sizes of a model's direct children. */

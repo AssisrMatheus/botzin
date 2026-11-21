@@ -146,7 +146,6 @@ export const loadBotModel = async (
 
     pivot.rotation.y = Math.PI;
     pivot.add(model);
-    holder.add(pivot);
 
     // The level choice of the bot, and of the image mounted on it, uses the holder's distance and scale (T-108).
     const detail =
@@ -157,8 +156,10 @@ export const loadBotModel = async (
     holder.userData[SHAPE_OWNER_KEY] = true;
 
     if (detail !== undefined) {
+      // Select for this camera before three collects meshes. A reflection camera can leave a distant level active.
       holder.add(detail.lod);
     }
+    holder.add(pivot);
 
     return {
       bones: skeletonNodes(model) as (Object3D | undefined)[],
@@ -210,7 +211,6 @@ export const loadWeaponModel = async (
     root.quaternion.copy(Z_UP_TO_Y_UP).invert();
     // Marks where another shape's nodes begin, so a bot's node list does not take the weapon's (`torque-nodes.ts`).
     root.userData.mountedShape = true;
-    root.add(model);
 
     // Sized at the bot's distance, not its own (`shapeBase.cc:2178`; the live read of T-108 agrees).
     const detail =
@@ -221,6 +221,7 @@ export const loadWeaponModel = async (
     if (detail !== undefined) {
       root.add(detail.lod);
     }
+    root.add(model);
 
     return {
       clip: shape.clip,
