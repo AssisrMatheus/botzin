@@ -21,9 +21,11 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|check-bundles|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]
+synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|bundle-lobby|check-bundles|check-lobby|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]
 
 - bundle          write an immutable version under work/cdn/assets (or --out)
+- bundle-lobby    stage the lobby's immutable private pack under work/private-lobby/assets (or --out)
+- check-lobby     check that private pack (latest or --version)
 - push            copy the newest released version under work/cdn/assets (or --out; or --version) into each app's
                   git-ignored public/assets/ (apps/game the whole version, apps/storybook only ui/atlases; or each
                   --app) and write public/assets/dev/index.json,
@@ -162,7 +164,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             }
             "--mvp" => mvp = true,
             "build" | "list" | "encoders" | "lighting" | "interior-lighting" | "sounds" | "hud"
-            | "atlas" | "bundle" | "check-bundles" | "push"
+            | "atlas" | "bundle" | "bundle-lobby" | "check-bundles" | "check-lobby" | "push"
                 if command.is_none() =>
             {
                 command = Some(arg);
@@ -327,14 +329,17 @@ fn bundles_command(
         let result = push_command(root, output, version, apps);
         return report_command(out, "push", result).map(Some);
     }
-    if command != "bundle" && command != "check-bundles" {
-        return Ok(None);
-    }
-    let base = output.map_or_else(|| root.join("work/cdn/assets"), |path| root.join(path));
-    let result = if command == "bundle" {
-        asset_pack::bundles::bundle(root, &base, version)
-    } else {
-        asset_pack::bundles::check(&base, version)
+    let default_base = match command {
+        "bundle" | "check-bundles" => "work/cdn/assets",
+        "bundle-lobby" | "check-lobby" => "work/private-lobby/assets",
+        _ => return Ok(None),
+    };
+    let base = output.map_or_else(|| root.join(default_base), |path| root.join(path));
+    let result = match command {
+        "bundle" => asset_pack::bundles::bundle(root, &base, version),
+        "bundle-lobby" => asset_pack::bundles::bundle_lobby(root, &base, version),
+        "check-lobby" => asset_pack::bundles::check_lobby(&base, version),
+        _ => asset_pack::bundles::check(&base, version),
     };
     report_command(out, command, result).map(Some)
 }

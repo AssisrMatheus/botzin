@@ -11,9 +11,14 @@ import {
   Vector3
 } from 'three/webgpu';
 
+import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
+import {
+  fetchWorldAsset,
+  requireWorldAsset
+} from '../../engine/assets/world-asset-url.ts';
 import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import {
   detailScaleInto,
@@ -80,13 +85,16 @@ const vector = (value: unknown, length: number) => {
   return result;
 };
 
-/** The URL of a shape's converted model. */
-export const staticModelUrl = (shape: string) =>
-  `/__dev/${shape.replace('scene/', '').replace('.dts', '.ktx2.glb')}`;
+/** The path below either of the two shape directories. */
+const staticPath = (shape: string) => shape.replace(/^scene\//u, '');
 
-/** The URL of a shape's original file, whose header the detail choice reads. */
-const staticShapeUrl = (shape: string) =>
-  `/shapes/${shape.replace('scene/', '')}`;
+/** The path of a shape's converted model. */
+const staticModelPath = (shape: string) =>
+  staticPath(shape).replace(/\.dts$/iu, '.ktx2.glb');
+
+/** The dev URL of a shape's converted model. */
+export const staticModelUrl = (shape: string) =>
+  `/__dev/${staticModelPath(shape)}`;
 
 /**
  * Converts a Torque placement into the scene's. Torque's matrices turn a positive angle clockwise
@@ -362,16 +370,30 @@ export const loadStatics = async (
   mapId: string,
   ktx: KTX2Loader,
   lighting: SceneLighting,
-  fogHaze: HazeAt = worldFogHaze
+  fogHaze: HazeAt = worldFogHaze,
+  assetUrl?: WorldAssetUrl
 ) => {
   const entries = readStaticEntries(content, mapId);
   if (entries instanceof Error) return entries;
   const loader = new GLTFLoader().setKTX2Loader(ktx);
   const shapes = new Map<string, StaticShape>();
   for (const shape of new Set(entries.map((entry) => entry.shape))) {
+    const model =
+      assetUrl === undefined
+        ? staticModelUrl(shape)
+        : requireWorldAsset(assetUrl, `statics/${staticModelPath(shape)}`);
+    const headerPath = staticPath(shape);
+    const headerUrl =
+      assetUrl === undefined
+        ? undefined
+        : requireWorldAsset(assetUrl, `statics/${headerPath}`);
     const [gltf, bytes] = await Promise.all([
-      loader.loadAsync(staticModelUrl(shape)),
-      fetchDevBytes(staticShapeUrl(shape))
+      loader.loadAsync(model),
+      headerUrl === undefined
+        ? fetchDevBytes(`/shapes/${headerPath}`)
+        : fetchWorldAsset(headerUrl).then(
+            async (response) => new Uint8Array(await response.arrayBuffer())
+          )
     ]);
     if (bytes instanceof Error) return bytes;
     const header = readShapeHeader(bytes);

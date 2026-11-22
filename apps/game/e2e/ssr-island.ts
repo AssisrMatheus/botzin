@@ -1,8 +1,8 @@
 // spec: docs/specs/game/shell.md#solid
 // ADR 0041: the built game pages carry the shell as a server-rendered Solid island, in each page's language. Reads the
 // static build (`pnpm --filter @botzin/game build` first, or `test:ssr`, which builds) and fails when `/en/` or `/br/`
-// has no `<astro-island ssr>` holding the shell's markup: a page-script mount (ADR 0034) renders an empty `#game` and
-// fails here, though its hydrated DOM would pass every browser check.
+// has no `<astro-island ssr>` holding the localized lobby. The `?match` entry is selected in the browser at
+// hydration and exercised by the direct-match browser oracle in `e2e/match.ts`.
 //
 // Usage: bun run e2e/ssr-island.ts [--dist <dir>]   (default: this app's `dist/`)
 // Output: `# ssr-island: built pages`, one `ok`/`FAIL` line per check, then `PASS ssr-island` or `FAIL ssr-island`.
@@ -59,9 +59,11 @@ const pageChecks = (
       ? ''
       : html.slice(islandStart, islandEnd);
   const openTag = island.slice(0, island.indexOf('>') + 1);
-  const gameStart = html.indexOf('<div id="game">');
-  const canvasLabel = escaped(m.port_aria_game_view({}, { locale }));
-  const booting = escaped(m.port_status_booting({}, { locale }));
+  const gameStart = html.search(/<div\b[^>]*\bid="game"(?:\s|>)/u);
+  const lobbyLabel = escaped(m.port_lobby_aria_overlay({}, { locale }));
+  const settings = escaped(m.port_lobby_settings({}, { locale }));
+  const customize = escaped(m.port_lobby_customize({}, { locale }));
+  const findMatch = escaped(m.port_lobby_find_match({}, { locale }));
 
   return [
     {
@@ -89,35 +91,33 @@ const pageChecks = (
       ok: gameStart !== -1 && gameStart < islandStart
     },
     {
-      name: 'main.stage inside the island',
-      ok: /<main\b[^>]*class="stage"/u.test(island)
+      name: 'main.lobby-stage inside the island',
+      ok: /<main\b[^>]*class="lobby-stage"/u.test(island)
     },
     {
-      name: `canvas labelled "${canvasLabel}"`,
-      ok: island.includes(`<canvas aria-label="${canvasLabel}"`)
+      name: 'lobby background canvas hidden from assistive technology',
+      ok: /<canvas\b[^>]*\baria-hidden="true"/u.test(island)
     },
     {
-      name: `status overlay "${booting}"`,
-      ok: island.includes(`<p>${booting}</p>`)
+      name: `lobby overlay labelled "${lobbyLabel}"`,
+      ok: island.includes(`aria-label="${lobbyLabel}"`)
     },
+    ...[settings, customize, findMatch].map((label) => ({
+      name: `server-rendered lobby action "${label}"`,
+      ok: island.includes(`>${label}<`)
+    })),
     {
-      name: 'Classic HUD with the wind unit leaf (KM/H)',
+      name: 'the landing page leaves match HUD creation to the match entry',
       ok:
-        island.includes('data-testid="hud-classic"') &&
-        island.includes('>KM/H<')
+        !island.includes('data-testid="hud-classic"') &&
+        !island.includes('data-testid="hud-match-layer"')
     },
-    {
-      name: "match HUD's layer",
-      ok:
-        island.includes('data-testid="hud-match-layer"') &&
-        island.includes('class="match-hud-layer"')
-    },
-    // A page outside the base locale must not fall back to English: its canvas label differs from `en`'s.
+    // The overlay label can be shared across locales, so use a translated action to distinguish them.
     {
       name: `the page's own language${locale === 'en' ? '' : ' (not the English fallback)'}`,
       ok:
         locale === 'en' ||
-        canvasLabel !== escaped(m.port_aria_game_view({}, { locale: 'en' }))
+        findMatch !== escaped(m.port_lobby_find_match({}, { locale: 'en' }))
     }
   ];
 };

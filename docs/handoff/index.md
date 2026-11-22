@@ -16,3 +16,11 @@ Latest: [playable bot roster](2026-11-21-playable-bot-presentation.md); before i
 [Match keyboard](2026-11-21-match-keyboard.md) records the original action maps, browser bindings and validation.
 
 [Sandbox match controls](2026-11-21-sandbox-controls.md) covers local operator controls and the session boundary.
+
+[Lobby networking](2026-11-21-lobby-network.md) records the presence service, party matchmaking and encrypted launch handshake.
+
+[Private lobby assets](2026-11-21-private-lobby-assets.md) records staging and the static-host check.
+
+[Pre-match lobby polish](2026-11-21-lobby-polish.md) records the UI and Storybook checks.
+
+[Pre-match lobby integration](2026-11-21-lobby-integration.md) covers the localized entry and match handoff.

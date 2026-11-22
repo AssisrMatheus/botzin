@@ -4,6 +4,7 @@
 
 import type { EngineContext } from '../engine/engine.ts';
 import type { AnySceneDefinition } from '../engine/scenes/scene-definition.ts';
+import type { mountLobbyScene } from './lobby/scene.ts';
 import type { SceneName } from './params.ts';
 
 import { UnknownSceneError } from '../engine/scenes/scene-definition.ts';
@@ -35,3 +36,10 @@ export const loadSceneDefinition = async (
 
   return (await load()).scene;
 };
+
+export type { LobbyChoices } from './lobby/scene.ts';
+/** A presentation-only mount with its own asynchronous lifetime. */
+export type LobbyMount = typeof mountLobbyScene;
+/** Loads the background after the shell is interactive. */
+// spec: docs/specs/game/pre-match.md#landing
+export const loadLobbyScene = () => import('./lobby/scene.ts');

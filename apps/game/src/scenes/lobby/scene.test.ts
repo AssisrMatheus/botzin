@@ -145,7 +145,7 @@ test('asset failure leaves the canvas hidden and reports the error to the menu',
   const canvas = { style: { visibility: 'visible' } } as HTMLCanvasElement;
   const lobby = mountLobbyScene(
     canvas,
-    { roster: [], onError: reported.resolve },
+    { onError: reported.resolve, roster: [] },
     {
       /** No frame is pending during manifest loading. */
       cancelFrame: () => undefined,

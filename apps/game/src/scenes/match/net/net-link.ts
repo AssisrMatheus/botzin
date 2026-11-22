@@ -4,6 +4,8 @@
 import { createLogger } from '@botzin/log/logger';
 import { type Transport } from '@botzin/transport/transport';
 
+import { createTeamLink, type MatchSeat } from './team-link.ts';
+
 const log = createLogger().scope('net');
 
 /** The two peers in the room. */
@@ -22,6 +24,7 @@ export const createNetLink = ({
   onLeave,
   onMessage,
   onReliable,
+  seat,
   transport
 }: {
   readonly lagMs?: number;
@@ -34,14 +37,15 @@ export const createNetLink = ({
     readonly clientId: number;
     readonly peer: string;
   }) => void;
-  readonly onLeave: () => void;
+  readonly onLeave: (slot?: number, last?: boolean) => void;
   /** Called with each frame the opponent sent on the unreliable channel. */
-  readonly onMessage: (frame: Uint8Array) => void;
+  readonly onMessage: (frame: Uint8Array, slot?: number) => void;
   /**
    * Called with each frame the opponent sent on the reliable channel: the messages outside the deterministic sim
    * (chat, T-180). Never delayed by `lagMs`, which models the rollback frames only.
    */
-  readonly onReliable?: (frame: Uint8Array) => void;
+  readonly onReliable?: (frame: Uint8Array, slot?: number) => void;
+  readonly seat?: MatchSeat;
   readonly transport: Transport;
 }) => {
   let opponent: string | undefined;
@@ -51,6 +55,15 @@ export const createNetLink = ({
   const counters = { dropped: 0, received: 0, sent: 0 };
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
+  const team =
+    seat === undefined
+      ? undefined
+      : createTeamLink(transport, seat, (peer) => {
+          opponent = peer;
+          lastReceivedAt = now();
+          onJoin({ clientId: seat.slot, peer });
+        });
+
   const stopFailure = transport.onConnectionFailed?.(() => {
     if (opponent === undefined) {
       onFailure();
@@ -58,6 +71,11 @@ export const createNetLink = ({
   });
 
   const stopJoin = transport.onPeerJoin((peer) => {
+    if (team !== undefined) {
+      team.announce(peer);
+      return;
+    }
+
     if (opponent !== undefined || transport.peers().length > MATCH_PEERS) {
       log.warn('a third peer joined the room; it is ignored');
 
@@ -69,14 +87,16 @@ export const createNetLink = ({
     onJoin({ clientId: transport.localId < peer ? 0 : 1, peer });
   });
   const stopFrames = transport.onFrame((peer, channel, frame) => {
-    if (peer !== opponent) {
+    if (channel === 'reliable' && team?.consume(peer, frame)) return;
+    const slot = team?.slots.get(peer);
+    if (team === undefined ? peer !== opponent : slot === undefined) {
       return;
     }
 
     lastReceivedAt = now();
 
     if (channel === 'reliable') {
-      onReliable?.(frame);
+      onReliable?.(frame, slot);
 
       return;
     }
@@ -84,20 +104,27 @@ export const createNetLink = ({
     counters.received += 1;
 
     if (lagMs <= 0) {
-      onMessage(frame);
+      onMessage(frame, slot);
 
       return;
     }
 
     const timer = setTimeout(() => {
       timers.delete(timer);
-      onMessage(frame);
+      onMessage(frame, slot);
     }, lagMs);
 
     timers.add(timer);
   });
   const stopLeave = transport.onPeerLeave((peer) => {
-    if (peer === opponent) {
+    if (team !== undefined) {
+      const slot = team.remove(peer);
+      if (opponent !== undefined && slot !== undefined) {
+        opponent = team.players.values().next().value;
+        if (opponent === undefined) lastReceivedAt = undefined;
+        onLeave(slot, opponent === undefined);
+      }
+    } else if (peer === opponent) {
       opponent = undefined;
       lastReceivedAt = undefined;
       onLeave();
@@ -105,12 +132,13 @@ export const createNetLink = ({
   });
 
   /** Sends one message to the opponent; a refused send (a full buffer, a closed channel) loses it, as the net may. */
-  const send = (bytes: Uint8Array) => {
-    if (opponent === undefined) {
+  const send = (bytes: Uint8Array, slot?: number) => {
+    const destination = slot === undefined ? opponent : team?.players.get(slot);
+    if (destination === undefined) {
       return;
     }
 
-    const result = transport.send(opponent, 'unreliable', bytes);
+    const result = transport.send(destination, 'unreliable', bytes);
 
     if ('ok' in result) {
       counters.sent += 1;
@@ -120,9 +148,24 @@ export const createNetLink = ({
   };
 
   /** Sends one message to the opponent on the reliable channel; false when there is no opponent or the send failed. */
-  const sendReliable = (bytes: Uint8Array) =>
-    opponent !== undefined &&
-    'ok' in transport.send(opponent, 'reliable', bytes);
+  const sendReliable = (bytes: Uint8Array, slot?: number) => {
+    if (team === undefined)
+      return (
+        opponent !== undefined &&
+        'ok' in transport.send(opponent, 'reliable', bytes)
+      );
+    if (slot !== undefined) {
+      const peer = team.players.get(slot);
+      return (
+        peer !== undefined && 'ok' in transport.send(peer, 'reliable', bytes)
+      );
+    }
+    let sent = false;
+    for (const peer of team.players.values()) {
+      if ('ok' in transport.send(peer, 'reliable', bytes)) sent = true;
+    }
+    return sent;
+  };
 
   /** Milliseconds since the opponent's last packet, or null with no opponent (so no lag icon). */
   const sinceLastReceivedMs = () =>

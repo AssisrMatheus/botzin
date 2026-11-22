@@ -13,11 +13,16 @@ import {
   type Vector3Like
 } from 'three/webgpu';
 
+import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
 import type { TextureSelections } from '../../engine/ktx-textures.ts';
 import type { FogModel } from '../stack/world-fog.ts';
 import type { MapEnvironment } from './map-environment.ts';
 
 import { fetchDevText } from '../../engine/assets/dev-assets.ts';
+import {
+  fetchWorldAsset,
+  requireWorldAsset
+} from '../../engine/assets/world-asset-url.ts';
 import {
   applyPackColorSpace,
   selectedTexture
@@ -26,7 +31,7 @@ import { liquidKindOf } from '../stack/features/liquids/liquid-params.ts';
 import { skyCloudParams } from '../stack/sky-cloud-params.ts';
 import { cloudLayerCount } from '../stack/sky-cloud-rules.ts';
 import { createSky, realFogColor } from '../stack/sky.ts';
-import { skyManifestRoute } from './map-environment.ts';
+import { skyManifestRoute, skyPackPath } from './map-environment.ts';
 import {
   buildDepthMaps,
   emptySquareMask,
@@ -125,6 +130,7 @@ const widthOf = (texture: Texture) => {
 
 /** Loads the sky and water of the map; resolves to the failure that stopped it. */
 export const loadEnvironment = async ({
+  assetUrl,
   environment: { sky: skyDesc, terrain, waters: waterDescs },
   fog,
   heights,
@@ -133,6 +139,7 @@ export const loadEnvironment = async ({
   selections,
   sunDirection
 }: {
+  readonly assetUrl?: undefined | WorldAssetUrl;
   /**
    * The map's `Sky`, every `WaterBlock` in file order (none on a map without: no water is drawn) and terrain placement
    * (`map-environment.ts`).
@@ -154,7 +161,14 @@ export const loadEnvironment = async ({
   if (waterDescs.length > 0 && (terrain === undefined || heights === undefined))
     return new EnvironmentError('water requires a terrain height field');
 
-  const manifestText = await fetchDevText(skyManifestRoute(skyDesc));
+  const manifestText =
+    assetUrl === undefined
+      ? await fetchDevText(skyManifestRoute(skyDesc))
+      : await (
+          await fetchWorldAsset(
+            requireWorldAsset(assetUrl, skyPackPath(skyDesc))
+          )
+        ).text();
 
   if (manifestText instanceof Error) {
     return manifestText;
@@ -190,15 +204,18 @@ export const loadEnvironment = async ({
     ...(skyDesc.renderBottomTexture ? [manifest.sixth] : []),
     ...(previewLayers > 0 ? [manifest.sixth] : manifest.clouds)
   ];
+  /** Resolves a selected image through the current pack. */
+  const textureUrl = (file: string) =>
+    assetUrl === undefined ? routeOf(file) : requireWorldAsset(assetUrl, file);
   const loaded = await Promise.all([
     ...manifest.faces.map((file) =>
-      loadTexture(routeOf(selectedTexture(selections, file)))
+      loadTexture(textureUrl(selectedTexture(selections, file)))
     ),
     ...texturePaths.map((path) =>
-      loadTexture(routeOf(selectedTexture(selections, `${path}.webp`)))
+      loadTexture(textureUrl(selectedTexture(selections, `${path}.webp`)))
     ),
     ...extraFiles.map((file) =>
-      loadTexture(routeOf(selectedTexture(selections, file)))
+      loadTexture(textureUrl(selectedTexture(selections, file)))
     )
   ]);
   const faces = loaded.slice(0, DRAWN_FACES);

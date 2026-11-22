@@ -207,6 +207,8 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 
 ## Running
 
+[T-490 Pre-match lobby](tasks/open/T-490-pre-match-lobby.md) integrates party presence, the animated lineup, private rooms and multiplayer match entry.
+
 Engine refactor T-360 (2026-11-17, orchestrator loop; spec set committed `c184f2b`):
 
 | Task  | State                                                                                                                                                                                                                                            | Who                                         |

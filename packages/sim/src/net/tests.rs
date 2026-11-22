@@ -42,6 +42,11 @@ pub(super) struct Fixture {
 
 /// A two-client match on `world_1`.
 pub(super) fn fixture() -> Fixture {
+    team_fixture(2)
+}
+
+/// Builds a balanced lobby roster.
+fn team_fixture(count: u8) -> Fixture {
     let content = content();
     let map = &content.maps["world_1"];
     let world = MissionAreaWorld::new(map.mission_area);
@@ -55,10 +60,10 @@ pub(super) fn fixture() -> Fixture {
         },
         seed: [2, 3],
     };
-    let clients: Vec<ClientSetup> = (0..2)
+    let clients: Vec<ClientSetup> = (0..count)
         .map(|id| ClientSetup {
             id,
-            team: id + 1,
+            team: 1 + u8::from(id >= count / 2),
             is_admin: id == 0,
             base_attributes: Attributes {
                 st: 0,
@@ -543,7 +548,7 @@ fn prediction_repeats_the_held_state_without_edges() {
         a.step(&env, 8, neutral(0, None)).unwrap(),
         StepOutcome::Advanced
     );
-    let predicted = a.remote_for(3);
+    let predicted = a.desired(3)[1];
 
     assert!(predicted.fire && predicted.axes.iter().eq([1.0, 0.0, 0.0].iter()));
     assert_eq!(
@@ -1527,4 +1532,64 @@ fn mixed_seats_keep_their_own_rules_through_rollback() {
             );
         }
     }
+}
+
+/// All seats independently predict and reconcile inputs from the rest of the team room.
+#[test]
+fn four_and_six_peer_rooms_confirm_identical_histories() {
+    for count in [4, 6] {
+        let fixture = team_fixture(count);
+        let mut sessions: Vec<_> = (0..count)
+            .map(|id| NetSession::new(&fixture.initial, id, TICK_MS).unwrap())
+            .collect();
+        for tick in 1..=96 {
+            let mut packets = Vec::new();
+            for session in &mut sessions {
+                let local = session.local();
+                let input = sample(local, session.state(), tick % 8 == 2);
+                assert_eq!(
+                    session.step(&fixture.env(), tick * TICK_MS, input).unwrap(),
+                    StepOutcome::Advanced
+                );
+                for peer in (0..count).filter(|id| *id != local) {
+                    if let Some(message) = session.outgoing_to(peer, tick * TICK_MS) {
+                        packets.push((local, peer, message));
+                    }
+                }
+            }
+            for (sender, receiver, packet) in packets.into_iter().rev() {
+                sessions[usize::from(receiver)]
+                    .receive_from(&fixture.env(), sender, tick * TICK_MS, &packet)
+                    .unwrap();
+            }
+        }
+        for session in &sessions {
+            assert_eq!(session.confirmed_tick(), 96);
+            assert_eq!(session.hashes(), sessions[0].hashes());
+            assert!(session.desync().is_none());
+        }
+    }
+}
+
+/// A sender's packet must not confirm the sample of another seat.
+#[test]
+fn team_session_rejects_input_for_another_seat() {
+    let fixture = team_fixture(4);
+    let env = fixture.env();
+    let mut receiver = NetSession::new(&fixture.initial, 0, TICK_MS).unwrap();
+    let before = receiver.desired(1);
+    let mut sender = NetSession::new(&fixture.initial, 1, TICK_MS).unwrap();
+    let input = sample(1, sender.state(), true);
+    assert_eq!(
+        sender.step(&env, TICK_MS, input).unwrap(),
+        StepOutcome::Advanced
+    );
+    let message = sender.outgoing_to(0, TICK_MS).unwrap();
+
+    receiver.receive_from(&env, 2, TICK_MS, &message).unwrap();
+    assert_eq!(receiver.stats().rejected, 1);
+    assert_eq!(receiver.desired(1), before);
+
+    receiver.receive_from(&env, 1, TICK_MS, &message).unwrap();
+    assert_eq!(receiver.desired(1)[1], input);
 }

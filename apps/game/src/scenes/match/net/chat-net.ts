@@ -136,10 +136,10 @@ export const createChatNet = ({
   readonly localClient: () => null | number;
   readonly now: () => number;
   readonly opponentClient: () => null | number;
-  readonly sendReliable: (bytes: Uint8Array) => boolean;
+  readonly sendReliable: (bytes: Uint8Array, slot?: number) => boolean;
 }) => {
   const sendGuard = createFloodGuard();
-  const receiveGuard = createFloodGuard();
+  const guards = new Map<number, ReturnType<typeof createFloodGuard>>();
   /** Supplies team of to the match layer. */
   const teamOf = (id: null | number) =>
     clients().find((client) => client.id === id)?.team;
@@ -153,26 +153,36 @@ export const createChatNet = ({
     const local = teamOf(localClient());
 
     // `chatMessageTeam` reaches the clients of the sender's team only (`message.cs:51-58`).
-    if (
-      message.team &&
-      (local === undefined || local !== teamOf(opponentClient()))
-    ) {
+    const encoded = encodeChat(message);
+    if (!message.team) {
+      sendReliable(encoded);
       return;
     }
-
-    sendReliable(encodeChat(message));
+    for (const player of clients()) {
+      if (
+        player.id !== localClient() &&
+        local !== undefined &&
+        local === player.team
+      ) {
+        sendReliable(encoded, player.id);
+      }
+    }
   });
 
   /** One reliable frame from the opponent. */
-  const receive = (bytes: Uint8Array) => {
+  const receive = (bytes: Uint8Array, slot?: number) => {
     const message = decodeChat(bytes);
-    const sender = clients().find(({ id }) => id === opponentClient());
+    const sender = clients().find(
+      ({ id }) => id === (slot ?? opponentClient())
+    );
 
     if (message === null || sender === undefined) {
       return;
     }
 
     // The server drops a flooder's message (`spamAlert` returns 1 before the broadcast, `message.cs:36-39`).
+    const receiveGuard = guards.get(sender.id) ?? createFloodGuard();
+    guards.set(sender.id, receiveGuard);
     if (receiveGuard.check(now()) !== null) {
       return;
     }

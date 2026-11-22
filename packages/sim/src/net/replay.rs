@@ -113,7 +113,7 @@ struct Chunk {
     /// The state hash after it.
     hash: u64,
     /// Each client's running input digest, in client order.
-    digests: [[u8; 32]; 2],
+    digests: [[u8; 32]; super::session::MAX_ROOM_CLIENTS],
 }
 
 /// A float with `-0` folded into `0`, because `MessagePack` writes both as the integer `0`.
@@ -159,15 +159,15 @@ pub struct Recorder {
     /// What to write in the header.
     header: ReplayHeader,
     /// The two client ids, ascending.
-    ids: [u8; 2],
+    ids: Vec<u8>,
     /// The limits the buffers were reserved for.
     limits: ReplayLimits,
     /// Input change runs per client.
-    runs: [Vec<Run>; 2],
+    runs: Vec<Vec<Run>>,
     /// The previous confirmed input per client.
-    last: [ClientInput; 2],
+    last: Vec<ClientInput>,
     /// Running digest per client.
-    digests: [Sha256; 2],
+    digests: Vec<Sha256>,
     /// One entry per chunk.
     chunks: Vec<Chunk>,
     /// The last tick recorded.
@@ -181,20 +181,20 @@ pub struct Recorder {
 impl Recorder {
     /// A recorder for clients `ids`, with every buffer reserved for `limits`.
     #[must_use]
-    pub fn new(header: ReplayHeader, ids: [u8; 2], limits: ReplayLimits) -> Self {
+    pub fn new(header: ReplayHeader, ids: impl AsRef<[u8]>, limits: ReplayLimits) -> Self {
         let chunks = usize::try_from(limits.max_ticks / CHUNK_TICKS).unwrap_or(0) + 1;
-        let [first, second] = ids;
+        let ids = ids.as_ref();
 
         Self {
             header,
-            ids,
+            ids: ids.to_vec(),
             limits,
-            runs: [
-                Vec::with_capacity(limits.max_runs),
-                Vec::with_capacity(limits.max_runs),
-            ],
-            last: [neutral(first), neutral(second)],
-            digests: [Sha256::new(), Sha256::new()],
+            runs: ids
+                .iter()
+                .map(|_| Vec::with_capacity(limits.max_runs))
+                .collect(),
+            last: ids.iter().copied().map(neutral).collect(),
+            digests: ids.iter().map(|_| Sha256::new()).collect(),
             chunks: Vec::with_capacity(chunks),
             recorded: 0,
             last_hash: 0,
@@ -220,10 +220,10 @@ impl Recorder {
         if self.capped.is_some() {
             return;
         }
-        let inputs_ok = used.len() == 2
+        let inputs_ok = used.len() == self.ids.len()
             && used
                 .iter()
-                .zip(self.ids)
+                .zip(self.ids.iter().copied())
                 .all(|(input, id)| input.client_id == id);
         let runs_fit = self
             .runs
@@ -259,19 +259,23 @@ impl Recorder {
             digest_input(digest, tick, input);
         }
         if tick.is_multiple_of(CHUNK_TICKS) {
-            let [first, second] = &self.digests;
-
-            self.chunks.push(Chunk {
-                tick,
-                hash,
-                digests: [
-                    first.clone().finalize().into(),
-                    second.clone().finalize().into(),
-                ],
-            });
+            self.chunks.push(self.checkpoint(tick, hash));
         }
         self.recorded = tick;
         self.last_hash = hash;
+    }
+
+    /// Captures the running digest of each player at a confirmed tick.
+    fn checkpoint(&self, tick: u32, hash: u64) -> Chunk {
+        let mut digests = [[0; 32]; super::session::MAX_ROOM_CLIENTS];
+        for (slot, digest) in digests.iter_mut().zip(&self.digests) {
+            *slot = digest.clone().finalize().into();
+        }
+        Chunk {
+            tick,
+            hash,
+            digests,
+        }
     }
 
     /// The `header` object of the export.
@@ -380,27 +384,26 @@ impl Recorder {
             inputs.push(Value::Array(list));
         }
         let digest = |bytes: [u8; 32]| Value::ArrayBuffer(bytes.to_vec());
-        let [first_digest, second_digest] = &self.digests;
-        let tail = (end == self.recorded && !end.is_multiple_of(CHUNK_TICKS)).then(|| Chunk {
-            tick: end,
-            hash: self.last_hash,
-            digests: [
-                first_digest.clone().finalize().into(),
-                second_digest.clone().finalize().into(),
-            ],
-        });
+        let tail = (end == self.recorded && !end.is_multiple_of(CHUNK_TICKS))
+            .then(|| self.checkpoint(end, self.last_hash));
         let chunks = self
             .chunks
             .iter()
             .take_while(|chunk| chunk.tick <= end)
             .chain(tail.as_ref())
             .map(|chunk| {
-                let [first, second] = chunk.digests;
-
                 Value::Array(vec![
                     uint(u64::from(chunk.tick)),
                     uint(chunk.hash),
-                    Value::Array(vec![digest(first), digest(second)]),
+                    Value::Array(
+                        chunk
+                            .digests
+                            .iter()
+                            .take(self.ids.len())
+                            .copied()
+                            .map(digest)
+                            .collect(),
+                    ),
                     Value::Plain(Wire::Nil),
                 ])
             })

@@ -26,6 +26,10 @@ import type { SimFiles } from './sim/sim-files.ts';
 import type { MatchWorldInputs, WorldParts } from './world.ts';
 
 import CONTENT from '../../../../../packages/game-schema/fixtures/content.mvp.json';
+import {
+  readPlayerSettings,
+  writePlayerSettings
+} from '../../engine/player-settings.ts';
 import { readMapEnvironment } from '../../render-kit/world/map-environment.ts';
 import {
   WORLD_CANVAS_HEIGHT,
@@ -176,6 +180,10 @@ const rig = (events: Events, failing?: Failing) => {
           events.push('-shadows');
         },
         receiver: undefined,
+        /** Fake: setEnabled. */
+        setEnabled: (enabled: boolean) => {
+          events.push(`shadows.enabled:${String(enabled)}`);
+        },
         /** Fake: update. */
         update: (_camera: unknown, view: Float64Array) => {
           events.push('shadows.update');
@@ -1111,6 +1119,52 @@ describe('the Modern switch', () => {
 
       expect(world.activePresetId()).toBe('classic');
       expect(fakes.features).toHaveLength(0);
+    }
+  });
+
+  // spec: docs/modern-rendering/quality-tiers.md#player-preferences
+  test('a normal match applies saved graphics and disables projected shadows', async () => {
+    const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    let saved: null | string = null;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        /** Reads the saved preferences in this browser profile. */
+        getItem: () => saved,
+        /** Stores the lobby's preferences for the next match. */
+        setItem: (_key: string, value: string) => {
+          saved = value;
+        }
+      }
+    });
+    try {
+      writePlayerSettings({
+        ...readPlayerSettings(),
+        graphicsQuality: 'high',
+        postProcessing: true,
+        shadows: false
+      });
+      const events: Events = [];
+      const { features, parts } = rig(events);
+      const world = await createMatchWorld(
+        inputsOf('world_4', {}, { debugBuild: false }),
+        parts
+      );
+      if (world instanceof Error) throw world;
+      try {
+        expect(world.graphics.get('particleQuality')).toBe('high');
+        expect(world.graphics.get('shadowQuality')).toBe('classic');
+        expect(features).toEqual([
+          { bloom: { radius: 0.5, strength: 1, threshold: 0 } }
+        ]);
+        expect(events).toContain('shadows.enabled:false');
+      } finally {
+        world.dispose();
+      }
+    } finally {
+      if (storage === undefined)
+        Reflect.deleteProperty(globalThis, 'localStorage');
+      else Object.defineProperty(globalThis, 'localStorage', storage);
     }
   });
 

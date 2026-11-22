@@ -17,18 +17,23 @@ export type LobbyMember = Readonly<{
 
 /** The root idle and the eight ground gestures shared by the converted player shapes. */
 // spec: docs/specs/game/scenes/lobby.md#appearance
-export const lobbyChoices = (manifest: unknown): LobbyChoices => {
-  const bundle = parseBundleManifest(manifest, 'dev/shapes');
-  if (bundle instanceof Error) throw bundle;
-  const paths = Object.keys(bundle.files);
+export const lobbyChoices = (
+  manifest: unknown,
+  packedPaths?: readonly string[]
+): LobbyChoices => {
+  const paths = packedPaths ?? devPaths(manifest);
   /** Lists the unique model folders whose full-size converted file the host serves. */
   const folders = (pattern: RegExp) =>
     paths.flatMap((path) => pattern.exec(path)?.[1] ?? []).sort();
-  const bots = folders(/^\/__dev\/player\/(\w+)\/player\.ktx2\.glb$/u);
+  const bots = folders(
+    /^(?:\/__dev\/|data\/shapes\/)player\/(\w+)\/player\.ktx2\.glb$/u
+  );
   if (bots.length === 0) throw new Error('No converted lobby player models');
   return {
     bots,
-    guns: folders(/^\/__dev\/weapons\/(\w+)\/weapon\.ktx2\.glb$/u),
+    guns: folders(
+      /^(?:\/__dev\/|data\/shapes\/)weapons\/(\w+)\/weapon\.ktx2\.glb$/u
+    ),
     poses: [
       'root',
       'gr01',
@@ -41,6 +46,13 @@ export const lobbyChoices = (manifest: unknown): LobbyChoices => {
       'gr08'
     ]
   };
+};
+
+/** Validates the development shape manifest. */
+const devPaths = (manifest: unknown) => {
+  const bundle = parseBundleManifest(manifest, 'dev/shapes');
+  if (bundle instanceof Error) throw bundle;
+  return Object.keys(bundle.files);
 };
 
 /** Selects a mission once and reads its authored first spawn in Torque axes. */

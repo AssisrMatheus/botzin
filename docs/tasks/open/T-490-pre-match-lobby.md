@@ -11,13 +11,15 @@ Make the pre-match lobby the first interactive screen. Keep replay links, direct
 
 ## Done when
 
-- [ ] A stable camera on a randomly chosen map frames the whole animated party. The optional canvas never gates menu input.
-- [ ] Each Solid view has a controlled interface, a story, localized copy and visible keyboard focus.
+- [x] A stable camera on a randomly chosen map frames the whole animated party. The optional canvas never gates menu input.
+- [x] Each Solid view has a controlled interface, a story, localized copy and visible keyboard focus.
 - [ ] Presence, invitations, customization, multiple queue choices, vetoes, private codes, cancellation and disconnects work across independent clients.
 - [ ] The match receives the agreed roster, map and teams. Lobby cosmetics stay in the lobby.
-- [ ] Graphics and volume settings affect the running application and survive a reload.
+- [x] Graphics and volume settings affect the running application and survive a reload.
 - [ ] Independent review and repository checks cover the integrated tree.
 
 ## Attempt log
 
 - 2026-11-21. Split Solid presentation, WebGPU staging and lobby service into isolated worktrees. The integration worktree starts from the published playable roster and owns page entry, preferences, match bootstrap and verification. The existing rollback session requires exactly two clients.
+
+- Integrated the renderer, directory, preferences and Solid views. Verified the bilingual static landing, a private two-browser match and 2–6-peer rollback in native tests. The independent multiplayer and repository gates are recorded in the integration handoff.

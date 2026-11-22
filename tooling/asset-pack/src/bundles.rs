@@ -12,6 +12,8 @@ use crate::hud::HUD_IMAGES;
 use crate::paths::Kind;
 use crate::{Asset, Layout, Scripts, resolve_scripts};
 
+mod lobby;
+
 /// The pinned index schema.
 pub(crate) const INDEX_SCHEMA: &str =
     include_str!("../../../packages/game-schema/schema/assets-index-v1.schema.json");
@@ -48,6 +50,10 @@ struct Bundle {
     files: BTreeMap<String, BTreeSet<String>>,
     /// Other logical bundles required by this bundle.
     dependencies: BTreeSet<String>,
+    /// Optional source aliases for a staged bundle with inputs outside the converted directory.
+    sources: BTreeMap<String, PathBuf>,
+    /// Root for the bundle's aliases, when present.
+    source_root: Option<PathBuf>,
 }
 
 /// Adds a converted file to a bundle.
@@ -59,6 +65,15 @@ fn add(bundles: &mut BTreeMap<String, Bundle>, bundle: &str, path: &str, role: &
         .entry(path.to_owned())
         .or_default()
         .insert(role.to_owned());
+}
+
+/// Reads a file from its explicit staged source or from its converted path.
+fn bundle_file(converted: &Path, bundle: &Bundle, file: &str) -> Result<Vec<u8>, String> {
+    if let (Some(root), Some(path)) = (&bundle.source_root, bundle.sources.get(file)) {
+        let _ = relative(file)?;
+        return read_under(root, path);
+    }
+    read_under(converted, &relative(file)?)
 }
 
 /// One number of a dated version: digits only, and no zero padding (`0` alone is the only number that starts with `0`).
@@ -414,6 +429,7 @@ fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
 fn kind(path: &str) -> Result<&'static str, String> {
     match Path::new(path).extension().and_then(|s| s.to_str()) {
         Some("glb") => Ok("gltf"),
+        Some("bin" | "dts" | "ter" | "wasm") => Ok("binary"),
         Some("ktx2") => Ok("ktx2"),
         Some("webp" | "png" | "avif") => Ok("image"),
         Some("ogg") => Ok("audio"),
@@ -427,7 +443,7 @@ fn manifest(root: &Path, name: &str, bundle: &Bundle) -> Result<Value, String> {
     let mut files = serde_json::Map::new();
     let mut roles: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (path, purposes) in &bundle.files {
-        let bytes = read_under(root, &relative(path)?)?;
+        let bytes = bundle_file(root, bundle, path)?;
         let _ = files.insert(path.clone(), json!({"kind": kind(path)?, "bytes": bytes.len(), "sha256": format!("{:x}", Sha256::digest(&bytes))}));
         for purpose in purposes {
             roles.entry(purpose).or_default().push(path);
@@ -494,6 +510,21 @@ pub(crate) fn manifest_path(version: &str, url: &str) -> Result<PathBuf, String>
 /// If a document, path, dependency, role, size or hash fails validation.
 // spec: docs/specs/game/engine/asset-bundles.md#validation
 pub fn check(base: &Path, selected: Option<&str>) -> Result<String, String> {
+    check_version(base, selected, REQUIRED)
+}
+
+/// Validates the private lobby pack through the same size, hash and index checks as a release.
+///
+/// # Errors
+///
+/// If the index, its lobby bundle, or a staged file fails validation.
+// spec: docs/specs/game/scenes/lobby.md#private-release-assets
+pub fn check_lobby(base: &Path, selected: Option<&str>) -> Result<String, String> {
+    check_version(base, selected, &[lobby::NAME])
+}
+
+/// Checks the selected version or the latest one for its expected bundle set.
+fn check_version(base: &Path, selected: Option<&str>, required: &[&str]) -> Result<String, String> {
     let version = selected.map(str::to_owned).map_or_else(
         || {
             versions(base)?
@@ -503,11 +534,16 @@ pub fn check(base: &Path, selected: Option<&str>) -> Result<String, String> {
         },
         Ok,
     )?;
-    check_folder(base, &version, &version)
+    check_folder(base, &version, &version, required)
 }
 
 /// Checks a version in its own folder or in its unpublished staging folder.
-fn check_folder(base: &Path, version: &str, folder: &str) -> Result<String, String> {
+fn check_folder(
+    base: &Path,
+    version: &str,
+    folder: &str,
+    required: &[&str],
+) -> Result<String, String> {
     let index: Value =
         serde_json::from_slice(&read_under(base, &Path::new(folder).join("index.json"))?)
             .map_err(|e| e.to_string())?;
@@ -519,9 +555,9 @@ fn check_folder(base: &Path, version: &str, folder: &str) -> Result<String, Stri
         .get("bundles")
         .and_then(Value::as_object)
         .ok_or("missing bundles")?;
-    for required in REQUIRED {
-        if !bundles.contains_key(*required) {
-            return Err(format!("missing MVP bundle {required}"));
+    for name in required {
+        if !bundles.contains_key(*name) {
+            return Err(format!("missing required bundle {name}"));
         }
     }
     for (name, url) in bundles {
@@ -648,6 +684,26 @@ fn pick_version(
 /// If the version exists, or an input, output or validation fails.
 // spec: docs/specs/game/engine/asset-bundles.md#producing-bundles
 pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String, String> {
+    produce_version(root, base, selected, false)
+}
+
+/// Writes a versioned lobby-only pack under the private staging root.
+///
+/// # Errors
+///
+/// If the version exists, the staging path leaves `work/`, or a lobby input is unavailable.
+// spec: docs/specs/game/scenes/lobby.md#private-release-assets
+pub fn bundle_lobby(root: &Path, base: &Path, selected: Option<&str>) -> Result<String, String> {
+    produce_version(root, base, selected, true)
+}
+
+/// Prepares and writes one version within the repository's ignored work directory.
+fn produce_version(
+    root: &Path,
+    base: &Path,
+    selected: Option<&str>,
+    private_lobby: bool,
+) -> Result<String, String> {
     let version = pick_version(selected, default_version)?;
     let work = root
         .join("work")
@@ -674,7 +730,11 @@ pub fn bundle(root: &Path, base: &Path, selected: Option<&str>) -> Result<String
     if target.exists() {
         return Err(format!("version already exists: {version}"));
     }
-    let bundles = plan(root)?;
+    let bundles = if private_lobby {
+        lobby::plan(root)?
+    } else {
+        plan(root)?
+    };
     write_version(&base, &root.join("work/converted"), &version, &bundles)
 }
 
@@ -697,6 +757,11 @@ fn write_version(
         validate(&doc, MANIFEST_SCHEMA)?;
         let _ = manifests.insert(name, doc);
     }
+    let required: &[&str] = if bundles.contains_key(lobby::NAME) {
+        &[lobby::NAME]
+    } else {
+        REQUIRED
+    };
     let older = versions(&base)?;
     let mut entries = serde_json::Map::new();
     let mut copies = Vec::new();
@@ -704,7 +769,7 @@ fn write_version(
         let mut found = None;
         for prior in &older {
             if version_fields(prior) >= version_fields(&version)
-                || check(&base, Some(prior)).is_err()
+                || check_version(&base, Some(prior), required).is_err()
             {
                 continue;
             }
@@ -735,9 +800,10 @@ fn write_version(
     publish(&base, &version, |target, folder| {
         for name in copies {
             let doc = manifests.get(name).ok_or("missing manifest")?;
-            for file in bundles.get(name).ok_or("missing bundle")?.files.keys() {
+            let bundle = bundles.get(name).ok_or("missing bundle")?;
+            for file in bundle.files.keys() {
                 let path = relative(file)?;
-                let bytes = read_under(&converted, &path)?;
+                let bytes = bundle_file(&converted, bundle, file)?;
                 let destination = target.join(name).join(path);
                 fs::create_dir_all(destination.parent().ok_or("no output parent")?)
                     .map_err(|e| e.to_string())?;
@@ -749,7 +815,7 @@ fn write_version(
             &target.join("index.json"),
             &json!({"assets":version,"bundles":entries}),
         )?;
-        check_folder(&base, &version, folder)
+        check_folder(&base, &version, folder, required)
     })
 }
 

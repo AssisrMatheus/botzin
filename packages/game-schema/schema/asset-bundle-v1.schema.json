@@ -19,7 +19,9 @@
         "additionalProperties": false,
         "required": ["kind", "bytes", "sha256"],
         "properties": {
-          "kind": { "enum": ["gltf", "ktx2", "image", "audio", "json"] },
+          "kind": {
+            "enum": ["gltf", "ktx2", "image", "audio", "binary", "json"]
+          },
           "bytes": { "type": "integer", "minimum": 0 },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "colour": { "enum": ["srgb", "linear"] }

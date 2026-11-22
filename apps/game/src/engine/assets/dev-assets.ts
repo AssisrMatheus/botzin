@@ -123,9 +123,10 @@ export const terrainTextureUrl = (material: string) =>
 
 /** Loads a map's terrain (world_1's by default) through the Rust loader, or the error that stopped it. */
 export const loadTerrainData = async (
-  route = '/world_1.ter'
+  route = '/world_1.ter',
+  readBytes = fetchDevBytes
 ): Promise<Error | TerrainData> => {
-  const wasmBytes = await fetchDevBytes('/terrain.wasm');
+  const wasmBytes = await readBytes('/terrain.wasm');
 
   if (wasmBytes instanceof Error) {
     return wasmBytes;
@@ -137,7 +138,7 @@ export const loadTerrainData = async (
     return wasm;
   }
 
-  const terrain = await fetchDevBytes(route);
+  const terrain = await readBytes(route);
 
   return terrain instanceof Error ? terrain : wasm.loadTerrain(terrain);
 };

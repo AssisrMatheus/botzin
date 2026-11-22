@@ -92,6 +92,8 @@ export type MatchRoomParams = {
   readonly host: boolean;
   /** `?relay=`: a relay URL that replaces the build's transport choice, or null. */
   readonly relay: null | string;
+  /** Assigned player slot for an agreed lobby roster. */
+  readonly slot?: number;
 };
 
 /** The lobby's choices for a match: what every peer must start from, so the state hash covers them. */

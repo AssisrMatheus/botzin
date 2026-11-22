@@ -454,6 +454,8 @@ are four, pinned by `audio-wiring.test.ts` until the body is deleted (T-393): `h
 disposal, and `stats()` in the debug seam's `resources.audio` (shape unchanged: `botLoops`, `emitters`, `tracked`; the
 voice counts are `voices()`, outside the seam).
 
+The sound player reads the browser's saved [player volumes](../engine/audio.md#player-volumes) at match creation.
+
 `handleTick` writes the listener from the followed entity, reads each model’s DSQ foot triggers, resolves gesture sounds from the emitting player’s generation, and runs the water bookkeeping for every bot
 (heard or not), updates the kit's loops and then starts the cue of each event once, on the tick it arrives. Disposal
 stops waiting for the context, stops every loop and releases every voice; the context stays the engine's, so a second

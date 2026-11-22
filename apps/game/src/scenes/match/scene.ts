@@ -703,10 +703,17 @@ export const composeMatch = async (
         /** The monotonic clock the delay controller reads. */
         now: () => performance.now(),
         onTick: ticks.onTick,
+        ...(data.params.room?.slot === undefined
+          ? {}
+          : {
+              peers: setup.clients
+                .map((client) => client.id)
+                .filter((id) => id !== clientId)
+            }),
         send,
         session
       }),
-    /** Creates the rollback session as the client the two transport ids decide. */
+    /** Creates the rollback session for the local seat. */
     createSession: (clientId) =>
       sim.createNetSession(
         {
@@ -751,7 +758,8 @@ export const composeMatch = async (
     /** Supplies local client to the match layer. */
     localClient: () => demo?.settings.localClient ?? matchNet.localClient(),
     /** Supplies send reliable to the match layer. */
-    sendReliable: (bytes) => matchNet.link()?.sendReliable(bytes) ?? false,
+    sendReliable: (bytes, slot) =>
+      matchNet.link()?.sendReliable(bytes, slot) ?? false,
     /** The running session, for the aid's path. */
     session: () =>
       demo === undefined
@@ -1035,6 +1043,11 @@ export const composeMatch = async (
     matchNet.connect((handlers) =>
       modules.createNetLink({
         ...handlers,
+        ...(data.params.room?.slot === undefined
+          ? {}
+          : {
+              seat: { count: setup.clients.length, slot: data.params.room.slot }
+            }),
         lagMs,
         onReliable: hud.receive,
         transport: transportPlan.connect({

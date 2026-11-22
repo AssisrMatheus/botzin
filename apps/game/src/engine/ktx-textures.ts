@@ -27,7 +27,11 @@ export const loadTextureSelections = async (): Promise<TextureSelections> => {
   const response = await fetch('/__dev/ktx2-manifest.json');
   if (!response.ok)
     throw new Error(`KTX2 manifest: ${String(response.status)}`);
-  const json: unknown = await response.json();
+  return parseTextureSelections(await response.json());
+};
+
+/** Validates the texture choices from a converted pack. */
+export const parseTextureSelections = (json: unknown): TextureSelections => {
   if (
     typeof json !== 'object' ||
     json === null ||
@@ -64,8 +68,11 @@ export const selectedTexture = (
 };
 
 /** Creates the one loader for an initialized WebGPU renderer. */
-export const createKtxLoader = (renderer: WebGPURenderer) => {
-  const loader = new KTX2Loader().setTranscoderPath('/basis/');
+export const createKtxLoader = (
+  renderer: WebGPURenderer,
+  basis = '/basis/'
+) => {
+  const loader = new KTX2Loader().setTranscoderPath(basis);
   loader.detectSupport(renderer);
   return loader;
 };

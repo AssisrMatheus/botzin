@@ -55,22 +55,15 @@ export const hotSeatSetup = (
     roster[0] ?? (missionType === 888 ? 'BotG201Shape' : 'Bot01Shape');
 
   return {
-    clients: [
-      {
-        botDef: firstBot,
-        id: 0,
-        isAdmin: true,
+    clients: (roster.length > 1 ? roster : [firstBot, firstBot]).map(
+      (botDef, id, seats) => ({
+        botDef,
+        id,
+        isAdmin: id === 0,
         items,
-        team: 1
-      },
-      {
-        botDef: roster[1] ?? firstBot,
-        id: 1,
-        isAdmin: false,
-        items,
-        team: 2
-      }
-    ],
+        team: id < seats.length / 2 ? 1 : 2
+      })
+    ),
     mapId,
     ...(scenario === undefined ? {} : { scenario }),
     seed,

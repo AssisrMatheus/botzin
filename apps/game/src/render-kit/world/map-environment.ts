@@ -837,6 +837,10 @@ export const terrainRoute = (environment: Pick<MapEnvironment, 'terrain'>) =>
     ? undefined
     : `/${environment.terrain.terrainFile}`;
 
+/** The converted sky manifest in the same pack directory as the material list. */
+export const skyPackPath = (sky: Pick<SkyDesc, 'materialList'>) =>
+  sky.materialList.replace(/\.dml$/i, '.json');
+
 /** The asset-pack manifest of the sky's material list: `data/skies/sky_day.dml` is served as `sky_day.json`. */
 export const skyManifestRoute = (sky: Pick<SkyDesc, 'materialList'>) =>
   `/environment/${(sky.materialList.split('/').pop() ?? '').replace(/\.dml$/i, '')}.json`;

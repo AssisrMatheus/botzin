@@ -1,0 +1,24 @@
+{
+  "dependencies": {
+    "@botzin/codec": "workspace:*",
+    "@botzin/transport": "workspace:*"
+  },
+  "description": "Optional lobby presence and matchmaking service",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/relay-transport": "workspace:*",
+    "@types/bun": "^1.3.14",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "name": "@botzin/lobby",
+  "private": true,
+  "scripts": {
+    "lint": "bun lint --no-script --max-warnings 0",
+    "lint:fix": "bun lint --no-script --fix --max-warnings 0",
+    "start": "bun src/server.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module"
+}

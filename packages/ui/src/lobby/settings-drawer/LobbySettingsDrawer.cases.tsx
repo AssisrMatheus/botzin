@@ -1,0 +1,16 @@
+// spec: docs/specs/ui/testing.md#server-rendering
+import { LobbySettingsDrawer } from './LobbySettingsDrawer.tsx';
+
+const SETTINGS = {
+  graphicsQuality: 'high' as const,
+  masterVolume: 80,
+  musicVolume: 55,
+  postProcessing: true,
+  sfxVolume: 90,
+  shadows: true
+};
+
+export default {
+  /** Initial SSR state (closed before user opens the drawer). */
+  closed: () => <LobbySettingsDrawer open={false} value={SETTINGS} />
+};

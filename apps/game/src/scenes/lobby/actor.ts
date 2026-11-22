@@ -4,8 +4,10 @@ import { SkinnedMesh } from 'three/webgpu';
 
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
+import type { LobbyPack } from './assets.ts';
 import type { LobbyChoices, LobbyMember } from './catalog.ts';
 
+import { requireWorldAsset } from '../../engine/assets/world-asset-url.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { createClipSampler } from '../../render-kit/animation/clip-sampler.ts';
 import {
@@ -20,7 +22,8 @@ export const loadLobbyActor = async (
   ktx: KTX2Loader,
   lighting: SceneLighting,
   gpu: GpuContentCache,
-  signal: AbortSignal
+  signal: AbortSignal,
+  pack?: LobbyPack
 ) => {
   if (
     !choices.bots.includes(member.bot) ||
@@ -28,13 +31,20 @@ export const loadLobbyActor = async (
     (member.gun !== null && !choices.guns.includes(member.gun))
   )
     throw new Error('Unknown lobby appearance for ' + member.id);
+  /** Resolves a model from the staged bundle or the equivalent dev route. */
+  const modelUrl = (path: string) =>
+    pack === undefined
+      ? `/__dev/${path}`
+      : requireWorldAsset(pack.url, `data/shapes/${path}`);
   const scope = createDisposer();
   try {
     const template = await loadBotModel(
-      '/__dev/player/' + member.bot + '/player.ktx2.glb',
+      modelUrl(`player/${member.bot}/player.ktx2.glb`),
       ktx,
       lighting,
-      gpu
+      gpu,
+      undefined,
+      pack?.hashOf
     );
     scope.add(template.dispose);
     signal.throwIfAborted();
@@ -51,10 +61,12 @@ export const loadLobbyActor = async (
     if (!idle) throw new Error('Missing lobby pose ' + member.pose);
     if (member.gun !== null) {
       const weapon = await loadWeaponModel(
-        '/__dev/weapons/' + member.gun + '/weapon.ktx2.glb',
+        modelUrl(`weapons/${member.gun}/weapon.ktx2.glb`),
         ktx,
         lighting,
-        gpu
+        gpu,
+        undefined,
+        pack?.hashOf
       );
       scope.add(weapon.dispose);
       signal.throwIfAborted();

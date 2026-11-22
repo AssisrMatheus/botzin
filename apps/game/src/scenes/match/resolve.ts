@@ -244,7 +244,17 @@ const readRoom = (value: unknown): MatchInputError | MatchRoomParams | null => {
     );
   }
 
-  return { fragment: value.fragment, host: value.host, relay: value.relay };
+  if (value.slot !== undefined && !isIntegerIn(value.slot, 0, 5))
+    return new MatchInputError(
+      'room.slot',
+      'expected an assigned player slot from 0 to 5'
+    );
+  return {
+    fragment: value.fragment,
+    host: value.host,
+    relay: value.relay,
+    ...(value.slot === undefined ? {} : { slot: value.slot })
+  };
 };
 
 /** Narrows the lobby's choices. */
@@ -287,7 +297,7 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     roster !== undefined &&
     (!Array.isArray(roster) ||
       roster.length < 1 ||
-      roster.length > 2 ||
+      ![1, 2, 4, 6].includes(roster.length) ||
       !roster.every(
         (key): key is string =>
           typeof key === 'string' && /^[A-Za-z0-9]+$/u.test(key)
@@ -295,7 +305,7 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
   ) {
     return new MatchInputError(
       'setup.roster',
-      'must list one or two bot datablock keys'
+      'must list one, two, four or six bot datablock keys'
     );
   }
 
@@ -367,6 +377,20 @@ export const readMatchParams = (
 
   if (setup instanceof Error) {
     return setup;
+  }
+
+  const seats = setup.roster?.length ?? 0;
+  if (room?.slot !== undefined && (seats < 2 || room.slot >= seats)) {
+    return new MatchInputError(
+      'room.slot',
+      'assigned slot must belong to the match roster'
+    );
+  }
+  if (room !== null && seats > 2 && room.slot === undefined) {
+    return new MatchInputError(
+      'room.slot',
+      'team rooms require an assigned slot'
+    );
   }
 
   if (input.demo !== undefined && typeof input.demo !== 'string') {

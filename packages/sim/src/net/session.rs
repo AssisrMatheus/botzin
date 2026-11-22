@@ -1,4 +1,4 @@
-//! The rollback session of ADR 0006 for two peers: local inputs apply at once (plus the adaptive delay of
+//! The rollback session of ADR 0006 for a room of peers: local inputs apply at once (plus the adaptive delay of
 //! ADR 0010), a remote input that has not arrived is predicted by repeating that client's last input, and a
 //! late input rolls the state back to the first tick it changes and re-simulates.
 //!
@@ -111,7 +111,7 @@ struct Record {
     /// replaced or its events are taken).
     events: Vec<TickEvent>,
     /// The inputs it was simulated with, in client order.
-    used: [ClientInput; 2],
+    used: [ClientInput; MAX_ROOM_CLIENTS],
 }
 
 /// Inputs by tick, ascending: what a `BTreeMap<u32, ClientInput>` answered, in a deque that is reused instead of
@@ -253,7 +253,7 @@ const fn merge(carried: Option<ClientInput>, newer: ClientInput) -> ClientInput 
 }
 
 /// Refills `scratch` with the inputs of `tick`, keeping its storage.
-fn fill(scratch: &mut TickInputs, tick: u32, used: &[ClientInput; 2]) {
+fn fill(scratch: &mut TickInputs, tick: u32, used: &[ClientInput]) {
     scratch.tick = tick;
     scratch.inputs.clear();
     scratch.inputs.extend_from_slice(used);
@@ -272,15 +272,54 @@ const fn neutral(client_id: u8) -> ClientInput {
     }
 }
 
+/// The largest lobby formation is two teams of three.
+pub const MAX_ROOM_CLIENTS: usize = 6;
+
+/// The input stream and acknowledgements for one authenticated transport peer.
+#[derive(Debug)]
+struct PeerStream {
+    /// Slot assigned in the match setup.
+    id: u8,
+    /// Per-destination packet sequence.
+    seq: u32,
+    /// Received samples indexed by simulation tick.
+    inputs: TickInputMap,
+    /// Last consecutive remote input.
+    contiguous: u32,
+    /// Last local tick this peer acknowledges.
+    ack: u32,
+    /// Departed clients contribute neutral input.
+    left: bool,
+    /// Outgoing heartbeat state for this destination.
+    last_sent: Option<SentMark>,
+    /// Remote checkpoints received before this client confirms them.
+    hashes: PendingHashes,
+}
+
+impl PeerStream {
+    /// The actual sample, or the predicted held state when a sample is late.
+    fn input(&self, tick: u32) -> ClientInput {
+        if let Some(input) = self.inputs.get(tick) {
+            return *input;
+        }
+        if self.left {
+            return neutral(self.id);
+        }
+        self.inputs
+            .last_before(tick)
+            .map_or_else(|| neutral(self.id), |last| held(*last))
+    }
+}
+
 /// A rollback session between a local and a remote client.
 #[derive(Debug)]
 pub struct NetSession {
     /// The client this peer plays.
     local: u8,
-    /// The other peer's client.
-    remote: u8,
-    /// Both client ids, ascending: the order of `TickInputs.inputs`.
-    order: [u8; 2],
+    /// Input and link state for every other client.
+    peers: Vec<PeerStream>,
+    /// Client ids in simulation input order.
+    order: Vec<u8>,
     /// The latest (possibly speculative) state.
     state: MatchState,
     /// The state one tick earlier, for interpolation.
@@ -289,8 +328,6 @@ pub struct NetSession {
     ring: SnapshotRing,
     /// This peer's stamped inputs by tick, kept until the peer acknowledged them.
     local_inputs: TickInputMap,
-    /// The peer's inputs by tick, kept until confirmed.
-    remote_inputs: TickInputMap,
     /// Reusable storage for tick calculations.
     tick_buffers: TickBuffers,
     /// The inputs handed to the tick, refilled for every tick instead of built anew.
@@ -303,10 +340,6 @@ pub struct NetSession {
     spare_events: Vec<Vec<TickEvent>>,
     /// Every tick up to here has real inputs for both clients.
     confirmed: u32,
-    /// Every remote input up to here is held, without gaps.
-    remote_contiguous: u32,
-    /// The highest tick of ours the peer has acknowledged.
-    remote_ack: u32,
     /// The highest tick we stamped an input for.
     stamped_through: u32,
     /// The delay the stamps currently follow.
@@ -321,22 +354,14 @@ pub struct NetSession {
     hash_log: Vec<(u32, u64)>,
     /// Checkpoints (multiples of [`HASH_EVERY`]) to send, newest last.
     checkpoints: VecDeque<(u32, u64)>,
-    /// The peer's checkpoints that arrived before our tick was confirmed.
-    pending_hashes: PendingHashes,
     /// Events of confirmed ticks, not yet taken by the caller.
     confirmed_events: Vec<TickEvent>,
     /// The first checkpoint mismatch.
     desync: Option<Desync>,
     /// The previous poll found the window full.
     stalling: bool,
-    /// The peer left: its missing inputs are neutral.
-    left: bool,
     /// Do not simulate beyond this tick.
     limit: Option<u32>,
-    /// Counter for outgoing messages.
-    seq: u32,
-    /// What the last outgoing message held, to know whether there is news.
-    last_sent: Option<SentMark>,
     /// Counters.
     stats: NetStats,
     /// The replay recorder, once started (T-134).
@@ -369,48 +394,54 @@ impl NetSession {
     ///
     /// # Errors
     ///
-    /// [`NetError::Setup`] unless the state has exactly two clients and `local` is one of them.
+    /// [`NetError::Setup`] unless the state has two to six distinct clients and `local` is one of them.
     pub fn new(initial: &MatchState, local: u8, tick_ms: u32) -> Result<Self, NetError> {
-        let mut ids = initial.clients.iter().map(|client| client.id);
-        let (Some(one), Some(other), None) = (ids.next(), ids.next(), ids.next()) else {
+        let mut order: Vec<_> = initial.clients.iter().map(|client| client.id).collect();
+        order.sort_unstable();
+        if !(2..=MAX_ROOM_CLIENTS).contains(&order.len())
+            || !order.contains(&local)
+            || order.windows(2).any(|pair| pair.first() == pair.last())
+        {
             return Err(NetError::Setup(
-                "a rollback session needs exactly two clients",
+                "a room needs two to six distinct clients including the local player",
             ));
-        };
-        let order = [one.min(other), one.max(other)];
-        let [first, second] = order;
-        let remote = if first == local {
-            second
-        } else if second == local {
-            first
-        } else {
-            return Err(NetError::Setup("the local client is not in the match"));
-        };
+        }
         let window = usize::try_from(WINDOW).unwrap_or(8);
         let ahead = usize::try_from(MAX_AHEAD).unwrap_or(256);
 
         Ok(Self {
             local,
-            remote,
-            order,
+            peers: order
+                .iter()
+                .copied()
+                .filter(|id| *id != local)
+                .map(|id| PeerStream {
+                    id,
+                    inputs: TickInputMap::with_capacity(ahead + 2),
+                    contiguous: initial.tick,
+                    ack: initial.tick,
+                    left: false,
+                    last_sent: None,
+                    hashes: PendingHashes::new(),
+                    seq: 0,
+                })
+                .collect(),
             state: initial.clone(),
             prev: initial.clone(),
             ring: SnapshotRing::new(window, initial),
             local_inputs: TickInputMap::with_capacity(ahead),
-            remote_inputs: TickInputMap::with_capacity(ahead + 2),
             tick_buffers: TickBuffers::new(256, 256, 256),
             tick_inputs: TickInputs {
                 tick: initial.tick,
                 inputs: Vec::with_capacity(order.len()),
             },
+            order,
             copier: StateCopier::new(),
             records: VecDeque::with_capacity(RECORDS),
             spare_events: (0..RECORDS)
                 .map(|_| Vec::with_capacity(EVENTS_PER_TICK))
                 .collect(),
             confirmed: initial.tick,
-            remote_contiguous: initial.tick,
-            remote_ack: initial.tick,
             stamped_through: initial.tick,
             applied_delay: 0,
             last_stamped: neutral(local),
@@ -419,14 +450,10 @@ impl NetSession {
             // Room for the most the log holds (it halves past the cap), so confirming a tick never grows it.
             hash_log: Vec::with_capacity(HASH_LOG_CAP + 1),
             checkpoints: VecDeque::with_capacity(MAX_HASHES + 1),
-            pending_hashes: PendingHashes::new(),
             confirmed_events: Vec::with_capacity(EVENTS_PER_TICK * RECORDS),
             desync: None,
             stalling: false,
-            left: false,
             limit: None,
-            seq: 0,
-            last_sent: None,
             stats: NetStats::default(),
             recorder: None,
             #[cfg(test)]
@@ -508,7 +535,7 @@ impl NetSession {
                 "a replay header must name its sim, client and assets versions",
             ));
         }
-        self.recorder = Some(Recorder::new(header, self.order, limits));
+        self.recorder = Some(Recorder::new(header, &self.order, limits));
 
         Ok(())
     }
@@ -565,35 +592,45 @@ impl NetSession {
     ///
     /// Any error of re-simulating ticks that were predicted.
     pub fn peer_left(&mut self, env: &Env<'_>) -> Result<(), NetError> {
-        if self.left {
-            return Ok(());
+        let id = self.only_peer()?;
+        self.departed(env, id)
+    }
+
+    /// Returns the implicit destination for the two-client ABI.
+    ///
+    /// # Errors
+    /// A team session requires an explicit remote client id.
+    pub fn only_peer(&self) -> Result<u8, NetError> {
+        match self.peers.as_slice() {
+            [peer] => Ok(peer.id),
+            _ => Err(NetError::Setup(
+                "a team match requires an explicit peer slot",
+            )),
         }
-        self.left = true;
-        self.controller.drop_peer(self.remote);
+    }
+
+    /// Stops prediction for a departed peer, then reconciles outstanding ticks.
+    ///
+    /// # Errors
+    /// Returns a setup error for an unknown slot, or a simulation error on rollback.
+    pub fn departed(&mut self, env: &Env<'_>, id: u8) -> Result<(), NetError> {
+        let peer = self
+            .peers
+            .iter_mut()
+            .find(|peer| peer.id == id)
+            .ok_or(NetError::Setup("unknown peer slot"))?;
+        peer.left = true;
+        self.controller.drop_peer(id);
         self.reconcile(env)?;
         self.advance_confirmed();
-
         Ok(())
     }
 
-    /// Whether the real input of the remote client for `tick` is held.
+    /// Whether every live peer supplied this tick.
     fn remote_known(&self, tick: u32) -> bool {
-        self.left || self.remote_inputs.contains(tick)
-    }
-
-    /// The remote client's input for `tick`: the real one, neutral after it left, else the prediction (its last
-    /// input before `tick` with the edge actions removed).
-    pub(crate) fn remote_for(&self, tick: u32) -> ClientInput {
-        if let Some(input) = self.remote_inputs.get(tick) {
-            return *input;
-        }
-        if self.left {
-            return neutral(self.remote);
-        }
-
-        self.remote_inputs
-            .last_before(tick)
-            .map_or_else(|| neutral(self.remote), |last| held(*last))
+        self.peers
+            .iter()
+            .all(|peer| peer.left || peer.inputs.contains(tick))
     }
 
     /// The local client's input for `tick`: stamped inputs always cover the ticks being simulated.
@@ -605,14 +642,22 @@ impl NetSession {
     }
 
     /// The inputs the simulation should use for `tick`, in client order.
-    fn desired(&self, tick: u32) -> [ClientInput; 2] {
-        self.order.map(|id| {
+    pub(super) fn desired(&self, tick: u32) -> [ClientInput; MAX_ROOM_CLIENTS] {
+        let mut used = [neutral(0); MAX_ROOM_CLIENTS];
+        for (&id, slot) in self.order.iter().zip(&mut used) {
             if id == self.local {
-                self.local_for(tick)
-            } else {
-                self.remote_for(tick)
+                *slot = self.local_for(tick);
             }
-        })
+        }
+        let remote_slots = self
+            .order
+            .iter()
+            .zip(&mut used)
+            .filter(|(id, _)| **id != self.local);
+        for ((_, slot), peer) in remote_slots.zip(&self.peers) {
+            *slot = peer.input(tick);
+        }
+        used
     }
 
     /// Stamps a local sample for the delay in force: the input of tick `n` is stamped for `n + D` (ADR 0010, rule 4).
@@ -721,7 +766,11 @@ impl NetSession {
             self.stats.predicted += 1;
         }
         self.copier.copy(&mut self.prev, &self.state);
-        fill(&mut self.tick_inputs, next, &used);
+        fill(
+            &mut self.tick_inputs,
+            next,
+            used.split_at(self.order.len()).0,
+        );
         tick_with(
             env.content,
             &mut self.state,
@@ -758,30 +807,49 @@ impl NetSession {
         now_ms: u32,
         message: &NetMessage,
     ) -> Result<(), NetError> {
-        if self.left {
+        self.receive_from(env, self.only_peer()?, now_ms, message)
+    }
+
+    /// Accepts only the inputs owned by the authenticated sender slot.
+    ///
+    /// # Errors
+    /// Returns a setup error for an unknown peer, or a simulation error if reconciliation fails.
+    pub fn receive_from(
+        &mut self,
+        env: &Env<'_>,
+        id: u8,
+        now_ms: u32,
+        message: &NetMessage,
+    ) -> Result<(), NetError> {
+        let peer = self
+            .peers
+            .iter_mut()
+            .find(|peer| peer.id == id)
+            .ok_or(NetError::Setup("unknown peer slot"))?;
+        if peer.left {
             return Ok(());
         }
         self.stats.received += 1;
-        self.controller.on_message(self.remote, now_ms, message);
-        self.remote_ack = self.remote_ack.max(message.ack.min(self.stamped_through));
+        self.controller.on_message(id, now_ms, message);
+        peer.ack = peer.ack.max(message.ack.min(self.stamped_through));
         for frame in &message.frames {
             let valid = frame.tick > self.confirmed
                 && frame.tick <= self.confirmed.saturating_add(MAX_AHEAD)
-                && matches!(frame.inputs.as_slice(), [only] if only.client_id == self.remote);
+                && matches!(frame.inputs.as_slice(), [only] if only.client_id == id);
 
             match (valid, frame.inputs.first()) {
-                (true, Some(input)) => self.remote_inputs.insert_absent(frame.tick, *input),
+                (true, Some(input)) => peer.inputs.insert_absent(frame.tick, *input),
                 (false, _) if frame.tick > self.confirmed => self.stats.rejected += 1,
                 _ => {}
             }
         }
-        while self.remote_inputs.contains(self.remote_contiguous + 1) {
-            self.remote_contiguous += 1;
+        while peer.inputs.contains(peer.contiguous + 1) {
+            peer.contiguous += 1;
         }
         self.reconcile(env)?;
         self.advance_confirmed();
         for (tick, hash) in &message.hashes {
-            self.check_hash(*tick, *hash);
+            self.check_hash(id, *tick, *hash);
         }
 
         Ok(())
@@ -812,7 +880,11 @@ impl NetSession {
         for tick in from..=latest {
             let used = self.desired(tick);
 
-            fill(&mut self.tick_inputs, tick, &used);
+            fill(
+                &mut self.tick_inputs,
+                tick,
+                used.split_at(self.order.len()).0,
+            );
             tick_with(
                 env.content,
                 &mut self.state,
@@ -884,7 +956,11 @@ impl NetSession {
                 drop(self.hash_log.drain(..HASH_LOG_CAP / 2));
             }
             if let Some(recorder) = self.recorder.as_mut() {
-                recorder.record(record.tick, record.hash, &record.used);
+                recorder.record(
+                    record.tick,
+                    record.hash,
+                    record.used.split_at(self.order.len()).0,
+                );
             }
             let mut events = record.events;
 
@@ -894,7 +970,7 @@ impl NetSession {
             if self.test_logs {
                 self.confirmed_log.push(TickInputs {
                     tick: record.tick,
-                    inputs: record.used.to_vec(),
+                    inputs: record.used.split_at(self.order.len()).0.to_vec(),
                 });
             }
             if record.tick % HASH_EVERY == 0 {
@@ -902,20 +978,30 @@ impl NetSession {
                 while self.checkpoints.len() > MAX_HASHES {
                     let _ = self.checkpoints.pop_front();
                 }
-                if let Some(remote) = self.pending_hashes.remove(record.tick) {
-                    self.compare(record.tick, record.hash, remote);
+                for index in 0..self.peers.len() {
+                    if let Some(remote) = self
+                        .peers
+                        .get_mut(index)
+                        .and_then(|peer| peer.hashes.remove(record.tick))
+                    {
+                        self.compare(record.tick, record.hash, remote);
+                    }
                 }
             }
         }
-        self.remote_contiguous = self.remote_contiguous.max(self.confirmed);
-        self.remote_inputs.retain_from(self.confirmed);
-        let floor = self.confirmed.min(self.remote_ack);
-
+        let mut floor = self.confirmed;
+        for peer in &mut self.peers {
+            peer.contiguous = peer.contiguous.max(self.confirmed);
+            peer.inputs.retain_from(self.confirmed);
+            if !peer.left {
+                floor = floor.min(peer.ack);
+            }
+        }
         self.local_inputs.retain_from(floor);
     }
 
     /// Checks the peer's checkpoint hash against ours, or keeps it until our tick is confirmed.
-    fn check_hash(&mut self, tick: u32, remote: u64) {
+    fn check_hash(&mut self, id: u8, tick: u32, remote: u64) {
         match self
             .hash_log
             .binary_search_by_key(&tick, |(logged, _)| *logged)
@@ -925,8 +1011,14 @@ impl NetSession {
                     self.compare(tick, local, remote);
                 }
             }
-            Err(_) if tick > self.confirmed && self.pending_hashes.len() < MAX_PENDING_HASHES => {
-                self.pending_hashes.insert(tick, remote);
+            Err(_) if tick > self.confirmed => {
+                if let Some(peer) = self
+                    .peers
+                    .iter_mut()
+                    .find(|p| p.id == id && p.hashes.len() < MAX_PENDING_HASHES)
+                {
+                    peer.hashes.insert(tick, remote);
+                }
             }
             Err(_) => {}
         }
@@ -954,8 +1046,17 @@ impl NetSession {
 
     /// The message to send now, or `None` when there is nothing new and the heartbeat is not due.
     pub fn outgoing(&mut self, now_ms: u32) -> Option<NetMessage> {
-        let ack = self.remote_contiguous;
-        let due = self.last_sent.is_none_or(|sent| {
+        self.outgoing_to(self.only_peer().ok()?, now_ms)
+    }
+
+    /// Produces input retransmissions and timing feedback for one receiver.
+    pub fn outgoing_to(&mut self, id: u8, now_ms: u32) -> Option<NetMessage> {
+        let peer = self
+            .peers
+            .iter_mut()
+            .find(|peer| peer.id == id && !peer.left)?;
+        let ack = peer.contiguous;
+        let due = peer.last_sent.is_none_or(|sent| {
             sent.stamped != self.stamped_through
                 || sent.ack != ack
                 || now_ms.saturating_sub(sent.at_ms) >= HEARTBEAT_MS
@@ -964,9 +1065,9 @@ impl NetSession {
         if !due {
             return None;
         }
-        let first = self.remote_ack + 1;
+        let first = peer.ack + 1;
         let last = self.stamped_through.min(
-            self.remote_ack
+            peer.ack
                 .saturating_add(u32::try_from(MAX_FRAMES).unwrap_or(100)),
         );
         let frames = (first..=last)
@@ -979,17 +1080,17 @@ impl NetSession {
             .collect();
         let targets = self.controller.own_targets();
 
-        self.seq = self.seq.wrapping_add(1);
-        self.last_sent = Some(SentMark {
+        peer.seq = peer.seq.wrapping_add(1);
+        peer.last_sent = Some(SentMark {
             at_ms: now_ms,
             stamped: self.stamped_through,
             ack,
         });
 
         Some(NetMessage {
-            seq: self.seq,
+            seq: peer.seq,
             sent: now_ms,
-            echo: self.controller.echo_for(self.remote, now_ms),
+            echo: self.controller.echo_for(id, now_ms),
             delay: self.applied_delay,
             rise: targets.rise,
             fall: targets.fall,

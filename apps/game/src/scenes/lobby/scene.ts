@@ -3,6 +3,13 @@ import type { LobbyActor } from './actor.ts';
 
 import { createDisposer } from '../../engine/disposer.ts';
 import {
+  ASSETS_BASE,
+  assetsFolderUrl,
+  BUILD_RELEASE,
+  DEV_ASSETS_BASE
+} from '../../engine/versions/build-versions.ts';
+import { type LobbyRelease, readLobbyAssets, readLobbyJson } from './assets.ts';
+import {
   lobbyChoices,
   type LobbyChoices,
   lobbyLocation,
@@ -15,30 +22,38 @@ export type { LobbyChoices, LobbyMember } from './catalog.ts';
 /** A container supplies the full party and can connect menu controls as their backing resources become ready. */
 export type LobbySceneOptions = Readonly<{
   map?: string;
-  onChoices?: (choices: LobbyChoices) => void;
+  onChoices?: (
+    choices: LobbyChoices,
+    preview: (map: string) => string | undefined
+  ) => void;
   onError?: (error: Error) => void;
   onGraphics?: (graphics: GraphicsSettings) => void;
   onReady?: (map: string) => void;
   roster: readonly LobbyMember[];
 }>;
 
-/** Fetches a JSON asset under the mount's cancellation signal. */
-const read = async (url: string, signal: AbortSignal): Promise<unknown> => {
-  const response = await fetch(url, { signal });
-  if (!response.ok)
-    throw new Error(url + ' returned ' + String(response.status));
-  return response.json();
-};
-
 /** Mounts immediately and reveals the canvas after the first complete frame. Roster changes can arrive during any load. */
 // spec: docs/specs/game/scenes/lobby.md#lifetime
 export const mountLobbyScene = (
   canvas: HTMLCanvasElement,
   options: LobbySceneOptions,
-  parts = {
+  parts: {
+    cancelFrame: typeof cancelAnimationFrame;
+    loadLobbyWorld: typeof loadLobbyWorld;
+    read: typeof readLobbyJson;
+    release?: LobbyRelease | undefined;
+    requestFrame: typeof requestAnimationFrame;
+  } = {
     cancelFrame: cancelAnimationFrame.bind(window),
     loadLobbyWorld,
-    read,
+    read: readLobbyJson,
+    release:
+      DEV_ASSETS_BASE === undefined
+        ? {
+            base: assetsFolderUrl(ASSETS_BASE, document.baseURI),
+            version: BUILD_RELEASE.assets
+          }
+        : undefined,
     requestFrame: requestAnimationFrame.bind(window)
   }
 ) => {
@@ -139,13 +154,19 @@ export const mountLobbyScene = (
   /** Loads each mission and manifest once per mount. */
   const boot = async () => {
     try {
-      const [content, manifest] = await Promise.all([
-        parts.read('/__dev/content.json', signal),
-        parts.read('/__dev/assets/dev/shapes.json', signal)
-      ]);
+      const { content, manifest, pack } = await readLobbyAssets(
+        parts.read,
+        signal,
+        parts.release
+      );
       signal.throwIfAborted();
-      const choices = lobbyChoices(manifest);
-      options.onChoices?.(choices);
+      const choices = lobbyChoices(manifest, pack?.paths);
+      options.onChoices?.(choices, (id) => {
+        const name = id.toLowerCase();
+        return pack
+          ? pack.url(`data/missions/${name}.png`)
+          : `/__dev/mission-preview/${encodeURIComponent(name)}.png`;
+      });
       signal.throwIfAborted();
       const location = lobbyLocation(content, options.map);
       map = location.map;
@@ -155,7 +176,8 @@ export const mountLobbyScene = (
         location,
         choices,
         scope,
-        signal
+        signal,
+        pack
       );
       signal.throwIfAborted();
       options.onGraphics?.(loaded.graphics);

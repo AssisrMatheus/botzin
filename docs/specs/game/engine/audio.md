@@ -12,7 +12,7 @@ Sound split between the engine and the scenes: one audio context for the page, e
 
 - **One `AudioContext` per engine**, created on the first user gesture (`keydown` or `pointerdown`), because a context
   created earlier logs a warning and stays suspended. It is never closed by a scene, only by the engine's disposal.
-- The master gain and the channel gains (the original's `$pref::Audio::channelVolume*`) hang off it.
+- Each voice on the context carries its own gain, including the master and channel volumes.
 - Every agent-browser session runs muted (`--mute-audio`, AGENTS.md); tests read the Web Audio graph, never the
   speakers.
 
@@ -54,6 +54,17 @@ last. A full queue drops the trigger and logs once (development); a trigger writ
 disposing is dropped. The voice cap stays `VOICE_CAP` and its drop is still logged. Loops start at activate and stop at
 dispose as before.
 
+## Player volumes
+
+The Master, Music and Sound Effects controls store percentages from 0 to 100 in the browser profile. A match takes
+those values when it creates its sound player. The defaults are 100, 60 and 100, respectively, matching the existing
+master and channel gains. Each cue multiplies its description volume by the master percentage and the percentage of
+its channel. Music uses the Music control. Ambient emitters, moving loops and simulation cues use Sound Effects.
+The music start delay, spatial attenuation and scene disposal still follow the sound and listener rules.
+
+Development reads sounds from the dev route. Production looks up sound paths in the client's pinned assets index,
+including bundles reused from an earlier version. An absent file is handled by the existing playback failure path.
+
 ## Today
 
 Built by T-387 from `apps/game/src/audio/`, which is gone:
@@ -61,10 +72,8 @@ Built by T-387 from `apps/game/src/audio/`, which is gone:
 - `engine/audio-context.ts`: `createAudioContextSource`, the page's one context. `EngineContext.audio` offers
   `context()`, `onContext(listener)` (now when the context exists, else on the first `keydown` or `pointerdown`; it
   returns the unsubscribe) and `dispose()`, which only `createEngine`'s disposal calls, after the active scene and
-  before the loop. The master and channel volumes are not nodes of their own: each sound's one gain node carries
-  `volume * CHANNEL_VOLUME[channel] * MASTER_VOLUME` (`scenes/match/audio.ts` `soundOf`), as the match always played it,
-  so no gain node is shared between scenes and the product to the destination is unchanged. Moving to shared master
-  and channel nodes is a later change that must keep that product.
+  before the loop. Each sound's one gain node carries the description, master and channel volume product
+  (`scenes/match/audio.ts` `soundOf`).
 - `render-kit/audio/`: `voice-pool.ts` (a gain and a panner kept wired `panner -> gain -> destination`, 16 built up
   front, cap `VOICE_CAP` 64, a start past the cap is dropped with a log line; a source node is one-shot and made per
   start), `listener.ts` (the movable listener, `isBeyondMaxAt`, the pose write that only writes changes) and
@@ -92,6 +101,7 @@ only the non-zero ones; later writes are unchanged.
 - `apps/game/src/render-kit/audio/listener.ts` the listener binding and the maximum-distance test (T-387)
 - `apps/game/src/render-kit/audio/sound-player.ts` decoding, starts through voices, fixed and tracked loops, disposal (T-387)
 - `apps/game/src/scenes/match/audio.ts` the match's audio: cues from the tables per tick, thunder, blimp loop, mission sounds (T-387)
+- `apps/game/src/scenes/match/audio.test.ts` the match's cue routing and player volume checks
 - `apps/game/src/scenes/match/audio/` the part that reads the sim: footsteps, water sounds, mission audio, the listener's follow rule (T-387)
 - `apps/game/src/scenes/match/tick-fanout.ts` the tick's order: sound, effects, HUD (T-393)
 - `apps/game/e2e/warm-up-measurement.ts` the offline decode before the gesture and the realtime playback after it, measured (T-371)

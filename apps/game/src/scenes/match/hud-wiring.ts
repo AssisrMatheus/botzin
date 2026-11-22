@@ -38,7 +38,7 @@ export type HudWiringOptions = {
   readonly localClient: () => null | number;
   readonly now: () => number;
   readonly random: () => number;
-  readonly sendReliable: (bytes: Uint8Array) => boolean;
+  readonly sendReliable: (bytes: Uint8Array, slot?: number) => boolean;
   readonly sinceLastReceivedMs: () => null | number;
   /** The session's ray cast: the segment fraction at the first terrain or static surface, `-1` for none. */
   readonly terrainT: (
@@ -167,8 +167,8 @@ export const createHudWiring = (options: HudWiringOptions) => {
     },
     onTick,
     /** Supplies receive to the match layer. */
-    receive: (bytes: Uint8Array) => {
-      net?.receive(bytes);
+    receive: (bytes: Uint8Array, slot?: number) => {
+      net?.receive(bytes, slot);
     }
   };
 };

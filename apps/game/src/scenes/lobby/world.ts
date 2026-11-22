@@ -3,18 +3,24 @@ import { Group, PerspectiveCamera, Scene, Vector3 } from 'three/webgpu';
 
 import type { Disposer } from '../../engine/disposer.ts';
 import type { LobbyActor } from './actor.ts';
+import type { LobbyPack } from './assets.ts';
 
 import {
   devManifest,
   loadTerrainData
 } from '../../engine/assets/dev-assets.ts';
 import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import {
+  fetchWorldAsset,
+  requireWorldAsset
+} from '../../engine/assets/world-asset-url.ts';
 import { DEFAULT_GPU_BUDGET_BYTES } from '../../engine/engine.ts';
 import { createFrameLimiter } from '../../engine/frame-limiter.ts';
 import {
   createKtxLoader,
   loadPackTexture,
-  loadTextureSelections
+  loadTextureSelections,
+  parseTextureSelections
 } from '../../engine/ktx-textures.ts';
 import { createWebGpuRenderer } from '../../engine/webgpu.ts';
 import {
@@ -39,6 +45,7 @@ import {
   WORLD_VIEW_CELLS
 } from '../../render-kit/world/world-view-cells.ts';
 import { loadLobbyActor } from './actor.ts';
+import { readLobbyJson } from './assets.ts';
 import { type LobbyChoices, type lobbyLocation } from './catalog.ts';
 
 /** Builds the selected mission and its camera. The caller keeps this scope alive until outstanding loads settle. */
@@ -49,24 +56,49 @@ export const loadLobbyWorld = async (
   location: ReturnType<typeof lobbyLocation>,
   choices: LobbyChoices,
   scope: Disposer,
-  signal: AbortSignal
+  signal: AbortSignal,
+  pack?: LobbyPack
 ) => {
   const { map, spawn } = location;
   const environment = readMapEnvironment(content, map);
   if (environment instanceof Error) throw environment;
+  const route = terrainRoute(environment);
+  const [terrain, lightmap, selections] = await Promise.all([
+    route === undefined
+      ? undefined
+      : loadTerrainData(
+          route,
+          pack === undefined
+            ? undefined
+            : async (devRoute) => {
+                const path =
+                  devRoute === '/terrain.wasm'
+                    ? 'terrain.wasm'
+                    : `data/missions${devRoute}`;
+                const response = await fetchWorldAsset(
+                  requireWorldAsset(pack.url, path),
+                  signal
+                );
+                return new Uint8Array(await response.arrayBuffer());
+              }
+        ),
+    pack === undefined
+      ? devManifest().then((manifest) => manifest.lightmaps.includes(map))
+      : pack.url(`data/terrains/${map}_light.webp`) !== undefined,
+    pack === undefined
+      ? loadTextureSelections()
+      : readLobbyJson(
+          requireWorldAsset(pack.url, 'ktx2-manifest.json'),
+          signal
+        ).then(parseTextureSelections)
+  ]);
+  if (terrain instanceof Error) throw terrain;
+  signal.throwIfAborted();
   const renderer = await createWebGpuRenderer(canvas);
   if (renderer instanceof Error) throw renderer;
   scope.add(() => {
     void renderer.dispose();
   });
-  signal.throwIfAborted();
-  const route = terrainRoute(environment);
-  const [terrain, manifest, selections] = await Promise.all([
-    route === undefined ? undefined : loadTerrainData(route),
-    devManifest(),
-    loadTextureSelections()
-  ]);
-  if (terrain instanceof Error) throw terrain;
   signal.throwIfAborted();
   const scene = new Scene();
   const camera = new PerspectiveCamera(
@@ -75,25 +107,39 @@ export const loadLobbyWorld = async (
     0.1,
     environment.sky.visibleDistance
   );
-  const ktx = createKtxLoader(renderer);
+  const ktx = createKtxLoader(
+    renderer,
+    pack === undefined
+      ? undefined
+      : `${import.meta.env.BASE_URL.replace(/\/$/u, '')}/basis/`
+  );
   scope.add(() => {
     ktx.dispose();
   });
   const gpu = createGpuContentCache({ budgetBytes: DEFAULT_GPU_BUDGET_BYTES });
   scope.add(gpu.dispose);
+  // A soft front light keeps the paint and visor readable when an authored spawn faces away from the mission sun.
+  const portraitSun = {
+    ...environment.sun,
+    ambient: environment.sun.ambient.map((channel) =>
+      Math.max(channel, 0.42)
+    ) as [number, number, number],
+    direction: [0.36, 0.7, -0.62] as const
+  };
   const stack = createRenderStack(
     { camera, disposer: scope, renderer, scene },
     classic,
-    environment
+    { ...environment, sun: portraitSun }
   );
   if (stack instanceof Error) throw stack;
   const world = await loadMapWorld(stack, scope, {
+    assetUrl: pack?.url,
     content,
     environment,
     fullTerrain: false,
     interiorHazeOnly: false,
     ktx,
-    lightmap: manifest.lightmaps.includes(map),
+    lightmap,
     /** Decodes the pack-selected image with this renderer's texture loader. */
     loadTexture: (url) => loadPackTexture(ktx, url),
     map,
@@ -132,7 +178,7 @@ export const loadLobbyWorld = async (
     groundHeight: spawn[2],
     horizon: [horizon.r, horizon.g, horizon.b],
     map,
-    missionSun: environment.sun,
+    missionSun: portraitSun,
     sky: {
       fogVolumes: environment.sky.fogVolumes,
       visibleDistance:
@@ -247,6 +293,6 @@ export const loadLobbyWorld = async (
     graphics,
     /** Loads a member from the converted shapes. */
     load: (member: Parameters<typeof loadLobbyActor>[0], abort: AbortSignal) =>
-      loadLobbyActor(member, choices, ktx, lighting, gpu, abort)
+      loadLobbyActor(member, choices, ktx, lighting, gpu, abort, pack)
   };
 };

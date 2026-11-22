@@ -68,9 +68,16 @@ const leaseShape = async (
   url: string,
   ktx: KTX2Loader,
   lighting: SceneLighting,
-  load: ShapeLoad
+  load: ShapeLoad,
+  hashOf?: (url: string) => Promise<string | undefined>
 ) => {
-  const { release, source } = await acquireShapeSource(cache, url, ktx, load);
+  const { release, source } = await acquireShapeSource(
+    cache,
+    url,
+    ktx,
+    load,
+    hashOf
+  );
   const header = shapeFactsOf(url);
   let scene: Object3D;
   let materials: Material[];
@@ -140,9 +147,10 @@ export const loadBotModel = async (
   ktx: KTX2Loader,
   lighting: SceneLighting,
   cache: GpuContentCache,
-  load: ShapeLoad = loadShapeSource
+  load: ShapeLoad = loadShapeSource,
+  hashOf?: (url: string) => Promise<string | undefined>
 ) => {
-  const shape = await leaseShape(cache, url, ktx, lighting, load);
+  const shape = await leaseShape(cache, url, ktx, lighting, load, hashOf);
 
   /** Makes one bot: a holder the shell moves and turns, around a turned copy of the model (its pose: `render-kit/animation/`). */
   const create = () => {
@@ -196,9 +204,10 @@ export const loadWeaponModel = async (
   ktx: KTX2Loader,
   lighting: SceneLighting,
   cache: GpuContentCache,
-  load: ShapeLoad = loadShapeSource
+  load: ShapeLoad = loadShapeSource,
+  hashOf?: (url: string) => Promise<string | undefined>
 ) => {
-  const shape = await leaseShape(cache, url, ktx, lighting, load);
+  const shape = await leaseShape(cache, url, ktx, lighting, load, hashOf);
 
   /**
    * Makes one mounted weapon: the model its state sequences play on (through the clip player, `scenes/match/animation-driver.ts`).

@@ -95,6 +95,7 @@ const roomOf = (
   hash.length > 1 || query.has('host')
     ? {
         fragment: hash,
+        ...(query.has('slot') ? { slot: Number(query.get('slot')) } : {}),
         host: query.has('host'),
         // Only an empty `?relay=` leaves the build's choice; blank text is a relay URL the plan then refuses.
         relay: query.get('relay') === '' ? null : query.get('relay')
