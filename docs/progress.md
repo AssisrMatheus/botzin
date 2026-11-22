@@ -207,8 +207,6 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 
 ## Running
 
-[T-490 Pre-match lobby](tasks/open/T-490-pre-match-lobby.md) integrates party presence, the animated lineup, private rooms and multiplayer match entry.
-
 Engine refactor T-360 (2026-11-17, orchestrator loop; spec set committed `c184f2b`):
 
 | Task  | State                                                                                                                                                                                                                                            | Who                                         |
@@ -246,6 +244,8 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 | T-343 | open (future)               | damage counters, GPU world space, read from the original                                        |
 
 ## Milestones
+
+- 2026-11-21. [Pre-match lobby](tasks/done/T-490-pre-match-lobby.md) shipped on the integration branch. Independent clients reached public and private matches in all three team sizes.
 
 - [x] Initial binary and asset survey (`research/binary-survey.md`)
 - [x] Monorepo, lint and docs set up

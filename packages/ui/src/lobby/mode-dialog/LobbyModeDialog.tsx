@@ -1,5 +1,5 @@
 // spec: docs/specs/ui/pre-match.md#components-and-entries
-import type { ComponentProps } from '@solidjs/web';
+import type { ComponentProps, JSX } from '@solidjs/web';
 
 import { Button as SdkButton } from '@ui-sdk/solid/button';
 import {
@@ -30,6 +30,7 @@ import {
   resolveText,
   type UiMessageKey
 } from '../../lib/messages.ts';
+import { LobbySettingsButton } from '../settings-drawer/LobbySettingsButton.tsx';
 import { LOBBY_MATCH_MODES } from '../types.ts';
 import {
   lobbyModeDialogParts,
@@ -76,6 +77,8 @@ export type LobbyModeDialogProps = Omit<
     readonly onJoinPrivateRoom?: (code: string) => void;
     /** Called when opening or closing the dialog. */
     readonly onOpenChange?: (open: boolean) => void;
+    /** Opens settings over this dialog. */
+    readonly onOpenSettings?: () => void;
     /** Called when launching local practice from the Private tab. */
     readonly onPlayLocal?: () => void;
     /** Called when the multi-selected queues change. */
@@ -90,6 +93,8 @@ export type LobbyModeDialogProps = Omit<
     readonly privateRoom?: LobbyPrivateRoomState;
     /** Currently selected matchmaking modes (`1x1`, `2x2`, `3x3`). */
     readonly selectedModes: readonly LobbyMatchMode[];
+    /** Nested settings drawer, supplied by the lobby overlay. */
+    readonly settingsDrawer?: JSX.Element;
     /** Currently vetoed map IDs. */
     readonly vetoedMapIds: readonly string[];
   };
@@ -115,6 +120,7 @@ export function LobbyModeDialog(props: LobbyModeDialogProps) {
     'onFindMatch',
     'onJoinPrivateRoom',
     'onOpenChange',
+    'onOpenSettings',
     'onPlayLocal',
     'onSelectedModesChange',
     'onToggleMapVeto',
@@ -123,6 +129,7 @@ export function LobbyModeDialog(props: LobbyModeDialogProps) {
     'privateDisabled',
     'privateRoom',
     'selectedModes',
+    'settingsDrawer',
     'theme',
     'vetoedMapIds'
   );
@@ -199,24 +206,27 @@ export function LobbyModeDialog(props: LobbyModeDialogProps) {
           <DialogTitle class={lobbyModeDialogParts.title}>
             {resolveText(messages, 'port_lobby_mode_title', {})}
           </DialogTitle>
-          <DialogClose
-            aria-label={resolveText(messages, 'port_lobby_close', {})}
-            class={lobbyModeDialogParts.close}
-          >
-            <svg
-              aria-hidden="true"
-              class="h-3.5 w-3.5"
-              fill="none"
-              stroke="currentColor"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              viewBox="0 0 24 24"
+          <div class="flex shrink-0 items-center gap-2">
+            <LobbySettingsButton compact onOpen={props.onOpenSettings} />
+            <DialogClose
+              aria-label={resolveText(messages, 'port_lobby_close', {})}
+              class={lobbyModeDialogParts.close}
             >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </DialogClose>
+              <svg
+                aria-hidden="true"
+                class="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </DialogClose>
+          </div>
         </div>
 
         <div class={lobbyModeDialogParts.body}>
@@ -335,10 +345,7 @@ export function LobbyModeDialog(props: LobbyModeDialogProps) {
                           }
                           pressed={pressed()}
                         >
-                          <span
-                            aria-hidden="true"
-                            class={lobbyModeDialogParts.mapGridlines}
-                          />
+                          <MapPreview url={map.previewUrl} />
                           <span class="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                             <span class="min-w-0 wrap-break-word typo-heading">
                               {map.name}
@@ -424,7 +431,10 @@ export function LobbyModeDialog(props: LobbyModeDialogProps) {
                           class={lobbyModeDialogParts.mapCard}
                           value={map.id}
                         >
-                          <span class="truncate typo-heading">{map.name}</span>
+                          <MapPreview url={map.previewUrl} />
+                          <span class="min-w-0 wrap-break-word typo-heading">
+                            {map.name}
+                          </span>
                           <Show when={map.subtitle !== undefined}>
                             <span class="text-game-fg-muted typo-hud-label">
                               {map.subtitle}
@@ -561,7 +571,33 @@ export function LobbyModeDialog(props: LobbyModeDialogProps) {
             </SdkButton>
           </Show>
         </div>
+        {props.settingsDrawer}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Shows the optional arena art over the grid that fills missing previews. */
+function MapPreview(props: { readonly url?: string }) {
+  return (
+    <span aria-hidden="true" class={lobbyModeDialogParts.mapPreview}>
+      <Show when={props.url}>
+        {(url) => (
+          <img
+            alt=""
+            class={lobbyModeDialogParts.mapImage}
+            decoding="async"
+            loading="lazy"
+            onError={(event) => {
+              event.currentTarget.hidden = true;
+            }}
+            onLoad={(event) => {
+              event.currentTarget.hidden = false;
+            }}
+            src={url()}
+          />
+        )}
+      </Show>
+    </span>
   );
 }

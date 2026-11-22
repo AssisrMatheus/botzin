@@ -1,6 +1,5 @@
 // spec: docs/specs/ui/pre-match.md#layout
-import { Button as SdkButton } from '@ui-sdk/solid/button';
-import { omit, useContext } from 'solid-js';
+import { omit, Show, useContext } from 'solid-js';
 
 import type { ElementProps } from '../../lib/props.ts';
 import type { PresetThemeProps } from '../../lib/variants.ts';
@@ -30,6 +29,7 @@ import { LobbyModeDialog } from '../mode-dialog/LobbyModeDialog.tsx';
 import { LobbyMotdCard } from '../motd-card/LobbyMotdCard.tsx';
 import { LobbyPlayDock } from '../play-dock/LobbyPlayDock.tsx';
 import { LobbyProfileBanner } from '../profile-banner/LobbyProfileBanner.tsx';
+import { LobbySettingsButton } from '../settings-drawer/LobbySettingsButton.tsx';
 import { LobbySettingsDrawer } from '../settings-drawer/LobbySettingsDrawer.tsx';
 import { lobbyOverlayParts, lobbyOverlayRecipe } from './overlay.recipe.ts';
 
@@ -190,6 +190,28 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
     'weapons'
   );
 
+  /** Opens settings from whichever lobby surface currently has focus. */
+  const openSettings = () => props.onSettingsOpenChange?.(true);
+
+  /** Renders the drawer in the active dialog's ui-sdk stack. */
+  const settingsDrawer = (parent: LobbyDialogKind) => (
+    <Show when={props.activeDialog === parent}>
+      <LobbySettingsDrawer
+        onGraphicsQualityChange={props.onGraphicsQualityChange}
+        onMasterVolumeChange={props.onMasterVolumeChange}
+        onMusicVolumeChange={props.onMusicVolumeChange}
+        onOpenChange={props.onSettingsOpenChange}
+        onPostProcessingChange={props.onPostProcessingChange}
+        onSfxVolumeChange={props.onSfxVolumeChange}
+        onShadowsChange={props.onShadowsChange}
+        open={props.settingsOpen}
+        preset={props.preset}
+        theme={props.theme}
+        value={props.settings}
+      />
+    </Show>
+  );
+
   return (
     <div
       {...rest}
@@ -220,25 +242,10 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
         </div>
 
         <div class={lobbyOverlayParts.topRight}>
-          <SdkButton
+          <LobbySettingsButton
             class={lobbyOverlayParts.settingsButton}
-            onClick={() => props.onSettingsOpenChange?.(true)}
-          >
-            <svg
-              aria-hidden="true"
-              class="h-4 w-4"
-              fill="none"
-              stroke="currentColor"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              viewBox="0 0 24 24"
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z" />
-            </svg>
-            <span>{resolveText(messages, 'port_lobby_settings', {})}</span>
-          </SdkButton>
+            onOpen={openSettings}
+          />
 
           <LobbyInviteBanner
             class={lobbyOverlayParts.invites}
@@ -288,7 +295,9 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
         onOpenChange={(open) =>
           props.onActiveDialogChange?.(open ? 'customization' : null)
         }
+        onOpenSettings={openSettings}
         open={props.activeDialog === 'customization'}
+        settingsDrawer={settingsDrawer('customization')}
         preset={props.preset}
         theme={props.theme}
         value={props.customization}
@@ -303,7 +312,9 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
           props.onActiveDialogChange?.(open ? 'invite' : null)
         }
         onlinePlayers={props.onlinePlayers}
+        onOpenSettings={openSettings}
         open={props.activeDialog === 'invite'}
+        settingsDrawer={settingsDrawer('invite')}
         party={props.party}
         preset={props.preset}
         theme={props.theme}
@@ -325,7 +336,9 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
         onPlayLocal={props.onPlayLocal}
         onSelectedModesChange={props.onSelectedModesChange}
         onToggleMapVeto={props.onToggleMapVeto}
+        onOpenSettings={openSettings}
         open={props.activeDialog === 'modes'}
+        settingsDrawer={settingsDrawer('modes')}
         preset={props.preset}
         privateDisabled={props.privateDisabled}
         privateRoom={props.privateRoom}
@@ -334,19 +347,7 @@ export function LobbyOverlay(props: LobbyOverlayProps) {
         vetoedMapIds={props.vetoedMapIds}
       />
 
-      <LobbySettingsDrawer
-        onGraphicsQualityChange={props.onGraphicsQualityChange}
-        onMasterVolumeChange={props.onMasterVolumeChange}
-        onMusicVolumeChange={props.onMusicVolumeChange}
-        onOpenChange={props.onSettingsOpenChange}
-        onPostProcessingChange={props.onPostProcessingChange}
-        onSfxVolumeChange={props.onSfxVolumeChange}
-        onShadowsChange={props.onShadowsChange}
-        open={props.settingsOpen}
-        preset={props.preset}
-        theme={props.theme}
-        value={props.settings}
-      />
+      {settingsDrawer(null)}
     </div>
   );
 }

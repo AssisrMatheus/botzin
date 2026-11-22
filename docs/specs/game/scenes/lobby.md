@@ -26,7 +26,7 @@ aborts pending requests and releases owned resources when outstanding decoders r
 
 ## Private release assets
 
-Development reads the existing `/__dev` routes. A static client resolves `PUBLIC_BOTZIN_ASSETS_BASE` against its
+Development reads the existing `/__dev` routes. A static client resolves `PUBLIC_BOTZIN_LOBBY_ASSETS_BASE` (defaulting to `PUBLIC_BOTZIN_ASSETS_BASE`) against its
 page URL and reads the dated `PUBLIC_BOTZIN_ASSETS_VERSION` pinned by the build. That index names `lobby/world`.
 Files resolve relative to the manifest, including when the index reuses an unchanged bundle from an older version.
 The manifest lists the content document, terrain reader and height fields, sky and texture inputs, static shapes and
@@ -49,7 +49,7 @@ pnpm --filter @botzin/asset-pack start check-lobby --version 2026-11-21-22.30.0
 
 Serve `work/private-lobby/assets/` as static files behind the same access control as the private client, for example
 at `/private-lobby/assets/`. Keep any older versions the index references at the same base. Set
-`PUBLIC_BOTZIN_ASSETS_BASE=/private-lobby/assets`, `PUBLIC_BOTZIN_ASSETS_VERSION=2026-11-21-22.30.0`, and a dated
+`PUBLIC_BOTZIN_LOBBY_ASSETS_BASE=/private-lobby/assets`, `PUBLIC_BOTZIN_ASSETS_VERSION=2026-11-21-22.30.0`, and a dated
 `PUBLIC_BOTZIN_CLIENT_VERSION` when running `pnpm --filter @botzin/game build`. Serve the client at the URL in the
 [release spec](../../release/versions.md#serving). The lobby pack stays under ignored `work/`, separate from the
 client's build output and the app's public files (INV-ORIGINALS-005).

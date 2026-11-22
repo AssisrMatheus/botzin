@@ -35,7 +35,16 @@ export const Matchmaking = meta.story({});
 /** Map Veto tab showing vetoed arenas and remaining budget. */
 export const MapVeto = meta.story({
   args: {
-    activeTab: 'map-veto'
+    activeTab: 'map-veto',
+    maps: [
+      {
+        id: 'world_1',
+        name: 'Green Land',
+        previewUrl: 'assets/lobby/maps/world_1.png'
+      },
+      { id: 'iron-dock', name: 'Iron Dock', subtitle: 'Harbor' },
+      { id: 'solar-ridge', name: 'Solar Ridge', subtitle: 'Highland' }
+    ]
   }
 });
 

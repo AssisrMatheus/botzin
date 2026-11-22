@@ -13,8 +13,6 @@
 //   6. the console and the page errors are empty
 import type { Browser } from './browser.ts';
 
-import { m } from '../__generated__/paraglide/messages.js';
-import { localeOfTag } from '../src/pages/_locale.ts';
 import {
   MATCH_SEAM_KEYS,
   NET_SEAM_KEYS,
@@ -185,6 +183,10 @@ export const matchChecks = async (browser: Browser, url: string) => {
   );
 
   // The static island renders the lobby. Test the direct match surface after the query has been read at hydration.
+  const [{ m }, { localeOfTag }] = await Promise.all([
+    import('../__generated__/paraglide/messages.js'),
+    import('../src/pages/_locale.ts')
+  ]);
   const shell = await browser.evaluate<{
     canvasLabel: null | string;
     classicWindUnit: boolean;

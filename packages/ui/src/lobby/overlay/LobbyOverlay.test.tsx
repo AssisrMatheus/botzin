@@ -3,6 +3,7 @@ import { checkAccessibility } from '@botzin/ui-testing/axe';
 import { screen, setupUser } from '@botzin/ui-testing/render';
 import { checkServerRendering } from '@botzin/ui-testing/server';
 import { describe, expect, test } from 'bun:test';
+import { createSignal } from 'solid-js';
 
 import type { LobbyDialogKind } from '../types.ts';
 
@@ -61,6 +62,62 @@ describe('LobbyOverlay', () => {
     expect(findCalls).toBe(1);
     await checkAccessibility(view.container);
   });
+
+  test.each([
+    ['customization', 'Bot Customization'],
+    ['invite', 'Party Invite'],
+    ['modes', 'Match Modes']
+  ] as const)(
+    'opens settings from %s and restores focus on Escape',
+    async (kind, name) => {
+      const [settingsOpen, setSettingsOpen] = createSignal(false);
+      const closedDialogs: LobbyDialogKind[] = [];
+      renderGame(() => (
+        <LobbyOverlay
+          activeDialog={kind}
+          bots={[]}
+          customization={{ botId: 'babyboy', idleId: 'ready', weaponId: null }}
+          idles={[]}
+          incomingInvites={[]}
+          maps={[]}
+          maxVetoes={0}
+          onActiveDialogChange={(dialog) => closedDialogs.push(dialog)}
+          onSettingsOpenChange={setSettingsOpen}
+          onlinePlayers={[]}
+          profile={{ nickname: 'AceBot', points: 0, worldRank: null }}
+          queue={{ state: 'idle' }}
+          selectedModes={['1x1']}
+          settings={{
+            graphicsQuality: 'high',
+            masterVolume: 80,
+            musicVolume: 60,
+            postProcessing: true,
+            sfxVolume: 85,
+            shadows: true
+          }}
+          settingsOpen={settingsOpen()}
+          vetoedMapIds={[]}
+        />
+      ));
+
+      const panel = screen.getByRole('dialog', { name });
+      const trigger = screen
+        .getAllByRole('button', { name: 'Settings' })
+        .find((button) => panel.contains(button));
+      if (trigger === undefined) throw new Error('No Settings button in panel');
+      trigger.focus();
+      const user = setupUser();
+      await user.keyboard('{Enter}');
+      expect(
+        screen.getByRole('dialog', { name: 'Settings' })
+      ).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+      expect(screen.getByRole('dialog', { name })).toBe(panel);
+      expect(trigger).toHaveFocus();
+      expect(closedDialogs).toEqual([]);
+    }
+  );
 
   test('renders on the server without a DOM and mounts to the same markup', async () => {
     expect(

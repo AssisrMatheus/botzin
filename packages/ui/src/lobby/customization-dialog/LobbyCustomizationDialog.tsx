@@ -1,5 +1,5 @@
 // spec: docs/specs/ui/pre-match.md#components-and-entries
-import type { ComponentProps } from '@solidjs/web';
+import type { ComponentProps, JSX } from '@solidjs/web';
 
 import {
   Dialog,
@@ -22,6 +22,7 @@ import type {
 } from '../types.ts';
 
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
+import { LobbySettingsButton } from '../settings-drawer/LobbySettingsButton.tsx';
 import {
   lobbyCustomizationDialogParts,
   lobbyCustomizationDialogRecipe
@@ -49,8 +50,12 @@ export type LobbyCustomizationDialogProps = Omit<
     readonly onNicknameChange?: (nickname: string) => void;
     /** Called when the dialog opens or closes. */
     readonly onOpenChange?: (open: boolean) => void;
+    /** Opens settings over this dialog. */
+    readonly onOpenSettings?: () => void;
     /** Whether the dialog is open. */
     readonly open: boolean;
+    /** Nested settings drawer, supplied by the lobby overlay. */
+    readonly settingsDrawer?: JSX.Element;
     /** Current bot, idle, and optional showcase weapon selection. */
     readonly value: LobbyCustomizationValue;
     /** Optional showcase weapons; section is shown when non-empty. */
@@ -73,8 +78,10 @@ export function LobbyCustomizationDialog(props: LobbyCustomizationDialogProps) {
     'onChange',
     'onNicknameChange',
     'onOpenChange',
+    'onOpenSettings',
     'open',
     'preset',
+    'settingsDrawer',
     'theme',
     'value',
     'weapons'
@@ -129,24 +136,27 @@ export function LobbyCustomizationDialog(props: LobbyCustomizationDialogProps) {
           <DialogTitle class={lobbyCustomizationDialogParts.title}>
             {resolveText(messages, 'port_lobby_customize_title', {})}
           </DialogTitle>
-          <DialogClose
-            aria-label={resolveText(messages, 'port_lobby_close', {})}
-            class={lobbyCustomizationDialogParts.close}
-          >
-            <svg
-              aria-hidden="true"
-              class="h-3.5 w-3.5"
-              fill="none"
-              stroke="currentColor"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              viewBox="0 0 24 24"
+          <div class="flex shrink-0 items-center gap-2">
+            <LobbySettingsButton compact onOpen={props.onOpenSettings} />
+            <DialogClose
+              aria-label={resolveText(messages, 'port_lobby_close', {})}
+              class={lobbyCustomizationDialogParts.close}
             >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </DialogClose>
+              <svg
+                aria-hidden="true"
+                class="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </DialogClose>
+          </div>
         </div>
 
         <div class={lobbyCustomizationDialogParts.body}>
@@ -302,6 +312,7 @@ export function LobbyCustomizationDialog(props: LobbyCustomizationDialogProps) {
             {resolveText(messages, 'port_lobby_done', {})}
           </DialogClose>
         </div>
+        {props.settingsDrawer}
       </DialogContent>
     </Dialog>
   );

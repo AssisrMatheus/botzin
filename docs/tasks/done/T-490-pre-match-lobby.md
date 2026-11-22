@@ -13,10 +13,10 @@ Make the pre-match lobby the first interactive screen. Keep replay links, direct
 
 - [x] A stable camera on a randomly chosen map frames the whole animated party. The optional canvas never gates menu input.
 - [x] Each Solid view has a controlled interface, a story, localized copy and visible keyboard focus.
-- [ ] Presence, invitations, customization, multiple queue choices, vetoes, private codes, cancellation and disconnects work across independent clients.
-- [ ] The match receives the agreed roster, map and teams. Lobby cosmetics stay in the lobby.
+- [x] Presence, invitations, customization, multiple queue choices, vetoes, private codes, cancellation and disconnects work across independent clients.
+- [x] The match receives the agreed roster, map and teams. Lobby cosmetics stay in the lobby.
 - [x] Graphics and volume settings affect the running application and survive a reload.
-- [ ] Independent review and repository checks cover the integrated tree.
+- [x] Independent review and repository checks cover the integrated tree.
 
 ## Attempt log
 

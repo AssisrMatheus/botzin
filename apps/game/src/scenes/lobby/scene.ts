@@ -5,6 +5,7 @@ import { createDisposer } from '../../engine/disposer.ts';
 import {
   ASSETS_BASE,
   assetsFolderUrl,
+  baseValue,
   BUILD_RELEASE,
   DEV_ASSETS_BASE
 } from '../../engine/versions/build-versions.ts';
@@ -50,7 +51,13 @@ export const mountLobbyScene = (
     release:
       DEV_ASSETS_BASE === undefined
         ? {
-            base: assetsFolderUrl(ASSETS_BASE, document.baseURI),
+            base: assetsFolderUrl(
+              baseValue(
+                import.meta.env.PUBLIC_BOTZIN_LOBBY_ASSETS_BASE,
+                ASSETS_BASE
+              ),
+              document.baseURI
+            ),
             version: BUILD_RELEASE.assets
           }
         : undefined,

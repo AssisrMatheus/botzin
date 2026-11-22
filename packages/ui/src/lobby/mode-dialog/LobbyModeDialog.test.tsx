@@ -10,7 +10,12 @@ import { renderGame } from '../../test-support.tsx';
 import { LobbyModeDialog } from './LobbyModeDialog.tsx';
 
 const MAPS = [
-  { id: 'brave-river', name: 'Brave River', subtitle: 'Canyon' },
+  {
+    id: 'brave-river',
+    name: 'Brave River',
+    previewUrl: '/previews/brave-river.png',
+    subtitle: 'Canyon'
+  },
   { id: 'iron-dock', name: 'Iron Dock', subtitle: 'Harbor' }
 ] as const;
 
@@ -43,7 +48,7 @@ describe('LobbyModeDialog', () => {
     renderGame(() => (
       <LobbyModeDialog
         maps={MAPS}
-        maxVetoes={1}
+        maxVetoes={2}
         onCancelMatch={() => {
           cancelClicks += 1;
         }}
@@ -58,17 +63,28 @@ describe('LobbyModeDialog', () => {
         open
         privateRoom={{ code: 'BZ-1234' }}
         selectedModes={['1x1']}
-        vetoedMapIds={[]}
+        vetoedMapIds={['iron-dock']}
       />
     ));
 
     const user = setupUser();
     await user.click(screen.getByRole('tab', { name: 'Map Veto' }));
     expect(screen.getByText('1 vetoes left')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Brave River/u }));
+    const braveRiver = screen.getByRole('button', { name: /Brave River/u });
+    const ironDock = screen.getByRole('button', { name: /Iron Dock.*Vetoed/u });
+    expect(ironDock).toHaveAttribute('aria-pressed', 'true');
+    expect(ironDock.querySelector('img')).toBeNull();
+    const preview = braveRiver.querySelector('img');
+    expect(preview).toHaveAttribute('src', '/previews/brave-river.png');
+    preview?.dispatchEvent(new Event('error'));
+    expect(preview).toHaveAttribute('hidden');
+    await user.click(braveRiver);
     expect(vetoed).toEqual(['brave-river']);
 
     await user.click(screen.getByRole('tab', { name: 'Private' }));
+    expect(
+      screen.getByRole('button', { name: /Brave River/u }).querySelector('img')
+    ).toHaveAttribute('src', '/previews/brave-river.png');
     await user.click(screen.getByRole('button', { name: '2x2' }));
     await user.click(screen.getByRole('button', { name: /Iron Dock/u }));
     await user.click(screen.getByRole('button', { name: 'Create Room' }));

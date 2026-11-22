@@ -35,7 +35,7 @@ over the non-interactive overlay.
 | `@botzin/ui/lobby/customization-dialog` | `LobbyCustomizationDialog`                                                                                              | Dialog for editing nickname and selecting Bot, Idle pose, and optional showcase Weapon                                                                                                                                                                          |
 | `@botzin/ui/lobby/invite-dialog`        | `LobbyInviteDialog`                                                                                                     | Dialog for inviting by nickname or from the online player list, plus current party roster and Leave Party action                                                                                                                                                |
 | `@botzin/ui/lobby/mode-dialog`          | `LobbyModeDialog`                                                                                                       | Tabbed dialog: multi-select `1x1`/`2x2`/`3x3` queues, Map Veto grid with remaining veto budget, and Private tab with size/map pickers, `onCreatePrivateRoom(size, map)`, copy-friendly room code, `onCancelMatch`, `onJoinPrivateRoom(code)`, and `onPlayLocal` |
-| `@botzin/ui/lobby/settings-drawer`      | `LobbySettingsDrawer`                                                                                                   | Right-sliding drawer with graphics quality/switches and Master/Music/Effects volume sliders                                                                                                                                                                     |
+| `@botzin/ui/lobby/settings-drawer`      | `LobbySettingsDrawer`, `LobbySettingsButton`                                                                            | Right-sliding graphics and audio drawer and its reusable localized Settings trigger                                                                                                                                                                             |
 | `@botzin/ui/lobby/overlay`              | `LobbyOverlay`                                                                                                          | Full responsive transparent landing overlay composing all four corners and controlled dialogs/drawer                                                                                                                                                            |
 
 ## Layout
@@ -47,8 +47,12 @@ over the non-interactive overlay.
 - **Bottom-right:** `LobbyPlayDock` (selected modes + Find Match / Cancel & real queue status).
 - **Responsive:** Stacks cleanly on narrow viewports without overlapping the center showcase or clipping controls.
 
+Customization, Invite, and Match Modes each offer Settings in their header. The drawer joins the active dialog's
+ui-sdk stack. Dismissing the drawer preserves the dialog and restores focus to its Settings button.
+
 Matchmaking cards show opposite formations in the Botzin team colors, with one marker per player on each side.
-Map Veto cards pair the map name with a grid motif and an explicit veto label on selected maps. The dock and dialog
+Map cards show the host-supplied `LobbyMapOption.previewUrl` above the map name. Missing or failed previews fall back
+to a grid. Vetoed cards dim the preview and show an explicit veto label. The dock and dialog
 share `findMatchDisabled`. The container supplies `privateDisabled` for offline or ineligible players, which blocks
 room creation and joining while preserving local practice.
 The play dock announces `queue.statusText` during an active search and while idle, so service or rejection

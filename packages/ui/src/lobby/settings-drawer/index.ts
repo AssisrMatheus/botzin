@@ -1,4 +1,5 @@
 // spec: docs/specs/ui/pre-match.md#components-and-entries
+export { LobbySettingsButton } from './LobbySettingsButton.tsx';
 export {
   LobbySettingsDrawer,
   type LobbySettingsDrawerProps

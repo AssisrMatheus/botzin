@@ -1,5 +1,6 @@
 // spec: docs/specs/ui/pre-match.md#layout
 import { LobbyOverlay } from '@botzin/ui/lobby/overlay';
+import { createSignal } from 'solid-js';
 
 import preview from '#storybook/preview';
 
@@ -71,7 +72,17 @@ const meta = preview.meta({
   component: LobbyOverlay,
   parameters: { layout: 'fullscreen' },
   /** Draws the full transparent pre-match lobby landing overlay. */
-  render: (args) => <LobbyOverlay {...args} class="w-[100cqw]" />,
+  render: (args) => {
+    const [settingsOpen, setSettingsOpen] = createSignal<boolean>();
+    return (
+      <LobbyOverlay
+        {...args}
+        class="w-[100cqw]"
+        onSettingsOpenChange={setSettingsOpen}
+        settingsOpen={settingsOpen() ?? args.settingsOpen}
+      />
+    );
+  },
   title: 'Lobby/LobbyOverlay'
 });
 

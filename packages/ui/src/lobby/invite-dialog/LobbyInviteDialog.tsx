@@ -1,5 +1,5 @@
 // spec: docs/specs/ui/pre-match.md#components-and-entries
-import type { ComponentProps } from '@solidjs/web';
+import type { ComponentProps, JSX } from '@solidjs/web';
 
 import { Button as SdkButton } from '@ui-sdk/solid/button';
 import {
@@ -19,6 +19,7 @@ import type { PresetThemeProps } from '../../lib/variants.ts';
 import type { LobbyOnlinePlayer, LobbyPartyMember } from '../types.ts';
 
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
+import { LobbySettingsButton } from '../settings-drawer/LobbySettingsButton.tsx';
 import {
   lobbyInviteDialogParts,
   lobbyInviteDialogRecipe
@@ -42,10 +43,14 @@ export type LobbyInviteDialogProps = Omit<
     readonly onlinePlayers: readonly LobbyOnlinePlayer[];
     /** Called when the dialog opens or closes. */
     readonly onOpenChange?: (open: boolean) => void;
+    /** Opens settings over this dialog. */
+    readonly onOpenSettings?: () => void;
     /** Whether the dialog is open. */
     readonly open: boolean;
     /** Optional current party members. */
     readonly party?: readonly LobbyPartyMember[];
+    /** Nested settings drawer, supplied by the lobby overlay. */
+    readonly settingsDrawer?: JSX.Element;
   };
 
 /**
@@ -62,10 +67,12 @@ export function LobbyInviteDialog(props: LobbyInviteDialogProps) {
     'onInvitePlayer',
     'onLeaveParty',
     'onOpenChange',
+    'onOpenSettings',
     'onlinePlayers',
     'open',
     'party',
     'preset',
+    'settingsDrawer',
     'theme'
   );
 
@@ -114,24 +121,27 @@ export function LobbyInviteDialog(props: LobbyInviteDialogProps) {
           <DialogTitle class={lobbyInviteDialogParts.title}>
             {resolveText(messages, 'port_lobby_invite_title', {})}
           </DialogTitle>
-          <DialogClose
-            aria-label={resolveText(messages, 'port_lobby_close', {})}
-            class={lobbyInviteDialogParts.close}
-          >
-            <svg
-              aria-hidden="true"
-              class="h-3.5 w-3.5"
-              fill="none"
-              stroke="currentColor"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              viewBox="0 0 24 24"
+          <div class="flex shrink-0 items-center gap-2">
+            <LobbySettingsButton compact onOpen={props.onOpenSettings} />
+            <DialogClose
+              aria-label={resolveText(messages, 'port_lobby_close', {})}
+              class={lobbyInviteDialogParts.close}
             >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </DialogClose>
+              <svg
+                aria-hidden="true"
+                class="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </DialogClose>
+          </div>
         </div>
 
         <div class={lobbyInviteDialogParts.body}>
@@ -252,6 +262,7 @@ export function LobbyInviteDialog(props: LobbyInviteDialogProps) {
             </Show>
           </section>
         </div>
+        {props.settingsDrawer}
       </DialogContent>
     </Dialog>
   );

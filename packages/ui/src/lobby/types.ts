@@ -69,6 +69,8 @@ export type LobbyMapOption = {
   readonly id: string;
   /** Map display name. */
   readonly name: string;
+  /** Optional thumbnail URL supplied by the host's asset resolver. */
+  readonly previewUrl?: string;
   /** Optional short environment or size tag. */
   readonly subtitle?: string;
 };

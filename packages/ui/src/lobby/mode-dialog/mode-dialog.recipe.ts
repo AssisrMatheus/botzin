@@ -5,12 +5,12 @@ import { baseVariants } from '../../lib/variants.ts';
 /** Match Modes tabbed modal dialog panel. */
 export const lobbyModeDialogRecipe = cva({
   base: [
-    '[--spacing:0.25rem] pointer-events-auto fixed top-1/2 left-1/2 z-(--game-z-hud-dialog) flex max-h-[90dvh] w-[min(94vw,48rem)]',
-    '-translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg',
+    '[--spacing:0.25rem] pointer-events-auto fixed inset-0 z-(--game-z-hud-dialog) m-auto flex h-fit max-h-[90dvh] w-[min(94vw,48rem)]',
+    'flex-col overflow-hidden rounded-lg',
     'border border-game-frame-line/40 bg-game-bg-backdrop-deep/95 text-game-fg-inverse',
-    'shadow-2xl shadow-game-rule/60 transition-[transform,opacity] duration-200 ease-pui-out-quint',
-    'data-starting-style:scale-95 data-starting-style:opacity-0',
-    'data-ending-style:scale-95 data-ending-style:opacity-0',
+    'shadow-2xl shadow-game-rule/60 transition-opacity duration-200 ease-pui-out-quint',
+    'data-starting-style:opacity-0',
+    'data-ending-style:opacity-0',
     'motion-reduce:transition-none'
   ].join(' '),
   defaultVariants: {
@@ -63,7 +63,7 @@ export const lobbyModeDialogParts = {
     'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-game-charge-low'
   ].join(' '),
   mapCard: [
-    'flex flex-col items-start justify-between gap-1 rounded-game-panel border border-game-frame-line p-3 text-left',
+    'flex flex-col items-start gap-1 rounded-lg border border-game-frame-line/40 p-3 text-start',
     'min-w-0 bg-game-bg-scrim text-game-fg-inverse transition-[transform,opacity] duration-150 ease-pui-out-quint',
     'hover:border-game-charge-low active:scale-[0.97]',
     'data-pressed:border-game-charge-low data-pressed:bg-game-display-face-deep/35',
@@ -72,11 +72,12 @@ export const lobbyModeDialogParts = {
     'motion-reduce:transition-none'
   ].join(' '),
   mapGrid: 'grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3',
-  mapGridlines: [
-    'mb-2 h-10 w-full rounded-game-panel border border-game-frame-line/25 sm:h-14',
-    'bg-game-display-face-deep/30',
-    '[background-image:repeating-linear-gradient(0deg,var(--color-game-frame-line)_0,transparent_1px,transparent_9px),repeating-linear-gradient(90deg,var(--color-game-frame-line)_0,transparent_1px,transparent_9px)]',
-    'opacity-50 group-data-pressed:bg-game-team-1/30'
+  mapImage:
+    'absolute inset-0 size-full object-cover group-data-pressed:opacity-45 group-data-pressed:grayscale',
+  mapPreview: [
+    'relative mb-2 aspect-[8/3] w-full overflow-hidden rounded-game-panel border border-game-frame-line/25',
+    'bg-game-display-face-deep/25 group-data-pressed:bg-game-team-1/20',
+    '[background-image:repeating-linear-gradient(0deg,var(--color-game-frame-line)_0,transparent_1px,transparent_9px),repeating-linear-gradient(90deg,var(--color-game-frame-line)_0,transparent_1px,transparent_9px)]'
   ].join(' '),
   modeCard: [
     'flex min-w-0 flex-col items-center gap-2 rounded-lg border border-game-frame-line/40 px-2 pt-2 pb-3 sm:px-4 sm:pt-3 sm:pb-4',

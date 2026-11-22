@@ -5,12 +5,12 @@ import { baseVariants } from '../../lib/variants.ts';
 /** Bot customization modal dialog panel. */
 export const lobbyCustomizationDialogRecipe = cva({
   base: [
-    '[--spacing:0.25rem] pointer-events-auto fixed top-1/2 left-1/2 z-(--game-z-hud-dialog) flex max-h-[90dvh] w-[min(92vw,34rem)]',
-    '-translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg',
+    '[--spacing:0.25rem] pointer-events-auto fixed inset-0 z-(--game-z-hud-dialog) m-auto flex h-fit max-h-[90dvh] w-[min(92vw,34rem)]',
+    'flex-col overflow-hidden rounded-lg',
     'border border-game-frame-line/40 bg-game-bg-backdrop-deep/95 text-game-fg-inverse',
-    'shadow-2xl shadow-game-rule/60 transition-[transform,opacity] duration-200 ease-pui-out-quint',
-    'data-starting-style:scale-95 data-starting-style:opacity-0',
-    'data-ending-style:scale-95 data-ending-style:opacity-0',
+    'shadow-2xl shadow-game-rule/60 transition-opacity duration-200 ease-pui-out-quint',
+    'data-starting-style:opacity-0',
+    'data-ending-style:opacity-0',
     'motion-reduce:transition-none'
   ].join(' '),
   defaultVariants: {

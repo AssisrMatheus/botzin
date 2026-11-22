@@ -16,8 +16,8 @@ const messages: Readonly<Record<string, () => string>> = {
   'Private reservation cancelled because a bot changed generation.':
     m.port_lobby_changed_generation,
   'This bot is unavailable in the lobby content.': m.port_lobby_unknown_bot,
-  unavailable: m.port_lobby_invite,
-  'unknown-invite': m.port_lobby_invite,
+  unavailable: m.port_lobby_invite_unavailable,
+  'unknown-invite': m.port_lobby_invite_unavailable,
   'unknown-room': m.port_lobby_room
 };
 

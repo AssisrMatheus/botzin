@@ -1,6 +1,6 @@
 # Pre-match lobby
 
-> **Status:** In progress
+> **Status:** Implemented
 
 ## Landing
 

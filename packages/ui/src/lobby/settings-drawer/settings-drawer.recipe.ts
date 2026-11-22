@@ -37,6 +37,12 @@ export const lobbySettingsDrawerParts = {
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-charge-low',
     'motion-reduce:transition-none'
   ].join(' '),
+  dialogTrigger: [
+    '[--spacing:0.25rem] inline-flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-game-panel border border-game-frame-line/35 px-2.5',
+    'bg-game-bg-scrim text-game-fg-inverse typo-heading transition-[transform,opacity] duration-150 ease-pui-out-quint',
+    'hover:border-game-charge-low active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2',
+    'focus-visible:outline-game-charge-low motion-reduce:transition-none'
+  ].join(' '),
   done: [
     'inline-flex h-9 items-center justify-center rounded-game-panel px-4',
     'border border-game-rule bg-game-charge-low text-game-fg-default shadow-game-bevel-raised',
