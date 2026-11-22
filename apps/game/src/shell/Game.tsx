@@ -8,6 +8,7 @@ import { onSettled } from 'solid-js';
 
 import type { DecalCommands, DecalDebugSeam } from '../debug/decal-commands.ts';
 import type { LiveRegistry } from '../debug/live-registry.ts';
+import type { SandboxCommands } from '../debug/sandbox-controls.ts';
 import type { ScenarioCommands } from '../debug/scenario-command.ts';
 import type { SimCommands, SimDebugSeam } from '../debug/sim-commands.ts';
 import type { GpuSeam } from '../engine/engine.ts';
@@ -40,6 +41,8 @@ type DebugHandle = (
   live?: LiveRegistry;
   /** On a match page: loads the match again through the engine's `loadScene` (T-379); resolves to how it ended. */
   reloadScene?: () => Promise<string>;
+  /** Match operators while a local sandbox is active. */
+  sandbox?: SandboxCommands;
   /** The scenario console command (T-164), on a match page. */
   scenario?: ScenarioCommands;
   /** The simulation debug commands (T-183): place a bot, spawn an item, kill or destroy a bot. */
@@ -93,7 +96,11 @@ export const Game = (props: { readonly url: PageParams | undefined }) => {
     const unmounted = () => disposed;
     // What a debug session puts on `window.botzin`: the match scene's seams as it exposes them, or the demo engine.
     const matchSeams: Partial<
-      Pick<MatchSeams, 'match' | 'net' | 'resources'> & { gpu: GpuSeam }
+      Pick<MatchSeams, 'match' | 'net' | 'resources'> & {
+        gpu: GpuSeam;
+        sandbox: SandboxCommands;
+        sim: SimCommands;
+      }
     > = {};
     let matchBackend: null | string = null;
     let reloadMatch: (() => Promise<string>) | undefined;
@@ -177,6 +184,12 @@ export const Game = (props: { readonly url: PageParams | undefined }) => {
                   debug: {
                     /** Keeps a scene's seam for `window.botzin` (the match exposes `match`, `net`, `resources`). */
                     expose: (name: string, seam: unknown) => {
+                      if (seam === undefined) {
+                        Reflect.deleteProperty(matchSeams, name);
+                        if (window.botzin !== undefined)
+                          Reflect.deleteProperty(window.botzin, name);
+                        return;
+                      }
                       Object.assign(matchSeams, { [name]: seam });
 
                       // A scene loaded again exposes its new seams: the handle follows.
@@ -261,6 +274,12 @@ export const Game = (props: { readonly url: PageParams | undefined }) => {
                 ? undefined
                 : {
                     backend: matchBackend,
+                    ...(matchSeams.sim === undefined
+                      ? {}
+                      : { sim: matchSeams.sim }),
+                    ...(matchSeams.sandbox === undefined
+                      ? {}
+                      : { sandbox: matchSeams.sandbox }),
                     ...(matchSeams.gpu === undefined
                       ? {}
                       : { gpu: matchSeams.gpu }),
@@ -295,9 +314,6 @@ export const Game = (props: { readonly url: PageParams | undefined }) => {
             handle.scenario = (
               await import('../debug/scenario-command.ts')
             ).createScenarioCommands(location);
-            handle.sim = (
-              await import('../debug/sim-commands.ts')
-            ).createSimCommands(match);
             handle.decals = (
               await import('../debug/decal-commands.ts')
             ).createDecalCommands(match);

@@ -581,7 +581,7 @@ const capture = async (
 
       await browser.run([
         'open',
-        `${server.url}?match&debug&clock=manual&map=${map}${scenario}`
+        `${server.url}?match&type=sandbox&debug&clock=manual&map=${map}${scenario}`
       ]);
       await waitFor(browser, READY, 'the match to be ready');
 

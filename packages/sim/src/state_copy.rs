@@ -100,6 +100,7 @@ impl StateCopier {
             walls,
             next_entity_id,
             scenario_wind,
+            loop_turn_client,
         } = into;
 
         *schema_version = from.schema_version;
@@ -132,6 +133,7 @@ impl StateCopier {
         copy_vec(items, &from.items, spare_items, copy_item);
         walls.clone_from(&from.walls);
         *next_entity_id = from.next_entity_id;
+        *loop_turn_client = from.loop_turn_client;
         *scenario_wind = from.scenario_wind;
     }
 }

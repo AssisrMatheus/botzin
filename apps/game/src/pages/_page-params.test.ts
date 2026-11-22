@@ -39,6 +39,13 @@ describe('matchParamsFromUrl', () => {
     expect(of('?match&warmupmetrics')).toHaveProperty('warmUpMetrics', true);
     expect(of('?match')).not.toHaveProperty('warmUpMetrics');
   });
+  // spec: docs/specs/game/scenes/match.md#sandbox-controls
+  test('only an explicit sandbox launch carries the privileged type', () => {
+    expect(of('?match&type=sandbox').type).toBe('sandbox');
+    expect(of('?match&debug&inspector').type).toBeUndefined();
+    expect(of('?match&type=ranked').type).toBeUndefined();
+  });
+
   test('a bare ?match is the local hot-seat match with the lobby defaults on the working tree sim', () => {
     expect(of('?match')).toEqual({
       debug: DEBUG_OFF,

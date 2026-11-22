@@ -467,6 +467,27 @@ describe('the world leases the bot template from the engine cache (T-390)', () =
     expect(events.filter((event) => event === '-botModel')).toHaveLength(2);
   });
 
+  test('sandbox loads and releases every selectable bot shape', async () => {
+    const inputs = inputsOf('world_1');
+    const events: Events = [];
+    const built = await createMatchWorld(
+      {
+        ...inputs,
+        data: {
+          ...inputs.data,
+          setup: { ...inputs.data.setup, type: 'sandbox' }
+        }
+      },
+      rig(events).parts
+    );
+    if (built instanceof Error) throw built;
+    expect([...built.botModels.keys()]).toEqual(Object.keys(CONTENT.bots));
+    built.dispose();
+    expect(events.filter((event) => event === '-botModel')).toHaveLength(
+      Object.keys(CONTENT.bots).length
+    );
+  });
+
   test('the foliage billboards geometry and material are freed with the world', async () => {
     const events: Events = [];
     const parts = rig(events).parts;

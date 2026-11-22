@@ -75,7 +75,7 @@ export const mapMatchChecks =
     await browser.run(['set', 'viewport', '1280', '720']);
     await browser.run([
       'open',
-      `${url}?match&debug&clock=manual&bots=2&map=${urlMap}`
+      `${url}?match&type=sandbox&debug&clock=manual&bots=2&map=${urlMap}`
     ]);
     await waitFor(browser, READY, `the match on ${map}`);
     add(

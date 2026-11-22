@@ -34,6 +34,9 @@ struct SetupFacts {
     seed: [u32; 2],
     /// The clients.
     clients: Vec<SetupClient>,
+    /// The session type; a ranked replay never comes from a sandbox match (`botzin_sim::ffi::SessionType`).
+    #[serde(default, rename = "type")]
+    session_type: botzin_sim::ffi::SessionType,
 }
 
 /// A client of the setup.
@@ -82,6 +85,9 @@ fn pre_checks<E: Engine>(
     let setup: SetupFacts = serde_json::from_str(&replay.setup)
         .map_err(|_| Reason::HeaderMismatch("setup is not a match setup"))?;
 
+    if setup.session_type != botzin_sim::ffi::SessionType::Normal {
+        return Err(Reason::HeaderMismatch("sandbox setup"));
+    }
     if setup.seed != replay.seed {
         return Err(Reason::HeaderMismatch("seed"));
     }
@@ -389,14 +395,8 @@ mod release_tests {
         }
     }
 
-    #[test]
-    /// Unknown and mismatched releases cannot create, step or hash; matching releases replay the same tick.
-    // spec: docs/specs/release/versions.md#carrying-the-versions
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the full replay and all pre-tick assertions form one scenario"
-    )]
-    fn release_gate_precedes_simulation() {
+    /// A single recorded tick with matching documents for the validator startup checks.
+    fn one_tick_replay(setup: &str) -> (Manifest, Documents<'static>, Vec<u8>) {
         use crate::docs::{Entry, sha256_hex};
         use botzin_sim::net::replay::{
             Recorder, ReplayHeader, ReplayLimits, ReplayVersions, neutral,
@@ -412,21 +412,17 @@ mod release_tests {
             terrain: doc,
             shapes: doc,
         };
-        let held = [
-            release("2026-11-17-1.0.0", "same"),
-            release("2026-11-17-2.0.0", "same"),
-        ];
         let header = ReplayHeader {
             sim_build: "same".into(),
             content_sha256: entry.sha256.clone(),
             terrain_sha256: entry.sha256.clone(),
             shapes_sha256: entry.sha256,
             versions: ReplayVersions {
-                sim_release: held[0].sim.clone(),
+                sim_release: "2026-11-17-1.0.0".into(),
                 client: "dev".into(),
                 assets: "dev".into(),
             },
-            setup: r#"{"seed":[2,3],"clients":[{"id":0},{"id":1}]}"#.into(),
+            setup: setup.into(),
             seed: [2, 3],
             tick_ms: 32,
         };
@@ -440,6 +436,19 @@ mod release_tests {
         );
         recorder.record(1, 123, &[neutral(0), neutral(1)]);
         let replay = recorder.export(1, "end").unwrap();
+        (manifest, docs, replay)
+    }
+
+    #[test]
+    /// Unknown and mismatched releases cannot create, step or hash; matching releases replay the same tick.
+    // spec: docs/specs/release/versions.md#carrying-the-versions
+    fn release_gate_precedes_simulation() {
+        let (manifest, docs, replay) =
+            one_tick_replay(r#"{"seed":[2,3],"clients":[{"id":0},{"id":1}]}"#);
+        let held = [
+            release("2026-11-17-1.0.0", "same"),
+            release("2026-11-17-2.0.0", "same"),
+        ];
         let mut engine = Counter {
             calls: 0,
             build: "same".into(),
@@ -505,5 +514,36 @@ mod release_tests {
             })
         ));
         assert_eq!(engine.calls, 3);
+    }
+
+    #[test]
+    /// A replay whose setup is a sandbox match (`"type": "sandbox"`, debug commands allowed) is refused before the sim
+    /// starts; the same setup without the type passes the header checks.
+    fn sandbox_setups_are_refused_before_the_sim() {
+        let held = [release("2026-11-17-1.0.0", "same")];
+        let mut engine = Counter {
+            calls: 0,
+            build: "same".into(),
+        };
+        for (value, reason) in [
+            (r#""sandbox""#, "sandbox setup"),
+            (r#""ranked""#, "setup is not a match setup"),
+            ("null", "setup is not a match setup"),
+            ("true", "setup is not a match setup"),
+        ] {
+            let setup =
+                format!(r#"{{"type":{value},"seed":[2,3],"clients":[{{"id":0}},{{"id":1}}]}}"#);
+            let (manifest, docs, replay) = one_tick_replay(&setup);
+            let verdict = validate_with_releases(
+                &mut engine,
+                &manifest,
+                &docs,
+                &replay,
+                &held,
+                Some(&held[0]),
+            );
+            assert_eq!(verdict, invalid(0, Reason::HeaderMismatch(reason)));
+            assert_eq!(engine.calls, 0);
+        }
     }
 }

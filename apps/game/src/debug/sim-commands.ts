@@ -1,4 +1,4 @@
-// Simulation debug commands (T-183, INV-LEVERS-001 and INV-LEVERS-002): `window.botzin.sim.*` on a `?match&debug` page of a
+// Simulation debug commands (T-183, INV-LEVERS-001 and INV-LEVERS-002): `window.botzin.sim.*` on a `?match&type=sandbox&debug` page of a
 // dev or debug build. An agent places a bot, spawns a booby trap and kills or destroys a bot by console call, never by
 // clicking, to reproduce an effect on purpose (a death explosion, a booby trap, on land or in water). Each call is a
 // `DebugCommand` of the schema (`packages/game-schema/src/input.rs`) queued into the local sim, applied after the next tick

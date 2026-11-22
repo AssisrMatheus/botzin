@@ -37,6 +37,8 @@ export type MatchCapabilities = {
    * connects nothing.
    */
   readonly planTransport: (request: TransportRequest) => Error | TransportPlan;
+  /** Whether this client build can start a local sandbox. */
+  readonly sandboxEnabled: boolean;
 };
 
 /** The match as `resolve` hands it to `planAssets` and `create`. */
@@ -371,7 +373,21 @@ export const readMatchParams = (
     return new MatchInputError('demo', 'must name a recording slot');
   }
 
+  if (input.type !== undefined && input.type !== 'sandbox') {
+    return new MatchInputError('type', 'must be absent or sandbox');
+  }
+  if (
+    input.type === 'sandbox' &&
+    (room !== null || input.demo !== undefined || debug.devScene !== undefined)
+  ) {
+    return new MatchInputError(
+      'type',
+      'sandbox requires a local development or debug match'
+    );
+  }
+
   return {
+    ...(input.type === 'sandbox' ? { type: 'sandbox' as const } : {}),
     debug,
     ...(input.demo === undefined ? {} : { demo: input.demo }),
     map: input.map,
@@ -399,6 +415,13 @@ export const resolveMatch = async (
 
   if (requested instanceof Error) {
     return requested;
+  }
+
+  if (requested.type === 'sandbox' && !context.sandboxEnabled) {
+    return new MatchInputError(
+      'type',
+      'sandbox requires a development or debug build'
+    );
   }
 
   const demo =
@@ -479,15 +502,18 @@ export const resolveMatch = async (
     ...(demo === undefined ? {} : { demo }),
     params,
     room,
-    setup: hotSeatSetup(
-      params.map,
-      params.setup.seed,
-      params.setup.botsPerPlayer,
-      missionTypeOf(params.setup.difficulty),
-      scenario,
-      params.setup.items,
-      params.setup.roster
-    ),
+    setup: {
+      ...(params.type === 'sandbox' ? { type: 'sandbox' as const } : {}),
+      ...hotSeatSetup(
+        params.map,
+        params.setup.seed,
+        params.setup.botsPerPlayer,
+        missionTypeOf(params.setup.difficulty),
+        scenario,
+        params.setup.items,
+        params.setup.roster
+      )
+    },
     transport
   };
 };

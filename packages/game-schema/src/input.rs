@@ -53,6 +53,37 @@ pub struct ClientInput {
     tag = "kind"
 )]
 pub enum DebugCommand {
+    /// Adds a bot of the selected definition to a playing client on the team.
+    AddBot {
+        /// Team number of the owner.
+        team: u8,
+        /// Key in the content pack's bot definitions.
+        bot_def: String,
+    },
+    /// Kills a team's bot through the normal damage and death rules.
+    KillBot {
+        /// Team that owns the bot.
+        team: u8,
+        /// Bot entity id.
+        bot_id: u32,
+    },
+    /// Gives a bot the selected weapon and its starting ammunition.
+    GiveWeapon {
+        /// Bot entity id.
+        bot_id: u32,
+        /// Key in the content pack's weapon definitions.
+        weapon: String,
+    },
+    /// Starts the normal turn countdown for the specified client and clears a previous loop.
+    ForceTurn {
+        /// Playing client id.
+        client_id: u8,
+    },
+    /// Gives the client the current and subsequent turns until the override is cleared.
+    LoopTurn {
+        /// Playing client id, or null to resume the normal rotation.
+        client_id: Option<u8>,
+    },
     /// Puts a bot at a world position with no velocity.
     PlaceBot {
         /// The bot's entity id.

@@ -173,7 +173,7 @@ scene adds `lightsScene.explode`, `lightsScene.explosionPhase` and `lightsScene.
 
 ## Simulation debug commands (T-183)
 
-`window.botzin.sim` on a `?match&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185
+`window.botzin.sim` on a `?match&type=sandbox&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185
 reuse it). Agents call these through `agent-browser eval`; they never click. They reproduce a situation on purpose: a bot
 dying on land or in water, a booby trap going off.
 
@@ -191,11 +191,9 @@ export `botzin_sim_debug`; the sim applies it after the next tick (`packages/sim
 `apply_debug_command`) through the rule code the original's path uses (`apply_damage`, the destroy timer, the field item list), so
 the commands' effects are in the hashed state and their events fire like a match's. The session logs each command with the tick
 it followed (`Session::debug_log`); a replay that re-applies that log reaches the same hash (test
-`debug_commands_are_deterministic_and_refuse_nonsense`). A match against a peer refuses them (code 12): they are for a local
-debug match only (INV-LEVERS-001). The shell side is behind `DEBUG_BUILD` (`match.simDebug`, and the module that `Game.tsx`
-imports behind the same gate), so a production bundle holds neither; check with `pnpm --filter @botzin/game build` and
-`rg -l 'simDebug|botzin_sim_debug|spawnItemNear' apps/game/dist`. The export itself is in the sim WebAssembly of every build and
-is inert without a sender (a documented limit, like the scenario field of the setup).
+`debug_commands_are_deterministic_and_refuse_nonsense`). The simulation checks the session type before parsing or queueing a
+command. Only a session started as a local sandbox accepts one. The scene owns the console commands and Inspector
+controls for that session. [Sandbox controls](../specs/game/scenes/match.md#sandbox-controls).
 
 ```js
 window.botzin.sim.kill(1); // then advance 1 s: `destroyed` fires and BotG1Explosion plays

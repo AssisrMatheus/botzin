@@ -71,6 +71,23 @@ const NET_SETUP: u32 = 13;
 /// Error code: the shape files are not a map of names to DTS bytes, one does not parse, or a static of the map
 /// has no shape or a transform that cannot be placed (T-064).
 const STATICS: u32 = 14;
+/// Error code: a mutating debug call reached a session whose setup is not a sandbox (`"type": "sandbox"`).
+const NOT_SANDBOX: u32 = 15;
+/// Error code: a sandbox setup was handed to a rollback (network) session, which never runs one.
+const SANDBOX_NET: u32 = 16;
+
+/// What a session is for, fixed by the setup document's optional `type` field at startup and never changed after.
+/// Absent means [`SessionType::Normal`]. Only a [`SessionType::Sandbox`] local match accepts mutating debug calls
+/// through [`botzin_sim_debug`]. A rollback session refuses a sandbox setup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionType {
+    /// A match played by the rules: no debug mutation.
+    #[default]
+    Normal,
+    /// A local dev match whose state the debug commands may change.
+    Sandbox,
+}
 
 /// One client of the setup document.
 #[derive(Deserialize)]
@@ -103,6 +120,9 @@ struct Setup {
     /// A dev scenario (T-164): overrides of the starting state. Absent: the ported start.
     #[serde(default)]
     scenario: Option<crate::scenario::Scenario>,
+    /// The session type (`"normal"` or `"sandbox"`), read at startup only. Absent: normal.
+    #[serde(default, rename = "type")]
+    session_type: SessionType,
 }
 
 /// Room for the game events of one snapshot tail; it grows only when more wait (ticks run without a frame).
@@ -165,10 +185,14 @@ struct Run {
     /// The tick fraction cell of [`botzin_sim_frame_at`]: the shell writes the fraction as an `f64` here, so no double
     /// crosses the call (T-400). It lives in the boxed run, so its address is stable.
     frame_alpha: [f64; 1],
-    /// Debug commands queued for the next tick (T-183): a local match only.
+    /// The session type the setup chose at startup; it never changes.
+    session_type: SessionType,
+    /// Debug commands queued for the next tick (T-183): a local sandbox match only.
     debug_pending: Vec<botzin_game_schema::input::DebugCommand>,
     /// Every debug command applied, with the tick it followed: the log a replay re-applies (T-183).
     debug_log: Vec<(u32, botzin_game_schema::input::DebugCommand)>,
+    /// UTF-8 refusal from the most recently processed sandbox command. Empty means it succeeded.
+    debug_refusal: String,
     /// The input block the shell writes one tick's records into ([`crate::input_block`], ADR 0029): sized once, so its
     /// address stays the same for the session's life.
     input_block: Box<[u8]>,
@@ -263,7 +287,13 @@ fn build_terrain(
 
 /// Builds the match from the documents; the failure is the code to report. `shapes` is the optional blob of
 /// original DTS files ([`ShapeLibrary::from_blob`]): empty means the map's statics are not collided with.
-fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<Run, u32> {
+fn build(
+    content: &[u8],
+    terrain: &[u8],
+    setup: &[u8],
+    shapes: &[u8],
+    networked: bool,
+) -> Result<Run, u32> {
     let pack: ContentPack = serde_json::from_slice(content).map_err(|error| {
         warn("content is not a ContentPack", &error.to_string());
         CONTENT_JSON
@@ -280,6 +310,10 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         warn("setup is not a Setup", &error.to_string());
         SETUP_JSON
     })?;
+    if networked && document.session_type == SessionType::Sandbox {
+        warn("rollback session refused", "sandbox setup");
+        return Err(SANDBOX_NET);
+    }
     let map = pack.maps.get(&document.map_id).ok_or_else(|| {
         warn("unknown map", &document.map_id);
         SETUP_RULE
@@ -342,8 +376,10 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         path_end: [0.0; crate::trajectory::END_FLOATS],
         cast_block: [0.0; CAST_BLOCK_FLOATS],
         frame_alpha: [0.0],
+        session_type: document.session_type,
         debug_pending: Vec::new(),
         debug_log: Vec::new(),
+        debug_refusal: String::new(),
         input_block: vec![0_u8; crate::input_block::BLOCK_BYTES].into_boxed_slice(),
         input_scratch: TickInputs {
             tick: 0,
@@ -637,6 +673,7 @@ impl Run {
                     // T-183: debug commands run after the tick, on the state it made, and their events follow the tick's.
                     self.queue_tick_events();
                     for command in std::mem::take(&mut self.debug_pending) {
+                        self.debug_refusal.clear();
                         if let Err(error) = crate::tick::apply_debug_command(
                             &self.content,
                             &mut self.next,
@@ -644,7 +681,8 @@ impl Run {
                             &mut self.tick_buffers,
                             &command,
                         ) {
-                            warn("debug command failed", &error.to_string());
+                            self.debug_refusal = error.to_string();
+                            warn("debug command failed", &self.debug_refusal);
                         }
                         self.debug_log.push((self.next.tick, command));
                     }
@@ -662,10 +700,14 @@ impl Run {
         }
     }
 
-    /// Queues a debug command (JSON of `DebugCommand`) for after the next tick (T-183, dev and debug only, a local match only).
+    /// Queues a debug command (JSON of `DebugCommand`) for after the next tick (T-183, dev and debug only, a local
+    /// sandbox match only).
     fn queue_debug(&mut self, json: &[u8]) -> u32 {
         if self.net.is_some() {
             return WRONG_KIND;
+        }
+        if self.session_type != SessionType::Sandbox {
+            return NOT_SANDBOX;
         }
 
         match serde_json::from_slice::<botzin_game_schema::input::DebugCommand>(json) {
@@ -816,7 +858,12 @@ impl Session {
     /// ([`ShapeLibrary::from_blob`]); an empty blob leaves the statics out of the world.
     #[must_use]
     pub fn create_with_shapes(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Self {
-        match build(content, terrain, setup, shapes) {
+        Self::from_run(build(content, terrain, setup, shapes, false))
+    }
+
+    /// Wraps a startup result in the handle returned across the ABI.
+    fn from_run(result: Result<Run, u32>) -> Self {
+        match result {
             Ok(run) => Self {
                 error: 0,
                 run: Some(Box::new(run)),
@@ -841,25 +888,18 @@ impl Session {
         shapes: &[u8],
         local: u8,
     ) -> Self {
-        let mut session = Self::create_with_shapes(content, terrain, setup, shapes);
-        let failure = session.run.as_mut().and_then(|run| {
-            match NetSession::new(&run.state, local, run.content.ruleset.tick_ms) {
-                Ok(net) => {
-                    run.net = Some(Box::new(net));
-                    None
-                }
-                Err(error) => {
-                    warn("rollback session refused", &error.to_string());
-                    Some(NET_SETUP)
-                }
-            }
-        });
-
-        if let Some(code) = failure {
-            session.error = code;
-            session.run = None;
-        }
-        session
+        Self::from_run(
+            build(content, terrain, setup, shapes, true).and_then(|mut run| {
+                let net = NetSession::new(&run.state, local, run.content.ruleset.tick_ms).map_err(
+                    |error| {
+                        warn("rollback session refused", &error.to_string());
+                        NET_SETUP
+                    },
+                )?;
+                run.net = Some(Box::new(net));
+                Ok(run)
+            }),
+        )
     }
 
     /// One rollback step with the local input (see [`botzin_net_step`]); 0, 10 (stalled) or an error code.
@@ -1512,7 +1552,8 @@ pub unsafe extern "C" fn botzin_sim_step_inputs(
 
 /// Queues a debug command for after the next tick: `ptr` addresses `len` bytes of JSON (`DebugCommand`, T-183). Dev and debug only:
 /// the shell sends it from the debug console commands, which a production build does not contain. A match played against a
-/// peer refuses it. Returns 0, 6 for a command that does not parse, 9 no session, 12 a networked match.
+/// peer refuses it, and so does a local match whose setup is not `"type": "sandbox"` (checked before the command is
+/// parsed). Returns 0, 6 for a command that does not parse, 9 no session, 12 a networked match, 15 not a sandbox.
 ///
 /// # Safety
 /// `handle` must be null or a live handle from [`botzin_sim_create`]; the pointer must address `len` readable bytes, or the
@@ -1529,6 +1570,30 @@ pub unsafe extern "C" fn botzin_sim_debug(handle: *mut c_void, ptr: *const u8, l
     let bytes = unsafe { input(ptr, len) };
 
     found.map_or(NO_SESSION, |active| active.debug_command(bytes))
+}
+
+/// Reads the latest sandbox command result after its tick. Field 0 is the number processed (zero before the
+/// first), field 1 points to the UTF-8 refusal, and field 2 is its byte count (zero for success).
+/// The caller copies the refusal before the next step or free. Unknown fields and missing sessions return zero.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_debug_outcome(handle: *mut c_void, field: u32) -> usize {
+    // SAFETY: forwarded from this function's contract.
+    let Some(run) = unsafe { session(handle) }.and_then(|active| active.run.as_ref()) else {
+        return 0;
+    };
+    match field {
+        0 => run.debug_log.len(),
+        1 if !run.debug_refusal.is_empty() => run.debug_refusal.as_ptr().expose_provenance(),
+        2 => run.debug_refusal.len(),
+        _ => 0,
+    }
 }
 
 /// Writes the snapshot of the latest tick with the tick fraction `alpha` (`0..1`, clamped), to be read through
@@ -1915,7 +1980,7 @@ pub unsafe extern "C" fn botzin_sim_state_hash(handle: *mut c_void) -> u64 {
 
 /// Starts a rollback session: [`botzin_sim_create`]'s three documents plus the client id this peer plays. The
 /// setup must have exactly two clients. Returns the handle (never null); check [`botzin_sim_error`] (13: the setup
-/// cannot run a rollback session).
+/// cannot run a rollback session, 16: sandbox setup).
 ///
 /// # Safety
 /// Each pointer must address its length of readable bytes (buffers from [`botzin_sim_alloc`] the shell filled),

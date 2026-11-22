@@ -76,6 +76,8 @@ export type MatchParams = BaseSceneParams & {
   /** The room to host or join, or null for a local hot-seat match. */
   readonly room: MatchRoomParams | null;
   readonly setup: MatchSetupParams;
+  /** Explicit start mode for a local debug sandbox. Absent on ordinary matches. */
+  readonly type?: 'sandbox';
 };
 
 /** Which networked match the page asks for. */

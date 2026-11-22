@@ -21,6 +21,7 @@ mod match_rules;
 mod movement;
 mod naming;
 mod rules;
+mod sandbox;
 mod scenario;
 mod spawning;
 mod state_copy;

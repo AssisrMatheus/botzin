@@ -447,6 +447,7 @@ fn initial_state(
         walls: Vec::new(),
         next_entity_id: 1,
         scenario_wind: None,
+        loop_turn_client: None,
     })
 }
 

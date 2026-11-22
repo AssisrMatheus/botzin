@@ -421,7 +421,11 @@ export const createMatchWorld = async (
     content as { bots?: Record<string, BotPresentationData> }
   ).bots;
   const botModels = new Map<string, MatchBotTemplate>();
-  for (const { botDef } of data.setup.clients) {
+  const botDefs =
+    data.demo !== undefined || data.setup.type === 'sandbox'
+      ? Object.keys(definitions ?? {})
+      : data.setup.clients.map(({ botDef }) => botDef);
+  for (const botDef of botDefs) {
     if (botModels.has(botDef)) continue;
     const definition = definitions?.[botDef];
     if (!definition)

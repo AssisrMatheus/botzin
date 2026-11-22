@@ -108,6 +108,7 @@ fn match_state_clone_copies_every_field() {
         items => |s| s.items.push(item()),
         walls => |s| s.walls.push(crate::state::DeployedWall { id: 88, item_id: 8, position: [0.0;3], yaw: 0.0 }),
         next_entity_id => |s| s.next_entity_id += 1,
+        loop_turn_client => |s| toggle(&mut s.loop_turn_client, 1),
         scenario_wind => |s| toggle(&mut s.scenario_wind, WindHold { direction: [1.0, 0.0, 0.0], speed: 3, from_turn: 2 }),
     });
 

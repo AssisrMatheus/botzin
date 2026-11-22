@@ -117,6 +117,16 @@ fn tab_clients(state: &mut MatchState) {
 ///
 /// [`SimError`] when the state is inconsistent or a deadline overflows.
 pub fn next_turn(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Result<(), SimError> {
+    next_turn_for(state, ctx, now, state.loop_turn_client)
+}
+
+/// Runs the normal turn transition, optionally choosing a specific playing client in the sandbox.
+pub(crate) fn next_turn_for(
+    state: &mut MatchState,
+    ctx: &mut Ctx<'_>,
+    now: SimMs,
+    selected: Option<u8>,
+) -> Result<(), SimError> {
     if state.run_stage != RunStage::Running {
         return Ok(());
     }
@@ -131,7 +141,23 @@ pub fn next_turn(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Resul
     {
         update_wind(state, ctx, now)?;
     }
-    tab_clients(state);
+    if let Some(index) =
+        selected.and_then(|id| state.playing_order.iter().position(|&entry| entry == id))
+    {
+        let index =
+            u8::try_from(index).map_err(|_| SimError::Unsupported("debug: invalid turn index"))?;
+        if state.turn.turn_num == 1
+            || state
+                .turn
+                .turn_client
+                .is_some_and(|previous| index < previous)
+        {
+            state.turn.round_num = state.turn.round_num.saturating_add(1);
+        }
+        state.turn.turn_client = Some(index);
+    } else {
+        tab_clients(state);
+    }
     check_game_state(state, ctx, now)?;
     if state.run_stage == RunStage::Over {
         return Ok(());
@@ -417,7 +443,9 @@ pub fn end_mission(state: &mut MatchState, ctx: &mut Ctx<'_>, now: SimMs) -> Res
     // missionLoad.cs:69 assigns newly deployed shapes to MissionCleanup, which endMission deletes.
     state.walls.clear();
     state.bots.retain(|bot| {
-        bot.decoy_source.is_none() && bot.engineering_fade.is_none_or(|fade| !fade.delete)
+        bot.slot < state.settings.players_per_client
+            && bot.decoy_source.is_none()
+            && bot.engineering_fade.is_none_or(|fade| !fade.delete)
     });
     state.spawn_use.fill(0);
     for client in &mut state.clients {

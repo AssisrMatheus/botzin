@@ -4,6 +4,8 @@ import { contentKeys } from '@botzin/snapshot/snapshot';
 import { describe, expect, test } from 'bun:test';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import { createSandboxControls } from '../../../debug/sandbox-controls.ts';
+import { createFrameReader } from './frame-reader.ts';
 import { createInputSource } from './input-source.ts';
 import { clientIdsOf, hotSeatSetup } from './match-setup.ts';
 import { createFireScript } from './scripted-inputs.ts';
@@ -101,6 +103,50 @@ const drive = (session: SimSession, shots: number) => {
 };
 
 describe('the match driver over the WebAssembly simulation', () => {
+  // spec: docs/specs/game/scenes/match.md#sandbox-controls
+  test('only a local sandbox applies an operator command to the rendered roster', async () => {
+    const module = await load();
+    const setup = hotSeatSetup('world_1', [1, 2]);
+    for (const sandbox of [false, true]) {
+      const session = module.createSession({
+        content: CONTENT,
+        setup: JSON.stringify(sandbox ? { ...setup, type: 'sandbox' } : setup),
+        terrain: flatTerrain()
+      });
+      if (session instanceof Error) throw session;
+      const reader = createFrameReader(contentKeys(content));
+      /** Reads the exact frame the scene uses to choose each bot model. */
+      const snapshot = () => {
+        const result = session.frame(0, reader.read);
+        if (result instanceof Error) throw result;
+        return result;
+      };
+      const controls = createSandboxControls({
+        content,
+        /** Dispatches through the same WASM export as the Inspector. */
+        simDebug: (command) => session.debug(command)?.message,
+        snapshot
+      });
+      try {
+        const before = snapshot().entities.length;
+        const result = controls.commands.addBot(2, 'BotG201Shape');
+        if (sandbox) expect(result).toBe('queued');
+        else expect(result).not.toBe('queued');
+        expect(session.stepEncoded(new Uint8Array())).toBeUndefined();
+        const frame = snapshot();
+        expect(frame.entities.length).toBe(before + Number(sandbox));
+        expect(
+          frame.entities.some(
+            (entity) => entity.team === 2 && entity.defId === 'BotG201Shape'
+          )
+        ).toBe(sandbox);
+      } finally {
+        controls.dispose();
+        session.free();
+      }
+    }
+  });
+
   test('frame time becomes whole ticks and the snapshot carries alpha, prev and curr', async () => {
     const { driver, reports } = drive(await start(), 0);
     const first = driver.advance(16);

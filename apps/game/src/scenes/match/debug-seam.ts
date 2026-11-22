@@ -110,6 +110,8 @@ export type DebugSeamDeps = Readonly<{
   matchWorld: MatchWorld;
   preset: Exclude<ReturnType<typeof resolve>, Error>;
   renderer: WebGPURenderer;
+  /** True only for a sandbox authorized at local session creation. */
+  sandbox?: boolean;
   simLoop: ReturnType<typeof createSimLoop>;
   sound: ReturnType<typeof createMatchAudio>;
   ticks: Pick<TickFanout, 'advance' | 'events'>;
@@ -431,7 +433,11 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
               ? undefined
               : 'no print: the ray from above the point found no terrain',
           /** Returns Classic and refuses unavailable variants. */
-          preset: (id?: string) => matchWorld.setPreset(id),
+          preset: (id?: string) => matchWorld.setPreset(id)
+        }
+      : {}),
+    ...(DEBUG_BUILD && deps.sandbox === true
+      ? {
           /**
            * Queues a debug command for the local sim (T-183, `debug/sim-commands.ts`, `docs/architecture/levers.md`):
            * JSON of the schema's `DebugCommand`. Returns the refusal message, or undefined when it was queued; a

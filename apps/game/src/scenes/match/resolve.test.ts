@@ -98,6 +98,7 @@ const contextOf = (
       ? new Error('relay must be wss://')
       : PLAN;
   },
+  sandboxEnabled: true,
   signal: new AbortController().signal,
   versions
 });
@@ -121,6 +122,29 @@ const resolved = async (input: unknown): Promise<MatchData> => {
 
 // spec: docs/specs/game/scenes/match.md#resolve
 describe('resolveMatch: valid input', () => {
+  test('only an explicitly started local sandbox receives the privileged setup', async () => {
+    expect((await resolved(PARAMS)).setup.type).toBeUndefined();
+    expect((await resolved(withPart({ type: 'sandbox' }))).setup.type).toBe(
+      'sandbox'
+    );
+    expect(
+      await resolveMatch(
+        { ...contextOf(), sandboxEnabled: false },
+        withPart({ type: 'sandbox' })
+      )
+    ).toBeInstanceOf(MatchInputError);
+    for (const part of [
+      { room: { fragment: '', host: true, relay: null } },
+      { room: { fragment: '#r=room&s=secret', host: false, relay: null } },
+      { demo: 'replay' },
+      { debug: { ...PARAMS.debug, devScene: { kind: 'sink' } } }
+    ]) {
+      expect(
+        await resolveMatch(contextOf(), withPart({ ...part, type: 'sandbox' }))
+      ).toBeInstanceOf(MatchInputError);
+    }
+  });
+
   test('params resolve to a local match with the setup the sim starts from', async () => {
     const data = await resolved(PARAMS);
 

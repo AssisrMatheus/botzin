@@ -143,13 +143,15 @@ export class MatchStartError extends Error {
  * @param context - The scene's context (its renderer; `debug` says whether a debug session runs).
  * @param debugPerformance - `?debug&performance` in a dev build.
  * @param wantInspector - `?debug&inspector`.
+ * @param sandboxInspector - A debug-build local sandbox requested the Inspector.
  * @returns The parts, each `undefined` outside its gate.
  */
 // spec: docs/specs/game/engine/scene-levers.md#rules
 export const loadDebugParts = async (
   context: SceneContext<EngineContext>,
   debugPerformance: boolean,
-  wantInspector: boolean
+  wantInspector: boolean,
+  sandboxInspector = false
 ): Promise<DebugParts> => {
   const { renderer } = context;
   // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
@@ -168,7 +170,7 @@ export const loadDebugParts = async (
   }
 
   const inspector =
-    debugPerformance && wantInspector
+    (debugPerformance && wantInspector) || sandboxInspector
       ? (await import('../../debug/dev-inspector.ts')).attachInspector(renderer)
       : undefined;
   // The GPU timing and the debug seam, debug builds only (T-393): dynamic imports behind the build gate, so a production
@@ -296,7 +298,10 @@ export const composeMatch = async (
     await modules.loadDebugParts(
       context,
       debugPerformance,
-      debugParams.inspector
+      debugParams.inspector,
+      setup.type === 'sandbox' &&
+        context.debug !== undefined &&
+        debugParams.inspector
     );
 
   // The HUD (`scenes/match/hud.ts`) and the world are owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
@@ -979,6 +984,20 @@ export const composeMatch = async (
     sound,
     world: matchWorld
   });
+  // Load the operator interface only for the explicitly requested local sandbox.
+  const sandboxModule =
+    import.meta.env.MODE !== 'production' &&
+    DEBUG_BUILD &&
+    context.debug !== undefined &&
+    setup.type === 'sandbox' &&
+    room.kind === 'local' &&
+    demo === undefined
+      ? await Promise.all([
+          import('../../debug/sandbox-controls.ts'),
+          import('../../debug/sim-commands.ts')
+        ])
+      : undefined;
+  let releaseSandbox: (() => void) | undefined;
   const debugSeam = seamModule?.createDebugSeam({
     applyViewport: activation.applyViewport,
     cells,
@@ -998,6 +1017,7 @@ export const composeMatch = async (
     matchWorld,
     preset,
     renderer,
+    sandbox: sandboxModule !== undefined,
     simLoop,
     sound,
     ticks,
@@ -1073,8 +1093,43 @@ export const composeMatch = async (
     resources: debugSeam?.resources,
     /** What the scene manager drives: `warmUp` between `create` and `activate`, `frame` once per loop frame after it, `dispose` once. */
     scene: {
-      activate: activation.activate,
-      dispose,
+      /** Publishes sandbox controls only while this match owns the scene. */
+      activate: () => {
+        activation.activate();
+        const match = debugSeam?.match;
+        if (
+          sandboxModule !== undefined &&
+          match?.simDebug !== undefined &&
+          context.debug !== undefined
+        ) {
+          const controls = sandboxModule[0].createSandboxControls({
+            content,
+            /** Reads the outcome from the current session, including after a reset. */
+            debugOutcome: () => simLoop.session()?.debugOutcome?.() ?? null,
+            ...(inspector === undefined
+              ? {}
+              : { inspector: inspector.inspector }),
+            simDebug: match.simDebug,
+            snapshot: simLoop.latest
+          });
+          context.debug.expose('sandbox', controls.commands);
+          context.debug.expose(
+            'sim',
+            sandboxModule[1].createSimCommands(match)
+          );
+          /** Revokes the published controls before disposing their session. */
+          releaseSandbox = () => {
+            controls.dispose();
+            context.debug?.expose('sandbox', undefined);
+            context.debug?.expose('sim', undefined);
+          };
+        }
+      },
+      /** Removes the sandbox controls before the Inspector and session are disposed. */
+      dispose: () => {
+        releaseSandbox?.();
+        dispose();
+      },
       frame,
       /** Compiles the match's pipelines before its first visible frame. */
       warmUp: (signal) =>
@@ -1229,7 +1284,14 @@ export const matchSceneOf = (
   planAssets: planMatchAssets,
   /** The scene's own `resolve`, with the page's transport plan as its capability. */
   resolve: (context, input) =>
-    resolveMatch({ ...context, planTransport: planMatchTransport }, input)
+    resolveMatch(
+      {
+        ...context,
+        planTransport: planMatchTransport,
+        sandboxEnabled: DEBUG_BUILD
+      },
+      input
+    )
 });
 
 /**

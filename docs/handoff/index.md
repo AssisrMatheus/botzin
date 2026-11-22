@@ -14,3 +14,5 @@ Latest: [playable bot roster](2026-11-21-playable-bot-presentation.md); before i
 [Robot selection inputs](2026-11-21-robot-selection-inputs.md) records the Tab, tray and camera target integration.
 
 [Match keyboard](2026-11-21-match-keyboard.md) records the original action maps, browser bindings and validation.
+
+[Sandbox match controls](2026-11-21-sandbox-controls.md) covers local operator controls and the session boundary.

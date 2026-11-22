@@ -69,6 +69,22 @@ validation scene instead of the match (`scenes/match/validation/`, a dynamic imp
 match's composition over its own modules): [`validation.md`](validation.md#routing). `resolve` narrows the request
 like every debug switch.
 
+## Sandbox controls
+
+Start a local sandbox with `?match&type=sandbox&debug&inspector`. The Inspector groups actions by roster, supplies
+and turns. Choose the team and shape to add a bot, or select a living team member to kill. Supplies grant a weapon to
+a bot or spawn a field item near it. Turn controls select a player for one turn or repeatedly until the loop is
+cleared. The same actions are available through `window.botzin.sandbox`.
+
+`sandbox.state()` lists the loaded bot definitions, weapons, care packages, players and living bots. A command
+returns `queued` until the next simulation tick. Read `sandbox.state().status` or the Inspector status for the
+result. Forcing a turn clears a previous loop. **Resume rotation** lets the current player finish their turn
+before the usual rotation continues.
+
+The launcher accepts the sandbox type only for a local match in a development or debug build. The simulation checks
+the type fixed at session creation before accepting a debug command. Network sessions and ranked validation reject
+sandbox setups. Scene disposal releases the controls and a match restart starts with the original setup.
+
 ## Recording and demo playback
 
 The shared keyboard profile defaults to F3 to start recording and F4 to save on key down in an active local or
@@ -466,6 +482,9 @@ unchanged) from the match's pieces; it decides no rule. It also builds the `grap
 ADR 0050) over the world's settings.
 
 ## Covers
+
+- `apps/game/src/debug/sandbox-controls.ts` the local sandbox's Inspector groups and console commands
+- `packages/sim/src/debug_commands.rs` the sandbox command effects
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds

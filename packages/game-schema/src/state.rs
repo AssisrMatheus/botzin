@@ -95,6 +95,9 @@ pub struct MatchState {
     /// hashed, so the state and its hash are the ported rules' own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scenario_wind: Option<WindHold>,
+    /// Sandbox client selected on subsequent turns. Ordinary matches omit this field from their state hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_turn_client: Option<u8>,
 }
 
 /// A scenario's wind (T-164): not a rule of the original. From turn `from_turn` on (`0`: from the match start) the wind
@@ -745,7 +748,8 @@ state_clone!(MatchState {
         winner_team,
         wind,
         next_entity_id,
-        scenario_wind
+        scenario_wind,
+        loop_turn_client
     ],
     clone: [
         content_version,

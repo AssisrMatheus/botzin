@@ -156,6 +156,7 @@ export const matchParamsFromUrl = ({
     ...(import.meta.env.MODE !== 'production' && query.has('warmupmetrics')
       ? { warmUpMetrics: true }
       : {}),
+    ...(query.get('type') === 'sandbox' ? { type: 'sandbox' as const } : {}),
     debug: debugOf(query),
     ...(query.has('demo') ? { demo: query.get('demo') ?? '' } : {}),
     map: parseMapId(query.get('map')),

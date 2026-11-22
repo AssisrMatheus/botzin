@@ -13,6 +13,13 @@ import {
 /** One confirmed tick's state hash, as 16 lower-case hex digits. */
 export type ConfirmedHash = { readonly hash: string; readonly tick: number };
 
+/** The outcome of the latest sandbox command processed by a simulation tick. */
+export type DebugOutcome = {
+  readonly applied: boolean;
+  readonly message: string;
+  readonly sequence: number;
+};
+
 /** What a rollback session reports about itself. `desyncTick` is 0 while the peers agree on every checkpoint. */
 export type NetStats = {
   readonly confirmedTick: number;
@@ -717,7 +724,40 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       }
     };
 
-    return { ...common(handle), debug, step, stepEncoded };
+    let latest: DebugOutcome | null = null;
+    /** Reads the sandbox's completed command count, decoding a refusal only when the count changes. */
+    const debugOutcome = (): DebugOutcome | null => {
+      const sequence = must('botzin_sim_debug_outcome', handle, 0);
+      if (sequence === 0 || sequence === latest?.sequence) {
+        return latest;
+      }
+      const length = must('botzin_sim_debug_outcome', handle, 2);
+      latest = {
+        applied: length === 0,
+        message:
+          length === 0
+            ? 'Applied'
+            : new TextDecoder().decode(
+                new Uint8Array(
+                  memory.buffer,
+                  must('botzin_sim_debug_outcome', handle, 1),
+                  length
+                )
+              ),
+        sequence
+      };
+      return latest;
+    };
+
+    return {
+      ...common(handle),
+      debug,
+      ...(isWasmFunction(exports.botzin_sim_debug_outcome)
+        ? { debugOutcome }
+        : {}),
+      step,
+      stepEncoded
+    };
   };
 
   /** Reads `count` `u32` words the module wrote (`botzin_net_stats` or `botzin_net_hashes`), as a copy. */

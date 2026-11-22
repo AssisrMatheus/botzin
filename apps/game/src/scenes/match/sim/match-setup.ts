@@ -27,6 +27,8 @@ export type MatchSetup = {
     readonly turnTimeMs: number;
     readonly windEnabled: boolean;
   };
+  /** Only a sandbox startup grants the local session its simulation commands. */
+  readonly type?: 'sandbox';
 };
 
 /** The client ids of a setup, in connection order. */

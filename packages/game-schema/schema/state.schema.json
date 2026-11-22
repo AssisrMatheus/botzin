@@ -35,6 +35,13 @@
       "description": "Limits computed at mission load.",
       "$ref": "#/$defs/MatchLimits"
     },
+    "loopTurnClient": {
+      "description": "Sandbox client selected on subsequent turns. Ordinary matches omit this field from their state hash.",
+      "type": ["integer", "null"],
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
     "mapId": {
       "description": "Map key in `ContentPack.maps`.",
       "type": "string"

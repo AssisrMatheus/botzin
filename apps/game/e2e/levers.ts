@@ -27,6 +27,7 @@ const PANEL_SETTLE_MS = 3000;
 export const LEVER_STRINGS = [
   'botzin-levers-registry',
   'botzin-dev-inspector',
+  'botzin-sandbox-controls',
   'threejs-inspector',
   'window.botzin',
   'botzin.levers',
@@ -120,6 +121,11 @@ export const leverBundleChecks = (): LeverCheck[] => {
       detail: `${String(debug.built)} debug files, registry marker in ${String(control.length)}`,
       name: 'positive control: the debug build holds the registry marker',
       ok: debug.built > 0 && control.length > 0
+    },
+    {
+      detail: 'Sandbox operator panel in the debug bundle',
+      name: 'positive control: the debug build contains the sandbox controls',
+      ok: debug.hits.some((hit) => hit.endsWith('botzin-sandbox-controls'))
     },
     {
       detail: `${String(debug.built)} debug files, decal command marker in ${String(decalControl.length)}`,

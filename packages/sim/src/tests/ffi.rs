@@ -62,6 +62,19 @@ impl Drive {
         }
     }
 
+    /// A fresh local sandbox drive for the debug commands.
+    fn sandbox() -> Self {
+        let setup = SETUP.replacen('{', r#"{"type":"sandbox","#, 1);
+        let created = Session::create(CONTENT.as_bytes(), &flat_terrain(), setup.as_bytes());
+
+        assert_eq!(created.error(), 0);
+        Self {
+            session: created,
+            index: ContentIndex::from_content_json(CONTENT).unwrap(),
+            last: None,
+        }
+    }
+
     /// Writes and decodes the snapshot of the current tick.
     fn snapshot(&mut self, alpha: f32) -> RenderSnapshot {
         assert_eq!(self.session.snapshot(alpha), 0);
@@ -619,7 +632,7 @@ fn debug_commands_place_spawn_and_kill_through_the_rules() {
     use botzin_game_schema::snapshot::GameEvent;
     use botzin_game_schema::state::Life;
 
-    let mut drive = Drive::new();
+    let mut drive = Drive::sandbox();
     let first = drive.session.state().unwrap().tick;
 
     run(&mut drive, 3);
@@ -728,9 +741,18 @@ fn debug_commands_place_spawn_and_kill_through_the_rules() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// T-183: equal command logs give equal hashes (INV-NET-002 for a local debug match), a command that does not parse is
 /// refused with code 6, and a command naming a missing bot changes nothing.
+#[expect(
+    unsafe_code,
+    reason = "exercises the command outcome pointer and byte count at the C boundary"
+)]
 fn debug_commands_are_deterministic_and_refuse_nonsense() {
-    let mut a = Drive::new();
-    let mut b = Drive::new();
+    /// Reads an outcome field of a live local session.
+    fn outcome(session: &mut Session, field: u32) -> usize {
+        // SAFETY: the session lives for the call.
+        unsafe { crate::ffi::botzin_sim_debug_outcome(core::ptr::from_mut(session).cast(), field) }
+    }
+    let mut a = Drive::sandbox();
+    let mut b = Drive::sandbox();
 
     for drive in [&mut a, &mut b] {
         run(drive, 2);
@@ -748,17 +770,91 @@ fn debug_commands_are_deterministic_and_refuse_nonsense() {
     assert_eq!(a.session.debug_command(b"{\"kind\":\"nope\"}"), 6);
     assert_eq!(a.session.debug_command(b"x"), 6);
 
+    let completed = outcome(&mut a.session, 0);
+    assert!(completed > 0);
+    assert_eq!(outcome(&mut a.session, 2), 0);
+
     // A command naming a missing bot is queued, fails inside the tick's rules without a panic, and the match goes on.
     assert_eq!(
         a.session
             .debug_command(br#"{"kind":"placeBot","botId":999,"position":[0.0,0.0,0.0]}"#),
         0
     );
+    assert_eq!(outcome(&mut a.session, 0), completed);
     a.step(false);
+    assert_eq!(outcome(&mut a.session, 0), completed + 1);
+    let len = outcome(&mut a.session, 2);
+    let ptr = core::ptr::with_exposed_provenance::<u8>(outcome(&mut a.session, 1));
+    // SAFETY: the export returned this UTF-8 buffer of `len` bytes, and the session has not stepped again.
+    let message = unsafe { core::slice::from_raw_parts(ptr, len) };
+    assert!(std::str::from_utf8(message).unwrap().contains("999"));
     assert_eq!(
         a.session.state().unwrap().tick,
         b.session.state().unwrap().tick + 1
     );
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// The sandbox startup guard: a setup without `type` (or `"normal"`) starts a normal match that refuses every
+/// mutating debug command with code 15 before parsing it, leaving the debug log empty and the state hash equal to an
+/// untouched match; only `"type": "sandbox"` accepts them; an unknown type is a setup error (4); and a rollback
+/// session refuses a sandbox setup (16), so no network or ranked path can run one.
+fn debug_commands_need_a_sandbox_session() {
+    let mut normal = Drive::new();
+    let mut untouched = Drive::new();
+    let kill = br#"{"kind":"kill","botId":1,"destroy":true}"#;
+
+    let mut net = Session::create_net(CONTENT.as_bytes(), &flat_terrain(), SETUP.as_bytes(), 0);
+    assert_eq!(net.error(), 0);
+    for command in [
+        r#"{"kind":"addBot","team":1,"botDef":"Bot01Shape"}"#,
+        r#"{"kind":"killBot","team":1,"botId":1}"#,
+        r#"{"kind":"giveWeapon","botId":1,"weapon":"SingleCannon"}"#,
+        r#"{"kind":"forceTurn","clientId":1}"#,
+        r#"{"kind":"loopTurn","clientId":0}"#,
+        r#"{"kind":"placeBot","botId":1,"position":[0,0,0]}"#,
+        r#"{"kind":"spawnItem","item":"BoobyTrap","position":[0,0,0]}"#,
+        r#"{"kind":"kill","botId":1,"destroy":true}"#,
+    ] {
+        assert_eq!(normal.session.debug_command(command.as_bytes()), 15);
+        assert_eq!(net.debug_command(command.as_bytes()), 12);
+    }
+    assert_eq!(
+        normal.session.debug_command(b"x"),
+        15,
+        "guarded before parsing"
+    );
+    run(&mut normal, 3);
+    run(&mut untouched, 3);
+    assert_eq!(normal.session.debug_log(), []);
+    assert_eq!(normal.session.state_hash(), untouched.session.state_hash());
+
+    let explicit = SETUP.replacen('{', r#"{"type":"normal","#, 1);
+    let mut created = Session::create(CONTENT.as_bytes(), &flat_terrain(), explicit.as_bytes());
+
+    assert_eq!(created.error(), 0);
+    assert_eq!(created.debug_command(kill), 15);
+
+    let unknown = SETUP.replacen('{', r#"{"type":"ranked","#, 1);
+
+    assert_eq!(
+        Session::create(CONTENT.as_bytes(), &flat_terrain(), unknown.as_bytes()).error(),
+        4
+    );
+    let sandbox = SETUP.replacen('{', r#"{"type":"sandbox","#, 1);
+    for local in [0, 1] {
+        let hostile = Session::create_net(
+            CONTENT.as_bytes(),
+            &flat_terrain(),
+            sandbox.as_bytes(),
+            local,
+        );
+
+        assert_eq!(hostile.error(), 16);
+        assert!(hostile.net().is_none());
+    }
+    assert_eq!(Session::create(b"x", &[], &[]).debug_command(kill), 9);
 }
 
 #[test]
