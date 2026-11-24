@@ -374,14 +374,26 @@ stopped, ends it. The net session does it this way:
   or replayed later). The rollback session keeps waiting for the lost client's inputs; it is never told the peer left.
 - **Reconnect** (`net/reconnect.ts`). With other team peers still joined, the link stays and the lost seat comes back
   through it (the team link seats a departed slot again). With no peer left, a fresh link (a new transport into the
-  same room) is built after a grace of 2 s, then again after 2, 4, 8 and 15 s, the last window repeating without end.
-  `offline` builds the first fresh link at once; `online` builds one at once and restarts the backoff. The old
-  transport is closed before the new one joins. The client this device plays never changes on a rejoin, and a
-  two-peer link that loses its opponent while the opponent's new connection is already in the room takes that one.
+  same room) is built after a grace of 6 s, then again after 2, 4, 8 and 15 s, the last window repeating without end;
+  every delay but an immediate one is scaled by a random factor in [0.8, 1.2), so two peers do not relink in step. A
+  backoff attempt leaves alone a link that heard its opponent in the last 5 s (`LINK_ALIVE_MS`): the other side is
+  back on it, or the two are exchanging hand-overs. `offline` builds the first fresh link at once and `online` builds
+  one at once and restarts the backoff, both replacing even a link that still seems to work (a connection kept open
+  across the spell brings no join to resume on). The old transport is closed before the new one joins; a close that
+  fails still lets it be built, and a newer attempt or a dispose meanwhile wins. The recovery runs until the hand-overs
+  are exchanged, not only until the join. A page that has not had its first join yet relinks the same way when it
+  loaded a checkpoint (a reload into a running match), when its first connection failed, or when it goes offline; a
+  new match without any of these just waits. The client this device plays never changes on a rejoin. A two-peer link
+  that loses its opponent while the opponent's new connection is already in the room takes that one, and a peer that
+  joins while the opponent has been silent for 4 s (`STALE_OPPONENT_MS`) replaces it (the same player's old
+  connection).
 - **Hand-over** (`packages/sim/src/net/resume.rs`, `net/resume-transfer.ts`). After every join, each side of a
   two-client match sends what it knows of the match's inputs (the confirmed history as change runs, its own inputs
   past the confirmed tick, the other client's gap-free inputs past it) on the reliable channel, in parts of at most
-  128 KiB, and waits for the other's before it advances. Merging one simulates the confirmed ticks the session lacks
+  128 KiB, and waits for the other's before it advances. A part says whether its sender still waits (`w`). A side
+  that waits sends its hand-over again every 3 s (`SYNC_RETRY_MS`); a side that already finished answers a waiting
+  hand-over with its own; a whole hand-over that arrives before this side has a session (its checkpoint still loading)
+  is kept and merged as soon as the exchange starts. A checkpoint that takes more than 3 s to load is not waited for. Merging one simulates the confirmed ticks the session lacks
   straight from their inputs, adds the inputs known past them, re-simulates a speculative tick they change and checks
   the state hash of the author's last confirmed tick. An input is immutable once stamped, so a hand-over that changes
   a held input, or whose hash differs, stops the match like a desync. The match goes on (`match/reconnected`, status

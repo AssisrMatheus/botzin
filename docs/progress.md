@@ -6,7 +6,7 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-24_
 
-T-498 tracks the offline PWA, public CDN release and hosted multiplayer acceptance.
+T-498 delivered the offline PWA and public two-player rooms. WebRTC and encrypted-relay matches passed tab takeover, disconnection and refresh on the staging server. [Hosted play](handoff/2026-11-24-hosted-play.md).
 
 T-491 tracks the original out-of-match interface, optional OpenMASE launch, and two-player browser acceptance. T-492 through T-497 cover the implementation and evidence.
 
@@ -29,15 +29,15 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 | G2 Game modules recovered     | Rules, flight and damage ported bit-exact (T-045, T-047); movement ported (T-049); move delay and jump (T-082) and collision against statics and bots (T-081) settled | T-001, T-002, T-003, T-005, T-006, T-010 |
 | G3 WASM build + bridge        | Local vertical slice runs: Rust sim in WASM drives the app (T-059)                                                                                                    | T-008                                    |
 | G4 Networking                 | Two browsers play one match by URL with rollback (T-066), over P2P or a Rust relay chosen by configuration (T-085)                                                    | T-007, T-016, T-017, T-018, T-019        |
-| G5 Hosting                    | In progress — public browser release, offline play and room services                                                                                                  | T-498                                    |
+| G5 Hosting                    | Public HTTPS staging verified. Cloudflare deployment workflow ready                                                                                                   | T-498                                    |
 
 ## Tasks
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 93    |
+| Open    | 92    |
 | Blocked | 0     |
-| Done    | 350   |
+| Done    | 353   |
 
 ## Queued
 

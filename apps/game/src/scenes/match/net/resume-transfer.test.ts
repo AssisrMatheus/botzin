@@ -30,7 +30,11 @@ describe('the resume hand-over on the wire', () => {
     expect(parts.every((part) => part.length < 256 * 1024)).toBe(true);
     expect(assembler.add(value(parts[0] ?? new Uint8Array()))).toBeUndefined();
     expect(assembler.add(value(parts[1] ?? new Uint8Array()))).toBeUndefined();
-    expect(assembler.add(value(parts[2] ?? new Uint8Array()))).toEqual(bytes);
+    expect(assembler.add(value(parts[2] ?? new Uint8Array()))).toEqual({
+      bytes,
+      id: 4,
+      want: false
+    });
   });
 
   test('an empty hand-over is one part; a newer transfer drops an unfinished one; a part out of order drops it', () => {
@@ -40,7 +44,7 @@ describe('the resume hand-over on the wire', () => {
 
     expect(empty).toHaveLength(1);
     assembler.add(value(old[0] ?? new Uint8Array()));
-    expect(assembler.add(value(empty[0] ?? new Uint8Array()))).toEqual(
+    expect(assembler.add(value(empty[0] ?? new Uint8Array()))?.bytes).toEqual(
       new Uint8Array(0)
     );
     expect(assembler.add(value(old[1] ?? new Uint8Array()))).toBeUndefined();

@@ -1,4 +1,4 @@
-import { encode } from '@botzin/codec/msgpack';
+import { decode, encode } from '@botzin/codec/msgpack';
 import { describe, expect, test } from 'bun:test';
 
 import type { RecordStorage } from '../../../engine/versions/active-match.ts';
@@ -9,15 +9,18 @@ import { ACTIVE_MATCH_KEY } from '../../../engine/versions/active-match.ts';
 import { MAX_FRAME_MS } from '../sim/sim-loop.ts';
 import { SimStepError } from '../sim/sim-wasm.ts';
 import {
+  CHECKPOINT_LOAD_MS,
   CHECKPOINT_MS,
   createMatchNet,
+  LINK_ALIVE_MS,
   type MatchNetDriver,
   type MatchNetLink,
   type MatchNetOptions,
   NET_HUD_MS,
   type NetLinkHandlers,
   type NetUpdate,
-  PUMP_MS
+  PUMP_MS,
+  SYNC_RETRY_MS
 } from './net-session.ts';
 import { RECONNECT_BACKOFF_MS, RECONNECT_GRACE_MS } from './reconnect.ts';
 
@@ -27,6 +30,8 @@ const VERSIONS: Versions = { assets: 'dev', client: 'dev', sim: 'dev' };
 const fixture = (
   options: {
     readonly createSession?: MatchNetOptions['createSession'];
+    /** Closing a link fails. */
+    readonly disposeFails?: boolean;
     readonly driver?: Partial<MatchNetDriver>;
     readonly halted?: boolean;
     /** Runs inside the loop's `advance`, as a sim error or a desync does. */
@@ -35,6 +40,8 @@ const fixture = (
     readonly session?: Partial<NetSession>;
     /** A durable checkpoint store holding these bytes (null: an empty store; absent: no store). */
     readonly stored?: null | Uint8Array;
+    /** The store's load, replacing the stored bytes' (a load that never answers, for one). */
+    readonly storeLoad?: () => Promise<Uint8Array | undefined>;
   } = {}
 ) => {
   const calls: string[] = [];
@@ -49,6 +56,7 @@ const fixture = (
   const network: { offline?: () => void; online?: () => void } = {};
   let seated: readonly (number | undefined)[] = [undefined];
   const reliable: Uint8Array[] = [];
+  const heard: { ms: null | number } = { ms: null };
   const reliableOpen = { value: true };
   const saved: Uint8Array[] = [];
   const store = { cleared: 0 };
@@ -141,7 +149,9 @@ const fixture = (
               store.cleared += 1;
             },
             /** The stored bytes. */
-            load: () => Promise.resolve(options.stored ?? undefined),
+            load:
+              options.storeLoad ??
+              (() => Promise.resolve(options.stored ?? undefined)),
             /** Records a write. */
             save: (bytes: Uint8Array) => {
               saved.push(bytes);
@@ -210,6 +220,8 @@ const fixture = (
       calls.push('publish ' + update.status);
       updates.push(update);
     },
+    /** No jitter: every delay is exact. */
+    random: () => 0.5,
     roomId: options.roomId === undefined ? 'room-1' : options.roomId,
     /** A timer the test fires by hand. */
     schedule: (work, everyMs) => {
@@ -239,7 +251,9 @@ const fixture = (
     dispose: () => {
       linkDisposed += 1;
 
-      return Promise.resolve();
+      return options.disposeFails === true
+        ? Promise.reject(new Error('close failed'))
+        : Promise.resolve();
     },
     /** The seats the link holds. */
     seated: () => seated,
@@ -253,7 +267,9 @@ const fixture = (
       reliable.push(bytes);
 
       return true;
-    }
+    },
+    /** How long ago the opponent was last heard (the test sets it). */
+    sinceLastReceivedMs: () => heard.ms
   } as unknown as MatchNetLink;
   let links = 0;
 
@@ -290,6 +306,7 @@ const fixture = (
     freed: () => freed,
     /** The handlers the link was given. */
     handlers: () => handlers,
+    heard,
     /** How many times the link was closed. */
     linkDisposed: () => linkDisposed,
     /** How many links were built. */
@@ -1332,5 +1349,232 @@ describe('createMatchNet: the resume hand-over', () => {
 
     expect(run.store.cleared).toBe(1);
     expect(run.saved).toHaveLength(3);
+  });
+});
+
+/** The decoded parts the link sent on the reliable channel. */
+const partsOf = (frames: readonly Uint8Array[]) =>
+  frames.map((frame) => {
+    const decoded = decode(frame);
+
+    if (!('ok' in decoded)) throw decoded;
+
+    return decoded.value as { readonly id: number; readonly w: boolean };
+  });
+
+/** A part as the opponent sends it, waiting (`want`) or not. */
+const part = (bytes: Uint8Array, id: number, want: boolean) => ({
+  ...handOver(bytes, id),
+  w: want
+});
+
+// spec: docs/specs/game/scenes/match.md#reconnecting
+describe('createMatchNet: the hand-over exchange never deadlocks', () => {
+  test('a hand-over that arrives while the checkpoint still loads is kept and merged at the join', async () => {
+    const merged: Uint8Array[] = [];
+    const stored = checkpointOf(1);
+    const run = fixture({ session: resumable(merged), stored });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onResume(part(Uint8Array.of(5), 1, true));
+    await settle();
+
+    expect(merged).toEqual([stored, Uint8Array.of(5)]);
+    expect(run.net.isSyncing()).toBe(false);
+  });
+
+  test('a side that waits sends its hand-over again until the other answers', () => {
+    const run = fixture({ session: resumable([]) });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.timers[0]?.work();
+    run.clock.now = SYNC_RETRY_MS - 1;
+    run.timers[0]?.work();
+
+    expect(partsOf(run.reliable).map((sent) => sent.w)).toEqual([true]);
+
+    run.clock.now = SYNC_RETRY_MS;
+    run.timers[0]?.work();
+    run.clock.now = SYNC_RETRY_MS * 2;
+    run.timers[0]?.work();
+
+    expect(partsOf(run.reliable).map((sent) => sent.w)).toEqual([
+      true,
+      true,
+      true
+    ]);
+
+    run.handlers()?.onResume(part(Uint8Array.of(1), 1, false));
+    run.clock.now = SYNC_RETRY_MS * 4;
+    run.timers[0]?.work();
+
+    expect(run.reliable).toHaveLength(3);
+  });
+
+  test('a side that finished answers a waiting hand-over with its own, and ignores one that does not wait', () => {
+    const merged: Uint8Array[] = [];
+    const run = fixture({ session: resumable(merged) });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onResume(part(Uint8Array.of(1), 1, true));
+    run.handlers()?.onResume(part(Uint8Array.of(2), 2, true));
+    run.handlers()?.onResume(part(Uint8Array.of(3), 3, false));
+
+    expect(merged).toEqual([Uint8Array.of(1)]);
+    expect(partsOf(run.reliable).map((sent) => sent.w)).toEqual([true, false]);
+  });
+
+  test('the recovery runs until the hand-overs are exchanged, and never replaces a link that hears the opponent', async () => {
+    const run = fixture({ session: resumable([]) });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onResume(part(Uint8Array.of(1), 1, false));
+    run.handlers()?.onLeave();
+    run.handlers()?.onJoin(JOIN);
+
+    expect(run.net.isSyncing()).toBe(true);
+    expect(run.oneShots.some((timer) => !timer.cancelled)).toBe(true);
+
+    run.heard.ms = 100;
+    run.fire();
+    await settle();
+
+    expect(run.links()).toBe(1);
+
+    run.heard.ms = LINK_ALIVE_MS;
+    run.fire();
+    await settle();
+
+    expect(run.links()).toBe(2);
+
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onResume(part(Uint8Array.of(2), 9, false));
+
+    expect(run.net.state().net).toBe('playing');
+    expect(run.oneShots.every((timer) => timer.cancelled)).toBe(true);
+  });
+
+  test('a reloaded page with a checkpoint and no opponent yet keeps relinking until the first join', async () => {
+    const run = fixture({ session: resumable([]), stored: checkpointOf(1) });
+
+    run.connect();
+    await settle();
+    run.fire(RECONNECT_GRACE_MS);
+    await settle();
+
+    expect(run.links()).toBe(2);
+
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onResume(part(Uint8Array.of(1), 1, false));
+
+    expect(run.oneShots.every((timer) => timer.cancelled)).toBe(true);
+  });
+
+  test('a failed first connection or going offline before the first join relinks; a new match without either waits', async () => {
+    const failed = fixture();
+
+    failed.connect();
+    failed.handlers()?.onFailure();
+    failed.fire(RECONNECT_GRACE_MS);
+    await settle();
+
+    expect(failed.links()).toBe(2);
+
+    const offline = fixture();
+
+    offline.connect();
+    offline.network.offline?.();
+    offline.fire(0);
+    await settle();
+
+    expect(offline.links()).toBe(2);
+
+    const fresh = fixture({ stored: null });
+
+    fresh.connect();
+    await settle();
+    fresh.fire();
+    await settle();
+
+    expect(fresh.links()).toBe(1);
+  });
+
+  test('a store that never answers lets the join go on without a checkpoint', async () => {
+    const run = fixture({
+      session: resumable([]),
+      stored: null,
+      /** A load that never answers. */
+      storeLoad: () => new Promise(() => undefined)
+    });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+
+    expect(run.created).toEqual([]);
+
+    run.fire(CHECKPOINT_LOAD_MS);
+    await settle();
+
+    expect(run.created).toEqual([1]);
+  });
+
+  test('two attempts in a row, a close that fails and a dispose meanwhile each build at most the one link they should', async () => {
+    const twice = fixture({ disposeFails: true });
+
+    twice.connect();
+    twice.handlers()?.onJoin(JOIN);
+    twice.network.offline?.();
+    twice.fire(0);
+    twice.network.online?.();
+    await settle();
+
+    expect(twice.links()).toBe(2);
+
+    const disposed = fixture();
+
+    disposed.connect();
+    disposed.handlers()?.onJoin(JOIN);
+    disposed.network.offline?.();
+    disposed.fire(0);
+    disposed.net.dispose();
+    await settle();
+
+    expect(disposed.links()).toBe(1);
+  });
+
+  test('going offline or online replaces a link that still hears the opponent, and the exchange on the new one resumes', async () => {
+    const run = fixture({ session: resumable([]) });
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onResume(part(Uint8Array.of(1), 1, false));
+    run.heard.ms = 10;
+    run.network.offline?.();
+    run.fire(0);
+    await settle();
+
+    expect(run.links()).toBe(2);
+    expect(run.net.state().net).toBe('reconnecting');
+
+    run.network.online?.();
+    await settle();
+
+    expect(run.links()).toBe(3);
+
+    // A backoff attempt on a link that hears the opponent leaves it alone.
+    run.fire();
+    await settle();
+
+    expect(run.links()).toBe(3);
+
+    run.handlers()?.onJoin(JOIN);
+    run.handlers()?.onResume(part(Uint8Array.of(2), 2, false));
+
+    expect(run.net.state().net).toBe('playing');
+    expect(run.oneShots.every((timer) => timer.cancelled)).toBe(true);
   });
 });

@@ -32,8 +32,12 @@ import {
   matchReducer,
   selectHoldsRecord
 } from '../state.ts';
-import { createReconnect, type SetTimer } from './reconnect.ts';
-import { createResumeAssembler, resumeParts } from './resume-transfer.ts';
+import { createReconnect, type SetTimer, timeoutTimer } from './reconnect.ts';
+import {
+  createResumeAssembler,
+  type ReceivedHandOver,
+  resumeParts
+} from './resume-transfer.ts';
 
 // ADR 0006
 /**
@@ -47,6 +51,21 @@ export const NET_HUD_MS = 250;
 
 /** How often a running match writes its durable checkpoint, in milliseconds (also on every loss and page hide). */
 export const CHECKPOINT_MS = 2000;
+
+/**
+ * How often a side that waits for the other's hand-over sends its own again, in milliseconds: a hand-over lost with a
+ * link that went away, or sent before the other page could read it, is not waited for forever.
+ */
+export const SYNC_RETRY_MS = 3000;
+
+/**
+ * How recently the link must have heard the opponent to count as working, in milliseconds: a working link is never
+ * replaced by a reconnect attempt (the other side is coming back through it, or the two are exchanging hand-overs).
+ */
+export const LINK_ALIVE_MS = 5000;
+
+/** How long the stored checkpoint may take to load before the page goes on without it, in milliseconds. */
+export const CHECKPOINT_LOAD_MS = 3000;
 
 /** The rollback driver the session builds for a joined opponent. */
 export type MatchNetDriver = ReturnType<typeof createNetDriver>;
@@ -91,6 +110,8 @@ export type MatchNetOptions = {
   readonly pageHidden?: (hidden: () => void) => () => void;
   /** Tells the network panel (the bus's `net/update`). */
   readonly publish: (net: NetUpdate) => void;
+  /** A number in [0, 1) for the reconnect jitter (a test seam; `Math.random`). */
+  readonly random?: () => number;
   /** The room's public id, or null for a local match: a local match has no link, no pump and no record. */
   readonly roomId: null | string;
   /** Starts the pump's timer and returns its stop (a test seam; `setInterval`). */
@@ -229,6 +250,7 @@ export const createMatchNet = ({
   now = () => performance.now(),
   pageHidden = windowHidden,
   publish,
+  random = Math.random,
   roomId,
   schedule = intervalSchedule,
   setTimer,
@@ -262,6 +284,12 @@ export const createMatchNet = ({
   /** The checkpoint loaded at `connect`: `undefined` while loading, `null` when there is none. */
   let restored: null | Uint8Array | undefined =
     checkpoints === undefined ? null : undefined;
+  /** The latest whole hand-over of the opponent not merged yet (it arrived before this side could take it). */
+  let inbound: ReceivedHandOver | undefined;
+  /** When this side last sent its hand-over while waiting for the other's. */
+  let lastSyncSend = 0;
+  /** Counts the links built, so a link replaced while it was still closing is not built twice. */
+  let generation = 0;
   /** A first join that arrived while the checkpoint was still loading. */
   let pendingJoin: Parameters<NetLinkHandlers['onJoin']>[0] | undefined;
   let stopHidden: (() => void) | undefined;
@@ -431,6 +459,8 @@ export const createMatchNet = ({
     loop.useNet(created);
     peer = joinedPeer;
     client = seat;
+    // The first join brings every seat: links replaced while the page waited for it left none lost.
+    lost.clear();
 
     const net = createDriver({
       clientId: seat,
@@ -474,7 +504,11 @@ export const createMatchNet = ({
       client: seat,
       restored: checkpoint !== null
     });
-    beginSync();
+
+    // A page that relinked while it waited for this first join stops once the hand-overs are exchanged.
+    if (!beginSync()) {
+      recovery.stop();
+    }
   };
 
   /** Sends what the reliable channel takes of our hand-over now; the rest waits for the next pump run. */
@@ -527,12 +561,59 @@ export const createMatchNet = ({
     }
 
     syncing = true;
-    transfers += 1;
-    outbox.length = 0;
-    outbox.push(...resumeParts(handOver, transfers));
-    flushOutbox();
+    sendHandOver(handOver, true);
+
+    // The other side's hand-over may already be here: it can be sent before this page had a session to take it.
+    const early = inbound;
+
+    inbound = undefined;
+    if (early !== undefined) {
+      takeHandOver(early);
+    }
 
     return true;
+  }
+
+  /** Queues one hand-over of ours on the reliable channel (`want`: we still wait for theirs). */
+  function sendHandOver(handOver: Uint8Array, want: boolean) {
+    transfers += 1;
+    lastSyncSend = now();
+    outbox.length = 0;
+    outbox.push(...resumeParts(handOver, transfers, want));
+    flushOutbox();
+  }
+
+  /** Merges the opponent's hand-over while this side waits for it, and lets the match go on. */
+  function takeHandOver(received: ReceivedHandOver) {
+    if (session === undefined) {
+      return;
+    }
+
+    const refused = session.mergeResume(received.bytes);
+
+    if (refused !== undefined) {
+      fail(refused);
+      observe();
+
+      return;
+    }
+
+    if (!refreshed()) {
+      return;
+    }
+
+    syncing = false;
+    pumped = false;
+    log.debug('resume hand-over merged', { bytes: received.bytes.length });
+    saveCheckpoint();
+
+    if (lost.size === 0) {
+      recovery.stop();
+
+      if (store.getState().net === 'reconnecting') {
+        dispatch(RECONNECTED);
+      }
+    }
   }
 
   /** Writes the durable checkpoint of a running match. */
@@ -556,35 +637,37 @@ export const createMatchNet = ({
     }
   };
 
-  /** A part of the opponent's hand-over; the whole one is merged, and the match goes on once nothing is lost. */
+  /**
+   * A part of the opponent's hand-over. A whole one is merged while this side waits for it, kept until this side can
+   * take it (no session yet: the checkpoint is still loading), or, when this side already finished and the other still
+   * waits (`want`), answered with ours: neither side waits for a hand-over lost on the way.
+   */
   // spec: docs/specs/game/scenes/match.md#reconnecting
   const resumed = (part: unknown) => {
-    const bytes = assembler.add(part);
+    const received = assembler.add(part);
 
-    if (bytes === undefined || session === undefined || !syncing) {
+    if (received === undefined || disposed) {
       return;
     }
 
-    const refused = session.mergeResume(bytes);
-
-    if (refused !== undefined) {
-      fail(refused);
-      observe();
+    if (session === undefined) {
+      inbound = received;
 
       return;
     }
 
-    if (!refreshed()) {
+    if (syncing) {
+      takeHandOver(received);
+
       return;
     }
 
-    syncing = false;
-    pumped = false;
-    log.debug('resume hand-over merged', { bytes: bytes.length });
-    saveCheckpoint();
+    if (received.want) {
+      const handOver = session.exportResume();
 
-    if (lost.size === 0 && store.getState().net === 'reconnecting') {
-      dispatch(RECONNECTED);
+      if (handOver instanceof Uint8Array && refreshed()) {
+        sendHandOver(handOver, false);
+      }
     }
   };
 
@@ -633,30 +716,50 @@ export const createMatchNet = ({
   };
 
   const recovery = createReconnect({
+    random,
     /** Replaces the link with a fresh one; every seat the old one held counts as lost until the new one joins. */
-    rebuild: () => {
+    rebuild: (force) => {
       if (disposed || relink === undefined) {
         return;
       }
 
       const old = link;
 
+      // A link that hears the opponent works: the other side is back on it, or the two exchange hand-overs. Going
+      // offline or online replaces it anyway: a connection kept open across the spell brings no join to resume on.
+      if (!force && old !== undefined && linkAlive(old)) {
+        return;
+      }
+
       for (const seat of old?.seated() ?? []) {
         lost.add(seat ?? OPPONENT);
       }
 
+      generation += 1;
+
+      const built = generation;
+
       peer = undefined;
       link = undefined;
-      // The old transport is closed before the new one joins the same room (one membership per page).
-      void (old?.dispose() ?? Promise.resolve()).then(() => {
-        if (!disposed && recovery.isActive() && link === undefined) {
-          link = relink?.();
-          log.debug('reconnect attempt', { attempt: recovery.attempts() });
-        }
-      });
+      // The old transport is closed before the new one joins the same room (one membership per page); a newer attempt
+      // or a dispose meanwhile wins, and a close that fails still lets the new link be built.
+      void (old?.dispose() ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() => {
+          if (!disposed && built === generation && link === undefined) {
+            link = relink?.();
+            log.debug('reconnect attempt', { attempt: recovery.attempts() });
+          }
+        });
     },
     ...(setTimer === undefined ? {} : { setTimer })
   });
+
+  /** Whether a link has a seated opponent it heard from recently. */
+  const linkAlive = (candidate: MatchNetLink) =>
+    candidate.seated().length > 0 &&
+    (candidate.sinceLastReceivedMs() ?? Number.POSITIVE_INFINITY) <
+      LINK_ALIVE_MS;
 
   /** A lost seat is back (`slot` undefined: every seat). Once none is missing, the same match resumes. */
   const back = (slot?: number) => {
@@ -667,11 +770,12 @@ export const createMatchNet = ({
     }
 
     if (lost.size === 0 && store.getState().net === 'reconnecting') {
-      recovery.stop();
       log.debug('reconnected');
 
-      // The two sides exchange their hand-overs first; the match goes on once the other's is merged.
+      // The two sides exchange their hand-overs first; the match goes on once the other's is merged. The recovery
+      // keeps running until then: if this link dies before the exchange, a fresh one follows.
       if (!beginSync()) {
+        recovery.stop();
         dispatch(RECONNECTED);
       }
     }
@@ -712,11 +816,15 @@ export const createMatchNet = ({
   const offline = () => {
     const state = store.getState();
 
-    if (
-      session === undefined ||
-      state.net !== 'playing' ||
-      state.phase !== 'playing'
-    ) {
+    // A page still waiting for its first join (a reload, a new tab) relinks too.
+    if (session === undefined) {
+      if (state.net === 'waiting' || state.net === 'failed')
+        recovery.lost('now');
+
+      return;
+    }
+
+    if (state.net !== 'playing' || state.phase !== 'playing') {
       return;
     }
 
@@ -739,6 +847,20 @@ export const createMatchNet = ({
     cells[LAST_PUMP] = nowMs;
     pumped = true;
     flushOutbox();
+
+    // Waiting for the other's hand-over: ours again, now and then, in case it was lost or came too early.
+    if (
+      syncing &&
+      session !== undefined &&
+      link !== undefined &&
+      nowMs - lastSyncSend >= SYNC_RETRY_MS
+    ) {
+      const handOver = session.exportResume();
+
+      if (handOver instanceof Uint8Array) {
+        sendHandOver(handOver, true);
+      }
+    }
 
     // A lost link pauses the match: the time passes, nothing is simulated or replayed later.
     if (
@@ -798,6 +920,9 @@ export const createMatchNet = ({
       /** Publishes an unsuccessful connection attempt while still waiting for an opponent. */
       onFailure: () => {
         dispatch(CONNECTION_FAILED);
+
+        // No match yet and the first connection failed: keep trying fresh links instead of waiting on this one.
+        if (session === undefined) recovery.lost('relink');
       },
       onJoin: joined,
       onLeave: left,
@@ -808,6 +933,7 @@ export const createMatchNet = ({
     /** Builds a fresh link around the handlers; a fresh link starts a fresh transfer. */
     relink = () => {
       assembler.reset();
+      inbound = undefined;
       outbox.length = 0;
 
       return makeLink(handlers);
@@ -818,17 +944,42 @@ export const createMatchNet = ({
     stopHidden = pageHidden(saveCheckpoint);
 
     if (checkpoints !== undefined) {
-      void checkpoints
-        .load()
-        .catch(() => undefined)
-        .then((bytes) => {
-          restored = bytes ?? null;
+      const timer = setTimer ?? timeoutTimer;
+      // A store that never answers (a blocked database) must not hold the match: past the limit the page goes on
+      // without a checkpoint, and the other side's hand-over restores it.
+      let cancelTimeout: (() => void) | undefined;
+      const timedOut = new Promise<undefined>((resolve) => {
+        cancelTimeout = timer(() => {
+          resolve(undefined);
+        }, CHECKPOINT_LOAD_MS);
+      });
 
-          const join = pendingJoin;
+      void Promise.race([
+        checkpoints.load().catch(() => undefined),
+        timedOut
+      ]).then((bytes) => {
+        cancelTimeout?.();
 
-          pendingJoin = undefined;
-          if (join !== undefined && !disposed) joined(join);
-        });
+        if (restored !== undefined) {
+          return;
+        }
+
+        restored = bytes ?? null;
+
+        const join = pendingJoin;
+
+        pendingJoin = undefined;
+        if (disposed) {
+          return;
+        }
+
+        if (join !== undefined) {
+          joined(join);
+        } else if (restored !== null && session === undefined) {
+          // A page that reloaded into a running match keeps relinking until the other side is found.
+          recovery.lost('relink');
+        }
+      });
     }
     publishStats(store.getState().net);
   };

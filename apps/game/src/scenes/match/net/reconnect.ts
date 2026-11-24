@@ -4,8 +4,13 @@
 // attempt does is the caller's, and no game rule is here (INV-STRUCTURE-005).
 
 // spec: docs/specs/game/scenes/match.md#reconnecting
-/** How long a lost link is given to come back by itself before the first fresh link, in milliseconds. */
-export const RECONNECT_GRACE_MS = 2000;
+/**
+ * How long a lost link is given to come back by itself before the first fresh link, in milliseconds. The side that
+ * still has a working transport usually only waits: the side that lost its network relinks at once (`offline`,
+ * `online`), and a reloaded page joins the same room. Rebuilding a working transport early would drop the peer that
+ * is just coming back, so the wait is long enough for a page to reload.
+ */
+export const RECONNECT_GRACE_MS = 6000;
 
 /** How long each fresh link is given before the next one, in milliseconds; the last value repeats. */
 export const RECONNECT_BACKOFF_MS: readonly number[] = [
@@ -15,8 +20,12 @@ export const RECONNECT_BACKOFF_MS: readonly number[] = [
 /** Starts a one-shot timer and returns its cancel (a test seam; `setTimeout`). */
 export type SetTimer = (work: () => void, afterMs: number) => () => void;
 
+/** Scales a delay by a random factor in [0.8, 1.2), so two peers that lost each other at once do not relink in step. */
+export const jittered = (afterMs: number, random: () => number) =>
+  Math.round(afterMs * (0.8 + 0.4 * random()));
+
 /** The default timer: `setTimeout`. */
-const timeoutTimer: SetTimer = (work, afterMs) => {
+export const timeoutTimer: SetTimer = (work, afterMs) => {
   const timer = setTimeout(work, afterMs);
 
   return () => {
@@ -30,10 +39,17 @@ const timeoutTimer: SetTimer = (work, afterMs) => {
  * managed match is never forfeited by a time limit). Nothing runs until `lost`.
  */
 export const createReconnect = ({
+  random = Math.random,
   rebuild,
   setTimer = timeoutTimer
 }: {
-  readonly rebuild: () => void;
+  /** A number in [0, 1) for the jitter (a test seam; `Math.random`); 0.5 keeps every delay exact. */
+  readonly random?: () => number;
+  /**
+   * Replaces the link. `force`: the device's network went away or came back, so the link is replaced even if it still
+   * seems to work (a connection the browser kept open across an offline spell has no join to come back with).
+   */
+  readonly rebuild: (force: boolean) => void;
   readonly setTimer?: SetTimer;
 }) => {
   let active = false;
@@ -42,14 +58,19 @@ export const createReconnect = ({
   let attempts = 0;
   let cancelAttempt: (() => void) | undefined;
 
-  /** Arms the next attempt after `afterMs`. */
-  const arm = (afterMs: number) => {
+  /** Arms the next attempt after `afterMs`; `force` replaces even a link that seems to work. */
+  const arm = (afterMs: number, force = false) => {
     cancelAttempt?.();
-    cancelAttempt = setTimer(attempt, afterMs);
+    cancelAttempt = setTimer(
+      () => {
+        attempt(force);
+      },
+      afterMs === 0 ? 0 : jittered(afterMs, random)
+    );
   };
 
   /** Replaces the link, then gives the fresh one its window before the next. */
-  function attempt() {
+  function attempt(force: boolean) {
     cancelAttempt = undefined;
 
     if (!active) {
@@ -60,7 +81,7 @@ export const createReconnect = ({
       RECONNECT_BACKOFF_MS[Math.min(attempts, RECONNECT_BACKOFF_MS.length - 1)];
 
     attempts += 1;
-    rebuild();
+    rebuild(force);
     arm(window ?? RECONNECT_GRACE_MS);
   }
 
@@ -78,7 +99,7 @@ export const createReconnect = ({
 
     if (mode === 'now') {
       relinking = true;
-      arm(0);
+      arm(0, true);
     } else if (mode === 'relink' && !relinking) {
       relinking = true;
       arm(RECONNECT_GRACE_MS);
@@ -94,7 +115,7 @@ export const createReconnect = ({
     attempts = 0;
     cancelAttempt?.();
     cancelAttempt = undefined;
-    attempt();
+    attempt(true);
   };
 
   /** The peer is back, or the match ended: cancels every timer. */

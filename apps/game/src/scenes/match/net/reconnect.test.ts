@@ -15,9 +15,11 @@ const fixture = () => {
     [];
   const calls: string[] = [];
   const reconnect = createReconnect({
+    /** No jitter: every delay is exact. */
+    random: () => 0.5,
     /** Records a rebuild. */
-    rebuild: () => {
-      calls.push('rebuild');
+    rebuild: (force) => {
+      calls.push(force ? 'rebuild!' : 'rebuild');
     },
     /** A timer the test fires. */
     setTimer: (work, afterMs) => {
@@ -94,7 +96,8 @@ describe('createReconnect', () => {
     run.fire(FIRST);
     run.reconnect.online();
 
-    expect(run.calls).toEqual(['rebuild', 'rebuild', 'rebuild']);
+    // Going offline and coming online force the replacement; a backoff attempt does not.
+    expect(run.calls).toEqual(['rebuild!', 'rebuild', 'rebuild!']);
     expect(run.reconnect.attempts()).toBe(1);
     expect(run.pending()).toContain(FIRST);
   });

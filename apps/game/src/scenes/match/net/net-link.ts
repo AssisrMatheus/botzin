@@ -13,6 +13,13 @@ const log = createLogger().scope('net');
 const MATCH_PEERS = 1;
 
 /**
+ * How long an opponent may stay silent before a newly joined peer replaces it, in milliseconds: a running match hears
+ * its opponent every few milliseconds (the rollback heartbeat), and a waiting one at least every few seconds (the
+ * hand-over retries).
+ */
+export const STALE_OPPONENT_MS = 4000;
+
+/**
  * Connects a transport to a rollback match. The peer with the lower transport id plays client 0, the other client 1,
  * which both sides compute from the two ids alone, so no message is needed to agree. `lagMs` delays every received
  * frame (a test knob that makes rollbacks happen on a fast link, never a game setting).
@@ -99,7 +106,24 @@ export const createNetLink = ({
       return;
     }
 
-    if (opponent !== undefined || transport.peers().length > MATCH_PEERS) {
+    if (opponent !== undefined) {
+      // A silent opponent while a new peer joins is the same player's old connection (a reloaded page, a new tab):
+      // the new one is the opponent now. A live opponent keeps its place, and the extra peer is ignored.
+      if (
+        now() - (lastReceivedAt ?? Number.NEGATIVE_INFINITY) <
+        STALE_OPPONENT_MS
+      ) {
+        log.warn('a third peer joined the room; it is ignored');
+
+        return;
+      }
+
+      opponent = undefined;
+      lastReceivedAt = undefined;
+      onLeave();
+    } else if (
+      transport.peers().filter((other) => other !== peer).length >= MATCH_PEERS
+    ) {
       log.warn('a third peer joined the room; it is ignored');
 
       return;

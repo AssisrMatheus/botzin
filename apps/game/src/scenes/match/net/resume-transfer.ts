@@ -1,15 +1,30 @@
 // The resume hand-over on the wire (spec: match.md, "Reconnecting"): the module's hand-over bytes split into parts
 // small enough for the reliable channel (`MAX_FRAME_BYTES.reliable`), each a MessagePack frame (INV-NET-004)
-// `{ k: 'resume', id, i, n, b }`, and put back together in order on the other side. The bytes are the module's; this
+// `{ k: 'resume', id, i, n, b, w }`, and put back together in order on the other side. `w` says the sender still
+// waits for the receiver's hand-over, so a receiver that already finished answers with its own. The bytes are the module's; this
 // file never looks inside them (INV-STRUCTURE-005).
 import { encode } from '@botzin/codec/msgpack';
 
 /** The most hand-over bytes one part carries, well under the reliable channel's 256 KiB frame cap. */
 export const RESUME_PART_BYTES = 128 * 1024;
 
-/** Splits one hand-over into its frames; `id` tells transfers apart. An empty hand-over is one empty part. */
+/** A whole hand-over as received: its bytes, its transfer id and whether its sender still waits for ours. */
+export type ReceivedHandOver = {
+  readonly bytes: Uint8Array;
+  readonly id: number;
+  readonly want: boolean;
+};
+
+/**
+ * Splits one hand-over into its frames; `id` tells transfers apart, and `want` says this side still waits for the
+ * other's. An empty hand-over is one empty part.
+ */
 // spec: docs/specs/game/scenes/match.md#reconnecting
-export const resumeParts = (bytes: Uint8Array, id: number): Uint8Array[] => {
+export const resumeParts = (
+  bytes: Uint8Array,
+  id: number,
+  want = false
+): Uint8Array[] => {
   const count = Math.max(1, Math.ceil(bytes.length / RESUME_PART_BYTES));
 
   return Array.from({ length: count }, (_, index) =>
@@ -21,7 +36,8 @@ export const resumeParts = (bytes: Uint8Array, id: number): Uint8Array[] => {
       i: index,
       id,
       k: 'resume',
-      n: count
+      n: count,
+      w: want
     })
   );
 };
@@ -39,6 +55,7 @@ export const createResumeAssembler = () => {
   let id: number | undefined;
   let parts: Uint8Array[] = [];
   let count = 0;
+  let want = false;
 
   /** Forgets the unfinished transfer. */
   const reset = () => {
@@ -48,12 +65,12 @@ export const createResumeAssembler = () => {
   };
 
   /** Takes one decoded part; returns the whole hand-over once its last part arrived. */
-  const add = (part: unknown): Uint8Array | undefined => {
+  const add = (part: unknown): ReceivedHandOver | undefined => {
     if (typeof part !== 'object' || part === null) {
       return undefined;
     }
 
-    const { b, i, id: partId, n } = part as Record<string, unknown>;
+    const { b, i, id: partId, n, w } = part as Record<string, unknown>;
 
     if (
       !(b instanceof Uint8Array) ||
@@ -71,6 +88,7 @@ export const createResumeAssembler = () => {
       reset();
       id = partId;
       count = n;
+      want = w === true;
     }
 
     if (i !== parts.length || n !== count) {
@@ -95,9 +113,11 @@ export const createResumeAssembler = () => {
       offset += piece.length;
     }
 
+    const received = { bytes: whole, id: partId, want };
+
     reset();
 
-    return whole;
+    return received;
   };
 
   return { add, reset };

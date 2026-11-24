@@ -7,3 +7,5 @@ Two independent browser profiles on staging exchanged global lobby chat across c
 Both peers kept their seats and advanced confirmed simulation ticks through a new tab, an interrupted connection, a single refresh and simultaneous refreshes. Escape ended the round for both players. Both rejoined the room, played a second round and left it. The relay delivered an encrypted frame and closed cleanly with Cloudflare's WebSocket close compatibility flag enabled.
 
 The tested deployment uses the Caddy staging origin. The production workflow requires two GitHub environment secrets, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+
+Release `2026-11-24-21.12.6` passed both transports on the public origin. The sandbox's operator-added bot survived the guest's reload. After a staging network interruption, both HTTPS and SSH recovered. Run logs are `recovery-hosted.log` and `latest-relay.log`. The final workspace lint, format, typecheck and test results are in `final-gates.log`.
