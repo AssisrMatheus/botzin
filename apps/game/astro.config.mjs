@@ -27,6 +27,7 @@ const MISSION = `${ROOT}work/assets/data/missions/world_1.ter`;
 // T-224: every mission's `.ter` is served by its stem, whatever the stem (the `MissionList` entries; a file the install
 // does not hold is a 404), not from a list of maps.
 const MISSION_DIR = `${ROOT}work/assets/data/missions`;
+const MAP_PREVIEW_URL = /^\/mission-preview\/(\w+)\.png$/;
 const TERRAIN_FILE_URL = /^\/(\w+)\.ter$/;
 // spec: docs/specs/game/shell.md#simulation-loop
 const SIM_DOCUMENT_URL =
@@ -237,6 +238,7 @@ const devAssets = () => ({
       const { pathname } = new URL(request.url ?? '/', 'http://localhost');
       const texture = TEXTURE_URL.exec(pathname);
       const dataTexture = DATA_TEXTURE_URL.exec(pathname);
+      const preview = MAP_PREVIEW_URL.exec(pathname)?.[1];
       const terrainFile = TERRAIN_FILE_URL.exec(pathname)?.[1];
       const simDocument = SIM_DOCUMENT_URL.exec(pathname);
       const staticModel = STATIC_URL.exec(pathname)?.[1];
@@ -291,6 +293,7 @@ const devAssets = () => ({
       };
       const file =
         files[pathname] ??
+        (preview === undefined ? undefined : `${MISSION_DIR}/${preview}.png`) ??
         (simDocument === null
           ? undefined
           : `${ROOT}work/sim/dev/${simDocument[1]}/${simDocument[2]}`) ??
@@ -632,6 +635,16 @@ export default defineConfig({
     releaseWithoutPublicAssets(releaseBase() !== '/')
   ],
   vite: {
+    // Supply the local directory only to the dev server. A static release requires an explicit endpoint.
+    define:
+      astroCommand() === 'dev'
+        ? {
+            'import.meta.env.PUBLIC_BOTZIN_LOBBY_URL': JSON.stringify(
+              loadEnv('development', APP, 'PUBLIC_').PUBLIC_BOTZIN_LOBBY_URL ||
+                'ws://127.0.0.1:8788'
+            )
+          }
+        : {},
     // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
     // ui-sdk's install step: the app and `@ui-sdk/solid` share one copy of `@ui-sdk/core` in development.
     optimizeDeps: { exclude: ['@ui-sdk/core'] },

@@ -23,3 +23,13 @@ Latest: [classic controls and screen components](2026-11-24-classic-components.m
 [Geometry detail](2026-11-21-geometry-detail.md) records the level-of-detail control for the match.
 
 [Sandbox match controls](2026-11-21-sandbox-controls.md) covers local operator controls and the session boundary.
+
+[Playable bot roster](2026-11-21-playable-bot-presentation.md) records the additional playable bot.
+
+[Lobby networking](2026-11-21-lobby-network.md) records the presence service, party matchmaking and encrypted launch handshake.
+
+[Private lobby assets](2026-11-21-private-lobby-assets.md) records staging and the static-host check.
+
+[Pre-match lobby polish](2026-11-21-lobby-polish.md) records the UI and Storybook checks.
+
+[Pre-match lobby integration](2026-11-21-lobby-integration.md) covers the localized entry and match handoff.

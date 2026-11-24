@@ -25,7 +25,7 @@ export type HudWiringOptions = {
   readonly localClient: () => null | number;
   readonly now: () => number;
   readonly random: () => number;
-  readonly sendReliable: (bytes: Uint8Array) => boolean;
+  readonly sendReliable: (bytes: Uint8Array, slot?: number) => boolean;
   readonly sinceLastReceivedMs: () => null | number;
 };
 
@@ -118,8 +118,8 @@ export const createHudWiring = (options: HudWiringOptions) => {
     onTick,
     readCrosshair,
     /** Supplies receive to the match layer. */
-    receive: (bytes: Uint8Array) => {
-      net?.receive(bytes);
+    receive: (bytes: Uint8Array, slot?: number) => {
+      net?.receive(bytes, slot);
     }
   };
 };

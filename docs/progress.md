@@ -8,6 +8,8 @@ _Last updated: 2026-11-24_
 
 T-491 tracks the original out-of-match interface, optional OpenMASE launch, and two-player browser acceptance. T-492 through T-497 cover the implementation and evidence.
 
+T-486 recovered the ten registered bots and added Bot07 as an owner-requested G1 selection. All eleven models ran in mixed-class matches on the RTX 3070. [Playable bot roster](handoff/2026-11-21-playable-bot-presentation.md).
+
 T-485 completed the match keyboard map, camera and spectator controls, browser demos and shortcut editor. [Keyboard handoff](handoff/2026-11-21-match-keyboard.md).
 
 T-484 completed all 23 registered weapons and four engineering items. Independent validation passed for the normal match client. [Weapon handoff](handoff/2026-11-21-original-weapons.md).
@@ -244,6 +246,8 @@ Earlier: nothing running. Open from the allocation session (T-314 stays open; th
 | T-343 | open (future)               | damage counters, GPU world space, read from the original                                        |
 
 ## Milestones
+
+- 2026-11-21. [Pre-match lobby](tasks/done/T-490-pre-match-lobby.md) shipped on the integration branch. Independent clients reached public and private matches in all three team sizes.
 
 - [x] Initial binary and asset survey (`research/binary-survey.md`)
 - [x] Monorepo, lint and docs set up

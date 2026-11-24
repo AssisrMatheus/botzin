@@ -41,6 +41,14 @@ how an effect looks and moves once started; the scene decides when one starts.
   the pool (`projectileHandles`), not per shot: the driver's `place` calls `place` every frame, and with a new object
   per shot a collection threw `place`'s optimised code away, so the next shot ran it in Sparkplug (T-419).
 
+### Bot destruction and footfalls
+
+On a destroyed player the match resolves the explosion and optional debris shape from its loaded definition.
+Each rigid piece of a G2 debris shape has its own lifetime and bounce count. On its final bounce it settles flat
+and fades during its last second. Restart releases the pieces. Footsteps and water spray read triggers from
+the selected body animation, and water coverage uses the loaded player bounding-box height.
+[Original effects](../../../research/death-effects.md).
+
 ## The trigger queue, drained once per frame
 
 The **effect trigger queue** is a different thing from the reducer's effect queue ([state.md](state.md#effects)): it
@@ -88,6 +96,8 @@ Shake is an effect that writes an offset the camera rig adds after its own updat
 kit owns only its offset.
 
 ## Covers
+
+- `apps/game/src/render-kit/effects/shape-debris.ts` splits the selected debris model into independently moving pieces (T-486).
 
 - `apps/game/src/render-kit/effects/` the effect mechanics: the smoke trail and the translucent order (T-389); the particle layer, debris, splash, camera shake, blow-up, decal queue and decals, footprints, water volume, effect shapes and clips, `hypot`, `random` and `effect-blocks` (T-386)
 - `apps/game/src/render-kit/interpolation.ts` `lerp`, `blendPose` and `toScene`, the frame's blend of two states (moved from `match/` by T-386, owner Q9)

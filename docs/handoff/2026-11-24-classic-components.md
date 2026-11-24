@@ -17,3 +17,5 @@ The top-bar nickname opens the compact, bilingual nickname editor. While in a ro
 The nickname editor uses the original Add Buddy frame dimensions, title font and single nickname field. Its two action captions use the shared fitted label so Portuguese Cancelar fits the original button slot. The seven Storybook examples cover both languages, long names, saving and validation feedback.
 
 The menu's recent news panel and the match HUD share a page-local MOTD. Both start empty.
+
+Both localized pages open the classic menu. The earlier party lobby components remain available in Storybook. The running game retains the modern rendering pipeline and the shared Solid/ui-sdk presentation architecture.

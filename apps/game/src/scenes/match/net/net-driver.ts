@@ -24,6 +24,7 @@ export const createNetDriver = ({
   keys,
   now,
   onTick,
+  peers = [undefined],
   send,
   session
 }: {
@@ -33,8 +34,10 @@ export const createNetDriver = ({
   readonly now: () => number;
   /** Called after every simulated tick, and after a received message that changed what the HUD shows. */
   readonly onTick: (report: TickReport) => void;
+  /** The remote roster slots; an implicit peer preserves the direct two-player room API. */
+  readonly peers?: readonly (number | undefined)[];
   /** Sends one message to the other peer (the unreliable channel); the module has already encoded it. */
-  readonly send: (bytes: Uint8Array) => void;
+  readonly send: (bytes: Uint8Array, slot?: number) => void;
   readonly session: NetSession;
 }) => {
   const loop = createFixedLoop(session.tickMs);
@@ -85,14 +88,11 @@ export const createNetDriver = ({
 
   /** Sends the message the module has ready, if any (every step, every received message, and a heartbeat). */
   const flush = () => {
-    const message = session.outgoing(now());
-
-    if (message instanceof Error) {
-      return message;
-    }
-
-    if (message !== undefined) {
-      send(message);
+    const time = now();
+    for (const slot of peers) {
+      const message = session.outgoing(time, slot);
+      if (message instanceof Error) return message;
+      if (message !== undefined) send(message, slot);
     }
   };
 
@@ -167,8 +167,8 @@ export const createNetDriver = ({
    * Hands over one message from the other peer. A rollback it causes changes the latest state, so the snapshot and the
    * HUD are refreshed. A message the module drops as damaged is returned (and logged by the caller) but is not fatal.
    */
-  const receive = (bytes: Uint8Array) => {
-    const failure = session.receive(now(), bytes);
+  const receive = (bytes: Uint8Array, slot?: number) => {
+    const failure = session.receive(now(), bytes, slot);
 
     if (failure !== undefined) {
       if (failure.reason !== MESSAGE_REJECTED) {

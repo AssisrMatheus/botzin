@@ -15,6 +15,7 @@ import {
   devicePreferences,
   writePreferences
 } from '../../engine/device-preferences.ts';
+import { readPlayerSettings } from '../../engine/player-settings.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { createMatchAudio, soundOf } from './audio.ts';
@@ -625,6 +626,52 @@ describe('createMatchAudio', () => {
     expect(fetched).toContain('/s/bgm/world_1.ogg');
     expect(music).toHaveLength(1);
     expect(music[0]).toMatchObject({ at: 10 + 2.5, loop: true });
+  });
+
+  // spec: docs/specs/game/engine/audio.md#player-volumes
+  test('applies each match’s master and channel volumes to music, emitters and sim cues', async () => {
+    const settings = readPlayerSettings();
+    const options = {
+      ...WORLD_1,
+      /** Keeps the music start distinguishable from the immediate ambient loop. */
+      now: () => 0
+    };
+    const quiet = setup({
+      ...options,
+      settings: { ...settings, masterVolume: 50, musicVolume: 40, sfxVolume: 0 }
+    });
+    const audible = setup({
+      ...options,
+      settings: {
+        ...settings,
+        masterVolume: 50,
+        musicVolume: 0,
+        sfxVolume: 100
+      }
+    });
+
+    for (const { audio, settle, target } of [quiet, audible]) {
+      target.dispatchEvent(new Event('keydown'));
+      audio.handleTick(
+        report([{ kind: 'clockWarning' }], 1, [bot(1, [0, 0, 0])])
+      );
+      await settle();
+    }
+
+    /** Finds a looping 2D voice by its start time. */
+    const gainOfLoop = (match: typeof quiet, at: number) =>
+      match.fake.started.find(
+        (voice) => voice.loop && voice.panner === undefined && voice.at === at
+      )?.gain;
+
+    expect(gainOfLoop(quiet, 13)).toBeCloseTo(0.2);
+    expect(gainOfLoop(audible, 13)).toBe(0);
+    expect(gainOfLoop(quiet, 10)).toBe(0);
+    expect(gainOfLoop(audible, 10)).toBeCloseTo(0.025);
+    expect(quiet.fake.started.find(({ loop }) => !loop)?.gain).toBe(0);
+    expect(
+      audible.fake.started.find(({ loop }) => !loop)?.gain
+    ).toBeGreaterThan(0);
   });
 });
 

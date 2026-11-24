@@ -88,7 +88,7 @@ container.
   is `src/stories/ui/<path>/<Name>.stories.tsx` (`gauge/Gauge.tsx` → `ui/gauge/Gauge.stories.tsx`). A file that exports
   several components has one story file; the others are `subcomponents`.
 - **Title.** `<Group>/<Component>`: `Blocks` for the design system's shared blocks, `HUD` for the match HUD elements
-  (T-413), `Examples` for examples. The last segment is the meta's component and the file name.
+  (T-413), `Lobby` for the pre-match lobby UI ([`pre-match.md`](pre-match.md)), `Examples` for examples. The last segment is the meta's component and the file name.
 - **Shape.** CSF Next: `import preview from '#storybook/preview'` (the app's subpath import),
   `const meta = preview.meta({ component, args, argTypes, render, title })`, `export const <State> = meta.story({…})`.
   The meta has a JSX `render` (the manifest reads the component's props from it). Args drive every variant, with

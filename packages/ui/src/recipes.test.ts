@@ -35,6 +35,15 @@ import { iconRecipe } from './icon/icon.recipe.ts';
 import { SEMANTIC_CSS, SYNTHETIC_CSS } from './lib/theme-source.ts';
 import { TYPOGRAPHY_ROLES } from './lib/typography.ts';
 import { GAME_PRESETS } from './lib/variants.ts';
+import { lobbyCustomizationDialogRecipe } from './lobby/customization-dialog/customization-dialog.recipe.ts';
+import { lobbyInviteBannerRecipe } from './lobby/invite-banner/invite-banner.recipe.ts';
+import { lobbyInviteDialogRecipe } from './lobby/invite-dialog/invite-dialog.recipe.ts';
+import { lobbyModeDialogRecipe } from './lobby/mode-dialog/mode-dialog.recipe.ts';
+import { lobbyMotdCardRecipe } from './lobby/motd-card/motd-card.recipe.ts';
+import { lobbyOverlayRecipe } from './lobby/overlay/overlay.recipe.ts';
+import { lobbyPlayDockRecipe } from './lobby/play-dock/play-dock.recipe.ts';
+import { lobbyProfileBannerRecipe } from './lobby/profile-banner/profile-banner.recipe.ts';
+import { lobbySettingsDrawerRecipe } from './lobby/settings-drawer/settings-drawer.recipe.ts';
 import { menuPart } from './menu/menu.recipe.ts';
 import { panelRecipe } from './panel/panel.recipe.ts';
 import { rootRecipe } from './root/root.recipe.ts';
@@ -74,6 +83,15 @@ const RECIPES = {
   icon: iconRecipe,
   inventory: inventoryRecipe,
   inventorySlot: inventorySlotRecipe,
+  lobbyCustomizationDialog: lobbyCustomizationDialogRecipe,
+  lobbyInviteBanner: lobbyInviteBannerRecipe,
+  lobbyInviteDialog: lobbyInviteDialogRecipe,
+  lobbyModeDialog: lobbyModeDialogRecipe,
+  lobbyMotdCard: lobbyMotdCardRecipe,
+  lobbyOverlay: lobbyOverlayRecipe,
+  lobbyPlayDock: lobbyPlayDockRecipe,
+  lobbyProfileBanner: lobbyProfileBannerRecipe,
+  lobbySettingsDrawer: lobbySettingsDrawerRecipe,
   menu: menuPart,
   motdArea: motdAreaRecipe,
   panel: panelRecipe,
@@ -137,7 +155,7 @@ describe('recipes', () => {
       )
     );
     const files = [...new Bun.Glob('**/*.recipe.ts').scanSync(import.meta.dir)];
-    expect(files.length).toBeGreaterThanOrEqual(26);
+    expect(files.length).toBe(41);
     for (const file of files) {
       const source = readFileSync(join(import.meta.dir, file), 'utf8');
       for (const token of tokensOf(source)) {

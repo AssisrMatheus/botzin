@@ -113,6 +113,46 @@
       "import": "./src/icon/index.ts",
       "types": "./src/icon/index.ts"
     },
+    "./lobby": {
+      "import": "./src/lobby/index.ts",
+      "types": "./src/lobby/index.ts"
+    },
+    "./lobby/customization-dialog": {
+      "import": "./src/lobby/customization-dialog/index.ts",
+      "types": "./src/lobby/customization-dialog/index.ts"
+    },
+    "./lobby/invite-banner": {
+      "import": "./src/lobby/invite-banner/index.ts",
+      "types": "./src/lobby/invite-banner/index.ts"
+    },
+    "./lobby/invite-dialog": {
+      "import": "./src/lobby/invite-dialog/index.ts",
+      "types": "./src/lobby/invite-dialog/index.ts"
+    },
+    "./lobby/mode-dialog": {
+      "import": "./src/lobby/mode-dialog/index.ts",
+      "types": "./src/lobby/mode-dialog/index.ts"
+    },
+    "./lobby/motd-card": {
+      "import": "./src/lobby/motd-card/index.ts",
+      "types": "./src/lobby/motd-card/index.ts"
+    },
+    "./lobby/overlay": {
+      "import": "./src/lobby/overlay/index.ts",
+      "types": "./src/lobby/overlay/index.ts"
+    },
+    "./lobby/play-dock": {
+      "import": "./src/lobby/play-dock/index.ts",
+      "types": "./src/lobby/play-dock/index.ts"
+    },
+    "./lobby/profile-banner": {
+      "import": "./src/lobby/profile-banner/index.ts",
+      "types": "./src/lobby/profile-banner/index.ts"
+    },
+    "./lobby/settings-drawer": {
+      "import": "./src/lobby/settings-drawer/index.ts",
+      "types": "./src/lobby/settings-drawer/index.ts"
+    },
     "./locale": {
       "import": "./src/lib/locale.ts",
       "types": "./src/lib/locale.ts"

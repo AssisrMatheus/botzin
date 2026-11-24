@@ -14,3 +14,5 @@ The ten playable entries are registered in `originals/scripts/decompiled/base/ma
 
 - 2026-11-21. All ten compressed models ran in five mixed-class GPU matches. Both G2 shapes broke into their authored pieces and restart released every piece. Independent review caught copied armor heights and two incorrect debris fields. A second review passed both corrections, including 44 focused checks.
 - 2026-11-21. A concurrent logging test enabled the process-wide logger while the rollback test was measuring allocations. Both tests now use the existing diagnostics mutex. All 376 native simulation tests passed, with four ignored. Each wrapper added zero allocations beyond its decoders across 3,000 measured rounds.
+
+- Owner follow-up, 2026-11-21. Bot07 joins the ten shop bots as an additional G1 selection. The imported pack changes only by the new Bot07 definition. Its 27 constructor aliases and lobby root match the assets. An RTX 3070 match loaded two Bot07 and two Bot12 bodies and their distinct model URLs.

@@ -21,7 +21,7 @@ import { parseBotsPerPlayer } from '../scenes/match/sim/bot-count.ts';
 import { parseDifficulty } from '../scenes/match/sim/difficulty.ts';
 import { parseItems } from '../scenes/match/sim/items.ts';
 import { parseMapId } from '../scenes/match/sim/map-param.ts';
-import { isRoster, type RosterEntry } from '../scenes/match/sim/match-setup.ts';
+import { isRoster, type MatchRoster } from '../scenes/match/sim/match-setup.ts';
 
 /** The match's params as the URL gives them: everything but the page's own client and assets versions. */
 export type MatchUrlParams = Omit<MatchParams, 'versions'> & {
@@ -56,8 +56,11 @@ export type PageUrl = {
 /** The seed a match without `?seed=` and `?seed2=` starts from (the local slice's fixed pair, T-059). */
 export const DEFAULT_SEED: readonly [number, number] = [2, 3];
 
-/** Decodes the two ordered public kits and their room nicknames. An invalid roster reaches match validation as an empty list. */
-const rosterOf = (text: string): readonly RosterEntry[] => {
+/** Reads party bot keys or two ordered classic kits with room nicknames. */
+const rosterOf = (text: string): MatchRoster => {
+  if (!text.trimStart().startsWith('['))
+    return text.split(',').map((key) => key.trim());
+
   try {
     const parsed: unknown = JSON.parse(text);
     return isRoster(parsed) ? parsed : [];
@@ -102,20 +105,20 @@ export const parseSkyCloudPreview = (raw: null | string): number => {
 const roomOf = (
   query: URLSearchParams,
   hash: string
-): MatchRoomParams | null =>
-  hash.length > 1 || query.has('host')
+): MatchRoomParams | null => {
+  const slot = query.get('slot');
+  return hash.length > 1 || query.has('host')
     ? {
-        ...(query.get('slot') === '0'
-          ? { slot: 0 as const }
-          : query.get('slot') === '1'
-            ? { slot: 1 as const }
-            : {}),
         fragment: hash,
+        ...(slot === null
+          ? {}
+          : { slot: /^[0-5]$/u.test(slot) ? Number(slot) : Number.NaN }),
         host: query.has('host'),
         // Only an empty `?relay=` leaves the build's choice; blank text is a relay URL the plan then refuses.
         relay: query.get('relay') === '' ? null : query.get('relay')
       }
     : null;
+};
 
 /** `?sink` or `?feature=<name>`: the validation scene the page asks for (T-452), else none. */
 const devSceneOf = (query: URLSearchParams) => {
@@ -162,6 +165,7 @@ export const matchParamsFromUrl = ({
 }: PageUrl): MatchUrlParams => {
   const query = new URLSearchParams(search);
   const difficulty = parseDifficulty(query.get('difficulty'));
+  const roster = query.get('roster');
 
   return {
     // spec: docs/specs/game/engine/shader-warm-up.md#rules
@@ -181,12 +185,10 @@ export const matchParamsFromUrl = ({
         ? { turnTimeMs: Number(query.get('turn')) * 1000 }
         : {}),
       ...(query.has('wind') ? { windEnabled: query.get('wind') !== '0' } : {}),
-      ...(query.has('roster')
-        ? { roster: rosterOf(query.get('roster') ?? '') }
-        : {}),
       botsPerPlayer: parseBotsPerPlayer(query.get('bots')),
       difficulty,
       items: parseItems(query.get('items'), difficulty),
+      ...(roster === null ? {} : { roster: rosterOf(roster) }),
       scenario: present(query.get('scenario')),
       seed: [
         Number(query.get('seed') ?? DEFAULT_SEED[0]),

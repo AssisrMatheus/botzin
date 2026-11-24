@@ -203,6 +203,59 @@ describe('resolveMatch: valid input', () => {
     expect('scenario' in data.setup).toBe(false);
   });
 
+  test('one roster choice equips both clients and two choices equip them separately', async () => {
+    for (const roster of [['Bot07Shape'], ['Bot07Shape', 'Bot12Shape']]) {
+      const data = await resolved(
+        withPart({ setup: { ...PARAMS.setup, roster } })
+      );
+      expect(data.setup.clients.map(({ botDef }) => botDef)).toEqual([
+        'Bot07Shape',
+        roster[1] ?? 'Bot07Shape'
+      ]);
+    }
+  });
+
+  test('a party room assigns all six seats in order and rejects invalid seat assignments', async () => {
+    const roster = [
+      'Bot01Shape',
+      'Bot02Shape',
+      'Bot03Shape',
+      'Bot04Shape',
+      'Bot05Shape',
+      'Bot06Shape'
+    ];
+    const setup = { ...PARAMS.setup, roster };
+    const room = { fragment: '', host: true, relay: null };
+    const data = await resolved(
+      withPart({ room: { ...room, slot: 5 }, setup })
+    );
+
+    expect(data.setup.clients.map(({ botDef }) => botDef)).toEqual(roster);
+    expect(data.setup.clients.map(({ team }) => team)).toEqual([
+      1, 1, 1, 2, 2, 2
+    ]);
+    expect(readMatchParams(withPart({ room, setup }))).toBeInstanceOf(
+      MatchInputError
+    );
+    expect(
+      readMatchParams(withPart({ room: { ...room, slot: 6 }, setup }))
+    ).toBeInstanceOf(MatchInputError);
+  });
+
+  test('refuses an empty, malformed or oversized roster before loading assets', () => {
+    for (const roster of [
+      [],
+      [''],
+      ['../Bot04Shape'],
+      [true],
+      ['a', 'b', 'c']
+    ]) {
+      expect(
+        readMatchParams(withPart({ setup: { ...PARAMS.setup, roster } }))
+      ).toBeInstanceOf(MatchInputError);
+    }
+  });
+
   test('every lobby choice reaches the setup document', async () => {
     const data = await resolved(
       withPart({

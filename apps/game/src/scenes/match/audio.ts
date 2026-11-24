@@ -17,6 +17,7 @@ import type { EntityView, Vec3 } from '@botzin/snapshot/types';
 import { createLogger } from '@botzin/log/logger';
 
 import type { EngineAudio } from '../../engine/audio-context.ts';
+import type { PlayerSettings } from '../../engine/player-settings.ts';
 import type { FetchBytes, Sound } from '../../render-kit/audio/sound-player.ts';
 import type { WaterVolume } from '../../render-kit/effects/water-volume.ts';
 import type { MissionSounds } from './audio/mission-audio.ts';
@@ -29,12 +30,22 @@ import type {
 import type { Description } from './data/audio-table.ts';
 import type { TickReport } from './sim/tick-driver.ts';
 
+import { fileHashesFromIndex } from '../../engine/assets/file-hashes.ts';
 import {
   defaultPreferences,
   devicePreferences,
   watchPreferences
 } from '../../engine/device-preferences.ts';
-import { createSoundPlayer } from '../../render-kit/audio/sound-player.ts';
+import { readSavedPlayerSettings } from '../../engine/player-settings.ts';
+import {
+  ASSETS_BASE,
+  assetsFolderUrl,
+  BUILD_RELEASE
+} from '../../engine/versions/build-versions.ts';
+import {
+  createSoundPlayer,
+  fetchBytes
+} from '../../render-kit/audio/sound-player.ts';
 import { createFootstepTracker } from './audio/footsteps.ts';
 import { moveListener } from './audio/listener.ts';
 import { readMissionSounds } from './audio/mission-audio.ts';
@@ -55,21 +66,78 @@ const log = createLogger().scope('audio');
 /** The dev route of the sounds (`astro.config.mjs`); the whole route exists only in the dev server (INV-ORIGINALS-002). */
 export const SOUND_BASE = '/__dev/sound/';
 
+const PACKED_SOUND_PATH = '/data/sound/';
+const PERCENT = 100;
+
+/** Resolves each requested cue against the build's pinned audio assets, including reused bundles. */
+// spec: docs/specs/game/engine/audio.md#player-volumes
+const packedSounds = (): FetchBytes => {
+  const assets = BUILD_RELEASE.assets;
+  let urls: Promise<ReadonlyMap<string, string>> | undefined;
+
+  /** Reads the index and turns bundled asset paths into the sound table's relative paths. */
+  const indexSounds = async () => {
+    const base = assetsFolderUrl(ASSETS_BASE, document.baseURI);
+    const index = new URL(`${assets}/index.json`, base).href;
+    const files = await fileHashesFromIndex(index, assets, async (url) => {
+      const response = await fetch(url);
+      if (!response.ok)
+        throw new Error(`audio manifest ${url}: ${String(response.status)}`);
+      return response.json() as Promise<unknown>;
+    });
+    const sounds = new Map<string, string>();
+    for (const url of files.keys()) {
+      const path = new URL(url).pathname;
+      const at = path.indexOf(PACKED_SOUND_PATH);
+      if (at !== -1)
+        sounds.set(
+          path.slice(at + PACKED_SOUND_PATH.length).toLowerCase(),
+          url
+        );
+    }
+    return sounds;
+  };
+
+  return async (file) => {
+    try {
+      urls ??= indexSounds();
+      const url = (await urls).get(file.toLowerCase());
+      return url === undefined
+        ? new Error(`sound absent from pinned assets: ${file}`)
+        : await fetchBytes(url);
+    } catch (error) {
+      return error instanceof Error ? error : new Error(String(error));
+    }
+  };
+};
+
 /**
  * A description as the render kit plays it: the gain every sound reaches the destination with is its own volume times its
- * channel's times the master's (`CHANNEL_VOLUME`, `MASTER_VOLUME`), one gain node carrying the product.
+ * channel's times the master's, one gain node carrying the product.
  */
-// spec: docs/specs/game/engine/audio.md#engine
-export const soundOf = (description: Description): Sound => {
-  /** The live device mix, including cached profiles and looping voices. */
+// spec: docs/specs/game/engine/audio.md#player-volumes
+export const soundOf = (
+  description: Description,
+  settings?: PlayerSettings
+): Sound => {
+  const channel =
+    settings === undefined
+      ? CHANNEL_VOLUME[description.channel]
+      : (description.channel === 'music'
+          ? settings.musicVolume
+          : settings.sfxVolume) / PERCENT;
+  const master =
+    settings === undefined ? MASTER_VOLUME : settings.masterVolume / PERCENT;
+
+  /** Applies the live device mix to the match’s saved gain, including active loops. */
   const volume = () => {
     const prefs = devicePreferences();
     return prefs.muted
       ? 0
       : description.volume *
-          CHANNEL_VOLUME[description.channel] *
-          MASTER_VOLUME *
-          (prefs.master / 100) *
+          channel *
+          master *
+          (prefs.master / PERCENT) *
           (prefs[description.channel] /
             defaultPreferences[description.channel]);
   };
@@ -95,21 +163,6 @@ export const soundOf = (description: Description): Sound => {
       };
 };
 
-/** The profiles' sounds, built once. */
-const PROFILE_SOUNDS = new Map<string, Sound>();
-
-/** The sound of a profile of the table (a table row's description, resolved once). */
-const profileSound = (profile: ProfileName) => {
-  let sound = PROFILE_SOUNDS.get(profile);
-
-  if (sound === undefined) {
-    sound = soundOf(DESCRIPTIONS[PROFILES[profile].description]);
-    PROFILE_SOUNDS.set(profile, sound);
-  }
-
-  return sound;
-};
-
 /** A looping 3D sound that follows a moving object (`ShapeBase::playAudio` on an `Actor`, `script:base/server/fxdata.cs:2412`). */
 export type TrackedLoop = {
   /** Delay before it starts, ms (the movie reaches the script key after this long). */
@@ -125,13 +178,14 @@ export type TrackedLoop = {
 // spec: docs/specs/game/scenes/match.md#audio
 export const createMatchAudio = ({
   audio,
-  baseUrl = SOUND_BASE,
+  baseUrl,
   blimp,
   content = null,
   fetchSound,
   footTriggers,
   map = '',
   now = () => performance.now(),
+  settings = readSavedPlayerSettings(),
   shapeSounds,
   water = null
 }: {
@@ -155,17 +209,31 @@ export const createMatchAudio = ({
   readonly map?: string;
   /** A millisecond clock, for the music's 3 s delay. */
   readonly now?: () => number;
+  /** The browser's audio preferences at match creation. */
+  readonly settings?: PlayerSettings;
   /** The bot datablocks' sound slots (selected from the loaded player generation by default). */
   readonly shapeSounds?: Readonly<Record<string, PlayerSoundSlots>>;
   /** The mission's water block for the bots' water sounds (T-187); `null` (none) by default. */
   readonly water?: null | WaterVolume;
 }) => {
+  const packed = import.meta.env.PROD && baseUrl === undefined;
   const player = createSoundPlayer({
-    baseUrl,
-    source: audio,
-    ...(fetchSound === undefined ? {} : { fetchSound })
+    baseUrl: baseUrl ?? (packed ? '' : SOUND_BASE),
+    fetchSound: fetchSound ?? (packed ? packedSounds() : fetchBytes),
+    source: audio
   });
   const stopMix = watchPreferences(player.updateMix);
+  const profileSounds = new Map<ProfileName, Sound>();
+
+  /** Retains one live gain getter per audio profile for this match. */
+  const profileSound = (profile: ProfileName) => {
+    let sound = profileSounds.get(profile);
+    if (sound === undefined) {
+      sound = soundOf(DESCRIPTIONS[PROFILES[profile].description], settings);
+      profileSounds.set(profile, sound);
+    }
+    return sound;
+  };
   const { listener } = player;
   /** The number of the tick being handled, the mark of the bots it saw. */
   let tickNo = 0;
@@ -275,7 +343,7 @@ export const createMatchAudio = ({
     for (const emitter of missionAudio.emitters) {
       player.play(
         emitter.file,
-        soundOf(emitter.description),
+        soundOf(emitter.description, settings),
         0,
         emitter.position
       );
@@ -289,7 +357,7 @@ export const createMatchAudio = ({
 
     player.play(
       file,
-      soundOf(description),
+      soundOf(description, settings),
       Math.max(0, delayMs - (now() - created)),
       undefined
     );

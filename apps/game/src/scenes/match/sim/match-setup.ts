@@ -47,6 +47,17 @@ export const isRoster = (raw: unknown): raw is readonly RosterEntry[] => {
   return names.every((name) => name === undefined) || names.every(isPlayerName);
 };
 
+/** The agreed classic kits or the party lobby’s ordered bot datablocks. */
+export type MatchRoster = readonly RosterEntry[] | readonly string[];
+
+/** Checks a party lobby roster or the shared bot selection for a local match. */
+export const isBotRoster = (raw: unknown): raw is readonly string[] =>
+  Array.isArray(raw) &&
+  [1, 2, 4, 6].includes(raw.length) &&
+  raw.every(
+    (key: unknown) => typeof key === 'string' && /^[A-Za-z0-9]+$/u.test(key)
+  );
+
 /** Matches `Setup` in `packages/sim/src/ffi.rs` (camelCase, no unknown keys). */
 export type MatchSetup = {
   readonly clients: readonly {
@@ -93,32 +104,26 @@ export const hotSeatSetup = (
   items: readonly string[] = DEFAULT_ITEMS,
   turnTimeMs = 15_000,
   windEnabled = true,
-  roster?: readonly RosterEntry[]
-) =>
-  ({
-    clients: roster?.map(({ botDef, items, name, team }, id) => ({
-      botDef,
+  roster?: MatchRoster
+) => {
+  const firstBot =
+    roster?.[0] ?? (missionType === 888 ? 'BotG201Shape' : 'Bot01Shape');
+  const entries =
+    roster !== undefined && roster.length > 1 ? roster : [firstBot, firstBot];
+
+  return {
+    clients: entries.map((entry, id, seats) => ({
+      ...(typeof entry === 'string'
+        ? { botDef: entry, items, team: id < seats.length / 2 ? 1 : 2 }
+        : {
+            botDef: entry.botDef,
+            items: entry.items,
+            ...(entry.name === undefined ? {} : { name: entry.name }),
+            team: entry.team
+          }),
       id,
-      isAdmin: id === 0,
-      items,
-      ...(name === undefined ? {} : { name }),
-      team
-    })) ?? [
-      {
-        botDef: missionType === 888 ? 'BotG201Shape' : 'Bot01Shape',
-        id: 0,
-        isAdmin: true,
-        items,
-        team: 1
-      },
-      {
-        botDef: missionType === 888 ? 'BotG201Shape' : 'Bot01Shape',
-        id: 1,
-        isAdmin: false,
-        items,
-        team: 2
-      }
-    ],
+      isAdmin: id === 0
+    })),
     mapId,
     ...(scenario === undefined ? {} : { scenario }),
     seed,
@@ -128,4 +133,5 @@ export const hotSeatSetup = (
       turnTimeMs,
       windEnabled
     }
-  }) satisfies MatchSetup;
+  } satisfies MatchSetup;
+};

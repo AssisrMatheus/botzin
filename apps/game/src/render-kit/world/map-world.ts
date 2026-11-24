@@ -9,11 +9,13 @@ import type { Node, PerspectiveCamera, Texture } from 'three/webgpu';
 import { createLogger } from '@botzin/log/logger';
 import { createTerrainMesh } from '@botzin/terrain-view/terrain-factory';
 
+import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
 import type { Disposer } from '../../engine/disposer.ts';
 import type { TextureSelections } from '../../engine/ktx-textures.ts';
 import type { RenderStack } from '../stack/render-stack.ts';
 import type { MapEnvironment, MapTerrain } from './map-environment.ts';
 
+import { requireWorldAsset } from '../../engine/assets/world-asset-url.ts';
 import { selectedTexture } from '../../engine/ktx-textures.ts';
 import { disposeShapeResources } from '../shapes/shape-template.ts';
 import { DETAIL_VIEWPORT_WIDTH } from '../shapes/static-detail.ts';
@@ -55,6 +57,8 @@ export type MapWorld = Readonly<{
 
 /** What a map's world is built from: the map's content and environment, its terrain data and the texture sources. */
 export type MapWorldInputs = {
+  /** The private bundle lookup for a released world. */
+  readonly assetUrl?: undefined | WorldAssetUrl;
   /** The map's content (`content.json`), which places the statics and the interiors. */
   readonly content: unknown;
   /** The map's sky, sun, water and terrain placement (`readMapEnvironment`). */
@@ -98,7 +102,7 @@ const loadMapTerrain = async (
   placement: MapTerrain,
   terrainData: TerrainData
 ) => {
-  const { loadTexture, map, selections } = inputs;
+  const { assetUrl, loadTexture, map, selections } = inputs;
   const terrainTextures = new Map<string, Texture>();
 
   disposer.add(() => {
@@ -108,8 +112,12 @@ const loadMapTerrain = async (
   });
 
   /** Maps a terrain material of the `.ter` header to the chosen local asset, in the pack directory the header names. */
-  const terrainTextureUrl = (material: string) =>
-    packTextureUrl(selectedTexture(selections, terrainMaterialPath(material)));
+  const terrainTextureUrl = (material: string) => {
+    const path = selectedTexture(selections, terrainMaterialPath(material));
+    return assetUrl === undefined
+      ? packTextureUrl(path)
+      : requireWorldAsset(assetUrl, path);
+  };
   const terrain = await createTerrainMesh({
     data: inputs.fullTerrain
       ? { ...terrainData, createLod: undefined }
@@ -133,7 +141,11 @@ const loadMapTerrain = async (
 
   // The map's baked terrain light (T-093 world_1, T-195 iceland). A map the pack has none for draws the neutral lumel.
   const terrainLightmap = inputs.lightmap
-    ? await loadTexture(`/__dev/textures/${map}_light.webp`).catch(asError)
+    ? await loadTexture(
+        assetUrl === undefined
+          ? `/__dev/textures/${map}_light.webp`
+          : requireWorldAsset(assetUrl, `data/terrains/${map}_light.webp`)
+      ).catch(asError)
     : neutralLightmap();
 
   if (terrainLightmap instanceof Error) return terrainLightmap;
@@ -195,7 +207,7 @@ export const loadMapWorld = async (
 ): Promise<Error | MapWorld> => {
   const { environment: mapEnvironment, terrainData } = inputs;
   const { fog, geometryDetail, lighting } = stack;
-  const { ktx, loadTexture, map, selections } = inputs;
+  const { assetUrl, ktx, loadTexture, map, selections } = inputs;
   const placement = mapEnvironment.terrain;
 
   if ((placement === undefined) !== (terrainData === undefined))
@@ -211,6 +223,7 @@ export const loadMapWorld = async (
 
   // The sky and the river (T-087): TSL node materials, textures from the local asset pack.
   const environment = await loadEnvironment({
+    assetUrl,
     environment: mapEnvironment,
     fog,
     heights: terrainData?.heights,
@@ -230,7 +243,8 @@ export const loadMapWorld = async (
     map,
     ktx,
     lighting,
-    fog.hazeAt
+    fog.hazeAt,
+    assetUrl
   ).catch(asError);
 
   if (statics instanceof Error) return statics;
@@ -252,7 +266,8 @@ export const loadMapWorld = async (
           model: fog,
           terrain: terrainHeightRange(terrainData.heights)
         },
-    inputs.shadowReceiver
+    inputs.shadowReceiver,
+    assetUrl
   ).catch(asError);
 
   if (interiors instanceof Error) return interiors;

@@ -178,6 +178,12 @@ apps/<name>]...` (`tooling/asset-pack/src/push.rs`, after `atlas` and `bundle`) 
 - Original and converted game files are never published unless the original owners grant it (INV-ORIGINALS-005).
   Going public is then a change of the assets base and a publish step; no loader changes.
 
+## Private lobby pack
+
+The [lobby staging command](../scenes/lobby.md#private-release-assets) uses the same immutable index and manifest
+layout with a separate private output root. Its `binary` file kind describes terrain, WASM, static detail headers
+and interior vertex colours, each read by the world loader that owns the format.
+
 ## Covers
 
 - `tooling/asset-pack/src/bundles.rs` — bundle construction, immutable release writing and checks.

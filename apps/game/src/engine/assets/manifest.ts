@@ -21,7 +21,7 @@ export type BundleManifest = {
 };
 
 /** The kind of a bundle file, which picks its decoder. */
-export type FileKind = 'audio' | 'gltf' | 'image' | 'json' | 'ktx2';
+export type FileKind = 'audio' | 'binary' | 'gltf' | 'image' | 'json' | 'ktx2';
 
 /** One file of a bundle. */
 // spec: docs/specs/game/engine/asset-bundles.md#cdn-layout
@@ -42,6 +42,7 @@ const BUNDLE_NAME = /^[a-z0-9_]+(?:\/[a-z0-9_]+)+$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
 const FILE_KINDS: ReadonlySet<string> = new Set([
   'audio',
+  'binary',
   'gltf',
   'image',
   'json',

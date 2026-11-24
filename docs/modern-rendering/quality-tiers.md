@@ -385,12 +385,17 @@ As built (T-451, ADR 0050 Decisions 2 and 3):
   come from `presets/classic.json`, and bloom's radius and threshold are look values from `presets/modern.json`.
 - `presets/modern.json` and the `custom` id stay for the debug `?preset=` switch until the settings replace it.
 
-## What the player sees (later)
+## Player preferences
 
-There is no settings screen in this milestone (T-450 scope rules). When one exists (a product setting, ADR 0018
-Decision 1.3): one row per setting with its levels and an estimated cost for this machine, "apply to all" buttons for
-the five levels, a change applied at once (a frame or two of compile for `rebuild` changes), and a line when the
-resolver adapted something. Choosing a level copies that level's values; it never invents a value.
+The lobby exposes Low, Medium, High and Ultra graphics quality, Shadows and Post-processing. Each quality copies the
+named tier's existing values. Turning Shadows off selects Classic lighting and disables the match's projected shadows.
+Turning Post-processing off uses the Classic bloom, depth of field, motion blur and lens effects settings. Anti-aliasing
+and resolution continue to follow the chosen tier. The lobby renderer can apply these changes as one transaction.
+
+The browser profile stores these choices alongside the three [volume controls](../specs/game/engine/audio.md#player-volumes).
+The settings screen starts at Low with Shadows on and Post-processing off. A match opened before preferences are saved
+uses its existing startup preset. Subsequent matches apply the saved choices before their first frame. An explicit debug
+preset takes precedence in a debug build.
 
 ## Choosing the first settings (deferred)
 
@@ -455,6 +460,10 @@ await window.botzin.levers.set('graphics.aoQuality', 'medium');
 - `packages/graphics-presets/src/resolve-settings.ts` the resolver and its projection onto the preset
 - `packages/graphics-presets/presets/settings/` the level files
 - `apps/game/src/render-kit/stack/graphics-settings.ts` the controller over a pipeline
+- `apps/game/src/engine/player-settings.ts` browser preferences and their graphics transaction
+- `apps/game/src/engine/player-settings.test.ts` defaults, persistence and validation
+- `apps/game/src/render-kit/stack/graphics-settings.test.ts` the renderer settings and their target calls
+- `apps/game/src/scenes/match/world.test.ts` the match's startup graphics and projected shadows
 - `apps/game/src/render-kit/stack/graphics-levers.ts` the `graphics` lever group
 - `apps/game/src/debug/graphics-commands.ts` `window.botzin.graphics`
 - `apps/game/src/render-kit/stack/resolve-setup.ts` what the six resolve and resolution settings ask of the frame

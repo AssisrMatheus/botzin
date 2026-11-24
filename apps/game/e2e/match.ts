@@ -182,6 +182,35 @@ export const matchChecks = async (browser: Browser, url: string) => {
     `backend=${String(backend)} canvases=${String(canvases)} panel=${String(panel)}`
   );
 
+  // Check the direct match surface after the island reads its query at hydration.
+  const [{ m }, { localeOfTag }] = await Promise.all([
+    import('../__generated__/paraglide/messages.js'),
+    import('../src/pages/_locale.ts')
+  ]);
+  const shell = await browser.evaluate<{
+    canvasLabel: null | string;
+    classicWindUnit: boolean;
+    lang: string;
+    matchLayer: boolean;
+  }>(`({
+    canvasLabel: document.querySelector('main.stage canvas')?.getAttribute('aria-label') ?? null,
+    classicWindUnit: Array.from(document.querySelectorAll('[data-testid=hud-classic] span')).some(
+      (element) => element.textContent === 'KM/H'
+    ),
+    lang: document.documentElement.lang,
+    matchLayer: document.querySelector('[data-testid=hud-match-layer] .match-hud-layer') !== null
+  })`);
+  const locale = localeOfTag(shell?.lang);
+
+  add(
+    'direct match: localized canvas, Classic wind unit and match HUD layer',
+    locale !== undefined &&
+      shell?.canvasLabel === m.port_aria_game_view({}, { locale }) &&
+      shell.classicWindUnit &&
+      shell.matchLayer,
+    shell === undefined ? 'shell missing' : JSON.stringify(shell)
+  );
+
   // 2. The HUD at tick 0 is the simulation's.
   const first = await browser.evaluate<{
     entities: {

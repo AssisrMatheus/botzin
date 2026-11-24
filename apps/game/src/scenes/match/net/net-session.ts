@@ -51,7 +51,7 @@ export type MatchNetOptions = {
   /** Builds the rollback driver of the joined opponent over the session; `send` moves a message to the link. */
   readonly createDriver: (arguments_: {
     readonly clientId: number;
-    readonly send: (bytes: Uint8Array) => void;
+    readonly send: (bytes: Uint8Array, slot?: number) => void;
     readonly session: NetSession;
   }) => MatchNetDriver;
   /** Creates the rollback session as `clientId`, or the error that refused it. */
@@ -85,8 +85,8 @@ export type NetLinkHandlers = {
     readonly clientId: number;
     readonly peer: string;
   }) => void;
-  readonly onLeave: () => void;
-  readonly onMessage: (frame: Uint8Array) => void;
+  readonly onLeave: (slot?: number, last?: boolean) => void;
+  readonly onMessage: (frame: Uint8Array, slot?: number) => void;
 };
 
 /** The sim loop's part the session uses. */
@@ -282,8 +282,8 @@ export const createMatchNet = ({
     const net = createDriver({
       clientId,
       /** Moves one message to the opponent. */
-      send: (bytes) => {
-        link?.send(bytes);
+      send: (bytes, slot) => {
+        link?.send(bytes, slot);
       },
       session: created
     });
@@ -321,12 +321,12 @@ export const createMatchNet = ({
   };
 
   /** The opponent's frames go straight to the module; a rollback they cause shows in the next draw. */
-  const received = (bytes: Uint8Array) => {
+  const received = (bytes: Uint8Array, slot?: number) => {
     if (driver === undefined || loop.failure() !== undefined) {
       return;
     }
 
-    const dropped = driver.receive(bytes);
+    const dropped = driver.receive(bytes, slot);
 
     if (dropped !== undefined) {
       log.warn('peer message dropped', { message: dropped.message });
@@ -345,14 +345,14 @@ export const createMatchNet = ({
   };
 
   /** The opponent left: its missing inputs are neutral from now on. */
-  const left = () => {
-    peer = undefined;
+  const left = (slot?: number, last = slot === undefined) => {
+    if (last) peer = undefined;
 
     if (session === undefined || store.getState().net !== 'playing') {
       return;
     }
 
-    const failed = session.peerLeft();
+    const failed = session.peerLeft(slot);
 
     if (failed !== undefined) {
       fail(failed);
@@ -361,7 +361,7 @@ export const createMatchNet = ({
       return;
     }
 
-    dispatch(OPPONENT_LEFT);
+    if (last) dispatch(OPPONENT_LEFT);
   };
 
   /** The rollback match's loop: real time into the fixed loop, messages out, counters to the panel. */

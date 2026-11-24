@@ -74,6 +74,8 @@ The package's entries, one module each, imported only by tests:
 
 ## The DOM
 
+The UI test workspace installs jsdom’s canvas peer so axe can measure text when checking accessible labels.
+
 jsdom 31 (`src/dom.ts`), chosen over happy-dom because ui-sdk's testing reference and Testing Library are written
 against it. One window at 1280 x 720 CSS pixels, `pretendToBeVisual`, at `http://localhost/`. Its DOM names become
 the process's globals; where Bun already defines a name a page also has (`Event`, `EventTarget`, `AbortController`,

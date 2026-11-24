@@ -17,7 +17,7 @@ const UI = join(APP, 'node_modules/@botzin/ui');
 /** Where the story files live; below it, `ui/` mirrors `packages/ui/src/`. */
 const STORIES = join(APP, 'src/stories');
 /** The title groups a story may sit in (`docs/specs/ui/storybook.md`, "Story files"). */
-const GROUPS = ['Blocks', 'Examples', 'HUD'];
+const GROUPS = ['Blocks', 'Examples', 'HUD', 'Lobby'];
 
 /** One exported component: the entry that exports it, its name and its source file below `src/`. */
 type ExportedComponent = {

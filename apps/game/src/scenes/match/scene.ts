@@ -79,7 +79,7 @@ import { holdRenderScaleCap } from './render-scale-cap.ts';
 import { planMatchTransport, resolveMatch } from './resolve.ts';
 import { createShapeLoaders } from './shape-loaders.ts';
 import { createInputSource } from './sim/input-source.ts';
-import { clientIdsOf } from './sim/match-setup.ts';
+import { clientIdsOf, isBotRoster } from './sim/match-setup.ts';
 import { createFireScript } from './sim/scripted-inputs.ts';
 import { loadSimFiles } from './sim/sim-files.ts';
 import { createSimLoop, MAX_FRAME_MS } from './sim/sim-loop.ts';
@@ -264,6 +264,11 @@ export const composeMatch = async (
   if (preset instanceof Error) return preset;
 
   const { demo, room, setup, transport: transportPlan } = data;
+  const assignedSlot = data.params.room?.slot;
+  const teamSeat =
+    assignedSlot !== undefined && isBotRoster(data.params.setup.roster)
+      ? { count: setup.clients.length, slot: assignedSlot }
+      : undefined;
   const demoSpeed = demo === undefined ? undefined : createDemoSpeed();
   /** Leaves playback for the locale’s landing page. */
   const exitDemo = () => {
@@ -709,10 +714,17 @@ export const composeMatch = async (
         /** The monotonic clock the delay controller reads. */
         now: () => performance.now(),
         onTick: ticks.onTick,
+        ...(teamSeat === undefined
+          ? {}
+          : {
+              peers: setup.clients
+                .map((client) => client.id)
+                .filter((id) => id !== clientId)
+            }),
         send,
         session
       }),
-    /** Creates the rollback session as the client the two transport ids decide. */
+    /** Creates the rollback session for the local seat. */
     createSession: (clientId) =>
       sim.createNetSession(
         {
@@ -750,7 +762,8 @@ export const composeMatch = async (
     /** Supplies local client to the match layer. */
     localClient: () => demo?.settings.localClient ?? matchNet.localClient(),
     /** Supplies send reliable to the match layer. */
-    sendReliable: (bytes) => matchNet.link()?.sendReliable(bytes) ?? false,
+    sendReliable: (bytes, slot) =>
+      matchNet.link()?.sendReliable(bytes, slot) ?? false,
     /** The running session, for the aid's path. */
     session: () =>
       demo === undefined
@@ -1054,9 +1067,11 @@ export const composeMatch = async (
     matchNet.connect((handlers) =>
       modules.createNetLink({
         ...handlers,
+        ...(teamSeat === undefined
+          ? { slot: assignedSlot }
+          : { seat: teamSeat }),
         lagMs,
         onReliable: hud.receive,
-        slot: data.params.room?.slot,
         transport: transportPlan.connect({
           io: gateIoOf(page),
           roomId: room.roomId,

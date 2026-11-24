@@ -29,6 +29,10 @@ import {
   selectedTexture
 } from '../../engine/ktx-textures.ts';
 import {
+  applyPlayerGraphics,
+  readSavedPlayerSettings
+} from '../../engine/player-settings.ts';
+import {
   disposeShapeResources,
   loadBotModel
 } from '../../render-kit/shapes/shape-template.ts';
@@ -819,6 +823,21 @@ export const createMatchWorld = async (
     }
   });
   const snowWind = snow.length > 0 ? createSnowWind() : undefined;
+  // spec: docs/modern-rendering/quality-tiers.md#player-preferences
+  const playerSettings = readSavedPlayerSettings();
+  if (
+    playerSettings !== undefined &&
+    !(debugBuild && debugParams.preset !== null)
+  ) {
+    const applied = applyPlayerGraphics(graphics, playerSettings);
+    if (applied instanceof Error) {
+      log.warn('player graphics settings unavailable', {
+        message: applied.message
+      });
+    } else if (!playerSettings.shadows) {
+      projectedShadows.setEnabled(false);
+    }
+  }
   /** The sky's wind velocity this frame, Torque axes (one array for the match). */
   const skyWind: [number, number, number] = [0, 0, 0];
   /** The map world's view cells (`WORLD_*`), refilled each frame. */

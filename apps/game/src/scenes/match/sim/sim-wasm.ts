@@ -880,17 +880,28 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
 
     /** Hands over one message from the other peer; a damaged message is dropped and returned as the failure. */
-    const receive = (nowMs: number, message: Uint8Array) => {
+    const receive = (nowMs: number, message: Uint8Array, peer?: number) => {
       const buffer = put(message);
 
       try {
-        const reason = must(
-          'botzin_net_receive',
-          handle,
-          clock(nowMs),
-          buffer.pointer,
-          buffer.length
-        );
+        const time = clock(nowMs);
+        const reason =
+          peer === undefined
+            ? must(
+                'botzin_net_receive',
+                handle,
+                time,
+                buffer.pointer,
+                buffer.length
+              )
+            : must(
+                'botzin_net_receive_from',
+                handle,
+                time,
+                buffer.pointer,
+                buffer.length,
+                peer
+              );
 
         return reason === 0 ? undefined : new SimStepError('receive', reason);
       } finally {
@@ -899,8 +910,11 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
 
     /** The message to send to the other peer now, or undefined when there is nothing to say. */
-    const outgoing = (nowMs: number) => {
-      const reason = must('botzin_net_outgoing', handle, clock(nowMs));
+    const outgoing = (nowMs: number, peer?: number) => {
+      const reason =
+        peer === undefined
+          ? must('botzin_net_outgoing', handle, clock(nowMs))
+          : must('botzin_net_outgoing_to', handle, clock(nowMs), peer);
 
       if (reason !== 0) {
         return new SimStepError('step', reason);
@@ -973,8 +987,11 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
 
     /** Tells the module the other peer left. */
-    const peerLeft = () => {
-      const reason = must('botzin_net_peer_left', handle);
+    const peerLeft = (peer?: number) => {
+      const reason =
+        peer === undefined
+          ? must('botzin_net_peer_left', handle)
+          : must('botzin_net_departed', handle, peer);
 
       return reason === 0 ? undefined : new SimStepError('step', reason);
     };

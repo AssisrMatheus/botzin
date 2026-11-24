@@ -31,8 +31,12 @@ the gesture DSQs. Each body GLB records the DSQ filename and the original trigge
 `animations[].extras.dts`. The named `run`, `back`, `strafeL` and `strafeR` clips carry triggers on every model.
 [Action selection](bot-animation.md).
 
-`Bot07Shape` is present in `script:base/server/player.cs:775-777` and has its own shape directory. The ten
-registration rows above exclude it. Its model converts independently as `data/shapes/player/bot07/player.glb`.
+The port also offers **Bot07Shape** as a G1 match choice at the owner's request. The shipped
+`PlayerData` inherits `DefaultShape` and selects `player/bot07/player.dts`
+(`script:base/server/player.cs:775-778`). Its constructor provides 27 animation aliases, including eight gestures
+(`script:base/data/shapes/player/bot07/player.cs`). The original shop has no Bot07 registration. Its port row uses item 44, the label G1 BOT-07,
+a payload capacity of 10 and 100 in each attribute, following the G1 starter’s item fields.
+Use `?match&roster=Bot07Shape` for both clients or `?match&roster=Bot07Shape,Bot12Shape` for a mixed match.
 
 ## Effects and audio
 
@@ -53,7 +57,7 @@ The content pack keys `bots` by its original class. `shapePath` is the registere
 `player/botg2_02/`. The asset index keys its matching bundle by the last directory component, for example
 `bots/botg2_02`. Each manifest lists one path in `roles.player`, one in `roles.preview`, and one in
 `roles.debris` for bots whose datablock supplies a debris shape. These files also appear in `roles.shapes`.
-`roles.audio` lists that bot's sound files. All ten bundles depend on `effects/common`.
+`roles.audio` lists that bot's sound files. All eleven playable bot bundles depend on `effects/common`.
 
 With the KTX pack built, the body and preview roles resolve to `data/shapes/<shapePath>player.ktx2.glb`
 and `data/shapes/<shapePath>player_view.ktx2.glb`. Read paths from each manifest for versioned assets.

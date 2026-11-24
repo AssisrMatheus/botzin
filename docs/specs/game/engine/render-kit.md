@@ -187,6 +187,12 @@ tests in `scenes/match/effect-triggers.test.ts`.
 - A kit factory registers everything it creates with the disposer it is given.
 - The kit reads no URL, no bus and no settings store; the scene passes what it needs.
 
+## World asset lookup
+
+The world kit accepts a bundle lookup for the [private lobby](../scenes/lobby.md#private-release-assets).
+The scene supplies the file URLs for terrain textures, sky and water, statics, interiors and baked lighting.
+The match continues to use the dev routes for its world while its own bundle integration is pending.
+
 ## Covers
 
 - `apps/game/src/render-kit/stack/` the render stack: `render-stack.ts`, the pipeline and its stages, the feature

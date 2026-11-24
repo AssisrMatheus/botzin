@@ -6,6 +6,10 @@ import { createRegistry } from '@botzin/levers/registry';
 import { describe, expect, test } from 'bun:test';
 
 import { createGraphicsCommands } from '../../debug/graphics-commands.ts';
+import {
+  applyPlayerGraphics,
+  readPlayerSettings
+} from '../../engine/player-settings.ts';
 import { cameraTaste } from '../../renderer/camera-taste.ts';
 import { bindGraphicsLevers, graphicsLevers } from './graphics-levers.ts';
 import {
@@ -39,6 +43,48 @@ describe('the graphics settings of a render stack', () => {
     expect(settings.current().preset).toEqual(classic);
     expect(settings.report()).toEqual([]);
     expect(target.calls).toEqual([]);
+  });
+
+  // spec: docs/modern-rendering/quality-tiers.md#player-preferences
+  test('dispatches the requested tiers and changes actual shadow and bloom stages', () => {
+    const cascades: number[] = [];
+    const bloomEnabled: boolean[] = [];
+    const graphics = createGraphicsSettings({
+      target: {
+        /** Records the live feature switch. */
+        setFeatures: ({ bloom }) => {
+          bloomEnabled.push(bloom !== undefined);
+          return undefined;
+        },
+        /** Records the sun's actual shadow setup. */
+        setShadows: (setup) => {
+          cascades.push(setup?.cascades ?? 0);
+          return undefined;
+        }
+      }
+    });
+    const settings = readPlayerSettings();
+
+    for (const graphicsQuality of ['low', 'medium', 'high', 'ultra'] as const) {
+      expect(
+        applyPlayerGraphics(graphics, {
+          ...settings,
+          graphicsQuality,
+          postProcessing: true
+        })
+      ).not.toBeInstanceOf(Error);
+      expect(graphics.get('particleQuality')).toBe(graphicsQuality);
+    }
+    expect(
+      applyPlayerGraphics(graphics, {
+        ...settings,
+        graphicsQuality: 'high',
+        shadows: false
+      })
+    ).not.toBeInstanceOf(Error);
+    expect(cascades).toEqual([1, 2, 3, 4, 0]);
+    expect(bloomEnabled).toEqual([true, true, true, true, false]);
+    expect(graphics.get('particleQuality')).toBe('high');
   });
 
   test('bloom intensity is built: it reaches the pipeline, and back to classic removes it', () => {

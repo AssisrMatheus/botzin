@@ -164,7 +164,7 @@ export type Hud = Readonly<{
   /** The nameplates. */
   plates: ReturnType<typeof createNameplates>;
   /** Hands a reliable frame to the chat over the net link. Does nothing before `wire`. */
-  receive: (bytes: Uint8Array) => void;
+  receive: (bytes: Uint8Array, slot?: number) => void;
   /** The GUI over the frame: the nameplates, the wind arrow, the radar, each into its own layer. */
   render: (snapshot: RenderSnapshot) => void;
   /** The nameplates at the read-back's size. */
@@ -394,8 +394,8 @@ export const createHud = async (
     },
     plates,
     /** Hands the net link's reliable frame to the chat. */
-    receive: (bytes) => {
-      wired?.feeds.receive(bytes);
+    receive: (bytes, slot) => {
+      wired?.feeds.receive(bytes, slot);
     },
     /**
      * The GUI goes over the encoded frame, as the original draws its GUI after the 3D view (T-115): each overlay renders

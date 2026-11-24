@@ -1,4 +1,4 @@
-// Dev-only rendering of mission `InteriorInstance`s (T-264). The model is the `.glb` that `dif-to-gltf` (T-012) makes of the
+// Rendering of mission `InteriorInstance`s (T-264). The model is the `.glb` that `dif-to-gltf` (T-012) makes of the
 // original's `.dif`: one primitive per material with its texture embedded, named by the DIF's material. The placement is a
 // `TSStatic`'s: an interior is a `SceneObject` placed by position, rotation and scale (`InteriorInstance::onAdd` takes the
 // transform and scale the mission writes, `bin:0x58be60`; the simulation collides with the same placement, T-228).
@@ -35,8 +35,10 @@ export type InteriorEntry = {
   readonly scale: readonly number[];
 };
 
+import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
 import type { InteriorGround } from '../stack/interior-ambient.ts';
 
+import { requireWorldAsset } from '../../engine/assets/world-asset-url.ts';
 import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import { disposeShapeResources } from '../shapes/shape-template.ts';
 import {
@@ -278,7 +280,8 @@ export const loadInteriors = async (
   ktx: KTX2Loader,
   lighting: SceneLighting,
   fog?: InteriorFogInputs,
-  shadow?: Node<'vec3'>
+  shadow?: Node<'vec3'>,
+  assetUrl?: WorldAssetUrl
 ) => {
   const entries = readInteriorEntries(content, mapId);
 
@@ -290,20 +293,33 @@ export const loadInteriors = async (
   const models = new Map<string, Object3D>();
 
   for (const file of new Set(entries.map((entry) => entry.interior))) {
-    const gltf = await loader.loadAsync(interiorModelUrl(file));
+    const gltf = await loader.loadAsync(
+      assetUrl === undefined
+        ? interiorModelUrl(file)
+        : requireWorldAsset(
+            assetUrl,
+            `data/interiors/${file.replace(/\.dif$/iu, '.glb')}`
+          )
+    );
 
     models.set(file, gltf.scene);
   }
 
   // One atlas per instance (T-270); the pack holds them for the maps whose `.ml` cache it decoded, and a missing file
   // leaves that instance on the scene's sun and ambient. Never a placeholder texture.
+  /** Optional baked inputs fall back to the scene lighting when unstaged. */
+  const lightingUrl = (file: string) =>
+    assetUrl === undefined
+      ? `/__dev/textures/${file}`
+      : assetUrl(`data/terrains/${file}`);
   const atlases: (Texture | undefined)[] = [];
 
   for (const index of entries.keys()) {
+    const url = lightingUrl(`${mapId}_interior${String(index)}_lm.webp`);
     atlases.push(
-      await loadLightmapAtlas(
-        `/__dev/textures/${mapId}_interior${String(index)}_lm.webp`
-      ).catch(() => undefined)
+      url === undefined
+        ? undefined
+        : await loadLightmapAtlas(url).catch(() => undefined)
     );
   }
 
@@ -312,12 +328,17 @@ export const loadInteriors = async (
   const colors: (Uint8Array | undefined)[] = [];
 
   for (const index of entries.keys()) {
+    const url = lightingUrl(`${mapId}_interior${String(index)}_vc.bin`);
     colors.push(
-      await fetch(`/__dev/textures/${mapId}_interior${String(index)}_vc.bin`)
-        .then(async (response) =>
-          response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined
-        )
-        .catch(() => undefined)
+      url === undefined
+        ? undefined
+        : await fetch(url)
+            .then(async (response) =>
+              response.ok
+                ? new Uint8Array(await response.arrayBuffer())
+                : undefined
+            )
+            .catch(() => undefined)
     );
   }
 

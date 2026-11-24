@@ -73,7 +73,7 @@ export const SHAPE_FACTS = {
 /** The header facts of a converted shape's URL (`/__dev/bot01.ktx2.glb`, `/__dev/weapons/<weapon>/weapon.ktx2.glb`), if known. */
 export const shapeFactsOf = (url: string): ShapeHeader | undefined => {
   const key =
-    /\/__dev\/(?:weapons\/)?(?<weapon>[a-z0-9_]+)\/weapon\.ktx2\.glb$/u.exec(
+    /\/(?:__dev\/(?:weapons\/)?|data\/shapes\/weapons\/)(?<weapon>[a-z0-9_]+)\/weapon\.ktx2\.glb$/u.exec(
       url
     )?.groups?.weapon ??
     /\/player\/(?<bot>bot(?:g2_)?\d+)\/player\.ktx2\.glb$/u.exec(url)?.groups

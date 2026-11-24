@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 /// Writes the two cargo directives.
 fn main() {
-    // Cargo runs the build script from the current package, including when several checkouts share its target directory.
+    // Cargo runs build scripts in the package directory, including when worktrees share its target.
     let path = Path::new("../sim/dist/botzin_sim.wasm");
     let id = fs::read(path).map_or_else(
         |_| "unset".to_owned(),

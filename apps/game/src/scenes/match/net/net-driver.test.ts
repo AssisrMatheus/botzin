@@ -1,4 +1,5 @@
 import { contentKeys } from '@botzin/snapshot/snapshot';
+import { createMemoryHub } from '@botzin/transport/memory';
 import { describe, expect, test } from 'bun:test';
 
 import type { TickReport } from '../sim/tick-driver.ts';
@@ -11,6 +12,7 @@ import { hotSeatSetup } from '../sim/match-setup.ts';
 import { createFireScript } from '../sim/scripted-inputs.ts';
 import { loadSimWasm, type NetSession } from '../sim/sim-wasm.ts';
 import { createNetDriver } from './net-driver.ts';
+import { createNetLink } from './net-link.ts';
 
 // Built by `pnpm build` of `@botzin/sim` (`rust-gate build-wasm`); the app's `test` task depends on `^build`.
 const WASM = new URL(
@@ -33,8 +35,12 @@ const flatTerrain = () => {
   return bytes;
 };
 
-/** One peer: a rollback session, its driver and the messages it has sent. `sandbox` starts a sandbox setup. */
-const peer = async (client: number, sandbox = false) => {
+/** One rollback peer and its sent messages, with an optional sandbox or lobby roster. */
+const peer = async (
+  client: number,
+  sandbox = false,
+  roster?: readonly string[]
+) => {
   const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
 
   if (module instanceof Error) {
@@ -46,7 +52,17 @@ const peer = async (client: number, sandbox = false) => {
       content: CONTENT,
       setup: JSON.stringify({
         ...(sandbox ? { type: 'sandbox' } : {}),
-        ...hotSeatSetup('world_1', [1, 2])
+        ...hotSeatSetup(
+          'world_1',
+          [1, 2],
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          roster
+        )
       }),
       terrain: flatTerrain()
     },
@@ -326,3 +342,81 @@ describe('createNetDriver', () => {
     ).toContain('Waiting for the other player');
   });
 });
+
+// spec: docs/specs/game/scenes/match.md#the-net-session
+test.each([4, 6])(
+  '%i lobby seats confirm the same history through the transport and WASM',
+  async (count) => {
+    const slots = Array.from({ length: count }, (_, slot) => slot);
+    const participants = await Promise.all(
+      slots.map((slot) =>
+        peer(
+          slot,
+          false,
+          slots.map(() => 'Bot01Shape')
+        )
+      )
+    );
+    const hub = createMemoryHub();
+    const clock = { now: 0 };
+    const joined = new Map<number, number>();
+    const links = participants.map(({ client, session }) => {
+      const link = createNetLink({
+        /** A failure is detected by the join and history assertions. */
+        onFailure: () => undefined,
+        /** Records the transport's assignment of the local slot. */
+        onJoin: ({ clientId }) => {
+          joined.set(client, clientId);
+        },
+        /** This test keeps all peers connected. */
+        onLeave: () => undefined,
+        /** The transport's authenticated peer determines the Rust input stream. */
+        onMessage: (bytes, slot) => {
+          expect(driver.receive(bytes, slot)).toBeUndefined();
+        },
+        seat: { count, slot: client },
+        transport: hub.join(String(count - client))
+      });
+      const driver = createNetDriver({
+        inputs: createInputSource({
+          clientIds: [client],
+          script: createFireScript({ client, holdTicks: 10, shots: 1 })
+        }),
+        keys: contentKeys(content),
+        /** Uses the same test clock for all participants. */
+        now: () => clock.now,
+        /** This check reads confirmed hashes directly from the sessions. */
+        onTick: () => undefined,
+        peers: slots.filter((slot) => slot !== client),
+        send: link.send,
+        session
+      });
+      return { driver, link, session };
+    });
+
+    try {
+      // Wait one full turn for the in-memory transport to deliver its queued microtasks.
+      await Bun.sleep(0);
+      expect(slots.map((slot) => joined.get(slot))).toEqual(slots);
+
+      for (let round = 0; round < 170; round += 1) {
+        clock.now += TICK_MS;
+        for (const { driver } of links) {
+          driver.advance(TICK_MS);
+        }
+        await Bun.sleep(0);
+      }
+
+      const hashes = links[0]?.session.hashes() ?? [];
+      expect(hashes.length).toBeGreaterThan(100);
+      for (const { session } of links) {
+        expect(session.hashes()).toEqual(hashes);
+      }
+    } finally {
+      await Promise.all(links.map(({ link }) => link.dispose()));
+      for (const { session } of participants) {
+        session.free();
+      }
+    }
+  }
+);

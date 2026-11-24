@@ -78,6 +78,18 @@ describe('matchParamsFromUrl', () => {
     });
   });
 
+  test('reads bot datablocks in client order independently of the number of controlled bots', () => {
+    const { setup } = of('?match&bots=2&roster=Bot04Shape,%20Bot12Shape');
+
+    expect(setup.roster).toEqual(['Bot04Shape', 'Bot12Shape']);
+    expect(setup.botsPerPlayer).toBe(2);
+  });
+
+  test('reads the last lobby seat and leaves a blank seat for validation to reject', () => {
+    expect(of('?match&host&slot=5').room?.slot).toBe(5);
+    expect(of('?match&host&slot=').room?.slot).toBeNaN();
+  });
+
   test('each seed half has its own parameter and its own default', () => {
     expect(of('?match&seed=9').setup.seed).toEqual([9, 3]);
     expect(of('?match&seed2=9').setup.seed).toEqual([2, 9]);
@@ -258,7 +270,7 @@ describe('the classic room roster', () => {
       roster([
         { ...kit(1), name: 'Guest-54529e' },
         { ...kit(2), name: 'Visitante-2cc232' }
-      ])?.map((entry) => entry.name)
+      ])?.map((entry) => (typeof entry === 'string' ? undefined : entry.name))
     ).toEqual(['Guest-54529e', 'Visitante-2cc232']);
   });
 

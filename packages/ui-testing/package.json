@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@botzin/i18n": "workspace:*",
+    "@napi-rs/canvas": "1.0.13",
     "@solidjs/compiler": "2.0.2",
     "@solidjs/testing-library": "1.0.0-rc.2",
     "@testing-library/dom": "10.4.2",

@@ -89,6 +89,10 @@ const pageChecks = (
       ok: gameStart !== -1 && gameStart < islandStart
     },
     {
+      name: 'the parked party lobby is absent from the localized landing page',
+      ok: !island.includes('lobby-stage')
+    },
+    {
       name: 'main.stage inside the island',
       ok: /<main\b[^>]*class="stage"/u.test(island)
     },

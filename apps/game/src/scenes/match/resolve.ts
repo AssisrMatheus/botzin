@@ -24,7 +24,7 @@ import { loadDemo } from './demo/recording.ts';
 import { chooseRoom } from './net/room.ts';
 import { planTransport } from './net/select-transport.ts';
 import { DIFFICULTIES, missionTypeOf } from './sim/difficulty.ts';
-import { hotSeatSetup, isRoster } from './sim/match-setup.ts';
+import { hotSeatSetup, isBotRoster, isRoster } from './sim/match-setup.ts';
 import { loadScenario } from './sim/scenario-load.ts';
 
 /** What the match's `resolve` needs from the engine. */
@@ -244,8 +244,11 @@ const readRoom = (value: unknown): MatchInputError | MatchRoomParams | null => {
     );
   }
 
-  if (value.slot !== undefined && value.slot !== 0 && value.slot !== 1)
-    return new MatchInputError('room.slot', 'must be zero or one');
+  if (value.slot !== undefined && !isIntegerIn(value.slot, 0, 5))
+    return new MatchInputError(
+      'room.slot',
+      'expected an assigned player slot from 0 to 5'
+    );
   return {
     fragment: value.fragment,
     host: value.host,
@@ -260,7 +263,7 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     return new MatchInputError('setup', 'must be an object');
   }
 
-  const { botsPerPlayer, difficulty, items, scenario, seed } = value;
+  const { botsPerPlayer, difficulty, items, roster, scenario, seed } = value;
 
   // `serverCmdSelectNumBotz` keeps the count to 1 or 2 (`script:base/server/gamelobby.cs:168-183`).
   if (!isIntegerIn(botsPerPlayer, 1, 2)) {
@@ -306,11 +309,11 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     );
   }
 
-  const { roster, turnTimeMs, windEnabled } = value;
-  if (roster !== undefined && !isRoster(roster))
+  const { turnTimeMs, windEnabled } = value;
+  if (roster !== undefined && !isRoster(roster) && !isBotRoster(roster))
     return new MatchInputError(
       'setup.roster',
-      'must list two valid client kits, both named or neither'
+      'must list two valid classic kits or one, two, four or six bot keys'
     );
   if (
     turnTimeMs !== undefined &&
@@ -376,6 +379,20 @@ export const readMatchParams = (
     return setup;
   }
 
+  const seats = setup.roster?.length ?? 2;
+  if (room?.slot !== undefined && (seats < 2 || room.slot >= seats)) {
+    return new MatchInputError(
+      'room.slot',
+      'assigned slot must belong to the match roster'
+    );
+  }
+  if (room !== null && seats > 2 && room.slot === undefined) {
+    return new MatchInputError(
+      'room.slot',
+      'team rooms require an assigned slot'
+    );
+  }
+
   if (input.demo !== undefined && typeof input.demo !== 'string') {
     return new MatchInputError('demo', 'must name a recording slot');
   }
@@ -383,15 +400,16 @@ export const readMatchParams = (
   if (input.type !== undefined && input.type !== 'sandbox') {
     return new MatchInputError('type', 'must be absent or sandbox');
   }
-  // A sandbox is a played match, local or in a room both peers started as a sandbox; never a demo or a validation scene.
   // spec: docs/specs/game/scenes/match.md#sandbox-controls
   if (
     input.type === 'sandbox' &&
-    (input.demo !== undefined || debug.devScene !== undefined)
+    (input.demo !== undefined ||
+      debug.devScene !== undefined ||
+      (room !== null && seats > 2))
   ) {
     return new MatchInputError(
       'type',
-      'sandbox requires a played match, not a demo or a validation scene'
+      'sandbox requires a local or two-peer match without a demo or validation scene'
     );
   }
 

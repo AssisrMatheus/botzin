@@ -235,6 +235,9 @@ pub fn render_facts(imported: &Imported) -> String {
     let mut text = String::new();
     for fact in &imported.facts {
         let origin = match &fact.origin {
+            Origin::Script { path, line } if path == items::EXTRA_BOTS => {
+                format!("port:{path}:{line}")
+            }
             Origin::Script { path, line } => format!("script:{path}:{line}"),
             Origin::Shape(path) => format!("shape:{path}"),
             Origin::Binary { address } => format!("bin:{address:#x}"),

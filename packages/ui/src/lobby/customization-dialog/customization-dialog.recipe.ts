@@ -1,0 +1,77 @@
+// spec: docs/specs/ui/pre-match.md#components-and-entries
+import { cva } from '../../lib/cva.ts';
+import { baseVariants } from '../../lib/variants.ts';
+
+/** Bot customization modal dialog panel. */
+export const lobbyCustomizationDialogRecipe = cva({
+  base: [
+    '[--spacing:0.25rem] pointer-events-auto fixed inset-0 z-(--game-z-hud-dialog) m-auto flex h-fit max-h-[90dvh] w-[min(92vw,34rem)]',
+    'flex-col overflow-hidden rounded-lg',
+    'border border-game-frame-line/40 bg-game-bg-backdrop-deep/95 text-game-fg-inverse',
+    'shadow-2xl shadow-game-rule/60 transition-opacity duration-200 ease-pui-out-quint',
+    'data-starting-style:opacity-0',
+    'data-ending-style:opacity-0',
+    'motion-reduce:transition-none'
+  ].join(' '),
+  defaultVariants: {
+    preset: 'classic',
+    theme: 'original'
+  },
+  variants: {
+    ...baseVariants
+  }
+});
+
+/** Sub-part classes for `LobbyCustomizationDialog`. */
+export const lobbyCustomizationDialogParts = {
+  backdrop: [
+    'pointer-events-auto fixed inset-0 z-(--game-z-menu) bg-game-bg-scrim backdrop-blur-sm',
+    'transition-opacity duration-200 ease-pui-out-quint',
+    'data-starting-style:opacity-0 data-ending-style:opacity-0',
+    'motion-reduce:transition-none'
+  ].join(' '),
+  body: 'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4',
+  close: [
+    'inline-flex size-10 shrink-0 items-center justify-center rounded-game-panel',
+    'border border-game-frame-line/40 bg-game-bg-scrim text-game-fg-inverse',
+    'transition-[transform,opacity] duration-150 ease-pui-out-quint',
+    'hover:border-game-charge-low active:scale-[0.97]',
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-charge-low',
+    'motion-reduce:transition-none'
+  ].join(' '),
+  description: 'text-game-fg-inverse/75 typo-body',
+  done: [
+    'inline-flex h-9 items-center justify-center rounded-game-panel px-4',
+    'border border-game-rule bg-game-charge-low text-game-fg-default shadow-game-bevel-raised',
+    'typo-heading uppercase transition-[transform,opacity] duration-150 ease-pui-out-quint',
+    'hover:opacity-95 active:scale-[0.97]',
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-fg-inverse',
+    'motion-reduce:transition-none'
+  ].join(' '),
+  footer:
+    'flex items-center justify-end gap-2 border-t border-game-frame-line px-4 py-3',
+  groupLabel: 'text-game-fg-chat typo-hud-label-strong uppercase',
+  header: [
+    'flex items-center justify-between gap-3 border-b border-game-frame-line/25 px-4 py-3 sm:px-6',
+    'border-s-4 border-s-game-charge-low bg-linear-to-r from-game-display-face-deep/40 to-game-bg-backdrop-deep/25'
+  ].join(' '),
+  input: [
+    'h-9 w-full rounded-game-panel border border-game-frame-line px-3',
+    'bg-game-trough text-game-fg-chat shadow-game-trough typo-body',
+    'placeholder:text-game-fg-muted',
+    'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-game-charge-low'
+  ].join(' '),
+  option: [
+    'flex flex-col items-start gap-0.5 rounded-game-panel border border-game-frame-line px-3 py-2 text-left',
+    'bg-game-bg-scrim text-game-fg-inverse transition-[transform,opacity] duration-150 ease-pui-out-quint',
+    'hover:border-game-charge-low active:scale-[0.97]',
+    'data-pressed:border-game-charge-low data-pressed:bg-game-display-face-deep data-pressed:shadow-game-display-rings',
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-charge-low',
+    'motion-reduce:transition-none'
+  ].join(' '),
+  optionGrid: 'grid grid-cols-2 gap-2 sm:grid-cols-3',
+  optionSubtitle: 'text-game-fg-muted typo-hud-label',
+  optionTitle: 'typo-heading',
+  title:
+    'text-game-fg-inverse typo-heading text-xl font-bold tracking-wide uppercase sm:text-2xl'
+} as const;

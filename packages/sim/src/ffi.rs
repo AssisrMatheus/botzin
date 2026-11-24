@@ -585,7 +585,7 @@ impl Run {
     }
 
     /// Hands the peer's message to the rollback session.
-    fn net_receive(&mut self, now_ms: u32, bytes: &[u8]) -> u32 {
+    fn net_receive(&mut self, peer: Option<u8>, now_ms: u32, bytes: &[u8]) -> u32 {
         let Some(net) = self.net.as_mut() else {
             return WRONG_KIND;
         };
@@ -603,7 +603,10 @@ impl Run {
             projectiles: &stepper,
         };
 
-        match net.receive(&env, now_ms, &message) {
+        match peer
+            .map_or_else(|| net.only_peer(), Ok)
+            .and_then(|slot| net.receive_from(&env, slot, now_ms, &message))
+        {
             Ok(()) => {
                 self.sync_net();
                 0
@@ -616,13 +619,14 @@ impl Run {
     }
 
     /// Writes the message to send now into [`Run::outgoing`] (empty when there is nothing to send).
-    fn net_outgoing(&mut self, now_ms: u32) -> u32 {
+    fn net_outgoing(&mut self, peer: Option<u8>, now_ms: u32) -> u32 {
         let Some(net) = self.net.as_mut() else {
             return WRONG_KIND;
         };
 
-        self.outgoing = net
-            .outgoing(now_ms)
+        self.outgoing = peer
+            .or_else(|| net.only_peer().ok())
+            .and_then(|slot| net.outgoing_to(slot, now_ms))
             .and_then(|message| encode_message(&message).ok())
             .unwrap_or_default();
         0
@@ -725,6 +729,9 @@ impl Run {
             } else {
                 NOT_SANDBOX
             };
+        }
+        if self.session_type != SessionType::Sandbox {
+            return NOT_SANDBOX;
         }
 
         match serde_json::from_slice::<botzin_game_schema::input::DebugCommand>(json) {
@@ -949,14 +956,14 @@ impl Session {
     pub fn net_receive(&mut self, now_ms: u32, bytes: &[u8]) -> u32 {
         self.run
             .as_mut()
-            .map_or(NO_SESSION, |run| run.net_receive(now_ms, bytes))
+            .map_or(NO_SESSION, |run| run.net_receive(None, now_ms, bytes))
     }
 
     /// Prepares the message to send now (see [`botzin_net_outgoing`]); 0 or an error code.
     pub fn net_outgoing(&mut self, now_ms: u32) -> u32 {
         self.run
             .as_mut()
-            .map_or(NO_SESSION, |run| run.net_outgoing(now_ms))
+            .map_or(NO_SESSION, |run| run.net_outgoing(None, now_ms))
     }
 
     /// The bytes [`Self::net_outgoing`] prepared; empty when there is nothing to send.
@@ -1044,6 +1051,11 @@ impl Session {
 
     /// Tells the rollback session the other peer left.
     pub fn net_peer_left(&mut self) -> u32 {
+        self.net_departed(None)
+    }
+
+    /// Removes one assigned player from the rollback session.
+    fn net_departed(&mut self, peer: Option<u8>) -> u32 {
         let Some(run) = self.run.as_mut() else {
             return NO_SESSION;
         };
@@ -1057,7 +1069,10 @@ impl Session {
             projectiles: &stepper,
         };
 
-        match net.peer_left(&env) {
+        match peer
+            .map_or_else(|| net.only_peer(), Ok)
+            .and_then(|slot| net.departed(&env, slot))
+        {
             Ok(()) => {
                 run.sync_net();
                 0
@@ -2198,6 +2213,52 @@ pub unsafe extern "C" fn botzin_net_receive(
 pub unsafe extern "C" fn botzin_net_outgoing(handle: *mut c_void, now_ms: u32) -> u32 {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(NO_SESSION, |active| active.net_outgoing(now_ms))
+}
+
+/// Receives a frame from a transport-authenticated match slot.
+///
+/// # Safety
+/// The handle must be null or live and the input must address `len` readable bytes.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_receive_from(
+    handle: *mut c_void,
+    now_ms: u32,
+    ptr: *const u8,
+    len: usize,
+    peer: u8,
+) -> u32 {
+    // SAFETY: both pointers follow the caller's contract.
+    let active = unsafe { session(handle) };
+    // SAFETY: the caller supplied the byte range to this entry point.
+    let bytes = unsafe { input(ptr, len) };
+    active
+        .and_then(|s| s.run.as_mut())
+        .map_or(NO_SESSION, |run| run.net_receive(Some(peer), now_ms, bytes))
+}
+
+/// Prepares the next frame for the named receiver.
+///
+/// # Safety
+/// The handle must be null or live.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_outgoing_to(handle: *mut c_void, now_ms: u32, peer: u8) -> u32 {
+    // SAFETY: the caller owns this live handle.
+    unsafe { session(handle) }
+        .and_then(|s| s.run.as_mut())
+        .map_or(NO_SESSION, |run| run.net_outgoing(Some(peer), now_ms))
+}
+
+/// Drops the named match slot from the live input set.
+///
+/// # Safety
+/// The handle must be null or live.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_departed(handle: *mut c_void, peer: u8) -> u32 {
+    // SAFETY: the caller owns this live handle.
+    unsafe { session(handle) }.map_or(NO_SESSION, |s| s.net_departed(Some(peer)))
 }
 
 /// Returns the address of the prepared message, or null for a null handle.
