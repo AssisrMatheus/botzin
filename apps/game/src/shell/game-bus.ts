@@ -223,7 +223,8 @@ export type MatchHud = {
 
 /**
  * What the network panel shows of a rollback match (ADR 0006, ADR 0010): the module's own counters, copied. `status`
- * is `waiting` until the other peer joins, then `playing`, then `left` if it departs.
+ * is `waiting` until the other peer joins, then `playing`; `reconnecting` while a lost link is re-established (the
+ * match is paused and resumes as the same match), and `left` once the peer departs for good.
  */
 export type NetHud = {
   readonly client: null | number;
@@ -233,7 +234,7 @@ export type NetHud = {
   readonly predicted: number;
   readonly rollbacks: number;
   readonly stalls: number;
-  readonly status: 'failed' | 'left' | 'playing' | 'waiting';
+  readonly status: 'failed' | 'left' | 'playing' | 'reconnecting' | 'waiting';
 };
 
 /** What the shell knows about the game area. `device*` are canvas backing pixels; `css*` are layout pixels. */

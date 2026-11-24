@@ -1,6 +1,7 @@
 // The transport side of a rollback match (T-066): waits for the one opponent, decides who plays which client, and moves
 // opaque bytes between the transport's unreliable channel and the simulation module (INV-STRUCTURE-005). The frames
 // are the module's messages (`TickInputs` and the rollback envelope, INV-NET-004); this file never decodes them.
+import { decode } from '@botzin/codec/msgpack';
 import { createLogger } from '@botzin/log/logger';
 import { type Transport } from '@botzin/transport/transport';
 
@@ -24,6 +25,7 @@ export const createNetLink = ({
   onLeave,
   onMessage,
   onReliable,
+  onResume,
   seat,
   slot: assignedSlot,
   transport
@@ -33,10 +35,14 @@ export const createNetLink = ({
   readonly now?: () => number;
   /** Called when a peer connection attempt fails before an opponent joins. */
   readonly onFailure: () => void;
-  /** Called once, when the opponent is reachable. */
+  /**
+   * Called when the opponent is reachable: once at the start, and again when a lost peer comes back (`slot`: the team
+   * seat that returned; absent when every seat is back at once).
+   */
   readonly onJoin: (opponent: {
     readonly clientId: number;
     readonly peer: string;
+    readonly slot?: number;
   }) => void;
   readonly onLeave: (slot?: number, last?: boolean) => void;
   /** Called with each frame the opponent sent on the unreliable channel. */
@@ -46,6 +52,11 @@ export const createNetLink = ({
    * (chat, T-180). Never delayed by `lagMs`, which models the rollback frames only.
    */
   readonly onReliable?: (frame: Uint8Array, slot?: number) => void;
+  /**
+   * Called with each part of a resume hand-over the opponent sent on the reliable channel (a `{ k: 'resume' }`
+   * frame, `resume-transfer.ts`); such frames never reach `onReliable`.
+   */
+  readonly onResume?: (part: unknown, slot?: number) => void;
   readonly seat?: MatchSeat;
   /** The classic directory's fixed seat over the two-peer link. */
   readonly slot?: number | undefined;
@@ -61,11 +72,20 @@ export const createNetLink = ({
   const team =
     seat === undefined
       ? undefined
-      : createTeamLink(transport, seat, (peer) => {
-          opponent = peer;
-          lastReceivedAt = now();
-          onJoin({ clientId: seat.slot, peer });
-        });
+      : createTeamLink(
+          transport,
+          seat,
+          (peer) => {
+            opponent = peer;
+            lastReceivedAt = now();
+            onJoin({ clientId: seat.slot, peer });
+          },
+          (peer, slot) => {
+            opponent ??= peer;
+            lastReceivedAt = now();
+            onJoin({ clientId: seat.slot, peer, slot });
+          }
+        );
 
   const stopFailure = transport.onConnectionFailed?.(() => {
     if (opponent === undefined) {
@@ -102,7 +122,20 @@ export const createNetLink = ({
     lastReceivedAt = now();
 
     if (channel === 'reliable') {
-      onReliable?.(frame, slot);
+      const decoded = onResume === undefined ? undefined : decode(frame);
+      const value =
+        decoded !== undefined && 'ok' in decoded ? decoded.value : undefined;
+
+      if (
+        typeof value === 'object' &&
+        value !== null &&
+        'k' in value &&
+        value.k === 'resume'
+      ) {
+        onResume?.(value, slot);
+      } else {
+        onReliable?.(frame, slot);
+      }
 
       return;
     }
@@ -134,6 +167,19 @@ export const createNetLink = ({
       opponent = undefined;
       lastReceivedAt = undefined;
       onLeave();
+
+      // The opponent's new connection (a reloaded page) may have joined while the old one was still here: it is the
+      // opponent now. The client was decided at the first join and stays.
+      const waiting = transport.peers().find((other) => other !== peer);
+
+      if (waiting !== undefined) {
+        opponent = waiting;
+        lastReceivedAt = now();
+        onJoin({
+          clientId: assignedSlot ?? (transport.localId < waiting ? 0 : 1),
+          peer: waiting
+        });
+      }
     }
   });
 
@@ -195,5 +241,13 @@ export const createNetLink = ({
   /** Counters for the test seam. */
   const stats = () => ({ ...counters, lagMs });
 
-  return { dispose, send, sendReliable, sinceLastReceivedMs, stats };
+  /** The seats joined on this link: the team slots, or the one implicit opponent (`undefined`). */
+  const seated = (): readonly (number | undefined)[] =>
+    team === undefined
+      ? opponent === undefined
+        ? []
+        : [undefined]
+      : [...team.players.keys()];
+
+  return { dispose, seated, send, sendReliable, sinceLastReceivedMs, stats };
 };

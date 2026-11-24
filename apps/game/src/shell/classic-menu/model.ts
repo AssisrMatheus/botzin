@@ -4,6 +4,7 @@ import { loadClassicMenuWasm } from '@botzin/classic-menu/classic-menu-wasm';
 
 import type { MenuLayouts } from './layout.ts';
 
+import { GAME_FILES_ROOT } from '../../engine/assets/game-files.ts';
 import { loadOptionLevers } from './option-levers.ts';
 
 /** Localized dynamicTexts.cs lists and item descriptions from the language overlay. */
@@ -87,7 +88,9 @@ export type MenuData = Awaited<ReturnType<typeof loadMenu>>;
 export async function loadMenu(locale: string) {
   const lang = locale === 'pt-BR' ? 'br' : 'en';
   const configuredRoot = import.meta.env.PUBLIC_BOTZIN_MENU_ASSETS;
-  const root = (configuredRoot === '' ? undefined : configuredRoot) ?? '/__dev';
+  const root =
+    (configuredRoot === '' ? undefined : configuredRoot) ??
+    GAME_FILES_ROOT.replace(/\/+$/u, '');
   const [module, layouts, text] = await Promise.all([
     loadMenuModule(),
     fetchMenuJson(`${root}/menu-layout.json`, isMenuLayouts),

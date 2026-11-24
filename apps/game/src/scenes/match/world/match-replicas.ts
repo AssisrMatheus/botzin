@@ -8,6 +8,7 @@ import { type Object3D } from 'three/webgpu';
 
 import type { SceneLighting } from '../../../render-kit/stack/scene-lighting.ts';
 
+import { gameFileUrl } from '../../../engine/assets/game-files.ts';
 import { convertNodeMaterials } from '../../../render-kit/shapes/node-materials.ts';
 import { disposeShapeResources } from '../../../render-kit/shapes/shape-template.ts';
 import {
@@ -25,7 +26,7 @@ const REPLICATOR_SHAPE = /^\w+(?:\/\w+)*\.dts$/i;
 
 /** The URL of a replicated shape's converted model. */
 export const replicaModelUrl = (shape: string) =>
-  `/__dev/${shape.replace(/\.dts$/i, '.ktx2.glb')}`;
+  gameFileUrl(shape.replace(/\.dts$/i, '.ktx2.glb'));
 
 /** Reads a map's replicators from the content: none for a map without any, or reports malformed content. */
 export const readReplicators = (content: unknown, mapId: string) => {

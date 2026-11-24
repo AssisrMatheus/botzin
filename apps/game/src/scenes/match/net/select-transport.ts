@@ -1,3 +1,5 @@
+import type { Transport } from '@botzin/transport/transport';
+
 // Which `Transport` a networked match runs over (T-085, INV-PLATFORM-004). The renderer asks for one and never names an
 // implementation: peer-to-peer (Trystero) is the default, and a relay is chosen by configuration alone, either the
 // `?relay=<url>` query parameter (a test and development knob) or the `PUBLIC_BOTZIN_RELAY_URL` build variable.
@@ -6,7 +8,6 @@ import {
   checkRelayUrl,
   createRelayTransport
 } from '@botzin/relay-transport/relay';
-import { type Transport } from '@botzin/transport/transport';
 import { createTrysteroTransport } from '@botzin/transport/trystero';
 
 import type { Versions } from '../../../engine/versions/versions.ts';
@@ -84,6 +85,28 @@ export type RelaySource = {
   readonly relay: null | string;
 };
 
+/** Resolves a same-origin WebSocket path against the page's `baseURI`, or undefined outside an HTTP(S) page. */
+export const sameOriginSocketUrl = (
+  path: string,
+  baseUri: string | undefined = typeof document === 'undefined'
+    ? undefined
+    : document.baseURI
+): string | undefined => {
+  if (!baseUri || !/^https?:\/\//u.test(baseUri)) return undefined;
+  const url = new URL(path, baseUri);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.href;
+};
+
+/** Resolves an origin-relative relay path against the page origin while preserving absolute URLs. */
+const resolveRelayUrl = (
+  raw: string,
+  baseUri: string | undefined = typeof document === 'undefined'
+    ? undefined
+    : document.baseURI
+): string =>
+  raw.startsWith('/') ? (sameOriginSocketUrl(raw, baseUri) ?? raw) : raw;
+
 /** The relay URL the page names, else the build's, or undefined for peer-to-peer. The page's choice wins. */
 export const configuredRelayUrl = (
   source: RelaySource,
@@ -100,15 +123,17 @@ export const configuredRelayUrl = (
     : undefined;
 };
 
-/** Explicit relay configuration wins; the local development host also serves its own signaling route. */
-const pageSignaling = () => {
-  const configured: unknown = import.meta.env.PUBLIC_BOTZIN_SIGNALING_URLS;
-  if (configured || !import.meta.env.DEV || typeof document === 'undefined')
+/** Explicit signaling wins; otherwise both development and production default to the same-origin Worker socket. */
+export const pageSignaling = (
+  configured: unknown = import.meta.env.PUBLIC_BOTZIN_SIGNALING_URLS,
+  baseUri: string | undefined = typeof document === 'undefined'
+    ? undefined
+    : document.baseURI
+) => {
+  if (typeof configured === 'string' && configured.trim() !== '') {
     return configured;
-  if (!/^https?:\/\//u.test(document.baseURI)) return configured;
-  const url = new URL('/classic-signaling', document.baseURI);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  return url.href;
+  }
+  return sameOriginSocketUrl('/classic-signaling', baseUri) ?? configured;
 };
 
 /** The two transport implementations a plan may connect with (a test seam: a test passes recording fakes). */
@@ -258,18 +283,28 @@ export const planTransport = (
     };
   }
 
-  const checked = checkRelayUrl(relayUrl);
+  const checked = checkRelayUrl(resolveRelayUrl(relayUrl));
 
   if (!('ok' in checked)) {
     return checked;
   }
 
+  const localRelay = sameOriginSocketUrl('/classic-relay');
   const entries = [
-    ...(typeof buildValue === 'string' ? [buildValue] : []),
-    ...(typeof allowlistValue === 'string' ? allowlistValue.split(',') : [])
+    ...(localRelay ? [localRelay] : []),
+    ...(typeof buildValue === 'string' && buildValue.trim() !== ''
+      ? [resolveRelayUrl(buildValue.trim())]
+      : []),
+    ...(typeof allowlistValue === 'string'
+      ? allowlistValue
+          .split(',')
+          .map((entry) => entry.trim())
+          .filter(Boolean)
+          .map((entry) => resolveRelayUrl(entry))
+      : [])
   ];
   const allowed = entries.some((entry) => {
-    const candidate = checkRelayUrl(entry.trim());
+    const candidate = checkRelayUrl(entry);
 
     return 'ok' in candidate && candidate.url === checked.url;
   });

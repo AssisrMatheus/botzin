@@ -478,7 +478,8 @@ export const SHAPE_BOUNDS = {
 /** The bounds of a converted bot shape's URL (`/__dev/bot01.ktx2.glb`), if known. */
 export const shapeBoundsOf = (url: string): ShapeBounds | undefined => {
   const key =
-    /\/__dev\/(?<bot>bot\d+)\.ktx2\.glb$/u.exec(url)?.groups?.bot ??
+    /\/(?:__dev|game\/files)\/(?<bot>bot\d+)\.ktx2\.glb$/u.exec(url)?.groups
+      ?.bot ??
     /\/player\/(?<bot>bot(?:g2_)?\d+)\/player\.ktx2\.glb$/u.exec(url)?.groups
       ?.bot;
   const known: Readonly<Record<string, ShapeBounds>> = SHAPE_BOUNDS;

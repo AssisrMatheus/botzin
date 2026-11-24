@@ -1,9 +1,11 @@
 import { createSignal, onSettled, Show } from 'solid-js';
 
 import { m } from '../../__generated__/paraglide/messages.js';
+import { savedRoom } from '../classic-network/client.ts';
 import { acquirePlayerProfile } from '../classic-network/player-profile.ts';
 import { loadDevicePreferences } from '../engine/device-preferences.ts';
 import { loadPlayerGraphics } from '../engine/player-graphics.ts';
+import { isVersion } from '../engine/versions/dated-version.ts';
 import { MenuContainer } from '../shell/classic-menu/MenuContainer.tsx';
 import { loadMenu, type MenuData } from '../shell/classic-menu/model.ts';
 import { Game } from '../shell/Game.tsx';
@@ -26,26 +28,61 @@ export function GameIsland() {
     navigation: MenuNavigation;
     notice?: string;
   }>();
+  const [duplicateSession, setDuplicateSession] = createSignal(false);
   const [error, setError] = createSignal('');
+  let retryLoad: (() => void) | undefined;
   onSettled(() => {
     const params = readPageParams(window.location);
     let alive = true;
+    let retryOnNetwork = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const navigation = menuNavigation(window);
     /** Checks component lifetime again after each asynchronous boot step. */
-    const mounted = () => alive;
+    let generation = 0;
     /** Checks the client release before fetching private menu data. */
     const load = async () => {
+      clearTimeout(retryTimer);
+      const current = ++generation;
+      /** Rejects asynchronous boot work from a displaced tab. */
+      const mounted = () => alive && current === generation;
       try {
-        await acquirePlayerProfile();
+        setDuplicateSession(false);
+        setError('');
+        retryOnNetwork = false;
+        await acquirePlayerProfile(() => {
+          generation++;
+          clearTimeout(retryTimer);
+          retryOnNetwork = false;
+          setDuplicateSession(true);
+          setMenu(undefined);
+          setGame(undefined);
+        });
         if (!mounted()) return;
+        const admission = savedRoom();
+        const pinned = admission?.client;
+        const path = window.location.pathname;
+        if (
+          typeof pinned === 'string' &&
+          pinned !== 'dev' &&
+          isVersion(pinned) &&
+          path.startsWith('/client/') &&
+          path.split('/')[2] !== pinned
+        ) {
+          window.location.replace(
+            path.replace(/^\/client\/[^/]+/u, '/client/' + pinned)
+          );
+          return;
+        }
         loadDevicePreferences();
         loadPlayerGraphics();
         shortcutStore.setOptions({ customHotkeys: loadCustomHotkeys() });
         if (
-          (params.match && !classicLanding(window.history.state)) ||
-          (params.debug && new URLSearchParams(params.search).has('levers')) ||
-          params.manualClock ||
-          params.inspector
+          !admission &&
+          ((params.match && !classicLanding(window.history.state)) ||
+            (params.debug &&
+              new URLSearchParams(params.search).has('levers')) ||
+            params.manualClock ||
+            params.inspector)
         ) {
           setGame(params);
           return;
@@ -58,24 +95,45 @@ export function GameIsland() {
           hash: params.hash,
           /** Keeps the match on the client release selected by the boot check. */
           replace: (url) => {
-            window.location.replace(url);
+            if (mounted()) window.location.replace(url);
           },
           search: params.search
         });
         if (check instanceof Error) throw check;
-        const notice = bootNotice(check);
+        const notice =
+          admission && check.kind === 'invite' ? undefined : bootNotice(check);
         const data = await loadMenu(document.documentElement.lang);
         if (mounted()) setMenu({ data, navigation, notice });
       } catch (failure: unknown) {
-        if (mounted())
+        if (!mounted()) return;
+        retryOnNetwork = Boolean(savedRoom());
+        if (retryOnNetwork && navigator.onLine)
+          retryTimer = setTimeout(() => {
+            if (mounted()) void load();
+          }, 5000);
+        if (retryOnNetwork && !navigator.onLine)
+          setError(m.menu_reconnecting());
+        else
           setError(
             failure instanceof Error ? failure.message : m.menu_unavailable()
           );
       }
     };
+    /** Lets the player explicitly move the session back to this window. */
+    retryLoad = () => {
+      void load();
+    };
+    /** Repeats a boot interrupted before the menu could start its directory poll. */
+    const online = () => {
+      if (retryOnNetwork && alive) void load();
+    };
+    window.addEventListener('online', online);
     void load();
     return () => {
+      clearTimeout(retryTimer);
+      window.removeEventListener('online', online);
       alive = false;
+      retryLoad = undefined;
     };
   });
   return (
@@ -83,18 +141,35 @@ export function GameIsland() {
       when={menu()}
       fallback={
         <Show
-          when={error()}
+          when={duplicateSession()}
           fallback={
-            <Show when={game()} fallback={<Game url={undefined} />}>
-              {(url) => <Game url={url()} />}
+            <Show
+              when={error()}
+              fallback={
+                <Show when={game()} fallback={<Game url={undefined} />}>
+                  {(url) => <Game url={url()} />}
+                </Show>
+              }
+            >
+              {(text) => (
+                <p role="alert">
+                  {m.menu_unavailable()} {text()}
+                </p>
+              )}
             </Show>
           }
         >
-          {(text) => (
-            <p role="alert">
-              {m.menu_unavailable()} {text()}
-            </p>
-          )}
+          <div data-duplicate-session="" role="alert">
+            <p>{m.menu_duplicate_session()}</p>
+            <button
+              type="button"
+              onClick={() => {
+                retryLoad?.();
+              }}
+            >
+              {m.menu_retry()}
+            </button>
+          </div>
         </Show>
       }
     >

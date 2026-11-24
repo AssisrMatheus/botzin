@@ -36,6 +36,7 @@ import {
 
 import type { OverlayLayer } from '../../../render-kit/stack/overlay-layers.ts';
 
+import { gameFileUrl } from '../../../engine/assets/game-files.ts';
 import {
   type ScalarNode,
   scalarUniform
@@ -55,8 +56,8 @@ import {
 import { radarParams } from './radar-params.ts';
 
 /** The dev routes of the two bitmaps (`apps/game/astro.config.mjs` `HUD_IMAGE_URL`; local only). */
-const BASE_ROUTE = '/__dev/hud/radar_base.png';
-const COMPASS_ROUTE = '/__dev/hud/compass.png';
+const BASE_ROUTE = gameFileUrl('hud/radar_base.png');
+const COMPASS_ROUTE = gameFileUrl('hud/compass.png');
 
 /** The most bots drawn at once (a match has far fewer ghosted bots; extra ones are dropped). */
 const MAX_BOTS = 64;

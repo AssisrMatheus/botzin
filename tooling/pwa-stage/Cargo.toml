@@ -1,0 +1,24 @@
+[package]
+name = "botzin-pwa-stage"
+version = "0.1.0"
+description = "Writes the offline PWA metadata (offline.json, sw.js) for the current release of a staged site tree"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "pwa_stage"
+doctest = false
+
+[[bin]]
+name = "botzin-pwa-stage"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+thiserror = "2.0.21"
+
+[lints]
+workspace = true

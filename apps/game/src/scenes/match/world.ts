@@ -22,6 +22,7 @@ import type { SceneView } from './world/match-scene-objects.ts';
 import type { Precipitation } from './world/precipitation.ts';
 
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import {
   loadPackTexture,
@@ -92,10 +93,10 @@ type MatchBotTemplate = {
 const log = createLogger().scope('match');
 
 /** The converted `Bot01Shape` the match loads. */
-export const BOT_SHAPE_URL = '/__dev/bot01.ktx2.glb';
+export const BOT_SHAPE_URL = gameFileUrl('bot01.ktx2.glb');
 /** Converted shape corresponding to the registered PlayerData shape directory. */
 export const botShapeUrl = (shapePath: string) =>
-  `/__dev/${shapePath}player.ktx2.glb`;
+  gameFileUrl(`${shapePath}player.ktx2.glb`);
 
 /** Which builds the debug params apply to. */
 export type WorldBuild = Readonly<{
@@ -479,7 +480,7 @@ export const createMatchWorld = async (
   });
   for (const { rule } of mapEnvironment.precipitation) {
     const dropTexture = await loadTexture(
-      `/__dev/environment/${rule.dropTexture.split('/').pop() ?? ''}.webp`
+      gameFileUrl(`environment/${rule.dropTexture.split('/').pop() ?? ''}.webp`)
     ).catch(asError);
 
     if (dropTexture instanceof Error) {
@@ -548,7 +549,9 @@ export const createMatchWorld = async (
     foliageFile === undefined
       ? undefined
       : await loadTexture(
-          `/__dev/environment/${foliageFile.split('/').pop() ?? foliageFile}`
+          gameFileUrl(
+            `environment/${foliageFile.split('/').pop() ?? foliageFile}`
+          )
         ).catch(asError);
 
   if (foliageTexture instanceof Error) return fail(foliageTexture);

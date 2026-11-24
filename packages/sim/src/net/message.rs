@@ -71,12 +71,12 @@ pub struct NetMessage {
 }
 
 /// An unsigned integer value.
-fn uint(number: u64) -> Value {
+pub(super) fn uint(number: u64) -> Value {
     Value::Plain(Wire::from(number))
 }
 
 /// A map key.
-fn key(name: &str) -> Value {
+pub(super) fn key(name: &str) -> Value {
     Value::Plain(Wire::from(name))
 }
 
@@ -143,7 +143,7 @@ pub fn encode_message(message: &NetMessage) -> Result<Vec<u8>, NetError> {
 }
 
 /// Matches an object's entries against the exact field list `names`, in any order.
-fn fields<'a, const N: usize>(
+pub(super) fn fields<'a, const N: usize>(
     value: &'a Value,
     names: [&'static str; N],
 ) -> Result<[&'a Value; N], NetError> {
@@ -151,7 +151,7 @@ fn fields<'a, const N: usize>(
 }
 
 /// Like [`fields`], except that a field whose `optional` flag is set may be missing; it then reads as nil.
-fn fields_with<'a, const N: usize>(
+pub(super) fn fields_with<'a, const N: usize>(
     value: &'a Value,
     names: [&'static str; N],
     optional: [bool; N],
@@ -192,7 +192,7 @@ fn fields_with<'a, const N: usize>(
 }
 
 /// An unsigned integer of type `T`.
-fn uint_of<T: TryFrom<u64>>(value: &Value) -> Result<T, NetError> {
+pub(super) fn uint_of<T: TryFrom<u64>>(value: &Value) -> Result<T, NetError> {
     match value {
         Value::Plain(Wire::Integer(number)) => number
             .as_u64()
@@ -203,7 +203,7 @@ fn uint_of<T: TryFrom<u64>>(value: &Value) -> Result<T, NetError> {
 }
 
 /// An array's items.
-fn array_of(value: &Value) -> Result<&[Value], NetError> {
+pub(super) fn array_of(value: &Value) -> Result<&[Value], NetError> {
     match value {
         Value::Array(items) => Ok(items),
         _ => Err(NetError::Message("expected an array")),

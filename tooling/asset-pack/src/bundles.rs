@@ -429,10 +429,11 @@ fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
 fn kind(path: &str) -> Result<&'static str, String> {
     match Path::new(path).extension().and_then(|s| s.to_str()) {
         Some("glb") => Ok("gltf"),
-        Some("bin" | "dts" | "ter" | "wasm") => Ok("binary"),
+        // `dif` interiors and `fnf` print fonts are read raw by their loaders (the static release's `game/files`).
+        Some("bin" | "dif" | "dts" | "fnf" | "ter" | "wasm") => Ok("binary"),
         Some("ktx2") => Ok("ktx2"),
         Some("webp" | "png" | "avif") => Ok("image"),
-        Some("ogg") => Ok("audio"),
+        Some("ogg" | "wav") => Ok("audio"),
         Some("json") => Ok("json"),
         _ => Err(format!("unknown asset format: {path}")),
     }

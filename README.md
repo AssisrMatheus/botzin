@@ -4,6 +4,10 @@ A browser port of **Botzin!!!**, a Brazilian online artillery game (Green Land S
 Torque engine. The owners granted permission to reverse-engineer it. Goals, scope and risks:
 [`docs/requirements.md`](docs/requirements.md). Agent rules: [`AGENTS.md`](AGENTS.md).
 
+## Play
+
+[Play on the public staging server](https://server.assisr.com/). Enter a channel to create or join a two-player room. The main menu also offers a full download for offline solo play. Deployment configuration is in the [Cloudflare hosting guide](docs/architecture/cloudflare.md).
+
 ## Requirements
 
 ### To work on the code
@@ -24,8 +28,7 @@ pnpm lint && pnpm format && pnpm typecheck && pnpm test
 
 ### To reverse-engineer the original game
 
-None of this is in the repository. `vendor/` and `work/` are git-ignored, and the original game files are never
-committed ([`docs/invariants/originals.md`](docs/invariants/originals.md)).
+The original install and analysis tools stay under the git-ignored `vendor/` and `work/` directories. Browser build inputs use Git LFS in this private repository ([`docs/invariants/originals.md`](docs/invariants/originals.md)).
 
 | Tool / material                 | Notes                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

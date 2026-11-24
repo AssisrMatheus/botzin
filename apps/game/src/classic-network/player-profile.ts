@@ -3,30 +3,38 @@ import {
   isPlayerName,
   MAX_PLAYER_NAME_CHARS
 } from '../scenes/match/sim/match-setup.ts';
-import { membershipKey } from './tab.ts';
+import { createRoomSessionStore, membershipKey } from './tab.ts';
 
-type Claim = (name: string) => Promise<(() => void) | undefined>;
-/** The local slot is leased for one document and its UUID names the durable player data. */
-type Lease = { id: string; release: () => void };
+/** The local profile is leased exclusively for one active document per browser session. */
+export type Lease = { id: string; release: () => void };
+type Claim = (name: string, moved: () => void) => Promise<() => void>;
 type StorageTab = { localStorage: Store; name: string; sessionStorage: Store };
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
-const slotKey = 'botzin.player.slot.v1.';
+
+const PRIMARY_SLOT_KEY = 'botzin.player.slot.v1.1';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 /** Only failed writes use this fallback. Each window keeps a separate copy. */
 const unsaved = new WeakMap<StorageTab, Map<string, string>>();
 const profiles = new WeakMap<StorageTab, string>();
 let acquiring: Promise<string> | undefined;
+const owners = new WeakMap<StorageTab, string>();
 
-/** Acquires one profile before any game, settings or menu consumers read or write browser storage. */
-export function acquirePlayerProfile(): Promise<string> {
+/** Acquires the single exclusive session profile before any game, settings or menu consumers access storage. */
+export function acquirePlayerProfile(onMoved: () => void): Promise<string> {
   acquiring ??= (async () => {
-    const lease = await leasePlayerProfile(window, (name) =>
-      tryLease(navigator.locks, name)
+    const lease = await leasePlayerProfile(
+      window,
+      (name, moved) => tryLease(navigator.locks, name, moved),
+      () => {
+        acquiring = undefined;
+        onMoved();
+      }
     );
     window.addEventListener(
       'pagehide',
       () => {
         lease.release();
+        acquiring = undefined;
       },
       { once: true }
     );
@@ -34,57 +42,54 @@ export function acquirePlayerProfile(): Promise<string> {
       if (event.persisted) window.location.reload();
     });
     return lease.id;
-  })();
+  })().catch((error: unknown) => {
+    acquiring = undefined;
+    throw error;
+  });
   return acquiring;
 }
 
-/** Picks this tab's previous slot first, then the first free slot in stable order. */
+/** Returns the active player profile UUID for this tab once leased, or undefined before acquisition. */
+export function activePlayerProfileId(
+  tab: StorageTab | undefined = typeof window === 'undefined'
+    ? undefined
+    : window
+): string | undefined {
+  return tab ? profiles.get(tab) : undefined;
+}
+
+/** Transfers the origin-wide lease and invalidates pending writes by its previous holder. */
 export async function leasePlayerProfile(
   tab: StorageTab,
-  claim?: Claim
+  claim: Claim,
+  onMoved?: () => void
 ): Promise<Lease> {
-  const membership = membershipKey(tab);
-  const remembered = Number(
-    readPlayerKey(tab, 'sessionStorage', membership + '.slot')
-  );
-  if (claim) {
-    /** Reads or creates the stable UUID only while this tab exclusively owns this slot. */
-    const take = async (slot: number) => {
-      const key = slotKey + String(slot);
-      const release = await claim(key);
-      if (!release) return undefined;
-      const sessionKey = membershipKey(tab);
-      const previous = readPlayerKey(tab, 'localStorage', key);
-      const id =
-        previous && uuid.test(previous) ? previous : tab.name.slice(-36);
-      writePlayerKey(tab, 'localStorage', key, id);
-      writePlayerKey(tab, 'sessionStorage', sessionKey + '.slot', String(slot));
-      profiles.set(tab, id);
-      return { id, release };
-    };
-    try {
-      if (Number.isSafeInteger(remembered) && remembered > 0) {
-        const previous = await take(remembered);
-        if (previous) return previous;
-        // A copied browsing context cannot reuse the live room bearer or legacy guest credential.
-        tab.name = '';
-      }
-      for (let slot = 1; ; slot++) {
-        if (slot === remembered) continue;
-        const lease = await take(slot);
-        if (lease) return lease;
-      }
-    } catch {
-      // If a privacy policy blocks Web Locks, keep isolated tab-scoped data without claiming a shared slot.
-    }
-  }
-  membershipKey(tab);
-  const id = tab.name.slice(-36);
+  const owner = crypto.randomUUID();
+  /** Disposes only this acquisition, including after a later same-page takeover. */
+  const clear = () => {
+    if (owners.get(tab) !== owner) return;
+    owners.delete(tab);
+    profiles.delete(tab);
+  };
+  const unlock = await claim(PRIMARY_SLOT_KEY, () => {
+    clear();
+    onMoved?.();
+  });
+  const sessionKey = membershipKey(tab);
+  const previous = readPlayerKey(tab, 'localStorage', PRIMARY_SLOT_KEY);
+  const id = previous && uuid.test(previous) ? previous : tab.name.slice(-36);
+  writePlayerKey(tab, 'localStorage', PRIMARY_SLOT_KEY, id);
+  writePlayerKey(tab, 'sessionStorage', sessionKey + '.slot', '1');
   profiles.set(tab, id);
+  owners.set(tab, owner);
+  writePlayerKey(tab, 'localStorage', PRIMARY_SLOT_KEY + '.owner', owner);
   return {
     id,
-    /** An isolated fallback profile holds no lock. */
-    release: () => undefined
+    /** Releases this document's lock and profile. */
+    release() {
+      clear();
+      unlock();
+    }
   };
 }
 
@@ -117,6 +122,39 @@ export function playerStorageKey(
   return active === undefined
     ? undefined
     : 'botzin.player.v1.' + active + '.' + field;
+}
+
+/** Shares the current admission with the next owner. An empty durable value masks legacy copies after leave. */
+export function profileRoomStorage() {
+  const legacy = createRoomSessionStore();
+  const durable = playerStorageKey('room');
+  if (!durable) return legacy;
+  const owner = owners.get(window);
+  const fence = PRIMARY_SLOT_KEY + '.owner';
+  /** Checks ownership before changing the shared seat. */
+  const owns = () =>
+    activePlayerProfileId() !== undefined &&
+    readPlayerKey(window, 'localStorage', fence) === owner;
+  return {
+    /** Migrates the current tab's legacy admission once. */
+    getItem(key: string) {
+      const saved = readPlayerKey(window, 'localStorage', durable);
+      if (saved !== null) return saved || null;
+      const previous = legacy.getItem(key);
+      if (previous && owns())
+        writePlayerKey(window, 'localStorage', durable, previous);
+      return previous;
+    },
+    /** Invalidates the saved seat only for the current owner. */
+    removeItem(key: string) {
+      if (owns()) writePlayerKey(window, 'localStorage', durable, '');
+      legacy.removeItem(key);
+    },
+    /** Old responses cannot overwrite the new document's credentials. */
+    setItem(_key: string, value: string) {
+      if (owns()) writePlayerKey(window, 'localStorage', durable, value);
+    }
+  };
 }
 
 /** Storage access itself can be denied by the browser, including when reading the window property. */
@@ -155,19 +193,28 @@ export function writePlayerKey(
 }
 
 /** Atomically claims a browser-wide slot until the owning document releases it or closes. */
-function tryLease(locks: LockManager, name: string): ReturnType<Claim> {
+function tryLease(
+  locks: LockManager,
+  name: string,
+  moved: () => void
+): ReturnType<Claim> {
   return new Promise((resolve, reject) => {
+    let granted = false;
     void locks
-      .request(name, { ifAvailable: true }, (lock) => {
+      .request(name, { steal: true }, (lock) => {
         if (!lock) {
-          resolve(undefined);
+          reject(new Error('Unable to acquire player session'));
           return;
         }
         return new Promise<void>((release) => {
+          granted = true;
           resolve(release);
         });
       })
-      .catch(reject);
+      .catch((error: unknown) => {
+        if (granted) moved();
+        else reject(error instanceof Error ? error : new Error(String(error)));
+      });
   });
 }
 

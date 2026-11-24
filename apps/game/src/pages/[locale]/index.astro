@@ -7,6 +7,8 @@ import { m } from '../../../__generated__/paraglide/messages.js';
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
 import { GameIsland } from '../_GameIsland.tsx';
 import { LOCALE_ROUTES, localeOfSegment } from '../_locale.ts';
+import { OFFLINE_BUILD } from '../../pwa/browser.ts';
+import { BACKDROP_CSS } from '../../pwa/build/icon.ts';
 // spec: docs/specs/ui/components.md#the-apps-global-stylesheet
 // The global stylesheet comes first, so its `@layer ui-sdk` statement is the page's first layer (T-410).
 import '../../styles/global.css';
@@ -42,7 +44,26 @@ void setLocale(locale, { reload: false });
     <base href={import.meta.env.BASE_URL} />
     <!-- An empty icon stops the browser requesting /favicon.ico, which would log a 404. -->
     <link rel="icon" href="data:," />
+    {
+      // spec: docs/specs/release/offline.md#installing
+      // A release build is installable: its manifest and icons are in the client's folder (`pwa/build/integration.ts`).
+      OFFLINE_BUILD && (
+        <>
+          <link
+            rel="manifest"
+            href={`${import.meta.env.BASE_URL}manifest.webmanifest`}
+          />
+          <link
+            rel="apple-touch-icon"
+            href={`${import.meta.env.BASE_URL}icons/apple-touch-icon.png`}
+          />
+          <meta name="theme-color" content={BACKDROP_CSS} />
+        </>
+      )
+    }
     <title>{m.port_page_title()}</title>
+    <!-- spec: docs/specs/release/offline.md#the-page -->
+    <script src="../../pwa/start.ts"></script>
   </head>
   <body>
     <noscript>{m.port_page_noscript()}</noscript>

@@ -44,6 +44,7 @@ import { lobbyOverlayRecipe } from './lobby/overlay/overlay.recipe.ts';
 import { lobbyPlayDockRecipe } from './lobby/play-dock/play-dock.recipe.ts';
 import { lobbyProfileBannerRecipe } from './lobby/profile-banner/profile-banner.recipe.ts';
 import { lobbySettingsDrawerRecipe } from './lobby/settings-drawer/settings-drawer.recipe.ts';
+import { chatMarkupPart } from './menu/chat-markup.recipe.ts';
 import { menuPart } from './menu/menu.recipe.ts';
 import { panelRecipe } from './panel/panel.recipe.ts';
 import { rootRecipe } from './root/root.recipe.ts';
@@ -69,6 +70,7 @@ const RECIPES = {
   bar: barRecipe,
   button: buttonRecipe,
   chatInput: chatInputRecipe,
+  chatMarkup: chatMarkupPart,
   chatWindow: chatWindowRecipe,
   checkbox: checkboxRecipe,
   checkboxControl: checkboxControlRecipe,
@@ -155,7 +157,7 @@ describe('recipes', () => {
       )
     );
     const files = [...new Bun.Glob('**/*.recipe.ts').scanSync(import.meta.dir)];
-    expect(files.length).toBe(41);
+    expect(files.length).toBe(42);
     for (const file of files) {
       const source = readFileSync(join(import.meta.dir, file), 'utf8');
       for (const token of tokensOf(source)) {

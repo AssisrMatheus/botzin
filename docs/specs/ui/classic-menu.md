@@ -18,17 +18,60 @@ The private local input is the original client GUI directory. Run `pnpm --filter
 
 `CreateGameDlg` includes a localized Sandbox mode toggle (`Sandbox mode` / `Modo sandbox`, unchecked by default on each open) in its lower-left bevel slot. Rooms created in Sandbox mode display a localized visual badge on their channel listing card (`ServerCard`) and in the pre-match lobby header (`GameLobbyGui`) for both host and guest across rounds. Normal rooms omit the badge.
 
+## Credits
+
+The Credits control opens the original localized list from `base/client/dynamicTexts.cs`. The English and Brazilian Portuguese lists include all 117 rows in authored order. The first scroll lasts 80 seconds. Subsequent passes take 50 seconds using the distance and reset from `base/client/ui/creditsMenuGui.gui`. Back returns to the opening menu.
+
+- **Rows.** `createCredits` adds 25 `"."` rows from one loop, then 92 rows: the game and its sites, the G2 crew, the G2 logotype, the G1 crew, the personal thanks and the special thanks. `asset-pack menu-layout` expands the loop. It resolves each `$Str::DynTexts*` from the locale's `.lng` file. Both lists keep the original's spacing and the indent of `'Furious'`.
+- **Portuguese text.** The Portuguese table (`originals/game-pt-br/lang/pt-br.lng`) is v1.16. It translates every credit except the three v1.17 headings `DynTextsGeneration01`, `DynTextsGeneration02` and `DynTextsLogo`. Those three rows keep the original English text from `en-us.lng`; no Portuguese for them exists in the original. The v1.16 Portuguese engine had its own one-crew list without them (`work/t-423/strings_ptbr.txt` around `0x3f1a91`).
+- **Layout.** The list sits in the original's 740 × 358 slot at 21,199, over the locale's `bg_credit` art. `GuiBotzin01bTextProfile` is Tahoma Bold 14 in black. Its cache cell is 14 high (`Tahoma_Bold_14.gft`), so a row is 16 (`GuiTextListCtrl`, cell height + 2). Text starts 4 in from the row's left edge. The browser draws the face at 12 px, where `= LEONARDO DE ABREU BRANCO =` measures 214.75 against the cache's 215 advance (`--game-typo-credits-size`).
+- **Scroll.** The list moves up linearly by `rowCount × 20 + 350`. That is 2690 for 117 rows, which carries the 1872-high list past the top before each restart, as the original does. When a pass ends, the list returns to the top and starts the next pass. Leaving the screen and coming back restarts the 80-second pass (`CreditsMenuGui::onSleep`).
+- **Pointer and keys.** The row under the pointer is drawn in `GuiDefaultProfile`'s `fontColorHL` (32 100 100). A clicked row is selected, filled with `fillColorHL` (220 220 220) across the widest row plus 8. With the list focused, the arrow keys move the selection, as `GuiTextListCtrl` does. The original binds no Escape on this screen. Back is the screen's own button (`Canvas.setContent(mainMenuGui)`), and it can be reached with Tab and activated with Enter.
+- **Accessibility.** The list is a labelled listbox. Blank rows still take a click but are hidden from screen readers.
+
 ## Match return
 
 A match entered through the menu supplies its HUD bus to its menu owner. Escape opens the original in-game dialog on key release. A confirmed Exit Level closes the round transport so both participants see results. The results rows come from the match HUD and use the tab stops from `base/server/game.cs:1427–1436`. The original ten-second end delay returns the participants without another click. Direct match URLs continue to open the match shell independently.
 
 In a shared sandbox, either player can open **Esc → Sandbox**. The controls use the match's roster and loaded content. Players can add or remove bots, grant weapons, drop supplies by a selected bot, choose the next player or repeat a turn. The normal room's Escape dialog omits these controls. Sandbox rounds are ineligible for ranked validation.
 
+## Chat markup
+
+Sent global and room chat lines render inline Markdown ([ADR 0059](../../adr/0059-chat-markdown-parser.md)). Typing is
+unchanged: the field is plain text, with no toolbar and no preview, and the directory stores and returns exactly what
+was sent, within its 240-character bound. Only the transcript renders it. The channel lobby transcript, nicknames and
+match chat stay plain.
+
+| Typed                                                             | Shown                                                       |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| `**strong**`                                                      | **strong**                                                  |
+| `*emphasis*` or `_emphasis_`                                      | _emphasis_                                                  |
+| `~~strike~~`                                                      | ~~strike~~ (one tilde stays literal)                        |
+| `` `code` ``                                                      | `code`, its content literal (no markup, no colour inside)   |
+| `[label](https://example.com)`                                    | a link labelled _label_                                     |
+| `<https://example.com>`, `https://example.com`, `www.example.com` | a link showing the address; trailing punctuation stays text |
+| `[color=#RRGGBB]text[/color]` or `[color=#RGB]…[/color]`          | _text_ in that colour                                       |
+
+- Pieces nest: `**bold *and italic***`, colour around formatted text, formatting inside a link label. Colour tags pair
+  only inside one element, so `[color=#f00]**a[/color]**` stays literal.
+- Links open in a new tab with `rel="noopener noreferrer nofollow"`. Only absolute `http:` and `https:` targets become
+  links; `javascript:`, `data:`, `mailto:`, relative and protocol-relative targets show as typed.
+- Literal input: block syntax (headings, lists, quotes, fences), raw HTML, images, unmatched delimiters, unknown colour
+  values and empty or unpaired colour tags show exactly as typed. A backslash escapes a delimiter or a colour tag.
+- Nothing is inserted as HTML: every string becomes a text node, and the colour reaches CSS only as a validated hex
+  value in `--chat-color`.
+
 ## Covers
 
 - `tooling/asset-pack/src/menu_layout.rs` extracts the control trees.
+- `tooling/asset-pack/src/menu_text.rs` resolves the Help and Credits rows per locale.
+- `packages/ui/src/menu/CreditsList.tsx` draws, selects and scrolls the Credits list.
+- `apps/game/src/shell/classic-menu/credits.ts` gives the Credits scroll from the original scripts.
 - `packages/ui/src/text/FitLabel.tsx` fits localized captions to their available text area.
 - `packages/ui/src/menu/` places DOM controls in source order.
+- `packages/ui/src/menu/chat-markup.ts` parses a sent chat line into its allowlisted inline pieces.
+- `packages/ui/src/menu/ChatMarkup.tsx` renders those pieces; `ChatTranscript.tsx` opts in with `markup`.
+- `apps/game/src/shell/classic-menu/GlobalChat.tsx` renders global chat with markup.
 - `apps/game/src/shell/classic-menu/` binds the control trees to Rust, guest discovery, the match and the score table.
 - `apps/game/e2e/classic-menu.ts` exercises two localized sessions.
 - `apps/game/e2e/local-player-profile.ts` exercises saved identity, inventory and settings across tab lifetimes.
@@ -39,7 +82,7 @@ In a shared sandbox, either player can open **Esc → Sandbox**. The controls us
 
 Build the classic menu WASM with `pnpm --filter @botzin/classic-menu build`, then run `pnpm --filter @botzin/asset-pack start menu-layout`. The local game host serves the generated GUI and localized art at its private development asset route. A private static host can serve the generated menu files under the URL set in `PUBLIC_BOTZIN_MENU_ASSETS`. The versioned game and simulation assets still follow the normal game setup.
 
-Run `pnpm --filter @botzin/game dev` and open `/en/` and `/br/`. Each tab has its own guest identity. Enter the same channel, create a named room in one tab and select it in the other. Both players can set up their kits and vote Ready. The host selects the mission, wind, bot count and turn length and starts the round. A match entered from the menu requests the Modern renderer preset. Esc opens the match controls. End Game shows each participant's points and kills. Guest matches grant zero account bonus and credits. Both players return to the room for another round.
+Run `pnpm --filter @botzin/game dev` and open `/en/` and `/br/` in two independent browser profiles. Enter the same channel, create a named room in one profile and select it in the other. Both players can set up their kits and vote Ready. The host selects the mission, wind, bot count and turn length and starts the round. A match entered from the menu requests the Modern renderer preset. Esc opens the match controls. End Game shows each participant's points and kills. Guest matches grant zero account bonus and credits. Both players return to the room for another round.
 
 The development server hosts discovery and signaling locally. A separately hosted build uses a same-origin directory and configured signaling. Simulation and inputs travel over the match transport. See [Classic room discovery](../networking/classic-directory.md) and [the original-client walkthrough](../../research/original-lobby-flow.md).
 
@@ -63,7 +106,7 @@ Opening the menu with `?debug` in a development or debug build additionally expo
 
 ## Local player profiles
 
-Each active browser tab plays as a distinct guest. On the same origin, a returning player can resume a saved local profile. Player ID, nickname, avatar, inventory, equipment, attributes, XP, balances and points persist independently of live room membership. Graphics, audio, mouse and keyboard preferences use the same player namespace. Existing device-wide preferences seed a profile that has no saved value. Room credentials remain scoped to the tab.
+The newest game tab or installed window holds the browser profile’s active session. Opening another transfers the seat and displays a session-moved notice in the previous tab. Player ID, nickname, avatar, inventory, equipment, attributes, XP, balances and points persist independently of live room membership. Graphics, audio, mouse and keyboard preferences use the same player namespace. Existing device-wide preferences seed a profile that has no saved value. Room credentials belong to that browser profile and survive reload and takeover.
 
 The profile keeps its most recent 32 completed normal-room scoreboards under its own `rounds.v1` storage key. Each entry records the public round ID, the player's seat and the simulator's two score lines, including signed match scores and kills. The results dialog can recover the same round after a reload. A rollback must confirm the terminal score before it is recorded. An early exit, a lost peer or a sandbox run produces no completed record.
 

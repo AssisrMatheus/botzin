@@ -191,14 +191,14 @@ All three are small JSON files, validated at the boundary like any delivered JSO
 
 ### Local now, CDN later
 
-Nothing is served publicly for now (owner, 2026-11-17), and publishing original or converted game assets needs the
-original owners' grant (INV-ORIGINALS-005). The system still **behaves exactly as if it were served from a CDN**:
+The owner authorized public CDN hosting of the playable game and its runtime assets on 2026-11-24
+(INV-ORIGINALS-006). Local builds and public releases share the same version layout.
 
 - **Local release mode.** Release tooling writes real version folders, with their `release.json`, `client.json`,
   `index.json`, manifests, `releases.json` and channel files, into a git-ignored local CDN directory (`work/cdn/sim/`,
   `work/cdn/client/`, `work/cdn/assets/`), served by a local static server with the same cache headers. The client is
   configured with those three bases. Every rule on this page (pins, client lists, ABI check, reloads, immutability) runs
-  unchanged. Going public later is a change of the three bases and a publish step, nothing else. The local server is
+  unchanged. The local server is
   the release tool's own `serve` command (Rust, so it runs on Windows, Linux and macOS, INV-PLATFORM-005; T-365).
 - **Development mode.** The dev server serves the working tree with the version `dev` for all three: the client is the
   dev server's own page, the sim base is `/__dev/sim/dev/` and the assets base `/__dev/assets/dev/`
@@ -212,6 +212,38 @@ server, a build without versions) reads; a release build reads its pinned versio
 
 The dev assets index lists `dev/shapes`, a manifest whose file entries map the served dev shape URLs to their SHA-256
 hashes (T-401). A source missing from that dev manifest keeps the URL fallback.
+
+### Static release staging
+
+`pnpm --filter @botzin/game run stage:release <dated version> [--out <dir>] [--base-assets <dir>]`
+(`apps/game/stage-release.mjs`, T-498) writes a self-contained static site, default `work/cloudflare-site/`, in which
+the client, its assets and its sim share the one dated version given. The tree is built beside the output and swapped
+in at the end; it prints `PASS stage-release <version>` or `FAIL stage-release: <reason>` (exit 1).
+
+- **Inputs (the CI contract).** `work/assets/`, `work/converted/`, `work/sim/dev/<map>/` (`sim-derive` output, every
+  map), the released assets under `apps/game/public/assets/<dated>/` (`asset-pack push`; the newest by its numbers is
+  the base), `originals/` (sounds and effect textures the dev routes fall back to) and the built
+  `packages/{sim,terrain,movie}/dist/*.wasm`. A CI job restores the `work/` folders and `public/assets/` from one
+  SHA-pinned private archive, checks out `originals/` through Git LFS and builds the WASM packages before staging.
+- **Assets.** `assets/<v>/` holds the base version's bundles copied in (sizes and hashes checked, no reference to an
+  older folder), `lobby/world` (`asset-pack bundle-lobby`) and the
+  [game files bundle](../game/engine/asset-bundles.md#game-files-bundle).
+- **Sim.** `release sim --maps <every map> --derived work/sim/dev` publishes one sim version carrying every derived map
+  (one shared content pack; `--map` still publishes one), listing this client in `clients`; `sim/channels/stable.json`
+  names it.
+- **Client.** `astro build` with `PUBLIC_BOTZIN_CLIENT_VERSION`, `PUBLIC_BOTZIN_ASSETS_VERSION` and
+  `PUBLIC_BOTZIN_SIM_VERSION` set to the version, the three bases at their defaults (`/client`, `/assets`, `/sim`), then
+  `release client` and `client/channels/stable.json`. Other `PUBLIC_` variables (relay, signaling, lobby URL) pass
+  through from the environment. A page whose URL names no `?sim=` runs `PUBLIC_BOTZIN_SIM_VERSION`
+  (`build-versions.ts` `DEFAULT_SIM`), since a released client never runs the `dev` sim.
+- **Root and headers.** `index.html` is the stable client's `/` page (its links are absolute), as `tooling/release
+serve` answers `/`. `_headers` gives every dated folder `public, max-age=31536000, immutable` and the channels,
+  `releases.json` and `/` `no-cache`, with no two rules matching one path.
+- **One version per site.** The tree holds only the version staged. A host that must keep older clients reachable
+  (INV-RELEASE-002, INV-RELEASE-003) merges the new version folders into what it already serves and never replaces a
+  published folder; a version is never staged twice with different bytes.
+- **Check.** `release check` runs on the staged root before the swap; `tooling/release serve --root
+work/cloudflare-site` serves it locally with the same paths and cache policy.
 
 ## Carrying the versions
 
@@ -269,8 +301,7 @@ match requires (INV-RELEASE-002):
 2. If the record names a client version other than the page's, the page reloads into that client's URL
    (`<client base>/<version>/`), keeping the query and the `#` fragment. That client loads its own pinned assets. This
    step needs no secret.
-3. If the page's client is the match's, the match is rejoined only when the current `#` fragment carries that room's
-   secret; otherwise the page asks the player to open their invite link. The record alone never rejoins a room.
+3. A directory member's newest tab acquires the profile lease and uses its saved admission to resume the room. For an active round it derives the secret again and enters the match automatically. A direct invite without directory admission takes its secret from the current fragment. A device with only a public match record needs the invite link.
 4. If the match's client is no longer published, the record is cleared and the page shows why, instead of loading a
    client that would draw the match differently from the other peers.
    If the list of published clients cannot be read, the record is kept and the page says the list could not be

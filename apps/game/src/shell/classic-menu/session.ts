@@ -41,6 +41,10 @@ export function menuSession(
   const [room, setRoom] = createSignal<null | RoomSnapshot>(null);
   const [selected, setSelected] = createSignal<null | string>(null);
   const lifetime = new AbortController();
+  const [disconnected, setDisconnected] = createSignal(
+    !navigator.onLine && client.hasSeat()
+  );
+  let restoring: ((value: RoomSnapshot) => void) | undefined;
   let epoch = 0;
   let channel: null | number = null;
   let busy = false;
@@ -58,13 +62,19 @@ export function menuSession(
   };
   /** Refreshes the active channel or room without letting a late reply return to an old screen. */
   const refresh = async () => {
-    if (busy || lifetime.signal.aborted || launched) return;
+    if (busy || lifetime.signal.aborted) return;
     const expected = epoch;
     busy = true;
     try {
-      if (room()) {
+      if (client.hasSeat()) {
         const next = await client.poll();
-        if (expected === epoch) accept(next);
+        if (expected === epoch) {
+          setDisconnected(false);
+          const restore = restoring;
+          restoring = undefined;
+          if (next) restore?.(next);
+          accept(next);
+        }
       } else if (channel !== null) {
         const [found, chat] = await Promise.all([
           client.list(channel),
@@ -80,9 +90,18 @@ export function menuSession(
     } catch (error) {
       if (expected === epoch) {
         if (
+          client.hasSeat() &&
+          (error instanceof TypeError || !navigator.onLine)
+        ) {
+          setDisconnected(true);
+          return;
+        }
+        if (
           error instanceof Error &&
           ['Membership expired', 'Room expired'].includes(error.message)
         ) {
+          restoring = undefined;
+          setDisconnected(false);
           accept(null);
           onLost();
         }
@@ -92,6 +111,16 @@ export function menuSession(
       busy = false;
     }
   };
+  window.addEventListener('offline', () => setDisconnected(client.hasSeat()), {
+    signal: lifetime.signal
+  });
+  window.addEventListener(
+    'online',
+    () => {
+      void refresh();
+    },
+    { signal: lifetime.signal }
+  );
   const timer = window.setInterval(() => {
     void refresh();
   }, 1500);
@@ -105,7 +134,10 @@ export function menuSession(
   const update = async (operation: Promise<RoomSnapshot>) => {
     const current = ++epoch;
     const next = await operation;
-    if (current === epoch) accept(next);
+    if (current === epoch) {
+      setDisconnected(false);
+      accept(next);
+    }
     return next;
   };
   return {
@@ -132,6 +164,9 @@ export function menuSession(
       profile: RoomProfile,
       mode: RoomMode = 'normal'
     ) => update(client.create(name, pass, nick, settings, profile, mode)),
+    disconnected,
+    globalMessages: client.globalMessages,
+    globalSay: client.globalSay,
     /** Joins the highlighted room. */
     join: (
       id: string,
@@ -157,18 +192,20 @@ export function menuSession(
     refresh,
     /** Returns to the same room with a fresh ready vote. */
     rematch: async () => {
-      const next = await update(client.rematch());
       launched = null;
-      return next;
+      return update(client.rematch());
     },
     /** Replaces only the current guest's displayed name on the admitted roster. */
     rename: (nickname: string) => update(client.rename(nickname)),
     /** Restores a room on reload. */
     restore: async (beforeLaunch: (room: RoomSnapshot) => void) => {
-      const next = await client.poll();
-      if (next && !lifetime.signal.aborted) beforeLaunch(next);
-      accept(next);
-      return next;
+      if (!client.hasSeat()) return;
+      const cached = client.cachedRoom();
+      if (cached) {
+        beforeLaunch(cached);
+        accept(cached);
+      } else restoring = beforeLaunch;
+      await refresh();
     },
     room,
     rooms,

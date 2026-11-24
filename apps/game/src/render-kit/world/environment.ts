@@ -19,6 +19,7 @@ import type { FogModel } from '../stack/world-fog.ts';
 import type { MapEnvironment } from './map-environment.ts';
 
 import { fetchDevText } from '../../engine/assets/dev-assets.ts';
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import {
   fetchWorldAsset,
   requireWorldAsset
@@ -41,8 +42,8 @@ import { frameFilter } from './water-liquid.ts';
 import { fluidAcceptedBlocks } from './water-mask.ts';
 import { createWater } from './water.ts';
 
-/** Where the dev server serves the environment textures. */
-const ENVIRONMENT_ROUTE = '/__dev/environment';
+/** The route of the environment textures (`dev-routes.mjs`). */
+const ENVIRONMENT_ROUTE = 'environment';
 /** Sky material list layout (`Sky::loadDml`, `sky.cc:1214`): six faces, the environment map, then cloud layers. */
 const FACES_IN_LIST = 6;
 const ENVIRONMENT_MAP_ENTRY = 1;
@@ -114,7 +115,7 @@ export const parseSkyManifest = (value: unknown) => {
 
 /** The route of one environment file by its file name. */
 const routeOf = (file: string) =>
-  `${ENVIRONMENT_ROUTE}/${file.split('/').pop() ?? file}`;
+  gameFileUrl(`${ENVIRONMENT_ROUTE}/${file.split('/').pop() ?? file}`);
 
 /** The width of a loaded image, or the fallback the stock code uses when it is unknown (`sky.cc:1198`: 512). */
 const widthOf = (texture: Texture) => {

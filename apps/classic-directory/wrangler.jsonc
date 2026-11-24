@@ -1,9 +1,25 @@
 {
+  "assets": {
+    "directory": "../../work/cloudflare-site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
   "compatibility_date": "2025-01-01",
+  "compatibility_flags": ["web_socket_auto_reply_to_close"],
   "durable_objects": {
-    "bindings": [{ "class_name": "ClassicDirectory", "name": "DIRECTORY" }]
+    "bindings": [
+      { "class_name": "ClassicDirectory", "name": "DIRECTORY" },
+      { "class_name": "ClassicSignaling", "name": "SIGNALING" },
+      { "class_name": "ClassicRelay", "name": "RELAY" }
+    ]
   },
   "main": "src/worker.ts",
-  "migrations": [{ "new_sqlite_classes": ["ClassicDirectory"], "tag": "v1" }],
+  "migrations": [
+    { "new_sqlite_classes": ["ClassicDirectory"], "tag": "v1" },
+    {
+      "new_sqlite_classes": ["ClassicSignaling", "ClassicRelay"],
+      "tag": "v2"
+    }
+  ],
   "name": "botzin-classic-directory"
 }

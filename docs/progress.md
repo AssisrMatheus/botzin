@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-24_
 
+T-498 tracks the offline PWA, public CDN release and hosted multiplayer acceptance.
+
 T-491 tracks the original out-of-match interface, optional OpenMASE launch, and two-player browser acceptance. T-492 through T-497 cover the implementation and evidence.
 
 T-486 recovered the ten registered bots and added Bot07 as an owner-requested G1 selection. All eleven models ran in mixed-class matches on the RTX 3070. [Playable bot roster](handoff/2026-11-21-playable-bot-presentation.md).
@@ -27,13 +29,13 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 | G2 Game modules recovered     | Rules, flight and damage ported bit-exact (T-045, T-047); movement ported (T-049); move delay and jump (T-082) and collision against statics and bots (T-081) settled | T-001, T-002, T-003, T-005, T-006, T-010 |
 | G3 WASM build + bridge        | Local vertical slice runs: Rust sim in WASM drives the app (T-059)                                                                                                    | T-008                                    |
 | G4 Networking                 | Two browsers play one match by URL with rollback (T-066), over P2P or a Rust relay chosen by configuration (T-085)                                                    | T-007, T-016, T-017, T-018, T-019        |
-| G5 Hosting                    | Not started                                                                                                                                                           | —                                        |
+| G5 Hosting                    | In progress — public browser release, offline play and room services                                                                                                  | T-498                                    |
 
 ## Tasks
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 92    |
+| Open    | 93    |
 | Blocked | 0     |
 | Done    | 350   |
 

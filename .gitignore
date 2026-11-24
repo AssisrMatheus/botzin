@@ -12,7 +12,7 @@ node_modules/
 
 # External sources and the original game install. The original game is
 # proprietary: its assets and scripts are committed only under originals/ through
-# Git LFS, its executables never (INV-ORIGINALS-005); cloned repositories keep
+# Git LFS, its executables never (INV-ORIGINALS-006); cloned repositories keep
 # their own history.
 /vendor/*
 
@@ -41,5 +41,8 @@ apps/*/work/
 **/project.inlang/cache/
 
 # The apps' released assets ("the CDN" for now, T-427, ADR 0043): `asset-pack push` copies a released assets version
-# into each app's public/assets/. Converted originals are never committed (INV-ORIGINALS-005).
+# into each app's public/assets/. The deployment input archive lives under originals/release/.
 apps/*/public/assets/
+
+# Local Wrangler state and deployment output.
+.wrangler/

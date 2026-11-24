@@ -6,6 +6,7 @@
 
 | Page                                               | Covers                                                                                                                    |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [`cloudflare.md`](cloudflare.md)                   | Publishing the browser client, offline content and shared room services                                                   |
 | [`workspaces.md`](workspaces.md)                   | The contract for a new app, package or tooling workspace                                                                  |
 | [`tooling.md`](tooling.md)                         | Who owns what: Turbo, ESLint, Prettier, hooks, tests, commands                                                            |
 | [`vendor.md`](vendor.md)                           | What lives in `vendor/`, licences, and how to use it                                                                      |

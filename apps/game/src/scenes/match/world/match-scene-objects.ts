@@ -38,6 +38,7 @@ import {
   fetchDevBytes,
   fetchDevText
 } from '../../../engine/assets/dev-assets.ts';
+import { gameFileUrl } from '../../../engine/assets/game-files.ts';
 import { loadPackTexture } from '../../../engine/ktx-textures.ts';
 import { createClipSampler } from '../../../render-kit/animation/clip-sampler.ts';
 import {
@@ -831,7 +832,7 @@ const shapeStem = (shape: string) =>
   shape.replace(/^scene[/]/iu, '').replace(/\.dts$/iu, '');
 
 /** The URL of a scene object's converted model. */
-const modelUrl = (name: string) => `/__dev/${name}.ktx2.glb`;
+const modelUrl = (name: string) => gameFileUrl(`${name}.ktx2.glb`);
 
 /**
  * Reads decoded movie JSON (one actor record per slot, keys with ticks): the transform and script keys of the record
@@ -1123,17 +1124,21 @@ export const loadMatchSceneObjects = async (
         ? undefined
         : loadPackTexture(
             ktx,
-            `/__dev/environment/${map.flare.bitmap.split('/').pop() ?? ''}.webp`
+            gameFileUrl(
+              `environment/${map.flare.bitmap.split('/').pop() ?? ''}.webp`
+            )
           ),
       particleRule === undefined
         ? undefined
         : loadPackTexture(
             ktx,
-            `/__dev/environment/${DIRIGIBLE_PARTICLE_TEXTURE.split('/').pop() ?? ''}.webp`
+            gameFileUrl(
+              `environment/${DIRIGIBLE_PARTICLE_TEXTURE.split('/').pop() ?? ''}.webp`
+            )
           ),
       wallPath === undefined || wallPath === ''
         ? undefined
-        : loadWallTexture(`/__dev/${wallPath}`)
+        : loadWallTexture(gameFileUrl(wallPath))
     ]
   );
   const objects = createMatchSceneObjects(

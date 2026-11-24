@@ -123,6 +123,17 @@ export const SIM_BASE = baseValue(
   '/sim'
 );
 
+/**
+ * The sim a page's match runs when its URL names none (`?sim=`): `PUBLIC_BOTZIN_SIM_VERSION`, the sim version a static
+ * release was staged with and whose `clients` list this build (`stage-release.mjs`); `dev` in the dev server or in a
+ * build without one. A released client never runs the `dev` sim (`simFits`), so a release build sets it.
+ */
+// spec: docs/specs/release/versions.md#static-release-staging
+export const DEFAULT_SIM = buildValue(
+  import.meta.env.PUBLIC_BOTZIN_SIM_VERSION,
+  import.meta.env.DEV
+);
+
 /** Where the dev server serves its assets index: `<base>/dev/index.json` (versions.md, "Local now, CDN later"). */
 const DEV_ASSETS_ROUTE = '/__dev/assets';
 

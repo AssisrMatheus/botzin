@@ -10,6 +10,8 @@
 // Presentation only (INV-STRUCTURE-005, INV-PLATFORM-007): the explosion is drawn at the destroyed object's position
 // interpolated at the frame's alpha, and every emitter, debris and shape then advances by frame time (the director, the
 // debris and the particle layers all take the frame's milliseconds).
+
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 /** The `Explosion` and `underwaterExplosion` fields of a datablock that blows up (`ShapeBaseData`, `shapeBase.cc`). */
 export type BlowUp = {
   readonly cite: string;
@@ -55,7 +57,7 @@ export const botBlowUps = (content: unknown, keys: readonly string[]) => {
       explosion:
         row.explosion ??
         (row.generation === 2 ? 'BotG2Explosion' : 'BotG1Explosion'),
-      ...(path ? { debrisUrl: `/__dev/${path}.ktx2.glb` } : {}),
+      ...(path ? { debrisUrl: gameFileUrl(`${path}.ktx2.glb`) } : {}),
       underwaterExplosion: null
     };
   }

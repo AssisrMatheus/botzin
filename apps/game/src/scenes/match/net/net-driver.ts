@@ -205,5 +205,19 @@ export const createNetDriver = ({
   /** Counters for the browser test. */
   const stats = () => ({ fedMs, framesDrawn, stalledFrames, ticksRun });
 
-  return { advance, latest: current, receive, stats };
+  /**
+   * Reads the latest state again after the session changed outside a step or a message (a resume hand-over merged,
+   * spec: match.md, "Reconnecting"), and reports it to the HUD side. Returns it, or the failure.
+   */
+  const refresh = () => {
+    latest = readSnapshot(lastAlpha);
+
+    if (!(latest instanceof Error)) {
+      report(latest);
+    }
+
+    return latest;
+  };
+
+  return { advance, latest: current, receive, refresh, stats };
 };

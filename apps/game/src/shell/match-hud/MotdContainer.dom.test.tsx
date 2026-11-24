@@ -8,6 +8,18 @@ import { busInMatch, renderHud } from './hud-test-support.tsx';
 import { MotdContainer } from './MotdContainer.tsx';
 
 describe('MotdContainer', () => {
+  test('disconnect replaces the entire bulletin and reconnect restores it', () => {
+    let status: string | undefined;
+    const motd = createMotd(() => status);
+    motd.append('First bulletin');
+    status = 'Reconnecting';
+    motd.append('Second bulletin');
+    flush();
+    expect(motd.lines()).toEqual(['Reconnecting']);
+    status = undefined;
+    expect(motd.lines()).toEqual(['First bulletin', 'Second bulletin']);
+  });
+
   test('a menu-launched match reads and updates the page bulletin', () => {
     const motd = createMotd();
     expect(motd.lines()).toEqual([]);

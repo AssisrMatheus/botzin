@@ -45,6 +45,34 @@ async function checkInventoryLayout(browser: Browser) {
   })()`
   );
 }
+/** Checks delivery through the visible input and the other player's transcript. */
+async function exchangeChat(
+  sender: Browser,
+  receiver: Browser,
+  input: string,
+  text: string,
+  markdown = false
+) {
+  const source = markdown
+    ? '**' + text + '** [Botzin](https://server.assisr.com/)'
+    : text;
+  await sender.run(['fill', input, source]);
+  if (markdown) {
+    const raw = await sender.evaluate<string>('document.activeElement.value');
+    verify(raw === source, 'The editor preserved the typed Markdown');
+  }
+  await sender.run(['press', 'Enter']);
+  await until(
+    receiver,
+    `[...document.querySelectorAll('[role=log]')].some(log => log.textContent.includes(${JSON.stringify(text)}))`
+  );
+  if (markdown) {
+    await until(
+      receiver,
+      `[...document.querySelectorAll('[role=log] strong, [role=log] b')].some(node => node.textContent === ${JSON.stringify(text)} && node.closest('[role=log]').querySelector('a[href="https://server.assisr.com/"]'))`
+    );
+  }
+}
 /** Checks one assertion against the live participants and writes its run-record line. */
 const verify = (truth: boolean, description: string) => {
   if (!truth) throw new Error(description);
@@ -104,7 +132,12 @@ async function checkOptions(
   await click(page, portuguese ? 'Voltar' : 'Back');
 }
 /** Exercises discovery, room settings, readiness, encrypted simulation, Esc, results and replay. */
-async function cycle(root: string, output: string, sandbox: boolean) {
+async function cycle(
+  root: string,
+  output: string,
+  sandbox: boolean,
+  relay: boolean
+) {
   const host = createBrowser({ realDisplay: true });
   const guest = createBrowser({ realDisplay: true });
   const pages = [host, guest];
@@ -115,7 +148,10 @@ async function cycle(root: string, output: string, sandbox: boolean) {
   try {
     await Promise.all(
       pages.map(async (page, i) => {
-        await page.run(['open', new URL(i === 0 ? 'en/' : 'br/', root).href]);
+        const address = new URL(i === 0 ? 'en/' : 'br/', root);
+        if (relay && i === 0)
+          address.searchParams.set('relay', '/classic-relay');
+        await page.run(['open', address.href]);
         await page.run(['set', 'viewport', '800', '600']);
       })
     );
@@ -168,7 +204,25 @@ async function cycle(root: string, output: string, sandbox: boolean) {
       "document.querySelector('.classic-room-bot-image')?.alt==='G1 SMARTY-M'";
     await until(guest, selectedBot);
     await click(guest, 'Voltar');
-    await Promise.all([click(host, 'NOVICE'), click(guest, 'INICIANTE')]);
+    await Promise.all([click(host, 'NOVICE'), click(guest, 'AVANÇADO')]);
+    await Promise.all([
+      click(host, 'Global chat'),
+      click(guest, 'Chat global')
+    ]);
+    await exchangeChat(
+      host,
+      guest,
+      '[data-global-chat] input',
+      'Global ' + roomName,
+      true
+    );
+    await Promise.all([
+      click(host, 'Global chat'),
+      click(guest, 'Chat global')
+    ]);
+    verify(true, 'Global lobby chat reached a different channel');
+    await click(guest, 'Voltar');
+    await click(guest, 'INICIANTE');
     await click(host, 'Create');
     await host.run([
       'find',
@@ -210,6 +264,41 @@ async function cycle(root: string, output: string, sandbox: boolean) {
     await click(guest, 'Jogar');
     await until(guest, button('Pronto'));
     await until(guest, selectedBot);
+    await guest.run([
+      'tab',
+      'new',
+      '--label',
+      'takeover',
+      new URL('br/', root).href
+    ]);
+    await until(guest, button('Pronto'));
+    await guest.run(['tab', 't1']);
+    await until(guest, "!!document.querySelector('[data-duplicate-session]')");
+    await guest.run(['tab', 'takeover']);
+    await guest.run(['set', 'offline', 'on']);
+    await until(
+      guest,
+      "document.body.innerText.includes('Reconectando ao jogo')"
+    );
+    await guest.run(['set', 'offline', 'off']);
+    await until(
+      guest,
+      "!document.body.innerText.includes('Reconectando ao jogo')"
+    );
+    await guest.run(['reload']);
+    await until(guest, button('Pronto'));
+    verify(
+      true,
+      'Opening and refreshing a new tab reclaimed the same room and stopped the old tab'
+    );
+    await exchangeChat(
+      host,
+      guest,
+      'input[aria-label=Chat]',
+      'Room ' + roomName,
+      true
+    );
+    verify(true, 'Room chat reached the other seat');
     await click(guest, 'Editar apelido');
     await guest.run(['fill', '[role=dialog] input', 'Joana']);
     await guest.run(['screenshot', join(output, 'nickname-br.png')]);
@@ -340,6 +429,91 @@ async function cycle(root: string, output: string, sandbox: boolean) {
           )
         )
       );
+      if (relay) {
+        await Promise.all(
+          pages.map((page) =>
+            until(
+              page,
+              "new URLSearchParams(location.search).get('relay')==='/classic-relay'"
+            )
+          )
+        );
+      }
+      if (round === 1) {
+        const confirmed =
+          "Number(document.querySelector('[data-testid=hud-net-confirmed]')?.textContent)";
+        const tick = await guest.evaluate<number>(confirmed);
+        if (tick === undefined) throw new Error('Missing confirmed match tick');
+        const roundId = await guest.evaluate<string>(
+          "new URLSearchParams(location.hash.slice(1)).get('r')"
+        );
+        await guest.run([
+          'tab',
+          'new',
+          '--label',
+          'match',
+          new URL('br/', root).href
+        ]);
+        await until(guest, playing);
+        await until(
+          guest,
+          "new URLSearchParams(location.hash.slice(1)).get('r')===" +
+            JSON.stringify(roundId)
+        );
+        verify(true, 'The new tab entered the existing match');
+        await guest.run(['tab', 'takeover']);
+        await until(
+          guest,
+          "!!document.querySelector('[data-duplicate-session]')"
+        );
+        await guest.run(['tab', 'match']);
+        await Promise.all(
+          pages.map((page) => until(page, confirmed + '>' + String(tick + 45)))
+        );
+        verify(true, 'Both peers advanced after match takeover');
+        await guest.run(['set', 'offline', 'on']);
+        await until(
+          guest,
+          "document.body.innerText.includes('Reconectando ao jogo')"
+        );
+        const pausedAt = await guest.evaluate<number>(confirmed);
+        await guest.run(['set', 'offline', 'off']);
+        await Promise.all(
+          pages.map((page) =>
+            until(page, confirmed + '>' + String((pausedAt ?? tick) + 30))
+          )
+        );
+        verify(true, 'Both peers advanced after the connection returned');
+        const beforeReload = await guest.evaluate<number>(confirmed);
+        await guest.run(['reload']);
+        await Promise.all(pages.map((page) => until(page, playing)));
+        await Promise.all(
+          pages.map((page) =>
+            until(page, confirmed + '>' + String((beforeReload ?? tick) + 30))
+          )
+        );
+        verify(
+          true,
+          'A new tab and a disconnected reload advanced the existing round on both peers'
+        );
+        const beforeBoth = await guest.evaluate<number>(confirmed);
+        await Promise.all(pages.map((page) => page.run(['reload'])));
+        await Promise.all(pages.map((page) => until(page, playing)));
+        await Promise.all(
+          pages.map((page) =>
+            until(page, confirmed + '>' + String((beforeBoth ?? tick) + 30))
+          )
+        );
+        verify(true, 'Both browsers refreshed and continued the same match');
+        await host.run(['press', 'u']);
+        await exchangeChat(
+          host,
+          guest,
+          'input[aria-label="Chat message"]',
+          'Match ' + roomName
+        );
+        verify(true, 'Match chat reached the other peer');
+      }
       await Promise.all(
         pages.map((page) =>
           until(
@@ -496,6 +670,23 @@ async function sandboxOperators(host: Browser, guest: Browser) {
     true,
     'A host sandbox command added the same bot to both peer rosters'
   );
+  const confirmed =
+    "Number(document.querySelector('[data-testid=hud-net-confirmed]')?.textContent)";
+  const beforeReload = await host.evaluate<number>(confirmed);
+  await guest.run(['reload']);
+  await Promise.all(
+    [guest, host].map((page) =>
+      until(page, confirmed + '>' + String((beforeReload ?? 0) + 30))
+    )
+  );
+  await guest.run(['press', 'Escape']);
+  await guest.run(['click', panel + ' button']);
+  await choose(guest, 'combobox', 'Ação');
+  await choose(guest, 'option', 'Eliminar robô');
+  await choose(guest, 'combobox', 'Robô de destino');
+  await until(guest, bots + '===' + String(before + 1));
+  await guest.run(['press', 'Escape']);
+  verify(true, 'The sandbox bot and confirmed ticks survived a guest reload');
 }
 
 if (import.meta.main) {
@@ -506,7 +697,8 @@ if (import.meta.main) {
     await cycle(
       process.argv[2] ?? 'http://127.0.0.1:4321/',
       output,
-      process.argv.includes('--sandbox')
+      process.argv.includes('--sandbox'),
+      process.argv.includes('--relay')
     );
     console.log('PASS classic-menu');
   } catch (error) {

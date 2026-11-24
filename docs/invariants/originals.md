@@ -40,7 +40,7 @@ never run natively on the host.
 
 ## INV-ORIGINALS-005: Original game assets live only in the private repository, through Git LFS, and are never redistributed
 
-> **Status:** Active · **Decided:** 2026-11-14, owner rule (replaces INV-ORIGINALS-002)
+> **Status:** Retired 2026-11-24, replaced by INV-ORIGINALS-006 · **Decided:** 2026-11-14, owner rule (replaces INV-ORIGINALS-002)
 
 - The original game's assets and scripts may be committed under `originals/`, stored through Git LFS, to the
   private repository `AssisrMatheus/botzin` only. They cover shapes and sequences, interiors, terrains, missions,
@@ -52,3 +52,14 @@ never run natively on the host.
   Nothing original, raw or converted, goes into a public repository or any published build unless the owners grant
   that separately.
 - The copies in git are not the install: INV-ORIGINALS-001 still holds for `vendor/Botzin!!!/`.
+
+## INV-ORIGINALS-006: The playable game and its runtime content may be published
+
+> **Status:** Active · **Decided:** 2026-11-24, owner rule (replaces INV-ORIGINALS-005)
+
+- The project may build and publish the browser game, host it on a CDN and serve its required original and converted
+  runtime assets to real players, including downloads for offline play.
+- Source assets and scripts stay in the private repository under `originals/` through Git LFS. Release packaging
+  selects the files the browser uses. Scratch output under `work/` stays git-ignored.
+- The original Windows executables, DLLs, installers and packed or dumped binaries stay outside git and deployment.
+  INV-ORIGINALS-001 continues to protect the original install.

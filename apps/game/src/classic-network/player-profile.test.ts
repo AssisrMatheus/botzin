@@ -2,13 +2,13 @@
 import { expect, test } from 'bun:test';
 
 import {
+  activePlayerProfileId,
   guestNickname,
   leasePlayerProfile,
   normalizedGuestNickname,
   playerIdentityValue,
   setGuestNickname
 } from './player-profile.ts';
-import { membershipKey } from './tab.ts';
 
 /** Two fake tab stores share only the durable data unless the test explicitly duplicates the session. */
 const store = (values = new Map<string, string>()) => ({
@@ -21,55 +21,64 @@ const store = (values = new Map<string, string>()) => ({
   values
 });
 
-/** Deterministic stand-in for an origin-wide, exclusive ifAvailable Web Lock. */
+/** Each new claimant takes the same lock and displaces the previous owner. */
 function claims() {
-  const held = new Set<string>();
-  return (key: string) => {
-    if (held.has(key)) return Promise.resolve(undefined);
-    held.add(key);
+  let held: (() => void) | undefined;
+  return (_key: string, moved: () => void) => {
+    held?.();
+    held = moved;
     return Promise.resolve(() => {
-      held.delete(key);
+      if (held === moved) held = undefined;
     });
   };
 }
 
-test('reload, reopen, concurrent tabs and copied room sessions select the right durable players', async () => {
+test('the new tab takes over the same profile and only its lease stays active', async () => {
   const localStorage = store();
   const primary = { localStorage, name: '', sessionStorage: store() };
+  const other = { localStorage, name: '', sessionStorage: store() };
   const claim = claims();
-  const first = await leasePlayerProfile(primary, claim);
+  let stopped = false;
+  const first = await leasePlayerProfile(primary, claim, () => {
+    stopped = true;
+  });
   expect(setGuestNickname(primary, '  João  ')).toBe(true);
-  expect(guestNickname(primary, 'Guest')).toBe('João');
-  expect(setGuestNickname(primary, 'João\u0007')).toBe(false);
-  expect(guestNickname(primary, 'Guest')).toBe('João');
-  const roomKey = membershipKey(primary);
-  primary.sessionStorage.setItem(roomKey, 'private-seat');
-  const duplicate = {
-    localStorage,
-    name: primary.name,
-    sessionStorage: store(new Map(primary.sessionStorage.values))
-  };
-  const second = await leasePlayerProfile(duplicate, claim);
-  expect(first.id).not.toBe(second.id);
-  expect(guestNickname(duplicate, 'Guest')).not.toBe('João');
-  expect(setGuestNickname(duplicate, 'Maria')).toBe(true);
-  expect(duplicate.sessionStorage.getItem(membershipKey(duplicate))).toBeNull();
-
+  const second = await leasePlayerProfile(other, claim);
+  expect(stopped).toBe(true);
+  expect(second.id).toBe(first.id);
+  expect(activePlayerProfileId(primary)).toBeUndefined();
   first.release();
+  expect(activePlayerProfileId(other)).toBe(first.id);
+  expect(guestNickname(other, 'Guest')).toBe('João');
   second.release();
-  const reloaded = await leasePlayerProfile(duplicate, claim);
-  // The second tab keeps its identity when the first slot becomes free during reload.
-  expect(reloaded.id).toBe(second.id);
-  expect(guestNickname(duplicate, 'Guest')).toBe('Maria');
-  const returning = { localStorage, name: '', sessionStorage: store() };
-  const reopened = await leasePlayerProfile(returning, claim);
-  expect(guestNickname(returning, 'Visitante')).toBe('João');
-  expect(reopened.id).toBe(first.id);
-  reopened.release();
-  reloaded.release();
+  expect(activePlayerProfileId(other)).toBeUndefined();
 });
 
-test('unavailable storage and failed lock access leave the tab with an isolated profile', async () => {
+test('two independent browser profiles acquire distinct durable profiles without colliding', async () => {
+  const playerOne = {
+    localStorage: store(),
+    name: '',
+    sessionStorage: store()
+  };
+  const playerTwo = {
+    localStorage: store(),
+    name: '',
+    sessionStorage: store()
+  };
+  const leaseOne = await leasePlayerProfile(playerOne, claims());
+  const leaseTwo = await leasePlayerProfile(playerTwo, claims());
+
+  expect(leaseOne.id).not.toBe(leaseTwo.id);
+  expect(setGuestNickname(playerOne, 'Alpha')).toBe(true);
+  expect(setGuestNickname(playerTwo, 'Bravo')).toBe(true);
+  expect(guestNickname(playerOne, 'Guest')).toBe('Alpha');
+  expect(guestNickname(playerTwo, 'Guest')).toBe('Bravo');
+
+  leaseOne.release();
+  leaseTwo.release();
+});
+
+test('unavailable storage preserves a leased profile and denied lock access prevents boot', async () => {
   const unavailable = {
     /** Simulates a restricted storage policy. */
     getItem: () => {
@@ -85,10 +94,14 @@ test('unavailable storage and failed lock access leave the tab with an isolated 
     name: '',
     sessionStorage: unavailable
   };
-  const first = await leasePlayerProfile(tab, () =>
+  const denied = await leasePlayerProfile(tab, () =>
     Promise.reject(new Error('SecurityError'))
-  );
-  const reloaded = await leasePlayerProfile(tab);
+  ).catch((error: unknown) => error);
+  expect(denied).toBeInstanceOf(Error);
+  const claim = claims();
+  const first = await leasePlayerProfile(tab, claim);
+  first.release();
+  const reloaded = await leasePlayerProfile(tab, claim);
   expect(reloaded.id).toBe(first.id);
   let created = 0;
   /** The same document can reopen its contacts panel while storage is disabled. */
@@ -102,9 +115,8 @@ test('unavailable storage and failed lock access leave the tab with an isolated 
     );
   expect(credential()).toBe(credential());
   expect(created).toBe(1);
-  expect((await leasePlayerProfile({ ...tab, name: '' })).id).not.toBe(
-    first.id
-  );
+  const second = await leasePlayerProfile({ ...tab, name: '' }, claims());
+  expect(second.id).not.toBe(first.id);
 });
 
 test('nickname validation trims while respecting both simulation and directory bounds', () => {

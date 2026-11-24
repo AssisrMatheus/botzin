@@ -38,6 +38,7 @@ export type InteriorEntry = {
 import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
 import type { InteriorGround } from '../stack/interior-ambient.ts';
 
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { requireWorldAsset } from '../../engine/assets/world-asset-url.ts';
 import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import { disposeShapeResources } from '../shapes/shape-template.ts';
@@ -86,7 +87,7 @@ const vector = (value: unknown, length: number) => {
 
 /** The URL of an interior's converted model. */
 export const interiorModelUrl = (interior: string) =>
-  `/__dev/interiors/${interior.replace(/\.dif$/i, '.glb')}`;
+  gameFileUrl(`interiors/${interior.replace(/\.dif$/i, '.glb')}`);
 
 /** Reads a map's interior entries from the content: none for a map without any, or reports malformed content. */
 export const readInteriorEntries = (content: unknown, mapId: string) => {
@@ -310,7 +311,7 @@ export const loadInteriors = async (
   /** Optional baked inputs fall back to the scene lighting when unstaged. */
   const lightingUrl = (file: string) =>
     assetUrl === undefined
-      ? `/__dev/textures/${file}`
+      ? gameFileUrl(`textures/${file}`)
       : assetUrl(`data/terrains/${file}`);
   const atlases: (Texture | undefined)[] = [];
 

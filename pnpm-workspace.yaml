@@ -23,6 +23,8 @@ allowBuilds:
   bun: true
   esbuild: false
   msgpackr-extract: false
+  sharp: false
+  workerd: false
   unrs-resolver: false
 
 minimumReleaseAgeExclude:

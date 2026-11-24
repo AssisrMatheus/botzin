@@ -22,6 +22,8 @@ export type DirectorySnapshot = {
   host: boolean;
   id: string;
   launch: null | string;
+  /** The host requested the same-origin encrypted relay for every seat. */
+  managedRelay?: true;
   messages: ChatLine[];
   mode: RoomMode;
   name: string;

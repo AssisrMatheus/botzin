@@ -3,14 +3,18 @@
     "@botzin/classic-directory": "workspace:*"
   },
   "devDependencies": {
+    "@botzin/codec": "workspace:*",
     "@botzin/eslint-config": "workspace:*",
+    "@types/bun": "^1.4.4",
     "eslint": "^9.39.5",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "wrangler": "4.113.0"
   },
   "name": "@botzin/classic-directory-worker",
   "private": true,
   "scripts": {
     "lint": "bun lint --no-script --max-warnings 0",
+    "test": "bun test src",
     "typecheck": "tsc --noEmit"
   },
   "type": "module"

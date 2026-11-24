@@ -29,6 +29,7 @@ levels: [`docs/architecture/logging.md`](../docs/architecture/logging.md). `cite
 | [frame-compare](#frame-compare)       | `@botzin/frame-compare`    | Rust             | Scores a port frame against a capture of the original by the 95% look rule (`docs/architecture/validation.md`): share of compared pixels within a per-channel tolerance (default 24), with named rectangle masks (HUD), key-colour masks and a bright-speck mask (random snowflakes) counted apart, a per-cell grid, the mean bias, a diff image and port, original and diff side by side; `cells` scores by the owner's cell rule (T-215); `--masked-out <dir>` on `cells` writes each frame with the masked pixels 60% blue; `region` prints mean colours (T-197); `look` prints tonal measures (luma percentiles, saturation, local contrast) of PNG or JPEG frames (T-467) |
 | [review-board](#review-board)         | `@botzin/review-board`     | Rust             | Serves a manifest of visual decisions (items with images, highlighted regions, drag-needle compares with a masked version, choice buttons, notes) as one local web page for the owner to review from another machine; prints each answer on stdout (`READY`, `OPEN`, `ANSWER`, `RESULT`, `DONE`) and exits when the owner submits                                                                                                                                                                                                                                                                                                                                              |
 | [release](#release)                   | `@botzin/release`          | Rust             | Publishes and checks immutable local sim and client releases, channels and the local CDN (T-365)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| [pwa-stage](#pwa-stage)               | `@botzin/pwa-stage`        | Rust             | Writes the offline PWA metadata over a staged site: picks the release the channel names (client, its pinned assets, the sim that lists it), checks every listed file's size and SHA-256, and writes `offline.json` (every file of that release, shell and mutable flags, navigation fallbacks) and the root `sw.js` stub that loads the client's `pwa-sw.js`; `--check` compares instead                                                                                                                                                                                                                                                                                       |
 | [run-record](#run-record)             | `@botzin/run-record`       | Rust             | Computes the run-record key of a suite (short HEAD hash plus 16-hex sha256 of the diff, untracked files, lockfiles, built WASM, browser version, adapter and `work/` input listing) and does "use the record, else run" under `work/runs/<key>/<suite>.lock`, tee-ing `<suite>.log` and writing `<suite>.result` (T-283)                                                                                                                                                                                                                                                                                                                                                       |
 | [mutate](#mutate)                     | `@botzin/mutate`           | Rust             | Runs a task's fixed mutation oracle (T-397): reads a mutant list, applies one mutant at a time in scope-only worktree shards, runs the check through `run-record` with `--timeout auto`, restores byte for byte (sha256), prints KILLED or SURVIVED per mutant with the first failing line, duration and log, and judges the survivors against an equivalent list                                                                                                                                                                                                                                                                                                              |
 | [portability-scan](#portability-scan) | `@botzin/portability-scan` | Rust             | Scans package scripts, `.husky` hooks, `lint-staged.config.mjs` and the sources of every workspace for constructs that run on one OS only (POSIX utilities, `VAR=x cmd`, `cargo` by name, `/tmp`, `/proc`, `setsid`, `sha256sum`, slash-joined paths, `HOME`, `.cmd` shims) and prints each with `file:line`; one PASS or FAIL line (T-025 oracle)                                                                                                                                                                                                                                                                                                                             |
@@ -504,7 +505,7 @@ Gates: `pnpm --filter @botzin/mutate lint|typecheck|test`. The logic and its tes
 
 `pnpm --filter @botzin/release start <sim|client|channel|check|serve> [options]`
 
-`sim` publishes the named sim version from `sim-derive` output and a sim WASM; it requires `--version` (dated: `year-month-day-hour.min.sec`, local time, no zero padding, e.g. `2026-11-17-22.4.9`), `--clients` (the exact client versions it accepts, comma separated, each dated, none twice; written to `release.json` as `clients`), `--frame`, `--input`, `--map`, `--derived` and `--wasm`. `client` publishes a build and updates `releases.json` (listed in numeric order); it requires `--version` (dated), `--assets` (dated), `--frame`, `--input` and `--build`. The build must contain a `client.json` with the same version, assets pin and ABI. `channel` changes a channel and requires `--kind <sim|client>`, `--name` and `--version` (dated). A version that is zero padded, semantic, `dev` or not a real date and time is refused. `check` validates releases, references, hashes and derived documents. `serve` runs the local static server.
+`sim` publishes the named sim version from `sim-derive` output and a sim WASM; it requires `--version` (dated: `year-month-day-hour.min.sec`, local time, no zero padding, e.g. `2026-11-17-22.4.9`), `--clients` (the exact client versions it accepts, comma separated, each dated, none twice; written to `release.json` as `clients`), `--frame`, `--input`, `--derived` and `--wasm`, and either `--map <id>` (`--derived` is that map's folder) or `--maps <id,id,...>` (`--derived` holds one folder per map, all derived with the same content pack; T-498). `client` publishes a build and updates `releases.json` (listed in numeric order); it requires `--version` (dated), `--assets` (dated), `--frame`, `--input` (each a comma-separated list of layouts in the build's order, e.g. `--input 1,2`) and `--build`. The build must contain a `client.json` with the same version, assets pin and ABI. `channel` changes a channel and requires `--kind <sim|client>`, `--name` and `--version` (dated). A version that is zero padded, semantic, `dev` or not a real date and time is refused. `check` validates releases, references, hashes and derived documents. `serve` runs the local static server.
 
 | Option                | Default          | Meaning                             |
 | --------------------- | ---------------- | ----------------------------------- |
@@ -516,6 +517,35 @@ Output is a `PASS release <command>` line on success or `FAIL release: <reason>`
 Example: `pnpm --filter @botzin/release start check --root work/cdn`
 
 Gates: `pnpm --filter @botzin/release lint|typecheck|test`.
+
+### pwa-stage
+
+`pnpm --filter @botzin/pwa-stage start --root <site tree> [--channel stable] [--site-root /] [--client-base /client] [--sim-base /sim] [--assets-base /assets] [--check]`
+
+Runs after the release stage on the final tree (`stage:release` output, default `work/cloudflare-site`). It reads
+`<client base>/channels/<channel>.json`, that client's `client.json` (the assets pin) and `<sim base>/channels/<channel>.json`,
+requires the sim's `release.json` to list the client and the client build to hold `pwa-sw.js`, checks every file the
+sim's `release.json` and each bundle manifest list against its size and SHA-256, then writes `offline.json` and `sw.js`
+at the tree's root, each through a temporary file. Other version folders, dotfiles, `_headers`, `_redirects` and
+`_routes.json` are left out. Serve `sw.js` and `offline.json` with `Cache-Control: no-cache`. The format is
+[`docs/specs/release/offline.md`](../docs/specs/release/offline.md#the-offline-manifest).
+
+| Option          | Default    | Meaning                                                                |
+| --------------- | ---------- | ---------------------------------------------------------------------- |
+| `--root`        | (required) | The staged site tree, served at the site root                          |
+| `--channel`     | `stable`   | The channel whose release is cached                                    |
+| `--site-root`   | `/`        | The URL path the tree is served at (`PUBLIC_BOTZIN_SITE_ROOT`)         |
+| `--client-base` | `/client`  | `PUBLIC_BOTZIN_CLIENT_BASE`                                            |
+| `--sim-base`    | `/sim`     | `PUBLIC_BOTZIN_SIM_BASE`                                               |
+| `--assets-base` | `/assets`  | `PUBLIC_BOTZIN_ASSETS_BASE`                                            |
+| `--check`       | off        | Compare with the files on disk; fails with "is stale" when they differ |
+
+Output: `PASS pwa-stage: release <id>` with the versions, the shell and content file counts and bytes, and the files
+left out; `FAIL pwa-stage: <reason>` and exit 1 on a missing or inconsistent file.
+
+Example: `pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site`
+
+Gates: `pnpm --filter @botzin/pwa-stage lint|typecheck|test`.
 
 ### sim-derive
 

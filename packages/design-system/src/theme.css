@@ -170,6 +170,8 @@
   --color-game-fg-message-5: var(--game-color-fg-message-5);
   --color-game-fg-message-6: var(--game-color-fg-message-6);
   --color-game-fg-interactive-hover: var(--game-color-fg-interactive-hover);
+  --color-game-fg-list-hover: var(--game-color-fg-list-hover);
+  --color-game-bg-list-selected: var(--game-color-bg-list-selected);
   --color-game-fg-interactive-inactive: var(
     --game-color-fg-interactive-inactive
   );

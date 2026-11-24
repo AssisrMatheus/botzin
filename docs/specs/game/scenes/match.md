@@ -340,8 +340,7 @@ active-match record, the room id (null for a local match) and the versions the r
   snapshot that is an error stops the match with that error and writes no record. A later join does nothing.
 - **Message.** The driver applies it and the loop keeps the latest snapshot; one that is an error stops the match. A
   message before the join or after the loop stopped is dropped.
-- **Leave.** While `playing`, the session is told the peer left; a failure stops the match, else `match/opponentLeft`
-  (the status `left`, then the record cleared).
+- **Leave.** A lost link during play enters reconnecting. An explicit departure or completed round releases the match record.
 - **Stops.** The session reads the loop it holds itself (`observe`, private): right after each of its own failures (a
   refused session or a first snapshot that is an error in the join, a snapshot error in a message, a failure when the
   peer leaves) and at the end of each pump run that advanced the loop. A loop failure (a desync, a sim error) is
@@ -353,10 +352,53 @@ active-match record, the room id (null for a local match) and the versions the r
 - **Pump.** Each run feeds the elapsed time (none on the first run after a join, at most `MAX_FRAME_MS`) to the loop,
   unless halted (paused, manual clock) or before the join, publishes the counters every `NET_HUD_MS` (250 ms) and then
   reports the loop's failure and phase as in "Stops". A halted pump reports nothing.
-- **Dispose.** Clears the pump, closes the link, frees the rollback session and the store; a second call does nothing.
+- **Dispose.** Writes the checkpoint, clears the pump and the reconnect timers, closes the link, frees the rollback
+  session and the store; a second call does nothing. `leave()` (the bus's `match/leave-round`) first dispatches
+  `match/abandoned`, which clears the record and the checkpoint; a plain `dispose` (a page torn down) keeps both, so a
+  reload resumes the match.
 
 A failed connection attempt (a refused version included, which the version gate reports through the same callback)
 shows `failed` only while waiting; the link and the pump keep running, as before, so a later join still starts the match.
+
+## Reconnecting
+
+A directory seat stays assigned to its player when a link drops. While reconnecting the match pauses and the HUD displays connection status in the broadcast area. Both participants continue the existing round when the connection returns. Ending the match or confirming the Escape menu's leave action returns them to the room.
+
+Refresh and tab takeover reuse the saved admission, roster slot and release versions. The returning player catches up using the same round setup and confirmed inputs. Its confirmed state must agree with the other peer before play continues.
+
+Nothing ends a lost match by time (owner, 2026-11-24): only the device leaving on purpose, or the match being over or
+stopped, ends it. The net session does it this way:
+
+- **Pause.** A peer leaving while the match runs, or the browser's `offline` event, dispatches `match/connectionLost`:
+  the status is `reconnecting`, the record stays, and the pump does not advance (the time passes; nothing is simulated
+  or replayed later). The rollback session keeps waiting for the lost client's inputs; it is never told the peer left.
+- **Reconnect** (`net/reconnect.ts`). With other team peers still joined, the link stays and the lost seat comes back
+  through it (the team link seats a departed slot again). With no peer left, a fresh link (a new transport into the
+  same room) is built after a grace of 2 s, then again after 2, 4, 8 and 15 s, the last window repeating without end.
+  `offline` builds the first fresh link at once; `online` builds one at once and restarts the backoff. The old
+  transport is closed before the new one joins. The client this device plays never changes on a rejoin, and a
+  two-peer link that loses its opponent while the opponent's new connection is already in the room takes that one.
+- **Hand-over** (`packages/sim/src/net/resume.rs`, `net/resume-transfer.ts`). After every join, each side of a
+  two-client match sends what it knows of the match's inputs (the confirmed history as change runs, its own inputs
+  past the confirmed tick, the other client's gap-free inputs past it) on the reliable channel, in parts of at most
+  128 KiB, and waits for the other's before it advances. Merging one simulates the confirmed ticks the session lacks
+  straight from their inputs, adds the inputs known past them, re-simulates a speculative tick they change and checks
+  the state hash of the author's last confirmed tick. An input is immutable once stamped, so a hand-over that changes
+  a held input, or whose hash differs, stops the match like a desync. The match goes on (`match/reconnected`, status
+  `playing`) once the other's hand-over is merged and no seat is lost. A sandbox match's hand-over also carries every
+  operator command it knows, confirmed or stamped past the confirmed tick, each with its client's input of that tick,
+  so a resumed sandbox applies each command once, on the same tick on both sides; a command queued on a page that
+  reloads before it was stamped is lost, like an unsent key press. A hand-over of the other kind (sandbox or normal) is
+  refused. Every room the Classic directory hosts has exactly two seats (`packages/classic-directory/src/directory.ts`,
+  `join` and `start`), normal or sandbox. A party-lobby team match of more than two clients has no hand-over: it
+  recovers a lost link within the page, and a reloaded page cannot resume it.
+- **Checkpoint** (`net/checkpoint-store.ts`). The session writes its own hand-over (itself the author) to IndexedDB
+  under the room every 2 s, on every loss, when the page is hidden or torn down, and after a merge; it is cleared with
+  the active-match record. A page that loads with a checkpoint plays the client the checkpoint names and merges it into
+  its fresh session before the driver starts, then exchanges hand-overs as above; a checkpoint the module refuses is
+  cleared and the session starts fresh. Stamped inputs never change, so what each side kept is a truthful part of the
+  match, and the two merged give every input either side still knows: an input neither side kept was never confirmed
+  by both and is stamped anew. Both peers reloading, offline first or not, resume this way.
 
 ## The driver
 
@@ -532,7 +574,11 @@ ADR 0050) over the world's settings.
 - `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters
 - `apps/game/src/scenes/match/sim/sim-files.ts` the boot files and their named errors
 - `apps/game/src/scenes/match/sim/sim-loop.ts` the match's sim loop: session, driver, failure, time block, alpha ring and rays (T-380)
-- `apps/game/src/scenes/match/net/net-session.ts` the match's net session: join, message and leave handling, the rollback pump, the link and the state store with its effect runner (T-381)
+- `apps/game/src/scenes/match/net/net-session.ts` the match's net session: join, message and leave handling, the rollback pump, the link and the state store with its effect runner (T-381); reconnecting, the hand-over exchange and the checkpoint
+- `apps/game/src/scenes/match/net/reconnect.ts` the reconnect schedule: grace, backoff, offline and online
+- `apps/game/src/scenes/match/net/resume-transfer.ts` the hand-over's parts on the reliable channel
+- `apps/game/src/scenes/match/net/checkpoint-store.ts` the durable checkpoint in IndexedDB
+- `packages/sim/src/net/resume.rs` the hand-over format, merged by `NetSession::merge_resume` in `packages/sim/src/net/session.rs`
 - `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)
 - `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's (wind, control object, trails, explosion and blow-up events), the footprint steps, the lightning wiring and ground ray, and the drive of the effect parts in one order (T-386)
 - `apps/game/src/scenes/match/singlecannon-effects.ts` the cannon's effects built from the render kit's effect kits and the match's datablocks (T-386)

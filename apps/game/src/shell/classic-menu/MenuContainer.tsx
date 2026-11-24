@@ -9,6 +9,7 @@ import { frameFit, watchStage } from '@botzin/ui-behaviours/scale';
 import { Button } from '@botzin/ui/button';
 import {
   ChatTranscript,
+  CreditsList,
   MenuNotice,
   menuPart,
   NicknameEditor
@@ -43,13 +44,16 @@ import { createMotd, MotdContext } from '../motd.ts';
 import { createAuxiliary } from './auxiliary.tsx';
 import { ClassicOptions } from './ClassicOptions.tsx';
 import { menuAction } from './commands.ts';
+import { creditsScroll } from './credits.ts';
 import { actionStatusMessage, menuErrorMessage } from './feedback.ts';
+import { GlobalChat } from './GlobalChat.tsx';
 import { InventoryPane } from './InventoryPane.tsx';
 import { bindLocalAvatar } from './local-avatar.ts';
 import { ClassicMatchContext } from './match-context.ts';
 import { MatchResults } from './MatchResults.tsx';
 import { menuValue, overlays, screens, settingsOf } from './menu-values.ts';
 import { type MenuBindings, MenuControls } from './MenuControls.tsx';
+import { OfflineContainer } from './OfflineContainer.tsx';
 import { optionLeverGroups, setOptionLever } from './option-levers.ts';
 import {
   CreateRoomSandboxToggle,
@@ -76,7 +80,6 @@ export function MenuContainer(props: {
     data: props.data,
     navigation: props.navigation
   }));
-  const motd = createMotd();
   const controller = data.module.createMenu();
   onCleanup(controller.dispose);
   const saveProfile = bindLocalAvatar(controller);
@@ -135,6 +138,7 @@ export function MenuContainer(props: {
   const acceptRoom = (room: null | RoomSnapshot) => {
     acknowledgedReady = room?.players[room.host ? 0 : 1]?.ready;
     syncReady(acknowledgedReady ?? false);
+    if (untrack(match) && room?.phase === 'room') untrack(finish);
   };
   const session = menuSession(
     navigation.href,
@@ -161,6 +165,10 @@ export function MenuContainer(props: {
     },
     acceptRoom
   );
+  const [peerOffline, setPeerOffline] = createSignal(false);
+  const motd = createMotd(() =>
+    session.disconnected() || peerOffline() ? m.menu_reconnecting() : undefined
+  );
   /** Serializes input while a room operation is awaiting acknowledgement. */
   const request = async (op: () => Promise<unknown>) => {
     // Signal writes are staged, so the lock must also cover events in the same turn.
@@ -179,11 +187,16 @@ export function MenuContainer(props: {
   /** Returns to the live room, disposing the engine before the next round. */
   const returnToRoom = async () => {
     clearTimeout(returnTimer);
-    await session.rematch();
+    try {
+      await session.rematch();
+    } catch (error) {
+      if (!(error instanceof TypeError) && navigator.onLine) throw error;
+    }
     apply(MenuAction.MatchReturnToLobby);
     setResults([]);
     setRestoredResult(false);
     round = null;
+    setPeerOffline(false);
     setMatch(null);
     navigation.home();
   };
@@ -207,11 +220,13 @@ export function MenuContainer(props: {
   const owner = {
     /** The game bus is valid for this mount only. */
     attach(value: GameBus) {
+      setPeerOffline(false);
       bus = value;
       const confirmed = confirmedResult();
       let saved = false;
       const stop = value.subscribe(() => {
         const game = value.getState();
+        setPeerOffline(game.net?.status === 'reconnecting');
         // The rollback HUD can show a predicted final tick before both players' inputs have arrived.
         if (round && !saved) {
           const result = confirmed(game.match, game.net);
@@ -415,6 +430,7 @@ export function MenuContainer(props: {
       confirm(m.MsgEndMissionMsg(), () => {
         untrack(() => {
           finish();
+          void session.rematch().catch(() => undefined);
           bus?.emit({ type: 'match/leave-round' });
         });
       });
@@ -606,10 +622,22 @@ export function MenuContainer(props: {
                 ? session.channelChat()
                 : (session.room()?.messages ?? [])
             }
+            // spec: docs/specs/ui/classic-menu.md#chat-markup
+            // Room chat renders inline Markdown; the channel lobby's transcript stays plain text.
+            markup={c.name === 'GameLobbyChatList'}
           />
         );
       }
-      if (c.name === 'helplist' || c.name === 'creditslist')
+      // spec: docs/specs/ui/classic-menu.md#credits
+      if (c.name === 'creditslist')
+        return (
+          <CreditsList
+            label={m.menu_credits()}
+            rows={data.text.creditslist}
+            scroll={creditsScroll(data.text.creditslist.length)}
+          />
+        );
+      if (c.name === 'helplist')
         return (
           <div
             class={[
@@ -738,6 +766,35 @@ export function MenuContainer(props: {
             <Show when={!match()}>{renderFile(screenFile())}</Show>
             <Show when={!match() && state().screen === MenuScreen.GameLobby}>
               <RoomModeFlag mode={session.room()?.mode} />
+            </Show>
+            <Show
+              when={
+                !match() &&
+                !state().overlay &&
+                (state().screen === MenuScreen.MainMenu ||
+                  state().screen === MenuScreen.ServerList)
+              }
+            >
+              <GlobalChat
+                read={session.globalMessages}
+                send={(text) => session.globalSay(nick(), text)}
+              />
+            </Show>
+            {/* spec: docs/specs/release/offline.md#readiness */}
+            <Show
+              when={
+                !match() &&
+                state().screen === MenuScreen.MainMenu &&
+                !state().overlay
+              }
+            >
+              <OfflineContainer
+                botDef={() => profile(0).botDef}
+                href={navigation.href}
+                launch={(url) => {
+                  window.location.assign(url);
+                }}
+              />
             </Show>
             <Show when={!match() && state().topBar.visible}>
               {renderFile('InfoGui.gui')}

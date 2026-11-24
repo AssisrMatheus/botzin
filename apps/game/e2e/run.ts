@@ -728,9 +728,8 @@ const SETTLED_NO_HANDLE =
   "['ready', 'error'].includes(document.querySelector('[data-testid=hud-status]')?.textContent ?? '')";
 
 // spec: docs/specs/release/versions.md#local-now-cdn-later
-// T-392 (owner Q17 of T-370): the match is in every build, but a production host serves no dev assets, so `?match`
-// stops at the match's boot with the reason on the HUD, no match panel and no simulation seam, and no original or
-// converted file is reachable (INV-ORIGINALS-005: originals are never published; nothing under `/__dev/` answers).
+// T-392, T-498: a bare production shell without a staged release reports the missing inputs on the HUD.
+// The hosted release supplies them at its pinned CDN paths (INV-ORIGINALS-006).
 /** The production build's `?match` stops at boot: an error with its reason, no seam, no panel, no dev asset served. */
 const productionGateCheck = async (
   browser: Browser,

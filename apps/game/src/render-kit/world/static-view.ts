@@ -15,6 +15,7 @@ import type { WorldAssetUrl } from '../../engine/assets/world-asset-url.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
 
 import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import {
   fetchWorldAsset,
   requireWorldAsset
@@ -95,7 +96,7 @@ const staticModelPath = (shape: string) =>
 
 /** The dev URL of a shape's converted model. */
 export const staticModelUrl = (shape: string) =>
-  `/__dev/${staticModelPath(shape)}`;
+  gameFileUrl(staticModelPath(shape));
 
 /**
  * Converts a Torque placement into the scene's. Torque's matrices turn a positive angle clockwise

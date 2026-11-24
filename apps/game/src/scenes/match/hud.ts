@@ -15,6 +15,7 @@ import type { createControls } from './controls.ts';
 import type { HudWiringOptions } from './hud-wiring.ts';
 import type { TickReport } from './sim/tick-driver.ts';
 
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { createHudWiring } from './hud-wiring.ts';
 import { loadCombatFeedbackAtlas } from './hud/combat-feedback-font.ts';
@@ -114,11 +115,11 @@ export type HudWire = Readonly<{
 const loadAid = async () =>
   import.meta.env.DEV
     ? new TextureLoader()
-        .loadAsync('/__dev/hud/reticle.png')
+        .loadAsync(gameFileUrl('hud/reticle.png'))
         .then(async (map) => {
           // The end marker's texture (`spotbitmap`, T-172); the aid still draws its dots without it.
           const spotMap = await new TextureLoader()
-            .loadAsync('/__dev/hud/reticleSpot.png')
+            .loadAsync(gameFileUrl('hud/reticleSpot.png'))
             .catch(() => undefined);
 
           return createTrajectoryAid({ map, spotMap });

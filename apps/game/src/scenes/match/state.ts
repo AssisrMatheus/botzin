@@ -13,13 +13,19 @@ export type MatchAction =
   /** A failure stopped the match (a desync, a sim error): nothing advances after it. */
   | { readonly message: string; readonly type: 'match/stopped' }
   /** A connection attempt failed while the page still waited for an opponent. */
-  | { readonly type: 'match/connectionFailed' }
+  | { readonly type: 'match/abandoned' }
   /** The opponent's peer joined and the rollback session started. */
+  | { readonly type: 'match/connectionFailed' }
+  /** The opponent's peer left for good (or never came back in time); its missing inputs are neutral from now on. */
+  | { readonly type: 'match/connectionLost' }
+  /** This device left the match on purpose (the leave command): it forgets the match. */
   | { readonly type: 'match/opponentJoined' }
-  /** The opponent's peer left; its missing inputs are neutral from now on. */
+  /** The link to a playing opponent was lost (a peer left, the device went offline): the match pauses to reconnect. */
   | { readonly type: 'match/opponentLeft' }
+  /** Every lost peer is back on a link: the same rollback session resumes. */
+  | { readonly type: 'match/over' }
   /** The simulation reported the match over. */
-  | { readonly type: 'match/over' };
+  | { readonly type: 'match/reconnected' };
 
 /** What the match's reducer asks the impure side to do. Plain data, safe to run a moment later or not at all. */
 // spec: docs/specs/game/engine/state.md#effects
@@ -37,10 +43,11 @@ export type MatchEffect =
 
 /**
  * The rollback session's status as the network panel shows it: `local` for a hot-seat match, else `waiting` until the
- * other peer joins, `failed` when a connection attempt fails meanwhile, `playing`, then `left` when the peer departs.
+ * other peer joins, `failed` when a connection attempt fails meanwhile, `playing`, `reconnecting` while a lost link
+ * is being re-established (the match is paused), then `left` when the peer departs for good.
  */
 export type MatchNetStatus =
-  'failed' | 'left' | 'local' | 'playing' | 'waiting';
+  'failed' | 'left' | 'local' | 'playing' | 'reconnecting' | 'waiting';
 
 /** `playing` until the simulation ends the match (`over`) or a failure stops it (`stopped`). */
 export type MatchPhase = 'over' | 'playing' | 'stopped';
@@ -77,11 +84,14 @@ export const selectIsRunning = (state: MatchState): boolean =>
 
 /**
  * Whether this device holds the match's active-match record: from the opponent's join until the match is over or
- * stopped or the opponent leaves. Derived, so it is not a field (state.md, "State is plain data", rule 3).
+ * stopped, the opponent leaves for good or this device leaves on purpose. A lost link being re-established keeps it,
+ * so a reload or a new tab can reopen the same match. Derived, so it is not a field (state.md, "State is plain data",
+ * rule 3).
  */
 // spec: docs/specs/release/versions.md#carrying-the-versions
 export const selectHoldsRecord = (state: MatchState): boolean =>
-  state.net === 'playing' && state.phase === 'playing';
+  (state.net === 'playing' || state.net === 'reconnecting') &&
+  state.phase === 'playing';
 
 /** Emits the clear when `next` no longer holds the record `state` held; returns `next`. */
 const leavingRecord = (
@@ -143,15 +153,15 @@ export const opponentJoined = (
 };
 
 /**
- * The opponent left a session that was playing: the panel shows `left`, also after the match is over or stopped, and
- * the device forgets a match it still remembered (nothing is left to rejoin).
+ * The opponent left a session that was playing or reconnecting for good: the panel shows `left`, also after the match
+ * is over or stopped, and the device forgets a match it still remembered (nothing is left to rejoin).
  */
 // spec: docs/specs/release/versions.md#carrying-the-versions
 export const opponentLeft = (
   state: MatchState,
   emit: (effect: MatchEffect) => void
 ): MatchState => {
-  if (state.net !== 'playing') {
+  if (state.net !== 'playing' && state.net !== 'reconnecting') {
     return state;
   }
 
@@ -159,6 +169,50 @@ export const opponentLeft = (
 
   return leavingRecord(state, { ...state, net: 'left' }, emit);
 };
+
+/**
+ * The link of a running match was lost: the panel shows `reconnecting` and the match pauses. The device keeps the
+ * active-match record, since the same match resumes once the link is back. A match that is over or stopped, or that
+ * never started, has nothing to resume.
+ */
+// spec: docs/specs/game/scenes/match.md#reconnecting
+export const connectionLost = (
+  state: MatchState,
+  emit: (effect: MatchEffect) => void
+): MatchState => {
+  if (state.net !== 'playing' || state.phase !== 'playing') {
+    return state;
+  }
+
+  emit({ status: 'reconnecting', type: 'publishNet' });
+
+  return { ...state, net: 'reconnecting' };
+};
+
+/** The lost link is back: the same match plays on (no new ready vote, no new match). */
+// spec: docs/specs/game/scenes/match.md#reconnecting
+export const reconnected = (
+  state: MatchState,
+  emit: (effect: MatchEffect) => void
+): MatchState => {
+  if (state.net !== 'reconnecting') {
+    return state;
+  }
+
+  emit({ status: 'playing', type: 'publishNet' });
+
+  return { ...state, net: 'playing' };
+};
+
+/** This device left on purpose: it forgets the match, which it will not reopen. */
+// spec: docs/specs/release/versions.md#carrying-the-versions
+export const abandoned = (
+  state: MatchState,
+  emit: (effect: MatchEffect) => void
+): MatchState =>
+  state.phase === 'playing'
+    ? leavingRecord(state, { ...state, phase: 'over' }, emit)
+    : state;
 
 /** The match is over: the device no longer has an active match to reopen. */
 // spec: docs/specs/release/versions.md#carrying-the-versions
@@ -196,8 +250,14 @@ export const matchReducer = (
   emit: (effect: MatchEffect) => void
 ): MatchState => {
   switch (action.type) {
+    case 'match/abandoned': {
+      return abandoned(state, emit);
+    }
     case 'match/connectionFailed': {
       return connectionFailed(state, emit);
+    }
+    case 'match/connectionLost': {
+      return connectionLost(state, emit);
     }
     case 'match/opponentJoined': {
       return opponentJoined(state, emit);
@@ -207,6 +267,9 @@ export const matchReducer = (
     }
     case 'match/over': {
       return over(state, emit);
+    }
+    case 'match/reconnected': {
+      return reconnected(state, emit);
     }
     case 'match/stopped': {
       return stopped(state, action.message, emit);

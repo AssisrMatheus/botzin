@@ -121,6 +121,36 @@ fn client_publishes_the_build_files() -> Result<(), String> {
     check(&f.root)
 }
 
+/// A client that writes several input layouts is published with `--input 1,2` in its own order; a list that differs
+/// from the build's declaration, or repeats a layout, is refused.
+// spec: docs/specs/release/versions.md#release-files
+#[test]
+fn client_publishes_several_input_layouts() -> Result<(), String> {
+    let f = Fixture::new("client-layouts")?;
+    let build = f.root.join("build");
+    client_build(&build)?;
+    write_json(
+        &build.join("client.json"),
+        &json!({"client":"2026-11-17-22.6.0","assets":"2026-11-17-22.4.9","abi":{"frame":[1],"input":[1,2]}}),
+    )?;
+    let opts = |input: &str| {
+        BTreeMap::from([
+            ("version".into(), "2026-11-17-22.6.0".into()),
+            ("assets".into(), "2026-11-17-22.4.9".into()),
+            ("frame".into(), "1".into()),
+            ("input".into(), input.to_owned()),
+            ("build".into(), build.to_string_lossy().into_owned()),
+        ])
+    };
+    for refused in ["2", "2,1", "1,1,2"] {
+        if client(&f.root, &opts(refused)).is_ok() {
+            return Err(format!("--input {refused} was accepted"));
+        }
+    }
+    client(&f.root, &opts("1,2"))?;
+    check(&f.root)
+}
+
 /// `sim` publishes only the documents the sim-derive manifest names: a terrain or shapes blob that is already in
 /// derived form, so only its hash can tell it apart, is refused and nothing is written.
 // spec: docs/specs/release/versions.md#what-belongs-to-which

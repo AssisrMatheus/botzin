@@ -11,6 +11,7 @@ import {
 
 import type { GuiFontMetrics } from './gui-font-metrics.ts';
 
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { justifiedOrigin, type Justify, px } from './classic-layout.ts';
 import {
   glyphLayout,
@@ -29,7 +30,7 @@ const FONTS = new Map<string, Promise<LoadedFont | undefined>>();
 
 /** Fetches `<name>.json` from the dev server's GUI font route and reads its sheet list. */
 const loadFont = async (name: string) => {
-  const response = await fetch(`/__dev/gui-font/${name}.json`);
+  const response = await fetch(gameFileUrl(`gui-font/${name}.json`));
 
   if (!response.ok) {
     return undefined;
@@ -149,7 +150,7 @@ export const GuiText = (props: GuiTextProps) => {
               height: px(placed().glyph.height),
               'image-rendering': 'inherit',
               left: px(placed().left),
-              'mask-image': `url(/__dev/gui-font/${placed().sheet})`,
+              'mask-image': `url(${gameFileUrl(`gui-font/${placed().sheet}`)})`,
               'mask-position': `-${String(placed().glyph.x)}px -${String(placed().glyph.y)}px`,
               top: px(placed().top),
               width: px(placed().glyph.width)

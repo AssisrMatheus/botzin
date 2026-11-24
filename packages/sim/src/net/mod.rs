@@ -6,6 +6,7 @@
 //! - [`replay`]: the recorder of confirmed inputs and chunk hashes, exported as `MessagePack` (T-134, ADR 0020).
 //! - [`message`]: the `MessagePack` envelope peers exchange; each frame in it is a `TickInputs` from
 //!   `botzin-input-codec`.
+//! - [`resume`]: the hand-over that lets a peer whose page reloaded resume a running two-client match.
 //!
 //! The session is pure Rust over plain data. It never reads a clock (the caller passes `now_ms`, used only by
 //! the delay controller), never touches a socket (the shell moves the bytes, INV-STRUCTURE-005), and shares no
@@ -15,6 +16,7 @@ pub mod delay;
 pub mod error;
 pub mod message;
 pub mod replay;
+pub mod resume;
 pub mod session;
 
 pub use error::NetError;
@@ -22,6 +24,8 @@ pub use session::{Env, NetSession, NetStats, Stall, StepOutcome};
 
 #[cfg(test)]
 mod replay_tests;
+#[cfg(test)]
+mod resume_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]

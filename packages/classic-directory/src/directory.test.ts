@@ -1,7 +1,7 @@
 import { decode, encode } from '@botzin/codec/msgpack';
 import { expect, test } from 'bun:test';
 
-import { directoryRequest, type Rooms } from './directory.ts';
+import { type Channels, directoryRequest, type Rooms } from './directory.ts';
 
 test('public discovery hides credentials and scopes rooms to compatible releases', async () => {
   const rooms: Rooms = [];
@@ -425,4 +425,139 @@ test('pre-existing stored normal rooms without a mode field default to normal', 
   });
   expect(joined.status).toBe(200);
   expect(joined.value).toMatchObject({ mode: 'normal' });
+});
+
+test('single game per session rejects creating or joining a second room while seated, then allows re-entry after leaving', async () => {
+  const rooms: Rooms = [];
+  const versions = { assets: 'b', client: 'a', sim: 'c' };
+  /** Round trips a frame through the HTTP entry point. */
+  const call = async (fields: Record<string, unknown>) => {
+    const result = await directoryRequest(
+      new Request('https://test.invalid/classic-directory', {
+        body: encode({ versions, ...fields }),
+        headers: { 'content-type': 'application/msgpack' },
+        method: 'POST'
+      }),
+      (change) => Promise.resolve(change(rooms, []))
+    );
+    const body = decode(await result.arrayBuffer());
+    if (body instanceof Error) throw body;
+    return { status: result.status, value: body.value };
+  };
+  const settings = {
+    bots: 1,
+    channel: 1,
+    map: 'world_1',
+    turnSeconds: 15,
+    wind: true
+  };
+  const sessionA = 'a'.repeat(64);
+  const sessionB = 'b'.repeat(64);
+
+  const firstRoom = await call({
+    id: '1'.repeat(32),
+    name: 'Public Arena',
+    nickname: 'PlayerOne',
+    op: 'create',
+    publicKey: '04' + '1'.repeat(128),
+    session: sessionA,
+    settings,
+    token: '1'.repeat(64),
+    verifier: ''
+  });
+  expect(firstRoom.status).toBe(200);
+
+  // Same session cannot create a second room.
+  const duplicateCreate = await call({
+    id: '2'.repeat(32),
+    name: 'Duplicate Room',
+    nickname: 'PlayerOne',
+    op: 'create',
+    publicKey: '04' + '2'.repeat(128),
+    session: sessionA,
+    settings,
+    token: '2'.repeat(64),
+    verifier: ''
+  });
+  expect(duplicateCreate.status).toBe(400);
+  expect(duplicateCreate.value).toBe('Leave current room first');
+
+  // Same session cannot join its own room as a second seat.
+  const duplicateJoin = await call({
+    id: '1'.repeat(32),
+    nickname: 'PlayerOneClone',
+    op: 'join',
+    publicKey: '04' + '3'.repeat(128),
+    session: sessionA,
+    token: '3'.repeat(64),
+    verifier: ''
+  });
+  expect(duplicateJoin.status).toBe(400);
+  expect(duplicateJoin.value).toBe('Leave current room first');
+
+  // An independent player with a different session browses and joins the public room.
+  expect((await call({ channel: 1, op: 'list' })).value).toHaveLength(1);
+  const independentJoin = await call({
+    id: '1'.repeat(32),
+    nickname: 'PlayerTwo',
+    op: 'join',
+    publicKey: '04' + '4'.repeat(128),
+    session: sessionB,
+    token: '4'.repeat(64),
+    verifier: ''
+  });
+  expect(independentJoin.status).toBe(200);
+
+  // After leaving, the session can create a new room again.
+  expect(
+    (await call({ id: '1'.repeat(32), op: 'leave', token: '4'.repeat(64) }))
+      .status
+  ).toBe(200);
+  expect(
+    (
+      await call({
+        id: '3'.repeat(32),
+        name: 'Second Arena',
+        nickname: 'PlayerTwo',
+        op: 'create',
+        publicKey: '04' + '5'.repeat(128),
+        session: sessionB,
+        settings,
+        token: '5'.repeat(64),
+        verifier: ''
+      })
+    ).status
+  ).toBe(200);
+});
+
+test('global history crosses lobby channels while channel and room chat stay scoped', async () => {
+  const channels: Channels = [];
+  /** Sends a real directory request to the same shared chat storage. */
+  const call = async (op: string, channel: number, text?: string) => {
+    const response = await directoryRequest(
+      new Request('https://example.test/classic-directory', {
+        body: encode({
+          channel,
+          nickname: 'Ana',
+          op,
+          text,
+          versions: { assets: 'a', client: 'c', sim: 's' }
+        }),
+        headers: { 'content-type': 'application/msgpack' },
+        method: 'POST'
+      }),
+      (change) => Promise.resolve(change([], channels))
+    );
+    expect(response.status).toBe(200);
+    return decode(await response.arrayBuffer());
+  };
+  await call('globalSay', 1, 'Everyone');
+  await call('channelSay', 1, 'Channel one');
+  expect(await call('globalMessages', 2)).toMatchObject({
+    value: [{ text: 'Everyone' }]
+  });
+  expect(await call('channelMessages', 1)).toMatchObject({
+    value: [{ text: 'Channel one' }]
+  });
+  expect(await call('channelMessages', 2)).toMatchObject({ value: [] });
 });

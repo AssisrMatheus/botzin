@@ -155,6 +155,8 @@
     --game-primitive-color-navy: #071929; /* top.png 777,20: the clock's "s", darkest dot */
     --game-primitive-color-grey-1: #a6a6a6; /* lobby/b01_i.png 10,7: inactive label */
     --game-primitive-color-grey-2: #808080; /* profiles:10 fontColorNA "128 128 128" */
+    --game-primitive-color-silver: #dcdcdc; /* defaultProfiles.cs:11 GuiDefaultProfile fillColorHL "220 220 220" */
+    --game-primitive-color-teal: #206464; /* defaultProfiles.cs:20 GuiDefaultProfile fontColorHL "32 100 100" */
     --game-primitive-color-white: #ffffff; /* top.png 109,3 "white team"; profiles:246 */
     --game-primitive-color-black: #000000; /* profiles:206 GuiGLHudTimerText "0 0 0"; bottom.png 50,17 rule */
     --game-primitive-color-black-alpha-100: rgb(
@@ -244,6 +246,7 @@
     --game-primitive-font-size-arial-14: 10.6px; /* Arial_14.gft */
     --game-primitive-font-size-arial-16: 12.9px; /* Arial_16.gft */
     --game-primitive-font-size-tahoma-14: 12.6px; /* Tahoma_14.gft: 12.35 fitted the advances with kerning off; the HUD draws with kerning on, where 12.6 gives the cached width ("Welcome to Botzin - good luck": 169 cached, 169.2 here) and the cached x-height (T-422) */
+    --game-primitive-font-size-tahoma-bold-14: 12px; /* Tahoma_Bold_14.gft: "= LEONARDO DE ABREU BRANCO =" advances 215 cached; 12.6px drew 225.5 in Chromium, 12px fits the cached width */
     --game-primitive-font-size-fff-galaxy-12: 10.8px; /* FFF_Galaxy_Bold_12.gft ("G1 SINGLE CANNON": 150 cached, 151 here) */
     --game-primitive-font-size-ozone-14: 13.65px; /* Ozone_14.gft */
     --game-primitive-font-size-ozone-24: 22.35px; /* Ozone_24.gft */

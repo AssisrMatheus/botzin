@@ -22,6 +22,12 @@ export const menuPart = cva({
         'classic-channel-level absolute bottom-48 left-8 z-1 flex h-17 w-128 items-center border-t-2 border-game-display-rim bg-game-display-face-deep px-8 font-game-body text-[10px] font-bold tracking-[0.6px] text-game-fg-inverse uppercase [clip-path:polygon(0_0,86%_0,100%_100%,0_100%)]',
       channelName:
         'classic-channel-name absolute inset-x-8 bottom-7 z-1 flex h-41 items-center justify-between rounded-[0_6px_6px_6px] bg-game-button-face bg-(image:--game-gradient-button-face) pl-8 font-game-menu-value text-[18px] font-bold text-game-fg-default uppercase [&>b]:grid [&>b]:h-full [&>b]:w-47 [&>b]:place-items-center [&>b]:border-l [&>b]:border-game-metal-shadow',
+      credits:
+        'classic-credits pointer-events-auto relative block size-full overflow-hidden font-game-heading text-[length:var(--game-typo-credits-size)] leading-none font-bold text-game-fg-default focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-game-fg-inverse',
+      creditsList:
+        'classic-credits-list m-0 grid w-max list-none p-0 will-change-transform',
+      creditsRow:
+        'classic-credits-row box-border block h-16 max-w-600 cursor-default overflow-hidden px-4 leading-[16px] whitespace-pre hover:text-game-fg-list-hover data-selected:bg-game-bg-list-selected data-selected:text-game-fg-list-hover',
       dialog: 'classic-dialog absolute inset-0 bg-game-bg-scrim/35',
       list: 'classic-list pointer-events-auto block size-full overflow-auto font-game-body text-[12px] leading-none',
       menuFrame:
@@ -30,6 +36,12 @@ export const menuPart = cva({
         'classic-menu-stage fixed inset-0 overflow-hidden bg-game-bg-backdrop',
       meter: 'classic-meter block size-full border border-game-display-rim',
       notice: 'classic-notice absolute inset-x-1/4 top-[42%] p-16',
+      offline:
+        'classic-offline pointer-events-auto absolute top-172 left-24 box-border flex h-34 w-752 items-center gap-8 border-2 border-game-display-rim bg-game-display-face px-8 font-game-heading text-[12px] leading-none font-bold text-game-fg-display [border-style:ridge] [&_button]:w-auto [&_button]:shrink-0 [&_button]:px-8',
+      offlineMeter:
+        'classic-offline-meter relative block h-10 w-120 shrink-0 overflow-hidden border border-game-display-rim bg-game-bg-backdrop-deep before:absolute before:inset-0 before:origin-left before:scale-x-(--offline-progress) before:bg-game-fg-accent',
+      offlineStatus:
+        'classic-offline-status min-w-0 flex-1 truncate data-[tone=error]:text-game-fg-accent',
       optionField:
         'classic-option-field grid min-h-25 grid-cols-[minmax(0,1fr)_minmax(0,min(156px,45%))] items-center gap-8 py-2 wrap-anywhere',
       optionGroup:

@@ -33,6 +33,7 @@ import {
 
 import type { WaterPlane } from '../../../render-kit/effects/translucent-order.ts';
 
+import { gameFileUrl } from '../../../engine/assets/game-files.ts';
 import {
   createParticleLayer,
   type LayerRule,
@@ -137,7 +138,7 @@ type Placed = {
 
 /** Loads a particle texture from the dev route of the converted originals (INV-ORIGINALS-002). */
 const loadFromDevServer = (name: string) =>
-  new TextureLoader().loadAsync(`/__dev/particles/${name}.webp`);
+  new TextureLoader().loadAsync(gameFileUrl(`particles/${name}.webp`));
 
 /**
  * Builds the emitters of a map: the Rust effects, the layers and their textures. The failure is a value; a map without

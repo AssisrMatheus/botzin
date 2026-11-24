@@ -16,7 +16,7 @@ import type {
   MatchRoomParams
 } from '../scenes/params.ts';
 
-import { DEV } from '../engine/versions/compatibility.ts';
+import { DEFAULT_SIM } from '../engine/versions/build-versions.ts';
 import { parseBotsPerPlayer } from '../scenes/match/sim/bot-count.ts';
 import { parseDifficulty } from '../scenes/match/sim/difficulty.ts';
 import { parseItems } from '../scenes/match/sim/items.ts';
@@ -195,7 +195,7 @@ export const matchParamsFromUrl = ({
         Number(query.get('seed2') ?? DEFAULT_SEED[1])
       ]
     },
-    versions: { sim: present(query.get('sim')) ?? DEV }
+    versions: { sim: present(query.get('sim')) ?? DEFAULT_SIM }
   };
 };
 

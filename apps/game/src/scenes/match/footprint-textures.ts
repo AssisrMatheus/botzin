@@ -2,6 +2,7 @@
 // (INV-ORIGINALS-002), so a production build or a checkout without the converted images leaves none.
 import { TextureLoader } from 'three/webgpu';
 
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { DECAL_TEXTURES } from '../../render-kit/effects/footprints.ts';
 
 /**
@@ -19,7 +20,7 @@ export const loadFootprintTextures = async () =>
                 [
                   name,
                   await new TextureLoader()
-                    .loadAsync(`/__dev/player/${name}.webp`)
+                    .loadAsync(gameFileUrl(`player/${name}.webp`))
                     .catch(() => undefined)
                 ] as const
             )

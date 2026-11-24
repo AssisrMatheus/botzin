@@ -420,3 +420,97 @@ test.each([4, 6])(
     }
   }
 );
+
+// spec: docs/specs/game/scenes/match.md#reconnecting
+describe('the resume hand-over through the module', () => {
+  /** Steps both sessions `ticks` times, moving every message at once. */
+  const play = (
+    sessions: readonly NetSession[],
+    ticks: number,
+    clock: { now: number }
+  ) => {
+    for (let tick = 0; tick < ticks; tick += 1) {
+      clock.now += TICK_MS;
+      for (const [index, session] of sessions.entries()) {
+        const stepped = session.step(clock.now);
+
+        if (stepped instanceof Error) throw stepped;
+
+        const message = session.outgoing(clock.now);
+
+        if (message instanceof Error) throw message;
+        if (message !== undefined) {
+          const failed = sessions[1 - index]?.receive(clock.now, message);
+
+          if (failed !== undefined) throw failed;
+        }
+      }
+    }
+  };
+
+  test('a reloaded peer takes the other peer’s hand-over, or its own checkpoint, and confirms the same hashes', async () => {
+    const live = [(await peer(0)).session, (await peer(1)).session];
+    const clock = { now: 0 };
+
+    play(live, 120, clock);
+
+    const checkpoint = live[1]?.checkpoint();
+    const handOver = live[0]?.exportResume();
+
+    if (
+      !(checkpoint instanceof Uint8Array) ||
+      !(handOver instanceof Uint8Array)
+    )
+      throw new Error('no hand-over');
+
+    const fromPeer = (await peer(1)).session;
+    const fromCheckpoint = (await peer(1)).session;
+    const confirmed = live[0]?.stats().confirmedTick ?? 0;
+
+    expect(fromPeer.mergeResume(handOver)).toBeUndefined();
+    expect(fromCheckpoint.mergeResume(checkpoint)).toBeUndefined();
+    expect(confirmed).toBeGreaterThan(100);
+    expect(fromPeer.stats().confirmedTick).toBe(confirmed);
+    expect(fromPeer.hashes(confirmed).at(-1)).toEqual(
+      live[0]?.hashes(confirmed).at(-1)
+    );
+    expect(fromCheckpoint.hashes(confirmed).at(-1)).toEqual(
+      live[1]?.hashes(confirmed).at(-1)
+    );
+
+    play(
+      [live[0], fromPeer].filter((one) => one !== undefined),
+      60,
+      clock
+    );
+
+    expect(fromPeer.stats().desyncTick).toBe(0);
+    expect(live[0]?.stats().confirmedTick).toBeGreaterThan(confirmed + 40);
+    expect(fromPeer.mergeResume(new Uint8Array([0xc1]))).toBeInstanceOf(Error);
+  });
+
+  test('a sandbox peer that reloaded gets back the operator commands of the match', async () => {
+    const live = [(await peer(0, true)).session, (await peer(1, true)).session];
+    const clock = { now: 0 };
+
+    play(live, 20, clock);
+    expect(
+      live[0]?.debug(JSON.stringify({ clientId: 1, kind: 'forceTurn' }))
+    ).toBeUndefined();
+    play(live, 100, clock);
+
+    const handOver = live[0]?.exportResume();
+
+    if (!(handOver instanceof Uint8Array)) throw new Error('no hand-over');
+
+    const reloaded = (await peer(1, true)).session;
+    const normal = (await peer(1)).session;
+    const confirmed = live[0]?.stats().confirmedTick ?? 0;
+
+    expect(normal.mergeResume(handOver)).toBeInstanceOf(Error);
+    expect(reloaded.mergeResume(handOver)).toBeUndefined();
+    expect(reloaded.hashes(confirmed).at(-1)).toEqual(
+      live[0]?.hashes(confirmed).at(-1)
+    );
+  });
+});

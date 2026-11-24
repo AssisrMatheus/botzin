@@ -4,6 +4,7 @@
 // original fonts (INV-ORIGINALS-002): production keeps the text for readers and draws no glyphs.
 import { createMemo, createSignal, For, Show } from 'solid-js';
 
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { lineOrigin, type Print, printRect } from './center-print.ts';
 import { placeStyle, px } from './classic-layout.ts';
 import { type FnfFont, fnfSheetName, parseFnf } from './fnf-font.ts';
@@ -17,7 +18,7 @@ let loading: Promise<FnfFont | undefined> | undefined;
 
 /** Fetches and parses the `.fnf` from the dev server. */
 const loadFont = async () => {
-  const response = await fetch(`/__dev/gui-font/${FONT}.fnf`);
+  const response = await fetch(gameFileUrl(`gui-font/${FONT}.fnf`));
 
   if (!response.ok) {
     return undefined;
@@ -107,7 +108,7 @@ const Dialog = (props: {
           <span
             aria-hidden="true"
             style={{
-              'background-image': `url(/__dev/gui-font/${placed().sheet})`,
+              'background-image': `url(${gameFileUrl(`gui-font/${placed().sheet}`)})`,
               'background-position': `-${String(placed().glyph.x)}px -${String(placed().glyph.y)}px`,
               height: px(placed().glyph.height),
               'image-rendering': 'inherit',

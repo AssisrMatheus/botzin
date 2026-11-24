@@ -10,7 +10,7 @@
     "skipLibCheck": true,
     "strict": true,
     "target": "ES2024",
-    "types": [],
+    "types": ["bun"],
     "verbatimModuleSyntax": true
   },
   "include": ["src", "e2e"]

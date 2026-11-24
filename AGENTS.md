@@ -28,7 +28,7 @@ CDN/serverless hosting. Full detail: [`docs/requirements.md`](docs/requirements.
 | `vendor/` | External sources, git-ignored: `Botzin!!!` (Wine prefix with the original game), `Botzin.OpenMASE` (server emulator, GPL-3.0), `Torque-Marble-Blast-Gold` (closest TGE source, 1.2 base) and `tge14` (stock TGE 1.4 SDK), both unlicensed and read-only references; `Torque Engine DTS Unwrap parser` (closed-source Ultimate Unwrap3D DTS/DSQ plugin, a format reference that may be reverse-engineered) | Not a workspace |
 | `work/` | Scratch: dumps, extracted scripts, converted assets. Git-ignored | Not a workspace |
 | `binaries/` | Binaries we build or fetch that fit neither `vendor/` nor `tooling/`. Git-ignored; never original or dumped game binaries | Not a workspace |
-| `originals/` | The original game's assets and scripts (shapes, interiors, terrains, missions, textures, sounds, `.dso` and decompiled scripts), stored through Git LFS in the private repository only; never its executables (INV-ORIGINALS-005) | Not a workspace |
+| `originals/` | The original game's assets and scripts (shapes, interiors, terrains, missions, textures, sounds, `.dso` and decompiled scripts), stored through Git LFS in the private repository only; never its executables (INV-ORIGINALS-006) | Not a workspace |
 | `docs/` | Project memory | — |
 
 Code is modular, like Lego pieces: any workspace may import, call or bind any other, except **an app never imports
@@ -485,6 +485,4 @@ Use the project agent files and briefs for the role, evidence, graph and oracle 
 
 - Conventional Commits; the scope is the workspace directory: `feat(eslint-config): …`. commitlint enforces it.
 - Real environment values go in each app's `.env.local`, never committed. `.env.example` lists every variable.
-- Agents never deploy, and never publish original game files. Original assets and scripts may be committed only
-  under `originals/`, through Git LFS, to the private repository; executables and packed binaries never
-  (INV-ORIGINALS-005).
+- The playable browser game and its runtime assets may be built, deployed to a CDN, downloaded for offline play and served to real players. Store source assets and scripts under `originals/` through Git LFS in the private repository. Keep original executables and packed binaries outside git and deployment (INV-ORIGINALS-006).

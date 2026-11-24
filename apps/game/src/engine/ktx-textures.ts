@@ -16,6 +16,8 @@ import {
   type WebGPURenderer
 } from 'three/webgpu';
 
+import { gameFileUrl } from './assets/game-files.ts';
+
 const log = createLogger().scope('ktx2');
 const reported = new WeakSet<KTX2Loader>();
 
@@ -24,7 +26,7 @@ export type TextureSelections = Readonly<Record<string, string>>;
 
 /** Reads and validates the pack's explicit texture choices. */
 export const loadTextureSelections = async (): Promise<TextureSelections> => {
-  const response = await fetch('/__dev/ktx2-manifest.json');
+  const response = await fetch(gameFileUrl('ktx2-manifest.json'));
   if (!response.ok)
     throw new Error(`KTX2 manifest: ${String(response.status)}`);
   return parseTextureSelections(await response.json());
@@ -67,10 +69,14 @@ export const selectedTexture = (
   return selected;
 };
 
-/** Creates the one loader for an initialized WebGPU renderer. */
+/**
+ * Creates the one loader for an initialized WebGPU renderer. The transcoder is emitted beside the client's pages
+ * (`astro.config.mjs` `basisAssets`), so a release client reads it under its own base (`/client/<v>/basis/`).
+ */
+// spec: docs/specs/release/versions.md#static-release-staging
 export const createKtxLoader = (
   renderer: WebGPURenderer,
-  basis = '/basis/'
+  basis = `${import.meta.env.BASE_URL.replace(/\/+$/u, '')}/basis/`
 ) => {
   const loader = new KTX2Loader().setTranscoderPath(basis);
   loader.detectSupport(renderer);

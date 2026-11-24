@@ -1,10 +1,13 @@
-// The files the dev server serves from `work/` and `packages/` under `/__dev/` (see `astro.config.mjs`). A production
-// build holds this module (the match scene is in every build, T-392) but a production host serves no `/__dev/` route:
-// `devManifest` then reports every group missing and the match stops at its boot with the reason, never a crash. Original
-// and converted files are never in a build (INV-ORIGINALS-005); only the paths that name them are.
+// The files the dev server serves from `work/` and `packages/` under `/__dev/` (`dev-routes.mjs`), read through the game
+// files seam (`game-files.ts`): a release build reads the same routes from its pinned version's `game/files` bundle
+// (T-498). A host with neither (a build without versions and no dev server) answers no feature document: `devManifest`
+// then reports every group missing and the match stops at its boot with the reason, never a crash (T-392). The files
+// are never in a client build; only the routes that name them are.
 import type { TerrainData } from '@botzin/terrain/terrain-wasm';
 
 import { loadTerrainWasm } from '@botzin/terrain/terrain-wasm';
+
+import { gameFileUrl } from './game-files.ts';
 
 /** Which groups of dev assets the dev server found on disk. */
 export type DevManifest = {
@@ -53,7 +56,7 @@ export const devManifest = async (): Promise<DevManifest> => {
   let manifest: unknown;
 
   try {
-    const response = await fetch('/__dev/manifest.json');
+    const response = await fetch(gameFileUrl('manifest.json'));
 
     if (!response.ok) return NO_MANIFEST;
 
@@ -97,7 +100,7 @@ export const devManifest = async (): Promise<DevManifest> => {
 
 /** Fetches one dev route as bytes. */
 export const fetchDevBytes = async (route: string) => {
-  const response = await fetch(`/__dev${route}`);
+  const response = await fetch(gameFileUrl(route));
 
   if (!response.ok) {
     return new DevAssetError(route, response.status);
@@ -108,7 +111,7 @@ export const fetchDevBytes = async (route: string) => {
 
 /** Fetches one dev route as text. */
 export const fetchDevText = async (route: string) => {
-  const response = await fetch(`/__dev${route}`);
+  const response = await fetch(gameFileUrl(route));
 
   if (!response.ok) {
     return new DevAssetError(route, response.status);
@@ -119,7 +122,7 @@ export const fetchDevText = async (route: string) => {
 
 /** The URL of a terrain material's texture (`base/data/terrains/stone` is served as `/textures/stone.png`). */
 export const terrainTextureUrl = (material: string) =>
-  `/__dev/textures/${material.split('/').pop() ?? material}.png`;
+  gameFileUrl(`textures/${material.split('/').pop() ?? material}.png`);
 
 /** Loads a map's terrain (world_1's by default) through the Rust loader, or the error that stopped it. */
 export const loadTerrainData = async (

@@ -10,6 +10,7 @@ import type { FlareChannelInput, FlareInput } from '@botzin/movie/movie-wasm';
 
 import type { SkyFogVolume } from '../stack/sky-state.ts';
 
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { countFogVolumes } from '../stack/world-fog-volumes.ts';
 import snowAtlases from './snow-atlases.json' with { type: 'json' };
 import { sunDirectionFromAngles } from './world-environment.ts';
@@ -855,5 +856,5 @@ export const terrainMaterialPath = (material: string) =>
 /** The `/__dev/` URL of a pack texture: `data/terrains/*` under `/textures/` as before, other pack dirs by their path. */
 export const packTextureUrl = (selected: string) =>
   selected.startsWith('data/terrains/')
-    ? `/__dev/textures/${selected.split('/').pop() ?? selected}`
-    : `/__dev/${selected}`;
+    ? gameFileUrl(`textures/${selected.split('/').pop() ?? selected}`)
+    : gameFileUrl(selected);

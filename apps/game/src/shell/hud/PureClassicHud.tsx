@@ -16,6 +16,7 @@ import { createMemo, Show } from 'solid-js';
 import type { MatchHud } from '../game-bus.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { printShown } from './center-print.ts';
 import { CenterPrint } from './CenterPrint.tsx';
 import {
@@ -68,8 +69,7 @@ const CONTROLS = {
 const SPEED_UNIT = { name: 'KM/H' } as const;
 
 /** The dev server's original-image route (INV-ORIGINALS-002); production builds have none. */
-const image = (name: string) =>
-  import.meta.env.DEV ? `url(/__dev/hud/${name})` : undefined;
+const image = (name: string) => `url(${gameFileUrl(`hud/${name}`)})`;
 
 // The controls are placed in the authored 800x600 frame (identity `relative` sizing); the frame is scaled to the box.
 const box = GUI_SIZE;

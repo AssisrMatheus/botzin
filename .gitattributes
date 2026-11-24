@@ -2,7 +2,7 @@
 # Windows worktree matches `.editorconfig` and Prettier's default `endOfLine: lf`.
 * text=auto eol=lf
 
-# Original game assets and scripts (INV-ORIGINALS-005): stored through Git LFS,
+# Original game assets and scripts (INV-ORIGINALS-006): stored through Git LFS,
 # byte for byte, never normalised. The README beside them is ordinary text.
 originals/** filter=lfs diff=lfs merge=lfs -text
 originals/README.md !filter !diff !merge text eol=lf

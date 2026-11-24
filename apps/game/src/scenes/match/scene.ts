@@ -70,6 +70,7 @@ import { loadFootprintTextures } from './footprint-textures.ts';
 import { createMatchFrame } from './frame.ts';
 import { createHud } from './hud.ts';
 import { bindMatchLevers } from './match-params.ts';
+import { createIndexedDbCheckpoints } from './net/checkpoint-store.ts';
 import { createNetDriver } from './net/net-driver.ts';
 import { createNetLink } from './net/net-link.ts';
 import { createMatchNet } from './net/net-session.ts';
@@ -690,6 +691,10 @@ export const composeMatch = async (
   // The net session (T-381): the rollback session and its driver exist once the opponent has joined; it owns the
   // match's state (the network status, the active-match record, the failure that stopped it) and the link.
   const matchNet = modules.createMatchNet({
+    // The match's durable checkpoint on this device, so a reload or a new tab resumes it (match.md, "Reconnecting").
+    ...(room.kind === 'local'
+      ? {}
+      : { checkpoints: createIndexedDbCheckpoints('room:' + room.roomId) }),
     /** Builds the rollback driver of the opponent that joined. */
     createDriver: ({ clientId, send, session }) =>
       modules.createNetDriver({
@@ -1061,7 +1066,7 @@ export const composeMatch = async (
 
     disposer.add(
       bus.onEvent((event) => {
-        if (event.type === 'match/leave-round') matchNet.dispose();
+        if (event.type === 'match/leave-round') matchNet.leave();
       })
     );
     matchNet.connect((handlers) =>

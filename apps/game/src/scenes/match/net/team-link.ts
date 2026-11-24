@@ -10,7 +10,9 @@ export type MatchSeat = { readonly count: number; readonly slot: number };
 export const createTeamLink = (
   transport: Transport,
   seat: MatchSeat,
-  ready: (peer: string) => void
+  ready: (peer: string) => void,
+  /** A departed seat came back after the match started (spec: match.md, "Reconnecting"). */
+  returned?: (peer: string, slot: number) => void
 ) => {
   const slots = new Map<string, number>();
   const players = new Map<number, string>();
@@ -36,14 +38,15 @@ export const createTeamLink = (
       slot >= 0 &&
       slot < seat.count &&
       slot !== seat.slot &&
-      !started &&
       !players.has(slot) &&
       !slots.has(peer)
     ) {
       players.set(slot, peer);
       slots.set(peer, slot);
       announce(peer);
-      if (players.size === seat.count - 1) {
+      if (started) {
+        returned?.(peer, slot);
+      } else if (players.size === seat.count - 1) {
         started = true;
         ready(peer);
       }

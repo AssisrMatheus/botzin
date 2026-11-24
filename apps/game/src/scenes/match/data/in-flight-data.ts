@@ -1,6 +1,8 @@
 // How many projectiles and field items the original can have in flight at once, read from the match's content, which holds
 // the datablock values (INV-STRUCTURE-005: the driver's view pools take their size from here, no constant of the port).
 
+import { gameFileUrl } from '../../../engine/assets/game-files.ts';
+
 /** The peak of each kind of entity the driver's view pools are sized for. */
 export type InFlightPeaks = {
   readonly items: number;
@@ -72,7 +74,8 @@ export const deployedShapeUrls = (
         typeof shape === 'string'
           ? /^~\/data\/shapes\/(weapons\/\w+\/\w+)\.dts$/iu.exec(shape)
           : undefined;
-      if (match?.[1] !== undefined) urls.set(id, `/__dev/${match[1]}.ktx2.glb`);
+      if (match?.[1] !== undefined)
+        urls.set(id, gameFileUrl(`${match[1]}.ktx2.glb`));
     }
   }
   return urls;

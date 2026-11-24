@@ -57,6 +57,7 @@ import type {
 } from './explosion-director.ts';
 
 import { fetchDevBytes } from '../../engine/assets/dev-assets.ts';
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { type BlowUp, BOT_BLOW_UPS } from '../../render-kit/effects/blow-up.ts';
 import { createCameraShake } from '../../render-kit/effects/camera-shake.ts';
 import { createDebris } from '../../render-kit/effects/debris.ts';
@@ -209,8 +210,8 @@ type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
 const loadParticleTexture = (name: string) => {
   const url =
     name.startsWith('fx/') || name.startsWith('shapes/')
-      ? `/__dev/weapon-fx/${name}.png`
-      : `/__dev/particles/${name}.webp`;
+      ? gameFileUrl(`weapon-fx/${name}.png`)
+      : gameFileUrl(`particles/${name}.webp`);
   return new TextureLoader().loadAsync(url);
 };
 
@@ -287,40 +288,50 @@ export const loadSingleCannonEffects = async ({
       ktx,
       lighting,
       lit: false,
-      url: `/__dev/weapons/singlecannon/${PROJECTILE.shape.replace('.dts', '.ktx2.glb')}`
+      url: gameFileUrl(
+        `weapons/singlecannon/${PROJECTILE.shape.replace('.dts', '.ktx2.glb')}`
+      )
     }),
     loadEffectShape({
       ktx,
       lighting,
       lit: false,
-      url: `/__dev/particles/${EXPLOSIONS.SingleCannonExplosion.data.explosionShape.replace('.dts', '.ktx2.glb')}`
+      url: gameFileUrl(
+        `particles/${EXPLOSIONS.SingleCannonExplosion.data.explosionShape.replace('.dts', '.ktx2.glb')}`
+      )
     }),
     loadEffectShape({
       ktx,
       lighting,
       lit: true,
-      url: `/__dev/weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris2}/${DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
+      url: gameFileUrl(
+        `weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris2}/${DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
+      )
     }),
     // `sphere.dts`, the booby trap's explosion shape (`item.cs:122`): the converted pack has the WebP-textured GLB only.
     loadEffectShape({
       ktx,
       lighting,
       lit: false,
-      url: `/__dev/particles/${EXPLOSIONS.BoobyTrapExplosion.data.explosionShape.replace('.dts', '.glb')}`
+      url: gameFileUrl(
+        `particles/${EXPLOSIONS.BoobyTrapExplosion.data.explosionShape.replace('.dts', '.glb')}`
+      )
     }),
     // `WeaponExplosionDebris4`'s shape, the pieces of a destroyed bot or booby trap (`fxdata.cs:911`).
     loadEffectShape({
       ktx,
       lighting,
       lit: true,
-      url: `/__dev/weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris4}/${BOT_DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
+      url: gameFileUrl(
+        `weapons/${DEBRIS_SHAPE_DIRS.WeaponExplosionDebris4}/${BOT_DEBRIS_BLOCK.shapeFile.replace('.dts', '.ktx2.glb')}`
+      )
     }),
     inventory.shapes.has('shockwave_mix.dts')
       ? loadEffectShape({
           ktx,
           lighting,
           lit: false,
-          url: '/__dev/particles/shockwave_mix.glb'
+          url: gameFileUrl('particles/shockwave_mix.glb')
         })
       : undefined,
     Promise.all(
@@ -333,7 +344,9 @@ export const loadSingleCannonEffects = async ({
             ktx,
             lighting,
             lit: true,
-            url: `/__dev/weapon-fx/${block.data.shapeFile.replace('.dts', '.glb')}`
+            url: gameFileUrl(
+              `weapon-fx/${block.data.shapeFile.replace('.dts', '.glb')}`
+            )
           })
         }))
     )

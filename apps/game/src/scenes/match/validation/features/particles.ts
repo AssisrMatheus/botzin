@@ -25,6 +25,7 @@ import {
 import type { Precipitation } from '../../world/precipitation.ts';
 import type { FeatureDefinition } from './registry.ts';
 
+import { gameFileUrl } from '../../../../engine/assets/game-files.ts';
 import {
   createParticleLayer,
   type LayerRule,
@@ -244,7 +245,9 @@ export const feature: FeatureDefinition = {
         ? undefined
         : await new TextureLoader()
             .loadAsync(
-              `/__dev/environment/${rainDesc.rule.dropTexture.split('/').pop() ?? ''}.webp`
+              gameFileUrl(
+                `environment/${rainDesc.rule.dropTexture.split('/').pop() ?? ''}.webp`
+              )
             )
             .catch(() => undefined);
     const classicRain: Precipitation[] = [];

@@ -232,7 +232,11 @@ const NetPanel = (props: { readonly net: NetHud }) => (
     <dl>
       <dt>Link</dt>
       <dd data-testid="hud-net-status">
-        {props.net.status === 'failed' ? 'Connection failed' : props.net.status}
+        {props.net.status === 'failed'
+          ? 'Connection failed'
+          : props.net.status === 'reconnecting'
+            ? 'Reconnecting…'
+            : props.net.status}
       </dd>
       <dt>Client</dt>
       <dd data-testid="hud-net-client">{props.net.client ?? '-'}</dd>

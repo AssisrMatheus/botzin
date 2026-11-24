@@ -4,6 +4,8 @@
 // rollback, the prediction and the desync check are inside the module the session wraps.
 import type { Logger } from '@botzin/log/logger';
 
+import { decode } from '@botzin/codec/msgpack';
+
 import type { RecordStorage } from '../../../engine/versions/active-match.ts';
 import type { Versions } from '../../../engine/versions/versions.ts';
 import type { NetHud } from '../../../shell/game-bus.ts';
@@ -15,6 +17,7 @@ import type {
   MatchNetStatus,
   MatchState
 } from '../state.ts';
+import type { CheckpointStore } from './checkpoint-store.ts';
 import type { createNetDriver } from './net-driver.ts';
 import type { createNetLink } from './net-link.ts';
 
@@ -29,6 +32,8 @@ import {
   matchReducer,
   selectHoldsRecord
 } from '../state.ts';
+import { createReconnect, type SetTimer } from './reconnect.ts';
+import { createResumeAssembler, resumeParts } from './resume-transfer.ts';
 
 // ADR 0006
 /**
@@ -40,6 +45,9 @@ export const PUMP_MS = 8;
 /** How often the module's counters reach the network panel and the dev inspector, in milliseconds. */
 export const NET_HUD_MS = 250;
 
+/** How often a running match writes its durable checkpoint, in milliseconds (also on every loss and page hide). */
+export const CHECKPOINT_MS = 2000;
+
 /** The rollback driver the session builds for a joined opponent. */
 export type MatchNetDriver = ReturnType<typeof createNetDriver>;
 
@@ -48,6 +56,11 @@ export type MatchNetLink = ReturnType<typeof createNetLink>;
 
 /** What {@link createMatchNet} is made from. */
 export type MatchNetOptions = {
+  /**
+   * Where the match keeps its durable checkpoint, so a reload, a new tab or both peers coming back resume it (spec:
+   * match.md, "Reconnecting"); none keeps nothing.
+   */
+  readonly checkpoints?: CheckpointStore;
   /** Builds the rollback driver of the joined opponent over the session; `send` moves a message to the link. */
   readonly createDriver: (arguments_: {
     readonly clientId: number;
@@ -64,14 +77,26 @@ export type MatchNetOptions = {
   readonly halted: () => boolean;
   readonly log: Pick<Logger, 'debug' | 'warn'>;
   readonly loop: NetLoop;
+  /**
+   * Tells the session when the browser goes offline and back online; returns the unsubscribe (a test seam; the
+   * window's `online` and `offline` events).
+   */
+  readonly network?: NetworkEvents;
   /** The clock, in milliseconds (a test seam; the page's `performance.now`). */
   readonly now?: () => number;
+  /**
+   * Calls `hidden` when the page is hidden or torn down, so the checkpoint is written then; returns the unsubscribe (a
+   * test seam; the window's `pagehide` and the document's `visibilitychange`).
+   */
+  readonly pageHidden?: (hidden: () => void) => () => void;
   /** Tells the network panel (the bus's `net/update`). */
   readonly publish: (net: NetUpdate) => void;
   /** The room's public id, or null for a local match: a local match has no link, no pump and no record. */
   readonly roomId: null | string;
   /** Starts the pump's timer and returns its stop (a test seam; `setInterval`). */
   readonly schedule?: (work: () => void, everyMs: number) => () => void;
+  /** Starts a one-shot timer of the reconnect schedule (a test seam; `setTimeout`). */
+  readonly setTimer?: SetTimer;
   /** Where the active-match record is written (`localStorage`). */
   readonly storage: RecordStorage;
   /** The versions the record carries. */
@@ -84,9 +109,13 @@ export type NetLinkHandlers = {
   readonly onJoin: (opponent: {
     readonly clientId: number;
     readonly peer: string;
+    /** The team seat that came back; absent for the opponent of a two-peer room, or every seat at once. */
+    readonly slot?: number;
   }) => void;
   readonly onLeave: (slot?: number, last?: boolean) => void;
   readonly onMessage: (frame: Uint8Array, slot?: number) => void;
+  /** A part of the opponent's resume hand-over (`resume-transfer.ts`). */
+  readonly onResume: (part: unknown, slot?: number) => void;
 };
 
 /** The sim loop's part the session uses. */
@@ -100,6 +129,66 @@ export type NetLoop = Pick<
   | 'useDriver'
   | 'useNet'
 >;
+
+/** Subscribes to the browser's offline and online events; returns the unsubscribe. */
+export type NetworkEvents = (handlers: {
+  readonly offline: () => void;
+  readonly online: () => void;
+}) => () => void;
+
+/** The window's `online` and `offline` events; nothing where there is no window (a worker, a test). */
+const windowNetwork: NetworkEvents = ({ offline, online }) => {
+  if (typeof globalThis.addEventListener !== 'function') {
+    return () => undefined;
+  }
+
+  globalThis.addEventListener('offline', offline);
+  globalThis.addEventListener('online', online);
+
+  return () => {
+    globalThis.removeEventListener('offline', offline);
+    globalThis.removeEventListener('online', online);
+  };
+};
+
+/** The window's `pagehide` and the document's `visibilitychange` to hidden; nothing where there is no window. */
+const windowHidden = (hidden: () => void) => {
+  if (
+    typeof globalThis.addEventListener !== 'function' ||
+    typeof globalThis.document === 'undefined'
+  ) {
+    return () => undefined;
+  }
+
+  /** Writes when the document is hidden. */
+  const visibility = () => {
+    if (globalThis.document.visibilityState === 'hidden') hidden();
+  };
+
+  globalThis.addEventListener('pagehide', hidden);
+  globalThis.document.addEventListener('visibilitychange', visibility);
+
+  return () => {
+    globalThis.removeEventListener('pagehide', hidden);
+    globalThis.document.removeEventListener('visibilitychange', visibility);
+  };
+};
+
+/** The client a checkpoint was written by (its `from`), or undefined for bytes that are not a checkpoint. */
+const checkpointClient = (bytes: Uint8Array) => {
+  const decoded = decode(bytes);
+  const value = 'ok' in decoded ? decoded.value : undefined;
+
+  return typeof value === 'object' &&
+    value !== null &&
+    'from' in value &&
+    typeof value.from === 'number'
+    ? value.from
+    : undefined;
+};
+
+/** The key of the opponent of a two-peer room in the set of lost seats (team seats are 0 and up). */
+const OPPONENT = -1;
 
 /** What the panel is told: the same record as the bus's `net/update`. */
 export type NetUpdate = NetHud;
@@ -117,6 +206,9 @@ const intervalSchedule = (work: () => void, everyMs: number) => {
 const OPPONENT_JOINED: MatchAction = { type: 'match/opponentJoined' };
 const OPPONENT_LEFT: MatchAction = { type: 'match/opponentLeft' };
 const CONNECTION_FAILED: MatchAction = { type: 'match/connectionFailed' };
+const CONNECTION_LOST: MatchAction = { type: 'match/connectionLost' };
+const RECONNECTED: MatchAction = { type: 'match/reconnected' };
+const ABANDONED: MatchAction = { type: 'match/abandoned' };
 const OVER: MatchAction = { type: 'match/over' };
 
 // spec: docs/specs/game/scenes/match.md#the-net-session
@@ -125,6 +217,7 @@ const OVER: MatchAction = { type: 'match/over' };
  * link, no pump and no status to publish.
  */
 export const createMatchNet = ({
+  checkpoints,
   createDriver,
   createSession,
   debugPerformance,
@@ -132,10 +225,13 @@ export const createMatchNet = ({
   halted,
   log,
   loop,
+  network = windowNetwork,
   now = () => performance.now(),
+  pageHidden = windowHidden,
   publish,
   roomId,
   schedule = intervalSchedule,
+  setTimer,
   storage,
   versions
 }: MatchNetOptions) => {
@@ -151,12 +247,30 @@ export const createMatchNet = ({
   let client: null | number = null;
   let peer: string | undefined;
   let stopPump: (() => void) | undefined;
+  let stopNetwork: (() => void) | undefined;
   let disposed = false;
+  /** Builds a fresh link around the handlers (kept from `connect`, for the reconnect). */
+  let relink: (() => MatchNetLink) | undefined;
+  /** The seats lost and not back yet: team slots, or {@link OPPONENT}. */
+  const lost = new Set<number>();
+  /** Whether the match waits for the opponent's resume hand-over before it advances (after every join). */
+  let syncing = false;
+  /** Frames of our hand-over not sent yet (the reliable channel refused them for now). */
+  const outbox: Uint8Array[] = [];
+  const assembler = createResumeAssembler();
+  let transfers = 0;
+  /** The checkpoint loaded at `connect`: `undefined` while loading, `null` when there is none. */
+  let restored: null | Uint8Array | undefined =
+    checkpoints === undefined ? null : undefined;
+  /** A first join that arrived while the checkpoint was still loading. */
+  let pendingJoin: Parameters<NetLinkHandlers['onJoin']>[0] | undefined;
+  let stopHidden: (() => void) | undefined;
   // The pump's clock as cells, not captured `let`s: a double in a closure variable is a new heap number per write
   // (T-340). `lastPump` is valid only while `pumped` holds.
-  const cells = new Float64Array(2);
+  const cells = new Float64Array(3);
   const LAST_PUMP = 0;
   const LAST_PUBLISH = 1;
+  const LAST_CHECKPOINT = 2;
   let pumped = false;
 
   /** Publishes the rollback session's status and counters to the network panel. */
@@ -185,6 +299,8 @@ export const createMatchNet = ({
     switch (effect.type) {
       case 'clearActiveMatch': {
         clearActiveMatch(storage);
+        // The match is over, stopped or abandoned: nothing is left to resume.
+        checkpoints?.clear();
 
         return;
       }
@@ -255,17 +371,54 @@ export const createMatchNet = ({
   /** The opponent is reachable: start the rollback session as the client the two transport ids decide. */
   const joined = ({
     clientId,
-    peer: joinedPeer
+    peer: joinedPeer,
+    slot
   }: {
     readonly clientId: number;
     readonly peer: string;
+    readonly slot?: number;
   }) => {
-    // A peer that leaves and comes back does not restart the match.
-    if (session !== undefined || disposed) {
+    if (disposed) {
       return;
     }
 
-    const created = createSession(clientId);
+    // A peer that leaves and comes back does not restart the match: the same session goes on (the client this device
+    // plays stays the one it started with, whatever the new link's ids would decide).
+    if (session !== undefined) {
+      peer = joinedPeer;
+      back(slot);
+
+      return;
+    }
+
+    if (restored === undefined) {
+      pendingJoin = {
+        clientId,
+        peer: joinedPeer,
+        ...(slot === undefined ? {} : { slot })
+      };
+
+      return;
+    }
+
+    // A checkpoint of this match on this device: the page reloaded, so it plays the client it played before.
+    const checkpoint = restored;
+    const seat =
+      (checkpoint === null ? undefined : checkpointClient(checkpoint)) ??
+      clientId;
+    let created = createSession(seat);
+
+    if (!(created instanceof Error) && checkpoint !== null) {
+      const refused = created.mergeResume(checkpoint);
+
+      if (refused !== undefined) {
+        // A checkpoint this session cannot take (another match in the same room, a damaged record): start fresh.
+        log.warn('checkpoint refused', { message: refused.message });
+        checkpoints?.clear();
+        created.free();
+        created = createSession(seat);
+      }
+    }
 
     if (created instanceof Error) {
       fail(created);
@@ -277,10 +430,10 @@ export const createMatchNet = ({
     session = created;
     loop.useNet(created);
     peer = joinedPeer;
-    client = clientId;
+    client = seat;
 
     const net = createDriver({
-      clientId,
+      clientId: seat,
       /** Moves one message to the opponent. */
       send: (bytes, slot) => {
         link?.send(bytes, slot);
@@ -317,7 +470,122 @@ export const createMatchNet = ({
     loop.setLatest(first);
     pumped = false;
     dispatch(OPPONENT_JOINED);
-    log.debug('opponent joined', { client: clientId });
+    log.debug('opponent joined', {
+      client: seat,
+      restored: checkpoint !== null
+    });
+    beginSync();
+  };
+
+  /** Sends what the reliable channel takes of our hand-over now; the rest waits for the next pump run. */
+  const flushOutbox = () => {
+    while (outbox.length > 0 && link !== undefined) {
+      const frame = outbox[0];
+
+      if (frame === undefined || !link.sendReliable(frame)) {
+        return;
+      }
+
+      outbox.shift();
+    }
+  };
+
+  /** Reads the session's state into the loop again after it changed outside a step; false when it failed. */
+  const refreshed = () => {
+    const current = driver?.refresh();
+
+    if (current instanceof Error) {
+      fail(current);
+      observe();
+
+      return false;
+    }
+
+    if (current !== undefined) loop.setLatest(current);
+
+    return true;
+  };
+
+  /**
+   * After a join, each side sends what it knows of the match and waits for the other's before it advances: a page
+   * that reloaded learns the inputs it had lost, the other side the ones the reloaded page restored, and both go on
+   * from the same state (spec: match.md, "Reconnecting"). A match the module cannot hand over (a team or sandbox
+   * match) does not wait. Returns whether it waits.
+   */
+  // spec: docs/specs/game/scenes/match.md#reconnecting
+  function beginSync() {
+    const handOver = session?.exportResume();
+
+    if (handOver === undefined || handOver instanceof Error) {
+      syncing = false;
+
+      return false;
+    }
+
+    if (!refreshed()) {
+      return false;
+    }
+
+    syncing = true;
+    transfers += 1;
+    outbox.length = 0;
+    outbox.push(...resumeParts(handOver, transfers));
+    flushOutbox();
+
+    return true;
+  }
+
+  /** Writes the durable checkpoint of a running match. */
+  const saveCheckpoint = () => {
+    const state = store.getState();
+
+    if (
+      checkpoints === undefined ||
+      session === undefined ||
+      syncing ||
+      state.phase !== 'playing' ||
+      (state.net !== 'playing' && state.net !== 'reconnecting')
+    ) {
+      return;
+    }
+
+    const bytes = session.checkpoint();
+
+    if (bytes instanceof Uint8Array) {
+      checkpoints.save(bytes);
+    }
+  };
+
+  /** A part of the opponent's hand-over; the whole one is merged, and the match goes on once nothing is lost. */
+  // spec: docs/specs/game/scenes/match.md#reconnecting
+  const resumed = (part: unknown) => {
+    const bytes = assembler.add(part);
+
+    if (bytes === undefined || session === undefined || !syncing) {
+      return;
+    }
+
+    const refused = session.mergeResume(bytes);
+
+    if (refused !== undefined) {
+      fail(refused);
+      observe();
+
+      return;
+    }
+
+    if (!refreshed()) {
+      return;
+    }
+
+    syncing = false;
+    pumped = false;
+    log.debug('resume hand-over merged', { bytes: bytes.length });
+    saveCheckpoint();
+
+    if (lost.size === 0 && store.getState().net === 'reconnecting') {
+      dispatch(RECONNECTED);
+    }
   };
 
   /** The opponent's frames go straight to the module; a rollback they cause shows in the next draw. */
@@ -344,24 +612,121 @@ export const createMatchNet = ({
     loop.setLatest(current);
   };
 
-  /** The opponent left: its missing inputs are neutral from now on. */
+  /** Tells the rollback session the seats are gone for good: their missing inputs are neutral from now on. */
+  const departSeats = (seats: Iterable<number>) => {
+    if (session === undefined) {
+      return false;
+    }
+
+    for (const seat of seats) {
+      const failed = session.peerLeft(seat === OPPONENT ? undefined : seat);
+
+      if (failed !== undefined) {
+        fail(failed);
+        observe();
+
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  const recovery = createReconnect({
+    /** Replaces the link with a fresh one; every seat the old one held counts as lost until the new one joins. */
+    rebuild: () => {
+      if (disposed || relink === undefined) {
+        return;
+      }
+
+      const old = link;
+
+      for (const seat of old?.seated() ?? []) {
+        lost.add(seat ?? OPPONENT);
+      }
+
+      peer = undefined;
+      link = undefined;
+      // The old transport is closed before the new one joins the same room (one membership per page).
+      void (old?.dispose() ?? Promise.resolve()).then(() => {
+        if (!disposed && recovery.isActive() && link === undefined) {
+          link = relink?.();
+          log.debug('reconnect attempt', { attempt: recovery.attempts() });
+        }
+      });
+    },
+    ...(setTimer === undefined ? {} : { setTimer })
+  });
+
+  /** A lost seat is back (`slot` undefined: every seat). Once none is missing, the same match resumes. */
+  const back = (slot?: number) => {
+    if (slot === undefined) {
+      lost.clear();
+    } else {
+      lost.delete(slot);
+    }
+
+    if (lost.size === 0 && store.getState().net === 'reconnecting') {
+      recovery.stop();
+      log.debug('reconnected');
+
+      // The two sides exchange their hand-overs first; the match goes on once the other's is merged.
+      if (!beginSync()) {
+        dispatch(RECONNECTED);
+      }
+    }
+  };
+
+  /**
+   * A seat's peer left. While the match runs, that is a lost link: the match pauses and reconnects, and the session
+   * keeps waiting for the seat's inputs, so the same match resumes when it is back. Once the match is over or stopped,
+   * nothing is resumed: the peer left.
+   */
+  // spec: docs/specs/game/scenes/match.md#reconnecting
   const left = (slot?: number, last = slot === undefined) => {
     if (last) peer = undefined;
 
-    if (session === undefined || store.getState().net !== 'playing') {
+    const state = store.getState();
+
+    if (
+      session === undefined ||
+      (state.net !== 'playing' && state.net !== 'reconnecting')
+    ) {
       return;
     }
 
-    const failed = session.peerLeft(slot);
-
-    if (failed !== undefined) {
-      fail(failed);
-      observe();
+    if (state.phase !== 'playing') {
+      if (departSeats([slot ?? OPPONENT]) && last) dispatch(OPPONENT_LEFT);
 
       return;
     }
 
-    if (last) dispatch(OPPONENT_LEFT);
+    lost.add(slot ?? OPPONENT);
+    saveCheckpoint();
+    dispatch(CONNECTION_LOST);
+    // With other peers still joined the link is healthy: the lost one comes back through it.
+    recovery.lost(last ? 'relink' : 'wait');
+  };
+
+  /** The device went offline: the links are dead whatever they report yet, so the match pauses at once. */
+  const offline = () => {
+    const state = store.getState();
+
+    if (
+      session === undefined ||
+      state.net !== 'playing' ||
+      state.phase !== 'playing'
+    ) {
+      return;
+    }
+
+    for (const seat of link?.seated() ?? []) {
+      lost.add(seat ?? OPPONENT);
+    }
+
+    saveCheckpoint();
+    dispatch(CONNECTION_LOST);
+    recovery.lost('now');
   };
 
   /** The rollback match's loop: real time into the fixed loop, messages out, counters to the panel. */
@@ -373,8 +738,15 @@ export const createMatchNet = ({
 
     cells[LAST_PUMP] = nowMs;
     pumped = true;
+    flushOutbox();
 
-    if (driver === undefined || halted()) {
+    // A lost link pauses the match: the time passes, nothing is simulated or replayed later.
+    if (
+      driver === undefined ||
+      halted() ||
+      syncing ||
+      store.getState().net === 'reconnecting'
+    ) {
       return;
     }
 
@@ -384,6 +756,11 @@ export const createMatchNet = ({
     if (nowMs - (cells[LAST_PUBLISH] ?? 0) >= NET_HUD_MS) {
       cells[LAST_PUBLISH] = nowMs;
       publishStats(store.getState().net);
+    }
+
+    if (nowMs - (cells[LAST_CHECKPOINT] ?? 0) >= CHECKPOINT_MS) {
+      cells[LAST_CHECKPOINT] = nowMs;
+      saveCheckpoint();
     }
 
     observe();
@@ -417,16 +794,42 @@ export const createMatchNet = ({
       return;
     }
 
-    link = makeLink({
+    const handlers: NetLinkHandlers = {
       /** Publishes an unsuccessful connection attempt while still waiting for an opponent. */
       onFailure: () => {
         dispatch(CONNECTION_FAILED);
       },
       onJoin: joined,
       onLeave: left,
-      onMessage: received
-    });
+      onMessage: received,
+      onResume: resumed
+    };
+
+    /** Builds a fresh link around the handlers; a fresh link starts a fresh transfer. */
+    relink = () => {
+      assembler.reset();
+      outbox.length = 0;
+
+      return makeLink(handlers);
+    };
+    link = relink();
     stopPump = schedule(pump, PUMP_MS);
+    stopNetwork = network({ offline, online: recovery.online });
+    stopHidden = pageHidden(saveCheckpoint);
+
+    if (checkpoints !== undefined) {
+      void checkpoints
+        .load()
+        .catch(() => undefined)
+        .then((bytes) => {
+          restored = bytes ?? null;
+
+          const join = pendingJoin;
+
+          pendingJoin = undefined;
+          if (join !== undefined && !disposed) joined(join);
+        });
+    }
     publishStats(store.getState().net);
   };
 
@@ -436,7 +839,14 @@ export const createMatchNet = ({
       return;
     }
 
+    // A page torn down mid-match keeps its checkpoint for the reload (a match that ended keeps none).
+    saveCheckpoint();
     disposed = true;
+    recovery.stop();
+    stopHidden?.();
+    stopHidden = undefined;
+    stopNetwork?.();
+    stopNetwork = undefined;
     stopPump?.();
     stopPump = undefined;
     void link?.dispose();
@@ -446,16 +856,38 @@ export const createMatchNet = ({
     store.dispose();
   };
 
+  /**
+   * This device leaves the match on purpose (the leave command): it forgets the match, so neither a reload nor a new
+   * tab reopens it, then disposes. A plain `dispose` (a page torn down) keeps the record for the reload.
+   */
+  // spec: docs/specs/game/scenes/match.md#reconnecting
+  const leave = () => {
+    if (selectHoldsRecord(store.getState())) {
+      dispatch(ABANDONED);
+    } else {
+      checkpoints?.clear();
+    }
+
+    dispose();
+  };
+
   return {
     connect,
     dispatch,
     dispose,
     /** Whether an opponent has joined and not left. */
     hasOpponent: () => peer !== undefined,
+    /** Whether the match waits for the opponent's resume hand-over. */
+    isSyncing: () => syncing,
+    leave,
     /** The link, once connected. */
     link: () => link,
     /** The client this device plays in the rollback match, or null before the opponent joined. */
     localClient: () => client,
+    /** The seats lost and not back yet (team slots; -1 for the opponent of a two-peer room). */
+    lostSeats: (): readonly number[] => [...lost],
+    /** How many fresh links the running recovery built (0 when none runs). */
+    reconnectAttempts: () => (recovery.isActive() ? recovery.attempts() : 0),
     /** The rollback session, once the opponent has joined. */
     session: () => session,
     /** The match's state. */

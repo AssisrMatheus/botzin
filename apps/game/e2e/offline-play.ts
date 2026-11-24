@@ -1,0 +1,43 @@
+// spec: docs/specs/release/offline.md#solo-offline
+import { createBrowser } from './browser.ts';
+import { enterHarness } from './harness-lifecycle.ts';
+
+await enterHarness('offline-play', 600);
+const url = process.argv[2];
+if (!url) throw new Error('Pass the URL of a staged release.');
+const page = createBrowser({ realDisplay: true });
+const ready = '[data-offline-action=solo]:not(:disabled)';
+try {
+  await page.run(['open', url]);
+  await page.run(['wait', '[data-offline-action=download]']);
+  await page.run(['click', '[data-offline-action=download]']);
+  await page.run([
+    'wait',
+    ready + ', [data-offline-action=retry]',
+    '--timeout',
+    '380000'
+  ]);
+  if (!(await page.evaluate<boolean>(`!!document.querySelector('${ready}')`)))
+    throw new Error('The download did not finish.');
+  await page.run(['tab', 'new', '--label', 'takeover', url]);
+  await page.run(['wait', ready]);
+  await page.run(['tab', 't1']);
+  await page.run(['wait', '[data-duplicate-session]']);
+  await page.run(['tab', 'takeover']);
+  await page.run(['set', 'offline', 'on']);
+  await page.run(['reload']);
+  await page.run(['wait', ready]);
+  await page.run(['click', ready]);
+  await page.run([
+    'wait',
+    '--fn',
+    "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)>0",
+    '--timeout',
+    '75000'
+  ]);
+  console.log(
+    'PASS offline-play: complete download, tab takeover, offline reload and advancing solo clock'
+  );
+} finally {
+  await page.run(['close']);
+}

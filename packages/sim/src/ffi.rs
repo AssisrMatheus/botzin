@@ -34,7 +34,7 @@ use crate::flight::BallisticFlight;
 use crate::hash::state_hash;
 use crate::net::message::{decode_message, encode_message};
 use crate::net::replay::{ReplayHeader, ReplayLimits};
-use crate::net::{Env, NetSession, StepOutcome};
+use crate::net::{Env, NetError, NetSession, StepOutcome};
 use crate::render::{View, event_view, render_snapshot_for_client};
 use crate::setup::{ClientSetup, MatchConfig, start_match_named};
 use crate::state_copy::StateCopier;
@@ -1080,6 +1080,96 @@ impl Session {
             Err(error) => {
                 warn("peer departure failed", &error.to_string());
                 TICK
+            }
+        }
+    }
+
+    /// Writes the hand-over for the other peer, whose page reloaded, into the outgoing buffer (read it through
+    /// [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`]); see [`NetSession::export_resume`]. 0, or an error
+    /// code.
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    pub fn net_export_resume(&mut self) -> u32 {
+        let Some(run) = self.run.as_mut() else {
+            return NO_SESSION;
+        };
+        let Some(net) = run.net.as_mut() else {
+            return WRONG_KIND;
+        };
+        let stepper = BallisticFlight;
+        let env = Env {
+            content: &run.content,
+            world: &run.world,
+            projectiles: &stepper,
+        };
+
+        match net.export_resume(&env) {
+            Ok(bytes) => {
+                run.outgoing = bytes;
+                run.sync_net();
+                0
+            }
+            Err(error) => {
+                warn("resume hand-over refused", &error.to_string());
+                run.outgoing.clear();
+                NET_SETUP
+            }
+        }
+    }
+
+    /// Writes this peer's durable checkpoint into the outgoing buffer (see [`NetSession::checkpoint`]). 0, or an
+    /// error code.
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    pub fn net_checkpoint(&mut self) -> u32 {
+        let Some(run) = self.run.as_mut() else {
+            return NO_SESSION;
+        };
+        let Some(net) = run.net.as_ref() else {
+            return WRONG_KIND;
+        };
+
+        match net.checkpoint() {
+            Ok(bytes) => {
+                run.outgoing = bytes;
+                0
+            }
+            Err(error) => {
+                warn("checkpoint refused", &error.to_string());
+                run.outgoing.clear();
+                NET_SETUP
+            }
+        }
+    }
+
+    /// Merges a hand-over (the other peer's, or this peer's own checkpoint after a reload) into the rollback session
+    /// (see [`NetSession::merge_resume`]). 0, or 11 a malformed hand-over, 13 a session that cannot resume or a
+    /// hand-over that diverges, 7 a failed tick.
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    pub fn net_resume(&mut self, bytes: &[u8]) -> u32 {
+        let Some(run) = self.run.as_mut() else {
+            return NO_SESSION;
+        };
+        let Some(net) = run.net.as_mut() else {
+            return WRONG_KIND;
+        };
+        let stepper = BallisticFlight;
+        let env = Env {
+            content: &run.content,
+            world: &run.world,
+            projectiles: &stepper,
+        };
+
+        match net.merge_resume(&env, bytes) {
+            Ok(()) => {
+                run.sync_net();
+                0
+            }
+            Err(error) => {
+                warn("resume refused", &error.to_string());
+                match error {
+                    NetError::Message(_) => NET_MESSAGE,
+                    NetError::Setup(_) => NET_SETUP,
+                    NetError::Sim(_) => TICK,
+                }
             }
         }
     }
@@ -2259,6 +2349,48 @@ pub unsafe extern "C" fn botzin_net_outgoing_to(handle: *mut c_void, now_ms: u32
 pub unsafe extern "C" fn botzin_net_departed(handle: *mut c_void, peer: u8) -> u32 {
     // SAFETY: the caller owns this live handle.
     unsafe { session(handle) }.map_or(NO_SESSION, |s| s.net_departed(Some(peer)))
+}
+
+/// Prepares the hand-over for the other peer, whose page reloaded (see [`Session::net_export_resume`]), to be read
+/// through [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`]. Returns 0, or 9 no session, 12 not a rollback
+/// session, 13 a match that cannot be handed over.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_export_resume(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, Session::net_export_resume)
+}
+
+/// Prepares this peer's durable checkpoint (see [`Session::net_checkpoint`]), to be read through
+/// [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`]. Returns 0, or 9 no session, 12 not a rollback
+/// session, 13 a match that cannot be resumed.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_checkpoint(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, Session::net_checkpoint)
+}
+
+/// Merges a hand-over or this peer's own checkpoint into the rollback session (see [`Session::net_resume`]).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`]; the pointer must address `len` readable
+/// bytes, or the length must be zero.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_resume(handle: *mut c_void, ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+
+    found.map_or(NO_SESSION, |active| active.net_resume(bytes))
 }
 
 /// Returns the address of the prepared message, or null for a null handle.

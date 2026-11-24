@@ -32,6 +32,10 @@ import type { TickReport } from './sim/tick-driver.ts';
 
 import { fileHashesFromIndex } from '../../engine/assets/file-hashes.ts';
 import {
+  GAME_FILES_BUNDLE,
+  gameFileUrl
+} from '../../engine/assets/game-files.ts';
+import {
   defaultPreferences,
   devicePreferences,
   watchPreferences
@@ -63,10 +67,12 @@ import { createTriggerQueue } from './trigger-queue.ts';
 
 const log = createLogger().scope('audio');
 
-/** The dev route of the sounds (`astro.config.mjs`); the whole route exists only in the dev server (INV-ORIGINALS-002). */
-export const SOUND_BASE = '/__dev/sound/';
+/** The dev route of the sounds (`dev-routes.mjs`). */
+export const SOUND_BASE = gameFileUrl('sound/');
 
-const PACKED_SOUND_PATH = '/data/sound/';
+/** Where a bundle keeps sounds: an asset bundle's `data/sound/`, and the game files bundle's `sound/` route. */
+// spec: docs/specs/game/engine/asset-bundles.md#game-files-bundle
+const PACKED_SOUND_PATHS = ['/data/sound/', `/${GAME_FILES_BUNDLE}/sound/`];
 const PERCENT = 100;
 
 /** Resolves each requested cue against the build's pinned audio assets, including reused bundles. */
@@ -88,12 +94,11 @@ const packedSounds = (): FetchBytes => {
     const sounds = new Map<string, string>();
     for (const url of files.keys()) {
       const path = new URL(url).pathname;
-      const at = path.indexOf(PACKED_SOUND_PATH);
-      if (at !== -1)
-        sounds.set(
-          path.slice(at + PACKED_SOUND_PATH.length).toLowerCase(),
-          url
-        );
+      for (const packedPath of PACKED_SOUND_PATHS) {
+        const at = path.indexOf(packedPath);
+        if (at !== -1)
+          sounds.set(path.slice(at + packedPath.length).toLowerCase(), url);
+      }
     }
     return sounds;
   };

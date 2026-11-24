@@ -20,6 +20,12 @@ export function buddyClient(nickname: () => string) {
       ).join(''),
     (value) => /^[0-9a-f]{64}$/u.test(value)
   );
+  const requestedSim = new URL(window.location.href).searchParams.get('sim');
+  const configuredSim = import.meta.env.PUBLIC_BOTZIN_SIM_VERSION;
+  const sim =
+    (requestedSim === '' ? null : requestedSim) ??
+    (configuredSim === '' ? undefined : configuredSim) ??
+    'dev';
   return async (
     op: string,
     fields: Record<string, string> = {}
@@ -34,7 +40,7 @@ export function buddyClient(nickname: () => string) {
         versions: {
           assets: BUILD_RELEASE.assets,
           client: BUILD_RELEASE.client,
-          sim: 'dev'
+          sim
         }
       }),
       cache: 'no-store',

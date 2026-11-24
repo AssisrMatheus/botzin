@@ -136,6 +136,9 @@
     --game-color-fg-message-6: var(--game-primitive-color-red-1);
     --game-color-fg-interactive-hover: var(--game-primitive-color-blue);
     --game-color-fg-interactive-inactive: var(--game-primitive-color-grey-1);
+    /* A text list's row under the pointer or selected (GuiTextListCtrl::onRenderCell, GuiDefaultProfile HL colours) */
+    --game-color-fg-list-hover: var(--game-primitive-color-teal);
+    --game-color-bg-list-selected: var(--game-primitive-color-silver);
 
     /* Teams: the override contract (docs/specs/ui/design-system.md#team-colours). Team 1 is red, team 2 white. */
     --game-color-team-1: var(
@@ -561,6 +564,8 @@
 
     --game-typo-heading-family: var(--game-primitive-font-tahoma);
     --game-typo-heading-size: var(--game-primitive-font-size-14);
+    /* The Credits list (creditslist, GuiBotzin01bTextProfile: Tahoma Bold 14) */
+    --game-typo-credits-size: var(--game-primitive-font-size-tahoma-bold-14);
     --game-typo-heading-weight: var(--game-primitive-font-weight-bold);
     --game-typo-heading-style: var(--game-primitive-font-style-normal);
     --game-typo-heading-leading: var(--game-primitive-leading-cell);

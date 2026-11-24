@@ -323,18 +323,19 @@ fn number(options: &BTreeMap<String, String>, key: &str) -> Result<u32, String> 
         .parse()
         .map_err(|e| format!("invalid --{key}: {e}"))
 }
-/// Writes a sim release from a verified `sim-derive` output and the sim module.
-// spec: docs/specs/release/versions.md#release-files
-fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
-    let version = option(opt, "version")?;
-    dated("sim", version)?;
-    let clients = parse_clients(option(opt, "clients")?)?;
-    let map = option(opt, "map")?;
-    let _ = relative(map)?;
-    if map.contains('/') {
-        return Err("map must be one path component".into());
-    }
-    let source = Path::new(option(opt, "derived")?);
+/// One map's verified `sim-derive` documents: the content, the terrain and the shape blob.
+struct DerivedMap {
+    /// The map's id, one path component.
+    map: String,
+    /// The content pack the map was derived with.
+    content: Vec<u8>,
+    /// The derived terrain heights.
+    terrain: Vec<u8>,
+    /// The derived collision shapes.
+    shapes: Vec<u8>,
+}
+/// Reads one map's `sim-derive` output and checks it against its manifest's hashes.
+fn derived_map(map: &str, source: &Path) -> Result<DerivedMap, String> {
     let manifest = botzin_validator::docs::Manifest::parse(&read(&source.join("manifest.json"))?)?;
     let content = read(&source.join("content.json"))?;
     let terrain = read(&source.join("terrain.ter"))?;
@@ -343,18 +344,92 @@ fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
         || hash(&terrain) != manifest.terrain.sha256
         || hash(&shapes) != manifest.shapes.sha256
     {
-        return Err("derived document hash mismatch".into());
+        return Err(format!("derived document hash mismatch: {map}"));
     }
+    Ok(DerivedMap {
+        map: map.to_owned(),
+        content,
+        terrain,
+        shapes,
+    })
+}
+/// The maps a `sim` command names: `--map <id>` with `--derived` holding that map's documents, or
+/// `--maps <id,id,...>` with `--derived` holding one folder per map. Every map must share one content pack.
+// spec: docs/specs/release/versions.md#static-release-staging
+fn derived_maps(opt: &BTreeMap<String, String>) -> Result<Vec<DerivedMap>, String> {
+    let (mut names, single) = match (opt.get("map"), opt.get("maps")) {
+        (Some(map), None) => (vec![map.as_str()], true),
+        (None, Some(list)) => (list.split(',').collect::<Vec<_>>(), false),
+        _ => return Err("give exactly one of --map or --maps".into()),
+    };
+    for map in &names {
+        let _ = relative(map)?;
+        if map.contains('/') || map.is_empty() {
+            return Err("map must be one path component".into());
+        }
+    }
+    names.sort_unstable();
+    if names.windows(2).any(|pair| pair.first() == pair.get(1)) {
+        return Err("--maps names a map twice".into());
+    }
+    let source = Path::new(option(opt, "derived")?);
+    let maps = names
+        .into_iter()
+        .map(|map| {
+            derived_map(
+                map,
+                &if single {
+                    source.to_owned()
+                } else {
+                    source.join(map)
+                },
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let first = maps.first().ok_or("--maps names no map")?;
+    if maps.iter().any(|map| map.content != first.content) {
+        return Err("the maps were derived with different content packs".into());
+    }
+    Ok(maps)
+}
+/// Reads a comma-separated list of ABI layouts, in the order the client lists them (`--input 1,2`); none repeated.
+// spec: docs/specs/release/versions.md#release-files
+fn numbers(options: &BTreeMap<String, String>, key: &str) -> Result<Vec<u32>, String> {
+    let list = option(options, key)?
+        .split(',')
+        .map(|part| part.parse().map_err(|e| format!("invalid --{key}: {e}")))
+        .collect::<Result<Vec<u32>, String>>()?;
+    if list.iter().collect::<BTreeSet<_>>().len() != list.len() {
+        return Err(format!("--{key} lists a layout twice"));
+    }
+    Ok(list)
+}
+/// Writes a sim release from verified `sim-derive` output (one map or several) and the sim module.
+// spec: docs/specs/release/versions.md#release-files
+fn sim(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
+    let version = option(opt, "version")?;
+    dated("sim", version)?;
+    let clients = parse_clients(option(opt, "clients")?)?;
+    let maps = derived_maps(opt)?;
+    let content = maps.first().ok_or("no map")?.content.clone();
     let content_json: Value = serde_json::from_slice(&content).map_err(|e| e.to_string())?;
-    derived(&terrain, &shapes, has_map_terrain(&content_json, map)?)?;
+    for map in &maps {
+        derived(
+            &map.terrain,
+            &map.shapes,
+            has_map_terrain(&content_json, &map.map)?,
+        )?;
+    }
     let wasm = read(Path::new(option(opt, "wasm")?))?;
     let content_version = string(&content_json, "contentVersion")?;
-    let entries = [
+    let mut entries = vec![
         ("botzin_sim.wasm".to_owned(), wasm),
         ("content.json".to_owned(), content),
-        (format!("maps/{map}/terrain.ter"), terrain),
-        (format!("maps/{map}/shapes.blob"), shapes),
     ];
+    for map in maps {
+        entries.push((format!("maps/{}/terrain.ter", map.map), map.terrain));
+        entries.push((format!("maps/{}/shapes.blob", map.map), map.shapes));
+    }
     publish(&root.join("sim"), version, |stage| {
         let mut metadata = serde_json::Map::new();
         for (name, bytes) in &entries {
@@ -380,7 +455,7 @@ fn client(root: &Path, opt: &BTreeMap<String, String>) -> Result<(), String> {
     dated("assets", assets)?;
     let _ = asset_pack::bundles::check(&root.join("assets"), Some(assets))?;
     let source = Path::new(option(opt, "build")?);
-    let expected = json!({"client":version,"assets":assets,"abi":{"frame":[number(opt,"frame")?],"input":[number(opt,"input")?]}});
+    let expected = json!({"client":version,"assets":assets,"abi":{"frame":numbers(opt,"frame")?,"input":numbers(opt,"input")?}});
     let built = document(&source.join("client.json"), CLIENT_SCHEMA)?;
     if built != expected {
         return Err(
@@ -881,6 +956,74 @@ mod tests {
             return Err("original presentation data was accepted".into());
         }
         Ok(())
+    }
+
+    /// Writes one synthetic map's `sim-derive` output under `dir`.
+    fn synthetic_derived(dir: &Path) -> Result<(), String> {
+        let originals = sim_derive::synthetic::originals().map_err(|e| e.to_string())?;
+        let data = sim_derive::docs::derive(&originals).map_err(|e| e.to_string())?;
+        write(
+            &dir.join("manifest.json"),
+            data.manifest.to_json()?.as_bytes(),
+        )?;
+        write(&dir.join("content.json"), &data.content)?;
+        write(&dir.join("terrain.ter"), &data.terrain)?;
+        write(&dir.join("shapes.blob"), &data.shapes)
+    }
+
+    /// `--maps` reads one folder per map below `--derived`, refuses a repeated map, and publishes the same layout `--map`
+    /// does; a release with both flags, or with a map whose documents do not match its manifest, is refused.
+    // spec: docs/specs/release/versions.md#static-release-staging
+    #[test]
+    fn sim_publishes_several_maps_from_one_derived_root() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("botzin-release-maps-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        synthetic_derived(&root.join("derived/world_1"))?;
+        let wasm = root.join("sim.wasm");
+        write(&wasm, b"\0asm\x01\0\0\0")?;
+        let options = |version: &str, maps: (&str, &str)| {
+            BTreeMap::from([
+                ("version".into(), version.to_owned()),
+                ("clients".into(), "2026-11-17-22.5.0".into()),
+                ("frame".into(), "1".into()),
+                ("input".into(), "1".into()),
+                (maps.0.to_owned(), maps.1.to_owned()),
+                (
+                    "derived".into(),
+                    root.join("derived").to_string_lossy().into_owned(),
+                ),
+                ("wasm".into(), wasm.to_string_lossy().into_owned()),
+            ])
+        };
+        sim(&root, &options("2026-11-17-22.4.9", ("maps", "world_1")))?;
+        check_sim(&root.join("sim/2026-11-17-22.4.9"), "2026-11-17-22.4.9")?;
+        if sim(
+            &root,
+            &options("2026-11-17-22.4.10", ("maps", "world_1,world_1")),
+        )
+        .is_ok()
+        {
+            return Err("a repeated map was accepted".into());
+        }
+        let mut both = options("2026-11-17-22.4.11", ("maps", "world_1"));
+        let _ = both.insert("map".into(), "world_1".into());
+        if sim(&root, &both).is_ok() {
+            return Err("--map with --maps was accepted".into());
+        }
+        synthetic_derived(&root.join("derived/other"))?;
+        let other = root.join("derived/other/content.json");
+        let mut content = read(&other)?;
+        content.push(b' ');
+        write(&other, &content)?;
+        if sim(
+            &root,
+            &options("2026-11-17-22.4.12", ("maps", "other,world_1")),
+        )
+        .is_ok()
+        {
+            return Err("a map with altered content was accepted".into());
+        }
+        fs::remove_dir_all(root).map_err(|e| e.to_string())
     }
 
     /// Rehashing an original terrain does not make it a valid sim release.

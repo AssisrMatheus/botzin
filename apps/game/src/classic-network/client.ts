@@ -14,7 +14,8 @@ import { formatRoomFragment } from '@botzin/transport/room-url';
 
 import { isPlayerName } from '../scenes/match/sim/match-setup.ts';
 import { checkRoomKit, matchCapabilities } from './capabilities.ts';
-import { createRoomSessionStore, membershipKey } from './tab.ts';
+import { activePlayerProfileId, profileRoomStorage } from './player-profile.ts';
+import { membershipKey } from './tab.ts';
 
 export type { ChatLine, RoomListing, RoomMode, RoomProfile, RoomSettings };
 /** Roster, settings and an optional URL computed locally after host start. */
@@ -23,14 +24,45 @@ export type RoomSnapshot = Omit<DirectorySnapshot, 'launch' | 'players'> & {
   phase: 'playing' | 'room';
   players: (RoomProfile & { nickname: string; ready: boolean })[];
 };
+type AdmissionStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>;
 /** Browser-local admission and private ECDH key, scoped to this tab's directory membership. */
 type Membership = {
+  cached?: RoomSnapshot;
+  client?: string;
   id: string;
   launch: null | string;
   privateKey: JsonWebKey;
   publicKey: string;
+  returning?: string;
   token: string;
 };
+
+/** Reads a saved seat, including pre-profile admissions. A damaged entry cannot trap the next document at startup. */
+export function savedRoom(
+  storage: AdmissionStorage = profileRoomStorage(),
+  key = typeof window === 'undefined'
+    ? 'botzin.classic.membership.v1'
+    : membershipKey(window)
+): Membership | null {
+  const saved = storage.getItem(key);
+  if (!saved) return null;
+  try {
+    const entry = JSON.parse(saved) as null | Partial<Membership>;
+    if (
+      entry &&
+      typeof entry.id === 'string' &&
+      typeof entry.token === 'string' &&
+      typeof entry.publicKey === 'string' &&
+      entry.privateKey?.kty === 'EC'
+    )
+      return entry as Membership;
+  } catch {
+    // A partial legacy write has no usable admission.
+  }
+  storage.removeItem(key);
+  return null;
+}
+
 /** Fresh cryptographic bytes encoded for directory fields. */
 const randomHex = (length: number) =>
   toHex(crypto.getRandomValues(new Uint8Array(length)).buffer);
@@ -104,7 +136,12 @@ const matchUrlOf = async (
     )
   );
   const url = new URL(href);
-  const relay = url.searchParams.get('relay');
+  const requestedRelay = url.searchParams.get('relay');
+  const relay = state.managedRelay
+    ? '/classic-relay'
+    : requestedRelay === '/classic-relay'
+      ? null
+      : requestedRelay;
   const settings = state.settings;
   const mode = roomModeOf(state.mode);
   url.search = new URLSearchParams({
@@ -143,16 +180,26 @@ const matchUrlOf = async (
   url.hash = formatRoomFragment({ roomId: state.launch, secret });
   return url.href;
 };
+/** Derives a privacy-preserving hex session digest from a browser profile UUID for single-room enforcement. */
+const sessionDigest = async (value: string) =>
+  toHex(
+    await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode('botzin-classic-session-v1|' + value)
+    )
+  );
 /** Creates the browser directory adapter. Its bearer and ECDH identity survive same-tab match navigation. */
 export const createClassicNetwork = ({
   endpoint = '/classic-directory',
   href,
-  storage = createRoomSessionStore(),
+  session = activePlayerProfileId(),
+  storage = profileRoomStorage(),
   versions
 }: {
   endpoint?: string;
   href: string;
-  storage?: Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>;
+  session?: string;
+  storage?: AdmissionStorage;
   versions: ClassicVersions;
 }) => {
   const url = new URL(endpoint, href);
@@ -174,6 +221,7 @@ export const createClassicNetwork = ({
     Awaited<ReturnType<typeof matchCapabilities>>
   >();
   let lastState: DirectorySnapshot | null = null;
+  let roundUrl: null | string = null;
   let pending = Promise.resolve();
   /** Orders commands on this tab so an older poll cannot restore a seat after leave or overwrite a new vote. */
   const ordered = <T>(run: () => Promise<T>): Promise<T> => {
@@ -184,10 +232,7 @@ export const createClassicNetwork = ({
     );
     return result;
   };
-  const saved = storage.getItem(key);
-  let member: Membership | null = saved
-    ? (JSON.parse(saved) as Membership)
-    : null;
+  let member = savedRoom(storage, key);
   /** Sends only public key material and directory credentials over HTTPS. */
   const request = async (op: string, fields: Record<string, unknown> = {}) => {
     const res = await fetch(url, {
@@ -197,6 +242,7 @@ export const createClassicNetwork = ({
       method: 'POST',
       redirect: 'error'
     });
+    if (res.status >= 500) throw new TypeError('Directory unavailable');
     const data = decode(await res.arrayBuffer());
     if (data instanceof Error) throw new Error('Invalid directory response');
     if (!res.ok)
@@ -212,14 +258,15 @@ export const createClassicNetwork = ({
   ): Promise<RoomSnapshot> => {
     const raw = value as DirectorySnapshot;
     const result: DirectorySnapshot = { ...raw, mode: roomModeOf(raw.mode) };
-    lastState = result;
     const { launch, players, ...room } = result;
-    const matchUrl = launch
-      ? await matchUrlOf(href, versions, own, result)
-      : null;
+    if (lastState?.launch !== launch || !roundUrl)
+      roundUrl = launch ? await matchUrlOf(href, versions, own, result) : null;
+    lastState = result;
+    const matchUrl = roundUrl;
+    if (!launch) delete own.returning;
+    own.client = versions.client;
     own.launch = launch;
-    storage.setItem(key, JSON.stringify(own));
-    return {
+    const view: RoomSnapshot = {
       ...room,
       matchUrl,
       phase: launch ? 'playing' : 'room',
@@ -231,6 +278,10 @@ export const createClassicNetwork = ({
         team
       }))
     };
+    own.cached = { ...view, matchUrl: null };
+    const serialized = JSON.stringify(own);
+    if (storage.getItem(key) !== serialized) storage.setItem(key, serialized);
+    return view;
   };
   /** Creates a fresh per-admission identity. Only the public half is registered. */
   const enter = async (
@@ -253,10 +304,14 @@ export const createClassicNetwork = ({
       publicKey: toHex(await crypto.subtle.exportKey('raw', keys.publicKey)),
       token: randomHex(32)
     };
+    const resolvedSession = session ?? activePlayerProfileId();
     const state = await request(op, {
       id,
       nickname,
       publicKey: own.publicKey,
+      ...(resolvedSession
+        ? { session: await sessionDigest(resolvedSession) }
+        : {}),
       token: own.token,
       verifier: await passwordProof(id, password),
       ...fields
@@ -287,6 +342,8 @@ export const createClassicNetwork = ({
     }
   };
   return {
+    /** The last acknowledged room view can render before reconnecting. */
+    cachedRoom: () => member?.cached,
     /** Reads the latest public messages for a channel. */
     channelMessages: async (channel: number) =>
       (await request('channelMessages', { channel })) as ChatLine[],
@@ -304,12 +361,21 @@ export const createClassicNetwork = ({
     ) =>
       ordered(() =>
         enter('create', randomHex(16), password, nickname, {
+          managedRelay:
+            new URL(href).searchParams.get('relay') === '/classic-relay',
           mode,
           name,
           settings,
           ...(profile ? { profile } : {})
         })
       ),
+    /** Reads the public lobby transcript shared by all four channels. */
+    globalMessages: async () => (await request('globalMessages')) as ChatLine[],
+    /** Adds a public message to the shared lobby transcript. */
+    globalSay: async (nickname: string, text: string) =>
+      (await request('globalSay', { nickname, text })) as ChatLine[],
+    /** Reports whether this profile can resume a directory seat. */
+    hasSeat: () => member !== null,
     /** Requests admission to a room in the list. */
     join: (
       id: string,
@@ -343,7 +409,12 @@ export const createClassicNetwork = ({
         mode: roomModeOf(entry.mode)
       })),
     /** Reads room and launch changes. */
-    poll: () => ordered(async () => (member ? command('poll') : null)),
+    poll: () =>
+      ordered(async () => {
+        if (member?.returning)
+          return command('rematch', { launch: member.returning });
+        return member ? command('poll') : null;
+      }),
     /** Publishes the local WASM menu's kit before ready. */
     profile: (profile: RoomProfile) =>
       ordered(() => command('profile', { profile })),
@@ -367,7 +438,13 @@ export const createClassicNetwork = ({
       }),
     /** Returns this member from the previous round. */
     rematch: () =>
-      ordered(() => command('rematch', { launch: member?.launch })),
+      ordered(() => {
+        if (member?.launch) {
+          member.returning = member.launch;
+          storage.setItem(key, JSON.stringify(member));
+        }
+        return command('rematch', { launch: member?.launch });
+      }),
     /** Renames only this admitted seat and returns the authoritative roster and Ready votes. */
     rename: (nickname: string) =>
       ordered(() => command('rename', { nickname })),

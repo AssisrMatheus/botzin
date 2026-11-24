@@ -6,19 +6,12 @@ use std::path::Path;
 
 use serde_json::json;
 
-/// PT-BR v1.16 (`originals/game-pt-br/lang/pt-br.lng`) predates v1.17 G2 item and credit strings
-/// (`originals/game/lang/en-us.lng:33-45`). These faithful localized equivalents match the
+/// PT-BR v1.16 (`originals/game-pt-br/lang/pt-br.lng`) predates v1.17 G2 item strings
+/// (`originals/game/lang/en-us.lng:33-45`). These localized equivalents match the
 /// v1.16 Portuguese naming convention (`CANHÃO DUPLO LT`, `DRONE DE REPARO`, `DRONE DE DEFESA`).
+/// The three v1.17 credit headings the v1.16 table lacks (`DynTextsGeneration01`, `DynTextsGeneration02`,
+/// `DynTextsLogo`) are not invented here: list rows fall back to the original English text (`rows`).
 const PT_BR_V117_FALLBACKS: &[(&str, &str)] = &[
-    (
-        "DynTextsGeneration01",
-        "*** EQUIPE BOTZIN GERAÇÃO #1 (G1) ***",
-    ),
-    (
-        "DynTextsGeneration02",
-        "*** EQUIPE BOTZIN GERAÇÃO #2 (G2) ***",
-    ),
-    ("DynTextsLogo", "*** LOGOTIPO BOTZIN G2 ***"),
     ("ItemDesc_RepairDroneG2", "G2 DRONE DE REPARO"),
     ("ItemDesc_ShieldDroneG2", "G2 DRONE DE DEFESA"),
     ("ItemDesc_GuidedTeleport", "G2 TELEPORTE TELEGUIADO"),
@@ -41,29 +34,60 @@ fn read(path: &Path) -> Result<String, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Resolves literal rows and language-table references from the original list population code.
+/// The repeat count of a `for (%i = 0; %i < N; %i++)` header (`N` may be written `25.0`), or `None`.
+fn loop_count(line: &str) -> Option<usize> {
+    let bound = line
+        .trim()
+        .strip_prefix("for (%i = 0; %i < ")?
+        .strip_suffix("; %i++)")?;
+    let whole = bound.strip_suffix(".0").unwrap_or(bound);
+    whole.parse().ok()
+}
+
+/// Resolves literal rows and language-table references from the original list population code, in order. A row
+/// under a `for` header is repeated as often as the loop runs (`createCredits` opens with 25 `"."` rows,
+/// `base/client/dynamicTexts.cs:203-204`). A reference the language table lacks takes the original English text
+/// (`fallback`): the v1.16 PT-BR table predates the v1.17 credit headings, and the original never had Portuguese for them.
 fn rows(
     script: &str,
     list: &str,
     dictionary: &BTreeMap<&str, &str>,
+    fallback: &BTreeMap<&str, &str>,
 ) -> Result<Vec<String>, String> {
     let prefix = format!("{list}.addRow(%i, ");
-    script
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix(&prefix)?.strip_suffix(");"))
-        .map(|arg| {
-            if let Some(reference) = arg.strip_prefix("$Str::") {
-                return dictionary
-                    .get(reference)
-                    .map(|s| (*s).to_owned())
-                    .ok_or_else(|| format!("missing {reference}"));
+    let mut out = Vec::new();
+    let mut repeat = 1;
+    for line in script.lines() {
+        if let Some(count) = loop_count(line) {
+            repeat = count;
+            continue;
+        }
+        let Some(arg) = line
+            .trim()
+            .strip_prefix(&prefix)
+            .and_then(|l| l.strip_suffix(");"))
+        else {
+            if !line.trim().is_empty() {
+                repeat = 1;
             }
+            continue;
+        };
+        let row = if let Some(reference) = arg.strip_prefix("$Str::") {
+            dictionary
+                .get(reference)
+                .or_else(|| fallback.get(reference))
+                .map(|s| (*s).to_owned())
+                .ok_or_else(|| format!("missing {reference}"))?
+        } else {
             arg.strip_prefix('"')
                 .and_then(|s| s.strip_suffix('"'))
                 .map(str::to_owned)
-                .ok_or_else(|| format!("unknown {list} row {arg}"))
-        })
-        .collect()
+                .ok_or_else(|| format!("unknown {list} row {arg}"))?
+        };
+        out.extend(std::iter::repeat_n(row, repeat));
+        repeat = 1;
+    }
+    Ok(out)
 }
 
 /// Parses one `registerItem(...)` line from `base/main.cs:633-682` into `(className, rawDesc)`.
@@ -129,6 +153,11 @@ fn apply_pt_br_fallbacks<'a>(dictionary: &mut BTreeMap<&'a str, &'a str>) {
 pub(crate) fn produce(root: &Path, dest: &Path) -> Result<(), String> {
     let script = read(&root.join("originals/scripts/decompiled/base/client/dynamicTexts.cs"))?;
     let main_script = read(&root.join("originals/scripts/decompiled/base/main.cs"))?;
+    let english_text = read(&root.join("originals/game/lang/en-us.lng"))?;
+    let english: BTreeMap<_, _> = english_text
+        .lines()
+        .filter_map(|s| s.split_once('='))
+        .collect();
     for (lang, source) in [
         ("en", "game/lang/en-us.lng"),
         ("br", "game-pt-br/lang/pt-br.lng"),
@@ -142,8 +171,8 @@ pub(crate) fn produce(root: &Path, dest: &Path) -> Result<(), String> {
         let items = extract_items(&main_script, &dictionary)?;
         let data = json!({
             "items": items,
-            "helplist": rows(&script, "helplist", &dictionary)?,
-            "creditslist": rows(&script, "creditslist", &dictionary)?
+            "helplist": rows(&script, "helplist", &dictionary, &english)?,
+            "creditslist": rows(&script, "creditslist", &dictionary, &english)?
         });
         fs::write(
             dest.join(format!("menu-text-{lang}.json")),
@@ -192,5 +221,41 @@ mod tests {
             items.get("botg201shape").map(String::as_str),
             Some("G2 BOT-G201")
         );
+    }
+
+    /// `createCredits` opens with 25 `"."` rows from one loop line; a reference missing from the PT-BR table takes
+    /// the original English text, and the language's own text wins when it has one.
+    #[test]
+    fn repeats_loop_rows_and_falls_back_to_english() {
+        let script = concat!(
+            "function createCredits() {\n",
+            "  for (%i = 0; %i < 25.0; %i++)\n",
+            "    creditslist.addRow(%i, \".\");\n",
+            "\n",
+            "  creditslist.addRow(%i, \"*** BOTZIN!!! ***\");\n",
+            "  creditslist.addRow(%i, $Str::DynTextsGeneration02);\n",
+            "  creditslist.addRow(%i, $Str::DynTextsLeonardo01);\n",
+        );
+        let portuguese = BTreeMap::from([("DynTextsLeonardo01", "Desenhos Conceituais - Arte 2D")]);
+        let english = BTreeMap::from([
+            (
+                "DynTextsGeneration02",
+                "*** BOTZIN GENERATION #2 (G2) CREW ***",
+            ),
+            ("DynTextsLeonardo01", "Conceptual Design - 2D Arts"),
+        ]);
+        let rows = rows(script, "creditslist", &portuguese, &english).expect("every row resolves");
+        assert_eq!(rows.len(), 28);
+        assert!(rows.iter().take(25).all(|row| row == "."));
+        assert_eq!(
+            rows.get(25..).map(<[String]>::to_vec),
+            Some(vec![
+                "*** BOTZIN!!! ***".to_owned(),
+                "*** BOTZIN GENERATION #2 (G2) CREW ***".to_owned(),
+                "Desenhos Conceituais - Arte 2D".to_owned()
+            ])
+        );
+        assert_eq!(loop_count("  for (%i = 0; %i < 7; %i++)"), Some(7));
+        assert_eq!(loop_count("  %i++;"), None);
     }
 }

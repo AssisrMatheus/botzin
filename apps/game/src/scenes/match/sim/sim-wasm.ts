@@ -110,7 +110,7 @@ export class SimStepError extends Error {
 
   /** Creates the failure from the Rust code. */
   constructor(
-    readonly what: 'debug' | 'receive' | 'snapshot' | 'step',
+    readonly what: 'debug' | 'receive' | 'resume' | 'snapshot' | 'step',
     readonly reason: number
   ) {
     super(`the simulation ${what} failed (code ${String(reason)})`);
@@ -986,6 +986,48 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       must('botzin_net_set_limit', handle, tick);
     };
 
+    /** Copies the bytes the module left in its outgoing buffer after `reason` (0: written), or the failure. */
+    const takeOutgoing = (reason: number) => {
+      if (reason !== 0) {
+        return new SimStepError('resume', reason);
+      }
+
+      const length = must('botzin_net_outgoing_len', handle);
+      const pointer = must('botzin_net_outgoing_ptr', handle);
+
+      return new Uint8Array(memory.buffer.slice(pointer, pointer + length));
+    };
+
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    /** This peer's durable checkpoint of the match (`botzin_net_checkpoint`): what it knows of the match's inputs. */
+    const checkpoint = () =>
+      takeOutgoing(must('botzin_net_checkpoint', handle));
+
+    /**
+     * The hand-over for the other peer, which joined again (`botzin_net_export_resume`); it may re-simulate a tick, so
+     * the caller reads the latest snapshot again.
+     */
+    const exportResume = () =>
+      takeOutgoing(must('botzin_net_export_resume', handle));
+
+    /** Merges the other peer's hand-over, or this peer's own checkpoint, into the session (`botzin_net_resume`). */
+    const mergeResume = (bytes: Uint8Array) => {
+      const buffer = put(bytes);
+
+      try {
+        const reason = must(
+          'botzin_net_resume',
+          handle,
+          buffer.pointer,
+          buffer.length
+        );
+
+        return reason === 0 ? undefined : new SimStepError('resume', reason);
+      } finally {
+        release(buffer);
+      }
+    };
+
     /** Tells the module the other peer left. */
     const peerLeft = (peer?: number) => {
       const reason =
@@ -999,8 +1041,11 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     return {
       ...common(handle),
       ...sandboxCommands(handle),
+      checkpoint,
+      exportResume,
       hashes,
       limit,
+      mergeResume,
       outgoing,
       peerLeft,
       ready,

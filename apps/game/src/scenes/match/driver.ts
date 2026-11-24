@@ -26,6 +26,7 @@ import type { InFlightPeaks } from './data/in-flight-data.ts';
 import type { PlateInput } from './hud/nameplate.ts';
 import type { ShapeBounds } from './world/projected-shadow.ts';
 
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import {
   blendPoseInto,
   createPoseScratch,
@@ -577,7 +578,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
       lighting.register(holder, { cast: true, receive: true });
       const url =
         entity.kind === 'item'
-          ? '/__dev/itempack_g2.ktx2.glb'
+          ? gameFileUrl('itempack_g2.ktx2.glb')
           : deps.deployedShapes?.get(entity.defId);
       holder.userData.modelUrl = url;
       if (url !== undefined) dressItem(object, url);
@@ -670,7 +671,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
 
     projectileModels.set(
       shapePath,
-      loaders.projectile(`/__dev/${shapePath}.ktx2.glb`).then(
+      loaders.projectile(gameFileUrl(`${shapePath}.ktx2.glb`)).then(
         (model) => {
           if (disposed) {
             model.dispose();
@@ -804,7 +805,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
   const startWeaponLoad = (mounted: string, shape: string) => {
     weaponModels.set(
       mounted,
-      loaders.weapon(`/__dev/${shape}/weapon.ktx2.glb`).then(
+      loaders.weapon(gameFileUrl(`${shape}/weapon.ktx2.glb`)).then(
         (model) => {
           if (disposed) {
             model.dispose();

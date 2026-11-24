@@ -1,0 +1,303 @@
+// The offline caches: one Cache Storage cache per release (`botzin-offline-<id>`), filled with files checked against
+// the offline manifest's size and SHA-256, and marked complete only after its last file is in. The same code runs in
+// the service worker (the shell, at install) and on the page (the full download), with the browser's storage, fetch
+// and digest passed in so a test can supply its own.
+
+import type { OfflineFile, OfflineManifest } from './offline-manifest.ts';
+
+import {
+  parseOfflineManifest,
+  serializeOfflineManifest,
+  totalBytes
+} from './offline-manifest.ts';
+
+/** The part of the Cache API a cache needs. */
+export type CacheLike = Pick<Cache, 'keys' | 'match' | 'put'>;
+
+/** The part of `CacheStorage` the offline caches need. */
+export type CacheStorageLike = {
+  readonly delete: (name: string) => Promise<boolean>;
+  readonly has: (name: string) => Promise<boolean>;
+  readonly keys: () => Promise<string[]>;
+  readonly open: (name: string) => Promise<CacheLike>;
+};
+
+/** Which files a fill puts in: the shell, or every file of the release. */
+export type FillPart = 'full' | 'shell';
+
+/** How far a fill is. */
+export type FillProgress = {
+  readonly doneBytes: number;
+  readonly totalBytes: number;
+};
+
+/** What the cache code reads and writes through. */
+export type OfflineIo = {
+  readonly caches: CacheStorageLike;
+  /** SHA-256 of the bytes, lowercase hexadecimal. */
+  readonly digest: (bytes: ArrayBuffer) => Promise<string>;
+  readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
+  /** The site's origin for resolving the manifest's URL paths. */
+  readonly origin: string;
+};
+
+/** What a cached release holds. */
+// spec: docs/specs/release/offline.md#readiness
+export type ReleaseStatus = {
+  readonly cachedBytes: number;
+  /** Every file is in and the fill that put them in finished. */
+  readonly full: boolean;
+  /** Every shell file is in and the fill that put them in finished. */
+  readonly shell: boolean;
+  readonly totalBytes: number;
+};
+
+/** A file that could not be cached: an HTTP error, or bytes that differ from the manifest. */
+export class OfflineFileError extends Error {
+  override name = 'OfflineFileError';
+
+  /**
+   * Makes the error.
+   * @param message what failed, naming the file
+   * @param reason `network` when the request failed (offline), `release` when the site answered with something other
+   * than the release's file (an HTTP error, another size or hash)
+   */
+  constructor(
+    message: string,
+    readonly reason: 'network' | 'release'
+  ) {
+    super(message);
+  }
+}
+
+/** Every offline cache's name starts with this. */
+export const CACHE_PREFIX = 'botzin-offline-';
+
+/** Where a cache keeps the copy of its manifest and its completion markers, under the site origin. */
+const MARKER_ROOT = '/__botzin-offline/';
+
+/** The cache of a release. */
+// spec: docs/specs/release/offline.md#caches
+export const releaseCacheName = (id: string) => `${CACHE_PREFIX}${id}`;
+
+/** A manifest URL path as the absolute URL a cache key holds. */
+export const absoluteUrl = (io: Pick<OfflineIo, 'origin'>, path: string) =>
+  new URL(path, io.origin).href;
+
+/** The key of a cache's manifest copy or one of its markers. */
+const markerUrl = (io: Pick<OfflineIo, 'origin'>, name: string) =>
+  absoluteUrl(io, `${MARKER_ROOT}${name}`);
+
+/** The SHA-256 of bytes through Web Crypto, lowercase hexadecimal. */
+export const sha256Hex = async (bytes: ArrayBuffer) =>
+  Array.from(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+    (byte) => byte.toString(16).padStart(2, '0')
+  ).join('');
+
+/**
+ * Fetches one file and checks it against the manifest. An immutable file must have the listed size and hash; a mutable
+ * one (a channel, the client list) is taken as served, since it may have moved on since the release was staged.
+ */
+// spec: docs/specs/release/offline.md#integrity
+export const fetchVerified = async (
+  io: OfflineIo,
+  file: OfflineFile,
+  signal?: AbortSignal
+): Promise<OfflineFileError | Response> => {
+  const url = absoluteUrl(io, file.url);
+  let response: Response;
+  try {
+    response = await io.fetch(url, {
+      cache: file.mutable ? 'no-cache' : 'default',
+      credentials: 'same-origin',
+      ...(signal === undefined ? {} : { signal })
+    });
+  } catch (error) {
+    if (signal?.aborted === true) throw error;
+    return new OfflineFileError(`${file.url}: ${String(error)}`, 'network');
+  }
+  if (!response.ok)
+    return new OfflineFileError(
+      `${file.url}: HTTP ${String(response.status)}`,
+      'release'
+    );
+  const body = await response.arrayBuffer();
+  if (!file.mutable) {
+    if (body.byteLength !== file.bytes)
+      return new OfflineFileError(
+        `${file.url}: ${String(body.byteLength)} bytes, the release lists ${String(file.bytes)}`,
+        'release'
+      );
+    if ((await io.digest(body)) !== file.sha256)
+      return new OfflineFileError(
+        `${file.url}: its SHA-256 differs from the release's`,
+        'release'
+      );
+  }
+  const type = response.headers.get('content-type');
+  return new Response(body, {
+    headers: type === null ? {} : { 'content-type': type },
+    status: 200
+  });
+};
+
+/** The files of a part. */
+const partFiles = (manifest: OfflineManifest, part: FillPart) =>
+  part === 'full' ? manifest.files : manifest.files.filter((f) => f.shell);
+
+/** The absolute URLs a cache holds. */
+const cachedUrls = async (cache: CacheLike) =>
+  new Set((await cache.keys()).map((request) => request.url));
+
+/** The manifest a cache was filled for, from its copy (written by the fill that made the cache), or undefined. */
+export const storedManifest = async (
+  io: OfflineIo,
+  cache: CacheLike
+): Promise<OfflineManifest | undefined> => {
+  const copy = await cache.match(markerUrl(io, 'manifest.json'));
+  if (copy === undefined) return undefined;
+  try {
+    const parsed = parseOfflineManifest(await copy.json());
+    return parsed instanceof Error ? undefined : parsed;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Files other releases' caches already hold with the same URL and hash: versioned files that did not change between
+ * releases are copied, not downloaded again.
+ */
+const donors = async (io: OfflineIo, keep: string) => {
+  const found = new Map<string, { cache: CacheLike; sha256: string }>();
+  for (const name of await io.caches.keys()) {
+    if (!name.startsWith(CACHE_PREFIX) || name === keep) continue;
+    const cache = await io.caches.open(name);
+    const manifest = await storedManifest(io, cache);
+    for (const file of manifest?.files ?? []) {
+      if (!file.mutable)
+        found.set(absoluteUrl(io, file.url), { cache, sha256: file.sha256 });
+    }
+  }
+  return found;
+};
+
+/** Options of a fill. */
+export type FillOptions = {
+  /** How many files download at once. */
+  readonly concurrency?: number;
+  readonly onProgress?: (progress: FillProgress) => void;
+  readonly signal?: AbortSignal;
+};
+
+/**
+ * Puts a part of the release in its cache: what the cache lacks is copied from an older release's cache when the same
+ * file is there, else downloaded and checked. The completion marker is written last, so a cache whose fill failed or
+ * was interrupted is never taken as complete; the next fill resumes it.
+ */
+// spec: docs/specs/release/offline.md#caches
+export const fillRelease = async (
+  io: OfflineIo,
+  manifest: OfflineManifest,
+  part: FillPart,
+  options: FillOptions = {}
+): Promise<OfflineFileError | ReleaseStatus> => {
+  const name = releaseCacheName(manifest.id);
+  const cache = await io.caches.open(name);
+  await cache.put(
+    markerUrl(io, 'manifest.json'),
+    new Response(serializeOfflineManifest(manifest), {
+      headers: { 'content-type': 'application/json' }
+    })
+  );
+  const wanted = partFiles(manifest, part);
+  const present = await cachedUrls(cache);
+  const missing = wanted.filter(
+    (file) => !present.has(absoluteUrl(io, file.url))
+  );
+  const total = totalBytes(wanted);
+  let done = total - totalBytes(missing);
+  options.onProgress?.({ doneBytes: done, totalBytes: total });
+  const reusable: Awaited<ReturnType<typeof donors>> =
+    missing.length === 0
+      ? new Map<string, { cache: CacheLike; sha256: string }>()
+      : await donors(io, name);
+  const queue = [...missing];
+  let failure: OfflineFileError | undefined;
+
+  /** Takes files off the queue until it is empty or a file fails. */
+  const worker = async () => {
+    for (let file = queue.shift(); file; file = queue.shift()) {
+      if (failure !== undefined) return;
+      options.signal?.throwIfAborted();
+      const url = absoluteUrl(io, file.url);
+      const donor = reusable.get(url);
+      const copied =
+        donor?.sha256 === file.sha256
+          ? await donor.cache.match(url)
+          : undefined;
+      const response =
+        copied ?? (await fetchVerified(io, file, options.signal));
+      if (response instanceof OfflineFileError) {
+        failure = response;
+        return;
+      }
+      await cache.put(url, response);
+      done += file.bytes;
+      options.onProgress?.({ doneBytes: done, totalBytes: total });
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.max(1, options.concurrency ?? 4) }, worker)
+  );
+  if (failure !== undefined) return failure;
+  await cache.put(markerUrl(io, 'shell'), new Response(manifest.id));
+  if (part === 'full')
+    await cache.put(markerUrl(io, 'full'), new Response(manifest.id));
+  return releaseStatus(io, manifest);
+};
+
+/**
+ * What a release's cache holds. A part counts as complete only when its marker is there and every one of its files
+ * is still in the cache (a browser may have evicted entries).
+ */
+// spec: docs/specs/release/offline.md#readiness
+export const releaseStatus = async (
+  io: OfflineIo,
+  manifest: OfflineManifest
+): Promise<ReleaseStatus> => {
+  const name = releaseCacheName(manifest.id);
+  const total = totalBytes(manifest.files);
+  if (!(await io.caches.has(name)))
+    return { cachedBytes: 0, full: false, shell: false, totalBytes: total };
+  const cache = await io.caches.open(name);
+  const present = await cachedUrls(cache);
+  /** Whether the cache holds a file. */
+  const holds = (file: OfflineFile) => present.has(absoluteUrl(io, file.url));
+  /** Whether a part is marked complete and every one of its files is still cached. */
+  const complete = (part: FillPart) =>
+    present.has(markerUrl(io, part)) && partFiles(manifest, part).every(holds);
+  return {
+    cachedBytes: totalBytes(manifest.files.filter(holds)),
+    full: complete('full'),
+    shell: complete('shell'),
+    totalBytes: total
+  };
+};
+
+/** Deletes every offline cache but the release's: the caches hold the current release only. */
+// spec: docs/specs/release/offline.md#caches
+export const pruneReleases = async (
+  io: Pick<OfflineIo, 'caches'>,
+  keepId: string
+) => {
+  const keep = releaseCacheName(keepId);
+  const names = await io.caches.keys();
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith(CACHE_PREFIX) && name !== keep)
+      .map((name) => io.caches.delete(name))
+  );
+};

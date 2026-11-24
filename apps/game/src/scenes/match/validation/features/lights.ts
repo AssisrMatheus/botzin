@@ -31,6 +31,7 @@ import {
 
 import type { FeatureDefinition } from './registry.ts';
 
+import { gameFileUrl } from '../../../../engine/assets/game-files.ts';
 import { bloomParams } from '../../../../render-kit/stack/features/bloom-params.ts';
 import {
   EMISSIVE_DECISIONS,
@@ -226,7 +227,7 @@ export const feature: FeatureDefinition = {
     });
 
     const lavaMap = await new TextureLoader().loadAsync(
-      '/__dev/data/textures/lavapool.webp'
+      gameFileUrl('data/textures/lavapool.webp')
     );
 
     lavaMap.colorSpace = SRGBColorSpace;

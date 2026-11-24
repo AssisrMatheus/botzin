@@ -1,97 +1,79 @@
 // spec: docs/specs/networking/relay-protocol.md#signaling-and-ice-configuration-t-090
+import { createRelayHub } from '@botzin/classic-directory/relay';
+import { createSignalingHub } from '@botzin/classic-directory/signaling';
+import { Buffer } from 'node:buffer';
 import { WebSocketServer } from 'ws';
 
 /**
- * The Nostr topic in the Trystero signaling event.
- * @param {object} event The published signaling envelope.
- * @returns {string[]} The topics advertised by that envelope.
- */
-const topicsOf = (event) =>
-  Array.isArray(event?.tags)
-    ? event.tags
-        .filter(
-          (tag) =>
-            Array.isArray(tag) && tag[0] === 'x' && typeof tag[1] === 'string'
-        )
-        .map((tag) => tag[1])
-    : [];
-
-/**
- * The local dev server provides Trystero rendezvous on its own origin. Game frames stay on DTLS.
- * @returns {import('vite').Plugin} The development-only rendezvous plugin.
+ * The local dev server provides Trystero rendezvous (`/classic-signaling`) and the encrypted
+ * match relay (`/classic-relay`) on its own origin, matching the production Cloudflare Worker.
+ * @returns {import('vite').Plugin} The development-only rendezvous and relay plugin.
  */
 export const classicSignalingDev = () => ({
   apply: 'serve',
   /**
-   * Mount only the dedicated WebSocket upgrade path, preserving the Vite HMR socket.
-   * @param {import('vite').ViteDevServer} server Local asset and signaling host.
+   * Mount only the dedicated WebSocket upgrade paths, preserving the Vite HMR socket.
+   * @param {import('vite').ViteDevServer} server Local asset, signaling and relay host.
    */
   configureServer(server) {
     const http = server.httpServer;
     if (!http) return;
-    const sockets = new WebSocketServer({ maxPayload: 32768, noServer: true });
-    const clients = new Map();
-    const recent = new Map();
-    /** Prune old handshake events before replaying a subscription or accepting a fresh event. */
-    const prune = () => {
-      const cutoff = Date.now() - 30000;
-      for (const [id, message] of recent) {
-        if (message.time >= cutoff && recent.size < 256) break;
-        recent.delete(id);
+    const signalingSockets = new WebSocketServer({
+      maxPayload: 32768,
+      noServer: true
+    });
+    const relaySockets = new WebSocketServer({
+      maxPayload: 262464,
+      noServer: true
+    });
+    const signaling = createSignalingHub();
+    const relay = createRelayHub();
+    const openSockets = new Set();
+
+    signalingSockets.on('connection', (socket) => {
+      if (!signaling.connect(socket)) {
+        socket.close(1013, 'Server busy');
+        return;
       }
-    };
-    sockets.on('connection', (socket) => {
-      const subscriptions = new Map();
-      clients.set(socket, subscriptions);
-      socket.on('close', () => clients.delete(socket));
-      socket.on('error', () => socket.terminate());
+      openSockets.add(socket);
+      socket.on('close', () => {
+        openSockets.delete(socket);
+        signaling.disconnect(socket);
+      });
+      socket.on('error', () => {
+        openSockets.delete(socket);
+        signaling.disconnect(socket);
+        socket.terminate();
+      });
       socket.on('message', (bytes) => {
-        let frame;
-        try {
-          frame = JSON.parse(bytes.toString());
-        } catch {
-          socket.close(1003);
-          return;
-        }
-        if (!Array.isArray(frame)) return;
-        const [kind, id, filter] = frame;
-        if (kind === 'CLOSE') {
-          subscriptions.delete(id);
-          return;
-        }
-        prune();
-        if (
-          kind === 'REQ' &&
-          typeof id === 'string' &&
-          id.length <= 128 &&
-          Array.isArray(filter?.['#x']) &&
-          subscriptions.size < 16
-        ) {
-          const topics = filter['#x']
-            .filter((t) => typeof t === 'string')
-            .slice(0, 16);
-          subscriptions.set(id, topics);
-          for (const { event } of recent.values()) {
-            if (topicsOf(event).some((t) => topics.includes(t)))
-              socket.send(JSON.stringify(['EVENT', id, event]));
-          }
-          socket.send(JSON.stringify(['EOSE', id]));
-        } else if (
-          kind === 'EVENT' &&
-          typeof id?.id === 'string' &&
-          topicsOf(id).length
-        ) {
-          recent.set(id.id, { event: id, time: Date.now() });
-          socket.send(JSON.stringify(['OK', id.id, true, '']));
-          for (const [peer, entries] of clients) {
-            for (const [subscription, topics] of entries) {
-              if (topicsOf(id).some((t) => topics.includes(t)))
-                peer.send(JSON.stringify(['EVENT', subscription, id]));
-            }
-          }
-        }
+        signaling.receive(socket, bytes.toString());
       });
     });
+
+    relaySockets.on('connection', (socket) => {
+      openSockets.add(socket);
+      socket.on('close', () => {
+        openSockets.delete(socket);
+        relay.disconnect(socket);
+      });
+      socket.on('error', () => {
+        openSockets.delete(socket);
+        relay.disconnect(socket);
+        socket.terminate();
+      });
+      socket.on('message', (bytes, isBinary) => {
+        if (!isBinary) {
+          relay.receive(socket, bytes.toString());
+          return;
+        }
+        const raw = Array.isArray(bytes) ? Buffer.concat(bytes) : bytes;
+        relay.receive(
+          socket,
+          raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+        );
+      });
+    });
+
     /**
      * Accepts only browser connections originating from this dev host.
      * @param {import('node:http').IncomingMessage} req Incoming upgrade request.
@@ -99,25 +81,33 @@ export const classicSignalingDev = () => ({
      * @param {import('node:buffer').Buffer} head Bytes already read from the initial frame.
      */
     const upgrade = (req, socket, head) => {
-      if (req.url !== '/classic-signaling') return;
+      const target =
+        req.url === '/classic-signaling'
+          ? signalingSockets
+          : req.url === '/classic-relay'
+            ? relaySockets
+            : null;
+      if (!target) return;
       const host = req.headers.host;
       if (
         !host ||
         !['http://' + host, 'https://' + host].includes(req.headers.origin) ||
-        clients.size >= 256
+        openSockets.size >= 256
       ) {
         socket.destroy();
         return;
       }
-      sockets.handleUpgrade(req, socket, head, (client) =>
-        sockets.emit('connection', client, req)
+      target.handleUpgrade(req, socket, head, (client) =>
+        target.emit('connection', client, req)
       );
     };
     http.on('upgrade', upgrade);
     http.once('close', () => {
       http.off('upgrade', upgrade);
-      for (const client of clients.keys()) client.terminate();
-      sockets.close();
+      for (const client of openSockets) client.terminate();
+      openSockets.clear();
+      signalingSockets.close();
+      relaySockets.close();
     });
   },
   name: 'classic-signaling'

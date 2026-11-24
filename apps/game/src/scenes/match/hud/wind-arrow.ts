@@ -39,6 +39,7 @@ import {
 
 import type { OverlayLayer } from '../../../render-kit/stack/overlay-layers.ts';
 
+import { gameFileUrl } from '../../../engine/assets/game-files.ts';
 import { scalarUniform } from '../../../render-kit/stack/scalar-uniform.ts';
 import { windArrowRect } from '../../../shell/hud/classic-layout.ts';
 import {
@@ -58,7 +59,7 @@ import {
 } from './wind-arrow-pose.ts';
 
 /** The dev route of the converted shape (`dts-to-gltf convert work/assets/data/shapes/markers/windarrow.dts`). */
-const SHAPE_ROUTE = '/__dev/windarrow.glb';
+const SHAPE_ROUTE = gameFileUrl('windarrow.glb');
 
 /** Samples of the arrow's own target (the canvas has four; this keeps the edges as smooth as the 3D view's). */
 const SAMPLES = 4;

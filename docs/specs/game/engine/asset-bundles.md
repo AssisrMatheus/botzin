@@ -161,9 +161,36 @@ apps/<name>]...` (`tooling/asset-pack/src/push.rs`, after `atlas` and `bundle`) 
   match: `ui/atlases` through `/assets/dev/index.json`, glyph digits, no `/__dev/ui/atlas/`) and
   `pnpm --filter @botzin/storybook test:glyphs` ([storybook](../../ui/storybook.md#original-glyphs)).
 - **What reads it today.** The `ui/atlases` bundle (icon and glyph atlases) in the game's HUD and in Storybook's glyph
-  stories. The match's renderer, audio and terrain files still come from `/__dev/` routes over `work/converted`, and
-  the dev server's working-tree index at `/__dev/assets/dev/index.json` still feeds the boot check: moving them to
-  released bundles, and so to this base, is T-402.
+  stories. A release build reads the match's renderer, audio, terrain, HUD and menu files from the
+  [game files bundle](#game-files-bundle) under this base; the dev server still serves them from `/__dev/` routes over
+  `work/converted`, and its working-tree index at `/__dev/assets/dev/index.json` still feeds the dev boot check. Moving
+  them to per-map and per-object bundles with roles is T-402.
+
+## Game files bundle
+
+Every file the dev server answers below `/__dev/` is also a file of one bundle, `game/files`, in each staged assets
+version (T-498). It is how a static release plays the match, the menu and the HUD before T-402 splits those files into
+bundles with roles.
+
+- **One allow-list.** `apps/game/dev-routes.mjs` holds the dev routes: `resolveDevRoute` gives the file the dev server
+  answers for a route, and `listReleaseRoutes` every route whose file is on disk, without the dev-only families (the
+  `dev` sim under `/sim/`, `/sim.wasm`, `/scenarios/`). The dev server (`astro.config.mjs`) and the
+  [stager](../../release/versions.md#static-release-staging) both read it, so a staged release holds the bytes the dev
+  server answers for the same route.
+- **One seam.** `apps/game/src/engine/assets/game-files.ts` turns a route into a URL: `/__dev/<route>` for the version
+  `dev` (the dev server, a build without versions), else `<assets base>/<assets>/game/files/<route>` with the route
+  lower-cased. Every renderer, audio, HUD, menu and terrain read of a route goes through `gameFileUrl`; shape-URL parsers
+  accept either root (`GAME_FILE_PREFIX`). The `game/files` URL is built from the pinned version, not read through the
+  index, because module constants (`BOT_SHAPE_URL`, the radar's routes) need it before any index is read.
+- **Lower-case paths.** A static host is case-sensitive, while the dev server finds a mission's `Rocks/Rock1` in the
+  install's `rocks/` by ignoring case (`findIgnoringCase`). The stager stores every route lower-cased and refuses two
+  routes that differ only in case but name different files; the seam lower-cases the route.
+- **Layout.** `<version>/game/manifest.json` is the bundle's manifest (`bundle: game/files`, kind by extension,
+  `bytes` and `sha256` per file, role `features`); its files sit below `<version>/game/files/`, so the route
+  `manifest.json` (the dev server's feature document, which `devManifest` reads at the match's boot) is a file of the
+  bundle like any other. The index lists `"game/files": "game/manifest.json"`, so `createFileHashLookup` and the packed
+  sound lookup (`scenes/match/audio.ts`, the `game/files/sound/` paths) find its hashes and sounds.
+- **Never reused.** The bundle always sits in its own version's folder; its index entry never points at an older one.
 
 ## Development and distribution
 
@@ -200,3 +227,5 @@ and interior vertex colours, each read by the world loader that owns the format.
 - `packages/game-schema/schema/asset-bundle-v1.schema.json` — manifest schema.
 - `apps/game/astro.config.mjs` serves the dev shape manifest (T-401)
 - `apps/game/src/engine/assets/dev-shape-manifest.ts` the dev shape manifest: each served shape file's route and the SHA-256 of its bytes, recomputed when the file's size or time changes (T-401)
+- `apps/game/dev-routes.mjs` — the dev routes' allow-list, shared by the dev server and the static release stager (T-498).
+- `apps/game/src/engine/assets/game-files.ts` — the route-to-URL seam of the game files bundle (T-498).

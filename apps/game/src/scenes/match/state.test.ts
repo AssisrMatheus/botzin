@@ -374,3 +374,71 @@ describe('matchReducer: the net status lifecycle (T-381)', () => {
     expect(JSON.stringify(start)).toBe(snapshot);
   });
 });
+
+// spec: docs/specs/game/scenes/match.md#reconnecting
+describe('matchReducer: reconnecting', () => {
+  const JOINED: MatchAction = { type: 'match/opponentJoined' };
+  const LOST: MatchAction = { type: 'match/connectionLost' };
+  const BACK: MatchAction = { type: 'match/reconnected' };
+
+  test('a lost link shows reconnecting and keeps the record; coming back shows playing and writes nothing again', () => {
+    const lost = play('room-1', [JOINED, LOST]);
+
+    expect(lost.state.net).toBe('reconnecting');
+    expect(selectHoldsRecord(lost.state)).toBe(true);
+    expect(selectIsRunning(lost.state)).toBe(true);
+    expect(lost.effects.slice(2)).toEqual([
+      { status: 'reconnecting', type: 'publishNet' }
+    ]);
+
+    const back = play('room-1', [JOINED, LOST, BACK]);
+
+    expect(back.state.net).toBe('playing');
+    expect(back.effects.slice(3)).toEqual([
+      { status: 'playing', type: 'publishNet' }
+    ]);
+  });
+
+  test('a loss before the join, after the match is over, or twice changes nothing', () => {
+    expect(play('room-1', [LOST]).state.net).toBe('waiting');
+    expect(
+      play('room-1', [JOINED, { type: 'match/over' }, LOST]).state.net
+    ).toBe('playing');
+    expect(play('room-1', [JOINED, LOST, LOST]).effects).toHaveLength(3);
+    expect(play('room-1', [JOINED, BACK]).effects).toHaveLength(2);
+  });
+
+  test('a peer gone for good while reconnecting shows left and forgets the record', () => {
+    const { effects, state } = play('room-1', [
+      JOINED,
+      LOST,
+      { type: 'match/opponentLeft' }
+    ]);
+
+    expect(state.net).toBe('left');
+    expect(effects.slice(3)).toEqual([
+      { status: 'left', type: 'publishNet' },
+      { type: 'clearActiveMatch' }
+    ]);
+  });
+
+  test('leaving on purpose forgets the match, also while reconnecting; a match already over forgets nothing again', () => {
+    for (const before of [[JOINED], [JOINED, LOST]]) {
+      const { effects, state } = play('room-1', [
+        ...before,
+        { type: 'match/abandoned' }
+      ]);
+
+      expect(effects.at(-1)).toEqual({ type: 'clearActiveMatch' });
+      expect(selectHoldsRecord(state)).toBe(false);
+    }
+
+    expect(
+      play('room-1', [
+        JOINED,
+        { type: 'match/over' },
+        { type: 'match/abandoned' }
+      ]).effects
+    ).toHaveLength(3);
+  });
+});

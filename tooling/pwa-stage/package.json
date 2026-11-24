@@ -1,0 +1,15 @@
+{
+  "description": "Write the offline PWA metadata for the current release of a staged site tree",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*"
+  },
+  "name": "@botzin/pwa-stage",
+  "private": true,
+  "scripts": {
+    "lint": "rust-gate lint",
+    "start": "rust-gate cargo run --locked --release --quiet --package botzin-pwa-stage --",
+    "test": "rust-gate test",
+    "typecheck": "rust-gate typecheck"
+  },
+  "type": "module"
+}

@@ -12,7 +12,7 @@ test('network endpoints are configured rather than hard-coded in production sour
   for (const root of roots) {
     const glob = new Bun.Glob('**/*.{ts,tsx,js,jsx,mjs,cjs,astro,json,css}');
     for await (const name of glob.scan({ cwd: fileURLToPath(root) })) {
-      if (name.endsWith('.test.ts')) continue;
+      if (name.endsWith('.test.ts') || name.endsWith('.test.tsx')) continue;
       const source = await readFile(new URL(name, root), 'utf8');
       if (
         /(?:wss?|https?):\/\/[a-z0-9\x5b]|(?:stuns?|turns?):[a-z0-9\x5b]/iu.test(

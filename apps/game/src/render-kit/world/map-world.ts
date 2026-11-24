@@ -15,6 +15,7 @@ import type { TextureSelections } from '../../engine/ktx-textures.ts';
 import type { RenderStack } from '../stack/render-stack.ts';
 import type { MapEnvironment, MapTerrain } from './map-environment.ts';
 
+import { gameFileUrl } from '../../engine/assets/game-files.ts';
 import { requireWorldAsset } from '../../engine/assets/world-asset-url.ts';
 import { selectedTexture } from '../../engine/ktx-textures.ts';
 import { disposeShapeResources } from '../shapes/shape-template.ts';
@@ -143,7 +144,7 @@ const loadMapTerrain = async (
   const terrainLightmap = inputs.lightmap
     ? await loadTexture(
         assetUrl === undefined
-          ? `/__dev/textures/${map}_light.webp`
+          ? gameFileUrl(`textures/${map}_light.webp`)
           : requireWorldAsset(assetUrl, `data/terrains/${map}_light.webp`)
       ).catch(asError)
     : neutralLightmap();

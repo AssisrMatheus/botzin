@@ -14,3 +14,18 @@ const meta = preview.meta({
 });
 /** The default screen state. */
 export const Default = meta.story({});
+/** A room or global transcript with inline Markdown turned on. */
+export const Formatted = meta.story({
+  args: {
+    introduction: undefined,
+    lines: [
+      {
+        id: 1,
+        nickname: '**Host**',
+        text: '**gg** see [replays](https://botzin.net)'
+      },
+      { id: 2, nickname: 'Guest', text: '[color=#33cc66]ready[/color] `/kick`' }
+    ],
+    markup: true
+  }
+});

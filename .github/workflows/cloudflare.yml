@@ -1,0 +1,100 @@
+name: Publish Botzin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/game/**'
+      - 'apps/classic-directory/**'
+      - 'packages/**'
+      - 'originals/**'
+      - 'tooling/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'package.json'
+      - '.nvmrc'
+      - 'turbo.json'
+      - 'pnpm-*'
+      - '.github/workflows/cloudflare.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: botzin-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      CARGO_BUILD_JOBS: 4
+      PUBLIC_BOTZIN_STUN_URLS: stun:stun.cloudflare.com:3478
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Restore browser build inputs
+        run: |
+          mkdir -p work
+          cp -R originals/game/base work/assets
+          tar --zstd -xf originals/release/browser-inputs.tar.zst
+      - name: Build current WebAssembly and localized messages
+        run: |
+          pnpm exec turbo run generate
+          pnpm --filter @botzin/classic-menu --filter @botzin/sim --filter @botzin/movie --filter @botzin/terrain run build
+      - name: Stage the playable release
+        run: |
+          version=$(date -u '+%Y-%-m-%-d-%-H.%-M.%-S')
+          echo "BOTZIN_VERSION=$version" >> "$GITHUB_ENV"
+          pnpm --filter @botzin/game run stage:release "$version"
+      - name: Retain earlier clients, simulations and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and (.tag_name | startswith("botzin-site-"))) | .tag_name')
+          if [[ -n "$archive" ]]; then
+            previous=$(head -1 <<< "$archive")
+            gh release download "$previous" -p site.tar.zst -D "$RUNNER_TEMP"
+            mkdir "$RUNNER_TEMP/previous"
+            tar --zstd -xf "$RUNNER_TEMP/site.tar.zst" -C "$RUNNER_TEMP/previous"
+            for kind in assets sim client; do
+              for dir in "$RUNNER_TEMP/previous/$kind"/[0-9]*; do
+                [[ -d "$dir" ]] || continue
+                dest="work/cloudflare-site/$kind/$(basename "$dir")"
+                if [[ -e "$dest" ]]; then diff -qr "$dir" "$dest"; else cp -a "$dir" "$dest"; fi
+              done
+            done
+            index=work/cloudflare-site/client/releases.json
+            jq -s '{format: 1, clients: ([.[].clients[]] | unique | sort_by(split("-") | map(split(".")) | flatten | map(tonumber)))}' "$RUNNER_TEMP/previous/client/releases.json" "$index" > "$RUNNER_TEMP/index.json"
+            mv "$RUNNER_TEMP/index.json" "$index"
+          fi
+      - name: Seal and verify the offline download
+        run: |
+          pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site
+          pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site --check
+      - name: Validate the Worker bundle
+        run: pnpm --filter @botzin/classic-directory-worker exec wrangler deploy --dry-run
+      - name: Archive the exact static files for future releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar --zstd -cf "$RUNNER_TEMP/site.tar.zst" -C work/cloudflare-site .
+          gh release create "botzin-site-$BOTZIN_VERSION" "$RUNNER_TEMP/site.tar.zst" --target "$GITHUB_SHA" --title "Botzin $BOTZIN_VERSION" --notes "Static release used for CDN deployment and retained client versions." --latest=false
+      - name: Publish Worker and static assets together
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm --filter @botzin/classic-directory-worker exec wrangler deploy

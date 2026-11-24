@@ -1,7 +1,7 @@
 // spec: docs/specs/ui/hud.md#owner-rules-this-page-applies
 // T-425 kept test (owner, 2026-11-20: "we will not use bitmaps, but we will re-create the look of the ui element with
 // css"): the match HUD requests none of the original's bar, panel, gauge or slot bitmaps. The dev server's HUD image
-// route (`astro.config.mjs` `HUD_IMAGE_URL`) refuses them, and no HUD source names one as a URL. The packing side is
+// route (`dev-routes.mjs` `HUD_IMAGE_URL`) refuses them, and no HUD source names one as a URL. The packing side is
 // `tooling/asset-pack/src/hud.rs` `no_hud_image_is_a_bar_or_panel_bitmap`.
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -43,7 +43,8 @@ const sources = (folder: string): readonly string[] =>
 
 describe('the match HUD draws no bar or panel bitmap (T-425)', () => {
   test('the dev route serves none of them', () => {
-    const config = readFileSync(join(APP, 'astro.config.mjs'), 'utf8');
+    // The dev routes' allow-list (`dev-routes.mjs`), which the dev server and the static release stager share (T-498).
+    const config = readFileSync(join(APP, 'dev-routes.mjs'), 'utf8');
     const literal = /const HUD_IMAGE_URL =\s*\/(.+)\/;/u.exec(config)?.[1];
     expect(literal).toBeDefined();
     const route = new RegExp(literal ?? '^$', 'u');

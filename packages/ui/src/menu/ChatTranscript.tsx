@@ -1,6 +1,8 @@
 // spec: docs/specs/ui/classic-menu.md#control-layout
+// spec: docs/specs/ui/classic-menu.md#chat-markup
 import { For, Show } from 'solid-js';
 
+import { ChatMarkup } from './ChatMarkup.tsx';
 import { menuPart } from './menu.recipe.ts';
 
 /** Already localized chat lines for a channel or game lobby. */
@@ -11,6 +13,11 @@ export type ChatTranscriptProps = {
     readonly nickname: string;
     readonly text: string;
   }[];
+  /**
+   * Renders each line's inline Markdown and colour tags (`ChatMarkup`); off by default, so a transcript shows text as
+   * typed unless its container opts in. Nicknames stay plain either way.
+   */
+  readonly markup?: boolean;
 };
 
 /** Displays peer chat in the original scrollable transcript slot. */
@@ -21,7 +28,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
       <For each={props.lines} keyed={(line) => line.id}>
         {(line) => (
           <p>
-            {line().nickname}: {line().text}
+            {line().nickname}:{' '}
+            <Show when={props.markup} fallback={line().text}>
+              <ChatMarkup text={line().text} />
+            </Show>
           </p>
         )}
       </For>
