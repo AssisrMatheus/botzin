@@ -8,7 +8,7 @@ see the result at once, and copy the chosen value back into source. How the port
 
 ## INV-LEVERS-001: Tunable parameters are exposed as grouped levers in dev and debug builds only
 
-> **Status:** Active · **Decided:** 2026-11-07, owner rule
+> **Status:** Active · **Decided:** 2026-11-07, owner rule · **Amended:** 2026-11-21, owner decision on Classic geometry detail
 
 Wherever a parameter is worth tuning (rendering, presets, lighting, fog, post effects, camera, HUD layout, motion,
 audio, performance knobs), it is exposed as a lever, in named groups, when the app runs in development or in debug
@@ -17,6 +17,9 @@ defaults are the values in source, and a chosen value becomes permanent only by 
 
 A lever never changes what the deterministic simulation reads during a networked match. Values recovered from the
 original keep the original's value as their default, and the Classic preset's values stay fixed by evidence.
+The owner approved one exception for
+[Geometry detail](../modern-rendering/quality-tiers.md#geometry-detail). Classic defaults to a multiplier of 1.5
+on the original's geometry LOD thresholds. A multiplier of 1 is available for original-threshold comparisons.
 
 ## INV-LEVERS-002: Agents drive levers through debug console commands, never by clicking
 

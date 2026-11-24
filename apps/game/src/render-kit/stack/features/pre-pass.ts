@@ -72,7 +72,9 @@ export const prePassFeature = {
        */
       // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
       drawNow: (renderer: Renderer) => {
-        prePass.updateBefore({ renderer } as unknown as Parameters<typeof drawPrePass>[0]);
+        prePass.updateBefore({ renderer } as unknown as Parameters<
+          typeof drawPrePass
+        >[0]);
       },
       /** The frame inputs it provides: depth and view normal (frame.md, "Buffers"). */
       inputs: { depth, normal },

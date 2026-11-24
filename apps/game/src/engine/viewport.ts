@@ -1,11 +1,12 @@
+import type { WebGPURenderer } from 'three/webgpu';
 // The engine's viewport: the canvas size and the render-scale cap (engine-and-scene.md, "Viewport"). The shell's tracker
 // measures the stage and publishes it on the bus (`shell/viewport.ts`); this module applies that size to the renderer once
 // per change, before it tells the scenes' subscribers, so a dependent always reads an up-to-date renderer. A scene
 // reads the size through its context and never asks the window (owner Q10 of T-370).
 
-import type { WebGPURenderer } from 'three/webgpu';
-
 import type { GameBus, Viewport } from '../shell/game-bus.ts';
+
+import { devicePreferences, watchPreferences } from './device-preferences.ts';
 
 /** What the context's `viewport` offers a scene. */
 // spec: docs/specs/game/engine/engine-and-scene.md#viewport
@@ -55,7 +56,10 @@ export const createViewport = ({
       return false;
     }
 
-    const scale = Math.min(1, cap / current.dpr);
+    const scale = Math.min(
+      devicePreferences().resolution / 100,
+      cap / current.dpr
+    );
 
     const drawnWidth = Math.round(current.deviceWidth * scale);
 
@@ -88,6 +92,14 @@ export const createViewport = ({
     }
   };
 
+  let lastResolution = devicePreferences().resolution;
+  const stopPreferences = watchPreferences(() => {
+    const next = devicePreferences().resolution;
+    if (next !== lastResolution) {
+      lastResolution = next;
+      if (apply()) for (const listener of listeners) listener();
+    }
+  });
   const stopBus = bus.subscribe(onBus);
 
   return {
@@ -104,6 +116,7 @@ export const createViewport = ({
 
       disposed = true;
       stopBus();
+      stopPreferences();
       listeners = [];
     },
     /**

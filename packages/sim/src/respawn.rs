@@ -45,6 +45,11 @@ pub(crate) fn create_bot(
     let mut inventory = Vec::with_capacity(items.len() * 2 + 1);
 
     for item in &items {
+        // A drone has no datablock of its class name, so `nameToID` gives -1 and `equipPlayer` is skipped
+        // (`script:base/server/game.cs:681 "if (%class != -1.0)"`); it acts through its own scripts instead.
+        if content.drones.contains_key(item) {
+            continue;
+        }
         let weapon = content
             .weapons
             .get(item)
@@ -61,6 +66,7 @@ pub(crate) fn create_bot(
     }
     let image = ImageState {
         state: ImageStateName::Activate,
+        at_reload_socket: false,
         timeout_at_ms: None,
         power: 0.0,
         last_power: 0.0,
@@ -86,6 +92,8 @@ pub(crate) fn create_bot(
         velocity: [0.0; 3],
         yaw: 0.0,
         pitch: 0.0,
+        eye_angles: None,
+        first_person: false,
         move_locked: false,
         mounted_weapon: None,
         inventory,
@@ -166,21 +174,70 @@ pub fn add_player(
     now: SimMs,
     client_id: u8,
 ) -> Result<(), SimError> {
-    let content = ctx.content;
-    let Some(slot) = free_slot(state, client_id) else {
-        // `addPlayer` falls out of its loop and returns 0 (`script:base/server/game.cs:741 "return \"0\""`).
-        return Ok(());
-    };
-    // `removedPlayers[%i]`: the parked bot of this very slot (`script:base/server/game.cs:662`).
-    let parked = client(state, client_id).and_then(|owner| {
+    add_player_with_def(state, ctx, now, client_id, None).map(|_| ())
+}
+
+/// Takes the parked player for a slot. A different sandbox datablock needs a fresh entity
+/// because entity ids also identify the renderer's shape and weapon rig.
+fn take_parked(
+    state: &mut MatchState,
+    client_id: u8,
+    slot: usize,
+    definition: Option<&str>,
+) -> Result<Option<u32>, SimError> {
+    let Some((index, id)) = client(state, client_id).and_then(|owner| {
         owner
             .parked_bots
             .iter()
-            .position(|id| bot(state, *id).is_some_and(|parked| usize::from(parked.slot) == slot))
-    });
-    let parked = parked.and_then(|index| {
-        client_mut(state, client_id).map(|owner| owner.parked_bots.remove(index))
-    });
+            .copied()
+            .enumerate()
+            .find(|(_, id)| bot(state, *id).is_some_and(|parked| usize::from(parked.slot) == slot))
+    }) else {
+        return Ok(None);
+    };
+    let replace =
+        definition.is_some_and(|def| bot(state, id).is_some_and(|parked| parked.def_id != def));
+    if replace
+        && state
+            .projectiles
+            .iter()
+            .any(|projectile| projectile.owner_bot == id)
+    {
+        return Err(SimError::Unsupported(
+            "debug: parked bot still owns a projectile",
+        ));
+    }
+    if let Some(owner) = client_mut(state, client_id) {
+        let _removed = owner.parked_bots.remove(index);
+        if replace && owner.player == Some(id) {
+            owner.player = None;
+        }
+    }
+    if replace {
+        state.bots.retain(|entry| entry.id != id);
+        if state.turn.spectated_bot == Some(id) {
+            state.turn.spectated_bot = None;
+        }
+        return Ok(None);
+    }
+    Ok(Some(id))
+}
+
+/// Runs addPlayer with an optional sandbox datablock override. Returns the new or reactivated entity.
+pub(crate) fn add_player_with_def(
+    state: &mut MatchState,
+    ctx: &mut Ctx<'_>,
+    now: SimMs,
+    client_id: u8,
+    definition: Option<&str>,
+) -> Result<Option<u32>, SimError> {
+    let content = ctx.content;
+    let Some(slot) = free_slot(state, client_id) else {
+        // `addPlayer` falls out of its loop and returns 0 (`script:base/server/game.cs:741 "return \"0\""`).
+        return Ok(None);
+    };
+    // `removedPlayers[%i]`: the parked bot of this very slot (`script:base/server/game.cs:662`).
+    let parked = take_parked(state, client_id, slot, definition)?;
     let id = if let Some(id) = parked {
         let fade = deadline(now, content.ruleset.respawn.fade_in_ms)?;
 
@@ -192,6 +249,11 @@ pub fn add_player(
     } else {
         create_bot(state, ctx, client_id, slot)?
     };
+    if let Some(definition) = definition
+        && let Some(spawned) = bot_mut(state, id)
+    {
+        definition.clone_into(&mut spawned.def_id);
+    }
     let position = pick_spawn_point(state, ctx, client_id)?;
     let existing_name = client(state, client_id)
         .and_then(|owner| {
@@ -222,9 +284,9 @@ pub fn add_player(
     if let Some(client) = client_mut(state, client_id) {
         // `if (%this.numPlayers == 0) { %this.Player = %this.players["0"]; %this.playerNum = "0"; }`
         // (`script:base/server/game.cs:732 "%this.playerNum = \"0\""`).
-        if client.bots.is_empty() {
+        if client.bots.is_empty() || client.player.is_none() {
             client.player = Some(id);
-            client.player_num = 0;
+            client.player_num = u8::try_from(slot).unwrap_or(0);
         }
         client.bots.push(id);
     }
@@ -241,7 +303,7 @@ pub fn add_player(
             position,
         }),
     );
-    Ok(())
+    Ok(Some(id))
 }
 
 /// `setDamageState(Destroyed)` (`script:base/server/player.cs:1361`): a dead bot becomes destroyed. The client's
@@ -377,6 +439,9 @@ pub fn leave_client(
         return Ok(());
     };
 
+    if state.loop_turn_client == Some(client_id) {
+        state.loop_turn_client = None;
+    }
     if turn_client_id(state) == Some(client_id) {
         next_turn(state, ctx, now)?;
     }

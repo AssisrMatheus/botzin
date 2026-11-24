@@ -4,7 +4,9 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-21_
+_Last updated: 2026-11-24_
+
+T-491 tracks the original out-of-match interface, optional OpenMASE launch, and two-player browser acceptance. T-492 through T-497 cover the implementation and evidence.
 
 T-485 completed the match keyboard map, camera and spectator controls, browser demos and shortcut editor. [Keyboard handoff](handoff/2026-11-21-match-keyboard.md).
 
@@ -29,7 +31,7 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 
 | State   | Count |
 | ------- | ----- |
-| Open    | 85    |
+| Open    | 92    |
 | Blocked | 0     |
 | Done    | 350   |
 

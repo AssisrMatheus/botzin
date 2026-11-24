@@ -108,12 +108,12 @@ const rustCrates = [
 ];
 
 if (mode === 'task') {
-  // The tests next to what changed: an edited test file, or the `.test.ts(x)` beside an edited source file.
+  // The tests next to what changed, including DOM companions of edited source files.
   const tests = edits.flatMap((rel) =>
     /\.test\.tsx?$/.test(rel)
       ? [rel]
       : /\.tsx?$/.test(rel)
-        ? ['.test.ts', '.test.tsx']
+        ? ['.test.ts', '.test.tsx', '.dom.test.tsx']
             .map((suffix) => rel.replace(/\.tsx?$/, suffix))
             .filter((test) => existsSync(join(ROOT, test)))
         : []
@@ -123,13 +123,22 @@ if (mode === 'task') {
     [...new Set(tests)],
     (rel) => nearest(rel, 'package.json') || undefined
   )) {
-    step(
-      `bun test (${dir})`,
-      // `./` makes each a path: a bare argument is a name filter, and bun walks the whole tree (work/, vendor/) for it.
-      [bun, 'test', ...files.map((rel) => `./${rel.slice(dir.length + 1)}`)],
-      dir,
-      300
+    const separateDom = existsSync(join(ROOT, dir, 'bunfig.dom.toml'));
+    const server = files.filter(
+      (rel) => !separateDom || !rel.endsWith('.dom.test.tsx')
     );
+    if (server.length > 0) {
+      step(
+        `bun test (${dir})`,
+        // `./` makes each a path: a bare argument is a name filter, and bun walks the whole tree (work/, vendor/) for it.
+        [bun, 'test', ...server.map((rel) => `./${rel.slice(dir.length + 1)}`)],
+        dir,
+        300
+      );
+    }
+    if (server.length < files.length) {
+      step(`test:dom (${dir})`, ['pnpm', 'run', 'test:dom'], dir, 300);
+    }
   }
   if (rustCrates.length > 0) {
     step(

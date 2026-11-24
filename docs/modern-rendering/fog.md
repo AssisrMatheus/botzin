@@ -290,7 +290,6 @@ The `fog` feature scene at 2560x1440 on the host (RTX 3070, adapter `nvidia/ampe
 Runs: `work/t-455/run3-<level>/` in the `modern-fog` worktree. The plan's 0.2 ms at 1080p for the march holds
 (+0.16 ms at 1.8 times the pixels). More layers cost proportionally more (`maxLayers`).
 
-
 **Marked parts built later (T-460 fix, 2026-11-20).** While the Modern fog draws, the fog feature also marks each object
 added to the scene (three.js `childadded`; a removed part stays recorded, its material may be shared, and Classic puts
 every recorded one back), so a part built after the

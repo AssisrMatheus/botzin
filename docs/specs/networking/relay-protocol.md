@@ -75,7 +75,7 @@ For P2P, `PUBLIC_BOTZIN_SIGNALING_URLS` is a comma-separated list of Nostr relay
 that `ws` is allowed on loopback. `PUBLIC_BOTZIN_STUN_URLS` is a comma-separated list of STUN URLs;
 `PUBLIC_BOTZIN_TURN_SERVERS` is a JSON array of objects with `urls`, `username` and `credential` strings. These
 are build-time public values: never put a private long-lived credential in the client. Trystero's built-in relay
-and STUN lists are overridden, including when the ICE list is empty. Empty signaling is an error for P2P.
+and STUN lists are overridden, including when the ICE list is empty. The Astro development server supplies a same-origin signaling socket at `/classic-signaling` when signaling is unset. A published build requires explicit signaling configuration for P2P.
 `PUBLIC_BOTZIN_ICE_MODE=direct` permits direct candidates; `relay-only` requires TURN. With the variable empty,
 TURN enables relay-only by default (INV-NET-003), otherwise ICE is direct.
 

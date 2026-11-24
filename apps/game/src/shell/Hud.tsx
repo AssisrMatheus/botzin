@@ -18,8 +18,11 @@ import { createLiveText } from './live-text.ts';
 import { MatchHud } from './match-hud/MatchHud.tsx';
 import { PureHud } from './PureHud.tsx';
 
-/** Mounts the HUD for one bus. */
-export const Hud = (props: { readonly bus: GameBus }) => {
+/** Mounts the HUD for one bus. `debugControls` false hides the match's `Debug` tab and its F9 key. */
+export const Hud = (props: {
+  readonly bus: GameBus;
+  readonly debugControls?: boolean | undefined;
+}) => {
   // The bus is created once per mount by `Game` and never replaced, so reading it once here is the whole story.
   const bus = untrack(() => props.bus);
   const backend = createBusSignal(bus, (state) => state.backend);
@@ -47,6 +50,7 @@ export const Hud = (props: { readonly bus: GameBus }) => {
     <>
       <PureHud
         backend={backend()}
+        debugControls={props.debugControls}
         device={device()}
         labels={labels()}
         laps={laps()}

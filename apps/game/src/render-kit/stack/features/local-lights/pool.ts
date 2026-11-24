@@ -83,8 +83,7 @@ export const pulsingLightIntensity = (
   lightTimeMs: number,
   fade = 1
 ) => {
-  const wave =
-    0.5 + 0.5 * Math.sin((Math.PI * ms) / Math.max(1, lightTimeMs));
+  const wave = 0.5 + 0.5 * Math.sin((Math.PI * ms) / Math.max(1, lightTimeMs));
 
   return (0.15 + wave * 0.85) * fade;
 };

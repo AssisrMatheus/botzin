@@ -4,7 +4,7 @@ import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 // its materials still the loader's (no lighting in them), the sequence table and the rig data. A scene's template
 // (`shape-template.ts`) clones it and gives the clone the scene's lighting, so two matches in a row never share a
 // lighting state and a cached source is never edited.
-import type { AnimationClip, Object3D } from 'three/webgpu';
+import type { AnimationClip, Material, Object3D } from 'three/webgpu';
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Mesh, SkinnedMesh, Texture } from 'three/webgpu';
@@ -17,6 +17,7 @@ import type { RigData } from '../animation/thread-pose.ts';
 
 import { createFileHashLookup } from '../../engine/assets/file-hashes.ts';
 import { extractRig } from '../animation/rig-data.ts';
+import { type IflMaterials, loadIflMaterials } from './ifl.ts';
 
 /** The converter writes the DTS facts of each node into glTF `extras`; three.js keeps them in `userData`. */
 export const detailOf = (node: Object3D) => {
@@ -33,7 +34,9 @@ export const detailOf = (node: Object3D) => {
 };
 
 /** Frees the geometry, the materials and the textures the materials hold, under `root`: what a loaded shape owns. */
-export const disposeShapeResources = (root: Object3D) => {
+export const disposeShapeResources = (root: Object3D, ifl?: IflMaterials) => {
+  const materials = new Set<Material>();
+  const textures = new Set<Texture>();
   root.traverse((node) => {
     if (!(node instanceof Mesh)) {
       return;
@@ -46,15 +49,18 @@ export const disposeShapeResources = (root: Object3D) => {
     for (const material of Array.isArray(mesh.material)
       ? mesh.material
       : [mesh.material]) {
-      for (const value of Object.values(material)) {
-        if (value instanceof Texture) {
-          value.dispose();
-        }
-      }
-
-      material.dispose();
+      materials.add(material);
     }
   });
+  for (const sequence of ifl?.values() ?? [])
+    for (const frame of sequence.frames) materials.add(frame);
+  for (const material of materials) {
+    for (const value of Object.values(material)) {
+      if (value instanceof Texture) textures.add(value as Texture);
+    }
+    material.dispose();
+  }
+  for (const texture of textures) texture.dispose();
 };
 
 /** The bytes of one texture's upload: its compressed levels when it has them, else its image at four bytes a pixel. */
@@ -94,10 +100,25 @@ export const rigBytes = (rig: RigData) => {
 
 /** The bytes a loaded shape holds: every geometry's attributes and index and every texture once, plus the rig. */
 // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
-export const shapeBytes = (root: Object3D, rig: RigData) => {
+export const shapeBytes = (
+  root: Object3D,
+  rig: RigData,
+  ifl?: IflMaterials
+) => {
   const geometries = new Set<unknown>();
   const textures = new Set<Texture>();
   let total = rigBytes(rig);
+  /** Counts each shared texture resource only once. */
+  const countTextures = (material: Material) => {
+    for (const value of Object.values(material)) {
+      if (value instanceof Texture) {
+        const texture = value as Texture;
+        if (textures.has(texture)) continue;
+        textures.add(texture);
+        total += textureBytes(texture);
+      }
+    }
+  };
 
   root.traverse((node) => {
     if (!(node instanceof Mesh)) return;
@@ -115,18 +136,11 @@ export const shapeBytes = (root: Object3D, rig: RigData) => {
     for (const material of Array.isArray(mesh.material)
       ? mesh.material
       : [mesh.material]) {
-      for (const value of Object.values(material)) {
-        if (value instanceof Texture) {
-          const texture = value as Texture;
-
-          if (!textures.has(texture)) {
-            textures.add(texture);
-            total += textureBytes(texture);
-          }
-        }
-      }
+      countTextures(material);
     }
   });
+  for (const sequence of ifl?.values() ?? [])
+    for (const frame of sequence.frames) countTextures(frame);
 
   return total;
 };
@@ -135,6 +149,8 @@ export const shapeBytes = (root: Object3D, rig: RigData) => {
 export type ShapeSource = {
   /** The clip of a sequence name, or `undefined` when the shape has no such sequence. */
   readonly clip: (name: string) => AnimationClip | undefined;
+  /** Image-list animation frames, whose textures belong to this cache entry. */
+  readonly ifl?: Awaited<ReturnType<typeof loadIflMaterials>>;
   /** The number of meshes the shape is drawn with, for the log and the test. */
   readonly meshCount: () => number;
   /** The default pose and the sequences, in the same first-wins order as `clip`. */
@@ -192,10 +208,12 @@ export const loadShapeSource = async (
 
   const sequenceNames = [...clips.keys()];
   const rig = extractRig(gltf.scene, [...clips.values()]);
+  const ifl = await loadIflMaterials(gltf);
 
   return {
     /** The clip of a sequence name, first one wins. */
     clip: (name) => clips.get(name.toLowerCase()),
+    ifl,
     /** Counts the meshes. */
     meshCount: () => {
       let count = 0;
@@ -237,10 +255,10 @@ export const acquireShapeSource = async (
       const source = await load(url, ktx);
 
       return {
-        bytes: shapeBytes(source.scene, source.rig),
+        bytes: shapeBytes(source.scene, source.rig, source.ifl),
         /** Frees the geometry, the textures and the loader's materials. */
         dispose: () => {
-          disposeShapeResources(source.scene);
+          disposeShapeResources(source.scene, source.ifl);
         },
         value: source
       };

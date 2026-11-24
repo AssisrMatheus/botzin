@@ -22,7 +22,7 @@ const MAIN: &str = "base/main.cs";
 const PLAYER: &str = "base/server/player.cs";
 
 /// One `registerItem(...)` call: its arguments and where it is.
-struct ItemRow {
+pub(crate) struct ItemRow {
     /// The arguments, unquoted.
     args: Vec<String>,
     /// 1-based line of the call.
@@ -30,8 +30,13 @@ struct ItemRow {
 }
 
 impl ItemRow {
+    /// 1-based line of the call in `base/main.cs`.
+    pub(crate) const fn line(&self) -> usize {
+        self.line
+    }
+
     /// Argument `index` as text.
-    fn arg(&self, index: usize) -> Result<&str, ImportError> {
+    pub(crate) fn arg(&self, index: usize) -> Result<&str, ImportError> {
         self.args
             .get(index)
             .map(String::as_str)
@@ -85,47 +90,44 @@ fn split_args(text: &str) -> Vec<String> {
     args
 }
 
-/// The `registerItem` call whose class name is `class` (argument 2).
-fn register_item(imp: &Importer<'_>, class: &str) -> Result<ItemRow, ImportError> {
-    let scan = imp.function(MAIN, "scanItems")?;
-    let first = scan.line();
-    for (offset, line) in scan.window().lines().enumerate() {
-        let Some(call) = line.trim().strip_prefix("registerItem(") else {
-            continue;
-        };
-        let args = split_args(call.trim_end_matches(';').trim_end_matches(')'));
-        if args.get(2).map(String::as_str) == Some(class) {
-            return Ok(ItemRow {
-                args,
-                line: first + offset,
-            });
-        }
-    }
-    Err(ImportError::Inconsistent(format!(
-        "no registerItem call for {class} in {MAIN}"
-    )))
-}
-
-/// Weapon classes registered by the original shop, in registration order.
-pub(crate) fn weapon_classes(main: &str) -> Result<Vec<String>, ImportError> {
+/// The original shop rows in registration order, retaining line numbers for provenance.
+pub(crate) fn shop_rows(main: &str) -> Result<Vec<ItemRow>, ImportError> {
     let scan = crate::script::Cursor::function(MAIN, main, "scanItems")?;
-    let mut classes = Vec::new();
-    for call in scan
+    Ok(scan
         .window()
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("registerItem("))
-    {
-        let args = split_args(call.trim_end_matches(';').trim_end_matches(')'));
-        if let [_, kind, class, ..] = args.as_slice()
-            && matches!(
-                kind.as_str(),
-                "$ItemType::Weapon" | "$ItemType::Engineering"
-            )
-        {
-            classes.push(class.clone());
-        }
-    }
-    Ok(classes)
+        .enumerate()
+        .filter_map(|(offset, line)| {
+            let call = line.trim().strip_prefix("registerItem(")?;
+            Some(ItemRow {
+                args: split_args(call.trim_end_matches(';').trim_end_matches(')')),
+                line: scan.line() + offset,
+            })
+        })
+        .collect())
+}
+
+/// The shop row for the named class.
+fn register_item(imp: &Importer<'_>, class: &str) -> Result<ItemRow, ImportError> {
+    shop_rows(imp.sources.text(MAIN)?)?
+        .into_iter()
+        .find(|row| row.args.get(2).is_some_and(|name| name == class))
+        .ok_or_else(|| {
+            ImportError::Inconsistent(format!("no registerItem call for {class} in {MAIN}"))
+        })
+}
+
+/// Classes of the requested item types, in the original shop's registration order.
+pub(crate) fn registered_classes(main: &str, kinds: &[&str]) -> Result<Vec<String>, ImportError> {
+    shop_rows(main)?
+        .iter()
+        .filter(|row| {
+            row.args
+                .get(1)
+                .is_some_and(|kind| kinds.contains(&kind.as_str()))
+        })
+        .map(|row| row.arg(2).map(str::to_owned))
+        .collect()
 }
 
 /// Weapon script linked by the registered item class.
@@ -136,6 +138,50 @@ pub(crate) fn weapon_path(class: &str) -> String {
 /// The datablocks of one script file.
 fn datablocks(imp: &Importer<'_>, path: &str) -> Result<Datablocks, ImportError> {
     Ok(Datablocks::new(parse(path, imp.sources.text(path)?)?))
+}
+
+/// The effective movement and collision fields on a bot's `PlayerData` inheritance chain.
+fn armor(imp: &mut Importer<'_>, base: &str, chain: &[&Block]) -> Result<ArmorDef, ImportError> {
+    let bounding_box = inherited(chain, "boundingBox")?.numbers("boundingBox", 3)?;
+    imp.record(&format!("{base}/armor/boundingBox"), &bounding_box);
+    let mut read = |key: &str| -> Result<Found<f64>, ImportError> {
+        let found = inherited(chain, key)?.number(key)?;
+        imp.record(&format!("{base}/armor/{key}"), &found);
+        Ok(found)
+    };
+    Ok(ArmorDef {
+        mass: to_f32(read("mass")?.value),
+        drag: to_f32(read("drag")?.value),
+        run_force: to_f32(read("runForce")?.value),
+        jump_force: to_f32(read("jumpForce")?.value),
+        max_forward_speed: to_f32(read("maxForwardSpeed")?.value),
+        max_backward_speed: to_f32(read("maxBackwardSpeed")?.value),
+        max_side_speed: to_f32(read("maxSideSpeed")?.value),
+        min_impact_speed: to_f32(read("minImpactSpeed")?.value),
+        speed_damage_scale: to_f32(read("speedDamageScale")?.value),
+        repair_rate: to_f32(read("repairRate")?.value),
+        bounding_box: vec3(&bounding_box)?,
+        min_look_angle: to_f32(read("minLookAngle")?.value),
+        max_look_angle: to_f32(read("maxLookAngle")?.value),
+        run_surface_angle: to_f32(read("runSurfaceAngle")?.value),
+        jump_surface_angle: to_f32(read("jumpSurfaceAngle")?.value),
+        max_step_height: to_f32(read("maxStepHeight")?.value),
+        min_jump_speed: to_f32(read("minJumpSpeed")?.value),
+        max_jump_speed: to_f32(read("maxJumpSpeed")?.value),
+        horiz_max_speed: to_f32(read("horizMaxSpeed")?.value),
+        horiz_resist_speed: to_f32(read("horizResistSpeed")?.value),
+        horiz_resist_factor: to_f32(read("horizResistFactor")?.value),
+        up_max_speed: to_f32(read("upMaxSpeed")?.value),
+        up_resist_speed: to_f32(read("upResistSpeed")?.value),
+        up_resist_factor: to_f32(read("upResistFactor")?.value),
+        jump_delay: int(&read("jumpDelay")?)?,
+        recover_delay: int(&read("recoverDelay")?)?,
+        recover_run_force_scale: to_f32(read("recoverRunForceScale")?.value),
+        density: to_f32(read("density")?.value),
+        max_underwater_forward_speed: to_f32(read("maxUnderwaterForwardSpeed")?.value),
+        max_underwater_backward_speed: to_f32(read("maxUnderwaterBackwardSpeed")?.value),
+        max_underwater_side_speed: to_f32(read("maxUnderwaterSideSpeed")?.value),
+    })
 }
 
 /// Reads a bot: its `registerItem` row and its `PlayerData` datablock with inherited fields.
@@ -174,46 +220,7 @@ pub fn bot(imp: &mut Importer<'_>, class: &str) -> Result<BotDef, ImportError> {
 
     let blocks = datablocks(imp, PLAYER)?;
     let chain = blocks.chain("PlayerData", class)?;
-    let bounding_box = inherited(&chain, "boundingBox")?.numbers("boundingBox", 3)?;
-    imp.record(&format!("{base}/armor/boundingBox"), &bounding_box);
-    let mut read = |key: &str| -> Result<Found<f64>, ImportError> {
-        let found = inherited(&chain, key)?.number(key)?;
-        imp.record(&format!("{base}/armor/{key}"), &found);
-        Ok(found)
-    };
-    let armor = ArmorDef {
-        mass: to_f32(read("mass")?.value),
-        drag: to_f32(read("drag")?.value),
-        run_force: to_f32(read("runForce")?.value),
-        jump_force: to_f32(read("jumpForce")?.value),
-        max_forward_speed: to_f32(read("maxForwardSpeed")?.value),
-        max_backward_speed: to_f32(read("maxBackwardSpeed")?.value),
-        max_side_speed: to_f32(read("maxSideSpeed")?.value),
-        min_impact_speed: to_f32(read("minImpactSpeed")?.value),
-        speed_damage_scale: to_f32(read("speedDamageScale")?.value),
-        repair_rate: to_f32(read("repairRate")?.value),
-        bounding_box: vec3(&bounding_box)?,
-        min_look_angle: to_f32(read("minLookAngle")?.value),
-        max_look_angle: to_f32(read("maxLookAngle")?.value),
-        run_surface_angle: to_f32(read("runSurfaceAngle")?.value),
-        jump_surface_angle: to_f32(read("jumpSurfaceAngle")?.value),
-        max_step_height: to_f32(read("maxStepHeight")?.value),
-        min_jump_speed: to_f32(read("minJumpSpeed")?.value),
-        max_jump_speed: to_f32(read("maxJumpSpeed")?.value),
-        horiz_max_speed: to_f32(read("horizMaxSpeed")?.value),
-        horiz_resist_speed: to_f32(read("horizResistSpeed")?.value),
-        horiz_resist_factor: to_f32(read("horizResistFactor")?.value),
-        up_max_speed: to_f32(read("upMaxSpeed")?.value),
-        up_resist_speed: to_f32(read("upResistSpeed")?.value),
-        up_resist_factor: to_f32(read("upResistFactor")?.value),
-        jump_delay: int(&read("jumpDelay")?)?,
-        recover_delay: int(&read("recoverDelay")?)?,
-        recover_run_force_scale: to_f32(read("recoverRunForceScale")?.value),
-        density: to_f32(read("density")?.value),
-        max_underwater_forward_speed: to_f32(read("maxUnderwaterForwardSpeed")?.value),
-        max_underwater_backward_speed: to_f32(read("maxUnderwaterBackwardSpeed")?.value),
-        max_underwater_side_speed: to_f32(read("maxUnderwaterSideSpeed")?.value),
-    };
+    let armor = armor(imp, &base, &chain)?;
     let max_damage = inherited(&chain, "maxDamage")?.number("maxDamage")?;
     imp.record(&format!("{base}/maxDamage"), &max_damage);
     let shape = inherited(&chain, "shapeFile")?.text("shapeFile")?;
@@ -223,7 +230,33 @@ pub fn bot(imp: &mut Importer<'_>, class: &str) -> Result<BotDef, ImportError> {
             shape.value, shape_dir.value
         )));
     }
+    imp.facts.push(crate::Fact {
+        pointer: format!("{base}/rig"),
+        origin: crate::Origin::Shape(format!(
+            "{}player.dts and constructor DSQs",
+            shape_dir.value
+        )),
+    });
+    let explosion = inherited(&chain, "Explosion")?.text("Explosion")?;
+    imp.record(&format!("{base}/explosion"), &explosion);
+    let debris = chain
+        .iter()
+        .find(|block| block.field("debrisShapeName").is_some())
+        .map(|block| block.text("debrisShapeName"))
+        .transpose()?;
+    if let Some(shape) = &debris {
+        imp.record(&format!("{base}/debrisShape"), shape);
+    }
     Ok(BotDef {
+        explosion: Some(explosion.value),
+        debris_shape: debris.map(|shape| shape.value),
+        rig: Some(
+            imp.sources
+                .player_rigs
+                .get(class)
+                .ok_or_else(|| ImportError::MissingSource(format!("player rig for {class}")))?
+                .clone(),
+        ),
         item_id: int(&item_id)?,
         name: name.value,
         generation: int(&generation)?,
@@ -475,7 +508,7 @@ fn projectile_def(
 }
 
 /// The index of the state named `name` in an image datablock (`stateName["3"] = "Power"`).
-fn state_index(image: &Block, name: &str) -> Result<String, ImportError> {
+pub(crate) fn state_index(image: &Block, name: &str) -> Result<String, ImportError> {
     image
         .fields
         .iter()
@@ -516,6 +549,29 @@ fn muzzle_mod(imp: &Importer<'_>, image: &Block, direct: bool) -> Result<Found<f
     }
 }
 
+/// Stores distinct held socket values at Torque's F32 precision.
+fn distinct_socket_value(first: [f64; 3], next: [f64; 3]) -> Option<[f64; 3]> {
+    let bits = |value| to_f32(value).to_bits();
+    (first.map(bits) != next.map(bits)).then_some(next)
+}
+
+/// Records which socket fields the registered image contributes to the content pack.
+fn record_sockets(imp: &mut Importer<'_>, base: &str, shape: &str, point: bool, forward: bool) {
+    for (key, present) in [
+        ("muzzlePoint", true),
+        ("muzzleForward", true),
+        ("reloadMuzzlePoint", point),
+        ("reloadMuzzleForward", forward),
+    ] {
+        if present {
+            imp.facts.push(crate::Fact {
+                pointer: format!("{base}/image/{key}"),
+                origin: crate::Origin::Shape(shape.to_owned()),
+            });
+        }
+    }
+}
+
 /// The `ShapeBaseImageData` fields the turn and charge read.
 fn image_def(imp: &mut Importer<'_>, base: &str, image: &Block) -> Result<ImageDef, ImportError> {
     let item_type = image.text("itemType")?;
@@ -546,16 +602,24 @@ fn image_def(imp: &mut Importer<'_>, base: &str, image: &Block) -> Result<ImageD
     };
     imp.record(&format!("{base}/image/powerRate"), &power);
     let shape = image.text("shapeFile")?;
-    let muzzle_point = imp
+    let muzzles = imp
         .sources
         .image_muzzles
-        .get(&shape.value)
+        .get(&image.text("Item")?.value)
         .copied()
         .ok_or_else(|| ImportError::MissingSource(shape.value.clone()))?;
-    imp.facts.push(crate::Fact {
-        pointer: format!("{base}/image/muzzlePoint"),
-        origin: crate::Origin::Shape(shape.value),
-    });
+    let reload_muzzle_point = distinct_socket_value(muzzles.deployed.point, muzzles.reloaded.point);
+    let reload_muzzle_forward =
+        distinct_socket_value(muzzles.deployed.forward, muzzles.reloaded.forward);
+    record_sockets(
+        imp,
+        base,
+        &shape.value,
+        reload_muzzle_point.is_some(),
+        reload_muzzle_forward.is_some(),
+    );
+    let correct = image.number("correctMuzzleVector")?;
+    imp.record(&format!("{base}/image/correctMuzzleVector"), &correct);
     let mount_point = image.number("mountPoint")?;
     imp.record(&format!("{base}/image/mountPoint"), &mount_point);
     let spread_pitch = shot_number("spreadPitch")?;
@@ -584,12 +648,16 @@ fn image_def(imp: &mut Importer<'_>, base: &str, image: &Block) -> Result<ImageD
         seconds_to_ms(&found)
     };
     Ok(ImageDef {
+        correct_muzzle_vector: flag(correct.value),
         item_type: item_type.value,
         num_projectiles: int(&projectiles)?,
         shot_interval_ms: int(&interval)?,
         power_rate: to_f32(power.value),
         mount_point: int(&mount_point)?,
-        muzzle_point: Some(muzzle_point),
+        muzzle_point: Some(muzzles.deployed.point),
+        muzzle_forward: Some(muzzles.deployed.forward),
+        reload_muzzle_forward,
+        reload_muzzle_point,
         spread_pitch: to_f32(spread_pitch.value),
         spread_yaw: to_f32(spread_yaw.value),
         muzzle_offset: to_f32(muzzle_offset.value),

@@ -10,6 +10,7 @@ import { createLogger } from '@botzin/log/logger';
 import type { EngineLevers } from '../engine/engine.ts';
 
 import { cell } from '../engine/lever-cell.ts';
+import { attachDebugOptions, detachDebugOptions } from './option-bindings.ts';
 import { createTestState, testLevers } from './test-levers.ts';
 
 const log = createLogger().scope('levers');
@@ -53,6 +54,7 @@ export const installLevers = ({
   /** Applies the URL to the groups bound for this match. */
   const applyInitial = () => {
     initial = (async () => {
+      await attachDebugOptions(registry.commands);
       await registry.applyUrl(search);
     })();
 
@@ -63,6 +65,7 @@ export const installLevers = ({
     commands: registry.commands,
     /** Removes the panel's groups, unbinds every engine group and drops the registry. */
     dispose: () => {
+      detachDebugOptions(registry.commands);
       unmount?.();
 
       for (const release of unbind) {

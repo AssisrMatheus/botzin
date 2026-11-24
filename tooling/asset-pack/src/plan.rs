@@ -167,6 +167,24 @@ fn derived(scripts: &Scripts, assets: &Path, entry: &Named) -> Result<Vec<Named>
         Kind::List if relative.to_ascii_lowercase().ends_with(".dml") => {
             list_textures(assets, relative, entry)
         }
+        Kind::Shape
+            if entry.cite.file == "base/client/gamelobby.cs"
+                && entry.cite.token.contains("GameLobbyObjView.setObject(") =>
+        {
+            // clientCmdSetBotType loads the preview DSQ and selects its root sequence (gamelobby.cs:123-124).
+            let directory = relative
+                .strip_prefix("data/shapes/")
+                .and_then(|path| path.rsplit_once('/'))
+                .map(|(dir, _)| format!("{dir}/"));
+            let animation = directory
+                .and_then(|dir| scripts.lobby_file(&entry.root, &dir, "GameLobbyObjView.loadDSQ("))
+                .map(|file| Named {
+                    sequence_name: Some("root".to_owned()),
+                    part_of: Some(entry.install_path.clone()),
+                    ..Named::script(&file, &entry.root)
+                });
+            Ok(animation.into_iter().collect())
+        }
         Kind::Shape => Ok(constructor_sequences(scripts, entry)),
         _ => Ok(Vec::new()),
     }

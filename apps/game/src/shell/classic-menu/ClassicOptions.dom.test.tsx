@@ -1,0 +1,220 @@
+// spec: docs/specs/ui/classic-menu.md#control-layout
+import { flush, render, setupUser } from '@botzin/ui-testing/render';
+import { expect, test } from 'bun:test';
+import { createSignal } from 'solid-js';
+
+import { setLocale } from '../../../__generated__/paraglide/runtime.js';
+import { ClassicOptions } from './ClassicOptions.tsx';
+import { type MenuLayouts } from './layout.ts';
+import { type MenuBindings } from './MenuControls.tsx';
+
+const layouts = {
+  'optionsMenuGui.gui': [
+    {
+      fields: { extent: '20 20', position: '404 442' },
+      line: 1,
+      name: 'tickv',
+      parent: null,
+      type: 'GuiCheckBoxCtrl'
+    },
+    {
+      fields: { extent: '67 19', position: '630 569' },
+      line: 2,
+      name: 'Back',
+      parent: null,
+      type: 'GuiBitmapButtonCtrl'
+    }
+  ]
+} satisfies MenuLayouts;
+
+const bindings = {
+  /** The original controls can still invoke their usual actions. */
+  activate: () => undefined,
+  /** The original hardware settings are available in this fixture. */
+  active: () => true,
+  /** This fixture has no editable original text fields. */
+  change: () => undefined,
+  /** The fixture starts without fullscreen. */
+  checked: () => false,
+  /** The fixture has no shell-supplied control contents. */
+  content: () => null,
+  /** Both native controls belong to the original options view. */
+  shown: () => true,
+  /** The two fixture controls do not use dynamic text. */
+  text: () => ''
+} satisfies MenuBindings;
+
+test('switches between original controls and grouped levers, and refreshes all four field types after writes', async () => {
+  const user = setupUser();
+  const [tab, setTab] = createSignal(0);
+  let scale = 1;
+  let shadows = false;
+  let tier = 'low';
+  let tint = '#aabbcc';
+  /** Mimics a deferred registry write that may reject or change another lever. */
+  const writeLever: Parameters<typeof ClassicOptions>[0]['writeLever'] = async (
+    id,
+    value
+  ) => {
+    await Promise.resolve();
+    if (id === 'scale' && typeof value === 'number') {
+      if (value === 3) return false;
+      scale = value;
+      tier = 'high';
+    }
+    if (id === 'shadows' && typeof value === 'boolean') shadows = value;
+    if (id === 'tier' && typeof value === 'string') tier = value;
+    if (id === 'tint' && typeof value === 'string') tint = value;
+    return true;
+  };
+  const view = render(() => (
+    <ClassicOptions
+      artRoot="/menu"
+      bindings={bindings}
+      layouts={layouts}
+      tab={tab()}
+      readLevers={(selected) =>
+        selected === 0
+          ? [
+              {
+                controls: [
+                  {
+                    id: 'scale',
+                    kind: 'number',
+                    label: 'Scale',
+                    max: 4,
+                    min: 0.5,
+                    step: 0.5,
+                    value: scale
+                  },
+                  {
+                    id: 'shadows',
+                    kind: 'boolean',
+                    label: 'Shadows',
+                    value: shadows
+                  },
+                  {
+                    choices: ['low', 'high'],
+                    id: 'tier',
+                    kind: 'enum',
+                    label: 'Quality',
+                    value: tier
+                  },
+                  { id: 'tint', kind: 'color', label: 'Tint', value: tint }
+                ],
+                name: 'Graphics'
+              }
+            ]
+          : []
+      }
+      writeLever={writeLever}
+    />
+  ));
+
+  try {
+    const more = view.getByRole('button', { name: 'More settings' });
+    expect(
+      view.getByRole('checkbox', { name: 'Settings' })
+    ).toBeInTheDocument();
+    more.focus();
+    await user.keyboard('{Enter}');
+    expect(more).toHaveAttribute('aria-pressed', 'true');
+    expect(view.queryByRole('checkbox', { name: 'Settings' })).toBeNull();
+    expect(view.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    const region = view.getByRole('region', { name: 'More settings' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(view.getByRole('group', { name: 'Graphics' })).toBeInTheDocument();
+    await user.tab();
+    expect(document.activeElement).toBe(region);
+    await user.tab();
+    const number = view.getByRole('slider', { name: 'Scale' });
+    expect(document.activeElement).toBe(number);
+    if (!(number instanceof HTMLInputElement))
+      throw new Error('Missing number input');
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(number.value).toBe('2');
+    expect(document.activeElement).toBe(number);
+    const select = view.getByRole('combobox', { name: 'Quality' });
+    expect(select).toHaveTextContent('High');
+    await user.click(select);
+    await user.click(view.getByRole('option', { name: /Low/u }));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(tier).toBe('low');
+    expect(select).toHaveTextContent('Low');
+    const checkbox = view.getByRole('checkbox', { name: 'Shadows' });
+    checkbox.focus();
+    await user.keyboard(' ');
+    expect(shadows).toBe(true);
+    expect(checkbox).toBeChecked();
+    const color = view.getByLabelText('Tint');
+    if (!(color instanceof HTMLInputElement))
+      throw new Error('Missing color input');
+    color.value = '#112233';
+    color.dispatchEvent(new Event('change', { bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(tint).toBe('#112233');
+    expect(color.value).toBe(tint);
+
+    number.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    expect(view.container.querySelector('p[role=status]')).toBeInTheDocument();
+    expect(number.value).toBe('2.5');
+    setTab(1);
+    flush();
+    expect(view.queryByRole('button', { name: 'More settings' })).toBeNull();
+    expect(
+      view.getByRole('checkbox', { name: 'Settings' })
+    ).toBeInTheDocument();
+  } finally {
+    view.unmount();
+  }
+});
+
+test('names the settings view in Brazilian Portuguese', async () => {
+  void setLocale('pt-BR', { reload: false });
+  const user = setupUser();
+  const view = render(() => (
+    <ClassicOptions
+      artRoot="/menu"
+      bindings={bindings}
+      layouts={layouts}
+      tab={3}
+      readLevers={() => [
+        {
+          controls: [
+            {
+              choices: ['low', 'high'],
+              id: 'quality',
+              kind: 'enum',
+              label: 'Qualidade',
+              value: 'high'
+            }
+          ],
+          name: 'Câmera'
+        }
+      ]}
+      writeLever={() => true}
+    />
+  ));
+  try {
+    await user.click(view.getByRole('button', { name: 'Mais configurações' }));
+    expect(view.getByRole('group', { name: 'Câmera' })).toBeInTheDocument();
+    const ptSelect = view.getByRole('combobox', { name: 'Qualidade' });
+    expect(ptSelect).toHaveTextContent('Alta');
+    await user.click(ptSelect);
+    expect(view.getByRole('option', { name: /Alta/u })).toBeInTheDocument();
+  } finally {
+    view.unmount();
+    void setLocale('en', { reload: false });
+  }
+});

@@ -63,3 +63,9 @@ What the workers reported on the final tree (their own runs, not a validator's):
   no `agent-browser` (put `~/.local/share/fnm/node-versions/v24.20.0/installation/bin` first); one dev-server port
   per agent; a stale browser session can hold 3 GB of VRAM and kill another run.
 - Agents: brief them to run harnesses in the foreground and end a turn only with a final report.
+
+## Iceland snowfall follow-up
+
+T-480 attempt 2 integrates the match's live wind between rendered frames in Classic and Modern.
+The reproducible GPU readback is in `work/t-480/wind.ts`. The task's Attempt log records the scheduled
+wind reversal, restart check and outstanding independent validation.

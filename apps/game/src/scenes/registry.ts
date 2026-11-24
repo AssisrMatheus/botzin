@@ -18,6 +18,10 @@ export const sceneModules = {
   match: () => import('./match/scene.ts')
 } satisfies Record<SceneName, () => Promise<SceneModule>>;
 
+/** Loads the menu's transient WebGPU view independently of the match engine. */
+export const loadMenuPreviewRenderer = () =>
+  import('./menu-preview/renderer.ts');
+
 /** Whether `name` is a registered scene (a name read from a URL is untrusted). */
 const isSceneName = (name: string): name is SceneName =>
   Object.hasOwn(sceneModules, name);

@@ -3,6 +3,7 @@
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import type { GeometryDetail } from '../../render-kit/shapes/static-detail.ts';
 import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
 import type { ShapeLoaders } from './driver.ts';
 
@@ -14,6 +15,8 @@ import {
 
 /** What the loaders are built from. */
 export type ShapeLoaderInputs = Readonly<{
+  /** The match's live geometry detail scale, shared by its mounted shapes. */
+  geometryDetail?: GeometryDetail;
   /** The engine's GPU content cache. */
   gpu: GpuContentCache;
   /** The engine's KTX2 loader. */
@@ -38,7 +41,7 @@ const REAL_PARTS: ShapeLoaderParts = {
 /** The driver's item, projectile and weapon loaders over the engine's cache. */
 // spec: docs/specs/game/engine/asset-loading.md#gpu-content-caches
 export const createShapeLoaders = (
-  { gpu, ktx, lighting }: ShapeLoaderInputs,
+  { geometryDetail, gpu, ktx, lighting }: ShapeLoaderInputs,
   parts: ShapeLoaderParts = REAL_PARTS
 ): ShapeLoaders => ({
   /** Leases the field item's shape. */
@@ -47,5 +50,6 @@ export const createShapeLoaders = (
   projectile: (url) =>
     (parts.loadProjectileModel ?? loadProjectileModel)(url, ktx, lighting, gpu),
   /** Leases a weapon's shape. */
-  weapon: (url) => parts.loadWeaponModel(url, ktx, lighting, gpu)
+  weapon: (url) =>
+    parts.loadWeaponModel(url, ktx, lighting, gpu, undefined, geometryDetail)
 });

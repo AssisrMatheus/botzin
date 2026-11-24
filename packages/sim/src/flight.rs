@@ -133,20 +133,38 @@ pub fn muzzle_point_for_playback(
 
 /// World-space muzzle of the currently mounted image. Image mount and shape socket
 /// enter both `WeaponImage::onStartFire` and the trajectory preview from the same pose.
+#[cfg(test)]
 pub(crate) fn mounted_muzzle_point(
+    rig: Option<&botzin_game_schema::player_rig::PlayerRig>,
     shooter: &botzin_game_schema::state::BotState,
     image: &botzin_game_schema::content::ImageDef,
     playback: &ActionPlayback,
 ) -> Vec3 {
-    let offset = muzzle_rig::muzzle_offset_for_image(
+    mounted_segment(rig, shooter, image, playback)[1]
+}
+
+/// The image attachment and animated muzzle in world space for the retraction cast
+/// (`Player::getMuzzleTransform`, bin:0x4a5e47..0x4a5ec2).
+pub(crate) fn mounted_segment(
+    rig: Option<&botzin_game_schema::player_rig::PlayerRig>,
+    shooter: &botzin_game_schema::state::BotState,
+    image: &botzin_game_schema::content::ImageDef,
+    playback: &ActionPlayback,
+) -> [Vec3; 2] {
+    let offsets = muzzle_rig::mount_and_muzzle_offsets(
+        rig,
         &shooter.def_id,
         shooter.action.pose,
         -shooter.pitch,
         f64::from(playback.position),
         image.mount_point,
-        image.muzzle_point,
+        if shooter.image.at_reload_socket {
+            image.reload_muzzle_point.or(image.muzzle_point)
+        } else {
+            image.muzzle_point
+        },
     );
-    place_muzzle(shooter.position, shooter.yaw, offset)
+    offsets.map(|offset| place_muzzle(shooter.position, shooter.yaw, offset))
 }
 
 /// [`muzzle_point`] for a bot whose player pressed the weapon key: `serverCmdEquipItem` (`script:base/server/game.cs:1190`)
@@ -167,7 +185,7 @@ pub fn muzzle_point_after_equip_item(position: Vec3, yaw: f32, pitch: f32) -> Ve
 }
 
 /// An offset in the bot's own axes (x right, y forward, z up) turned with the heading and added to its position.
-fn place_muzzle(position: Vec3, yaw: f32, offset: Vec3) -> Vec3 {
+pub(crate) fn place_muzzle(position: Vec3, yaw: f32, offset: Vec3) -> Vec3 {
     let (sin_yaw, cos_yaw) = crate::dmath::sin_cosf(yaw);
     let [right, forward, up] = offset;
     let [x, y, z] = position;
@@ -323,6 +341,7 @@ impl ProjectileStep for BallisticFlight {
                 owner_bot: shot.bot_id,
                 position,
                 velocity,
+                launch_position: Some(position),
                 spawned_at_ms: now.saturating_add(delay),
                 pending_inheritance: delay != 0,
                 guided_velocity: None,
@@ -389,6 +408,7 @@ impl ProjectileStep for BallisticFlight {
                         owner_bot: next.owner_bot,
                         position: next.position,
                         velocity: next.velocity,
+                        launch_position: next.launch_position,
                         spawned_at_ms: next.spawned_at_ms,
                         pending_inheritance: false,
                         guided_velocity: next.guided_velocity,
@@ -496,6 +516,7 @@ fn spawn_fragments(
             weapon_id: ctx.copy_text(child),
             owner_client: parent.owner_client,
             owner_bot: parent.owner_bot,
+            launch_position: Some(parent.position),
             position: parent.position,
             velocity: direction.map(|v| script_f32(v * f32::from(speed))),
             spawned_at_ms: now,

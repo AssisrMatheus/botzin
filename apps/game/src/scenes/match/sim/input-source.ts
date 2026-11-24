@@ -9,6 +9,8 @@ import type { InputSource } from './tick-driver.ts';
 import {
   createInputImage,
   INPUT_FLAG_FIRE,
+  INPUT_FLAG_FIRST_PERSON,
+  INPUT_FLAG_FREE_LOOK,
   INPUT_FLAG_JUMP,
   INPUT_NO_SLOT
 } from './input-block.ts';
@@ -70,7 +72,12 @@ export const createInputSource = ({
 
       // The mouse turns the bot whose turn it is; the other client of a hot-seat keyboard keeps its heading.
       const turn =
-        !(routed !== undefined || aimed !== undefined || equip !== null) ||
+        !(
+          routed !== undefined ||
+          aimed !== undefined ||
+          equip !== null ||
+          sampled?.freeLook
+        ) ||
         clientIds.length === 1 ||
         snapshot.hud.turnClient === clientIds[index];
 
@@ -89,24 +96,18 @@ export const createInputSource = ({
         floats[base + 7] = sampled.pitch;
       }
 
-      if (routed !== undefined) {
-        if (turn) {
-          floats[base + 7] = routed.pitch;
-          floats[base + 6] = routed.yaw;
-        } else {
-          floats[base + 7] = 0;
-          floats[base + 6] = 0;
-        }
+      if (routed !== undefined && !sampled?.freeLook) {
+        floats[base + 7] = turn ? routed.pitch : 0;
+        floats[base + 6] = turn ? routed.yaw : 0;
       }
-
+      if (sampled?.freeLook && !turn) {
+        floats[base + 7] = 0;
+        floats[base + 6] = 0;
+      }
       if (aimed !== undefined && turn) {
-        if (routed === undefined) {
-          floats[base + 7] = aimed.pitch;
-          floats[base + 6] = aimed.yaw;
-        } else {
-          floats[base + 7] = routed.pitch + aimed.pitch;
-          floats[base + 6] = routed.yaw + aimed.yaw;
-        }
+        const lookInput = sampled?.freeLook ? sampled : routed;
+        floats[base + 7] = (lookInput?.pitch ?? 0) + aimed.pitch;
+        floats[base + 6] = (lookInput?.yaw ?? 0) + aimed.yaw;
       }
 
       words[base] = clientIds[index] ?? 0;
@@ -115,7 +116,9 @@ export const createInputSource = ({
       words[base + 1] = equip !== null && turn ? equip : INPUT_NO_SLOT;
       words[base + 2] =
         (fire ? INPUT_FLAG_FIRE : 0) |
-        ((sampled?.jump ?? false) ? INPUT_FLAG_JUMP : 0);
+        ((sampled?.jump ?? false) ? INPUT_FLAG_JUMP : 0) |
+        (sampled?.firstPerson ? INPUT_FLAG_FIRST_PERSON : 0) |
+        (sampled?.freeLook ? INPUT_FLAG_FREE_LOOK : 0);
     }
 
     return batch;

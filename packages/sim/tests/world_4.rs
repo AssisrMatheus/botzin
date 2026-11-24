@@ -1022,6 +1022,8 @@ fn play(pack: &ContentPack, world: &StaticsWorld, seed: [u32; 2]) -> Check<Run> 
                     pitch,
                     fire: firing == Some(client.id),
                     jump: false,
+                    first_person: false,
+                    free_look: false,
                     equip_slot: (matches!(
                         state.turn.phase,
                         TurnPhase::Starting | TurnPhase::Active

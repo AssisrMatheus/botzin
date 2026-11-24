@@ -144,18 +144,18 @@ impl Scripts {
             .filter(|block| block.class.eq_ignore_ascii_case("TSShapeConstructor"))
     }
 
-    /// Every weapon (`$ItemType::Weapon`) and engineering (`$ItemType::Engineering`) class, plus the primary G2 bot
-    /// (`BotG201Shape`, first generation-2 `$ItemType::Bot`) registered in `base/main.cs`'s `scanItems()`
-    /// (`registerItem(id, type, className, ..., generation)`), in script order.
+    /// Registered weapon, engineering and bot roots in shop order. Bots carry their preview shape directory.
     #[must_use]
-    pub fn registered_weapons_and_engineering(&self) -> Vec<String> {
+    pub fn registered_items(&self) -> Vec<(String, Option<String>)> {
         let mut out = Vec::new();
         let mut seen = BTreeSet::new();
-        let mut has_g2_bot = false;
-        for &index in self.free_functions.get("scanitems").into_iter().flatten() {
-            let Some(function) = self.functions.get(index) else {
-                continue;
-            };
+        for function in self
+            .free_functions
+            .get("scanitems")
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| self.functions.get(i))
+        {
             if !function.file.eq_ignore_ascii_case("base/main.cs") {
                 continue;
             }
@@ -164,31 +164,73 @@ impl Scripts {
                     continue;
                 };
                 let args = split_call_args(call.trim_end_matches(';').trim_end_matches(')'));
-                let Some(kind) = args.get(1).map(String::as_str) else {
+                let [_, kind, class, ..] = args.as_slice() else {
                     continue;
                 };
-                let include = match kind {
-                    "$ItemType::Weapon" | "$ItemType::Engineering" => true,
-                    "$ItemType::Bot"
-                        if !has_g2_bot && args.get(18).map(String::as_str) == Some("2") =>
-                    {
-                        has_g2_bot = true;
-                        true
-                    }
-                    _ => false,
+                let directory = match kind.as_str() {
+                    "$ItemType::Bot" => args.get(17).cloned(),
+                    "$ItemType::Weapon" | "$ItemType::Engineering" => None,
+                    _ => continue,
                 };
-                if !include {
-                    continue;
-                }
-                if let Some(class) = args.get(2).map(String::as_str)
-                    && !class.is_empty()
-                    && seen.insert(class.to_ascii_lowercase())
-                {
-                    out.push(class.to_owned());
+                if !class.is_empty() && seen.insert(class.to_ascii_lowercase()) {
+                    out.push((class.clone(), directory));
                 }
             }
         }
         out
+    }
+
+    /// Resolve the lobby's dynamic preview DTS path against the selected item's registered shape directory.
+    /// script:base/client/gamelobby.cs:121-124 (`clientCmdSetBotType`).
+    pub(crate) fn lobby_file(&self, root: &str, directory: &str, method: &str) -> Option<FileRef> {
+        let function = self
+            .free_functions
+            .get("clientcmdsetbottype")?
+            .iter()
+            .filter_map(|&i| self.functions.get(i))
+            .find(|f| f.file == "base/client/gamelobby.cs")?;
+        let (line, raw) = function
+            .body
+            .iter()
+            .find(|(_, text)| text.contains(method))?;
+        let leaf = raw.split_once("%botDir @ \"")?.1.split('"').next()?;
+        Some(FileRef {
+            raw: raw.trim().to_owned(),
+            install_path: format!("base/data/shapes/{directory}{leaf}"),
+            kind: Kind::of(leaf)?,
+            file: function.file.clone(),
+            line: *line,
+            via: vec![root.to_owned()],
+        })
+    }
+
+    /// A bot property after inheritance, with the script that defined it.
+    pub(crate) fn bot_property(&self, root: &str, key: &str) -> Option<(&Block, &Prop)> {
+        self.effective_props(self.datablock(root)?)
+            .into_iter()
+            .find(|(_, prop)| prop.key.eq_ignore_ascii_case(key))
+    }
+
+    /// Resolve the profile names composed by `Player::playGrAnimation` (`script:base/server/player.cs:1401-1413`).
+    pub(crate) fn gesture_sounds(&self, root: &str) -> Result<Vec<FileRef>, PackError> {
+        let prefix = if self
+            .bot_property(root, "generation")
+            .is_some_and(|(_, prop)| prop.value == "2")
+        {
+            "PlayerGRV2"
+        } else {
+            "PlayerGR"
+        };
+        let mut sounds = Vec::new();
+        for profile in self.blocks.iter().filter(|block| {
+            block.class.eq_ignore_ascii_case("AudioProfile")
+                && block.name.strip_prefix(prefix).is_some_and(|suffix| {
+                    suffix.len() == 2 && suffix.bytes().all(|ch| ch.is_ascii_digit())
+                })
+        }) {
+            sounds.extend(self.walk_datablock(&profile.name)?.files);
+        }
+        Ok(sounds)
     }
 
     /// The properties a datablock ends up with: its parents' first, each overridden by the child's own value for

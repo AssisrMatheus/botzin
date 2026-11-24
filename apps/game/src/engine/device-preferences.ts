@@ -1,0 +1,74 @@
+// spec: docs/specs/ui/classic-menu.md#control-layout
+import {
+  readPlayerValue,
+  writePlayerValue
+} from '../classic-network/profile-storage.ts';
+/** Device preferences in percent. The defaults are base/client/defaults.cs and the browser's native resolution. */
+export const defaultPreferences = {
+  gamma: 50,
+  jpeg: false,
+  master: 100,
+  music: 60,
+  muted: false,
+  resolution: 100,
+  sensitivity: 100,
+  sim: 100
+};
+
+/** One browser profile shared by the menu and its game devices. */
+type Preferences = typeof defaultPreferences;
+const key = 'botzin.classic.device.v1';
+const subscribers = new Set<() => void>();
+
+/** Discards malformed stored values individually. */
+function read(): Preferences {
+  const base = { ...defaultPreferences };
+  try {
+    const data: unknown = JSON.parse(readPlayerValue('device', key) ?? '{}');
+    if (!data || typeof data !== 'object') return base;
+    for (const field of [
+      'gamma',
+      'master',
+      'music',
+      'sim',
+      'sensitivity',
+      'resolution'
+    ] as const) {
+      const value: unknown = Reflect.get(data, field);
+      const min = field === 'sensitivity' ? 10 : field === 'resolution' ? 1 : 0;
+      if (
+        typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= min &&
+        value <= 100
+      )
+        base[field] = value;
+    }
+    base.jpeg = 'jpeg' in data && data.jpeg === true;
+    base.muted = 'muted' in data && data.muted === true;
+  } catch {
+    /* Storage can be unavailable for this tab. */
+  }
+  return base;
+}
+let profile = read();
+/** Switches from the legacy device defaults to the player acquired at boot. */
+export function loadDevicePreferences() {
+  profile = read();
+  for (const listener of subscribers) listener();
+}
+/** Returns the current preference object without reading storage on a frame. */
+export const devicePreferences = () => profile;
+/** Watches device changes until the owner unmounts. */
+export function watchPreferences(listener: () => void) {
+  subscribers.add(listener);
+  return () => {
+    subscribers.delete(listener);
+  };
+}
+/** Publishes the new device values immediately, including when storage is unavailable. */
+export function writePreferences(update: Partial<Preferences>) {
+  profile = { ...profile, ...update };
+  writePlayerValue('device', JSON.stringify(profile), key);
+  for (const listener of subscribers) listener();
+}

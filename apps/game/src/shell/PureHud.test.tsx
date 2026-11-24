@@ -4,7 +4,7 @@
 import { renderToString } from '@solidjs/web';
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import type { GameStatus } from './game-bus.ts';
+import type { GameStatus, MatchHud } from './game-bus.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { setLocale } from '../../__generated__/paraglide/runtime.js';
@@ -78,5 +78,68 @@ describe('the status overlays', () => {
 
   test('ready shows no overlay', () => {
     expect(renderStatus('ready')).not.toContain('hud-overlay');
+  });
+});
+
+/** A match HUD with nothing happening, enough for the panels to render. */
+const MATCH: MatchHud = {
+  ammo: null,
+  clients: [],
+  clockRemainingMs: null,
+  health: [],
+  lastEvent: null,
+  phase: 'pending',
+  playerList: false,
+  power: 0,
+  roundNum: 0,
+  simMs: 0,
+  teamScores: [0, 0],
+  tick: 0,
+  tray: [],
+  turnClient: null,
+  turnNum: 0,
+  weapon: null,
+  windDirection: [0, 0, 0],
+  windSpeed: 0
+};
+
+/**
+ * The HUD's markup during a match.
+ * @param debugControls the `debugControls` prop, or absent
+ * @returns the markup
+ */
+const renderMatch = (debugControls?: boolean) =>
+  renderToString(() => (
+    <PureHud
+      backend={null}
+      debugControls={debugControls}
+      device=""
+      labels={false}
+      laps={0}
+      match={MATCH}
+      message=""
+      net={null}
+      onReset={noop}
+      onStepScale={noop}
+      onToggleLabels={noop}
+      onTogglePaused={noop}
+      paused={false}
+      scale={1}
+      status="ready"
+      terrain={false}
+    />
+  ));
+
+describe('the Debug tab', () => {
+  test('a direct match shows it by default and when asked', () => {
+    expect(renderMatch()).toContain('data-testid="hud-debug-toggle"');
+    expect(renderMatch(true)).toContain('data-testid="hud-debug-toggle"');
+  });
+
+  test('a menu-launched match without ?debug hides it; the collapsed panels stay for the harness', () => {
+    const html = renderMatch(false);
+
+    expect(html).not.toContain('hud-debug-toggle');
+    expect(html).toContain('class="debug"');
   });
 });

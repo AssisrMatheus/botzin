@@ -10,8 +10,8 @@ use crate::ffi::{
     botzin_sim_inputs_capacity, botzin_sim_inputs_layout, botzin_sim_inputs_ptr,
 };
 use crate::input_block::{
-    BLOCK_BYTES, FLAG_FIRE, FLAG_JUMP, InputBlockError, LAYOUT_VERSION, MAX_CLIENTS, NO_SLOT,
-    RECORD_BYTES, decode,
+    BLOCK_BYTES, FLAG_FIRE, InputBlockError, LAYOUT_VERSION, MAX_CLIENTS, NO_SLOT, RECORD_BYTES,
+    decode,
 };
 
 /// The MVP content document.
@@ -49,7 +49,10 @@ fn put_input(block: &mut [u8], index: usize, input: &ClientInput) {
         [
             u32::from(input.client_id),
             input.equip_slot.map_or(NO_SLOT, u32::from),
-            if input.fire { FLAG_FIRE } else { 0 } | if input.jump { FLAG_JUMP } else { 0 },
+            u32::from(input.fire)
+                | u32::from(input.jump) << 1
+                | u32::from(input.first_person) << 2
+                | u32::from(input.free_look) << 3,
             input.axes[0].to_bits(),
             input.axes[1].to_bits(),
             input.axes[2].to_bits(),
@@ -96,6 +99,8 @@ fn decode_table() {
             pitch: 0.25,
             fire: true,
             jump: false,
+            first_person: false,
+            free_look: false,
             equip_slot: None,
         }]
     );
@@ -114,7 +119,7 @@ fn decode_table() {
         with(1, 0xFFFF_FFFE),
         Err(InputBlockError::Slot(0xFFFF_FFFE))
     );
-    assert_eq!(with(2, 4), Err(InputBlockError::Flags(4)));
+    assert_eq!(with(2, 16), Err(InputBlockError::Flags(16)));
     assert_eq!(
         with(2, FLAG_FIRE | 0x8000_0000),
         Err(InputBlockError::Flags(0x8000_0001))
@@ -162,9 +167,9 @@ fn decode_table() {
 
 #[test]
 /// The layout constants the shell mirrors in `input-block.ts`.
-fn layout_is_version_one_of_256_records() {
+fn layout_is_version_two_of_256_records() {
     assert_eq!(botzin_sim_inputs_layout(), LAYOUT_VERSION);
-    assert_eq!((LAYOUT_VERSION, RECORD_BYTES, BLOCK_BYTES), (1, 32, 8192));
+    assert_eq!((LAYOUT_VERSION, RECORD_BYTES, BLOCK_BYTES), (2, 32, 8192));
 }
 
 /// One tick's inputs for `clients` clients, varied by `tick` (on-lattice axes, equip and fire now and then).
@@ -181,6 +186,8 @@ fn varied(tick: u32, clients: u8) -> Vec<ClientInput> {
                 pitch: f32::from(i8::try_from(phase % 5).unwrap() - 2) * 0.005,
                 fire: phase % 90 < 12,
                 jump: phase.is_multiple_of(61),
+                first_person: phase % 60 < 30,
+                free_look: phase.is_multiple_of(17),
                 equip_slot: if phase.is_multiple_of(71) {
                     Some(crate::players::TAB_PLAYERS_SLOT)
                 } else {
@@ -219,7 +226,7 @@ fn twin_sessions_hash_equal_every_tick() {
     let tick = blocked.state().unwrap().tick;
 
     assert_eq!(blocked.step_inputs(tick, 0), 7);
-    put_words(blocked.input_block(), 0, [0, NO_SLOT, 4, 0, 0, 0, 0, 0]);
+    put_words(blocked.input_block(), 0, [0, NO_SLOT, 16, 0, 0, 0, 0, 0]);
     assert_eq!(blocked.step_inputs(tick + 1, 1), 6);
     assert_eq!(blocked.step_inputs(tick + 1, MAX_CLIENTS + 1), 6);
     assert_eq!(blocked.step_inputs(tick + 1, 0), 0);

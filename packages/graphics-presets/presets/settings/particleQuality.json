@@ -1,12 +1,6 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": [
-    "classic",
-    "low",
-    "medium",
-    "high",
-    "ultra"
-  ],
+  "built": ["classic", "low", "medium", "high", "ultra"],
   "cite": {
     "classic": "The original's particle emitters and precipitation, drawn as today: packages/movie particles.rs; apps/game/src/scenes/match/world.ts precipitation",
     "high": "docs/modern-rendering/time-of-day-weather.md#particles-and-weather-as-built-t-465",

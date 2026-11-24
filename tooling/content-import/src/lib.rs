@@ -12,8 +12,7 @@
 //! and no map name appears in the code. A mission without a `TerrainBlock` (an interior-only map, T-239) omits
 //! `terrain` and `terrainFile` in its map record and `terrainDetailTexture` in its environment.
 //!
-//! Three kinds of value have no source and are declared, not read: the selection of MVP content
-//! ([`MVP_BOTS`]), values the code leaves out (an absent field takes the
+//! Two kinds of value are declared: values the code leaves out (an absent field takes the
 //! default the engine gives it), and values the engine computes that are not recovered yet, which are
 //! `HYPOTHESIS` constants naming the task that recovers them ([`rules`]). Every value's origin is listed in
 //! [`Imported::facts`].
@@ -23,12 +22,14 @@
 pub mod block;
 pub mod convert;
 pub mod diff;
+pub mod drones;
 pub mod environment;
 pub mod error;
 pub mod exe;
 pub mod field_items;
 pub mod items;
 pub mod mission;
+pub mod player_rig;
 pub mod rules;
 pub mod script;
 pub mod sources;
@@ -50,9 +51,6 @@ pub use sources::Sources;
 pub const SCHEMA_VERSION: u32 = 10;
 /// Identifies this content pack; a match state names the pack it runs against.
 pub const CONTENT_VERSION: &str = "mvp-1";
-/// Bots in the MVP pack, by original datablock name (`research/game-rules.md`, "MVP content").
-pub const MVP_BOTS: [&str; 2] = ["Bot01Shape", "BotG201Shape"];
-
 /// Where a value came from.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Origin {
@@ -68,7 +66,7 @@ pub enum Origin {
         /// The address (`bin:0x...`).
         address: u32,
     },
-    /// Muzzle and mountPoint node transforms in the named image shape.
+    /// A geometry, node transform or sequence read from the named shape assets.
     Shape(String),
     /// A declared constant; the text says why and, for a `HYPOTHESIS`, which task recovers it.
     Constant(&'static str),
@@ -191,14 +189,17 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
     };
     let ruleset = rules::ruleset(&mut importer)?;
     let mut bots = BTreeMap::new();
-    for name in MVP_BOTS {
-        let _previous = bots.insert(name.to_owned(), items::bot(&mut importer, name)?);
+    let main = sources.text("base/main.cs")?;
+    for name in items::registered_classes(main, &["$ItemType::Bot"])? {
+        let bot = items::bot(&mut importer, &name)?;
+        let _previous = bots.insert(name, bot);
     }
     let mut weapons = BTreeMap::new();
-    for name in items::weapon_classes(sources.text("base/main.cs")?)? {
+    for name in items::registered_classes(main, &["$ItemType::Weapon", "$ItemType::Engineering"])? {
         let weapon = items::weapon(&mut importer, &name)?;
         let _previous = weapons.insert(name, weapon);
     }
+    let drones = drones::drones(&mut importer)?.into_iter().collect();
     let mut maps = BTreeMap::new();
     let mut environments = BTreeMap::new();
     let refused = Vec::new();
@@ -218,6 +219,7 @@ pub fn import(sources: &Sources) -> Result<Imported, ImportError> {
             ruleset,
             bots,
             weapons,
+            drones,
             maps,
             environments,
             field_items,
@@ -234,7 +236,7 @@ pub fn render_facts(imported: &Imported) -> String {
     for fact in &imported.facts {
         let origin = match &fact.origin {
             Origin::Script { path, line } => format!("script:{path}:{line}"),
-            Origin::Shape(path) => format!("shape:{path} (muzzle relative to mountPoint)"),
+            Origin::Shape(path) => format!("shape:{path}"),
             Origin::Binary { address } => format!("bin:{address:#x}"),
             Origin::Constant(why) => format!("constant: {why}"),
         };

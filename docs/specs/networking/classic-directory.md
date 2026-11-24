@@ -1,0 +1,25 @@
+# Classic room discovery
+
+> **Status:** Implemented for two-client rollback matches.
+
+## Directory and room membership
+
+The browser posts bounded MessagePack frames to the same-origin `/classic-directory` endpoint. Vite serves the development shard. Production routes that path on the game's HTTPS origin to the Worker in `apps/classic-directory`, with its `DIRECTORY` Durable Object binding and migration from `wrangler.jsonc`. The directory holds channel listings, ordered membership, ready votes and the last twenty chat lines in each room and channel. It serves up to 48 concurrent rooms. The host occupies slot zero. Closing the host's room removes its listing. A missing room heartbeat expires after 90 seconds, extended to eight hours during play.
+
+A guest joins by listing ID, nickname and optional password. Password admission uses a room-salted PBKDF2 verifier. Listings expose the lock flag, play mode (`normal` or `sandbox`), participant count, room name and channel. A room's play mode is chosen at creation (defaulting to `normal` for unspecified requests and pre-existing stored rooms) and stays immutable across settings edits, ready votes, starts and rematches; requests attempting to alter or mismatch the room mode are rejected. The service filters listings and admissions by client, assets and simulation versions. Requests for room operations authenticate with a separate per-member bearer. Host settings changes clear both votes. A ready vote identifies the settings that participant reviewed. The host may remove the guest before the round starts, clearing the host vote and freeing the guest slot. Each participant selects their team, bot definition and ordered equipment. The ready check reads the selected build's bot, weapon and drone registries; a drone is loadout equipment of its own generation, never a weapon. The host starts once both players are ready on opposing teams. Original settings and roster rules are documented in [the original lobby flow](../../research/original-lobby-flow.md).
+
+## Match handoff and return
+
+Each participant registers a P-256 public key. At start, the directory issues a fresh round ID. Each browser uses its private ECDH key and the other player's public key to derive the same HKDF-SHA-256 secret, salted with the round ID. The directory is trusted to associate public keys with room members. Each browser writes that secret into its own match URL fragment (INV-NET-003). The agreed public setup carries both client kits, turn time, wind, bot count, map, difficulty and seed; when the authenticated directory snapshot's immutable mode is `sandbox`, match URL construction appends `type=sandbox` (and omits it for `normal` rooms regardless of landing query parameters). The existing version gate and encrypted rollback transport take over for the match. P2P remains the default. A configured relay forwards encrypted frames.
+
+Before the menu mounts, each browser tab acquires an exclusive Web Lock on a numbered local player slot. Reloading prefers that tab's previous slot. A fresh tab takes the first available one. Each slot's UUID, nickname and buddy credential live in local storage. The UUID survives client releases, and the directory scopes the buddy credential to the client and asset versions it authenticates. Rename validates the trimmed nickname against the simulation and directory limits. A copied tab acquires a different slot while the original is active.
+
+Directory membership and the private key persist in session storage for the tab across navigation. Each participant acknowledges their return from the round. The room keeps its identity, immutable play mode, host settings, roster and equipment. A fresh vote from each member starts a new round with a new secret.
+
+## Covers
+
+- `packages/classic-directory/src/` handles admission and room commands.
+- `apps/classic-directory/src/worker.ts` persists directory updates.
+- `packages/transport/src/classic-room.ts` defines the public wire fields.
+- `apps/game/src/classic-network/` connects the menu to the directory and assembles match URLs.
+- `apps/game/e2e/classic-directory.ts` exercises independent browser clients and encrypted rollback.

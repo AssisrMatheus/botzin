@@ -6,6 +6,7 @@ mod body_action;
 mod combat_feedback;
 mod delete;
 mod difficulty;
+mod drones;
 mod engineering;
 mod ffi;
 mod field_items;
@@ -21,6 +22,7 @@ mod match_rules;
 mod movement;
 mod naming;
 mod rules;
+mod sandbox;
 mod scenario;
 mod spawning;
 mod state_copy;
@@ -32,6 +34,9 @@ mod weapon_flight;
 mod wind;
 mod world;
 mod wrapper_timing;
+
+/// Serializes tests that change the process-wide log filter with allocation measurements.
+pub(crate) static LOG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Adapts event-owning legacy assertions to the caller-buffer tick API.
 pub(crate) fn tick_with_compat(

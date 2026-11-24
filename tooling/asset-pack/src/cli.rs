@@ -21,7 +21,7 @@ use botzin_log::{Value, logger};
 const HELP: &str = "\
 # asset-pack: the MVP asset pack (T-060)
 
-synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|atlas|bundle|check-bundles|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]
+synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|menu-layout|atlas|bundle|check-bundles|push] [--root <repo>] [--out <path>] [--version <id>] [--app <dir>]... [--lang <dir>] [--input <file>] [--ktx <path>] [--mission <stem>]... [--weapon <name>]... [--mvp]
 
 - bundle          write an immutable version under work/cdn/assets (or --out)
 - push            copy the newest released version under work/cdn/assets (or --out; or --version) into each app's
@@ -43,6 +43,7 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|
 - hud             copy the in-match HUD's PNGs to client/ui/hud/ after checking the script line that names each
                   (build runs it too when the language copy exists); reads --lang (default: work/lang/en-us, a copy of
                   the install's lang/en-us folder) before work/assets
+- menu-layout     recover the original GUI control trees and properties in client/ui/menu-layout.json
 - atlas           pack the icon atlases (packages/design-system/src/atlases.json) into client/ui/atlas/<name>.webp
                   (lossless) and <name>.json (size and cell rectangles) under --out; sources as for hud (T-416);
                   then every glyph of the HUD's fonts (gft-convert output in client/ui/cache) into
@@ -65,10 +66,10 @@ synopsis: asset-pack [build|list|encoders|lighting|interior-lighting|sounds|hud|
 - --weapon <name> also resolve and convert the weapon datablock <name> (repeatable; e.g. `DualCannon`, `SubFlakCannon`)
 - --mvp           resolve only the MVP roots (`world_1`, `Bot01Shape`, `SingleCannon`, `BoobyTrap`, `DoubleDamage`,
                   `HealthPack`, `AudioClockEnding`, plus any explicit `--mission`/`--weapon`), skipping automatic
-                  staging of all registered `$ItemType::Weapon` and `$ItemType::Engineering` items from `base/main.cs`
+                  staging of registered bots, weapons and engineering items from `base/main.cs`
 
 Roots: mission world_1, datablocks Bot01Shape, SingleCannon, BoobyTrap, DoubleDamage, HealthPack, AudioClockEnding, and
-(unless `--mvp` is passed) every registered weapon and engineering class from `base/main.cs` (`scanItems()`). Reads
+(unless `--mvp` is passed) every registered bot, weapon and engineering class from `base/main.cs` (`scanItems()`). Reads
 work/scripts/decompiled and work/assets. Shapes are converted by tooling/dts-to-gltf through pnpm (needs `pnpm install`
 done); images become WebP, Ogg is copied, PCM WAV is encoded to deterministic Ogg Vorbis via ffmpeg, MV is decoded by
 tooling/asset-headers (T-013), DIF by tooling/dif-to-gltf (T-012). Last line of output is PASS or FAIL.
@@ -102,7 +103,7 @@ struct RunArgs {
     missions: Vec<String>,
     /// Extra weapon datablocks to resolve, by name.
     weapons: Vec<String>,
-    /// Restrict to the MVP roots only, skipping automatic registered weapon/engineering discovery.
+    /// Restrict to the MVP roots only, skipping automatic registered bot/weapon/engineering discovery.
     mvp: bool,
     /// The interiors of `interior-lighting`, in chunk order.
     difs: Vec<PathBuf>,
@@ -162,7 +163,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Request, String> {
             }
             "--mvp" => mvp = true,
             "build" | "list" | "encoders" | "lighting" | "interior-lighting" | "sounds" | "hud"
-            | "atlas" | "bundle" | "check-bundles" | "push"
+            | "menu-layout" | "atlas" | "bundle" | "check-bundles" | "push"
                 if command.is_none() =>
             {
                 command = Some(arg);
@@ -209,7 +210,7 @@ fn run() -> io::Result<ExitCode> {
         }
     };
     let cwd = std::env::current_dir()?;
-    let root = run.root.map_or_else(
+    let root = run.root.as_ref().map_or_else(
         || find_repo_root(&cwd).unwrap_or_else(|| cwd.clone()),
         |r| cwd.join(r),
     );
@@ -223,20 +224,8 @@ fn run() -> io::Result<ExitCode> {
     )? {
         return Ok(result);
     }
-    if run.command == "lighting" {
-        let result = lighting(&root, run.input.as_deref(), run.out.as_deref());
-        return report_command(&mut out, "lighting", result);
-    }
-    if run.command == "interior-lighting" {
-        let stem = run.missions.first().map(String::as_str);
-        let result = interior_lighting(
-            &root,
-            run.input.as_deref(),
-            run.out.as_deref(),
-            stem,
-            &run.difs,
-        );
-        return report_command(&mut out, "interior-lighting", result);
+    if let Some(result) = lighting_command(&mut out, &run, &root)? {
+        return Ok(result);
     }
     let layout = match Layout::new(&root, run.out.map(|path| cwd.join(path)).as_deref()) {
         Ok(mut layout) => {
@@ -253,6 +242,13 @@ fn run() -> io::Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
     };
+    if run.command == "menu-layout" {
+        return report_command(
+            &mut out,
+            "menu-layout",
+            asset_pack::menu_layout::produce(&layout),
+        );
+    }
     log_resolving(&run.command, &layout);
     let resolved = match resolve(&layout) {
         Ok(resolved) => resolved,
@@ -292,6 +288,30 @@ fn run() -> io::Result<ExitCode> {
         return encoders(&mut out, &layout, &resolved, &ktx);
     }
     build(&mut out, &layout, &resolved, &ktx)
+}
+
+/// Runs a lighting extraction before constructing the conversion layout.
+fn lighting_command(
+    out: &mut impl Write,
+    run: &RunArgs,
+    root: &Path,
+) -> io::Result<Option<ExitCode>> {
+    if run.command == "lighting" {
+        let result = lighting(root, run.input.as_deref(), run.out.as_deref());
+        return report_command(out, "lighting", result).map(Some);
+    }
+    if run.command == "interior-lighting" {
+        let stem = run.missions.first().map(String::as_str);
+        let result = interior_lighting(
+            root,
+            run.input.as_deref(),
+            run.out.as_deref(),
+            stem,
+            &run.difs,
+        );
+        return report_command(out, "interior-lighting", result).map(Some);
+    }
+    Ok(None)
 }
 
 /// Logs the plan inputs before resolving them.

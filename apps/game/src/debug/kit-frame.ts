@@ -25,6 +25,8 @@ export type KitFrameInputs = {
   readonly clock: { readonly seconds: number };
   /** The map's sun and sky fog, as the match built its stack with. */
   readonly environment: RenderStackEnvironment;
+  /** The match's geometry detail multiplier when it drew the frame. */
+  readonly geometryDetail: number;
   /** The frame size in device pixels. */
   readonly height: number;
   /** The preset the match was built with. */
@@ -61,6 +63,7 @@ export const readKitFrame = async (
 
     if (stack instanceof Error) return stack;
 
+    stack.setGeometryDetail(inputs.geometryDetail);
     const { lighting } = stack;
     const shadows = createProjectedShadows({
       haze: stack.fog.hazeInto,

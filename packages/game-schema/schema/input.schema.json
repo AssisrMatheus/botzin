@@ -23,7 +23,7 @@
   "required": ["tick", "inputs"],
   "$defs": {
     "ClientInput": {
-      "description": "One client's input for one tick, shaped like Torque's `Move` plus game actions.\n\nT-005 (f), read from the original's move pack and unpack (`bin:0x48ced0`, `bin:0x48c9f0`;\n`docs/research/sim-core.md`, \"Client `Move` layout\"): `axes` are the 6-bit `x y z` quantised to 1/16\n(`(p - 16) / 16`), `yaw` and `pitch` are per-tick deltas of 16 bits (`2 pi / 65536`), `fire` is `trigger[0]`\nand `jump` is `trigger[2]`. `equip_slot` is not in the `Move`: it is the `EquipItem` network command\n(`script:base/client/inventory.cs:3`). Botzin's `Move` also carries `roll`, `freeLook`, `mvFP` and `mvBlimp` and\ntriggers 1 and 3 to 5, which this type does not represent.",
+      "description": "One client's input for one tick, shaped like Torque's `Move` plus game actions.\n\nT-005 (f), read from the original's move pack and unpack (`bin:0x48ced0`, `bin:0x48c9f0`;\n`docs/research/sim-core.md`, \"Client `Move` layout\"): `axes` are the 6-bit `x y z` quantised to 1/16\n(`(p - 16) / 16`), `yaw` and `pitch` are per-tick deltas of 16 bits (`2 pi / 65536`), `fire` is `trigger[0]`\nand `jump` is `trigger[2]`. `equip_slot` is not in the `Move`: it is the `EquipItem` network command\n(`script:base/client/inventory.cs:3`). The view buttons represent the original `freeLook` and `mvFP` bits. The original also carries\n`roll`, `mvBlimp` and triggers 1 and 3 to 5.",
       "type": "object",
       "properties": {
         "axes": {
@@ -52,6 +52,14 @@
         },
         "fire": {
           "description": "Fire trigger held.",
+          "type": "boolean"
+        },
+        "firstPerson": {
+          "description": "First-person button held (original Move byte +0x39).",
+          "type": "boolean"
+        },
+        "freeLook": {
+          "description": "Free-look button held (original Move byte +0x38).",
           "type": "boolean"
         },
         "jump": {

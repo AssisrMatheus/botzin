@@ -64,8 +64,7 @@ export const localLightLevers = defineLevers(
   },
   {
     scope: 'presentation',
-    source:
-      'apps/game/src/render-kit/stack/features/local-lights/params.ts'
+    source: 'apps/game/src/render-kit/stack/features/local-lights/params.ts'
   }
 );
 
@@ -80,7 +79,10 @@ export const localLightTuning: LocalLightTuning = {
 };
 
 /** The slots a level fills this frame: its events, its static share and the storm's reserved strike slots. */
-export const slotBudgetOf = (params: LocalLightParams, staticShare: number) => ({
+export const slotBudgetOf = (
+  params: LocalLightParams,
+  staticShare: number
+) => ({
   events: params.maxLocal,
   // Reserved only (the weather phase of T-450 submits the strike flashes); with no flash submitted they cost nothing.
   lightning: params.mode === 'buffer' ? LIGHTNING_SLOTS : 0,

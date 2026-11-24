@@ -22,6 +22,11 @@ import { useHotkey } from './shortcuts/bindings.ts';
 /** Everything the HUD shows. */
 export type PureHudProps = {
   readonly backend: null | string;
+  /**
+   * Whether the match shows the `Debug` tab and binds F9 to it. Absent: shown. A match the classic menu launched hides
+   * both unless the page is a `?debug` session; the panels stay in the DOM, collapsed.
+   */
+  readonly debugControls?: boolean | undefined;
   readonly device: string;
   readonly labels: boolean;
   readonly laps: number;
@@ -346,8 +351,18 @@ const ShellPanel = (
 const DebugPanels = (props: PureHudProps) => {
   const [open, setOpen] = createSignal(false);
 
-  // F9 toggles the panels; the listener goes with the panels.
-  onSettled(() => useHotkey('F9', () => setOpen((value) => !value), window));
+  /**
+   * Whether this match offers the tab and F9.
+   * @returns false only when the container asked to hide them
+   */
+  const controls = () => props.debugControls !== false;
+
+  // F9 toggles the panels; the listener goes with the panels, and only where the tab is offered.
+  onSettled(() =>
+    untrack(controls)
+      ? useHotkey('F9', () => setOpen((value) => !value), window)
+      : undefined
+  );
 
   return (
     <div class={open() ? 'debug open' : 'debug'}>
@@ -365,7 +380,7 @@ const DebugPanels = (props: PureHudProps) => {
         status={props.status}
         terrain={props.terrain}
       />
-      <Show when={props.match !== null}>
+      <Show when={props.match !== null && controls()}>
         <button
           aria-expanded={open() ? 'true' : 'false'}
           class="debug-tab"

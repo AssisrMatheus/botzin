@@ -189,12 +189,12 @@ const loadMapTerrain = async (
  */
 // spec: docs/specs/game/engine/render-kit.md#shape-templates-and-views
 export const loadMapWorld = async (
-  stack: Pick<RenderStack, 'fog' | 'lighting'>,
+  stack: Pick<RenderStack, 'fog' | 'geometryDetail' | 'lighting'>,
   disposer: Disposer,
   inputs: MapWorldInputs
 ): Promise<Error | MapWorld> => {
   const { environment: mapEnvironment, terrainData } = inputs;
-  const { fog, lighting } = stack;
+  const { fog, geometryDetail, lighting } = stack;
   const { ktx, loadTexture, map, selections } = inputs;
   const placement = mapEnvironment.terrain;
 
@@ -291,10 +291,11 @@ export const loadMapWorld = async (
       // pass: its height over `2 tan(fov / 2)`.
       terrain?.lod?.update(
         camera.position,
-        (view[WORLD_CANVAS_HEIGHT] ?? 0) /
-          (2 * Math.tan((camera.fov * Math.PI) / 360))
+        ((view[WORLD_CANVAS_HEIGHT] ?? 0) /
+          (2 * Math.tan((camera.fov * Math.PI) / 360))) *
+          geometryDetail.scale
       );
-      statics.update(camera, DETAIL_VIEWPORT_WIDTH, view);
+      statics.update(camera, DETAIL_VIEWPORT_WIDTH, view, geometryDetail);
       environment.follow(camera.position, clock);
     }
   };

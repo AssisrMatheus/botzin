@@ -67,7 +67,10 @@ export const DOF_TARGETS = {
 } as const;
 
 /** A disposable part a stage holds and the render targets it owns; `RTTNode` and the effect nodes have `dispose`. */
-type Owned = { readonly part: { dispose: () => void }; readonly targets: number };
+type Owned = {
+  readonly part: { dispose: () => void };
+  readonly targets: number;
+};
 
 /** The render targets a stage's parts own. */
 const targetsOf = (owned: readonly Owned[]) =>
@@ -206,7 +209,10 @@ export const createDofStage = (
       );
 
       node.name = 'dof';
-      owned.push({ part: node, targets: DOF_TARGETS.bokeh - DOF_TARGETS.gaussian });
+      owned.push({
+        part: node,
+        targets: DOF_TARGETS.bokeh - DOF_TARGETS.gaussian
+      });
 
       const skyRadius = uniform(lensParams.dofRadius).onFrameUpdate(
         () => lensParams.dofRadius
@@ -362,10 +368,16 @@ export const createLensStage = (
         const bent = p.mul(r2.mul(k).add(1)).div(k.add(1));
         const red = input.sample(bent.mul(0.5).add(0.5)).r;
         const green = input.sample(
-          bent.mul(float(1).sub(a.mul(r2))).mul(0.5).add(0.5)
+          bent
+            .mul(float(1).sub(a.mul(r2)))
+            .mul(0.5)
+            .add(0.5)
         ).g;
         const blue = input.sample(
-          bent.mul(float(1).sub(a.mul(2).mul(r2))).mul(0.5).add(0.5)
+          bent
+            .mul(float(1).sub(a.mul(2).mul(r2)))
+            .mul(0.5)
+            .add(0.5)
         );
 
         return vec4(red, green, blue.b, blue.a);

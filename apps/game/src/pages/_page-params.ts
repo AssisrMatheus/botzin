@@ -21,6 +21,7 @@ import { parseBotsPerPlayer } from '../scenes/match/sim/bot-count.ts';
 import { parseDifficulty } from '../scenes/match/sim/difficulty.ts';
 import { parseItems } from '../scenes/match/sim/items.ts';
 import { parseMapId } from '../scenes/match/sim/map-param.ts';
+import { isRoster, type RosterEntry } from '../scenes/match/sim/match-setup.ts';
 
 /** The match's params as the URL gives them: everything but the page's own client and assets versions. */
 export type MatchUrlParams = Omit<MatchParams, 'versions'> & {
@@ -54,6 +55,16 @@ export type PageUrl = {
 
 /** The seed a match without `?seed=` and `?seed2=` starts from (the local slice's fixed pair, T-059). */
 export const DEFAULT_SEED: readonly [number, number] = [2, 3];
+
+/** Decodes the two ordered public kits and their room nicknames. An invalid roster reaches match validation as an empty list. */
+const rosterOf = (text: string): readonly RosterEntry[] => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRoster(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
 
 /** A query value that is absent or blank reads as null. */
 const present = (raw: null | string): null | string =>
@@ -94,6 +105,11 @@ const roomOf = (
 ): MatchRoomParams | null =>
   hash.length > 1 || query.has('host')
     ? {
+        ...(query.get('slot') === '0'
+          ? { slot: 0 as const }
+          : query.get('slot') === '1'
+            ? { slot: 1 as const }
+            : {}),
         fragment: hash,
         host: query.has('host'),
         // Only an empty `?relay=` leaves the build's choice; blank text is a relay URL the plan then refuses.
@@ -155,11 +171,19 @@ export const matchParamsFromUrl = ({
     ...(import.meta.env.MODE !== 'production' && query.has('warmupmetrics')
       ? { warmUpMetrics: true }
       : {}),
+    ...(query.get('type') === 'sandbox' ? { type: 'sandbox' as const } : {}),
     debug: debugOf(query),
     ...(query.has('demo') ? { demo: query.get('demo') ?? '' } : {}),
     map: parseMapId(query.get('map')),
     room: roomOf(query, hash),
     setup: {
+      ...(['15', '18', '21'].includes(query.get('turn') ?? '')
+        ? { turnTimeMs: Number(query.get('turn')) * 1000 }
+        : {}),
+      ...(query.has('wind') ? { windEnabled: query.get('wind') !== '0' } : {}),
+      ...(query.has('roster')
+        ? { roster: rosterOf(query.get('roster') ?? '') }
+        : {}),
       botsPerPlayer: parseBotsPerPlayer(query.get('bots')),
       difficulty,
       items: parseItems(query.get('items'), difficulty),

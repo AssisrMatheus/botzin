@@ -52,7 +52,6 @@ import {
   SMALL_EXPONENT
 } from './world-fog-layers.ts';
 
-
 /** T-467: the map look's abyss shade (`activeLook.abyssShade`), one shared uniform read each frame. */
 const ABYSS_SHADE = uniform(1).onFrameUpdate(() => activeLook.abyssShade);
 
@@ -462,11 +461,7 @@ export const layerFogNode = (
     // less sky light in its haze: the in-scatter darkens toward the nadir by `abyssShade`, sky and far geometry alike,
     // so the view below the platforms reads as depth, brightest at the horizon band, with the platforms below as
     // silhouettes against it.
-    const abyss = mix(
-      float(1),
-      ABYSS_SHADE,
-      smoothstep(0, 0.5, d.y.negate())
-    );
+    const abyss = mix(float(1), ABYSS_SHADE, smoothstep(0, 0.5, d.y.negate()));
     const scattered = light.mul(abyss);
 
     const colour = vec3(output.rgb);

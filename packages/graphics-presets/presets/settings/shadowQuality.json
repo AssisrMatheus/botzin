@@ -1,12 +1,6 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": [
-    "classic",
-    "low",
-    "medium",
-    "high",
-    "ultra"
-  ],
+  "built": ["classic", "low", "medium", "high", "ultra"],
   "cite": {
     "classic": "Baked lighting, no shadow maps, the Classic lights: docs/research/world-lighting.md T-093; docs/adr/0015-renderer-pipeline-seams.md Decision 5",
     "high": "T-454 measured (feature:shadows, 2560x1440, RTX 3070, docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built): 3 cascades x 2048 0.104 GPU ms, contact (scale 0.5) 0.125 ms, pre-pass 0.158 ms; frame on-minus-classic +0.29 ms; T-463 local lights: light buffer 16 + 2 + 8, local-lights pass 0.032 GPU ms (feature:lights, docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463)",

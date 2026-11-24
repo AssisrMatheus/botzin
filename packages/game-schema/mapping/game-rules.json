@@ -1852,13 +1852,25 @@
     },
     {
       "cite": "script:base/server/player.cs:1258 \"%damage -= 2.0\"",
-      "excluded": "postMvp",
-      "note": "Shield drone; drones are out of the MVP."
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/drones/ShieldDrone/effect/reduction",
+          "value": 2
+        }
+      ],
+      "status": "recovered"
     },
     {
       "cite": "script:base/server/player.cs:1264 \"%damage -= 4.0\"",
-      "excluded": "postMvp",
-      "note": "Shield drone G2; drones are out of the MVP."
+      "fields": [
+        {
+          "doc": "content",
+          "pointer": "/drones/ShieldDroneG2/effect/reduction",
+          "value": 4
+        }
+      ],
+      "status": "recovered"
     },
     {
       "cite": "script:base/server/player.cs:1270 \"%damage = 100\"",

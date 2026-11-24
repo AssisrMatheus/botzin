@@ -28,6 +28,9 @@ const MIN_DISTANCE = 0.01;
  */
 export const FOG_CULL = Math.fround(0.99);
 
+/** The scene's live multiplier for projected geometry detail. */
+export type GeometryDetail = { readonly scale: number };
+
 /** The shape facts the detail choice needs. */
 export type ShapeHeader = {
   /** The bounding radius (`TSShape::radius`, file header float). */

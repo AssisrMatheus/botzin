@@ -49,7 +49,13 @@ const stage = () => {
   scene.add(...lighting.objects, caster);
   lighting.register(caster, { cast: true, receive: true });
 
-  const pipeline = createPipeline({ camera, lighting, preset: classic, renderer, scene });
+  const pipeline = createPipeline({
+    camera,
+    lighting,
+    preset: classic,
+    renderer,
+    scene
+  });
   const settings = createGraphicsSettings({ target: pipeline });
 
   return { caster, lighting, pipeline, renderer, scene, settings };
@@ -57,10 +63,38 @@ const stage = () => {
 
 /** The level values the description must show (quality-tiers.md, "Shadows and local lights"). */
 const LEVELS = {
-  high: { cascades: 3, contact: 0.5, distance: 180, fade: true, filter: 'pcf-wide', mapSize: 2048 },
-  low: { cascades: 1, contact: null, distance: 40, fade: false, filter: 'pcf', mapSize: 1024 },
-  medium: { cascades: 2, contact: null, distance: 80, fade: true, filter: 'pcf', mapSize: 1024 },
-  ultra: { cascades: 4, contact: 1, distance: 300, fade: true, filter: 'pcss', mapSize: 2048 }
+  high: {
+    cascades: 3,
+    contact: 0.5,
+    distance: 180,
+    fade: true,
+    filter: 'pcf-wide',
+    mapSize: 2048
+  },
+  low: {
+    cascades: 1,
+    contact: null,
+    distance: 40,
+    fade: false,
+    filter: 'pcf',
+    mapSize: 1024
+  },
+  medium: {
+    cascades: 2,
+    contact: null,
+    distance: 80,
+    fade: true,
+    filter: 'pcf',
+    mapSize: 1024
+  },
+  ultra: {
+    cascades: 4,
+    contact: 1,
+    distance: 300,
+    fade: true,
+    filter: 'pcss',
+    mapSize: 2048
+  }
 } as const;
 
 describe('the sun shadow in the pipeline', () => {
@@ -103,10 +137,18 @@ describe('the sun shadow in the pipeline', () => {
       expect(renderer.shadowMap.type).toBe(PCFShadowMap);
       expect(caster.castShadow).toBe(true);
       expect(caster.receiveShadow).toBe(true);
-      expect(pipeline.ownedResources()['sun-shadows']).toBe(values.cascades + (values.contact === null ? 0 : 1));
+      expect(pipeline.ownedResources()['sun-shadows']).toBe(
+        values.cascades + (values.contact === null ? 0 : 1)
+      );
       // The `shadow` slot only: the level's local lights add their own `gi` contribution (T-463).
-      expect((described.lightingContributions ?? []).filter((entry) => entry.slot === 'shadow')).toEqual(
-        values.contact === null ? [] : [{ id: CONTACT_SHADOW_ID, slot: 'shadow' }]
+      expect(
+        (described.lightingContributions ?? []).filter(
+          (entry) => entry.slot === 'shadow'
+        )
+      ).toEqual(
+        values.contact === null
+          ? []
+          : [{ id: CONTACT_SHADOW_ID, slot: 'shadow' }]
       );
       pipeline.dispose();
       lighting.dispose();
@@ -133,7 +175,10 @@ describe('the sun shadow in the pipeline', () => {
       const ultra = lighting.sun.shadow.shadowNode;
 
       expect(ultra).not.toBe(low);
-      expect(pipeline.describe().shadows).toMatchObject({ cascades: 4, filter: 'pcss' });
+      expect(pipeline.describe().shadows).toMatchObject({
+        cascades: 4,
+        filter: 'pcss'
+      });
       settings.applyToAll('classic');
       expect(pipeline.describe()).toEqual(before);
       expect(pipeline.ownedResources()).toEqual(resources);
@@ -220,11 +265,18 @@ describe('the sun shadow in the pipeline', () => {
   // T-454 attempt 2: the contact pass never draws from a material (nested in the scene pass it broke world_4).
   test('the contact pass has no updateBefore of its own and materials read a plain texture', () => {
     const { lighting, pipeline } = stage();
-    const node = new ContactShadowNode(texture(new DepthTexture(4, 4)), new PerspectiveCamera(), lighting.sun);
+    const node = new ContactShadowNode(
+      texture(new DepthTexture(4, 4)),
+      new PerspectiveCamera(),
+      lighting.sun
+    );
 
     expect(node.updateBeforeType).toBe(NodeUpdateType.NONE);
     expect(node.output.isTexture).toBe(true);
-    expect('updateBefore' in texture(node.output) && texture(node.output).updateBeforeType).toBe(NodeUpdateType.NONE);
+    expect(
+      'updateBefore' in texture(node.output) &&
+        texture(node.output).updateBeforeType
+    ).toBe(NodeUpdateType.NONE);
     node.dispose();
     pipeline.dispose();
     lighting.dispose();

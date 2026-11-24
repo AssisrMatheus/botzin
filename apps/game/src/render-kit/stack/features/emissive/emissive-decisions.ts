@@ -31,7 +31,12 @@ export type EmissiveDecision = Readonly<{
   /** The levels it emits at, when not every level above `classic` (owner answer 3). */
   levels?: readonly string[];
   /** A datablock light's values (projectile, explosion, item). */
-  light?: Readonly<Record<string, boolean | number | readonly number[] | readonly string[] | string>>;
+  light?: Readonly<
+    Record<
+      string,
+      boolean | number | readonly number[] | readonly string[] | string
+    >
+  >;
   note?: string;
 }>;
 
@@ -101,7 +106,9 @@ const BLOOM_PARTICLES = new Set(
   Object.entries(EMISSIVE_DECISIONS)
     .filter(
       ([id, decision]) =>
-        id.startsWith('particle:') && decision.emits && decision.consumers.includes('bloom')
+        id.startsWith('particle:') &&
+        decision.emits &&
+        decision.consumers.includes('bloom')
     )
     .map(([id]) => id.slice('particle:'.length).toLowerCase())
 );
@@ -111,7 +118,8 @@ const BLOOM_PARTICLES = new Set(
  * lava's red plumes; smoke, splash and bubble do not). An unknown name does not emit.
  */
 // spec: docs/modern-rendering/emissives.md#emissive-pass-as-built-t-463
-export const particleFeedsBloom = (name: string) => BLOOM_PARTICLES.has(name.toLowerCase());
+export const particleFeedsBloom = (name: string) =>
+  BLOOM_PARTICLES.has(name.toLowerCase());
 
 /**
  * How a particle datablock emits, the class its gain lever follows: a weapon effect's particle (`effect-particle:` rows,
@@ -123,8 +131,16 @@ export type EmissionClass = 'fire' | 'plume' | 'smoke' | 'trail';
 /** The effect particles' gain classes, by lower-case datablock name. */
 const EFFECT_PARTICLES = new Map(
   Object.entries(EMISSIVE_DECISIONS)
-    .filter(([id, decision]) => id.startsWith('effect-particle:') && decision.emits)
-    .map(([id, decision]) => [id.slice('effect-particle:'.length).toLowerCase(), decision.gainClass ?? 'fire'] as const)
+    .filter(
+      ([id, decision]) => id.startsWith('effect-particle:') && decision.emits
+    )
+    .map(
+      ([id, decision]) =>
+        [
+          id.slice('effect-particle:'.length).toLowerCase(),
+          decision.gainClass ?? 'fire'
+        ] as const
+    )
 );
 
 /** The emission class of the particle datablock `name`, or `undefined` when it does not emit (T-463). */
@@ -132,7 +148,10 @@ const EFFECT_PARTICLES = new Map(
 export const particleEmissionOf = (name: string): EmissionClass | undefined => {
   const key = name.toLowerCase();
 
-  return EFFECT_PARTICLES.get(key) ?? (BLOOM_PARTICLES.has(key) ? 'plume' : undefined);
+  return (
+    EFFECT_PARTICLES.get(key) ??
+    (BLOOM_PARTICLES.has(key) ? 'plume' : undefined)
+  );
 };
 
 /** An explosion's light (`explosion:<ExplosionData>` decision): the datablock's ramp, or a Modern flash. */
@@ -168,7 +187,8 @@ const PROJECTILE_LIGHTS = new Map<string, ProjectileLight>();
 for (const [id, decision] of Object.entries(EMISSIVE_DECISIONS)) {
   const light = decision.light;
 
-  if (!id.startsWith('projectile:') || light === undefined || !decision.emits) continue;
+  if (!id.startsWith('projectile:') || light === undefined || !decision.emits)
+    continue;
 
   const weapons = (light.weapons as readonly string[] | undefined) ?? [];
   const entry: ProjectileLight = {
@@ -182,11 +202,14 @@ for (const [id, decision] of Object.entries(EMISSIVE_DECISIONS)) {
 }
 
 /** Every weapon of the original's datablocks that fires a projectile, sorted (the sink's `weapon` lever, T-463). */
-export const WEAPONS_WITH_PROJECTILES: readonly string[] = [...PROJECTILE_LIGHTS.keys()].sort();
+export const WEAPONS_WITH_PROJECTILES: readonly string[] = [
+  ...PROJECTILE_LIGHTS.keys()
+].sort();
 
 /** The projectile light of `weapon` (every weapon of the original, T-463), or `undefined` for an unknown weapon. */
 // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
-export const projectileLightOf = (weapon: string) => PROJECTILE_LIGHTS.get(weapon);
+export const projectileLightOf = (weapon: string) =>
+  PROJECTILE_LIGHTS.get(weapon);
 
 /** The light of the explosion datablock `name` (every `ExplosionData`, T-463), or `undefined` when it has none. */
 // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463

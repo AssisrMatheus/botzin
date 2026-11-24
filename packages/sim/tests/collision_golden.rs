@@ -385,6 +385,8 @@ fn collision_replay() -> Check<()> {
                         pitch: angles[1],
                         fire: false,
                         jump,
+                        first_person: false,
+                        free_look: false,
                         equip_slot: None,
                     }],
                 };

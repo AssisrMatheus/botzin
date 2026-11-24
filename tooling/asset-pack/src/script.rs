@@ -29,6 +29,8 @@ pub struct Prop {
 pub struct Block {
     /// `datablock` or `new`.
     pub keyword: Keyword,
+    /// Index of the enclosing object in the same file, for nested GUI coordinates.
+    pub container: Option<usize>,
     /// The class (`PlayerData`, `TSStatic`).
     pub class: String,
     /// The name, empty for `new Sun() {`.
@@ -134,9 +136,11 @@ pub fn parse(file: &str, text: &str) -> Parsed {
                 .strip_prefix(prefix)
                 .and_then(|rest| parse_header(rest.trim_end_matches('{').trim()))
         {
+            let container = stack.last().copied();
             stack.push(parsed.blocks.len());
             parsed.blocks.push(Block {
                 keyword,
+                container,
                 class,
                 name,
                 parent,

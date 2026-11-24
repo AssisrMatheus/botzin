@@ -21,7 +21,8 @@ export const TYPOGRAPHY_ROLES = [
   'menu-value',
   'menu-value-lg',
   'motd',
-  'print'
+  'print',
+  'results-row'
 ] as const;
 
 /** A typography role name, such as `hud-label`. */

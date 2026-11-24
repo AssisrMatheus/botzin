@@ -59,5 +59,7 @@ export const lensLevers = defineLevers(
 
 /** The live lens values the lens nodes read each frame; the lever group writes into it (debug builds). */
 export const lensParams: {
-  -readonly [K in keyof typeof lensLevers.defaults]: (typeof lensLevers.defaults)[K];
+  -readonly [
+    K in keyof typeof lensLevers.defaults
+  ]: (typeof lensLevers.defaults)[K];
 } = { ...lensLevers.defaults };

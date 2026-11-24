@@ -123,6 +123,8 @@ fn play(content: &ContentPack, world: &TerrainWorld, seed: [u32; 2]) -> Check<Ru
                     fire: firing == Some(client.id),
                     jump: false,
                     // Nothing is mounted at spawn: the turn client presses tray key 1 (`EquipItem`) every turn.
+                    first_person: false,
+                    free_look: false,
                     equip_slot: (matches!(
                         state.turn.phase,
                         TurnPhase::Starting | TurnPhase::Active

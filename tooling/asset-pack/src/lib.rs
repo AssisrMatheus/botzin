@@ -24,6 +24,8 @@ pub mod interior_lighting;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ktx_pack;
 pub mod lighting;
+pub mod menu_layout;
+mod menu_text;
 pub mod outcome;
 pub mod paths;
 pub mod plan;
@@ -78,7 +80,7 @@ pub struct Layout {
     /// Extra weapon datablock roots to resolve besides [`DATABLOCKS`] (`DualCannon`, `SubFlakCannon`, ...).
     pub weapons: Vec<String>,
     /// When true, resolve only the MVP [`DATABLOCKS`] (plus any explicit [`Self::weapons`]), skipping automatic
-    /// registration of all `$ItemType::Weapon` and `$ItemType::Engineering` items from `base/main.cs`.
+    /// registration of bot, weapon and engineering items from `base/main.cs`.
     pub mvp_only: bool,
 }
 
@@ -149,6 +151,11 @@ pub struct Resolved {
 /// If a script, mission or asset directory cannot be read, or a root is not defined.
 pub fn resolve(layout: &Layout) -> Result<Resolved, PackError> {
     let scripts = Scripts::load(&layout.scripts)?;
+    resolve_scripts(layout, &scripts)
+}
+
+/// Resolve using the same script index the bundle producer used to discover its bot roots.
+pub(crate) fn resolve_scripts(layout: &Layout, scripts: &Scripts) -> Result<Resolved, PackError> {
     let mut walks = vec![(
         MISSION.0.to_owned(),
         scripts.walk_file(MISSION.1, MISSION.0)?.files,
@@ -174,11 +181,17 @@ pub fn resolve(layout: &Layout) -> Result<Resolved, PackError> {
             walks.push((name.to_owned(), scripts.walk_datablock(name)?.files));
         }
     }
-    if !layout.mvp_only {
-        for name in scripts.registered_weapons_and_engineering() {
-            if seen_roots.insert(name.to_ascii_lowercase()) {
-                walks.push((name.clone(), scripts.walk_datablock(&name)?.files));
-            }
+    for (name, directory) in scripts.registered_items() {
+        if layout.mvp_only && !layout.weapons.contains(&name) {
+            continue;
+        }
+        if seen_roots.insert(name.to_ascii_lowercase()) {
+            walks.push((name.clone(), scripts.walk_datablock(&name)?.files));
+        }
+        if let Some(dir) = directory {
+            let mut files = scripts.gesture_sounds(&name)?;
+            files.extend(scripts.lobby_file(&name, &dir, "GameLobbyObjView.setObject("));
+            walks.push((name, files));
         }
     }
     for name in &layout.weapons {
@@ -186,7 +199,7 @@ pub fn resolve(layout: &Layout) -> Result<Resolved, PackError> {
             walks.push((name.clone(), scripts.walk_datablock(name)?.files));
         }
     }
-    let plan = plan::build(&scripts, &layout.assets, &walks)?;
+    let plan = plan::build(scripts, &layout.assets, &walks)?;
     let statics = stems
         .iter()
         .map(|stem| {

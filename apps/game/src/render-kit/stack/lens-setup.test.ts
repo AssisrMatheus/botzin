@@ -2,7 +2,10 @@
 // builds nothing and keeps the original's camera; the Modern output follows the lighting model (ADR 0051); each lens
 // setting reaches its piece.
 // spec: docs/modern-rendering/lens-effects.md
-import { applyToAll, resolveSettings } from '@botzin/graphics-presets/resolve-settings';
+import {
+  applyToAll,
+  resolveSettings
+} from '@botzin/graphics-presets/resolve-settings';
 import { SettingsError } from '@botzin/graphics-presets/settings';
 import { describe, expect, test } from 'bun:test';
 
@@ -33,19 +36,22 @@ describe('the output and lens setup of a mix', () => {
 
   test('the Modern output follows the lighting model, not a setting (ADR 0051)', () => {
     expect(
-      lensSetupOf(paramsOf({ ...applyToAll('classic'), shadowQuality: 'low' })).output
+      lensSetupOf(paramsOf({ ...applyToAll('classic'), shadowQuality: 'low' }))
+        .output
     ).toBe('modern');
     // Modern fog with the baked lighting keeps the identity output.
     expect(
-      lensSetupOf(paramsOf({ ...applyToAll('classic'), volumetricsQuality: 'ultra' }))
-        .output
+      lensSetupOf(
+        paramsOf({ ...applyToAll('classic'), volumetricsQuality: 'ultra' })
+      ).output
     ).toBe('identity');
   });
 
   test('Depth effects levels: off at classic and low, gaussian at half, bokeh at half and full size', () => {
     /** The depth of field a Depth effects level builds. */
     const at = (level: string) =>
-      lensSetupOf(paramsOf({ ...applyToAll('classic'), depthEffects: level })).dof;
+      lensSetupOf(paramsOf({ ...applyToAll('classic'), depthEffects: level }))
+        .dof;
 
     expect(at('classic')).toBeNull();
     expect(at('low')).toBeNull();
@@ -65,8 +71,15 @@ describe('the output and lens setup of a mix', () => {
     });
     const lens = lensSetupOf(params);
 
-    expect(lens).toMatchObject({ aberration: true, distortion: true, motionBlur: 0.5 });
-    expect(cameraTasteOf(params)).toEqual({ horizontalFov: 100, shakeScale: 0.25 });
+    expect(lens).toMatchObject({
+      aberration: true,
+      distortion: true,
+      motionBlur: 0.5
+    });
+    expect(cameraTasteOf(params)).toEqual({
+      horizontalFov: 100,
+      shakeScale: 0.25
+    });
     // Motion blur above 0 asks the frame for MRT velocity (quality-tiers.md, "Shared inputs").
     expect(params['scenePass.velocity']).toBe(true);
     expect(sameLens(lens, CLASSIC_LENS)).toBe(false);
@@ -77,7 +90,9 @@ describe('the output and lens setup of a mix', () => {
     expect(
       lensSetupOf({ 'dof.kind': 'tilt', 'motionBlur.amount': 3 })
     ).toMatchObject({ dof: null, motionBlur: 1 });
-    expect(cameraTasteOf({ 'camera.horizontalFov': 200, 'camera.shakeScale': -1 })).toEqual({
+    expect(
+      cameraTasteOf({ 'camera.horizontalFov': 200, 'camera.shakeScale': -1 })
+    ).toEqual({
       horizontalFov: 110,
       shakeScale: 0
     });

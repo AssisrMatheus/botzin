@@ -104,6 +104,7 @@ describe('the map world’s frame pass', () => {
         /** Fake: hazeAt. */
         hazeAt: () => undefined
       },
+      geometryDetail: { scale: 1 },
       lighting: {
         /** Fake: applyTerrainLightmap. */
         applyTerrainLightmap: () => undefined,
@@ -152,5 +153,9 @@ describe('the map world’s frame pass', () => {
     expect(seen.followed).toEqual([clock]);
     // `dglProjectRadius(1, 1)`: the canvas height over `2 tan(fov / 2)`; a right-angle fov gives half the height.
     expect(seen.lodScales[0]).toBeCloseTo(360, 6);
+
+    stack.geometryDetail.scale = 1.5;
+    world.update(camera, clock, view);
+    expect(seen.lodScales[1]).toBeCloseTo(540, 6);
   });
 });

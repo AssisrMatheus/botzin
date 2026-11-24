@@ -1,4 +1,4 @@
-//! The input block: one tick's inputs as fixed little-endian records in module memory (ADR 0029, layout version 1).
+//! The input block: one tick's inputs as fixed little-endian records in module memory (ADR 0029, layout version 2).
 //!
 //! The shell writes records straight into the block of a session (`botzin_sim_inputs_ptr`) and calls
 //! `botzin_sim_step_inputs` or `botzin_net_step_inputs`; [`decode`] turns the first `count` records into
@@ -8,13 +8,13 @@
 //! peer that decodes the wire copy simulate the same input.
 //!
 //! Record layout (32 bytes): `clientId` u32 at 0, `equipSlot` u32 at 4 ([`NO_SLOT`] for none), flags u32 at 8
-//! ([`FLAG_FIRE`], [`FLAG_JUMP`]), then `axes[0..3]`, `yaw` and `pitch` as f32 at 12, 16, 20, 24 and 28.
+//! ([`FLAG_FIRE`], [`FLAG_JUMP`], [`FLAG_FIRST_PERSON`], [`FLAG_FREE_LOOK`]), then `axes[0..3]`, `yaw` and `pitch` as f32 at 12, 16, 20, 24 and 28.
 
 use botzin_game_schema::input::ClientInput;
 pub use botzin_input_codec::MAX_CLIENTS;
 
 /// The layout version `botzin_sim_inputs_layout` returns; a field added to [`ClientInput`] bumps it.
-pub const LAYOUT_VERSION: u32 = 1;
+pub const LAYOUT_VERSION: u32 = 2;
 /// Bytes of one record.
 pub const RECORD_BYTES: usize = 32;
 /// Bytes of a session's block: [`MAX_CLIENTS`] records.
@@ -25,6 +25,10 @@ pub const NO_SLOT: u32 = 0xFFFF_FFFF;
 pub const FLAG_FIRE: u32 = 1;
 /// Flag bit 1: jump held.
 pub const FLAG_JUMP: u32 = 2;
+/// The original move's first-person button.
+pub const FLAG_FIRST_PERSON: u32 = 4;
+/// The original move's free-look button.
+pub const FLAG_FREE_LOOK: u32 = 8;
 
 /// Why a block does not decode (every case is return code 6 at the export).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -77,7 +81,7 @@ fn record(mut rest: &[u8]) -> Result<ClientInput, InputBlockError> {
     let slot = word(&mut rest)?;
     let flags = word(&mut rest)?;
 
-    if flags & !(FLAG_FIRE | FLAG_JUMP) != 0 {
+    if flags & !(FLAG_FIRE | FLAG_JUMP | FLAG_FIRST_PERSON | FLAG_FREE_LOOK) != 0 {
         return Err(InputBlockError::Flags(flags));
     }
     let equip_slot = if slot == NO_SLOT {
@@ -97,6 +101,8 @@ fn record(mut rest: &[u8]) -> Result<ClientInput, InputBlockError> {
         pitch,
         fire: flags & FLAG_FIRE != 0,
         jump: flags & FLAG_JUMP != 0,
+        first_person: flags & FLAG_FIRST_PERSON != 0,
+        free_look: flags & FLAG_FREE_LOOK != 0,
         equip_slot,
     })
 }

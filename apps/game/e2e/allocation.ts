@@ -378,8 +378,14 @@ const measure = async (
   await browser.run(['open', `${url}?${query}`]);
   await waitFor(browser, READY, 'the match');
   if (settingsLevel !== undefined) {
-    await waitFor(browser, 'window.botzin?.graphics !== undefined', 'the graphics settings');
-    await browser.evaluate(`window.botzin.graphics.applyToAll('${settingsLevel}')`);
+    await waitFor(
+      browser,
+      'window.botzin?.graphics !== undefined',
+      'the graphics settings'
+    );
+    await browser.evaluate(
+      `window.botzin.graphics.applyToAll('${settingsLevel}')`
+    );
   }
 
   const cdp = await connectCdp(browser);

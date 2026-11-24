@@ -317,6 +317,8 @@ impl<'a> Replay<'a> {
                 pitch: mv.angles[1],
                 fire: false,
                 jump: mv.jump,
+                first_person: false,
+                free_look: false,
                 equip_slot: None,
             }],
         };

@@ -411,17 +411,6 @@ pub fn velocity_after_impulse(velocity: Vec3, impulse: Vec3, mass: f32) -> Vec3 
     [vx + ix / mass, vy + iy / mass, vz + iz / mass]
 }
 
-/// A drone shield the target has equipped (`script:base/server/player.cs:1255`).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Shield {
-    /// No shield.
-    None,
-    /// `ShieldDrone`: 2 less damage.
-    Drone,
-    /// `ShieldDroneG2`: 4 less damage.
-    DroneG2,
-}
-
 /// The modifiers `Armor::Damage` applies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Armour {
@@ -432,8 +421,9 @@ pub struct Armour {
     pub double_damage: bool,
     /// The target client's `HTMod` (`HT / 100`).
     pub target_ht_mod: f64,
-    /// The target's drone shield.
-    pub shield: Shield,
+    /// What the target's shield drone takes off the hit (`script:base/server/player.cs:1256-1266`), from its content
+    /// [`botzin_game_schema::content::DroneEffect::Shield`]; 0 when the target's client has none enabled.
+    pub shield: f64,
     /// The target is a decoy.
     pub decoy: bool,
 }
@@ -444,7 +434,7 @@ impl Armour {
         source_st_mod: Some(1.0),
         double_damage: false,
         target_ht_mod: 1.0,
-        shield: Shield::None,
+        shield: 0.0,
         decoy: false,
     };
 }
@@ -465,13 +455,8 @@ pub fn armour_step(damage: f64, target_dead: bool, armour: Armour) -> Option<f32
         amount *= st_mod;
     }
     amount /= armour.target_ht_mod;
-    let shield = match armour.shield {
-        Shield::None => 0.0,
-        Shield::Drone => 2.0,
-        Shield::DroneG2 => 4.0,
-    };
-    if shield > 0.0 {
-        amount = (amount - shield).max(0.0);
+    if armour.shield > 0.0 {
+        amount = (amount - armour.shield).max(0.0);
     }
     if armour.decoy {
         amount = 100.0;
@@ -613,9 +598,9 @@ pub fn reset(health: Health, max_damage: f32, invincible: bool) -> Health {
 /// Unit tests for the pure rules; the recorded-hit replay is in `tests/golden.rs`.
 mod tests {
     use super::{
-        Armour, DamageState, Explosion, Health, Shield, WorldBox, apply_damage, armour_step,
-        dist_scale, explosion_coverage, matrix_times_box, narrow, radius_damage, reset,
-        script_number, velocity_after_impulse,
+        Armour, DamageState, Explosion, Health, WorldBox, apply_damage, armour_step, dist_scale,
+        explosion_coverage, matrix_times_box, narrow, radius_damage, reset, script_number,
+        velocity_after_impulse,
     };
 
     /// A `Bot01Shape` box (`script:base/server/player.cs:757`).
@@ -767,10 +752,18 @@ mod tests {
             double_damage: true,
             source_st_mod: Some(1.1),
             target_ht_mod: 2.0,
-            shield: Shield::Drone,
+            shield: 2.0,
             ..Armour::NEUTRAL
         };
         assert_eq!(armour_step(10.0, false, boosted), Some(9.0));
+        // `%damage -= 4.0` then `if (%damage < 0.0) %damage = 0` (`player.cs:1264-1266`): a shield larger than the hit
+        // leaves 0, which `applyDamage` still receives.
+        let shielded = Armour {
+            shield: 4.0,
+            ..Armour::NEUTRAL
+        };
+        assert_eq!(armour_step(3.0, false, shielded), Some(0.0));
+        assert_eq!(armour_step(10.0, false, shielded), Some(6.0));
         let decoy = Armour {
             decoy: true,
             ..Armour::NEUTRAL

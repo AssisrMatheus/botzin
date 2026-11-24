@@ -22,6 +22,7 @@ export const createNetLink = ({
   onLeave,
   onMessage,
   onReliable,
+  slot,
   transport
 }: {
   readonly lagMs?: number;
@@ -42,6 +43,8 @@ export const createNetLink = ({
    * (chat, T-180). Never delayed by `lagMs`, which models the rollback frames only.
    */
   readonly onReliable?: (frame: Uint8Array) => void;
+  /** Slot assigned by the directory, if the room was discovered there. */
+  readonly slot?: 0 | 1;
   readonly transport: Transport;
 }) => {
   let opponent: string | undefined;
@@ -66,7 +69,7 @@ export const createNetLink = ({
 
     opponent = peer;
     lastReceivedAt = now();
-    onJoin({ clientId: transport.localId < peer ? 0 : 1, peer });
+    onJoin({ clientId: slot ?? (transport.localId < peer ? 0 : 1), peer });
   });
   const stopFrames = transport.onFrame((peer, channel, frame) => {
     if (peer !== opponent) {

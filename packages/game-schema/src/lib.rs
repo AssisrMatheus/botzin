@@ -8,6 +8,7 @@
 pub mod common;
 pub mod content;
 pub mod input;
+pub mod player_rig;
 pub mod rule_map;
 pub mod schema;
 pub mod snapshot;

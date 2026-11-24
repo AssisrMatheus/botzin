@@ -134,6 +134,73 @@ describe.skipIf(!available)('DTS reader on the original files', () => {
 
 const swampTree = join(assets, 'data/shapes/scene/tree.dts');
 
+const wall = join(assets, 'data/shapes/weapons/wall/wall.dts');
+const wallIfl = join(assets, 'data/shapes/weapons/wall/wall.ifl');
+
+// spec: docs/specs/game/engine/render-kit.md#materials
+test.skipIf(!existsSync(wall) || !existsSync(wallIfl))(
+  'the deployed EnergyWall embeds the IFL images on opaque unlit materials in file order',
+  async () => {
+    const result = await convertShape(wall, [], 'webp');
+    if (result instanceof Error) throw result;
+
+    const expected = readFileSync(wallIfl, 'utf8').trim().split(/\r?\n/u);
+    const validation = await validateBytes(result.bytes);
+    expect(validation.issues.numErrors).toBe(0);
+    const io = new NodeIO().registerExtensions([
+      EXTTextureWebP,
+      KHRMaterialsUnlit
+    ]);
+    const root = (await io.readBinary(result.bytes)).getRoot();
+    const materials = root.listMaterials();
+    const base = materials[0];
+
+    expect(expected).toHaveLength(11);
+    expect(
+      materials.map((frame) => frame.getBaseColorTexture()?.getName())
+    ).toEqual(expected);
+    expect(base?.getExtras()).toMatchObject({
+      dts: {
+        dtsFlags: 0x08000063,
+        ifl: 'wall.ifl',
+        iflIndex: 0,
+        iflOffTimes: expected.map((_, index) =>
+          Math.fround(Math.fround(1 / 30) * (index + 1))
+        )
+      }
+    });
+    for (const frame of materials) {
+      expect(frame.getExtension('KHR_materials_unlit')).toBeDefined();
+      expect(frame.getAlphaMode()).toBe('OPAQUE');
+      expect(frame.getBaseColorTextureInfo()?.getWrapS()).toBe(10497);
+      expect(frame.getBaseColorTextureInfo()?.getWrapT()).toBe(10497);
+    }
+    const visual = root
+      .listNodes()
+      .filter((node) => node.getExtras().role === 'visual');
+    expect(visual).toHaveLength(4);
+    expect(
+      visual.every((node) =>
+        node
+          .getMesh()
+          ?.listPrimitives()
+          .every((primitive) => primitive.getMaterial() === base)
+      )
+    ).toBe(true);
+    const ambient = root
+      .listAnimations()
+      .find((animation) => animation.getName() === 'ambient');
+    expect(ambient?.getExtras()).toMatchObject({
+      dts: {
+        cyclic: true,
+        duration: 0.3666676878929138,
+        iflNodes: [0],
+        toolBegin: 0
+      }
+    });
+  }
+);
+
 test.skipIf(!existsSync(swampTree))(
   'Swamp leaves write depth through a glTF alpha mask',
   async () => {

@@ -1,4 +1,4 @@
-// The input block of ADR 0029, layout version 1: one tick's inputs as fixed 32-byte little-endian records in the
+// The input block of ADR 0029, layout version 2: one tick's inputs as fixed 32-byte little-endian records in the
 // session's module-owned block (`botzin_sim_inputs_ptr`). The shell writes and never encodes: the module decodes the
 // records (`packages/sim/src/input_block.rs`, which holds the same layout) and rejects what `botzin-input-codec`
 // rejects. The wire between peers stays MessagePack and is written by the module (INV-STRUCTURE-005, INV-NET-004).
@@ -6,7 +6,7 @@ import type { ClientInput } from './tick-inputs.ts';
 
 import { INPUT_LAYOUT } from '../../../engine/versions/abi.ts';
 
-/** The layout version the module must report (`LAYOUT_VERSION` in `input_block.rs`), declared once for the ABI check. */
+/** The layout version used for current simulations (`LAYOUT_VERSION` in `input_block.rs`), declared once for the ABI check. */
 export const INPUT_LAYOUT_VERSION = INPUT_LAYOUT;
 
 /** Bytes of one record (`RECORD_BYTES` in `input_block.rs`). */
@@ -20,6 +20,10 @@ export const INPUT_FLAG_FIRE = 1;
 
 /** Flag bit 1: jump held. */
 export const INPUT_FLAG_JUMP = 2;
+/** First-person button in the original Move. */
+export const INPUT_FLAG_FIRST_PERSON = 4;
+/** Free-look button in the original Move. */
+export const INPUT_FLAG_FREE_LOOK = 8;
 
 /**
  * One tick's inputs. `image`, when present, holds the same inputs already as records in the block's layout
@@ -71,6 +75,14 @@ export const createInputImage = (clients: number) => {
       get fire() {
         return ((words[base + 2] ?? 0) & INPUT_FLAG_FIRE) !== 0;
       },
+      /** Whether first person is held. */
+      get firstPerson() {
+        return ((words[base + 2] ?? 0) & INPUT_FLAG_FIRST_PERSON) !== 0;
+      },
+      /** Whether free look is held. */
+      get freeLook() {
+        return ((words[base + 2] ?? 0) & INPUT_FLAG_FREE_LOOK) !== 0;
+      },
       /** Whether jump is held. */
       get jump() {
         return ((words[base + 2] ?? 0) & INPUT_FLAG_JUMP) !== 0;
@@ -111,7 +123,10 @@ export const writeInputs = (
     view.setUint32(at + 4, input.equipSlot ?? INPUT_NO_SLOT, true);
     view.setUint32(
       at + 8,
-      (input.fire ? INPUT_FLAG_FIRE : 0) | (input.jump ? INPUT_FLAG_JUMP : 0),
+      (input.fire ? INPUT_FLAG_FIRE : 0) |
+        (input.jump ? INPUT_FLAG_JUMP : 0) |
+        (input.firstPerson ? INPUT_FLAG_FIRST_PERSON : 0) |
+        (input.freeLook ? INPUT_FLAG_FREE_LOOK : 0),
       true
     );
     view.setFloat32(at + 12, input.axes[0], true);

@@ -80,6 +80,23 @@
   --color-game-trough-shadow-1: var(--game-color-trough-shadow-1);
   --color-game-trough-shadow-2: var(--game-color-trough-shadow-2);
   --color-game-trough-shadow-3: var(--game-color-trough-shadow-3);
+  --color-game-control-face: var(--game-color-control-face);
+  --color-game-control-ring: var(--game-color-control-ring);
+  --color-game-control-edge: var(--game-color-control-edge);
+  --color-game-control-corner: var(--game-color-control-corner);
+  --color-game-control-arrow: var(--game-color-control-arrow);
+  --color-game-control-mark: var(--game-color-control-mark);
+  --color-game-control-face-lobby: var(--game-color-control-face-lobby);
+  --color-game-control-edge-lobby: var(--game-color-control-edge-lobby);
+  --color-game-control-ring-lobby-low: var(--game-color-control-ring-lobby-low);
+  --color-game-control-corner-lobby: var(--game-color-control-corner-lobby);
+  --color-game-control-face-login: var(--game-color-control-face-login);
+  --color-game-control-ring-login: var(--game-color-control-ring-login);
+  --color-game-control-corner-login: var(--game-color-control-corner-login);
+  --color-game-control-face-active: var(--game-color-control-face-active);
+  --color-game-control-edge-active: var(--game-color-control-edge-active);
+  --color-game-control-corner-active: var(--game-color-control-corner-active);
+  --color-game-control-arrow-active: var(--game-color-control-arrow-active);
   --color-game-display-face: var(--game-color-display-face);
   --color-game-display-face-bright: var(--game-color-display-face-bright);
   --color-game-display-face-light: var(--game-color-display-face-light);
@@ -245,6 +262,8 @@
   --text-game-motd: var(--game-typo-motd-size);
   --font-game-print: var(--game-typo-print-family);
   --text-game-print: var(--game-typo-print-size);
+  --font-game-results-row: var(--game-typo-results-row-family);
+  --text-game-results-row: var(--game-typo-results-row-size);
 
   /* Shapes and elevation */
   --shadow-game-display-rings: var(--game-shadow-display-rings);
@@ -425,4 +444,13 @@
   font-style: var(--game-typo-print-style);
   line-height: var(--game-typo-print-leading);
   letter-spacing: var(--game-typo-print-tracking);
+}
+
+@utility typo-results-row {
+  font-family: var(--game-typo-results-row-family);
+  font-size: var(--game-typo-results-row-size);
+  font-weight: var(--game-typo-results-row-weight);
+  font-style: var(--game-typo-results-row-style);
+  line-height: var(--game-typo-results-row-leading);
+  letter-spacing: var(--game-typo-results-row-tracking);
 }

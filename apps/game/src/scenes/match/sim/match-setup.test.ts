@@ -1,0 +1,142 @@
+// spec: docs/specs/game/scenes/match.md#params
+import { contentKeys } from '@botzin/snapshot/snapshot';
+import { describe, expect, test } from 'bun:test';
+
+import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import { createFrameReader } from './frame-reader.ts';
+import { hotSeatSetup } from './match-setup.ts';
+import { loadSimWasm } from './sim-wasm.ts';
+
+/**
+ * One kit of the MVP content, named or not.
+ * @param team the kit's team
+ * @param name the room nickname, or absent
+ * @returns the roster entry
+ */
+const kit = (team: number, name?: string) => ({
+  botDef: 'Bot01Shape',
+  items: ['SingleCannon'],
+  team,
+  ...(name === undefined ? {} : { name })
+});
+
+/** The setup document's clients for a roster, with every other choice at its default. */
+const clientsOf = (roster?: Parameters<typeof hotSeatSetup>[8]) =>
+  hotSeatSetup(
+    'world_1',
+    [2, 3],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    roster
+  ).clients;
+
+describe('hotSeatSetup', () => {
+  test('a named roster gives each client its room nickname, in connection order', () => {
+    expect(
+      clientsOf([kit(1, 'Guest-54529e'), kit(2, 'Visitante-2cc232')]).map(
+        ({ id, isAdmin, name }) => ({ id, isAdmin, name })
+      )
+    ).toEqual([
+      { id: 0, isAdmin: true, name: 'Guest-54529e' },
+      { id: 1, isAdmin: false, name: 'Visitante-2cc232' }
+    ]);
+  });
+
+  test('an unnamed roster and the direct match send no name (the sim keeps Player, Player.1)', () => {
+    for (const clients of [clientsOf([kit(1), kit(2)]), clientsOf()])
+      for (const client of clients) expect(client).not.toHaveProperty('name');
+  });
+});
+
+// Built by `pnpm build` of `@botzin/sim` (`rust-gate build-wasm`); the app's `test` task depends on `^build`.
+const WASM = new URL(
+  '../../../../../../packages/sim/dist/botzin_sim.wasm',
+  import.meta.url
+);
+const CELLS = 256 * 256;
+// The synthetic terrain is at zero, so the spawns start at ground level too (as `tick-driver.test.ts`).
+const CONTENT = JSON.stringify({
+  ...content,
+  maps: {
+    ...content.maps,
+    world_1: {
+      ...content.maps.world_1,
+      spawns: content.maps.world_1.spawns.map((spawn) => ({
+        ...spawn,
+        position: [spawn.position[0], spawn.position[1], 0]
+      }))
+    }
+  }
+});
+
+/** A flat `.ter` v3 file: every height 0, one material (the same synthetic file as the Rust tests). */
+const flatTerrain = () => {
+  const bytes = new Uint8Array(1 + CELLS * 2 + CELLS + 11 + CELLS + 8);
+
+  bytes[0] = 3;
+  bytes.fill(0x80, 1 + CELLS * 2, 1 + CELLS * 3);
+  bytes.set([3, 114, 111, 99], 1 + CELLS * 3);
+  bytes.fill(255, 1 + CELLS * 3 + 11, 1 + CELLS * 4 + 11);
+
+  return bytes;
+};
+
+/**
+ * The score names and bot names the built sim reports at tick 0 for a roster.
+ * @param roster the room roster, or absent for the direct match
+ * @returns the player list names and the sorted bot names
+ */
+const namesInTheSim = async (roster?: Parameters<typeof hotSeatSetup>[8]) => {
+  const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
+  if (module instanceof Error) throw module;
+  const session = module.createSession({
+    content: CONTENT,
+    setup: JSON.stringify(
+      hotSeatSetup(
+        'world_1',
+        [2, 3],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        roster
+      )
+    ),
+    terrain: flatTerrain()
+  });
+  if (session instanceof Error) throw session;
+  try {
+    const snapshot = session.frame(
+      0,
+      createFrameReader(contentKeys(content)).read
+    );
+    if (snapshot instanceof Error) throw snapshot;
+    return {
+      bots: snapshot.entities.map((entity) => entity.name).sort(),
+      scores: snapshot.hud.clients.map((line) => line.name)
+    };
+  } finally {
+    session.free();
+  }
+};
+
+describe('the built simulation', () => {
+  test('plays a named roster under the room nicknames: score lines and nameplates', async () => {
+    expect(
+      await namesInTheSim([kit(1, 'Guest-54529e'), kit(2, 'Visitante-2cc232')])
+    ).toEqual({
+      bots: ['Guest-54529e (1)', 'Visitante-2cc232 (1)'],
+      scores: ['Guest-54529e', 'Visitante-2cc232']
+    });
+  });
+
+  test('keeps the offline names for a direct match', async () => {
+    expect((await namesInTheSim()).scores).toEqual(['Player', 'Player.1']);
+  });
+});

@@ -31,7 +31,7 @@ export const codex = (mode: string, event: PortableEvent) => {
       hookSpecificOutput: {
         hookEventName: 'SessionStart',
         additionalContext:
-          'For T3 Code delegation, follow AGENTS.md "T3 Code delegation" for live provider selection, model and effort.'
+          'For T3 Code delegation, follow AGENTS.md "T3 Code delegation" for live provider selection, model and effort. After classification, assess actual scope: prefer low/medium; high or higher only for highly complex tasks with a reason in the brief.'
       }
     };
   }
@@ -102,7 +102,7 @@ export const antigravity = (mode: string, raw: AntigravityEvent) => {
       hookSpecificOutput: {
         hookEventName: 'SessionStart',
         additionalContext:
-          'For T3 Code delegation, follow AGENTS.md "T3 Code delegation" for live provider selection, model and effort.'
+          'For T3 Code delegation, follow AGENTS.md "T3 Code delegation" for live provider selection, model and effort. After classification, assess actual scope: prefer low/medium; high or higher only for highly complex tasks with a reason in the brief.'
       }
     };
   }

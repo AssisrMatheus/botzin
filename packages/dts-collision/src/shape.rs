@@ -22,6 +22,8 @@
 //!   are the shape's default pose: a shape instance without threads takes `defaultRotations` and
 //!   `defaultTranslations` per node and multiplies each by its parent's (`ts/tsAnimate.cc:195`, `:211`).
 
+mod sequence;
+
 use crate::error::ShapeError;
 use crate::hull::{Plane, Primitive, build_planes, cast, triangles};
 use crate::math::{Affine, IDENTITY, Vec3, inverse, mul, mul_point, mul_vector, quat_matrix};
@@ -131,6 +133,10 @@ struct Tables {
     default_rotations: Vec<[i16; 4]>,
     /// Default translation per node.
     default_translations: Vec<Vec3>,
+    /// Packed sequence rotation keys, in node membership order.
+    rotations: Vec<[i16; 4]>,
+    /// Packed sequence translation keys, in node membership order.
+    translations: Vec<Vec3>,
     /// Visibility of each object (`ObjectState.vis`).
     object_vis: Vec<f32>,
     /// The details.
@@ -244,16 +250,20 @@ fn read_mesh(
 /// skin stores the counts but shares the actual arrays with its parent
 /// (original `dualcannon/weapon.dts`, T-011).
 fn skip_skin(streams: &mut Streams<'_>, shared: bool) -> Result<(), ShapeError> {
+    // Shared skins store only the four counts. Their arrays belong to the earlier parent
+    // and can exceed the bytes remaining here (e.g. bot10/player.dts).
+    if shared {
+        streams.skip_words(4)?;
+        return streams.guard();
+    }
     let vertices = count(streams)?;
-    if !shared {
+    {
         streams.skip_words(vertices.saturating_mul(6))?;
         streams.skip_bytes(vertices)?;
     }
     for stride in [16, 3, 1] {
         let entries = count(streams)?;
-        if !shared {
-            streams.skip_words(entries.saturating_mul(stride))?;
-        }
+        streams.skip_words(entries.saturating_mul(stride))?;
     }
     streams.guard()
 }
@@ -385,8 +395,8 @@ fn assemble(streams: &mut Streams<'_>, version: u32, image: bool) -> Result<Tabl
     streams.guard()?;
     let rotations = streams.shorts(counts.nodes.saturating_mul(4))?;
     let translations = streams.floats(counts.nodes.saturating_mul(3))?;
-    let _node_translations = streams.floats(counts.translations.saturating_mul(3))?;
-    let _node_rotations = streams.shorts(counts.rotations.saturating_mul(4))?;
+    let node_translations = streams.floats(counts.translations.saturating_mul(3))?;
+    let node_rotations = streams.shorts(counts.rotations.saturating_mul(4))?;
     streams.guard()?;
     let _uniform = streams.floats(counts.uniform_scales)?;
     let _aligned = streams.floats(counts.aligned_scales.saturating_mul(3))?;
@@ -426,6 +436,16 @@ fn assemble(streams: &mut Streams<'_>, version: u32, image: bool) -> Result<Tabl
         sub_shape_objects: first_objects.into_iter().zip(num_objects).collect(),
         default_rotations: chunks::<i16, 4>(&rotations),
         default_translations: chunks::<f32, 3>(&translations),
+        rotations: if image {
+            chunks(&node_rotations)
+        } else {
+            Vec::new()
+        },
+        translations: if image {
+            chunks(&node_translations)
+        } else {
+            Vec::new()
+        },
         object_vis: chunks::<i32, 3>(&state_words)
             .into_iter()
             .map(|state| f32::from_bits(state[0].cast_unsigned()))
@@ -607,8 +627,7 @@ fn build_hull(tables: &Tables, detail: &Detail, slot: usize) -> Result<Hull, Sha
 }
 
 /// Reads the default-pose and mesh tables from the DTS memory buffer.
-fn read_tables(bytes: &[u8], image: bool) -> Result<Tables, ShapeError> {
-    let mut reader = Cursor::new(bytes);
+fn read_tables(reader: &mut Cursor<'_>, image: bool) -> Result<Tables, ShapeError> {
     let version = reader.u32()? & 0xff;
 
     if !(22..=24).contains(&version) {
@@ -645,39 +664,55 @@ fn rotate_image_point(rotation: [i16; 4], point: [f64; 3], inverse: bool) -> [f6
     ]
 }
 
+/// Position and forward column of an image muzzle in attachment coordinates.
+#[derive(Clone, Copy, Debug)]
+pub struct ImageSocket {
+    /// Translation of the muzzle node.
+    pub point: [f64; 3],
+    /// Positive local Y axis of the muzzle node.
+    pub forward: [f64; 3],
+}
+
+impl ImageSocket {
+    /// Image transform used when the shape has no muzzle node (bin:0x4d1fe0).
+    const ORIGIN: Self = Self {
+        point: [0.0; 3],
+        forward: [0.0, 1.0, 0.0],
+    };
+}
+
 /// Composes the image node hierarchy; preload inverts the leaf-to-root product of
 /// mount transforms, while the muzzle uses the ordinary root-to-leaf product.
 fn image_chain(
-    tables: &Tables,
+    parents: &[i32],
+    rotations: &[[i16; 4]],
+    translations: &[Vec3],
     mut node: Option<usize>,
-    mut point: [f64; 3],
+    mut socket: ImageSocket,
     inverse: bool,
-) -> Result<[f64; 3], ShapeError> {
+) -> Result<ImageSocket, ShapeError> {
     while let Some(index) = node {
         let bad = ShapeError::Structure("image node outside hierarchy");
-        let rotation = *tables.default_rotations.get(index).ok_or(bad)?;
-        let translation = tables
-            .default_translations
-            .get(index)
-            .ok_or(bad)?
-            .map(f64::from);
+        let rotation = *rotations.get(index).ok_or(bad)?;
+        let translation = translations.get(index).ok_or(bad)?.map(f64::from);
+        socket.forward = rotate_image_point(rotation, socket.forward, inverse);
         if inverse {
-            let [x, y, z] = point;
-            point = rotate_image_point(
+            let [x, y, z] = socket.point;
+            socket.point = rotate_image_point(
                 rotation,
                 [x - translation[0], y - translation[1], z - translation[2]],
                 true,
             );
         } else {
-            let [x, y, z] = rotate_image_point(rotation, point, false);
-            point = [x + translation[0], y + translation[1], z + translation[2]];
+            let [x, y, z] = rotate_image_point(rotation, socket.point, false);
+            socket.point = [x + translation[0], y + translation[1], z + translation[2]];
         }
-        node = usize::try_from(*tables.node_parents.get(index).ok_or(bad)?).ok();
+        node = usize::try_from(*parents.get(index).ok_or(bad)?).ok();
         if node.is_some_and(|p| p >= index) {
             return Err(ShapeError::Structure("node parent comes after the node"));
         }
     }
-    Ok(point)
+    Ok(socket)
 }
 
 /// The mounted image's default-pose muzzle position in mount space. The engine falls
@@ -689,7 +724,23 @@ fn image_chain(
 ///
 /// Returns the shape reader error for invalid data.
 pub fn image_muzzle_point(bytes: &[u8]) -> Result<[f64; 3], ShapeError> {
-    let tables = read_tables(bytes, true)?;
+    Ok(image_state_muzzles(bytes, [None])?[0].point)
+}
+
+/// Muzzle at the end of each successive image state, in mount space. An unbound state
+/// retains the previous image sequence. Botzin creates the server thread at bin:0x4d583d
+/// and advances and animates it before testing transitions at bin:0x4d530c..0x4d5319.
+/// The mount correction always uses the default pose captured at preload.
+///
+/// # Errors
+///
+/// Returns an error for malformed DTS data or unsupported scale or blend tracks.
+pub fn image_state_muzzles<const N: usize>(
+    bytes: &[u8],
+    states: [Option<&str>; N],
+) -> Result<[ImageSocket; N], ShapeError> {
+    let mut reader = Cursor::new(bytes);
+    let tables = read_tables(&mut reader, true)?;
     let named = |wanted: &str| {
         tables.node_names.iter().position(|id| {
             usize::try_from(*id)
@@ -698,8 +749,33 @@ pub fn image_muzzle_point(bytes: &[u8]) -> Result<[f64; 3], ShapeError> {
                 .is_some_and(|name| name.eq_ignore_ascii_case(wanted))
         })
     };
-    let muzzle = image_chain(&tables, named("muzzlePoint"), [0.0; 3], false)?;
-    image_chain(&tables, named("mountPoint"), muzzle, true)
+    let muzzle = named("muzzlePoint");
+    let mount = named("mountPoint");
+    let mut rotations = tables.default_rotations.clone();
+    let mut translations = tables.default_translations.clone();
+    let mut points = [ImageSocket::ORIGIN; N];
+    for (sequence, point) in states.into_iter().zip(&mut points) {
+        if let Some(name) = sequence {
+            sequence::apply_end(reader, &tables, name, &mut rotations, &mut translations)?;
+        }
+        let posed = image_chain(
+            &tables.node_parents,
+            &rotations,
+            &translations,
+            muzzle,
+            ImageSocket::ORIGIN,
+            false,
+        )?;
+        *point = image_chain(
+            &tables.node_parents,
+            &tables.default_rotations,
+            &tables.default_translations,
+            mount,
+            posed,
+            true,
+        )?;
+    }
+    Ok(points)
 }
 
 impl CollisionShape {
@@ -722,7 +798,7 @@ impl CollisionShape {
     /// [`ShapeError`] for a truncated or inconsistent file, a version outside 22 to 24, or a mesh this reader
     /// does not parse.
     pub fn parse(bytes: &[u8]) -> Result<Self, ShapeError> {
-        let tables = read_tables(bytes, false)?;
+        let tables = read_tables(&mut Cursor::new(bytes), false)?;
         let mut hulls = Vec::new();
 
         for slot in 1..=MAX_COLLISION_SHAPES {
@@ -891,4 +967,50 @@ impl Hull {
             normal: mul_vector(node, normal),
         })
     }
+}
+
+/// A DTS node in file order with its unmodified local bind pose.
+pub struct ShapeNode {
+    /// Case-insensitive DSQ binding name.
+    pub name: String,
+    /// Earlier node in the hierarchy, or no parent.
+    pub parent: Option<usize>,
+    /// Compressed local orientation in Torque's quaternion convention.
+    pub rotation: [i16; 4],
+    /// Local translation.
+    pub translation: Vec3,
+}
+
+/// Reads the DTS hierarchy used for mounting a shape image (T-486).
+///
+/// # Errors
+///
+/// Returns a shape reader error for incomplete tables or invalid node references.
+pub fn shape_nodes(bytes: &[u8]) -> Result<Vec<ShapeNode>, ShapeError> {
+    let tables = read_tables(&mut Cursor::new(bytes), true)?;
+    let bad = ShapeError::Structure("invalid shape node hierarchy");
+    tables
+        .node_names
+        .into_iter()
+        .zip(tables.node_parents)
+        .zip(tables.default_rotations)
+        .zip(tables.default_translations)
+        .enumerate()
+        .map(|(index, (((name, parent), rotation), translation))| {
+            let name = usize::try_from(name)
+                .ok()
+                .and_then(|i| tables.names.get(i))
+                .ok_or(bad)?;
+            let parent = usize::try_from(parent).ok();
+            if parent.is_some_and(|p| p >= index) {
+                return Err(bad);
+            }
+            Ok(ShapeNode {
+                name: name.clone(),
+                parent,
+                rotation,
+                translation,
+            })
+        })
+        .collect()
 }

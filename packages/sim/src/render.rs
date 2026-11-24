@@ -56,6 +56,22 @@ fn projectile_pose(projectile: &ProjectileState) -> Pose {
     }
 }
 
+/// The first visible flight segment begins at the simulation's launch point. Later segments join consecutive ticks.
+fn projectile_segment(previous: &[ProjectileState], current: &ProjectileState) -> (Pose, Pose) {
+    let curr = projectile_pose(current);
+    let prev = previous
+        .iter()
+        .find(|shell| shell.id == current.id)
+        .map_or_else(
+            || Pose {
+                position: current.launch_position.unwrap_or(curr.position),
+                ..curr
+            },
+            projectile_pose,
+        );
+    (prev, curr)
+}
+
 /// The opacity of a respawn fade-in (`1` once it is over), from the bot's `fadeUntilMs`.
 #[expect(
     clippy::cast_precision_loss,
@@ -82,6 +98,15 @@ fn health(content: &ContentPack, bot: &BotState) -> (f32, f32) {
             (def.max_damage - bot.damage).clamp(0.0, def.max_damage),
             def.max_damage,
         )
+    })
+}
+
+/// Translates the server's stable action selection to the index in this player's shape constructor.
+fn sequence_index(content: &ContentPack, bot: &BotState, sequence: Option<u16>) -> Option<u16> {
+    let sequence = sequence?;
+    let rig = content.player_rig(&bot.def_id);
+    rig.map_or(Some(sequence), |rig| {
+        rig.clip(sequence).map(|clip| clip.index)
     })
 }
 
@@ -114,7 +139,7 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             health: remaining,
             max_health: max,
             name: current.name.clone(),
-            body_sequence: body.0,
+            body_sequence: sequence_index(view.content, current, body.0),
             body_position: body.1,
             body_time_scale: body.2,
             body_blend: body.3,
@@ -126,19 +151,13 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             candidate.exploded_at_ms.is_none() && candidate.spawned_at_ms <= now_ms
         })
     {
-        let before = view
-            .prev
-            .projectiles
-            .iter()
-            .find(|candidate| candidate.id == current.id)
-            .unwrap_or(current);
-
+        let (prev, curr) = projectile_segment(&view.prev.projectiles, current);
         out.push(EntityView {
             id: current.id,
             kind: EntityKind::Projectile,
             def_id: current.weapon_id.clone(),
-            prev: projectile_pose(before),
-            curr: projectile_pose(current),
+            prev,
+            curr,
             corrected: false,
             life: Life::Alive,
             opacity: 1.0,

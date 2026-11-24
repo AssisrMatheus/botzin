@@ -40,12 +40,11 @@ export const MATCH_SEAM_KEYS: readonly string[] = [
   'screenOf',
   'shadowAtlas',
   'shadowLevers',
-  'simDebug',
   'snapshot',
   'statics',
   'strike',
   'trajectoryAid',
-  'windArrowPose',
+  'windArrowPose'
 ];
 
 /** The keys of `window.botzin.net`, sorted. */

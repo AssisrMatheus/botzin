@@ -50,6 +50,8 @@ fn step(rig: &mut Rig, content: &ContentPack, axes: [f32; 3], jump: bool) {
             pitch: 0.0,
             fire: false,
             jump,
+            first_person: false,
+            free_look: false,
             equip_slot: None,
         }],
     };

@@ -70,6 +70,18 @@ describe('live registry', () => {
     expect(registry.counts().intervals).toBe(0);
   });
 
+  test('bare window listener calls share the window receiver with explicit calls', () => {
+    const host = fakeHost();
+    const registry = installLiveRegistry(host);
+    undo = registry.uninstall;
+    const prototype = host.EventTarget.prototype;
+    prototype.addEventListener.call(undefined, 'beforeunload', nothing);
+    prototype.addEventListener.call(host, 'beforeunload', nothing);
+    expect(registry.counts().listeners).toBe(1);
+    prototype.removeEventListener.call(undefined, 'beforeunload', nothing);
+    expect(registry.counts().listeners).toBe(0);
+  });
+
   test('a listener with once or a signal is not tracked, and uninstall restores the originals', () => {
     const host = fakeHost();
     const before = host.setTimeout;

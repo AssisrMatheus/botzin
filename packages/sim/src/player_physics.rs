@@ -91,11 +91,28 @@ fn find_contact(
 fn look(params: &Params, body: &mut Body, input: Move) {
     let wrap = |angle: f32| if PI < angle { angle - TWO_PI } else { angle };
 
+    let [yaw, elevation] = body.eye_angles.unwrap_or([0.0, body.pitch]);
+    if input.free_look {
+        // DefaultShape.maxFreelookAngle = 3 (base/server/player.cs:596); all playable bots inherit it.
+        body.eye_angles = Some([
+            clamp(yaw - wrap(input.yaw), -3.0, 3.0),
+            clamp(
+                elevation - wrap(input.pitch),
+                params.armor.min_look_angle,
+                params.armor.max_look_angle,
+            ),
+        ]);
+        return;
+    }
     body.pitch = clamp(
         body.pitch - wrap(input.pitch),
         params.armor.min_look_angle,
         params.armor.max_look_angle,
     );
+    let next_yaw = yaw * 0.5;
+    let next_elevation = store(f64::midpoint(f64::from(body.pitch), f64::from(elevation)));
+    body.eye_angles = (next_yaw != 0.0 || next_elevation.to_bits() != body.pitch.to_bits())
+        .then_some([next_yaw, next_elevation]);
     body.yaw -= wrap(input.yaw);
     while body.yaw < 0.0 {
         body.yaw += TWO_PI;

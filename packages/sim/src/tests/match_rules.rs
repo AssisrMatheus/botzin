@@ -1001,6 +1001,8 @@ fn drive_every_client(
         pitch: if held { 0.01 } else { 0.0 },
         fire: false,
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: None,
     };
 

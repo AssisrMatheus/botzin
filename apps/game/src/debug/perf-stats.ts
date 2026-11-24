@@ -132,10 +132,16 @@ export type PassSummary = Readonly<{
 export const passesOf = (
   frames: readonly (readonly PassSample[])[]
 ): PassSummary[] => {
-  const names = new Map<string, { calls: number; cpu: number[]; gpu: number[] }>();
+  const names = new Map<
+    string,
+    { calls: number; cpu: number[]; gpu: number[] }
+  >();
 
   for (const frame of frames) {
-    const perFrame = new Map<string, { calls: number; cpu: number; gpu: number }>();
+    const perFrame = new Map<
+      string,
+      { calls: number; cpu: number; gpu: number }
+    >();
 
     for (const call of frame) {
       const entry = perFrame.get(call.name) ?? { calls: 0, cpu: 0, gpu: 0 };

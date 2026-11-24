@@ -82,6 +82,8 @@ mod native {
                     pitch: 0.0,
                     fire: mine && clock % 40 < 10,
                     jump: false,
+                    first_person: false,
+                    free_look: false,
                     equip_slot: None,
                 };
                 let outcome = peer.step(&env, now, sample)?;

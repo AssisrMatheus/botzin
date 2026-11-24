@@ -21,12 +21,12 @@ cycles return to their baseline, and the handoff's known issues are decided.
 
 - [x] Classic suite and default e2e run; milestone failures fixed (material audit, all-classic allocation sites)
 - [x] All-highest match on world_1, iceland (rain), swamp (lightning): loads, shot, projectile glow, explosion light,
-  0 console problems; motion vectors on a moving bot, no ghost trail under TRAA
+      0 console problems; motion vectors on a moving bot, no ghost trail under TRAA
 - [x] Allocation profile of the all-highest canvas path, cheap sites fixed, residue reported
 - [x] Restart memory: restarts and three settings cycles return every owned counter on world_1, swamp and iceland
-  (part 2)
+      (part 2)
 - [x] Known issues: GI rebake budget (ADR 0056), `STATIC_SUN_SHADOW_BUILT` (recorded, not flipped), sky precompile
-  (gone), sky rebake entry 7 with a blend (part 2)
+      (gone), sky rebake entry 7 with a blend (part 2)
 
 ## Notes / evidence
 
@@ -66,18 +66,18 @@ material with every bar mesh. Found with the harness's `probe` mode (shader capt
 
 ### Allocation, all-highest, real clock (`--settings ultra`, keys `87c0af41-5a8ef84fbccccda2` before, `87c0af41-05528bed6e949737` after)
 
-| Port site (B/frame) | before | after |
-| --- | --- | --- |
-| `fog-volume.ts` `setFlashes` (tuple spread into `Vector4.set`) | 1707 | 0 |
-| `sun-shadows.ts` `applyCascades` + `updateBefore` (refit every frame: TRAA jitter moved projection elements 8, 9) | 2846 | 0 |
-| `hud-velocity.ts` `withoutScreenAnchored` (Set and Map iteration) | 271 | 0 |
-| `depth-pyramid.ts` `updateBefore` (`for...of`) | 182 | 0 |
-| `volumetrics.ts` `readFlashes` (closure per frame) | 139 | 0 |
-| `particles.ts` `frame` (closure doubles fixed; `performance.now()` and uniform stores remain) | 478 | 480 |
-| local-lights `pool.ts` `selectLights` + `emit` (closures per call: a refactor, not cheap) | 542 | 581 |
-| Clouds (`clouds.ts`, `clouds-volume.ts`, `clouds-math.ts`, `modern-sky.ts`; not in scope) | 450 | 429 |
-| Liquids (`liquid-compute.ts`, `liquids.ts`, `liquid-params.ts` `hexColour`; not in scope) | 216 | 191 |
-| **Port-own leaves, total** | **7861** | **2611** |
+| Port site (B/frame)                                                                                               | before   | after    |
+| ----------------------------------------------------------------------------------------------------------------- | -------- | -------- |
+| `fog-volume.ts` `setFlashes` (tuple spread into `Vector4.set`)                                                    | 1707     | 0        |
+| `sun-shadows.ts` `applyCascades` + `updateBefore` (refit every frame: TRAA jitter moved projection elements 8, 9) | 2846     | 0        |
+| `hud-velocity.ts` `withoutScreenAnchored` (Set and Map iteration)                                                 | 271      | 0        |
+| `depth-pyramid.ts` `updateBefore` (`for...of`)                                                                    | 182      | 0        |
+| `volumetrics.ts` `readFlashes` (closure per frame)                                                                | 139      | 0        |
+| `particles.ts` `frame` (closure doubles fixed; `performance.now()` and uniform stores remain)                     | 478      | 480      |
+| local-lights `pool.ts` `selectLights` + `emit` (closures per call: a refactor, not cheap)                         | 542      | 581      |
+| Clouds (`clouds.ts`, `clouds-volume.ts`, `clouds-math.ts`, `modern-sky.ts`; not in scope)                         | 450      | 429      |
+| Liquids (`liquid-compute.ts`, `liquids.ts`, `liquid-params.ts` `hexColour`; not in scope)                         | 216      | 191      |
+| **Port-own leaves, total**                                                                                        | **7861** | **2611** |
 
 Page total about 528 KB/frame (37 MB/s): three.js r187's per-`render()` and per-`compute()` work (`painterSortStable`,
 `customCacheKey`, `getForCompute`), unchanged and not port code. Texture filtering and particles' 60-frame sweeps no
@@ -118,7 +118,7 @@ storage buffers 1 to 32 (90 MB, mostly the above), textures 56 to 74.
 
 - **Final runs on the finished tree** (real GPU `nvidia/ampere`, muted, port 4371 for the match harness):
   Classic `PASS Classic summary: 10/10` (key `87c0af41-db2ab9dd6d82dd52`); default e2e 234 ok, 1 FAIL `[dev] camera:
-  port-ref.png` (environment: missing `work/t-08x` folders), allocation gate PASS (key `87c0af41-43ec04987dd7f2fb`);
+port-ref.png` (environment: missing `work/t-08x` folders), allocation gate PASS (key `87c0af41-43ec04987dd7f2fb`);
   `modern-match` shots 13/13 and motion 3/3 (same key; motion: behind the bot 0.08 % of pixels > 24 LSB, p99 10, control
   4.7 %); memory 8/15 (restarts PASS, 0 console problems, cycles FAIL on Liquids, Clouds and the GTAO/SSAO switch).
 - Unit: `bun test src` 2540 pass, 2 errors (`work/t-183/botzin.patch.exe` absent, exempt), 1 fail
@@ -153,17 +153,18 @@ Tree `modern/fix-a` from `ec97b6e4` (the look agent's final work merged; the wri
     `for...in` and keyed reads; the hemisphere intensity store), fixed.
   - The memory mode now settles on the gated counters (swamp's lightning moves render objects and uniform groups).
 
-  | world_1 (owned counters) | all-classic, first start | all-highest, restart 1 | restart 3 | after cycle 3 | all-classic after cycle 1 | after cycle 3 |
-  | --- | --- | --- | --- | --- | --- | --- |
-  | geometries | 49 | 95 | 95 | 95 | 69 | 69 |
-  | textures (MB) | 56 (137.0) | 144 (884.3) | 144 (884.3) | 144 (884.3) | 68 (137.5) | 68 (137.5) |
-  | render targets | 14 | 55 | 55 | 55 | 14 | 14 |
-  | storage buffers (MB) | 1 (0.15) | 102 (118.6) | 102 (118.6) | 102 (118.6) | 22 (2.3) | 22 (2.3) |
-  | live listeners, scene children | 15, 19 | 15, 49 | 15, 49 | 15, 49 | 15, 19 | 15, 19 |
+  | world_1 (owned counters)       | all-classic, first start | all-highest, restart 1 | restart 3   | after cycle 3 | all-classic after cycle 1 | after cycle 3 |
+  | ------------------------------ | ------------------------ | ---------------------- | ----------- | ------------- | ------------------------- | ------------- |
+  | geometries                     | 49                       | 95                     | 95          | 95            | 69                        | 69            |
+  | textures (MB)                  | 56 (137.0)               | 144 (884.3)            | 144 (884.3) | 144 (884.3)   | 68 (137.5)                | 68 (137.5)    |
+  | render targets                 | 14                       | 55                     | 55          | 55            | 14                        | 14            |
+  | storage buffers (MB)           | 1 (0.15)                 | 102 (118.6)            | 102 (118.6) | 102 (118.6)   | 22 (2.3)                  | 22 (2.3)      |
+  | live listeners, scene children | 15, 19                   | 15, 49                 | 15, 49      | 15, 49        | 15, 19                    | 15, 19        |
 
   The first start differs from every later all-classic reading by first use only: the effects' 22 storage buffers exist
   from the start (`effects.storageBuffers` 22 throughout) and get GPU memory at their first draw; the HUD radar and wind
   targets likewise.
+
 - **Item 2 (part 1's blocked part), sky rebake: FIXED.** Rebake entry 7 (`sky-cube`, `ambient.ts`): the materials read a
   shown copy of the sky SH that the entry crosses to the clouds' live projection over `rebake.blendMs`; its kernels
   compile when built. Oracle `--mode skyblend` (the world_1 sink, `sky.elevationOffset` +20): 55 and 53 frames over 604
@@ -176,7 +177,7 @@ Tree `modern/fix-a` from `ec97b6e4` (the look agent's final work merged; the wri
   `--mixes` and in `--settings`. The shots check judges the glow against the frame before the shot (swamp's darker
   look peaked at luma 181).
 - **Final runs:** Classic `10/10` (key `ec97b6e4-12c48aefe9ddb558`); default e2e: allocation gate PASS, only `[dev] camera:
-  port-ref.png` fails (environment: no `work/t-08x` folders here), key `ec97b6e4-b171cb2d68cdffe3`; `modern-match`
+port-ref.png` fails (environment: no `work/t-08x` folders here), key `ec97b6e4-b171cb2d68cdffe3`; `modern-match`
   shots 13/13 (`ec97b6e4-3c86b1717ac4d396`), motion 3/3 and skyblend 2/2 (`ec97b6e4-1313d52125a3d3b4`; behind the bot
   0.00 % off by > 24 LSB, blend 53 frames over 602 ms); `e2e/modern.ts` on the four sinks at `low`, `medium` and `ultra`
   with the shadow guard, 28/28, 0 console errors, `low` within 5 % of its 30 fps cap (`ec97b6e4-3c86b1717ac4d396`,

@@ -174,7 +174,10 @@ export const createLightShafts = (
               .mul(
                 beamMedium.mul(
                   float(1).sub(
-                    t.sub(beamReach.mul(0.7)).div(beamReach.mul(0.3)).clamp(0, 1)
+                    t
+                      .sub(beamReach.mul(0.7))
+                      .div(beamReach.mul(0.3))
+                      .clamp(0, 1)
                   )
                 )
               )

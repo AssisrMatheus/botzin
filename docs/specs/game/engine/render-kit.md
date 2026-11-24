@@ -66,6 +66,8 @@ target: pipeline })` (`render-kit/stack/graphics-settings.ts`): it starts with e
 
 The GPU cache shares a source by its file's content hash (T-401). The scene template derives the detail header from its
 own URL and selects its own visual detail nodes after cloning, so aliases cannot change one another's detail choice.
+Terrain, statics and shape views read the scene's
+[Geometry detail scale](../../../modern-rendering/quality-tiers.md#geometry-detail) when selecting levels.
 
 ## Views and drivers
 
@@ -128,6 +130,17 @@ a part on the customisation bot. The scene owns that hierarchy; there is no gene
   material clones.
 - The shape templates follow this: the cached source keeps the loader's materials and is never edited, and each
   scene's template owns its converted copy (T-390).
+- A DTS image file list (IFL) keeps its original slot's render flags. The converted GLB exposes the first frame as
+  the drawable material and places the remaining frame materials immediately after it. The slot's `extras.dts`
+  records its IFL index and cumulative frame ends. The shape cache owns all the frame textures, and the scene
+  template owns their node materials. An instance's `ambient` thread selects the shared material for the current
+  texture frame independently of the other instances.
+- The placed EnergyWall uses `wall.dts` (`script:base/server/weapons/wallpistol.cs:85-88,209`). Its original
+  `StaticShapeData::onAdd` starts `ambient` (`script:base/server/fxdata.cs:2432-2437`), which references IFL slot 0.
+  `wall.ifl:1-11` lists eleven frames, one 30 Hz IFL unit each. DTS v24 material slot 0 at file offset `0x1db2`
+  has flags `0x08000063`
+  (IFL, self illumination, never environment-map, horizontal and vertical wrap). It draws opaque and writes
+  depth in both Classic and Modern.
 
 ## Where it lives
 

@@ -13,3 +13,4 @@ Contracts for the shell's shared DOM UI packages (T-403). The review rules that 
 | [`storybook.md`](storybook.md)         | `@botzin/storybook`: Storybook for the components, CSF Next stories, globals, the manifest for agents, story snapshots                                |
 | [`testing.md`](testing.md)             | `@botzin/ui-testing`: the shared Bun test setup, colocated rendering and server-rendering tests, tween time, stories as Bun tests, coverage guard     |
 | [`hud.md`](hud.md)                     | The match HUD's eleven elements in `@botzin/ui`, their containers in the game, the HUD events, the Classic layer and the parity plan                  |
+| [Classic menus](classic-menu.md)       | Layout of the original menu controls in the DOM                                                                                                       |

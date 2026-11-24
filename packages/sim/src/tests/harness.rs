@@ -125,6 +125,8 @@ impl Sim {
                     pitch: 0.0,
                     fire: firing.contains(&client.id),
                     jump: false,
+                    first_person: false,
+                    free_look: false,
                     equip_slot: None,
                 })
                 .collect(),

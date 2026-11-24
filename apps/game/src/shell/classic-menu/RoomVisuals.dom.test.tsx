@@ -1,0 +1,328 @@
+// spec: docs/specs/ui/classic-menu.md#control-layout
+import { loadClassicMenuWasm } from '@botzin/classic-menu/classic-menu-wasm';
+import { flush, render } from '@botzin/ui-testing/render';
+import { afterEach, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { createSignal } from 'solid-js';
+
+import type {
+  RoomListing,
+  RoomSnapshot
+} from '../../classic-network/client.ts';
+import type { MenuControl } from './layout.ts';
+import type { MenuData } from './model.ts';
+
+import { setLocale } from '../../../__generated__/paraglide/runtime.js';
+import {
+  itemName,
+  menuValue,
+  missionDescription,
+  missionName
+} from './menu-values.ts';
+import {
+  CreateRoomSandboxToggle,
+  missionBannerUrl,
+  renderRoomVisual,
+  RoomModeFlag
+} from './RoomVisuals.tsx';
+import { ServerCard } from './ServerCard.tsx';
+
+afterEach(() => {
+  void setLocale('en', { reload: false });
+});
+
+/** Minimal declared control passed through the room visual bindings. */
+const control = (name: string, type = 'GuiControl'): MenuControl => ({
+  fields: {},
+  height: 42,
+  id: name,
+  left: 0,
+  line: 1,
+  name,
+  parent: null,
+  top: 0,
+  type,
+  visible: true,
+  width: 163
+});
+
+/** Loads the compiled classic-menu WASM module and constructs a minimal MenuData fixture. */
+const loadFixture = async (lang: 'br' | 'en'): Promise<MenuData> => {
+  const module = await loadClassicMenuWasm(
+    readFileSync(
+      new URL(
+        '../../../../../packages/classic-menu/dist/botzin_classic_menu.wasm',
+        import.meta.url
+      )
+    )
+  );
+  if (!('ok' in module)) throw module;
+  return {
+    artRoot: `/__dev/menu-art/${lang}`,
+    layouts: {},
+    module,
+    text: { creditslist: [], helplist: [], items: {} }
+  };
+};
+
+test('menu-values resolves localized mission names, tooltips, bot names, and lobby numbers', async () => {
+  const en = await loadFixture('en');
+  const br = await loadFixture('br');
+  const menu = en.module.createMenu();
+  try {
+    const snap = menu.snapshot();
+    expect(menuValue(control('PlayerPoints'), snap, en, null, 'Host', 47)).toBe(
+      '47'
+    );
+    expect(missionName(en, 'world_1')).toBe('Brave River');
+    expect(missionName(br, 'world_1')).toBe('Rio Bravo');
+    expect(missionName(en, 'Islands')).toBe('Archipelago');
+    expect(missionName(br, 'Islands')).toBe('Arquipélago');
+    expect(missionDescription(en, 'world_5')).toBe(
+      'No biological life form can survive in this world.'
+    );
+    expect(missionDescription(br, 'world_5')).toBe(
+      'Nenhuma forma de vida biológica pode habitar este mundo.'
+    );
+    expect(itemName(en, 'Bot01Shape')).toBe('G1 BABYBOY');
+    expect(
+      menuValue(control('GameLobbyMissionName'), snap, en, null, 'Host')
+    ).toBe('Brave River');
+    expect(
+      menuValue(control('GameLobbyMissionName'), snap, br, null, 'Host')
+    ).toBe('Rio Bravo');
+    expect(menuValue(control('GameLobbyBotName'), snap, en, null, 'Host')).toBe(
+      'G1 BABYBOY'
+    );
+    expect(
+      menuValue(control('GameLobbyBotzNumber'), snap, en, null, 'Host')
+    ).toBe('X1');
+    expect(
+      menuValue(control('GameLobbyTurnTime'), snap, en, null, 'Host')
+    ).toBe('15');
+    expect(missionBannerUrl('/__dev/menu-art/en', 'world_1')).toBe(
+      '/__dev/menu-missions/world_1.png'
+    );
+  } finally {
+    menu.dispose();
+  }
+});
+
+test('renderRoomVisual renders mission banner, team roster cards with ready badge, and bot preview', async () => {
+  const data = await loadFixture('en');
+  const menu = data.module.createMenu();
+  const snapshot = menu.snapshot();
+  /** Supplies the fixed menu snapshot for this room fixture. */
+  const state = () => snapshot;
+  const [room, setRoom] = createSignal<null | RoomSnapshot>({
+    host: true,
+    id: 'room-1',
+    matchUrl: null,
+    messages: [],
+    mode: 'normal',
+    name: 'BOTZIN SERVER',
+    phase: 'room',
+    players: [
+      {
+        botDef: 'Bot01Shape',
+        items: ['AssaultRifle'],
+        nickname: 'tester',
+        ready: false,
+        team: 1
+      },
+      {
+        botDef: 'Bot02Shape',
+        items: ['AssaultRifle'],
+        nickname: 'guest',
+        ready: true,
+        team: 2
+      }
+    ],
+    settings: {
+      bots: 1,
+      channel: 1,
+      map: 'world_1',
+      turnSeconds: 15,
+      wind: true
+    }
+  });
+  const props = { data, room, state };
+  const view = render(() => (
+    <div>
+      {renderRoomVisual(control('GameLobbyMissionPic', 'GuiBitmapCtrl'), props)}
+      {renderRoomVisual(control('GameLobbyTeam0Group'), props)}
+      {renderRoomVisual(control('GameLobbyTeam1Group'), props)}
+      {renderRoomVisual(control('GameLobbyObjView', 'GuiObjectView'), props)}
+      {renderRoomVisual(control('ObjView', 'GuiObjectView'), props)}
+    </div>
+  ));
+  try {
+    expect(renderRoomVisual(control('OtherControl'), props)).toBeUndefined();
+
+    const mission = view.container.querySelector<HTMLImageElement>(
+      'img.classic-room-mission'
+    );
+    expect(mission?.getAttribute('src')).toBe(
+      '/__dev/menu-missions/world_1.png'
+    );
+    expect(mission?.getAttribute('alt')).toBe('Brave River');
+    expect(mission?.getAttribute('title')).toBe(
+      'Marksmanship is essential here'
+    );
+
+    const players = view.container.querySelectorAll('.classic-room-player');
+    expect(players.length).toBe(2);
+    expect(
+      players[0]?.querySelector('.classic-room-player-bg')?.getAttribute('src')
+    ).toBe('/__dev/menu-art/en/lobby/tv01_n.png');
+    expect(players[0]?.querySelector('.classic-room-name')?.textContent).toBe(
+      '@ tester'
+    );
+    expect(players[0]?.querySelector('.classic-room-ready')).toBeNull();
+    expect(
+      players[1]?.querySelector('.classic-room-player-bg')?.getAttribute('src')
+    ).toBe('/__dev/menu-art/en/lobby/tb01_n.png');
+    expect(players[1]?.querySelector('.classic-room-name')?.textContent).toBe(
+      'guest'
+    );
+    expect(
+      players[1]?.querySelector('.classic-room-ready')?.getAttribute('src')
+    ).toBe('/__dev/menu-art/en/lobby/ready.png');
+
+    const bot = view.container.querySelector<HTMLImageElement>(
+      'img.classic-room-bot-image'
+    );
+    expect(bot?.getAttribute('src')).toBe(
+      '/__dev/menu-art/en/inventory/17_big.png'
+    );
+    expect(bot?.getAttribute('alt')).toBe('G1 BABYBOY');
+    const previews = view.container.querySelectorAll<HTMLCanvasElement>(
+      '.classic-room-bot-canvas'
+    );
+    expect(previews.length).toBe(2);
+    expect([...previews].map((canvas) => canvas.style.visibility)).toEqual([
+      'hidden',
+      'hidden'
+    ]);
+
+    setRoom((previous) =>
+      previous
+        ? {
+            ...previous,
+            players: previous.players.map((p, i) =>
+              i === 0 ? { ...p, ready: true } : p
+            )
+          }
+        : previous
+    );
+    flush();
+    expect(
+      view.container
+        .querySelectorAll('.classic-room-player')[0]
+        ?.querySelector('.classic-room-ready')
+        ?.getAttribute('src')
+    ).toBe('/__dev/menu-art/en/lobby/ready.png');
+  } finally {
+    view.unmount();
+    menu.dispose();
+  }
+});
+
+test('sandbox creation toggle, listing card flag and lobby badge render localized EN and PT-BR controls', async () => {
+  const en = await loadFixture('en');
+  const br = await loadFixture('br');
+  const baseListing: RoomListing = {
+    channel: 1,
+    count: 1,
+    id: 'room-sandbox',
+    locked: false,
+    mode: 'normal',
+    name: 'Test Room',
+    settings: {
+      bots: 1,
+      channel: 1,
+      map: 'world_1',
+      turnSeconds: 15,
+      wind: true
+    }
+  };
+
+  for (const [locale, data, expectedModeLabel] of [
+    ['en', en, 'Sandbox mode'],
+    ['pt-BR', br, 'Modo sandbox']
+  ] as const) {
+    void setLocale(locale, { reload: false });
+    const [checked, setChecked] = createSignal(false);
+    let latestChecked = false;
+    const view = render(() => (
+      <div>
+        <div data-testid="toggle">
+          <CreateRoomSandboxToggle
+            checked={checked()}
+            disabled={false}
+            onChange={(value) => {
+              latestChecked = value;
+              setChecked(value);
+            }}
+          />
+        </div>
+        <div data-testid="normal-card">
+          <ServerCard data={data} listing={baseListing} />
+        </div>
+        <div data-testid="sandbox-card">
+          <ServerCard
+            data={data}
+            listing={{ ...baseListing, mode: 'sandbox' }}
+          />
+        </div>
+        <div data-testid="normal-lobby">
+          <RoomModeFlag mode="normal" />
+        </div>
+        <div data-testid="sandbox-lobby">
+          <RoomModeFlag mode="sandbox" />
+        </div>
+      </div>
+    ));
+    try {
+      const input = view.container.querySelector<HTMLElement>(
+        '[data-testid="toggle"] [role="checkbox"]'
+      );
+      expect(input?.closest('label')?.textContent).toBe(expectedModeLabel);
+      expect(input?.getAttribute('aria-checked')).toBe('false');
+      expect(
+        view.container.querySelector('[data-testid="toggle"] img')
+      ).toBeNull();
+
+      if (!input) throw new Error('Missing sandbox checkbox');
+      input.click();
+      flush();
+      expect(latestChecked).toBe(true);
+      expect(input.getAttribute('aria-checked')).toBe('true');
+
+      expect(
+        view.container.querySelector(
+          '[data-testid="normal-card"] [data-room-mode="sandbox"]'
+        )
+      ).toBeNull();
+      const cardFlag = view.container.querySelector(
+        '[data-testid="sandbox-card"] span[data-room-mode="sandbox"]'
+      );
+      expect(cardFlag?.textContent).toBe('Sandbox');
+      expect(cardFlag?.getAttribute('title')).toBe(expectedModeLabel);
+      expect(cardFlag?.getAttribute('aria-label')).toBe(expectedModeLabel);
+
+      expect(
+        view.container.querySelector(
+          '[data-testid="normal-lobby"] [data-room-mode="sandbox"]'
+        )
+      ).toBeNull();
+      const lobbyFlag = view.container.querySelector(
+        '[data-testid="sandbox-lobby"] [data-room-mode="sandbox"]'
+      );
+      expect(lobbyFlag?.textContent).toBe(expectedModeLabel);
+      expect(lobbyFlag?.getAttribute('role')).toBe('status');
+    } finally {
+      view.unmount();
+    }
+  }
+});

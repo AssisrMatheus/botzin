@@ -520,10 +520,9 @@ before the top bar) and `MatchHud.lagging` (absent today) would show it. No orig
 
 `GuiCrossHairHud(CrossHair)` at `384 284`, `32 32`, `center`/`center` (stays at 400,300), `visible 0`, bitmap `weapons/<strlwr className>_ch.png` set by `updateInv` for the mounted weapon (`playGui.cs:62-67,87`;
 authored default `grenadelauncher_ch`), `damageRect 50 4`, `damageOffset 0 32`, frame `1 0.6 0 1`, fill `0 1 0 1` (`playGui.gui:131-148`). Visible when `$pref::TrajectoryMode` is 0 or 1 (`default.bind.cs:332-360`, `T` cycles, 0 at start `defaults.cs:21`).
-The class has the stock field list and layout (`bin:0x4e41ba`, `+0xac`, `+0xbc`, `+0xcc`); its `onRender` is **stock `HYPOTHESIS`**: it draws only when the control object is a Player or Vehicle and `isFirstPerson()` (`guiCrossHairHud.cc`),
-and the original is third person at start (`$firstPerson = 0`, `default.bind.cs:4,302`), which is why `work/t-175/a800-turn.png` shows nothing at 400,300 with `CrossHair.visible = 1`. The bar draws under a named shape hit by the camera ray: frame 50 wide at
-`centre - 25`, `y = 300 + 32`; fill `trunc(49 x share)` (1 becomes 2). Port: `hud-overlays.ts` (`crosshairShown`, `crosshairBitmap`, `crosshairBar`), drawn by `PureClassicHud` from the optional `MatchHud.crosshair`
-(first person, mode, target health), which the match layer does not feed yet (`work/t-176/followup.md`); the original has no frame of it, so there is no frame comparison. Bitmaps and `lagIcon.png` are copied to `work/converted/client/ui/hud/` and allow-listed in `astro.config.mjs`.
+The native renderer checks the control object type and requires the client camera position to equal zero before it draws the bitmap (`bin:0x4e44cf..0x4e4523`). The initial third-person view (`default.bind.cs:4,302`) therefore has no crosshair. Unequipping does not set a new bitmap (`playGui.cs:87`).
+The target-health ray has its own enable byte (`+0xdc`), cleared by the constructor (`bin:0x4e4424`) and checked after the bitmap draw (`bin:0x4e4528`). The authored HUD leaves this feature off.
+The match HUD resolves the mounted item's lowercased class name against the weapons atlas. The original ships 19 crosshair bitmaps, including `rocktelauncher_ch.png`. The script requests `rocketlauncher_ch` for Rocket Launcher, and the install also lacks matching bitmaps for Light Rocket Launcher and Nova Gun. With a null texture handle the native bitmap control draws its profile border (`bin:0x538d41..0x538d76`). The default profile sets black as its border colour (`defaultProfiles.cs:14`).
 
 ### The bot HUD of a waiting player (`HideInv`)
 

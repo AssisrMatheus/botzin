@@ -138,6 +138,29 @@ describe('detail level of a shape (T-108)', () => {
     }
   });
 
+  // spec: docs/modern-rendering/quality-tiers.md#geometry-detail
+  test('a live detail scale holds the finer shape level farther from the camera', () => {
+    const bot = modelOf(BOT_SIZES);
+    const geometryDetail = { scale: 1 };
+    const detail = createShapeDetail(
+      bot.model,
+      SHAPE_FACTS.bot01,
+      geometryDetail
+    );
+    const camera = cameraAt(8);
+
+    detail.lod.update(camera);
+    expect(shown(bot.meshes)).toBeGreaterThan(0);
+
+    geometryDetail.scale = 1.5;
+    detail.lod.update(camera);
+    expect(shown(bot.meshes)).toBe(0);
+
+    geometryDetail.scale = 1;
+    detail.lod.update(camera);
+    expect(shown(bot.meshes)).toBeGreaterThan(0);
+  });
+
   test('a mounted image is sized at its owner, not at its own position', () => {
     const holder = new Group();
     const mount = new Object3D();
@@ -217,7 +240,15 @@ describe('shape facts (T-108)', () => {
     const files = {
       assaultrifle: 'weapons/assaultrifle/weapon.dts',
       bot01: 'player/bot01/player.dts',
+      bot02: 'player/bot02/player.dts',
+      bot04: 'player/bot04/player.dts',
+      bot05: 'player/bot05/player.dts',
+      bot06: 'player/bot06/player.dts',
+      bot10: 'player/bot10/player.dts',
+      bot11: 'player/bot11/player.dts',
+      bot12: 'player/bot12/player.dts',
       botg2_01: 'player/botg2_01/player.dts',
+      botg2_02: 'player/botg2_02/player.dts',
       decoyproducer: 'weapons/decoyproducer/weapon.dts',
       dualcannon: 'weapons/dualcannon/weapon.dts',
       dualcannon_g2: 'weapons/dualcannon_g2/weapon.dts',

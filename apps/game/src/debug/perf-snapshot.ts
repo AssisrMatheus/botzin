@@ -70,7 +70,11 @@ const resolvedFrames = (inspector: unknown, limit: number) => {
 
   const resolved: InspectorFrame[] = [];
 
-  for (let index = frames.length - 1; index >= 0 && resolved.length < limit; index -= 1) {
+  for (
+    let index = frames.length - 1;
+    index >= 0 && resolved.length < limit;
+    index -= 1
+  ) {
     const frame = frames[index] as InspectorFrame | undefined;
 
     if (

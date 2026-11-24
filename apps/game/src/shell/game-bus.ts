@@ -6,6 +6,7 @@ import type { TrayView, TurnPhase } from '@botzin/snapshot/types';
 import { stepUserScale } from '@botzin/ui-behaviours/scale';
 
 import type { Prints } from './hud/center-print.ts';
+import type { SandboxEvent } from './sandbox-events.ts';
 
 import { matchSame } from './hud-same.ts';
 import { hudScale } from './hud-scale.ts';
@@ -59,7 +60,9 @@ export type GameAction =
  */
 export type GameEvent =
   | HudEvent
+  | SandboxEvent
   | { readonly lap: number; readonly type: 'object/lap' }
+  | { readonly type: 'match/leave-round' }
   | { readonly type: 'scene/reset' };
 
 /** Everything the HUD and the renderer share. Plain data, replaced (never mutated) on every change. */

@@ -9,4 +9,7 @@ export const FRAME_LAYOUT = 2;
 
 /** The input block layout version the shell writes. */
 // spec: docs/specs/release/versions.md#the-abi-check
-export const INPUT_LAYOUT = 1;
+export const INPUT_LAYOUT = 2;
+
+/** The shell can also write the original 32-byte block with its two view bits clear (ADR 0029). */
+export const WRITABLE_INPUT_LAYOUTS = Object.freeze([1, INPUT_LAYOUT]);

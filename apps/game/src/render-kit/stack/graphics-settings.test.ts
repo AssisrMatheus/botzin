@@ -206,6 +206,7 @@ describe('the graphics lever group and console commands', () => {
 describe('the output and lens settings (T-457)', () => {
   test('they reach the lens after the frame, write the camera taste, and a refused lens puts everything back', () => {
     const order: string[] = [];
+    const geometryDetail = { scale: 1.5 };
     let refuse = false;
     const target = {
       /** Records the switch. */
@@ -219,6 +220,10 @@ describe('the output and lens settings (T-457)', () => {
         order.push('frame');
 
         return undefined;
+      },
+      /** Records the active geometry detail scale, including rollback. */
+      setGeometryDetail: (scale: number) => {
+        geometryDetail.scale = scale;
       },
       /** Records the lens; refuses it on demand. */
       setLens: (lens: unknown) => {
@@ -234,25 +239,31 @@ describe('the output and lens settings (T-457)', () => {
       settings.setMany({
         cameraFov: 100,
         cameraShake: 0.5,
-        depthEffects: 'high'
+        depthEffects: 'high',
+        geometryDetail: 'ultra'
       })
     ).toEqual([]);
     expect(order.slice(0, 2)).toEqual(['features', 'frame']);
     expect(order[2]).toContain('"kind":"bokeh"');
     expect(cameraTaste).toEqual({ horizontalFov: 100, shakeScale: 0.5 });
     expect(settings.lens().dof).toEqual({ kind: 'bokeh', scale: 0.5 });
+    expect(geometryDetail.scale).toBe(2);
 
     refuse = true;
     order.length = 0;
-    expect(settings.set('cameraFov', 70)).toBeInstanceOf(Error);
+    expect(
+      settings.setMany({ cameraFov: 70, geometryDetail: 1 })
+    ).toBeInstanceOf(Error);
     // The frame and the features go back to the kept choice; the camera keeps its applied value.
     expect(order.slice(-2)).toEqual(['frame', 'features']);
     expect(cameraTaste.horizontalFov).toBe(100);
     expect(settings.get('cameraFov')).toBe(100);
+    expect(geometryDetail.scale).toBe(2);
 
     refuse = false;
     expect(settings.applyToAll('classic')).toEqual([]);
     expect(cameraTaste).toEqual({ horizontalFov: 90, shakeScale: 1 });
+    expect(geometryDetail.scale).toBe(1.5);
   });
 });
 

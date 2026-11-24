@@ -1,3 +1,4 @@
+export { FitLabel, type FitLabelProps } from './FitLabel.tsx';
 // spec: docs/specs/ui/components.md#glyph-text
 export {
   glyphLayout,

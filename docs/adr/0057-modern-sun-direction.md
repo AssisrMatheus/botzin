@@ -25,13 +25,13 @@ the cascades, the static sun shadow, the sky ambient and probes (they read `sun.
 liquids' glint, the volumetrics and god rays, the clouds' light (the Modern sky anchors its colours at the Modern sun,
 `world.ts` sky host), the Classic sun flare and the projected shadows (`liveSunDirection`). Rows written in round 4:
 
-| Map | Mission (azimuth, elevation) | Modern | Why |
-| --- | --- | --- | --- |
-| world_1 | 240, 25 | 120, 40 | lights the sink's slope; the bones' and skull's shadows fall across the view |
-| swamp | 180, 170 (= 0, 10) | 0, 28 | the moon stays ahead over the water (its glint and the storm's low light); the bot's shadow reads |
-| world_4 | 120, 19 | 120, 35 | the mission's bearing raised; the island's casters shadow the rock, the lava side stays in low warm light |
-| iceland | 20, 15 | -70, 40 | lights the slope and lays the bot's shadow across it |
-| metalworld_2 | 59, 45 | the mission's | already readable (guard 0.27) |
+| Map          | Mission (azimuth, elevation) | Modern        | Why                                                                                                       |
+| ------------ | ---------------------------- | ------------- | --------------------------------------------------------------------------------------------------------- |
+| world_1      | 240, 25                      | 120, 40       | lights the sink's slope; the bones' and skull's shadows fall across the view                              |
+| swamp        | 180, 170 (= 0, 10)           | 0, 28         | the moon stays ahead over the water (its glint and the storm's low light); the bot's shadow reads         |
+| world_4      | 120, 19                      | 120, 35       | the mission's bearing raised; the island's casters shadow the rock, the lava side stays in low warm light |
+| iceland      | 20, 15                       | -70, 40       | lights the slope and lays the bot's shadow across it                                                      |
+| metalworld_2 | 59, 45                       | the mission's | already readable (guard 0.27)                                                                             |
 
 Colour stays the mission's sun colour through the look's gain and saturation (no atmosphere re-tint for the raised sun).
 

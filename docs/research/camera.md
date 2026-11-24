@@ -44,9 +44,22 @@ read as references, no code copied). No Proton launch was made for this task; ev
 ## Free look (`z`)
 
 `toggleFreeLook(%val)` sets `$mvFreeLook` while `z` is held (`script:base/client/default.bind.cs:231 "function toggleFreeLook"`, bound at `:591 "z"`). The move's `freeLook` byte alone selects the head branch (table above).
-The head turns, the body and the aim stay, and the head returns by half each tick on release. This **corrects** `controls.md`, which said free look is "view only": the original turns the head in the
-engine (`updateMove`), and the port does it in the camera rig (`CameraRig.route`: no yaw or pitch reaches the sim while `z` is held). The head state is presentation (nothing in the sim reads `+0x83c` or `+0x840`:
-free look changes neither the body's heading nor the aim `+0x834`, so it never reaches a muzzle). `HYPOTHESIS`: nothing else reads them.
+The weapon pitch and body heading hold while the head turns. On release the head returns halfway each move.
+The first-person corrected muzzle ray uses both head angles through the player's eye transform
+(`bin:0x4d4670`, `bin:0x4aafa0`). Rust tracks these angles in rollback state.
+
+- `ShapeBase::getMuzzleVector` first calls the player's muzzle transform. A human controlling connection with camera
+  position zero and an image with `correctMuzzleVector` takes the eye-ray correction (`bin:0x4d5520..0x4d559e`).
+  RocketLauncher and LightRocketLauncher set this flag. NovaGun clears it (their weapon image datablocks).
+- `Player::getMuzzleTransform` disables self collision and casts from the mounted image origin to its retraction node,
+  falling back to its muzzle node (`bin:0x4a5e30..0x4a5f24`, `bin:0x4d20bf..0x4d20ec`). The 27 equipped shapes have no
+  retraction node. A hit retracts the muzzle to that contact. Actions below 9 use body heading and weapon pitch with
+  this translation. Higher indices retain the node orientation (`bin:0x4a5f25..0x4a5fa1`).
+- `getCorrectedAim` casts 500 units from the animated Eye along its forward axis, with self collision disabled and mask
+  0xffffffff (`bin:0x4d4670..0x4d47ca`). A miss uses the endpoint. When the squared eye-to-contact distance is greater
+  than 0.04 and below 36, the target moves to six units from the eye on that ray. When the squared muzzle-to-target
+  distance is greater than 0.04, the result is its normalized direction. Otherwise the muzzle's original forward
+  direction survives (`bin:0x4d47ec..0x4d492e`). FoV is absent from this computation.
 
 ## Orbit camera (projectile and focus)
 

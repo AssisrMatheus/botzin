@@ -95,6 +95,9 @@ pub struct MatchState {
     /// hashed, so the state and its hash are the ported rules' own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scenario_wind: Option<WindHold>,
+    /// Sandbox client selected on subsequent turns. Ordinary matches omit this field from their state hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_turn_client: Option<u8>,
 }
 
 /// A scenario's wind (T-164): not a rule of the original. From turn `from_turn` on (`0`: from the match start) the wind
@@ -314,7 +317,7 @@ pub struct ClientState {
     pub name_base: String,
     /// Selected bot, a key in `ContentPack.bots`.
     pub bot_def: String,
-    /// Enabled items equipped at spawn, keys in `ContentPack.weapons`.
+    /// Enabled items, keys in `ContentPack.weapons` (equipped at spawn) or `ContentPack.drones` (passive).
     pub items: Vec<String>,
     /// Score.
     pub score: i32,
@@ -342,6 +345,10 @@ pub struct ClientState {
 /// One bot entity.
 #[derive(Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the original player and controller flags vary independently in rollback state"
+)]
 pub struct BotState {
     /// Entity id.
     pub id: u32,
@@ -378,6 +385,13 @@ pub struct BotState {
     pub yaw: f32,
     /// Aim elevation, radians.
     pub pitch: f32,
+    /// Relative head heading and absolute head elevation in simulation signs (Player+0x83c/+0x840).
+    /// Omitted at rest when the head follows the weapon exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eye_angles: Option<[f32; 2]>,
+    /// Camera position is zero for the controlled player's first-person Move (bin:0x4cd906).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_person: bool,
     /// Movement disabled (`disableMove`, from `lockPlayers`).
     pub move_locked: bool,
     /// Mounted weapon, a key in `ContentPack.weapons`, or `null`.
@@ -554,11 +568,18 @@ pub struct InventoryEntry {
 /// A weapon image's state machine and charge.
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the moving, trigger, charging and held animation flags vary independently"
+)]
 pub struct ImageState {
     /// Current state.
     pub state: ImageStateName,
     /// Deadline of the state's timeout, if it has one.
     pub timeout_at_ms: Option<SimMs>,
+    /// The held image clip ended at a distinct reload socket (bin:0x4d530c..0x4d5314).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_reload_socket: bool,
     /// Current power, `0..=1`.
     pub power: f32,
     /// Power copied when the shot fires (`getImageLastPower`).
@@ -655,6 +676,9 @@ pub struct ProjectileState {
     pub owner_bot: u32,
     /// Position.
     pub position: Vec3,
+    /// Initial position for the first interpolated render frame. Simulation and replay hashes do not read it.
+    #[serde(skip)]
+    pub launch_position: Option<Vec3>,
     /// Velocity.
     pub velocity: Vec3,
     /// Launch time. A projectile of a volley whose time has not come yet is pending and does not move.
@@ -745,7 +769,8 @@ state_clone!(MatchState {
         winner_team,
         wind,
         next_entity_id,
-        scenario_wind
+        scenario_wind,
+        loop_turn_client
     ],
     clone: [
         content_version,
@@ -801,6 +826,8 @@ state_clone!(BotState {
         velocity,
         yaw,
         pitch,
+        eye_angles,
+        first_person,
         move_locked,
         image,
         last_impulse_client,
@@ -840,6 +867,7 @@ state_clone!(ProjectileState {
         position,
         velocity,
         spawned_at_ms,
+        launch_position,
         pending_inheritance,
         guided_velocity,
         counter,

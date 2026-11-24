@@ -17,9 +17,14 @@ export type StillSnapshot = Readonly<{
    * Draws these entities on top of tick 0's (the sink's held projectile, T-463); `[]` restores it. Made once per change,
    * like the wind override.
    */
-  setExtraEntities: (entities: readonly RenderSnapshot['entities'][number][]) => void;
+  setExtraEntities: (
+    entities: readonly RenderSnapshot['entities'][number][]
+  ) => void;
   /** Draws `direction` (a unit vector, Torque axes) at `speed` instead of the snapshot's wind; `undefined` restores it. */
-  setWind: (direction: readonly [number, number, number] | undefined, speed: number) => void;
+  setWind: (
+    direction: readonly [number, number, number] | undefined,
+    speed: number
+  ) => void;
 }>;
 
 /** The tick driver's factory, as the sim loop takes it. */
@@ -36,7 +41,12 @@ export const stillDriverOf = (
   let base: Error | RenderSnapshot | undefined;
   let drawn: Error | RenderSnapshot | undefined;
   let extra: readonly RenderSnapshot['entities'][number][] = [];
-  let wind: undefined | { readonly direction: readonly [number, number, number]; readonly speed: number };
+  let wind:
+    | undefined
+    | {
+        readonly direction: readonly [number, number, number];
+        readonly speed: number;
+      };
 
   /** The drawn snapshot: tick 0 with the wind override and the extra entities. */
   const redraw = () => {
@@ -49,12 +59,19 @@ export const stillDriverOf = (
             ...base,
             hud: {
               ...base.hud,
-              windDirection: [wind.direction[0], wind.direction[1], wind.direction[2]] as [number, number, number],
+              windDirection: [
+                wind.direction[0],
+                wind.direction[1],
+                wind.direction[2]
+              ] as [number, number, number],
               windSpeed: wind.speed
             }
           };
 
-    drawn = extra.length === 0 ? withWind : { ...withWind, entities: [...withWind.entities, ...extra] };
+    drawn =
+      extra.length === 0
+        ? withWind
+        : { ...withWind, entities: [...withWind.entities, ...extra] };
   };
 
   /** Makes the still driver over a real one. */

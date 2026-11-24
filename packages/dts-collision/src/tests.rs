@@ -334,3 +334,61 @@ fn original_weapon_image_muzzles() {
         }
     }
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+#[ignore = "requires the original weapon DTS assets"]
+/// Independent T-011 GLB hierarchy products, converted back to Torque axes. A missing
+/// Reload retains Firing, a cyclic Firing stops at zero, and `NovaGun` has a distinct Reload.
+fn mounted_image_sequences_hold_the_firing_socket() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../originals/game/base/data/shapes/weapons");
+    for (shape, fire, first, repeat, forward) in [
+        (
+            "rocketlauncher",
+            "fire",
+            [0.002_197, -0.276_805, 1.177_763],
+            [0.002_197, -0.276_805, 1.177_763],
+            [0.002_812, -0.020_674, 0.999_782],
+        ),
+        (
+            "novagun",
+            "fire",
+            [0.002_436, -0.361_800, 1.376_069],
+            [0.002_531, -0.407_424, 1.381_346],
+            [0.005_170, -0.362_473, 0.931_980],
+        ),
+        (
+            "dualcannon_g2",
+            "firing",
+            [0.000_857, 1.364_416, 0.729_422],
+            [0.000_857, 1.364_416, 0.729_422],
+            [0.0, 0.986_253, 0.165_242],
+        ),
+        (
+            "vulcan",
+            "firing",
+            [-0.002_859, 2.703_309, 0.164_781],
+            [-0.002_859, 2.703_309, 0.164_781],
+            [0.0, 1.0, 0.0],
+        ),
+        ("guidedmissile", "fire", [0.0; 3], [0.0; 3], [0.0, 1.0, 0.0]),
+    ] {
+        let bytes = std::fs::read(dir.join(shape).join("weapon.dts")).unwrap();
+        let [activate, _, reload] =
+            crate::image_state_muzzles(&bytes, [Some("Activate"), Some(fire), Some("Reload")])
+                .unwrap();
+        for (value, expected) in [
+            (activate.point, first),
+            (reload.point, repeat),
+            (reload.forward, forward),
+        ] {
+            for (axis, want) in value.into_iter().zip(expected) {
+                assert!(
+                    (axis - want).abs() < 0.000_002,
+                    "{shape}: {value:?} versus {expected:?}"
+                );
+            }
+        }
+    }
+}

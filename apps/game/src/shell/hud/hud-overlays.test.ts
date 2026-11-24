@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test';
 import {
   CROSSHAIR,
   crosshairBar,
-  crosshairBitmap,
+  crosshairIcon,
   crosshairShown,
   LAG_ICON_RECT,
   lagIconVisible,
@@ -44,8 +44,11 @@ test('crosshair: centred 32x32 at 384,284; the T key cycles 0 > 1 > 2 > 0 and mo
 });
 
 test('crosshair bitmap follows the mounted weapon, lowercased, with the authored default before one', () => {
-  expect(crosshairBitmap('SingleCannon')).toBe('weapons/singlecannon_ch.png');
-  expect(crosshairBitmap(null)).toBe('weapons/grenadelauncher_ch.png');
+  expect(crosshairIcon('SingleCannon')).toBe('singlecannon-crosshair');
+  expect(crosshairIcon(null, 'dualcannon-crosshair')).toBe(
+    'dualcannon-crosshair'
+  );
+  expect(crosshairIcon(null)).toBe('grenadelauncher-crosshair');
 });
 
 test('crosshair bar: 50 x 4 frame 32 px under the centre; fill (width - 1) * share, 1 becomes 2', () => {

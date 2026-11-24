@@ -76,11 +76,14 @@ const fieldsOf = (body: string) => {
 
   // An indexed field is written `colors["0"]` or `emitter[0]`; both become `colors[0]` (T-463: the quoted form was
   // dropped, so no particle colour key and no explosion `emitter[n]` was read).
-  for (const match of body.matchAll(/^\s*([A-Za-z_]\w*)(?:\[\s*"?(\w+)"?\s*\])?\s*=\s*"?([^";]*)"?\s*;/gmu)) {
+  for (const match of body.matchAll(
+    /^\s*([A-Za-z_]\w*)(?:\[\s*"?(\w+)"?\s*\])?\s*=\s*"?([^";]*)"?\s*;/gmu
+  )) {
     const [, name, index, value] = match;
 
     if (name !== undefined && value !== undefined) {
-      fields[(index === undefined ? name : `${name}[${index}]`).toLowerCase()] = value.trim();
+      fields[(index === undefined ? name : `${name}[${index}]`).toLowerCase()] =
+        value.trim();
     }
   }
 
@@ -88,7 +91,8 @@ const fieldsOf = (body: string) => {
 };
 
 /** The 1-based line of `offset` in `text`. */
-const lineOf = (text: string, offset: number) => text.slice(0, offset).split('\n').length;
+const lineOf = (text: string, offset: number) =>
+  text.slice(0, offset).split('\n').length;
 
 /** Every datablock of the server scripts, parents merged (a parent declared later is merged when found). */
 export const readDatablocks = (base: string) => {
@@ -103,7 +107,8 @@ export const readDatablocks = (base: string) => {
     )) {
       const [, kind, name, parent, body] = match;
 
-      if (kind === undefined || name === undefined || body === undefined) continue;
+      if (kind === undefined || name === undefined || body === undefined)
+        continue;
 
       blocks.set(name.toLowerCase(), {
         evidence: `script:${relative(base, file)}:${String(lineOf(text, match.index))}`,
@@ -163,8 +168,16 @@ const glbJson = (path: string) => {
 
   return JSON.parse(bytes.subarray(20, 20 + length).toString('utf8')) as {
     readonly materials?: readonly {
-      readonly extras?: { readonly dts?: { readonly dtsFlagNames?: readonly string[]; readonly texture?: string } };
+      readonly extras?: {
+        readonly dts?: {
+          readonly dtsFlagNames?: readonly string[];
+          readonly texture?: string;
+        };
+      };
       readonly name?: string;
+    }[];
+    readonly meshes?: readonly {
+      readonly primitives: readonly { readonly material?: number }[];
     }[];
   };
 };
@@ -177,7 +190,9 @@ const terrainMaterials = (path: string) => {
 
   return [
     ...new Set(
-      [...text.matchAll(/base\/data\/(?:terrains|textures)\/(\w+)/gu)].map((match) => match[1] ?? '')
+      [...text.matchAll(/base\/data\/(?:terrains|textures)\/(\w+)/gu)].map(
+        (match) => match[1] ?? ''
+      )
     )
   ].filter((name) => name !== '');
 };
@@ -206,10 +221,12 @@ export const scanDataPresent = (roots: ScanRoots) =>
   existsSync(roots.shapes);
 
 /** A number field, 0 when absent. */
-const num = (fields: Readonly<Record<string, string>>, key: string) => Number(fields[key] ?? 0) || 0;
+const num = (fields: Readonly<Record<string, string>>, key: string) =>
+  Number(fields[key] ?? 0) || 0;
 
 /** The particle datablock names of an emitter's `particles` field (a tab- or space-separated list). */
-const particleNames = (value: string | undefined) => (value ?? '').split(/\s+/u).filter(Boolean);
+const particleNames = (value: string | undefined) =>
+  (value ?? '').split(/\s+/u).filter(Boolean);
 
 /** The fields of a datablock that name the emitters, explosions and debris it starts. */
 const REFERENCES = {
@@ -227,8 +244,18 @@ const REFERENCES = {
     'subexplosion[3]',
     'subexplosion[4]'
   ],
-  guidedprojectiledata: ['particleemitter', 'particlewateremitter', 'explosion', 'waterexplosion'],
-  projectiledata: ['particleemitter', 'particlewateremitter', 'explosion', 'waterexplosion']
+  guidedprojectiledata: [
+    'particleemitter',
+    'particlewateremitter',
+    'explosion',
+    'waterexplosion'
+  ],
+  projectiledata: [
+    'particleemitter',
+    'particlewateremitter',
+    'explosion',
+    'waterexplosion'
+  ]
 } as const satisfies Record<string, readonly string[]>;
 
 /**
@@ -237,14 +264,20 @@ const REFERENCES = {
  * its emitters (`ParticleEmitterData.particles`), sub-explosions and debris.
  */
 const weaponEffectRows = (datablocks: readonly Datablock[]): ScanRow[] => {
-  const byName = new Map(datablocks.map((block) => [block.name.toLowerCase(), block]));
+  const byName = new Map(
+    datablocks.map((block) => [block.name.toLowerCase(), block])
+  );
   const rows: ScanRow[] = [];
   const weaponsOf = new Map<string, string[]>();
 
   for (const block of datablocks) {
     const projectile = block.fields.projectile;
 
-    if (block.kind.toLowerCase() !== 'shapebaseimagedata' || projectile === undefined) continue;
+    if (
+      block.kind.toLowerCase() !== 'shapebaseimagedata' ||
+      projectile === undefined
+    )
+      continue;
 
     const list = weaponsOf.get(projectile.toLowerCase()) ?? [];
 
@@ -274,7 +307,8 @@ const weaponEffectRows = (datablocks: readonly Datablock[]): ScanRow[] => {
 
   /** Walks what a block starts, collecting the particles. */
   const walk = (name: string | undefined, seen: Set<string>) => {
-    const block = name === undefined ? undefined : byName.get(name.toLowerCase());
+    const block =
+      name === undefined ? undefined : byName.get(name.toLowerCase());
 
     if (block === undefined || seen.has(block.name)) return;
     seen.add(block.name);
@@ -283,7 +317,10 @@ const weaponEffectRows = (datablocks: readonly Datablock[]): ScanRow[] => {
 
     if (kind === 'particleemitterdata') {
       for (const particle of particleNames(block.fields.particles)) {
-        if (byName.get(particle.toLowerCase())?.kind.toLowerCase() === 'particledata') {
+        if (
+          byName.get(particle.toLowerCase())?.kind.toLowerCase() ===
+          'particledata'
+        ) {
           particles.add(byName.get(particle.toLowerCase())?.name ?? particle);
         }
       }
@@ -291,7 +328,9 @@ const weaponEffectRows = (datablocks: readonly Datablock[]): ScanRow[] => {
       return;
     }
 
-    for (const field of (REFERENCES as Record<string, readonly string[] | undefined>)[kind] ?? []) {
+    for (const field of (
+      REFERENCES as Record<string, readonly string[] | undefined>
+    )[kind] ?? []) {
       walk(block.fields[field], seen);
     }
   };
@@ -299,14 +338,25 @@ const weaponEffectRows = (datablocks: readonly Datablock[]): ScanRow[] => {
   for (const block of datablocks) {
     const kind = block.kind.toLowerCase();
     /** Adds this block's row of `kindOf`. */
-    const row = (kindOf: ScanClass, fields: Readonly<Record<string, string>>) => {
-      rows.push({ class: kindOf, evidence: block.evidence, fields, id: `${kindOf}:${block.name}`, maps: [] });
+    const row = (
+      kindOf: ScanClass,
+      fields: Readonly<Record<string, string>>
+    ) => {
+      rows.push({
+        class: kindOf,
+        evidence: block.evidence,
+        fields,
+        id: `${kindOf}:${block.name}`,
+        maps: []
+      });
     };
 
     if (kind === 'projectiledata' || kind === 'guidedprojectiledata') {
       row('projectile', {
         ...block.fields,
-        weapons: (weaponsOf.get(block.name.toLowerCase()) ?? []).sort().join(' ')
+        weapons: (weaponsOf.get(block.name.toLowerCase()) ?? [])
+          .sort()
+          .join(' ')
       });
       walk(block.name, new Set());
     } else if (kind === 'explosiondata') {
@@ -346,15 +396,26 @@ export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
 
     const path = relative(roots.shapes, file);
 
-    for (const material of glbJson(file).materials ?? []) {
+    const { materials, meshes } = glbJson(file);
+    // Count DTS material slots bound to geometry. An IFL's other GLB materials only supply replacement frames.
+    const slots = new Set(
+      meshes?.flatMap((mesh) => mesh.primitives.map(({ material }) => material))
+    );
+    for (const index of slots) {
+      const material = index === undefined ? undefined : materials?.[index];
+      if (material === undefined) continue;
       const flags = material.extras?.dts?.dtsFlagNames ?? [];
 
-      if (!flags.includes('selfIlluminating') && !flags.includes('additive')) continue;
+      if (!flags.includes('selfIlluminating') && !flags.includes('additive'))
+        continue;
 
       rows.push({
         class: 'shape-material',
         evidence: `shapes:${path}#${material.name ?? ''}`,
-        fields: { flags: flags.join(' '), texture: material.extras?.dts?.texture ?? '' },
+        fields: {
+          flags: flags.join(' '),
+          texture: material.extras?.dts?.texture ?? ''
+        },
         id: `shape-material:${path}#${material.name ?? ''}`,
         maps: []
       });
@@ -368,17 +429,48 @@ export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
     const { fields } = block;
     const kind = block.kind.toLowerCase();
 
-    if (kind === 'projectiledata' && (fields.haslight === '1' || fields.haslight === 'true')) {
-      rows.push({ class: 'projectile-light', evidence: block.evidence, fields, id: `projectile-light:${block.name}`, maps: [] });
+    if (
+      kind === 'projectiledata' &&
+      (fields.haslight === '1' || fields.haslight === 'true')
+    ) {
+      rows.push({
+        class: 'projectile-light',
+        evidence: block.evidence,
+        fields,
+        id: `projectile-light:${block.name}`,
+        maps: []
+      });
     } else if (
       kind === 'explosiondata' &&
       (num(fields, 'lightstartradius') > 0 || num(fields, 'lightendradius') > 0)
     ) {
-      rows.push({ class: 'explosion-light', evidence: block.evidence, fields, id: `explosion-light:${block.name}`, maps: [] });
-    } else if (kind === 'itemdata' && fields.lighttype !== undefined && fields.lighttype !== 'NoLight') {
-      rows.push({ class: 'item-light', evidence: block.evidence, fields, id: `item-light:${block.name}`, maps: [] });
+      rows.push({
+        class: 'explosion-light',
+        evidence: block.evidence,
+        fields,
+        id: `explosion-light:${block.name}`,
+        maps: []
+      });
+    } else if (
+      kind === 'itemdata' &&
+      fields.lighttype !== undefined &&
+      fields.lighttype !== 'NoLight'
+    ) {
+      rows.push({
+        class: 'item-light',
+        evidence: block.evidence,
+        fields,
+        id: `item-light:${block.name}`,
+        maps: []
+      });
     } else if (kind === 'particledata' && fields.useinvalpha === '0') {
-      rows.push({ class: 'particle', evidence: block.evidence, fields, id: `particle:${block.name}`, maps: [] });
+      rows.push({
+        class: 'particle',
+        evidence: block.evidence,
+        fields,
+        id: `particle:${block.name}`,
+        maps: []
+      });
     }
   }
 
@@ -386,12 +478,27 @@ export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
 
   // 3. Mission objects: liquids other than water, lightning, sun flares, static lights, interiors; terrain materials.
   const missionsDir = join(roots.scripts, 'data/missions');
-  const byId = new Map<string, { evidence: string; fields: Record<string, string>; kind: ScanClass; maps: Set<string> }>();
+  const byId = new Map<
+    string,
+    {
+      evidence: string;
+      fields: Record<string, string>;
+      kind: ScanClass;
+      maps: Set<string>;
+    }
+  >();
   /** Adds a mission row, merging the maps of one id. */
-  const add = (id: string, kind: ScanClass, evidence: string, fields: Record<string, string>, map: string) => {
+  const add = (
+    id: string,
+    kind: ScanClass,
+    evidence: string,
+    fields: Record<string, string>,
+    map: string
+  ) => {
     const known = byId.get(id);
 
-    if (known === undefined) byId.set(id, { evidence, fields, kind, maps: new Set([map]) });
+    if (known === undefined)
+      byId.set(id, { evidence, fields, kind, maps: new Set([map]) });
     else known.maps.add(map);
   };
 
@@ -399,41 +506,90 @@ export const scanEmissives = (roots: ScanRoots): ScanRow[] => {
     const map = relative(missionsDir, file).replace(/\.mis$/u, '');
     const text = readFileSync(file, 'utf8');
     /** The evidence of a mission line. */
-    const at = (line: number) => `script:${relative(roots.scripts, file)}:${String(line)}`;
+    const at = (line: number) =>
+      `script:${relative(roots.scripts, file)}:${String(line)}`;
 
     for (const object of missionObjects(text)) {
       const kind = object.kind.toLowerCase();
 
       if (kind === 'waterblock') {
-        add(`liquid:${object.fields.liquidtype ?? ''}:${object.fields.surfacetexture ?? ''}`, 'liquid', at(object.line), object.fields, map);
+        add(
+          `liquid:${object.fields.liquidtype ?? ''}:${object.fields.surfacetexture ?? ''}`,
+          'liquid',
+          at(object.line),
+          object.fields,
+          map
+        );
       } else if (kind === 'lightning') {
-        add(`lightning:${object.name}`, 'lightning', at(object.line), object.fields, map);
+        add(
+          `lightning:${object.name}`,
+          'lightning',
+          at(object.line),
+          object.fields,
+          map
+        );
       } else if (kind === 'fxsunlight') {
-        add('sun-flare:fxSunLight', 'sun-flare', at(object.line), object.fields, map);
+        add(
+          'sun-flare:fxSunLight',
+          'sun-flare',
+          at(object.line),
+          object.fields,
+          map
+        );
       } else if (kind === 'sguniversalstaticlight') {
-        add(`static-light:${map}:${object.name}`, 'static-light', at(object.line), object.fields, map);
+        add(
+          `static-light:${map}:${object.name}`,
+          'static-light',
+          at(object.line),
+          object.fields,
+          map
+        );
       } else if (kind === 'interiorinstance') {
         const file = (object.fields.interiorfile ?? '').split('/').pop() ?? '';
 
-        add(`interior:${file}`, 'interior', at(object.line), object.fields, map);
+        add(
+          `interior:${file}`,
+          'interior',
+          at(object.line),
+          object.fields,
+          map
+        );
       }
     }
 
-    for (const material of terrainMaterials(join(roots.assetsMissions, `${map}.ter`))) {
-      add(`terrain-material:${material}`, 'terrain-material', `assets:data/missions/${map}.ter`, {}, map);
+    for (const material of terrainMaterials(
+      join(roots.assetsMissions, `${map}.ter`)
+    )) {
+      add(
+        `terrain-material:${material}`,
+        'terrain-material',
+        `assets:data/missions/${map}.ter`,
+        {},
+        map
+      );
     }
   }
 
   for (const [id, row] of byId) {
-    rows.push({ class: row.kind, evidence: row.evidence, fields: row.fields, id, maps: [...row.maps].sort() });
+    rows.push({
+      class: row.kind,
+      evidence: row.evidence,
+      fields: row.fields,
+      id,
+      maps: [...row.maps].sort()
+    });
   }
 
-  return rows.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+  return rows.sort((left, right) =>
+    left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+  );
 };
 
 /** The ids of rows the decisions do not decide (the completeness check; a planted row must appear here). */
-export const undecided = (rows: readonly ScanRow[], decided: Readonly<Record<string, unknown>>) =>
-  rows.filter((row) => !Object.hasOwn(decided, row.id)).map((row) => row.id);
+export const undecided = (
+  rows: readonly ScanRow[],
+  decided: Readonly<Record<string, unknown>>
+) => rows.filter((row) => !Object.hasOwn(decided, row.id)).map((row) => row.id);
 
 /** The colour keys of a `ParticleData` (`colors[0..3]`, r g b a), as the scan's fields hold them. */
 const colourKeysOf = (fields: Readonly<Record<string, string>>) =>
@@ -449,7 +605,9 @@ const colourKeysOf = (fields: Readonly<Record<string, string>>) =>
  * self-lit). Read from the colour keys, never from a name or texture.
  */
 // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
-export const gainClassOf = (fields: Readonly<Record<string, string>>): 'fire' | 'smoke' | 'trail' => {
+export const gainClassOf = (
+  fields: Readonly<Record<string, string>>
+): 'fire' | 'smoke' | 'trail' => {
   if (fields.trail === '1') return 'trail';
 
   const fire = colourKeysOf(fields).some(([r = 0, g = 0, b = 0]) => {

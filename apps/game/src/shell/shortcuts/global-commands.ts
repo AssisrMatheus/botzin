@@ -1,3 +1,4 @@
+import { devicePreferences } from '../../engine/device-preferences.ts';
 // script:base/client/screenshot.cs:86-119 and defaults.cs:41 (PNG).
 let sequence = 0;
 let session = 0;
@@ -24,15 +25,16 @@ export const saveScreenshot = async (
     }
   }
   sequence += 1;
+  const jpeg = devicePreferences().jpeg;
   const name =
     'screenshot_' +
     String(session).padStart(3, '0') +
     '-' +
     String(sequence).padStart(5, '0') +
-    '.png';
+    (jpeg ? '.jpg' : '.png');
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('PNG encoder unavailable');
+  if (!context) throw new Error('Image encoder unavailable');
   // The first offscreen pass can still hold the previous target (scene-stats.ts).
   await readFrame(width, height, -1);
   const pixels = await readFrame(width, height, -1);
@@ -41,7 +43,9 @@ export const saveScreenshot = async (
   for (let offset = 3; offset < image.data.length; offset += 4)
     image.data[offset] = 255;
   context.putImageData(image, 0, 0);
-  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  const blob = await canvas.convertToBlob({
+    type: jpeg ? 'image/jpeg' : 'image/png'
+  });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

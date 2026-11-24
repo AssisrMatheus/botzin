@@ -85,15 +85,29 @@ describe('the perf numbers', () => {
       resolvedRender: true
     });
     const renderer = {
-      backend: Object.assign(Object.create({ constructor: { name: 'WebGPUBackend' } }) as object, {
-        device: { adapterInfo: { architecture: 'ampere', vendor: 'nvidia' } }
-      }),
-      domElement: { clientHeight: 720, clientWidth: 1280, height: 1440, width: 2560 },
+      backend: Object.assign(
+        Object.create({ constructor: { name: 'WebGPUBackend' } }) as object,
+        {
+          device: { adapterInfo: { architecture: 'ampere', vendor: 'nvidia' } }
+        }
+      ),
+      domElement: {
+        clientHeight: 720,
+        clientWidth: 1280,
+        height: 1440,
+        width: 2560
+      },
       /** The pixel ratio the fake renderer reports. */
       getPixelRatio: () => 2,
       info: {
         memory: { geometries: 3, textures: 7, total: 99 },
-        render: { drawCalls: 42, frameCalls: 5, lines: 0, points: 0, triangles: 1000 }
+        render: {
+          drawCalls: 42,
+          frameCalls: 5,
+          lines: 0,
+          points: 0,
+          triangles: 1000
+        }
       },
       inspector: {
         frames: [frame(2), frame(4), { ...frame(9), resolvedRender: false }]
@@ -117,9 +131,9 @@ describe('the perf numbers', () => {
     listener?.(5, 10);
     listener?.(7, 20);
 
-    const record = JSON.parse(JSON.stringify(probe.commands.snapshot())) as ReturnType<
-      typeof probe.commands.snapshot
-    >;
+    const record = JSON.parse(
+      JSON.stringify(probe.commands.snapshot())
+    ) as ReturnType<typeof probe.commands.snapshot>;
 
     expect(record.cpuFrameMs.mean).toBe(5);
     expect(record.frameIntervalMs.count).toBe(2);
@@ -134,7 +148,11 @@ describe('the perf numbers', () => {
     ]);
     expect(record.render.drawCalls).toBe(42);
     expect(record.render.triangles).toBe(1000);
-    expect(record.memory).toMatchObject({ geometries: 3, textures: 7, total: 99 });
+    expect(record.memory).toMatchObject({
+      geometries: 3,
+      textures: 7,
+      total: 99
+    });
     expect(record.renderSize).toEqual({
       cssHeight: 720,
       cssWidth: 1280,
@@ -150,8 +168,10 @@ describe('the perf numbers', () => {
 
   test('without the Inspector the GPU section says why it is empty', () => {
     const probe = createPerfProbe({
-      loop: { /** Never calls back. */
-      onMetrics: () => () => undefined },
+      loop: {
+        /** Never calls back. */
+        onMetrics: () => () => undefined
+      },
       renderer: {
         backend: {},
         domElement: { clientHeight: 0, clientWidth: 0, height: 0, width: 0 },

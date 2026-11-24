@@ -153,7 +153,8 @@ describe('spectrum statistics (water.md oracle 2)', () => {
   test('a 512 lattice over 300 m holds the 1D integral of S(w) within 1 %', () => {
     let s1 = 0;
 
-    for (let w = 0.01; w < 40; w += 0.0005) s1 += jonswapTma(w, PARAMS) * 0.0005;
+    for (let w = 0.01; w < 40; w += 0.0005)
+      s1 += jonswapTma(w, PARAMS) * 0.0005;
 
     const lattice = initialSpectrum(512, 300, [0, Infinity], PARAMS, 1);
 
@@ -181,7 +182,10 @@ describe('spectrum statistics (water.md oracle 2)', () => {
 
     expect(waves[4 * centre + 2]).toBe(0);
     expect(amplitudes[4 * at + 2]).toBeCloseTo(spec.h0[2 * mirror] ?? 0, 6);
-    expect(amplitudes[4 * at + 3]).toBeCloseTo(-(spec.h0[2 * mirror + 1] ?? 0), 6);
+    expect(amplitudes[4 * at + 3]).toBeCloseTo(
+      -(spec.h0[2 * mirror + 1] ?? 0),
+      6
+    );
   });
 });
 

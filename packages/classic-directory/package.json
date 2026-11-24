@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "@botzin/codec": "workspace:*",
+    "@botzin/transport": "workspace:*"
+  },
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@types/bun": "^1.3.14",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "name": "@botzin/classic-directory",
+  "private": true,
+  "scripts": {
+    "lint": "bun lint --no-script --max-warnings 0",
+    "test": "bun test src",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module"
+}

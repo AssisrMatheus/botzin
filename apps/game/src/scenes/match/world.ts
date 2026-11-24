@@ -8,7 +8,7 @@ import type { RenderSnapshot } from '@botzin/snapshot/types';
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { Texture, WebGPURenderer } from 'three/webgpu';
 
-import { resolve } from '@botzin/graphics-presets/preset';
+import { modern, resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
 import { PerspectiveCamera, Scene } from 'three/webgpu';
 
@@ -65,6 +65,11 @@ import {
   applyMatchFarPlane,
   applyMatchFov
 } from '../../renderer/dev-camera.ts';
+import {
+  botFootTriggers,
+  type BotPresentationData,
+  canonicalActions
+} from './data/bot-presentation.ts';
 import { sceneryOf } from './world/map-scenery.ts';
 import { loadMatchReplicas } from './world/match-replicas.ts';
 import { loadMatchSceneObjects } from './world/match-scene-objects.ts';
@@ -72,15 +77,21 @@ import { createPrecipitation } from './world/precipitation.ts';
 import { createProjectedShadows } from './world/projected-shadow-view.ts';
 import { createSnowWind } from './world/snow-wind.ts';
 
+/** The model, DSQ actions and footprint triggers shared by instances of one PlayerData. */
+type MatchBotTemplate = {
+  actions: readonly number[];
+  model: Awaited<ReturnType<WorldParts['loadBotModel']>>;
+  triggers: ReturnType<typeof botFootTriggers>;
+  url: string;
+};
+
 const log = createLogger().scope('match');
 
 /** The converted `Bot01Shape` the match loads. */
 export const BOT_SHAPE_URL = '/__dev/bot01.ktx2.glb';
-/** Player image selected by the generation-specific setup (base/main.cs:672,681). */
-export const botShapeUrl = (bot: string | undefined) =>
-  bot === 'BotG201Shape'
-    ? '/__dev/player/botg2_01/player.ktx2.glb'
-    : BOT_SHAPE_URL;
+/** Converted shape corresponding to the registered PlayerData shape directory. */
+export const botShapeUrl = (shapePath: string) =>
+  `/__dev/${shapePath}player.ktx2.glb`;
 
 /** Which builds the debug params apply to. */
 export type WorldBuild = Readonly<{
@@ -175,7 +186,7 @@ const REAL_PARTS: WorldParts = {
 export type MatchWorld = Readonly<{
   /** Whether the match is running the Modern preset, and which preset is active. */
   activePresetId: () => string;
-  botModel: Exclude<Awaited<ReturnType<WorldParts['loadBotModel']>>, Error>;
+  botModels: ReadonlyMap<string, MatchBotTemplate>;
   camera: PerspectiveCamera;
   /** Releases everything the world created, last created first. Idempotent. */
   dispose: () => void;
@@ -358,13 +369,17 @@ export const createMatchWorld = async (
   // spec: docs/modern-rendering/quality-tiers.md#levers
   // The per-setting graphics state (ADR 0050): resolved once per change, never per frame; the built part reaches the
   // pipeline through `setFeatures`, the rest is reported "not built".
+  const initialBloom = (switches.modern ? modern : preset).features.bloom
+    ?.strength;
   const graphics = createGraphicsSettings({
+    ...(initialBloom === undefined ? {} : { initialBloom }),
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
     // The fog is the stack's (T-455): a Volumetrics level above `classic` draws the Modern layers.
     // View distance (T-465) is the stack's too: the far plane, the mission haze and the sky it scales.
     target: {
       ...pipeline,
       setFog: stack.setFog,
+      setGeometryDetail: stack.setGeometryDetail,
       setViewDistance: stack.setViewDistance
     }
   });
@@ -406,19 +421,31 @@ export const createMatchWorld = async (
   if (world instanceof Error) return fail(world);
 
   const { environment, interiors, statics, terrain } = world;
-  const botModel = await parts
-    .loadBotModel(
-      botShapeUrl(data.setup.clients[0]?.botDef),
-      ktx,
-      lighting,
-      gpu
-    )
-    .catch(asError);
-
-  if (botModel instanceof Error) return fail(botModel);
-  scope.add(() => {
-    botModel.dispose();
-  });
+  const definitions = (
+    content as { bots?: Record<string, BotPresentationData> }
+  ).bots;
+  const botModels = new Map<string, MatchBotTemplate>();
+  for (const botDef of data.demo !== undefined || data.setup.type === 'sandbox'
+    ? files.keys.bots
+    : data.setup.clients.map((c) => c.botDef)) {
+    if (botModels.has(botDef)) continue;
+    const definition = definitions?.[botDef];
+    if (!definition)
+      return fail(new MatchWorldError(`Missing player definition ${botDef}`));
+    const url = botShapeUrl(definition.shapePath);
+    const model = await parts
+      .loadBotModel(url, ktx, lighting, gpu, undefined, stack.geometryDetail)
+      .catch(asError);
+    if (model instanceof Error) return fail(model);
+    scope.add(model.dispose);
+    const actions = canonicalActions(definition);
+    botModels.set(botDef, {
+      actions,
+      model,
+      triggers: botFootTriggers(actions, model.clip),
+      url
+    });
+  }
 
   const replicas = await parts
     .loadMatchReplicas(content, data.setup.mapId, ktx, lighting)
@@ -843,7 +870,7 @@ export const createMatchWorld = async (
   return {
     /** The id of the preset the pipeline runs. */
     activePresetId: () => activePreset.id,
-    botModel,
+    botModels,
     camera,
     dispose: scope.dispose,
     environment,

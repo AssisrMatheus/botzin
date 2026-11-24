@@ -313,6 +313,8 @@ multi-dimensional compute, resource swap and management, timings) are the refere
 
 Full page: [`docs/architecture/reverse-engineering.md`](docs/architecture/reverse-engineering.md).
 
+- Use the install under `vendor/Botzin!!!/` as the shared source. Reuse the analysis files under `work/` and copy
+  only the individual files a task needs to analyse or change. Keep task-specific captures and patches in the task directory.
 - **Debugging the original:** writing its memory and code at run time, or patching working copies under `work/`, is
   allowed for identifying, troubleshooting and reproducible captures; pick the best method. List every change in an
   evidence run's provenance (`architecture/reverse-engineering.md`).
@@ -375,8 +377,8 @@ never by problem type; every return uses one shape
 | Work | Agent | Claude model | Codex effort |
 | --- | --- | --- | --- |
 | Searching, string/xref lookups, inventories, summarising Ghidra output | `re-explorer` | Haiku | low |
-| One function, script or file format; loaders and ports | `re-analyst` | Sonnet | high |
-| Architecture, ADRs, tasks blocked after 3 attempts | `re-architect` | Opus | xhigh |
+| One function, script or file format; loaders and ports | `re-analyst` | Sonnet | low–medium |
+| Architecture, ADRs, tasks blocked after 3 attempts | `re-architect` | Opus | medium; high only for highly complex work |
 
 Each agent exists twice, with the same instructions: `.claude/agents/<name>.md` for Claude Code and
 `.codex/agents/<name>.toml` for Codex. **Change one, change the other in the same commit**, except for lines about checks the Claude Code hooks run: The [runtime hook matrix](docs/architecture/tooling.md#hooks-in-other-agent-runtimes) lists which checks the clients run. Codex files set no
@@ -387,8 +389,9 @@ read-only by instruction only.
 
 When a task needs a subagent, use the hook-enabled T3 Code environment and follow the
 [dispatch skill](.agents/skills/botzin-orchestrator/SKILL.md#dispatch). Check live provider capabilities and known
-usage first, run `.claude/scripts/codex-agent.sh pick <eligible-provider>...`, then choose the model and effort for
-the task. Use `delegate_task` with the exact provider instance and model, including for same-provider work.
+usage first, run `.claude/scripts/codex-agent.sh pick <eligible-provider>...`, then assess the actual task and choose the model and effort. Prefer low or medium; reserve high and higher
+effort for highly complex tasks with a concrete reason in the brief. Classification and agent role do not determine
+effort. Use `delegate_task` with the exact provider instance and model, including for same-provider work.
 An explicit user choice takes precedence. Pass the role, scope and evidence rules in the brief. Keep the fresh
 validator and the normal oracle checks.
 
@@ -399,7 +402,7 @@ files live in `work/codex/<name>/`, and its turns run detached in the background
 
 ```sh
 S=.claude/scripts/codex-agent.sh
-$S start -n t-004-dts -m <model> -e high "<brief>"  # new thread; -m, -e, -r are optional (default model: .codex/config.toml)
+$S start -n t-004-dts -m <model> -e medium "<brief>"  # new thread; -m, -e, -r are optional (default model: .codex/config.toml)
 $S start -n t-007-lang - < brief.md                 # brief from stdin; start several for parallel work
 $S status                                           # every run: running|done|failed, scope, round, heartbeat, thread, last event
 $S wait t-004-dts 1800                              # block until the run ends (or use Bash run_in_background)

@@ -4,14 +4,23 @@
 
 import type { InputBatch } from './input-block.ts';
 
+import { WRITABLE_INPUT_LAYOUTS } from '../../../engine/versions/abi.ts';
 import {
-  INPUT_LAYOUT_VERSION,
+  INPUT_FLAG_FIRST_PERSON,
+  INPUT_FLAG_FREE_LOOK,
   INPUT_RECORD_BYTES,
   writeInputs
 } from './input-block.ts';
 
 /** One confirmed tick's state hash, as 16 lower-case hex digits. */
 export type ConfirmedHash = { readonly hash: string; readonly tick: number };
+
+/** The outcome of the latest sandbox command processed by a simulation tick. */
+export type DebugOutcome = {
+  readonly applied: boolean;
+  readonly message: string;
+  readonly sequence: number;
+};
 
 /** What a rollback session reports about itself. `desyncTick` is 0 while the peers agree on every checkpoint. */
 export type NetStats = {
@@ -240,13 +249,15 @@ export const loadSimWasm = async (bytes: BufferSource) => {
    */
   const inputBlock = (handle: number, stepName: string) => {
     try {
-      if (must('botzin_sim_inputs_layout') !== INPUT_LAYOUT_VERSION) {
+      const layout = must('botzin_sim_inputs_layout');
+      if (!WRITABLE_INPUT_LAYOUTS.includes(layout)) {
         return new SimExportError('botzin_sim_inputs_layout');
       }
 
       return {
         base: must('botzin_sim_inputs_ptr', handle),
         capacity: must('botzin_sim_inputs_capacity', handle),
+        layout,
         stepInputs: bind(stepName)
       };
     } catch (error) {
@@ -259,37 +270,48 @@ export const loadSimWasm = async (bytes: BufferSource) => {
    * It allocates nothing: the view is rebuilt only after memory grows.
    */
   const stage = (
-    block: { readonly base: number; readonly capacity: number },
+    block: {
+      readonly base: number;
+      readonly capacity: number;
+      readonly layout: number;
+    },
     inputs: InputBatch
   ) => {
     const { image } = inputs;
-
-    if (image !== undefined) {
-      // The source already wrote the records: one byte copy, no view and no double read per tick.
-      const records = image.length / INPUT_RECORD_BYTES;
-
-      if (records > block.capacity) {
-        return new SimStepError('step', INPUTS_REFUSED);
-      }
-
-      if (inputBytes?.buffer !== memory.buffer) {
-        inputBytes = new Uint8Array(memory.buffer);
-      }
-
-      inputBytes.set(image, block.base);
-
-      return records;
-    }
-
-    if (inputs.length > block.capacity) {
+    const count =
+      image === undefined ? inputs.length : image.length / INPUT_RECORD_BYTES;
+    if (count > block.capacity) {
       return new SimStepError('step', INPUTS_REFUSED);
     }
 
-    if (inputView?.buffer !== memory.buffer) {
-      inputView = new DataView(memory.buffer);
+    if (image !== undefined) {
+      if (inputBytes?.buffer !== memory.buffer) {
+        inputBytes = new Uint8Array(memory.buffer);
+      }
+      inputBytes.set(image, block.base);
+    } else {
+      if (inputView?.buffer !== memory.buffer) {
+        inputView = new DataView(memory.buffer);
+      }
+      writeInputs(inputView, block.base, inputs);
     }
 
-    return writeInputs(inputView, block.base, inputs);
+    if (block.layout === 1) {
+      // v1 lacks these two camera buttons. Preserve unknown bits for the module's strict decoder.
+      if (inputView?.buffer !== memory.buffer) {
+        inputView = new DataView(memory.buffer);
+      }
+      for (let row = 0; row < count; row += 1) {
+        const offset = block.base + INPUT_RECORD_BYTES * row + 8;
+        const flags = inputView.getUint32(offset, true);
+        inputView.setUint32(
+          offset,
+          flags & ~(INPUT_FLAG_FIRST_PERSON | INPUT_FLAG_FREE_LOOK),
+          true
+        );
+      }
+    }
+    return count;
   };
 
   /** What both kinds of session offer: the tick, the snapshot and the release. */
@@ -630,6 +652,67 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
   };
 
+  /**
+   * The sandbox command calls of a session (T-183): `debug` queues a command and `debugOutcome` reads the latest result.
+   * A local sandbox applies the command after its next tick; a rollback sandbox applies it on both peers after the same
+   * tick and reports this peer's own commands once that tick is confirmed. Any other session refuses with a code.
+   */
+  const sandboxCommands = (handle: number) => {
+    /**
+     * Queues a debug command (JSON of the schema's `DebugCommand`, T-183) for after the next tick: a sandbox session only
+     * (6: does not parse, 12 or 15: not a sandbox, 17: a rollback sandbox cannot queue more). Returns undefined, or the
+     * module's refusal code.
+     */
+    const debug = (command: string) => {
+      const buffer = put(new TextEncoder().encode(command));
+
+      try {
+        const reason = must(
+          'botzin_sim_debug',
+          handle,
+          buffer.pointer,
+          buffer.length
+        );
+
+        return reason === 0 ? undefined : new SimStepError('debug', reason);
+      } finally {
+        release(buffer);
+      }
+    };
+
+    let latest: DebugOutcome | null = null;
+    /** Reads the sandbox's completed command count, decoding a refusal only when the count changes. */
+    const debugOutcome = (): DebugOutcome | null => {
+      const sequence = must('botzin_sim_debug_outcome', handle, 0);
+      if (sequence === 0 || sequence === latest?.sequence) {
+        return latest;
+      }
+      const length = must('botzin_sim_debug_outcome', handle, 2);
+      latest = {
+        applied: length === 0,
+        message:
+          length === 0
+            ? 'Applied'
+            : new TextDecoder().decode(
+                new Uint8Array(
+                  memory.buffer,
+                  must('botzin_sim_debug_outcome', handle, 1),
+                  length
+                )
+              ),
+        sequence
+      };
+      return latest;
+    };
+
+    return {
+      debug,
+      ...(isWasmFunction(exports.botzin_sim_debug_outcome)
+        ? { debugOutcome }
+        : {})
+    };
+  };
+
   /** Starts a local match; the session it returns owns the module's handle until `free`. */
   const createSession = (documents: SimDocuments) => {
     const handle = open('botzin_sim_create', documents, []);
@@ -696,28 +779,12 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       }
     };
 
-    /**
-     * Queues a debug command (JSON of the schema's `DebugCommand`, T-183) for after the next tick: dev and debug only, a local
-     * match only. Returns undefined, or the module's refusal code.
-     */
-    const debug = (command: string) => {
-      const buffer = put(new TextEncoder().encode(command));
-
-      try {
-        const reason = must(
-          'botzin_sim_debug',
-          handle,
-          buffer.pointer,
-          buffer.length
-        );
-
-        return reason === 0 ? undefined : new SimStepError('debug', reason);
-      } finally {
-        release(buffer);
-      }
+    return {
+      ...common(handle),
+      ...sandboxCommands(handle),
+      step,
+      stepEncoded
     };
-
-    return { ...common(handle), debug, step, stepEncoded };
   };
 
   /** Reads `count` `u32` words the module wrote (`botzin_net_stats` or `botzin_net_hashes`), as a copy. */
@@ -914,6 +981,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
 
     return {
       ...common(handle),
+      ...sandboxCommands(handle),
       hashes,
       limit,
       outgoing,

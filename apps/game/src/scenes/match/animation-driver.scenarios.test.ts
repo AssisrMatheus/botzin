@@ -194,6 +194,15 @@ test('a weapon shape that arrives late starts the entered clip', () => {
   expect(node.position.x).toBeCloseTo(2);
 });
 
+test('a model arriving in Ready immediately shows its deployed barrel', () => {
+  const { node, weapon } = weaponOf();
+  const { animator } = fixture();
+  animator.sync(entity, 0);
+  animator.sync({ ...entity, imageState: 'ready' }, 0);
+  animator.sync({ ...entity, imageState: 'ready' }, 0, weapon);
+  expect(node.position.x).toBeCloseTo(8);
+});
+
 test('a weapon whose root and arm the shape lacks keeps the threads as they were', () => {
   const { animator, bone } = fixture();
   animator.sync(entity, 0);

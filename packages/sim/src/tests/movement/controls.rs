@@ -33,6 +33,8 @@ fn neutral() -> ClientInput {
         pitch: 0.0,
         fire: false,
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: None,
     }
 }
@@ -280,4 +282,33 @@ fn the_cast_box_follows_a_right_turn() {
     };
     assert!(ray(0.6, -0.6).is_some(), "on the turned long axis");
     assert!(ray(0.6, 0.6).is_none(), "off the long axis");
+}
+
+/// The current Move sets the camera position before the image update. Free look
+/// moves only the head, which returns halfway toward the aim after release (bin:0x4ac764).
+#[test]
+fn first_person_and_free_look_follow_the_controlling_move() {
+    let mut rig = settled();
+    rig.state.turn.phase = botzin_game_schema::state::TurnPhase::Active;
+    let (yaw, pitch) = (rig.bot().yaw, rig.bot().pitch);
+    step(
+        &mut rig,
+        ClientInput {
+            first_person: true,
+            free_look: true,
+            yaw: 0.3,
+            pitch: -0.2,
+            ..neutral()
+        },
+    );
+    assert!(rig.bot().first_person);
+    assert_eq!((rig.bot().yaw, rig.bot().pitch), (yaw, pitch));
+    let [offset, elevation] = rig.bot().eye_angles.unwrap();
+    assert!(offset < -0.29 && elevation > 0.19);
+    step(&mut rig, neutral());
+    assert!(!rig.bot().first_person);
+    assert_eq!(
+        rig.bot().eye_angles,
+        Some([offset * 0.5, f32::midpoint(pitch, elevation)])
+    );
 }

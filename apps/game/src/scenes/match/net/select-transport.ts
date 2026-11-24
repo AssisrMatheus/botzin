@@ -100,6 +100,17 @@ export const configuredRelayUrl = (
     : undefined;
 };
 
+/** Explicit relay configuration wins; the local development host also serves its own signaling route. */
+const pageSignaling = () => {
+  const configured: unknown = import.meta.env.PUBLIC_BOTZIN_SIGNALING_URLS;
+  if (configured || !import.meta.env.DEV || typeof document === 'undefined')
+    return configured;
+  if (!/^https?:\/\//u.test(document.baseURI)) return configured;
+  const url = new URL('/classic-signaling', document.baseURI);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.href;
+};
+
 /** The two transport implementations a plan may connect with (a test seam: a test passes recording fakes). */
 export type TransportFactories = {
   readonly relay: (
@@ -125,7 +136,7 @@ export const planTransport = (
   source: RelaySource,
   buildValue: unknown = import.meta.env.PUBLIC_BOTZIN_RELAY_URL,
   allowlistValue: unknown = import.meta.env.PUBLIC_BOTZIN_RELAY_ALLOWLIST,
-  signalingValue: unknown = import.meta.env.PUBLIC_BOTZIN_SIGNALING_URLS,
+  signalingValue: unknown = pageSignaling(),
   stunValue: unknown = import.meta.env.PUBLIC_BOTZIN_STUN_URLS,
   turnValue: unknown = import.meta.env.PUBLIC_BOTZIN_TURN_SERVERS,
   iceModeValue: unknown = import.meta.env.PUBLIC_BOTZIN_ICE_MODE,

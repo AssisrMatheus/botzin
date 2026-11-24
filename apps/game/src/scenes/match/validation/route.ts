@@ -19,4 +19,9 @@ export const composeValidationScene = async (
 ): ReturnType<CreateMatchBody> =>
   request.kind === 'sink'
     ? (await import('./sink.ts')).composeSink(context, data, match)
-    : (await import('./feature.ts')).composeFeature(context, data, request.name, match);
+    : (await import('./feature.ts')).composeFeature(
+        context,
+        data,
+        request.name,
+        match
+      );

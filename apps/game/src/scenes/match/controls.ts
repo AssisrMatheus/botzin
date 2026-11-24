@@ -8,6 +8,7 @@ import { getHotkeyManager } from '@tanstack/hotkeys';
 
 import type { ClientInput } from './sim/tick-inputs.ts';
 
+import { devicePreferences } from '../../engine/device-preferences.ts';
 import {
   appHotkeys,
   type CommandId,
@@ -112,7 +113,7 @@ const codeOf = (event: KeyboardEvent) => {
 
 /** Creates the controller for one keyboard and mouse. */
 export const createControls = ({
-  mouseSensitivity = defaultControlPrefs.mouseSensitivity,
+  mouseSensitivity,
   prefs = defaultControlPrefs,
   tray,
   trayCount = 1
@@ -171,7 +172,7 @@ export const createControls = ({
         : prefs.defaultFov) /
       90) *
     (firstPerson ? 0.002 : 0.005) *
-    mouseSensitivity;
+    (mouseSensitivity ?? devicePreferences().sensitivity / 100);
 
   /** `equipItem(slot)` (`default.bind.cs` `bindCmd` 1..0). */
   const equip = (slot: number) => {
@@ -293,6 +294,8 @@ export const createControls = ({
     axes: [0, 0, 0] as [number, number, number],
     equipSlot: null as null | number,
     fire: false,
+    firstPerson: false,
+    freeLook: false,
     jump: false,
     pitch: 0,
     yaw: 0
@@ -315,6 +318,8 @@ export const createControls = ({
     sampled.pitch = quantiseAngle(cell[1] ?? 0);
     cell[0] = 0;
     cell[1] = 0;
+    sampled.firstPerson = firstPerson;
+    sampled.freeLook = freeLook;
     sampled.jump = trigger(jumpCount, prevJumpCount);
     sampled.fire = trigger(fireCount, prevFireCount);
     prevJumpCount = jumpCount;

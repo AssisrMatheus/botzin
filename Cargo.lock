@@ -188,6 +188,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "botzin-classic-menu"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "botzin-codec-rs"
 version = "0.1.0"
 dependencies = [
@@ -355,6 +365,13 @@ name = "botzin-one-module-spike"
 version = "0.1.0"
 dependencies = [
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "botzin-openmase-local"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]

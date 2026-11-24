@@ -117,7 +117,11 @@ export const createSinkFx = (
         event: {
           kind: 'explosion',
           normal: [0, 0, 1],
-          position: [points.explosion[0], points.explosion[1], points.explosion[2]],
+          position: [
+            points.explosion[0],
+            points.explosion[1],
+            points.explosion[2]
+          ],
           weaponId: state.weapon
         },
         id: 0,
@@ -140,7 +144,8 @@ export const createSinkFx = (
     const target = state.explosionPhase * state.explosionPeriod * 1000;
 
     for (let ms = 0; ms < target; ms += TICK_MS) {
-      if (drawn !== undefined && state.projectile) seams.onTick(drawn, NO_EVENTS);
+      if (drawn !== undefined && state.projectile)
+        seams.onTick(drawn, NO_EVENTS);
       seams.advanceEffects(Math.min(TICK_MS, target - ms));
     }
 
@@ -153,7 +158,10 @@ export const createSinkFx = (
 
   return {
     /** The levers' values. */
-    describe: (): Readonly<SinkFxState> & { readonly held: boolean } => ({ ...state, held }),
+    describe: (): Readonly<SinkFxState> & { readonly held: boolean } => ({
+      ...state,
+      held
+    }),
     /** Runs on the render clock: the projectile's ticks every 32 ms and the explosion loop, unless held. */
     frame: (deltaS: number) => {
       if (held) return;
@@ -161,7 +169,8 @@ export const createSinkFx = (
       tickClock += deltaS * 1000;
       while (tickClock >= TICK_MS) {
         tickClock -= TICK_MS;
-        if (state.projectile && drawn !== undefined) seams.onTick(drawn, NO_EVENTS);
+        if (state.projectile && drawn !== undefined)
+          seams.onTick(drawn, NO_EVENTS);
       }
 
       if (!state.explosion) return;
@@ -178,7 +187,10 @@ export const createSinkFx = (
 
       if (key === 'weapon' || key === 'projectile') rebuildProjectile();
       if (key === 'weapon') rebuildExplosion();
-      if (key === 'explosionPhase' || (state.explosionPhase >= 0 && key === 'weapon')) {
+      if (
+        key === 'explosionPhase' ||
+        (state.explosionPhase >= 0 && key === 'weapon')
+      ) {
         if (state.explosionPhase >= 0) {
           hold();
         } else {

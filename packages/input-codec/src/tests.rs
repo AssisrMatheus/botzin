@@ -88,6 +88,8 @@ impl Random {
             pitch: self.next_f32(),
             fire: self.next_u8() & 1 == 1,
             jump: self.next_u8() & 1 == 1,
+            first_person: false,
+            free_look: false,
             equip_slot: (self.next_u8() & 1 == 1).then(|| self.next_u8()),
         }
     }
@@ -113,6 +115,8 @@ const fn neutral(client_id: u8) -> ClientInput {
         pitch: 0.0,
         fire: false,
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: None,
     }
 }

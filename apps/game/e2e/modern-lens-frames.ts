@@ -47,14 +47,20 @@ export const sharpness = (image: Image, region: Region) => {
     for (let x = x0; x < x1 - 1; x += 1) {
       const here = sample(image, x, y, 3);
 
-      gradients.push(Math.abs(sample(image, x + 1, y, 3) - here) + Math.abs(sample(image, x, y + 1, 3) - here));
+      gradients.push(
+        Math.abs(sample(image, x + 1, y, 3) - here) +
+          Math.abs(sample(image, x, y + 1, 3) - here)
+      );
     }
   }
 
   if (gradients.length === 0) return 0;
   gradients.sort((a, b) => b - a);
 
-  const top = gradients.slice(0, Math.max(1, Math.ceil(gradients.length * 0.02)));
+  const top = gradients.slice(
+    0,
+    Math.max(1, Math.ceil(gradients.length * 0.02))
+  );
 
   return top.reduce((sum, value) => sum + value, 0) / top.length;
 };
@@ -79,7 +85,10 @@ export const channelSplit = (image: Image, region: Region, max = 16) => {
 
     for (let y = y0; y < y1; y += 2) {
       for (let x = x0; x < x1; x += 2) {
-        error += Math.abs(sample(image, x, y, 0) - sample(image, x + dx * shift, y + dy * shift, 2));
+        error += Math.abs(
+          sample(image, x, y, 0) -
+            sample(image, x + dx * shift, y + dy * shift, 2)
+        );
         count += 1;
       }
     }
@@ -117,7 +126,8 @@ export const bestScale = (
     for (let y = y0; y < y1; y += 2) {
       for (let x = x0; x < x1; x += 2) {
         error += Math.abs(
-          sample(image, x, y, 3) - sample(reference, cx + (x - cx) * scale, cy + (y - cy) * scale, 3)
+          sample(image, x, y, 3) -
+            sample(reference, cx + (x - cx) * scale, cy + (y - cy) * scale, 3)
         );
         count += 1;
       }
@@ -154,7 +164,9 @@ export const smearShare = (image: Image, region: Region) => {
   const solid = background - 0.6 * (background - darkest);
   const dark = lumas.filter((luma) => luma < background - 8);
 
-  return dark.length === 0 ? 0 : dark.filter((luma) => luma > solid).length / dark.length;
+  return dark.length === 0
+    ? 0
+    : dark.filter((luma) => luma > solid).length / dark.length;
 };
 
 /** Mean luma of a region (a bloom halo, a tone curve's mid-tones). */
@@ -175,7 +187,10 @@ export const meanLuma = (image: Image, region: Region) => {
 
 /** Scales from `from` to `to` in steps of `step`. */
 export const scaleRange = (from: number, to: number, step: number) =>
-  Array.from({ length: Math.round((to - from) / step) + 1 }, (_, index) => from + index * step);
+  Array.from(
+    { length: Math.round((to - from) / step) + 1 },
+    (_, index) => from + index * step
+  );
 
 /**
  * The lens scene's regions at its `front` pose (fractions of the frame), read off the frames of the first run:
@@ -195,7 +210,10 @@ export const LENS_REGIONS = {
 
 /** The report of one `--variants` run of the lens scene: every property against the `off` variant. */
 // spec: docs/modern-rendering/lens-effects.md#oracle
-export const lensReport = (frames: Readonly<Record<string, Image>>, regions = LENS_REGIONS) => {
+export const lensReport = (
+  frames: Readonly<Record<string, Image>>,
+  regions = LENS_REGIONS
+) => {
   const off = frames.off;
 
   if (off === undefined) return new Error('the variants need one named "off"');
@@ -204,7 +222,9 @@ export const lensReport = (frames: Readonly<Record<string, Image>>, regions = LE
   const sharpRatio = (name: string, region: Region) => {
     const frame = frames[name];
 
-    return frame === undefined ? null : sharpness(frame, region) / Math.max(1e-6, sharpness(off, region));
+    return frame === undefined
+      ? null
+      : sharpness(frame, region) / Math.max(1e-6, sharpness(off, region));
   };
   const report: Record<string, unknown> = {};
 
@@ -227,7 +247,10 @@ export const lensReport = (frames: Readonly<Record<string, Image>>, regions = LE
   }
 
   if (frames.aberration !== undefined) {
-    report.aberration = { corner: channelSplit(frames.aberration, regions.corner), off: channelSplit(off, regions.corner) };
+    report.aberration = {
+      corner: channelSplit(frames.aberration, regions.corner),
+      off: channelSplit(off, regions.corner)
+    };
   }
 
   const fine = scaleRange(0.9, 1.05, 0.002);
@@ -241,15 +264,25 @@ export const lensReport = (frames: Readonly<Record<string, Image>>, regions = LE
 
   if (frames.fov70 !== undefined) {
     // A narrower FOV magnifies: image(c + d) ~ off(c + d s) with s = tan(35) / tan(45) = 0.700.
-    report.fov70 = { centre: bestScale(frames.fov70, off, regions.centre, scaleRange(0.6, 1.1, 0.005)) };
+    report.fov70 = {
+      centre: bestScale(
+        frames.fov70,
+        off,
+        regions.centre,
+        scaleRange(0.6, 1.1, 0.005)
+      )
+    };
   }
 
   if (frames.bloom !== undefined) {
-    report.bloom = { halo: meanLuma(frames.bloom, regions.halo) - meanLuma(off, regions.halo) };
+    report.bloom = {
+      halo: meanLuma(frames.bloom, regions.halo) - meanLuma(off, regions.halo)
+    };
   }
 
   for (const [name, frame] of Object.entries(frames)) {
-    if (name.startsWith('tone')) report[name] = { meanLuma: frameStats(frame).meanLuma };
+    if (name.startsWith('tone'))
+      report[name] = { meanLuma: frameStats(frame).meanLuma };
   }
 
   return report;
@@ -259,21 +292,31 @@ if (import.meta.main) {
   const dir = process.argv[2];
 
   if (dir === undefined) {
-    console.error('usage: bun run e2e/modern-lens-frames.ts <scene dir of a --variants run>');
+    console.error(
+      'usage: bun run e2e/modern-lens-frames.ts <scene dir of a --variants run>'
+    );
     process.exit(2);
   }
 
-  const records = JSON.parse(readFileSync(join(dir, 'variants.json'), 'utf8')) as {
+  const records = JSON.parse(
+    readFileSync(join(dir, 'variants.json'), 'utf8')
+  ) as {
     frames: string[];
     name: string;
   }[];
   const frames = Object.fromEntries(
     records
       .filter((record) => record.frames[0] !== undefined)
-      .map((record) => [record.name, decodePng(new Uint8Array(readFileSync(record.frames[0] ?? '')))])
+      .map((record) => [
+        record.name,
+        decodePng(new Uint8Array(readFileSync(record.frames[0] ?? '')))
+      ])
   );
   const report = lensReport(frames);
 
-  writeFileSync(join(dir, 'lens-report.json'), `${JSON.stringify(report, undefined, 1)}\n`);
+  writeFileSync(
+    join(dir, 'lens-report.json'),
+    `${JSON.stringify(report, undefined, 1)}\n`
+  );
   console.log(JSON.stringify(report, undefined, 1));
 }

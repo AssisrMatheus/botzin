@@ -160,7 +160,7 @@ fn run(value: &Value, id: u8) -> Result<Run, &'static str> {
     };
     let flags: u8 = small(flags, WHAT)?;
 
-    if flags > 3 {
+    if flags > 15 {
         return Err(WHAT);
     }
     Ok(Run {
@@ -172,6 +172,8 @@ fn run(value: &Value, id: u8) -> Result<Run, &'static str> {
             pitch: number(pitch, WHAT)?,
             fire: flags & 1 != 0,
             jump: flags & 2 != 0,
+            first_person: flags & 4 != 0,
+            free_look: flags & 8 != 0,
             equip_slot: match equip {
                 Value::Plain(Wire::Nil) => None,
                 other => Some(small(other, WHAT)?),

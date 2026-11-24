@@ -24,6 +24,7 @@ import { decodeQuat16, type Shape } from './shape.ts';
 import {
   createTextureFinder,
   encodeTexture,
+  readIfl,
   TEXTURE_FORMATS,
   type TextureFormat
 } from './textures.ts';
@@ -288,13 +289,12 @@ export const buildDocument = async (
   const materials = new Map<number, Material>();
   const textureInfo = TEXTURE_FORMATS[options.format];
 
-  for (const index of [...usedMaterials].toSorted((a, b) => a - b)) {
-    if (index === NO_MATERIAL) {
-      continue;
-    }
-
-    const name = shape.materials.names[index] ?? `material${String(index)}`;
-    const flags = shape.materials.flags[index] ?? 0;
+  /** Writes one material with a base texture and the DTS slot's render flags. */
+  const writeMaterial = async (
+    name: string,
+    flags: number,
+    file: string | undefined
+  ) => {
     const material = document
       .createMaterial(name)
       .setBaseColorFactor([1, 1, 1, 1])
@@ -305,8 +305,6 @@ export const buildDocument = async (
       (MATERIAL_FLAGS.translucent |
         MATERIAL_FLAGS.additive |
         MATERIAL_FLAGS.subtractive);
-    const file =
-      flags & MATERIAL_FLAGS.iflMaterial ? undefined : finder.find(name);
     const extras: Record<string, unknown> = {
       dtsFlagNames: flagNames(flags),
       dtsFlags: flags
@@ -325,7 +323,9 @@ export const buildDocument = async (
         const encoded = await encodeTexture(file, options.format);
 
         texture = document
-          .createTexture(name)
+          .createTexture(
+            flags & MATERIAL_FLAGS.iflMaterial ? basename(file) : name
+          )
           .setImage(encoded.bytes)
           .setMimeType(textureInfo.mimeType);
         textureByPath.set(file, texture);
@@ -349,14 +349,52 @@ export const buildDocument = async (
           flags & MATERIAL_FLAGS.tWrap ? WRAP_REPEAT : WRAP_CLAMP_TO_EDGE
         );
       extras.texture = basename(file);
-    } else if (flags & MATERIAL_FLAGS.iflMaterial) {
-      extras.ifl = name;
-    } else {
-      missingTextures.push(name);
     }
 
     material.setExtras({ dts: extras });
+
+    return { extras, material };
+  };
+
+  for (const index of [...usedMaterials].toSorted((a, b) => a - b)) {
+    if (index === NO_MATERIAL) continue;
+
+    const name = shape.materials.names[index] ?? `material${String(index)}`;
+    const flags = shape.materials.flags[index] ?? 0;
+
+    if (!(flags & MATERIAL_FLAGS.iflMaterial)) {
+      const file = finder.find(name);
+      if (!file) missingTextures.push(name);
+      materials.set(index, (await writeMaterial(name, flags, file)).material);
+      continue;
+    }
+
+    // TSShape::readIflMaterials uses the IFL table's file, then remaps only the slot's texture
+    // (tsShapeInstance.cc:629-635). Keep each frame's own image and the slot's original flags.
+    const iflIndex = tables.iflMaterials.findIndex(
+      ({ slot }) => slot === index
+    );
+    const ifl = tables.iflMaterials[iflIndex]?.name ?? `${name}.ifl`;
+    const path = finder.findIfl(ifl);
+    const frames = path === undefined ? [] : readIfl(path);
+    const first = frames[0];
+    const texture = first && finder.find(first.name);
+    if (!texture) missingTextures.push(first?.name ?? ifl);
+    const { extras, material } = await writeMaterial(name, flags, texture);
     materials.set(index, material);
+    extras.ifl = ifl;
+
+    // The GLB writes these material definitions consecutively, starting with the drawable frame.
+    if (first !== undefined) {
+      extras.iflIndex = iflIndex;
+      extras.iflOffTimes = frames.map(({ offTime }) => offTime);
+    }
+    for (const frame of frames.slice(1)) {
+      const file = finder.find(frame.name);
+      if (!file) missingTextures.push(frame.name);
+      await writeMaterial(frame.name, flags, file);
+    }
+    material.setExtras({ dts: extras });
   }
 
   // --- meshes ---------------------------------------------------------------------------------------------

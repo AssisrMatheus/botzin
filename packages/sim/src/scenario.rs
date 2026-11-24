@@ -225,7 +225,10 @@ fn apply_bot(
     let weapons = client(state, entry.client).map_or_default(|owner| owner.items.clone());
 
     if let Some(count) = entry.ammo {
-        for item in &weapons {
+        for item in weapons
+            .iter()
+            .filter(|item| !content.drones.contains_key(*item))
+        {
             let max = content
                 .weapons
                 .get(item)

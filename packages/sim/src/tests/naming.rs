@@ -5,12 +5,14 @@
 //! (`script:base/server/clientConnection.cs:199`, `:215` to `:225`) and `%i` the first free slot of
 //! `addPlayer` (`script:base/server/game.cs:657`).
 
-use super::harness::Sim;
+use super::harness::{Sim, config, content, setups};
 use crate::access::{bot, client};
+use crate::error::SimError;
 use crate::render::{View, render_snapshot};
 use crate::respawn::{add_player, remove_player, shape_name};
-use crate::setup::{DEFAULT_PLAYER_NAME, unique_player_name};
+use crate::setup::{DEFAULT_PLAYER_NAME, start_match_named, unique_player_name};
 use crate::tick::Ctx;
+use crate::world::MissionAreaWorld;
 
 /// A running two-client match in which both clients hold a second bot (`addPlayer` called again, as it is when
 /// `$Game::PlayersPerClient` is 2).
@@ -175,5 +177,60 @@ fn the_snapshot_carries_the_player_list_values() {
             .map(|line| line.num_players)
             .collect::<Vec<_>>(),
         [1, 2]
+    );
+}
+
+/// The client names of a match started with the room's `names`, or its refusal.
+fn named(names: &[&str]) -> Result<Vec<String>, SimError> {
+    let content = content();
+    let config = config([3, 4]);
+    let world = MissionAreaWorld::new(content.maps[&config.map_id].mission_area);
+    let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+    let (state, _) = start_match_named(&content, &world, &config, &setups(&[1, 2]), &names, None)?;
+
+    Ok(state
+        .clients
+        .iter()
+        .map(|owner| owner.name_base.clone())
+        .collect())
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// A room's nicknames stand in for each client's `$Pref::Player::Name` connect argument
+/// (`script:base/main.cs:474`); the scoreboard and bot names follow them, and `isNameUnique` still suffixes a repeat
+/// (`script:base/server/clientConnection.cs:215` to `:228`). No names keeps the offline `Player`, `Player.1`.
+fn room_nicknames_name_the_clients() {
+    assert_eq!(
+        named(&["Guest-54529e", "Visitante-2cc232"]).unwrap(),
+        ["Guest-54529e", "Visitante-2cc232"]
+    );
+    assert_eq!(named(&["Guest", "Guest"]).unwrap(), ["Guest", "Guest.1"]);
+    assert_eq!(named(&[]).unwrap(), ["Player", "Player.1"]);
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// Names that are not a room nickname are refused: one missing, blank, padded, too long or with a control character.
+fn bad_room_nicknames_are_refused() {
+    let long = "x".repeat(33);
+
+    for names in [
+        vec!["Guest"],
+        vec!["Guest", ""],
+        vec!["Guest", " Pad"],
+        vec!["Guest", long.as_str()],
+        vec!["Guest", "a\u{7}b"],
+    ] {
+        assert!(
+            matches!(named(&names), Err(SimError::Setup(_))),
+            "{names:?}"
+        );
+    }
+    assert_eq!(
+        named(&["Guest", &"é".repeat(32)]).unwrap()[1]
+            .chars()
+            .count(),
+        32
     );
 }

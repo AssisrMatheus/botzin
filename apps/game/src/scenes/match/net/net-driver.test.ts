@@ -4,6 +4,8 @@ import { describe, expect, test } from 'bun:test';
 import type { TickReport } from '../sim/tick-driver.ts';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import { createGameBus, type GameEvent } from '../../../shell/game-bus.ts';
+import { bindSandboxBus, createSandboxRoute } from '../sandbox-bus.ts';
 import { createInputSource } from '../sim/input-source.ts';
 import { hotSeatSetup } from '../sim/match-setup.ts';
 import { createFireScript } from '../sim/scripted-inputs.ts';
@@ -31,8 +33,8 @@ const flatTerrain = () => {
   return bytes;
 };
 
-/** One peer: a rollback session, its driver and the messages it has sent. */
-const peer = async (client: number) => {
+/** One peer: a rollback session, its driver and the messages it has sent. `sandbox` starts a sandbox setup. */
+const peer = async (client: number, sandbox = false) => {
   const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
 
   if (module instanceof Error) {
@@ -42,7 +44,10 @@ const peer = async (client: number) => {
   const session = module.createNetSession(
     {
       content: CONTENT,
-      setup: JSON.stringify(hotSeatSetup('world_1', [1, 2])),
+      setup: JSON.stringify({
+        ...(sandbox ? { type: 'sandbox' } : {}),
+        ...hotSeatSetup('world_1', [1, 2])
+      }),
       terrain: flatTerrain()
     },
     client
@@ -56,8 +61,8 @@ const peer = async (client: number) => {
 };
 
 /** Two peers wired through an in-memory link that delivers `delayRounds` rounds later. */
-const pair = async (delayRounds: number) => {
-  const peers = [await peer(0), await peer(1)] as const;
+const pair = async (delayRounds: number, sandbox = false) => {
+  const peers = [await peer(0, sandbox), await peer(1, sandbox)] as const;
   const clock = { now: 0 };
   const reports: TickReport[][] = [[], []];
   const inbox: { at: number; bytes: Uint8Array; to: number }[] = [];
@@ -219,5 +224,105 @@ describe('createNetDriver', () => {
     // Same confirmed history, so the phase and turn the simulation reports agree to within the prediction window.
     expect(a.hud.turnNum).toBe(b.hud.turnNum);
     expect(Math.abs(a.tick - b.tick)).toBeLessThanOrEqual(8);
+  });
+
+  // spec: docs/specs/game/scenes/match.md#sandbox-controls
+  test('a sandbox room shares an operator command: both peers apply it on the same tick and stay in sync', async () => {
+    const link = await pair(2, true);
+    const a = sessionOf(link, 0);
+    const b = sessionOf(link, 1);
+    const bus = createGameBus();
+    const views: Extract<GameEvent, { type: 'sandbox/view' }>['view'][] = [];
+    /** The latest snapshot of peer 0, as the scene reads it. */
+    const latest = () => {
+      const snapshot = link.drivers[0]?.latest();
+
+      return snapshot instanceof Error ? undefined : snapshot;
+    };
+
+    bus.onEvent((event) => {
+      if (event.type === 'sandbox/view') views.push(event.view);
+    });
+    const unbind = bindSandboxBus({
+      bus,
+      content,
+      route: createSandboxRoute({
+        /** A networked sandbox never uses the local session. */
+        local: () => undefined,
+        /** Peer 0's rollback session. */
+        net: () => a,
+        networked: true
+      }),
+      snapshot: latest
+    });
+
+    link.run(40);
+    bus.emit({
+      command: { item: 'HealthPack', kind: 'spawnItem', position: [4, 5, 30] },
+      type: 'sandbox/command'
+    });
+    expect(views.at(-1)?.status).toBe('Queued');
+    // The other peer's operator gives its own command through the same session call.
+    expect(
+      b.debug(JSON.stringify({ clientId: 1, kind: 'forceTurn' }))
+    ).toBeUndefined();
+    link.run(200);
+    bus.emit({ type: 'sandbox/query' });
+    expect(views.at(-1)?.status).toBe('Applied');
+    expect(views.at(-1)?.items).toContain('HealthPack');
+
+    const items = [0, 1].map(
+      (index) =>
+        (() => {
+          const snapshot = link.drivers[index]?.latest();
+
+          return snapshot instanceof Error ? [] : (snapshot?.entities ?? []);
+        })().filter((entity) => entity.kind === 'item').length
+    );
+
+    expect(items[0]).toBeGreaterThan(0);
+    expect(items[0]).toBe(items[1]);
+    const common = Math.min(a.hashes().length, b.hashes().length);
+
+    expect(common).toBeGreaterThan(200);
+    expect(a.hashes().slice(0, common)).toEqual(b.hashes().slice(0, common));
+    expect(a.stats().desyncTick).toBe(0);
+    expect(b.stats().desyncTick).toBe(0);
+    expect(b.debugOutcome?.()?.message).toBe('Applied');
+
+    unbind();
+    bus.emit({ type: 'sandbox/query' });
+    expect(views.at(-1)?.status).toBe('Applied');
+  });
+
+  test('an ordinary room refuses operator commands and the bus binding reports why', async () => {
+    const link = await pair(1);
+    const a = sessionOf(link, 0);
+
+    link.run(10);
+    expect(
+      a.debug(JSON.stringify({ clientId: 1, kind: 'forceTurn' }))?.reason
+    ).toBe(12);
+
+    const route = createSandboxRoute({
+      /** A networked match never uses the local session. */
+      local: () => undefined,
+      /** The ordinary rollback session. */
+      net: () => a,
+      networked: true
+    });
+
+    expect(route.send(JSON.stringify({ clientId: 1, kind: 'forceTurn' }))).toBe(
+      'This match is not a sandbox'
+    );
+    expect(
+      createSandboxRoute({
+        /** A session the route must not touch while waiting. */
+        local: () => a,
+        /** The opponent has not joined. */
+        net: () => undefined,
+        networked: true
+      }).send('{}')
+    ).toContain('Waiting for the other player');
   });
 });

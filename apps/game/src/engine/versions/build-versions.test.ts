@@ -48,7 +48,7 @@ describe("a build's declaration from its environment", () => {
         PUBLIC_BOTZIN_CLIENT_VERSION: '2026-11-17-22.6.0'
       })
     ).toEqual({
-      abi: { frame: [FRAME_LAYOUT], input: [INPUT_LAYOUT] },
+      abi: { frame: [FRAME_LAYOUT], input: [1, INPUT_LAYOUT] },
       assets: '2026-11-17-22.4.9',
       client: '2026-11-17-22.6.0'
     });

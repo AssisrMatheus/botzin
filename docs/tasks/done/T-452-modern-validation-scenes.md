@@ -9,7 +9,7 @@
   2. `pnpm --filter @botzin/doc-links start check`: `PASS ... 0 broken`.
   3. One narrow real-GPU smoke (owner, 2026-11-20: full harness runs happen in batches at the end, by the
      orchestrator): `cd apps/game && bun run e2e/modern.ts --scenes sink:world_1 --poses bot --no-triggers
-     --perf-frames 120` (2560x1440, all-classic, adapter `nvidia/ampere`) ends `PASS modern summary`: the `bot` frame is
+--perf-frames 120` (2560x1440, all-classic, adapter `nvidia/ampere`) ends `PASS modern summary`: the `bot` frame is
      drawn (mean luma >= 12, >= 50 % of pixels not dark) and `perf.json` is complete (Inspector GPU passes and frames,
      CPU frame ms, fps, draw calls, triangles, memory, render size equal to the requested size, adapter, graphics
      settings). The worker views the frame by eye.
@@ -112,7 +112,7 @@ snapshot and a harness that captures frames and timings per settings mix. No Mod
 - **Citations.** `doc-links check` `PASS ... 0 broken`; `refs .../validation/sink.ts` lists `specs/game/scenes/validation.md`
   Covers. Still driver read: it never steps the session; the wind override is a render-side copy of the snapshot.
 - **Oracle.** Batch run `work/runs/1bc0cc2-9820a485f10c6f9a/modern-batch-classic.result`: `PASS modern summary: 15/15
-  checks, 5 scenes at 2560x1440, settings classic`, adapter nvidia/ampere, `--compare-classic` 99.77 % within 12 LSB;
+checks, 5 scenes at 2560x1440, settings classic`, adapter nvidia/ampere, `--compare-classic` 99.77 % within 12 LSB;
   `feature:caster` perf now 2560x1440 with GPU passes (the run1 defect is fixed). Valid for the clean tree at 1bc0cc2.
 - **Frames.** Viewed every frame of the four sinks and the caster (contact sheets `work/t-450/sheets/*.png`) and the
   Classic pair: all drawn; swamp strike visible; world_4 `liquid` is washed out by the lava fog (Classic look, not a
@@ -139,7 +139,7 @@ snapshot and a harness that captures frames and timings per settings mix. No Mod
   (`[data-testid=botzin-dev-inspector]`, `.profiler-toggle`, `.profiler-panel`, `.profiler-shell`: `display: none`;
   the FPS toggle set its own visibility, so `visibility: hidden` on its parent did not hide it). Spec updated.
 - **Result:** `bun test src/debug/dev-inspector.test.ts src/scenes/match/debug-seam.test.ts src/scenes/match/validation
-  e2e/modern-frames.test.ts`: 0 fail (`work/t-452/fix-tests.log`); typecheck and lint clean on the touched files. One
+e2e/modern-frames.test.ts`: 0 fail (`work/t-452/fix-tests.log`); typecheck and lint clean on the touched files. One
   world_1 sink `bot` pose on the real GPU for the widget: `work/t-452/fix-smoke.log`, frame
   `work/t-452/fix-smoke/sink-world_1/bot.png`.
 - **Unverified:** `feature:caster` on the GPU after the pose change (the batch run's).

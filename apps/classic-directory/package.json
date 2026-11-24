@@ -1,0 +1,17 @@
+{
+  "dependencies": {
+    "@botzin/classic-directory": "workspace:*"
+  },
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "name": "@botzin/classic-directory-worker",
+  "private": true,
+  "scripts": {
+    "lint": "bun lint --no-script --max-warnings 0",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module"
+}

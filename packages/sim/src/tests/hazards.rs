@@ -463,6 +463,7 @@ fn test_body(position: Vec3) -> crate::player_move::Body {
         velocity: [0.0; 3],
         yaw: 0.0,
         pitch: 0.0,
+        eye_angles: None,
         enabled: true,
         recovering: false,
         recover_ticks: 0,

@@ -1,0 +1,23 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "docs/modern-rendering/quality-tiers.md#geometry-detail",
+    "high": "docs/modern-rendering/quality-tiers.md#geometry-detail",
+    "low": "docs/modern-rendering/quality-tiers.md#geometry-detail",
+    "medium": "docs/modern-rendering/quality-tiers.md#geometry-detail",
+    "ultra": "docs/modern-rendering/quality-tiers.md#geometry-detail"
+  },
+  "control": "slider",
+  "id": "geometryDetail",
+  "label": "Geometry detail",
+  "levels": {
+    "classic": { "geometry.detailScale": 1.5 },
+    "high": { "geometry.detailScale": 1.5 },
+    "low": { "geometry.detailScale": 1 },
+    "medium": { "geometry.detailScale": 1.25 },
+    "ultra": { "geometry.detailScale": 2 }
+  },
+  "page": "docs/modern-rendering/quality-tiers.md",
+  "range": { "max": 2, "min": 1, "step": 0.05 }
+}

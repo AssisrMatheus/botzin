@@ -79,6 +79,7 @@ export const createSoundPlayer = ({
   fetchSound = fetchBytes,
   source
 }: SoundPlayerOptions) => {
+  const active = new Map<GainNode, Sound>();
   const buffers = new Map<string, Promise<AudioBuffer | Error>>();
   const binding = createListenerBinding();
   const { listener } = binding;
@@ -92,7 +93,7 @@ export const createSoundPlayer = ({
     readonly position: Triple;
     /** The gain last written (`NaN` before the first), so an unchanged value is not set again. */
     shown: number;
-    readonly volume: number;
+    volume: number;
   }[] = [];
   /** The loops that follow something moving: the panner and gain are moved every tick. */
   const tracked: {
@@ -106,7 +107,7 @@ export const createSoundPlayer = ({
     shown: number;
     readonly source: AudioBufferSourceNode;
     readonly stop: TrackedLoop['stop'];
-    readonly volume: number;
+    volume: number;
   }[] = [];
   /** Moving loops asked for before the first gesture created the context. */
   const waiting: TrackedLoop[] = [];
@@ -189,6 +190,7 @@ export const createSoundPlayer = ({
 
     const { gain, panner } = voice;
     const node = audio.createBufferSource();
+    active.set(gain, sound);
     const { volume } = sound;
 
     node.buffer = buffer;
@@ -226,6 +228,7 @@ export const createSoundPlayer = ({
         return;
       }
 
+      active.delete(gain);
       node.disconnect();
       voice.source = undefined;
       pool.release(handle);
@@ -311,6 +314,7 @@ export const createSoundPlayer = ({
       node.buffer = buffer;
       node.loop = sound.isLooping;
       aim(panner, sound, x, y, z);
+      active.set(gain, sound);
       gain.gain.value = sound.volume;
       node.connect(panner);
       voice.source = node;
@@ -334,6 +338,7 @@ export const createSoundPlayer = ({
     /** Stops every sound, disconnects every node and forgets what was asked; the context is the engine's. */
     dispose: () => {
       disposed = true;
+      active.clear();
       loops.length = 0;
       tracked.length = 0;
       waiting.length = 0;
@@ -431,6 +436,7 @@ export const createSoundPlayer = ({
             voice.source = undefined;
           }
 
+          active.delete(loop.gain);
           voices.release(loop.handle);
           tracked.splice(index, 1);
         }
@@ -478,6 +484,15 @@ export const createSoundPlayer = ({
           entry.shown = target;
           gain.gain.value = target;
         }
+      }
+    },
+    /** Applies changed device gains while preserving distance-muted loops. */
+    updateMix: () => {
+      for (const [gain, sound] of active) gain.gain.value = sound.volume;
+      for (const entry of [...loops, ...tracked]) {
+        entry.volume = active.get(entry.gain)?.volume ?? 0;
+        if (entry.shown === 0) entry.gain.gain.value = 0;
+        entry.shown = entry.gain.gain.value;
       }
     }
   };

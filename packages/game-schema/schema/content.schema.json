@@ -16,6 +16,13 @@
       "description": "Identifies these exact values; a match state names the pack it runs against.",
       "type": "string"
     },
+    "drones": {
+      "description": "Passive drones of the shop (`$ItemType::Drone`), keyed by the original item name (`RepairDrone`). A loadout\nlists them beside its weapons, as the original's client item table does, but they are never given, mounted\nor fired. Packs written before drones were imported have none.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/DroneDef"
+      }
+    },
     "environments": {
       "description": "What each map's mission file places that the simulation does not read, keyed like `maps` (schema v4, T-190).",
       "type": "object",
@@ -340,6 +347,36 @@
       "additionalProperties": false,
       "required": ["st", "dx", "iq", "ht"]
     },
+    "BindPose": {
+      "description": "Compressed DTS orientation and position of one node in its parent's coordinate system.",
+      "type": "object",
+      "properties": {
+        "rotation": {
+          "description": "Original row-vector quaternion components.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int16",
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "translation": {
+          "description": "Local offset in metres.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": ["rotation", "translation"]
+    },
     "BoobyTrapRules": {
       "description": "`BoobyTrap::onPickup`.",
       "type": "object",
@@ -381,6 +418,14 @@
           "description": "Attributes added to the account's base attributes.",
           "$ref": "#/$defs/Attributes"
         },
+        "debrisShape": {
+          "description": "Optional `PlayerData` debris shape path (`base/server/player.cs`).",
+          "type": ["string", "null"]
+        },
+        "explosion": {
+          "description": "Effective `PlayerData` explosion datablock, absent in older packs.",
+          "type": ["string", "null"]
+        },
         "generation": {
           "description": "Generation; a server offers only items of its generation.",
           "type": "integer",
@@ -409,6 +454,17 @@
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
+        },
+        "rig": {
+          "description": "Original player shape action timing and mount channels (T-486).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlayerRig"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "shapePath": {
           "description": "Shape directory of the bot's model.",
@@ -458,6 +514,84 @@
       },
       "additionalProperties": false,
       "required": ["start", "turnStart", "turnEnd", "end"]
+    },
+    "DroneDef": {
+      "description": "A passive drone of the shop: a `registerItem` row of type `$ItemType::Drone` (`script:base/main.cs:665-669`) and\nthe script that reads it while the client has it enabled.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "description": "What the drone does in a match.",
+          "$ref": "#/$defs/DroneEffect"
+        },
+        "generation": {
+          "description": "Generation.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "itemId": {
+          "description": "Item id in the original's item table.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "payload": {
+          "description": "Payload the drone takes from the bot's capacity (0 for every shipped drone, so it takes no slot either).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "precedence": {
+          "description": "Position of this class in its script's `isItemEquipped` if/else chain: when a loadout holds two drones of one\nkind, only the lowest counts.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["itemId", "generation", "payload", "precedence", "effect"]
+    },
+    "DroneEffect": {
+      "description": "What a drone does while its client has it enabled.",
+      "oneOf": [
+        {
+          "description": "`activateRepairDrones`: at every `nextTurn`, `applyRepair(amount)` on each living bot of the client\n(`script:base/server/game.cs:241`). `applyRepair` ignores an amount that is not above 0.",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "description": "The amount the script passes to `applyRepair`.",
+              "type": "number",
+              "format": "float"
+            },
+            "kind": {
+              "type": "string",
+              "const": "repair"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "amount"]
+        },
+        {
+          "description": "`Armor::Damage`: the target's damage, after `HTMod`, loses `reduction` and stops at 0\n(`script:base/server/player.cs:1256`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "shield"
+            },
+            "reduction": {
+              "description": "Damage taken off each hit.",
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "reduction"]
+        }
+      ]
     },
     "Engineering": {
       "description": "Original engineering callback families (base/server/weapons).",
@@ -599,7 +733,7 @@
       "required": ["gravity", "drag", "atRestVelocity", "atRestTicks"]
     },
     "FieldItems": {
-      "description": "The field items of `base/server/item.cs` and their spawner `respawnItems` (T-145).\n\nDrones and the decoy producer are not here: they exist only for a client that enabled `RepairDrone`,\n`ShieldDrone`, `RepairDroneG2`, `ShieldDroneG2` or `DecoyProducer` in the lobby, which the MVP has no screen\nfor (`docs/research/match-rules.md`, \"Field items, drones and decoys (T-145)\").",
+      "description": "The field items of `base/server/item.cs` and their spawner `respawnItems` (T-145).\n\nDrones and the decoy producer are not here: they are loadout equipment a client enables in the lobby\n([`ContentPack::drones`], [`ContentPack::weapons`]), not items `respawnItems` drops.",
       "type": "object",
       "properties": {
         "boobyTrap": {
@@ -677,6 +811,29 @@
         }
       ]
     },
+    "GroundMotion": {
+      "description": "Authored direction and speed of a moving sequence after `PlayerData::getGroundInfo`.",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "description": "Unit direction in the body frame.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "speed": {
+          "description": "Displacement over one second.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["direction", "speed"]
+    },
     "HazardRules": {
       "description": "Environmental damage.",
       "type": "object",
@@ -705,6 +862,11 @@
           "format": "uint32",
           "minimum": 0
         },
+        "correctMuzzleVector": {
+          "description": "Whether the first-person eye ray can correct this image's shot direction.",
+          "type": "boolean",
+          "default": false
+        },
         "dryFireMs": {
           "description": "Empty-trigger animation timeout from the image's `DryFire` state.",
           "type": "integer",
@@ -730,6 +892,16 @@
           "default": 0,
           "maximum": 255,
           "minimum": 0
+        },
+        "muzzleForward": {
+          "description": "Deployed muzzle's forward axis in the attachment frame (column 1).",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
         },
         "muzzleOffset": {
           "description": "Alternating distance along the shooter’s right axis per projectile.",
@@ -764,6 +936,26 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "reloadMuzzleForward": {
+          "description": "Forward axis after Reload when it differs from the deployed axis.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "reloadMuzzlePoint": {
+          "description": "Mount-space muzzle after Reload when it differs from the deployed socket.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
         },
         "shotIntervalMs": {
           "description": "Time between the projectiles of one shot.",
@@ -1160,6 +1352,41 @@
       "additionalProperties": false,
       "required": ["class", "fields", "children"]
     },
+    "NodeTrack": {
+      "description": "Local keyframes, empty when a sequence leaves a component untouched.",
+      "type": "object",
+      "properties": {
+        "rotations": {
+          "description": "DSQ row-vector quaternions, in key order.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int16",
+              "maximum": 32767,
+              "minimum": -32768
+            },
+            "maxItems": 4,
+            "minItems": 4
+          }
+        },
+        "translations": {
+          "description": "Local translation keys in metres.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "float"
+            },
+            "maxItems": 3,
+            "minItems": 3
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "PhysicalZone": {
       "description": "A `PhysicalZone`: a polyhedral volume that scales gravity or velocity or adds a steady force to overlapping\n`ShapeBase` objects (`PhysicalZone::PhysicalZone`, `bin:0x49d500`; `ShapeBase::physicalZoneFind`, `bin:0x4c2c50`;\nschema v10, T-239).",
       "type": "object",
@@ -1244,6 +1471,100 @@
         "gravityMod",
         "appliedForce"
       ]
+    },
+    "PlayerClip": {
+      "description": "Timing and mount channels of one constructor sequence.",
+      "type": "object",
+      "properties": {
+        "cyclic": {
+          "description": "Whether the final key wraps to key zero.",
+          "type": "boolean"
+        },
+        "duration": {
+          "description": "Duration in seconds from the DSQ.",
+          "type": "number",
+          "format": "float"
+        },
+        "ground": {
+          "description": "Velocity-scaled displacement from one second of ground motion (getGroundInfo).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroundMotion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index": {
+          "description": "Sequence index after constructor registration.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "nodes": {
+          "description": "Mount node channels, aligned with the rig nodes, for root and look poses.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeTrack"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["index", "duration", "cyclic"]
+    },
+    "PlayerRig": {
+      "description": "Bind pose and sequence data along the player shape's mount chains.",
+      "type": "object",
+      "properties": {
+        "clips": {
+          "description": "Clips keyed by the stable action sequence, with absent names left empty.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PlayerClip"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "eye": {
+          "description": "Eye node parent chain used by first-person aim correction. Older packs omit it.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "mounts": {
+          "description": "Node indices from root to Mount0 (hand) and Mount1 (back).",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "nodes": {
+          "description": "Default local poses in the original Torque coordinate system.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BindPose"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["nodes", "mounts", "clips"]
     },
     "PlayersPerClientRule": {
       "description": "The bots-per-client option.",

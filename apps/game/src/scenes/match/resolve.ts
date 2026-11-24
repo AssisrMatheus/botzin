@@ -24,7 +24,7 @@ import { loadDemo } from './demo/recording.ts';
 import { chooseRoom } from './net/room.ts';
 import { planTransport } from './net/select-transport.ts';
 import { DIFFICULTIES, missionTypeOf } from './sim/difficulty.ts';
-import { hotSeatSetup } from './sim/match-setup.ts';
+import { hotSeatSetup, isRoster } from './sim/match-setup.ts';
 import { loadScenario } from './sim/scenario-load.ts';
 
 /** What the match's `resolve` needs from the engine. */
@@ -37,6 +37,8 @@ export type MatchCapabilities = {
    * connects nothing.
    */
   readonly planTransport: (request: TransportRequest) => Error | TransportPlan;
+  /** Whether this client build can start a sandbox, local or in a sandbox room. */
+  readonly sandboxEnabled: boolean;
 };
 
 /** The match as `resolve` hands it to `planAssets` and `create`. */
@@ -242,7 +244,14 @@ const readRoom = (value: unknown): MatchInputError | MatchRoomParams | null => {
     );
   }
 
-  return { fragment: value.fragment, host: value.host, relay: value.relay };
+  if (value.slot !== undefined && value.slot !== 0 && value.slot !== 1)
+    return new MatchInputError('room.slot', 'must be zero or one');
+  return {
+    fragment: value.fragment,
+    host: value.host,
+    relay: value.relay,
+    ...(value.slot === undefined ? {} : { slot: value.slot })
+  };
 };
 
 /** Narrows the lobby's choices. */
@@ -297,7 +306,24 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     );
   }
 
+  const { roster, turnTimeMs, windEnabled } = value;
+  if (roster !== undefined && !isRoster(roster))
+    return new MatchInputError(
+      'setup.roster',
+      'must list two valid client kits, both named or neither'
+    );
+  if (
+    turnTimeMs !== undefined &&
+    (typeof turnTimeMs !== 'number' ||
+      ![15000, 18000, 21000].includes(turnTimeMs))
+  )
+    return new MatchInputError('setup.turnTimeMs', 'must be a lobby turn time');
+  if (windEnabled !== undefined && typeof windEnabled !== 'boolean')
+    return new MatchInputError('setup.windEnabled', 'must be a boolean');
   return {
+    ...(roster === undefined ? {} : { roster }),
+    ...(turnTimeMs === undefined ? {} : { turnTimeMs }),
+    ...(windEnabled === undefined ? {} : { windEnabled }),
     botsPerPlayer,
     difficulty: room,
     items,
@@ -354,7 +380,23 @@ export const readMatchParams = (
     return new MatchInputError('demo', 'must name a recording slot');
   }
 
+  if (input.type !== undefined && input.type !== 'sandbox') {
+    return new MatchInputError('type', 'must be absent or sandbox');
+  }
+  // A sandbox is a played match, local or in a room both peers started as a sandbox; never a demo or a validation scene.
+  // spec: docs/specs/game/scenes/match.md#sandbox-controls
+  if (
+    input.type === 'sandbox' &&
+    (input.demo !== undefined || debug.devScene !== undefined)
+  ) {
+    return new MatchInputError(
+      'type',
+      'sandbox requires a played match, not a demo or a validation scene'
+    );
+  }
+
   return {
+    ...(input.type === 'sandbox' ? { type: 'sandbox' as const } : {}),
     debug,
     ...(input.demo === undefined ? {} : { demo: input.demo }),
     map: input.map,
@@ -437,6 +479,17 @@ export const resolveMatch = async (
     return room;
   }
 
+  if (
+    params.type === 'sandbox' &&
+    room.kind === 'local' &&
+    !context.sandboxEnabled
+  ) {
+    return new MatchInputError(
+      'type',
+      'a local sandbox requires a development or debug build'
+    );
+  }
+
   // Local hot-seat matches need no network configuration; a bad one fails here, before the match allocates anything.
   const transport =
     room.kind === 'local' || params.room === null
@@ -462,14 +515,20 @@ export const resolveMatch = async (
     ...(demo === undefined ? {} : { demo }),
     params,
     room,
-    setup: hotSeatSetup(
-      params.map,
-      params.setup.seed,
-      params.setup.botsPerPlayer,
-      missionTypeOf(params.setup.difficulty),
-      scenario,
-      params.setup.items
-    ),
+    setup: {
+      ...(params.type === 'sandbox' ? { type: 'sandbox' as const } : {}),
+      ...hotSeatSetup(
+        params.map,
+        params.setup.seed,
+        params.setup.botsPerPlayer,
+        missionTypeOf(params.setup.difficulty),
+        scenario,
+        params.setup.items,
+        params.setup.turnTimeMs,
+        params.setup.windEnabled,
+        params.setup.roster
+      )
+    },
     transport
   };
 };

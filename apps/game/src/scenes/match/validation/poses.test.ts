@@ -141,7 +141,12 @@ describe('the sunward pose (T-450 fix wave)', () => {
      */
     /** Flat ground at 0 m. */
     const flat = () => 0;
-    const caster = { base: 0, centre: [0, 0] as const, height: 20, name: 'rib' };
+    const caster = {
+      base: 0,
+      centre: [0, 0] as const,
+      height: 20,
+      name: 'rib'
+    };
     const { eye, pitch, toward } = sunwardEye([50, 50, 0], flat, 0, 30, caster);
     const back = (20 * 0.6 - 1.8) / Math.tan((30 * Math.PI) / 180);
 

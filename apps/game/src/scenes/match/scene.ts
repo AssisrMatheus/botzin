@@ -17,6 +17,7 @@ import type {
   SceneContext,
   SceneDefinition
 } from '../../engine/scenes/scene-definition.ts';
+import type { BotInstance } from '../../render-kit/shapes/shape-template.ts';
 import type { GraphicsSettings } from '../../render-kit/stack/graphics-settings.ts';
 import type * as DebugSeamModule from './debug-seam.ts';
 import type { MatchCells } from './frame.ts';
@@ -28,10 +29,13 @@ import { m } from '../../../__generated__/paraglide/messages.js';
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
+import { attachPlayerGraphics } from '../../engine/player-graphics.ts';
 import { localeHomeUrl, recordingsUrl } from '../../pages/_locale.ts';
+import { botBlowUps } from '../../render-kit/effects/blow-up.ts';
 import { createDecals } from '../../render-kit/effects/decals.ts';
 import { createFootprints } from '../../render-kit/effects/footprints.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
+import { shapeFactsOf } from '../../render-kit/shapes/shape-detail.ts';
 import { ADDITIVE_LAYER } from '../../render-kit/stack/features/additive-pass.ts';
 import { markSelfLit } from '../../render-kit/stack/features/emissive/emissive-output.ts';
 import { bindGraphicsLevers } from '../../render-kit/stack/graphics-levers.ts';
@@ -46,6 +50,7 @@ import { createBotAnimator } from './animation-driver.ts';
 import { createMatchAudio } from './audio.ts';
 import { createMatchRig } from './camera-rig.ts';
 import { createControls } from './controls.ts';
+import { playerHeights } from './data/bot-presentation.ts';
 import {
   controlledProjectileKeys,
   deployedShapeUrls,
@@ -83,7 +88,7 @@ import { loadSingleCannonEffects } from './singlecannon-effects.ts';
 import { createDispose, createFailBoot } from './teardown.ts';
 import { createTickFanout } from './tick-fanout.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
-import { botShapeUrl, createMatchWorld } from './world.ts';
+import { createMatchWorld } from './world.ts';
 import { shapeBoundsOf } from './world/projected-shadow.ts';
 import { loadWorldEmitters } from './world/world-emitters.ts';
 
@@ -139,13 +144,15 @@ export class MatchStartError extends Error {
  * @param context - The scene's context (its renderer; `debug` says whether a debug session runs).
  * @param debugPerformance - `?debug&performance` in a dev build.
  * @param wantInspector - `?debug&inspector`.
+ * @param sandboxInspector - A debug-build local sandbox requested the Inspector.
  * @returns The parts, each `undefined` outside its gate.
  */
 // spec: docs/specs/game/engine/scene-levers.md#rules
 export const loadDebugParts = async (
   context: SceneContext<EngineContext>,
   debugPerformance: boolean,
-  wantInspector: boolean
+  wantInspector: boolean,
+  sandboxInspector = false
 ): Promise<DebugParts> => {
   const { renderer } = context;
   // The three.js Inspector, dev only (T-095): `?debug&inspector`. The import sits behind `import.meta.env.DEV`, so a
@@ -164,7 +171,7 @@ export const loadDebugParts = async (
   }
 
   const inspector =
-    debugPerformance && wantInspector
+    (debugPerformance && wantInspector) || sandboxInspector
       ? (await import('../../debug/dev-inspector.ts')).attachInspector(renderer)
       : undefined;
   // The GPU timing and the debug seam, debug builds only (T-393): dynamic imports behind the build gate, so a production
@@ -292,7 +299,10 @@ export const composeMatch = async (
     await modules.loadDebugParts(
       context,
       debugPerformance,
-      debugParams.inspector
+      debugParams.inspector,
+      setup.type === 'sandbox' &&
+        context.debug !== undefined &&
+        debugParams.inspector
     );
 
   // The HUD (`scenes/match/hud.ts`) and the world are owned here: freed by `fail` on a failed boot and by `dispose` at teardown.
@@ -369,7 +379,7 @@ export const composeMatch = async (
   owned.world = matchWorld;
 
   const {
-    botModel,
+    botModels,
     camera,
     environment,
     lighting,
@@ -507,6 +517,9 @@ export const composeMatch = async (
   // particle alive, and the pass runs when either does (T-225).
   // Match weapon trails, explosions, debris, splash and shake (T-150). A checkout without the converted
   // shapes and particle textures keeps the plain projectile ball and no explosion.
+  /** Looks up authored footfalls on the active player model. */
+  const footTriggers = (defId: string, sequence: number) =>
+    botModels.get(defId)?.triggers[sequence];
   const loadedEffects = await modules
     .loadSingleCannonEffects({
       additive: {
@@ -520,7 +533,13 @@ export const composeMatch = async (
         },
         setEnabled: pipeline.setExactAdditive
       },
+      botExplosions: botBlowUps(
+        content,
+        setup.clients.map((client) => client.botDef)
+      ),
       castRay: rayCast,
+      footTriggers,
+      heights: playerHeights(content),
       ktx,
       lighting,
       /** Per-setting quality also covers custom mixes and every apply-to-all Modern level. */
@@ -546,14 +565,25 @@ export const composeMatch = async (
   }
 
   // The entity objects and where they are each frame (`scenes/match/driver.ts`); it owns the item and weapon shapes.
-  const driver = modules.createMatchDriver({
+  const driver = modules.createMatchDriver<BotInstance>({
     /** The plain ball a projectile with no shape of its own is drawn as. */
     ball: () => new Mesh(projectileGeometry, projectileMaterial),
     bots: {
       /** Makes a bot's animator over its model and the content. */
-      animate: (bot) => modules.createBotAnimator(bot, content),
+      animate: (bot, defId) =>
+        modules.createBotAnimator(
+          bot,
+          content,
+          undefined,
+          botModels.get(defId)?.actions
+        ),
       /** Makes a bot from the match's bot model. */
-      create: () => botModel.create()
+      create: (defId) => {
+        const template = botModels.get(defId);
+        if (!template)
+          throw new MatchStartError(`Player shape was not loaded for ${defId}`);
+        return template.model.create();
+      }
     },
     debugLabels,
     deployedShapes: deployedShapeUrls(content),
@@ -563,7 +593,12 @@ export const composeMatch = async (
     labels: hud.labels,
     lighting,
     // The item and weapon templates lease from the engine's GPU content cache (T-390).
-    loaders: modules.createShapeLoaders({ gpu: context.gpu, ktx, lighting }),
+    loaders: modules.createShapeLoaders({
+      geometryDetail: matchWorld.stack.geometryDetail,
+      gpu: context.gpu,
+      ktx,
+      lighting
+    }),
     /** A view pool that grew past its size says so once. */
     log: (message) => {
       log.warn(message);
@@ -574,7 +609,14 @@ export const composeMatch = async (
     peaks: inFlightPeaks(content),
     plates: hud.plates,
     scene,
-    shadowBounds: shapeBoundsOf(botShapeUrl(data.setup.clients[0]?.botDef)),
+    /** Uses the same DTS header as this entity’s model. */
+    shadowBounds: (defId) => {
+      const url = botModels.get(defId)?.url;
+      if (url === undefined) return undefined;
+      const bounds = shapeBoundsOf(url);
+      const facts = shapeFactsOf(url);
+      return bounds && facts ? { ...bounds, ...facts } : undefined;
+    },
     shadows: projectedShadows,
     weaponsAvailable: manifest.weapons
   });
@@ -698,16 +740,9 @@ export const composeMatch = async (
   });
   // Chat over the net link, kill lines, the lag icon and the crosshair feeds (T-180).
   hud.wire({
-    /** The bot datablock's collision box (`armor.boundingBox` of the content). */
-    boundingBox: (defId) =>
-      (
-        content as {
-          bots: Record<
-            string,
-            { armor?: { boundingBox?: [number, number, number] } }
-          >;
-        }
-      ).bots[defId]?.armor?.boundingBox,
+    /** GuiCrossHairHud checks the control object and the eased camera distance (bin:0x4e44cf). */
+    atPlayerEye: () =>
+      matchRig.readout.mode() === 'bot' && matchRig.state.pos() === 0,
     bus,
     /** The original's keyboard and mouse bindings. */
     controls,
@@ -744,6 +779,7 @@ export const composeMatch = async (
             position: () => sceneObjects.blimpPosition()
           },
     content,
+    footTriggers,
     map,
     // The bots' water sounds test the map's own `WaterBlock`s (T-224); a map with none has no water to be in.
     water:
@@ -777,7 +813,7 @@ export const composeMatch = async (
   const matchEffects = modules.createMatchEffects({
     cannon: effects,
     decals,
-    footprints,
+    footprints: { ...footprints, footTriggers },
     lightning
   });
 
@@ -947,6 +983,33 @@ export const composeMatch = async (
     sound,
     world: matchWorld
   });
+  // spec: docs/specs/game/scenes/match.md#sandbox-controls
+  // Only a sandbox match, local or in a room both peers started as one, routes operator commands: to the local session,
+  // or to the rollback session that shares them with the peer. The operator panel reaches the route over the bus with
+  // no `?debug` or Inspector; any other match has neither the route nor the binding.
+  const sandboxBus =
+    (room.kind !== 'local' || DEBUG_BUILD) &&
+    setup.type === 'sandbox' &&
+    demo === undefined
+      ? await import('./sandbox-bus.ts')
+      : undefined;
+  const sandboxRoute = sandboxBus?.createSandboxRoute({
+    local: simLoop.session,
+    net: matchNet.session,
+    networked: room.kind !== 'local'
+  });
+  let unbindSandbox: (() => void) | undefined;
+  // The Inspector groups and console commands of the same route: a debug page (`?debug`) of a sandbox only.
+  const sandboxModule =
+    import.meta.env.MODE !== 'production' &&
+    sandboxRoute !== undefined &&
+    context.debug !== undefined
+      ? await Promise.all([
+          import('../../debug/sandbox-controls.ts'),
+          import('../../debug/sim-commands.ts')
+        ])
+      : undefined;
+  let releaseSandbox: (() => void) | undefined;
   const debugSeam = seamModule?.createDebugSeam({
     applyViewport: activation.applyViewport,
     cells,
@@ -966,6 +1029,9 @@ export const composeMatch = async (
     matchWorld,
     preset,
     renderer,
+    ...(sandboxModule === undefined || sandboxRoute === undefined
+      ? {}
+      : { sandbox: sandboxRoute.send }),
     simLoop,
     sound,
     ticks,
@@ -980,11 +1046,17 @@ export const composeMatch = async (
       page.shareRoom(room);
     }
 
+    disposer.add(
+      bus.onEvent((event) => {
+        if (event.type === 'match/leave-round') matchNet.dispose();
+      })
+    );
     matchNet.connect((handlers) =>
       modules.createNetLink({
         ...handlers,
         lagMs,
         onReliable: hud.receive,
+        slot: data.params.room?.slot,
         transport: transportPlan.connect({
           io: gateIoOf(page),
           roomId: room.roomId,
@@ -1021,8 +1093,7 @@ export const composeMatch = async (
   activation.applyViewport();
 
   log.debug('match initialized', {
-    hasIdle: botModel.hasIdle,
-    meshes: botModel.meshCount(),
+    botModels: botModels.size,
     tickMs: simLoop.session()?.tickMs
   });
 
@@ -1042,8 +1113,52 @@ export const composeMatch = async (
     resources: debugSeam?.resources,
     /** What the scene manager drives: `warmUp` between `create` and `activate`, `frame` once per loop frame after it, `dispose` once. */
     scene: {
-      activate: activation.activate,
-      dispose,
+      /** Publishes sandbox controls only while this match owns the scene. */
+      activate: () => {
+        activation.activate();
+        if (sandboxBus !== undefined && sandboxRoute !== undefined) {
+          unbindSandbox = sandboxBus.bindSandboxBus({
+            bus,
+            content,
+            route: sandboxRoute,
+            snapshot: simLoop.latest
+          });
+        }
+        const match = debugSeam?.match;
+        if (
+          sandboxModule !== undefined &&
+          match?.simDebug !== undefined &&
+          context.debug !== undefined
+        ) {
+          const controls = sandboxModule[0].createSandboxControls({
+            content,
+            /** Reads the outcome from the session commands reach now, including after a reset. */
+            debugOutcome: () => sandboxRoute?.outcome() ?? null,
+            ...(inspector === undefined
+              ? {}
+              : { inspector: inspector.inspector }),
+            simDebug: match.simDebug,
+            snapshot: simLoop.latest
+          });
+          context.debug.expose('sandbox', controls.commands);
+          context.debug.expose(
+            'sim',
+            sandboxModule[1].createSimCommands(match)
+          );
+          /** Revokes the published controls before disposing their session. */
+          releaseSandbox = () => {
+            controls.dispose();
+            context.debug?.expose('sandbox', undefined);
+            context.debug?.expose('sim', undefined);
+          };
+        }
+      },
+      /** Removes the sandbox binding and controls before the Inspector and session are disposed. */
+      dispose: () => {
+        unbindSandbox?.();
+        releaseSandbox?.();
+        dispose();
+      },
       frame,
       /** Compiles the match's pipelines before its first visible frame. */
       warmUp: (signal) =>
@@ -1144,6 +1259,8 @@ export const matchSceneOf = (
     // spec: docs/modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456
     // Limit fps at Target fps (T-456) caps the engine loop while this scene lives; Classic leaves it uncapped.
     if (body.graphicsSettings !== undefined) {
+      if (body.bakeInitial !== undefined)
+        context.disposer.add(attachPlayerGraphics(body.graphicsSettings));
       context.disposer.add(
         body.graphicsSettings.attachFrameCap(context.loop.setFrameCap)
       );
@@ -1198,7 +1315,14 @@ export const matchSceneOf = (
   planAssets: planMatchAssets,
   /** The scene's own `resolve`, with the page's transport plan as its capability. */
   resolve: (context, input) =>
-    resolveMatch({ ...context, planTransport: planMatchTransport }, input)
+    resolveMatch(
+      {
+        ...context,
+        planTransport: planMatchTransport,
+        sandboxEnabled: DEBUG_BUILD
+      },
+      input
+    )
 });
 
 /**

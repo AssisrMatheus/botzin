@@ -220,7 +220,8 @@ materials flagged `selfIlluminating` or `additive`, 24 projectile lights (`hasLi
 lights, 87 additive particles (`useInvAlpha 0`), 4 liquids (every `WaterBlock` by type and texture, so the acid's
 `water_green` is a row), 1 lightning, the `fxSunLight` flare, 1 `sgUniversalStaticLight`, 7 interiors and 16 terrain
 materials. The inventory's "30 lightColor lines against 28 datablocks" is reconciled: 24 projectile datablocks have
-`hasLight 1`.
+`hasLight 1`. A DTS image list counts once for the material slot bound to the geometry. Its replacement frames share
+that slot’s emission decision.
 
 **Step 2, the decisions** (`features/emissive/emissive-decisions.json`, content, one entry per row): `emits`, the
 consumers, the colour's source, the levels when limited, the cited evidence, a `hypothesis` where the data is not read

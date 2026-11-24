@@ -79,6 +79,8 @@ impl NativeEngine {
             pitch: 0.0,
             fire: false,
             jump: false,
+            first_person: false,
+            free_look: false,
             equip_slot: None,
         };
 
@@ -239,7 +241,7 @@ pub fn encode_inputs(
     out.text("inputs");
     out.put(&[0x92]);
     for input in inputs {
-        out.put(&[0x87]);
+        out.put(&[0x87 + u8::from(input.first_person) + u8::from(input.free_look)]);
         out.text("clientId");
         out.byte(input.client_id);
         out.text("axes");
@@ -255,6 +257,15 @@ pub fn encode_inputs(
         out.flag(input.fire);
         out.text("jump");
         out.flag(input.jump);
+        for (field, held) in [
+            ("firstPerson", input.first_person),
+            ("freeLook", input.free_look),
+        ] {
+            if held {
+                out.text(field);
+                out.flag(true);
+            }
+        }
         out.text("equipSlot");
         match input.equip_slot {
             Some(slot) => out.byte(slot),

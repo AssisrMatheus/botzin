@@ -1,9 +1,11 @@
-import type { RenderSnapshot } from '@botzin/snapshot/types';
+import type { RenderSnapshot, Vec3 } from '@botzin/snapshot/types';
 
 import { contentKeys } from '@botzin/snapshot/snapshot';
 import { describe, expect, test } from 'bun:test';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import { createSandboxControls } from '../../../debug/sandbox-controls.ts';
+import { createFrameReader } from './frame-reader.ts';
 import { createInputSource } from './input-source.ts';
 import { clientIdsOf, hotSeatSetup } from './match-setup.ts';
 import { createFireScript } from './scripted-inputs.ts';
@@ -73,7 +75,7 @@ const start = async (items?: readonly string[], missionType = 1) => {
 };
 
 /** A driver over `session` that records every tick's report, with the given scripted trigger. */
-const drive = (session: SimSession, shots: number) => {
+const drive = (session: SimSession, shots: number, firstPerson = false) => {
   const reports: TickReport[] = [];
   /** The keyboard trigger is never down in these tests. */
   const released = () => false;
@@ -89,7 +91,11 @@ const drive = (session: SimSession, shots: number) => {
   });
   /** Aims above the flat ground so the shot does not land beside its shooter (T-152: negative `Move` pitch looks up). */
   const inputs = (snapshot: RenderSnapshot, nextTick: number) =>
-    source(snapshot, nextTick).map((input) => ({ ...input, pitch: -0.01 }));
+    source(snapshot, nextTick).map((input) => ({
+      ...input,
+      firstPerson,
+      pitch: -0.01
+    }));
   const driver = createTickDriver({
     inputs,
     keys: contentKeys(content),
@@ -101,6 +107,50 @@ const drive = (session: SimSession, shots: number) => {
 };
 
 describe('the match driver over the WebAssembly simulation', () => {
+  // spec: docs/specs/game/scenes/match.md#sandbox-controls
+  test('only a local sandbox applies an operator command to the rendered roster', async () => {
+    const module = await load();
+    const setup = hotSeatSetup('world_1', [1, 2]);
+    for (const sandbox of [false, true]) {
+      const session = module.createSession({
+        content: CONTENT,
+        setup: JSON.stringify(sandbox ? { ...setup, type: 'sandbox' } : setup),
+        terrain: flatTerrain()
+      });
+      if (session instanceof Error) throw session;
+      const reader = createFrameReader(contentKeys(content));
+      /** Reads the exact frame the scene uses to choose each bot model. */
+      const snapshot = () => {
+        const result = session.frame(0, reader.read);
+        if (result instanceof Error) throw result;
+        return result;
+      };
+      const controls = createSandboxControls({
+        content,
+        /** Dispatches through the same WASM export as the Inspector. */
+        simDebug: (command) => session.debug(command)?.message,
+        snapshot
+      });
+      try {
+        const before = snapshot().entities.length;
+        const result = controls.commands.addBot(2, 'BotG201Shape');
+        if (sandbox) expect(result).toBe('queued');
+        else expect(result).not.toBe('queued');
+        expect(session.stepEncoded(new Uint8Array())).toBeUndefined();
+        const frame = snapshot();
+        expect(frame.entities.length).toBe(before + Number(sandbox));
+        expect(
+          frame.entities.some(
+            (entity) => entity.team === 2 && entity.defId === 'BotG201Shape'
+          )
+        ).toBe(sandbox);
+      } finally {
+        controls.dispose();
+        session.free();
+      }
+    }
+  });
+
   test('frame time becomes whole ticks and the snapshot carries alpha, prev and curr', async () => {
     const { driver, reports } = drive(await start(), 0);
     const first = driver.advance(16);
@@ -176,27 +226,55 @@ describe('the match driver over the WebAssembly simulation', () => {
   test.each(Object.entries(content.weapons))(
     '%s equips and fires in a match',
     async (weapon, definition) => {
-      const session = await start(
-        [weapon],
-        definition.generation === 2 ? 888 : 1
-      );
-      try {
-        const { driver, reports } = drive(session, 1);
-        let fired = false;
-        for (let frame = 0; frame < 600 && !fired; frame += 1) {
-          const view = driver.advance(TICK_MS);
-          if (view instanceof Error) throw view;
-          fired =
-            reports
+      let origin: Vec3 = [0, 0, 0];
+      let endpoint: Vec3 = [0, 0, 0];
+      for (const firstPerson of [false, true]) {
+        const session = await start(
+          [weapon],
+          definition.generation === 2 ? 888 : 1
+        );
+        try {
+          const { driver, reports } = drive(session, 1, firstPerson);
+          let fired = false;
+          for (let frame = 0; frame < 600 && !fired; frame += 1) {
+            const view = driver.advance(TICK_MS);
+            if (view instanceof Error) throw view;
+            fired =
+              reports
+                .at(-1)
+                ?.events.some(
+                  ({ event }) =>
+                    event.kind === 'shotFired' && event.weaponId === weapon
+                ) === true;
+          }
+          expect(fired).toBe(true);
+          if ('projectile' in definition) {
+            const launched = reports
               .at(-1)
-              ?.events.some(
-                ({ event }) =>
-                  event.kind === 'shotFired' && event.weaponId === weapon
-              ) === true;
+              ?.snapshot.entities.find(
+                (entity) =>
+                  entity.kind === 'projectile' && entity.defId === weapon
+              );
+            if (launched === undefined)
+              throw new Error(`Missing first frame for ${weapon}`);
+            expect(launched.prev.position).not.toEqual(launched.curr.position);
+            if (firstPerson) {
+              // weapon.cs:127 backs the launch point away from its socket along the selected vector.
+              if (definition.image.correctMuzzleVector) {
+                expect(launched.prev.position).not.toEqual(origin);
+                expect(launched.curr.position).not.toEqual(endpoint);
+              } else {
+                expect(launched.prev.position).toEqual(origin);
+                expect(launched.curr.position).toEqual(endpoint);
+              }
+            } else {
+              origin = [...launched.prev.position];
+              endpoint = [...launched.curr.position];
+            }
+          }
+        } finally {
+          session.free();
         }
-        expect(fired).toBe(true);
-      } finally {
-        session.free();
       }
     }
   );

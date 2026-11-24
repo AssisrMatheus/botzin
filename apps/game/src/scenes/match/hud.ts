@@ -7,7 +7,7 @@ import type { RenderSnapshot } from '@botzin/snapshot/types';
 import type { Object3D, PerspectiveCamera, WebGPURenderer } from 'three/webgpu';
 
 import { createLogger } from '@botzin/log/logger';
-import { TextureLoader, Vector2, Vector3 } from 'three/webgpu';
+import { TextureLoader, Vector2 } from 'three/webgpu';
 
 import type { OverlayLayer } from '../../render-kit/stack/overlay-layers.ts';
 import type { GameBus, Viewport } from '../../shell/game-bus.ts';
@@ -89,8 +89,8 @@ export type HudSession = {
 
 /** What `wire` needs of the body: the match's input, session and net. */
 export type HudWire = Readonly<{
-  /** A bot datablock's `armor.boundingBox` by `defId`, or undefined. */
-  boundingBox: HudWiringOptions['boundingBox'];
+  /** The chase camera is at the controlled player's eye. */
+  atPlayerEye: () => boolean;
   bus: GameBus;
   /** The original's keyboard and mouse bindings. */
   controls: Pick<ReturnType<typeof createControls>, 'gesture' | 'view'>;
@@ -100,7 +100,10 @@ export type HudWire = Readonly<{
   /** The running session, for the aid's path (the sim loop's, else the net session's). */
   session: () => HudSession | undefined;
   sinceLastReceivedMs: HudWiringOptions['sinceLastReceivedMs'];
-  terrainT: HudWiringOptions['terrainT'];
+  terrainT: (
+    from: readonly [number, number, number],
+    to: readonly [number, number, number]
+  ) => number;
 }>;
 
 /**
@@ -281,8 +284,7 @@ export const createHud = async (
   const overlaySize = new Vector2();
   /** The sky's wind velocity, refilled each frame. */
   const windVelocity: [number, number, number] = [0, 0, 0];
-  /** The camera ray's direction, refilled by the wiring's camera. */
-  const camDir = new Vector3();
+
   /** The aid's path of the latest tick (80 samples of 8 floats), filled by the session. */
   const aidPath = new Float32Array(AID_MAX_SAMPLES * AID_SAMPLE_FLOATS);
   /** The aid's end record of the latest tick (hit, point, normal). */
@@ -435,6 +437,8 @@ export const createHud = async (
     },
     /** Places the labels and the plates at the camera. */
     update: () => {
+      if (wired !== undefined)
+        wired.matchFeed.frameCrosshair(wired.feeds.readCrosshair());
       const view = deps.viewport();
 
       syncZoom();
@@ -473,17 +477,7 @@ export const createHud = async (
     /** The chat over the net link, the kill lines, the lag icon and the crosshair feeds (T-180), and the match HUD's feed. */
     wire: (options) => {
       const feeds = parts.createHudWiring({
-        boundingBox: options.boundingBox,
-        /** The camera ray in Torque coordinates (scene `(x, y, z)` is Torque `(x, -z, y)`). */
-        camera: () => {
-          camera.getWorldDirection(camDir);
-
-          return {
-            direction: [camDir.x, -camDir.z, camDir.y],
-            origin: [camera.position.x, -camera.position.z, camera.position.y],
-            range: visibleDistance
-          };
-        },
+        atPlayerEye: options.atPlayerEye,
         chat,
         /** Supplies controls to the match layer. */
         controls: () => options.controls.view(),
@@ -494,8 +488,7 @@ export const createHud = async (
         /** Supplies random to the match layer. */
         random: () => Math.random() * 100,
         sendReliable: options.sendReliable,
-        sinceLastReceivedMs: options.sinceLastReceivedMs,
-        terrainT: options.terrainT
+        sinceLastReceivedMs: options.sinceLastReceivedMs
       });
 
       scope.add(() => {

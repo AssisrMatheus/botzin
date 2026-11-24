@@ -6,16 +6,25 @@
 //! is *confirmed* once every client's real input for it is known; the state hash of a confirmed tick can no
 //! longer change, and is what the peers compare. The session never reads a clock: the caller passes a monotonic
 //! `now_ms`, which only the delay controller uses (INV-NET-005).
+//!
+//! A sandbox session ([`NetSession::new_sandbox`]) also carries the players' debug commands
+//! ([`DebugCommand`], dev and debug builds only, INV-LEVERS-001). A command is stamped on a local tick whose frame has
+//! not been sent yet, travels with that frame, and is applied by both peers right after that tick in client order, so
+//! it is part of the hashed state and of every rollback like an input. Prediction never guesses a command. A normal
+//! session refuses to queue one and ignores any it receives, and the two kinds salt their checkpoint hashes
+//! differently, so a sandbox peer facing a normal one stops at the first checkpoint as a desync.
 
 use std::collections::VecDeque;
 
-use botzin_game_schema::input::{ClientInput, TickInputs};
+use botzin_game_schema::input::{ClientInput, DebugCommand, TickInputs};
 use botzin_game_schema::state::MatchState;
 use botzin_log::Value;
 
 use super::delay::{DelayController, WINDOW};
 use super::error::NetError;
-use super::message::{MAX_FRAMES, MAX_HASHES, NetMessage};
+use super::message::{
+    MAX_COMMANDS, MAX_FRAMES, MAX_HASHES, NetMessage, decode_command, encode_command,
+};
 use super::replay::{Recorder, ReplayHeader, ReplayLimits};
 use crate::events::{TickEvent, TickEventKind};
 use crate::hash::state_hash;
@@ -37,6 +46,13 @@ const MAX_PENDING_HASHES: usize = 16;
 const EVENTS_PER_TICK: usize = 64;
 /// Unconfirmed ticks the session is first given room for: the window, plus the tick being stepped.
 const RECORDS: usize = WINDOW as usize + 2;
+/// The most local sandbox commands one tick carries; more wait for the next tick.
+const COMMANDS_PER_TICK: usize = 4;
+/// The most local sandbox commands waiting for a tick; a further one is refused.
+const MAX_QUEUED: usize = 16;
+/// Mixed into a sandbox session's exchanged checkpoint hashes ("SANDBOX!"), so peers that disagree on the session
+/// kind cannot agree on a checkpoint.
+const SANDBOX_SALT: u64 = 0x5341_4E44_424F_5821;
 
 /// What the simulation needs besides the state: the content, the static world and the projectile stepper.
 pub struct Env<'a> {
@@ -112,6 +128,9 @@ struct Record {
     events: Vec<TickEvent>,
     /// The inputs it was simulated with, in client order.
     used: [ClientInput; 2],
+    /// The outcome of each local sandbox command applied after it, in order: empty text when it applied, else the
+    /// refusal. Empty outside a sandbox (no allocation).
+    outcomes: Vec<String>,
 }
 
 /// Inputs by tick, ascending: what a `BTreeMap<u32, ClientInput>` answered, in a deque that is reused instead of
@@ -158,13 +177,6 @@ impl TickInputMap {
                 }
             }
             Err(index) => self.entries.insert(index, (tick, input)),
-        }
-    }
-
-    /// Sets the input for `tick` unless it has one (`BTreeMap::entry(tick).or_insert(input)`).
-    fn insert_absent(&mut self, tick: u32, input: ClientInput) {
-        if let Err(index) = self.find(tick) {
-            self.entries.insert(index, (tick, input));
         }
     }
 
@@ -268,6 +280,8 @@ const fn neutral(client_id: u8) -> ClientInput {
         pitch: 0.0,
         fire: false,
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: None,
     }
 }
@@ -341,6 +355,24 @@ pub struct NetSession {
     stats: NetStats,
     /// The replay recorder, once started (T-134).
     recorder: Option<Recorder>,
+    /// Mixed into the checkpoint hashes the peers exchange: 0 for a normal session, [`SANDBOX_SALT`] for a sandbox,
+    /// whose debug commands are exchanged and applied. Fixed at creation.
+    salt: u64,
+    /// Local sandbox commands queued since they were last stamped, oldest first.
+    queued: VecDeque<DebugCommand>,
+    /// This peer's stamped sandbox commands `(tick, command)`, ascending, kept until the peer acknowledged the tick.
+    pub(super) local_commands: Vec<(u32, DebugCommand)>,
+    /// The peer's sandbox commands `(tick, command)`, ascending, kept until the tick is confirmed.
+    remote_commands: Vec<(u32, DebugCommand)>,
+    /// The earliest simulated tick that received peer commands after it was simulated.
+    commands_dirty: Option<u32>,
+    /// Local sandbox commands whose tick is confirmed.
+    commands_done: usize,
+    /// The refusal of the latest confirmed local sandbox command; empty when it applied.
+    command_refusal: String,
+    /// Every confirmed sandbox command `(tick, client, command)`, for the reference replay in tests.
+    #[cfg(test)]
+    pub(crate) command_log: Vec<(u32, u8, DebugCommand)>,
     /// Every confirmed tick's inputs, for the reference replay in tests.
     #[cfg(test)]
     pub(crate) confirmed_log: Vec<TickInputs>,
@@ -429,6 +461,15 @@ impl NetSession {
             last_sent: None,
             stats: NetStats::default(),
             recorder: None,
+            salt: 0,
+            queued: VecDeque::new(),
+            local_commands: Vec::new(),
+            remote_commands: Vec::new(),
+            commands_dirty: None,
+            commands_done: 0,
+            command_refusal: String::new(),
+            #[cfg(test)]
+            command_log: Vec::new(),
             #[cfg(test)]
             confirmed_log: Vec::new(),
             #[cfg(test)]
@@ -436,6 +477,56 @@ impl NetSession {
             #[cfg(test)]
             stamp_log: Vec::new(),
         })
+    }
+
+    /// A sandbox session (see the module docs): like [`Self::new`], and both peers may queue debug commands.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::new`].
+    pub fn new_sandbox(initial: &MatchState, local: u8, tick_ms: u32) -> Result<Self, NetError> {
+        let mut session = Self::new(initial, local, tick_ms)?;
+
+        session.salt = SANDBOX_SALT;
+        Ok(session)
+    }
+
+    /// Whether this is a sandbox session.
+    #[must_use]
+    pub const fn is_sandbox(&self) -> bool {
+        self.salt == SANDBOX_SALT
+    }
+
+    /// Queues a local sandbox command for the next tick this peer stamps and has not sent yet. The command is kept
+    /// as the peer will decode it.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Setup`] outside a sandbox or when the pending command queue is full; [`NetError::Message`] when the
+    /// command cannot travel.
+    pub fn queue_command(&mut self, command: &DebugCommand) -> Result<(), NetError> {
+        if !self.is_sandbox() {
+            return Err(NetError::Setup("debug commands need a sandbox match"));
+        }
+        if self.queued.len() >= MAX_QUEUED {
+            return Err(NetError::Setup("too many sandbox commands are waiting"));
+        }
+        let sent = decode_command(&encode_command(command)?)?;
+
+        self.queued.push_back(sent);
+        Ok(())
+    }
+
+    /// Local sandbox commands whose tick is confirmed so far.
+    #[must_use]
+    pub const fn commands_done(&self) -> usize {
+        self.commands_done
+    }
+
+    /// The refusal of the latest confirmed local sandbox command; empty when it applied.
+    #[must_use]
+    pub fn command_refusal(&self) -> &str {
+        &self.command_refusal
     }
 
     /// The client this peer plays.
@@ -498,6 +589,10 @@ impl NetSession {
         header: ReplayHeader,
         limits: ReplayLimits,
     ) -> Result<(), NetError> {
+        if self.is_sandbox() {
+            // A replay holds inputs only, and a sandbox result never counts (INV-NET-006).
+            return Err(NetError::Setup("a sandbox match records no replay"));
+        }
         if !self.hash_log.is_empty() {
             return Err(NetError::Setup(
                 "recording must start before a tick is confirmed",
@@ -715,21 +810,14 @@ impl NetSession {
             return Ok(StepOutcome::Stalled(stall));
         }
         self.stamp_local(next, sample);
+        self.stamp_commands();
         let used = self.desired(next);
 
         if !self.remote_known(next) {
             self.stats.predicted += 1;
         }
         self.copier.copy(&mut self.prev, &self.state);
-        fill(&mut self.tick_inputs, next, &used);
-        tick_with(
-            env.content,
-            &mut self.state,
-            &self.tick_inputs,
-            env.world,
-            env.projectiles,
-            &mut self.tick_buffers,
-        )?;
+        let outcomes = self.simulate(env, next, &used)?;
         let events = self.take_tick_events();
 
         self.ring.save(&self.state);
@@ -738,6 +826,7 @@ impl NetSession {
             hash: state_hash(&self.state),
             events,
             used,
+            outcomes,
         });
         self.advance_confirmed();
         if self.controller.due(next) {
@@ -745,6 +834,92 @@ impl NetSession {
         }
 
         Ok(StepOutcome::Advanced)
+    }
+
+    /// Moves queued local sandbox commands onto the newest stamped tick, when the peer has not been sent that tick's
+    /// frame yet (a frame never travels twice with different commands); otherwise they wait for the next step.
+    fn stamp_commands(&mut self) {
+        let tick = self.stamped_through;
+
+        if self.queued.is_empty() || self.last_sent.is_some_and(|sent| sent.stamped >= tick) {
+            return;
+        }
+        let already = commands_at(&self.local_commands, tick).len();
+
+        for _ in already..COMMANDS_PER_TICK {
+            let Some(command) = self.queued.pop_front() else {
+                break;
+            };
+
+            self.local_commands.push((tick, command));
+        }
+    }
+
+    /// Runs `tick` with `used`, then the sandbox commands of that tick in client order. Returns the outcomes of the
+    /// local client's commands.
+    fn simulate(
+        &mut self,
+        env: &Env<'_>,
+        tick: u32,
+        used: &[ClientInput; 2],
+    ) -> Result<Vec<String>, NetError> {
+        fill(&mut self.tick_inputs, tick, used);
+        tick_with(
+            env.content,
+            &mut self.state,
+            &self.tick_inputs,
+            env.world,
+            env.projectiles,
+            &mut self.tick_buffers,
+        )?;
+        let mut outcomes = Vec::new();
+
+        if !self.is_sandbox() {
+            return Ok(outcomes);
+        }
+        for id in self.order {
+            let local = id == self.local;
+            let commands = if local {
+                commands_at(&self.local_commands, tick)
+            } else {
+                commands_at(&self.remote_commands, tick)
+            };
+
+            for (_, command) in commands {
+                // T-183: a refused command changes nothing it has not checked; both peers refuse it alike.
+                let result = crate::tick::apply_debug_command(
+                    env.content,
+                    &mut self.state,
+                    env.world,
+                    &mut self.tick_buffers,
+                    command,
+                );
+
+                if local {
+                    outcomes
+                        .push(result.map_or_else(|error| error.to_string(), |()| String::new()));
+                }
+            }
+        }
+        Ok(outcomes)
+    }
+
+    /// Keeps the peer's commands of a frame just accepted for `tick`, marking the tick for re-simulation when it
+    /// already ran without them.
+    fn accept_commands(&mut self, tick: u32, commands: &[(u32, DebugCommand)]) {
+        let mut any = false;
+        let at = self
+            .remote_commands
+            .partition_point(|(held, _)| *held <= tick);
+
+        for (offset, (_, command)) in commands.iter().filter(|(at, _)| *at == tick).enumerate() {
+            self.remote_commands
+                .insert(at + offset, (tick, command.clone()));
+            any = true;
+        }
+        if any && tick <= self.state.tick {
+            self.commands_dirty = Some(self.commands_dirty.map_or(tick, |dirty| dirty.min(tick)));
+        }
     }
 
     /// Takes the peer's message: its inputs, its acknowledgement, its hashes and its delay signals.
@@ -764,13 +939,22 @@ impl NetSession {
         self.stats.received += 1;
         self.controller.on_message(self.remote, now_ms, message);
         self.remote_ack = self.remote_ack.max(message.ack.min(self.stamped_through));
+        if !self.is_sandbox() && !message.commands.is_empty() {
+            // A normal match never takes a debug command from a peer.
+            self.stats.rejected += 1;
+        }
         for frame in &message.frames {
             let valid = frame.tick > self.confirmed
                 && frame.tick <= self.confirmed.saturating_add(MAX_AHEAD)
                 && matches!(frame.inputs.as_slice(), [only] if only.client_id == self.remote);
 
             match (valid, frame.inputs.first()) {
-                (true, Some(input)) => self.remote_inputs.insert_absent(frame.tick, *input),
+                (true, Some(input)) if !self.remote_inputs.contains(frame.tick) => {
+                    self.remote_inputs.insert(frame.tick, *input);
+                    if self.is_sandbox() {
+                        self.accept_commands(frame.tick, &message.commands);
+                    }
+                }
                 (false, _) if frame.tick > self.confirmed => self.stats.rejected += 1,
                 _ => {}
             }
@@ -789,11 +973,19 @@ impl NetSession {
 
     /// Re-simulates from the first unconfirmed tick whose inputs are no longer the best known.
     fn reconcile(&mut self, env: &Env<'_>) -> Result<(), NetError> {
-        let first = self
+        let changed = self
             .records
             .iter()
             .find(|record| record.used != self.desired(record.tick))
             .map(|record| record.tick);
+        let commanded = self
+            .commands_dirty
+            .take()
+            .filter(|tick| *tick > self.confirmed && *tick <= self.state.tick);
+        let first = match (changed, commanded) {
+            (Some(one), Some(other)) => Some(one.min(other)),
+            (one, other) => one.or(other),
+        };
 
         if let Some(tick) = first {
             self.resimulate(env, tick)?;
@@ -811,16 +1003,7 @@ impl NetSession {
         self.ring.restore(before, &mut self.state)?;
         for tick in from..=latest {
             let used = self.desired(tick);
-
-            fill(&mut self.tick_inputs, tick, &used);
-            tick_with(
-                env.content,
-                &mut self.state,
-                &self.tick_inputs,
-                env.world,
-                env.projectiles,
-                &mut self.tick_buffers,
-            )?;
+            let outcomes = self.simulate(env, tick, &used)?;
             let events = self.take_tick_events();
             let hash = state_hash(&self.state);
             let base = self.records.front().map_or(tick, |record| record.tick);
@@ -836,6 +1019,7 @@ impl NetSession {
                             hash,
                             events,
                             used,
+                            outcomes,
                         },
                     )
                     .events
@@ -886,6 +1070,24 @@ impl NetSession {
             if let Some(recorder) = self.recorder.as_mut() {
                 recorder.record(record.tick, record.hash, &record.used);
             }
+            self.commands_done += record.outcomes.len();
+            if let Some(last) = record.outcomes.last() {
+                last.clone_into(&mut self.command_refusal);
+            }
+            #[cfg(test)]
+            if self.is_sandbox() {
+                for id in self.order {
+                    let held = if id == self.local {
+                        &self.local_commands
+                    } else {
+                        &self.remote_commands
+                    };
+
+                    for (tick, command) in commands_at(held, record.tick) {
+                        self.command_log.push((*tick, id, command.clone()));
+                    }
+                }
+            }
             let mut events = record.events;
 
             self.confirmed_events.append(&mut events);
@@ -898,12 +1100,13 @@ impl NetSession {
                 });
             }
             if record.tick % HASH_EVERY == 0 {
-                self.checkpoints.push_back((record.tick, record.hash));
+                self.checkpoints
+                    .push_back((record.tick, record.hash ^ self.salt));
                 while self.checkpoints.len() > MAX_HASHES {
                     let _ = self.checkpoints.pop_front();
                 }
                 if let Some(remote) = self.pending_hashes.remove(record.tick) {
-                    self.compare(record.tick, record.hash, remote);
+                    self.compare(record.tick, record.hash ^ self.salt, remote);
                 }
             }
         }
@@ -912,6 +1115,12 @@ impl NetSession {
         let floor = self.confirmed.min(self.remote_ack);
 
         self.local_inputs.retain_from(floor);
+        if self.is_sandbox() {
+            let confirmed = self.confirmed;
+
+            self.remote_commands.retain(|(tick, _)| *tick > confirmed);
+            self.local_commands.retain(|(tick, _)| *tick >= floor);
+        }
     }
 
     /// Checks the peer's checkpoint hash against ours, or keeps it until our tick is confirmed.
@@ -922,7 +1131,7 @@ impl NetSession {
         {
             Ok(index) => {
                 if let Some((_, local)) = self.hash_log.get(index).copied() {
-                    self.compare(tick, local, remote);
+                    self.compare(tick, local ^ self.salt, remote);
                 }
             }
             Err(_) if tick > self.confirmed && self.pending_hashes.len() < MAX_PENDING_HASHES => {
@@ -965,10 +1174,24 @@ impl NetSession {
             return None;
         }
         let first = self.remote_ack + 1;
-        let last = self.stamped_through.min(
+        let mut last = self.stamped_through.min(
             self.remote_ack
                 .saturating_add(u32::try_from(MAX_FRAMES).unwrap_or(100)),
         );
+        let mut commands = Vec::new();
+
+        if self.is_sandbox() {
+            // Every command of a carried tick goes with its frame, so stop before a tick whose commands do not fit.
+            for tick in first..=last {
+                let held = commands_at(&self.local_commands, tick);
+
+                if commands.len() + held.len() > MAX_COMMANDS {
+                    last = tick - 1;
+                    break;
+                }
+                commands.extend(held.iter().cloned());
+            }
+        }
         let frames = (first..=last)
             .filter_map(|tick| {
                 self.local_inputs.get(tick).map(|input| TickInputs {
@@ -996,6 +1219,15 @@ impl NetSession {
             ack,
             hashes: self.checkpoints.iter().copied().collect(),
             frames,
+            commands,
         })
     }
+}
+
+/// The commands of `tick` in a tick-ascending command list.
+fn commands_at(commands: &[(u32, DebugCommand)], tick: u32) -> &[(u32, DebugCommand)] {
+    let start = commands.partition_point(|(at, _)| *at < tick);
+    let end = commands.partition_point(|(at, _)| *at <= tick);
+
+    commands.get(start..end).unwrap_or_default()
 }

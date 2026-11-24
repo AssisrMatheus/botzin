@@ -149,41 +149,43 @@ export const installLiveRegistry = (host: LiveHost = globalThis) => {
   };
   /** Wraps `addEventListener` so a listener that stays registered is counted once per target, type and capture flag. */
   host.EventTarget.prototype.addEventListener = function (
-    this: EventTarget,
+    this: EventTarget | null | undefined,
     type: string,
     listener: EventListenerOrEventListenerObject | null,
     options?: AddEventListenerOptions | boolean
   ) {
+    // Web IDL uses the window for an unqualified global addEventListener call.
+    const target = this ?? host;
+    original.add.call(target, type, listener, options);
     if (listener !== null && !selfRemoving(options)) {
-      const byKey = listeners.get(this) ?? new Map<string, Set<unknown>>();
+      const byKey = listeners.get(target) ?? new Map<string, Set<unknown>>();
       const key = keyOf(type, options);
       const set = byKey.get(key) ?? new Set<unknown>();
 
       if (!set.has(listener)) {
         set.add(listener);
         byKey.set(key, set);
-        listeners.set(this, byKey);
+        listeners.set(target, byKey);
         listenerCount += 1;
       }
     }
-
-    original.add.call(this, type, listener, options);
   };
   /** Wraps `removeEventListener` so a removed listener is no longer counted. */
   host.EventTarget.prototype.removeEventListener = function (
-    this: EventTarget,
+    this: EventTarget | null | undefined,
     type: string,
     listener: EventListenerOrEventListenerObject | null,
     options?: boolean | EventListenerOptions
   ) {
+    const target = this ?? host;
+    original.remove.call(target, type, listener, options);
     if (
       listener !== null &&
-      listeners.get(this)?.get(keyOf(type, options))?.delete(listener) === true
+      listeners.get(target)?.get(keyOf(type, options))?.delete(listener) ===
+        true
     ) {
       listenerCount -= 1;
     }
-
-    original.remove.call(this, type, listener, options);
   };
 
   const registry = {

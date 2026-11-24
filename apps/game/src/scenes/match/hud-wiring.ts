@@ -5,12 +5,7 @@ import type { MatchHud } from '../../shell/game-bus.ts';
 import type { ChatClient } from './net/chat-net.ts';
 import type { TickReport } from './sim/tick-driver.ts';
 
-import {
-  aimTargetShare,
-  crosshairFeed,
-  laggingFeed,
-  type RayTarget
-} from './hud-feeds.ts';
+import { crosshairFeed, laggingFeed } from './hud-feeds.ts';
 import { killLines } from './kill-lines.ts';
 import { createChatNet } from './net/chat-net.ts';
 
@@ -19,16 +14,8 @@ const SEEN_LIMIT = 256;
 
 /** What the wiring needs of the engine. */
 export type HudWiringOptions = {
-  /** A bot datablock's `armor.boundingBox` by `defId` (the content's `bots`), or undefined. */
-  readonly boundingBox: (
-    defId: string
-  ) => readonly [number, number, number] | undefined;
-  /** The camera ray in Torque coordinates; `range` is the visible distance. */
-  readonly camera: () => {
-    readonly direction: readonly [number, number, number];
-    readonly origin: readonly [number, number, number];
-    readonly range: number;
-  };
+  /** The controlled player's chase camera has reached its eye (GuiCrossHairHud, bin:0x4e44cf–0x4e4501). */
+  readonly atPlayerEye: () => boolean;
   readonly chat: Parameters<typeof createChatNet>[0]['chat'];
   readonly controls: () => {
     readonly firstPerson: boolean;
@@ -40,11 +27,6 @@ export type HudWiringOptions = {
   readonly random: () => number;
   readonly sendReliable: (bytes: Uint8Array) => boolean;
   readonly sinceLastReceivedMs: () => null | number;
-  /** The session's ray cast: the segment fraction at the first terrain or static surface, `-1` for none. */
-  readonly terrainT: (
-    from: readonly [number, number, number],
-    to: readonly [number, number, number]
-  ) => number;
 };
 
 /** Creates the match's HUD feeds. */
@@ -73,6 +55,22 @@ export const createHudWiring = (options: HudWiringOptions) => {
         opponentClient,
         sendReliable: options.sendReliable
       });
+
+  /** Samples the camera after framing and reuses the HUD value while its display state is stable. */
+  const readCrosshair = () => {
+    const view = options.controls();
+    const firstPerson = options.atPlayerEye();
+    // The original draws the bitmap at 0x4e4523. The optional damage-ray branch
+    // at 0x4e4528 is disabled by default (constructor 0x4e4424).
+    if (
+      feed.crosshair?.firstPerson !== firstPerson ||
+      feed.crosshair.mode !== view.trajectoryMode
+    ) {
+      feed.crosshair = crosshairFeed(firstPerson, view.trajectoryMode, null);
+    }
+
+    return feed.crosshair;
+  };
 
   /** The values one tick adds to the match HUD, and the kill lines it pushes to the chat log. */
   const onTick = ({ events, snapshot }: TickReport) => {
@@ -106,55 +104,7 @@ export const createHudWiring = (options: HudWiringOptions) => {
       }
     }
 
-    const view = options.controls();
-    let targetHealth: null | number = null;
-
-    if (view.firstPerson && view.trajectoryMode !== 2) {
-      const ray = options.camera();
-      const targets: RayTarget[] = [];
-
-      for (const entity of snapshot.entities) {
-        const box = options.boundingBox(entity.defId);
-
-        // Named shapes only (`obj->getShapeName()`), and not the control object itself (`control->disableCollision()`).
-        if (
-          entity.kind === 'bot' &&
-          entity.name !== '' &&
-          entity.id !== snapshot.camera.follow &&
-          box !== undefined &&
-          entity.maxHealth > 0
-        ) {
-          targets.push({
-            box,
-            position: entity.curr.position,
-            share: entity.health / entity.maxHealth,
-            yaw: entity.curr.yaw
-          });
-        }
-      }
-
-      targetHealth = aimTargetShare(
-        ray.origin,
-        ray.direction,
-        ray.range,
-        targets,
-        options.terrainT
-      );
-    }
-
-    // The same crosshair object while its three values are unchanged, so the tick does not make one.
-    if (
-      feed.crosshair?.firstPerson !== view.firstPerson ||
-      feed.crosshair.mode !== view.trajectoryMode ||
-      feed.crosshair.targetHealth !== targetHealth
-    ) {
-      feed.crosshair = crosshairFeed(
-        view.firstPerson,
-        view.trajectoryMode,
-        targetHealth
-      );
-    }
-
+    readCrosshair();
     feed.lagging = laggingFeed(options.local, options.sinceLastReceivedMs());
 
     return feed;
@@ -166,6 +116,7 @@ export const createHudWiring = (options: HudWiringOptions) => {
       net?.dispose();
     },
     onTick,
+    readCrosshair,
     /** Supplies receive to the match layer. */
     receive: (bytes: Uint8Array) => {
       net?.receive(bytes);

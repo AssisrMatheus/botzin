@@ -53,7 +53,30 @@ export const createTextureFinder = (directory: string) => {
     return undefined;
   };
 
-  return { find };
+  /** Opens the shape's IFL next to its textures, as TSShape::readIflMaterials does. */
+  const findIfl = (name: string) => {
+    const file = names.get(name.replaceAll('\\', '/').toLowerCase());
+
+    return file === undefined ? undefined : join(directory, file);
+  };
+
+  return { find, findIfl };
+};
+
+/** Reads texture names and cumulative frame ends in Torque's 30 Hz IFL units. */
+export const readIfl = (path: string) => {
+  let ticks = 0;
+
+  return readFileSync(path, 'utf8')
+    .split(/\r?\n/u)
+    .map((line) => line.trim().split(/\s+/u))
+    .flatMap(([name, duration]) => {
+      if (!name) return [];
+
+      ticks += Number.parseInt(duration ?? '', 10) || 1;
+
+      return [{ name, offTime: Math.fround(Math.fround(1 / 30) * ticks) }];
+    });
 };
 
 /**

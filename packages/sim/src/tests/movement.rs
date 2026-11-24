@@ -130,6 +130,8 @@ impl Rig {
                 pitch: 0.0,
                 fire: false,
                 jump,
+                first_person: false,
+                free_look: false,
                 equip_slot: None,
             }],
         };

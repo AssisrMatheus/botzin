@@ -5,14 +5,14 @@
 //! explosion of a shell, and `endTurn` (T-045) for the kill outside the mission area.
 
 use botzin_game_schema::common::SimMs;
-use botzin_game_schema::content::ContentPack;
+use botzin_game_schema::content::{ContentPack, DroneEffect, DroneKind};
 use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{LastDamage, Life, MatchState};
 use botzin_log::Value;
 
 use crate::access::{bot, bot_mut, client};
 use crate::damage_model::{
-    Armour, DamageState, Health, Shield, apply_damage as model_apply_damage, armour_step,
+    Armour, DamageState, Health, apply_damage as model_apply_damage, armour_step,
 };
 use crate::error::SimError;
 use crate::events::TickEventKind;
@@ -43,6 +43,18 @@ fn modifier(
     f64::from(total) / f64::from(content.ruleset.stat_scale)
 }
 
+/// What the shield drone of `client_id` takes off a hit: `isItemEquipped("ShieldDrone")`, else
+/// `isItemEquipped("ShieldDroneG2")` (`script:base/server/player.cs:1256 "if (%obj.client.isItemEquipped(\"ShieldDrone\"))
+/// {"`), each `%damage -=` its content value; 0 for a client with neither.
+pub(crate) fn shield_reduction(content: &ContentPack, state: &MatchState, client_id: u8) -> f64 {
+    client(state, client_id)
+        .and_then(|owner| content.equipped_drone(&owner.items, DroneKind::Shield))
+        .map_or(0.0, |drone| match drone.effect {
+            DroneEffect::Shield { reduction } => f64::from(reduction),
+            DroneEffect::Repair { .. } => 0.0,
+        })
+}
+
 /// `DXMod` of `client_id` (`script:base/server/clientConnection.cs:195 "%client.DXMod = %client.DX / 100.0"`), the
 /// factor `setSpeedMod` gives the bot (`script:base/server/game.cs:689 "%player.setSpeedMod(%this.DXMod)"`).
 pub(crate) fn speed_modifier(content: &ContentPack, state: &MatchState, client_id: u8) -> f64 {
@@ -55,7 +67,8 @@ pub(crate) fn speed_modifier(content: &ContentPack, state: &MatchState, client_i
 /// Steps in order, each through the verified reference [`crate::damage_model`] (T-038):
 /// 1. a bot that is not alive, or an amount of 0 or less, is ignored (`:1238`);
 /// 2. with a source client, `x STMod` of the source (`:1249`; `DoubleDamage` is [`apply_damage_double`]);
-/// 3. `/ HTMod` of the target's client (`:1253`; shield drones are out of the MVP);
+/// 3. `/ HTMod` of the target's client (`:1253`), then the target client's shield drone (`:1256`,
+///    `shield_reduction`);
 /// 4. the result passes `"%g"` (six digits) on its way to the engine call, is recorded as the last hit
 ///    (`:1272 "%obj.lastDmg[amount] = %damage"`) and applied (`:1279 "%obj.applyDamage(%damage)"`);
 /// 5. `ShapeBase::applyDamage` adds it to the level, clamps to `[0, maxDamage]` and disables a bot that reaches
@@ -129,7 +142,7 @@ pub fn apply_damage_double(
             .map(|source| modifier(content, state, source, |attributes| attributes.st)),
         double_damage,
         target_ht_mod: modifier(content, state, target.client_id, |attributes| attributes.ht),
-        shield: Shield::None,
+        shield: shield_reduction(content, state, target.client_id),
         decoy: target.decoy_source.is_some(),
     };
     let Some(amount) = armour_step(amount, target.life != Life::Alive, armour) else {
@@ -169,6 +182,7 @@ pub fn apply_damage_double(
     // "%obj.playImpactAnimation()"`, `:1421-1424`).
     if !outcome.became_disabled && delta > 0.0 && target.life == Life::Alive {
         let _ = crate::action::play_impact(&mut target.action, &mut target.action_playback);
+        crate::action::apply_moving(target);
     }
     ctx.emit(
         now,

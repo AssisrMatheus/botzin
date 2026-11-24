@@ -112,7 +112,8 @@ export const createDynamicResolution = (signals: ResolutionSignals) => {
   const noteFrame = (nowMs: number, intervalMs: number) => {
     clock[0] = nowMs;
     if (!(intervalMs > 0)) return;
-    if (intervalMs < (clock[1] ?? Number.POSITIVE_INFINITY)) clock[1] = intervalMs;
+    if (intervalMs < (clock[1] ?? Number.POSITIVE_INFINITY))
+      clock[1] = intervalMs;
     blockCount += 1;
     if (blockCount >= REFRESH_BLOCK) {
       const hz = Math.round(1000 / (clock[1] ?? Number.POSITIVE_INFINITY));
@@ -204,9 +205,7 @@ export const createDynamicResolution = (signals: ResolutionSignals) => {
       }
 
       const nowMs = signals.now();
-      const intervalMs = clockSeeded
-        ? nowMs - (clock[0] ?? nowMs)
-        : Number.NaN;
+      const intervalMs = clockSeeded ? nowMs - (clock[0] ?? nowMs) : Number.NaN;
 
       clockSeeded = true;
       noteFrame(nowMs, intervalMs);

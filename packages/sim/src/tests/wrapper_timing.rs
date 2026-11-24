@@ -57,6 +57,8 @@ fn local_inputs() -> Vec<Vec<u8>> {
                     pitch: 0.0,
                     fire: tick % 90 < 12,
                     jump: false,
+                    first_person: false,
+                    free_look: false,
                     equip_slot: (playing && turn == Some(client_id)).then_some(0),
                 })
                 .collect(),
@@ -163,6 +165,8 @@ fn wrapper_timing_rollback_round() {
                         pitch: 0.0,
                         fire: tick % 90 < 12 + u32::from(local) * 3,
                         jump: false,
+                        first_person: false,
+                        free_look: false,
                         equip_slot: None,
                     }],
                 })

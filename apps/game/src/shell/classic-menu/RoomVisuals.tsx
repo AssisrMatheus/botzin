@@ -1,0 +1,270 @@
+// spec: docs/specs/ui/classic-menu.md#control-layout
+import type { MenuSnapshot } from '@botzin/classic-menu/classic-menu-wasm';
+import type { JSX } from '@solidjs/web';
+
+import { Checkbox } from '@botzin/ui/checkbox';
+import {
+  type RoomRosterPlayer,
+  roomSandboxToggleRecipe,
+  RoomBotPreview as UiRoomBotPreview,
+  RoomMissionBanner as UiRoomMissionBanner,
+  RoomModeFlag as UiRoomModeFlag,
+  RoomTeamRoster as UiRoomTeamRoster
+} from '@botzin/ui/menu/room';
+import { createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+
+import type { RoomMode, RoomSnapshot } from '../../classic-network/client.ts';
+import type { MenuControl } from './layout.ts';
+import type { MenuData } from './model.ts';
+
+import { m } from '../../../__generated__/paraglide/messages.js';
+import { loadMenuPreviewRenderer } from '../../scenes/registry.ts';
+import {
+  itemName,
+  missionDescription,
+  missionName,
+  settingsOf
+} from './menu-values.ts';
+
+/** Live room state passed from `MenuContainer` into the room visual renderers. */
+export type RoomVisualsProps = {
+  readonly data: MenuData;
+  readonly room: () => null | RoomSnapshot;
+  readonly state: () => MenuSnapshot;
+};
+
+/** Extracts the bot bundle key from the selected catalog entry's model directory. */
+const previewBot = (shapeDir: string) =>
+  /^player\/(bot(?:\d{2}|g2_\d{2}))\/$/u.exec(shapeDir)?.[1];
+
+/** Derives the private mission banner URL from the loaded menu art root. */
+export const missionBannerUrl = (artRoot: string, stem: string) => {
+  const base = artRoot.replace(/\/menu-art\/(?:en|br)$/u, '');
+  return `${base}/menu-missions/${stem.toLowerCase()}.png`;
+};
+
+/** Resolves a player's displayed HT/ST/IQ/DX stats from live local state or catalog bot base values. */
+const playerStats = (
+  data: MenuData,
+  state: MenuSnapshot,
+  botDef: string,
+  local: boolean
+) => {
+  if (local) {
+    const { dx, ht, iq, st } = state.avatar.stats;
+    return { dx: dx.total, ht: ht.total, iq: iq.total, st: st.total };
+  }
+  const key = botDef.toLowerCase();
+  const bot = data.module.catalog.find(
+    (item) => item.className.toLowerCase() === key
+  );
+  return {
+    dx: bot?.dx ?? 100,
+    ht: bot?.ht ?? 100,
+    iq: bot?.iq ?? 100,
+    st: bot?.st ?? 100
+  };
+};
+
+/** Builds the ordered roster rows for one team column (`1` = red, `2` = white). */
+const teamRosterRows = (
+  data: MenuData,
+  state: MenuSnapshot,
+  room: null | RoomSnapshot,
+  team: 1 | 2
+): readonly RoomRosterPlayer[] => {
+  if (!room) return [];
+  const localIndex = room.host ? 0 : 1;
+  return room.players.flatMap((player, index) => {
+    if (player.team !== team) return [];
+    const stats = playerStats(data, state, player.botDef, index === localIndex);
+    return [
+      {
+        ...stats,
+        host: index === 0,
+        nickname: player.nickname,
+        rankArtSrc: `${data.artRoot}/lobby/level_01.png`,
+        ranking: '0',
+        ready: player.ready
+      }
+    ];
+  });
+};
+
+/** Renders the room-creation sandbox mode checkbox inside the lower-left slot of CreateGameDlg. */
+export function CreateRoomSandboxToggle(props: {
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Checkbox
+      checked={props.checked}
+      class={roomSandboxToggleRecipe()}
+      disabled={props.disabled}
+      onCheckedChange={(checked) => {
+        props.onChange(checked === true);
+      }}
+      tone="lobby"
+    >
+      {m.menu_sandbox_mode()}
+    </Checkbox>
+  );
+}
+
+/** Renders the selected bot inside the DOM `GuiObjectView`, with the portrait available during loading or failure. */
+// script:base/client/gamelobby.cs:114-124
+// script:base/client/ui/avatarMenuGui.gui:862-876
+export function RoomBotPreview(
+  props: RoomVisualsProps & { readonly fieldOfView?: string }
+) {
+  /** Reads the currently selected bot entry from the loaded catalog. */
+  const selected = () =>
+    props.data.module.catalog.find(
+      (item) => item.id === props.state().avatar.selectedBotId
+    );
+  /** Resolves the selected bot's display label for accessibility. */
+  const label = () => {
+    const bot = selected();
+    return bot ? itemName(props.data, bot.className) : '';
+  };
+  /** Resolves the full-body `_big.png` portrait URL for the selected bot. */
+  const src = () => {
+    const id = selected()?.id ?? 17;
+    return `${props.data.artRoot}/inventory/${String(id)}_big.png`;
+  };
+  const bot = createMemo(() => previewBot(selected()?.shapeDir ?? ''));
+  const [ready, setReady] = createSignal(false);
+  const lifetime = new AbortController();
+  let canvas: HTMLCanvasElement | undefined;
+  let stage: ReturnType<typeof mount> | undefined;
+
+  /** Loads the renderer only when a model preview can be drawn. */
+  async function mount(element: HTMLCanvasElement) {
+    const { createPreviewRenderer } = await loadMenuPreviewRenderer();
+    if (lifetime.signal.aborted) return undefined;
+    return createPreviewRenderer(
+      element,
+      props.fieldOfView,
+      setReady,
+      lifetime.signal
+    );
+  }
+
+  onSettled(() => () => {
+    lifetime.abort();
+  });
+  createEffect(bot, (name) => {
+    if (canvas === undefined || !Reflect.has(navigator, 'gpu'))
+      return undefined;
+    const request = new AbortController();
+    let clear: (() => void) | undefined;
+    if (name !== undefined) {
+      const renderer = (stage ??= mount(canvas));
+      /** Keeps a superseded selection from publishing its frame. */
+      const load = async () => {
+        try {
+          const preview = await renderer;
+          if (preview === undefined || request.signal.aborted) return;
+          clear = preview.clear;
+          await preview.show(name, request.signal);
+        } catch {
+          if (!request.signal.aborted) setReady(false);
+        }
+      };
+      void load();
+    }
+    return () => {
+      request.abort();
+      clear?.();
+    };
+  });
+  return (
+    <UiRoomBotPreview
+      alt={label()}
+      canvasRef={(element) => {
+        canvas = element;
+      }}
+      ready={ready()}
+      src={src()}
+    />
+  );
+}
+
+/** Renders the original `GameLobbyMissionPic` 232x38 mission banner and tooltip (`gamelobby.cs:362-363`). */
+export function RoomMissionBanner(props: RoomVisualsProps) {
+  /** Resolves the active room mission stem, falling back to local host settings. */
+  const stem = () =>
+    props.room()?.settings.map ?? settingsOf(props.state(), props.data).map;
+  return (
+    <UiRoomMissionBanner
+      alt={missionName(props.data, stem())}
+      src={missionBannerUrl(props.data.artRoot, stem())}
+      title={missionDescription(props.data, stem())}
+    />
+  );
+}
+
+/** Renders the immutable sandbox mode flag in the classic room lobby header. */
+export function RoomModeFlag(props: { readonly mode?: RoomMode }) {
+  return <UiRoomModeFlag label={m.menu_sandbox_mode()} mode={props.mode} />;
+}
+
+/** Renders the original `GameLobbyPlayerBtn` cards inside one team column (`gamelobby.cs:243-294`, `dynamicObjectsGui.gui:13-129`). */
+export function RoomTeamRoster(
+  props: RoomVisualsProps & { readonly team: 1 | 2 }
+) {
+  /** Resolves the localized team card background (`tv01_n` red, `tb01_n` white). */
+  const cardArt = () =>
+    `${props.data.artRoot}/lobby/${props.team === 1 ? 'tv01_n' : 'tb01_n'}.png`;
+  /** Filters and enriches the current team's roster rows. */
+  const rows = () =>
+    teamRosterRows(props.data, props.state(), props.room(), props.team);
+  return (
+    <UiRoomTeamRoster
+      cardArtSrc={cardArt()}
+      players={rows()}
+      readyArtSrc={`${props.data.artRoot}/lobby/ready.png`}
+    />
+  );
+}
+
+/** Renders original room art for roster columns, mission banner, and bot preview, or undefined for other controls. */
+export const renderRoomVisual = (
+  control: MenuControl,
+  props: RoomVisualsProps
+): JSX.Element | undefined => {
+  if (control.name === 'GameLobbyMissionPic') {
+    return (
+      <RoomMissionBanner
+        data={props.data}
+        room={props.room}
+        state={props.state}
+      />
+    );
+  }
+  if (
+    control.name === 'GameLobbyTeam0Group' ||
+    control.name === 'GameLobbyTeam1Group'
+  ) {
+    return (
+      <RoomTeamRoster
+        data={props.data}
+        room={props.room}
+        state={props.state}
+        team={control.name === 'GameLobbyTeam0Group' ? 1 : 2}
+      />
+    );
+  }
+  if (control.type === 'GuiObjectView') {
+    return (
+      <RoomBotPreview
+        data={props.data}
+        fieldOfView={control.fields.forceFOV}
+        room={props.room}
+        state={props.state}
+      />
+    );
+  }
+  return undefined;
+};

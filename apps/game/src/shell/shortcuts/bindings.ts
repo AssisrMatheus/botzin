@@ -8,6 +8,10 @@ import {
   type Target
 } from '@tanstack/hotkeys';
 
+import {
+  readPlayerValue,
+  writePlayerValue
+} from '../../classic-network/profile-storage.ts';
 import { appHotkeys, type CommandId } from './app-hotkeys.ts';
 
 /** Browser profile key for the binding overrides. */
@@ -17,7 +21,7 @@ const STORAGE_KEY = 'botzin.keyboard.v1';
 export const loadCustomHotkeys = (): CustomHotkeys => {
   try {
     const saved: unknown = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) ?? '{}'
+      readPlayerValue('keyboard', STORAGE_KEY) ?? '{}'
     );
     return typeof saved === 'object' && saved !== null && !Array.isArray(saved)
       ? saved
@@ -29,11 +33,7 @@ export const loadCustomHotkeys = (): CustomHotkeys => {
 
 /** Persists successful changes when storage is available. */
 export const saveCustomHotkeys = (custom: CustomHotkeys) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(custom));
-  } catch {
-    // Storage can be unavailable in private browsing. The in-memory profile still works.
-  }
+  writePlayerValue('keyboard', JSON.stringify(custom), STORAGE_KEY);
 };
 
 /** One profile shared by the match's input device and its binding editor. */

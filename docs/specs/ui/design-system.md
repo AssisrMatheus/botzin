@@ -186,6 +186,8 @@ same `@theme inline` block, verbatim.
 
 ## Fonts
 
+The results rows use the original Lucida Console face at size 12. The game and Storybook also load the original bold Arial and Tahoma faces for headings and room cards. The player stat cache named DS-Digital 14 contains the Arial 14 glyphs. See [font origins](../../fonts/origins.md#ds-digital-is-arial-in-the-game).
+
 The typography roles name the original's families (`Ozone`, `Pixel Ex New`, `04b03`, `FFF Galaxy`, `DS-Digital`,
 `Impact`, `Arial`, `Tahoma`), each followed by the open-licence alternative from
 [`../../fonts/sources.md`](../../fonts/sources.md). `src/fonts.ts` maps each family to its `@botzin/fonts` file and
@@ -224,6 +226,14 @@ separate dots here.
 | Slot             | `color-slot`; mounted: `color-display-face-active`, `shadow-display-active`; tab: `shadow-tab-rings` (two per side), mounted `shadow-tab-active` (three lime rings per side) | `weapons/singlecannon_n.png`, `_d.png`                                                          |
 | Button (menus)   | `gradient-button-face`, `shadow-bevel-raised`, `color-fg-interactive-*`                                                                                                      | `menu/common/b01_n.png`, `_h.png`, `lobby/b01_i.png`                                            |
 | Panel (menus)    | `radius-panel`, `color-display-face-lobby`, `-input`, `color-display-rim`, `color-bg-backdrop`                                                                               | `lobby/bg_lobby.png`, `login/bg_login.png`                                                      |
+| Checkbox (menus) | `color-control-*` (face, ring, edge, corner brackets, mark; `-lobby`, `-login` tones), `size-control`, `size-control-sm`                                                     | `ui/botzinCheck.png`, `botzinCheckLobby.png`, `botzinCheckLogin.png`                            |
+| Arrow button     | `color-control-*`; hovered, pressed or `aria-pressed`: `color-control-*-active`                                                                                              | `menu/options/dec_n.png`, `dec_h.png` (`_d` equal to `_h`, `inc_*` mirrored)                    |
+
+Checkbox and ArrowButton draw the original geometry as inline SVG (`packages/ui/src/lib/control-frame.ts`): a
+one-unit outer edge with four-unit dark corner brackets, a one-unit inner ring, the face, then the traced tick or the
+triangle. No bitmap is loaded. An inactive check box draws the unchecked frame (stock `GuiCheckBoxCtrl::onRender`
+uses frame 2 when inactive; HYPOTHESIS that Botzin keeps the stock rule) while `aria-checked` keeps the value; an
+inactive arrow keeps its rest art (no `_i` file).
 
 The other screens (login, lobby, options; frames `work/t-042/run2-login.png`, `run2-lobby.png`, 1024x768) add the
 panel, button and backdrop vocabulary: brushed-steel panels with 4-unit round corners and feet, azure displays with an

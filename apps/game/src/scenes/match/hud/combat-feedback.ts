@@ -34,7 +34,7 @@ import {
   Vector4
 } from 'three/webgpu';
 
-import type { HudWiringOptions } from '../hud-wiring.ts';
+import type { HudWire } from '../hud.ts';
 import type { CombatFeedbackAtlas } from './combat-feedback-font.ts';
 
 import { cameraViewInverse } from '../../../renderer/camera-view.ts';
@@ -257,7 +257,7 @@ export const createCombatFeedback = (
   };
 
   /** Refreshes the original's terrain/static ray test when the camera or a new anchor moves. */
-  const occlusion = (now: number, ray: HudWiringOptions['terrainT']) => {
+  const occlusion = (now: number, ray: HudWire['terrainT']) => {
     if (!occlusionDirty && previousEye.equals(eye.value)) return;
 
     previousEye.copy(eye.value);
@@ -286,7 +286,7 @@ export const createCombatFeedback = (
     width: number,
     height: number,
     zoom: number,
-    ray?: HudWiringOptions['terrainT']
+    ray?: HudWire['terrainT']
   ) => {
     if (used === 0) return;
 

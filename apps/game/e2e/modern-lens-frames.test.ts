@@ -4,12 +4,23 @@ import { describe, expect, test } from 'bun:test';
 
 import type { Image } from './map-capture.ts';
 
-import { bestScale, channelSplit, meanLuma, scaleRange, sharpness, smearShare } from './modern-lens-frames.ts';
+import {
+  bestScale,
+  channelSplit,
+  meanLuma,
+  scaleRange,
+  sharpness,
+  smearShare
+} from './modern-lens-frames.ts';
 
 const WHOLE = { x0: 0, x1: 1, y0: 0, y1: 1 };
 
 /** A grey checker of `cell` pixels, each channel from `paint(x, y)` (0 or 1 per cell). */
-const image = (width: number, height: number, paint: (x: number, y: number, channel: number) => number): Image => {
+const image = (
+  width: number,
+  height: number,
+  paint: (x: number, y: number, channel: number) => number
+): Image => {
   const data = new Uint8Array(width * height * 3);
 
   for (let y = 0; y < height; y += 1) {
@@ -27,7 +38,8 @@ const image = (width: number, height: number, paint: (x: number, y: number, chan
 const blocks = (x: number, y: number, scale = 1, width = 160, height = 90) => {
   const bx = Math.floor((width / 2 + (x - width / 2) * scale) / 6);
   const by = Math.floor((height / 2 + (y - height / 2) * scale) / 6);
-  const hash = Math.imul(bx * 73_856_093 ^ by * 19_349_663, 0x9e37_79b1) >>> 0;
+  const hash =
+    Math.imul((bx * 73_856_093) ^ (by * 19_349_663), 0x9e37_79b1) >>> 0;
 
   return 20 + (hash % 211);
 };
@@ -65,7 +77,12 @@ describe('the lens frame measures', () => {
     const reference = image(160, 90, (x, y) => blocks(x, y));
     const zoomed = image(160, 90, (x, y) => blocks(x, y, 0.9));
 
-    const scale = bestScale(zoomed, reference, { x0: 0.2, x1: 0.8, y0: 0.2, y1: 0.8 }, scaleRange(0.8, 1.1, 0.01));
+    const scale = bestScale(
+      zoomed,
+      reference,
+      { x0: 0.2, x1: 0.8, y0: 0.2, y1: 0.8 },
+      scaleRange(0.8, 1.1, 0.01)
+    );
 
     // One grid step of tolerance: the measure samples the nearest pixel.
     expect(Math.abs(scale - 0.9)).toBeLessThanOrEqual(0.011);
@@ -79,7 +96,8 @@ describe('the lens frame measures', () => {
 
         let sum = 0;
 
-        for (let k = 0; k < width; k += 1) sum += x - k >= 40 && x - k < 60 ? 40 : 210;
+        for (let k = 0; k < width; k += 1)
+          sum += x - k >= 40 && x - k < 60 ? 40 : 210;
 
         return Math.round(sum / width);
       });
@@ -89,6 +107,11 @@ describe('the lens frame measures', () => {
   });
 
   test('mean luma of a region', () => {
-    expect(meanLuma(image(10, 10, () => 100), WHOLE)).toBeCloseTo(100, 5);
+    expect(
+      meanLuma(
+        image(10, 10, () => 100),
+        WHOLE
+      )
+    ).toBeCloseTo(100, 5);
   });
 });

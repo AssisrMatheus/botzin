@@ -29,11 +29,16 @@ import type {
 import type { Description } from './data/audio-table.ts';
 import type { TickReport } from './sim/tick-driver.ts';
 
+import {
+  defaultPreferences,
+  devicePreferences,
+  watchPreferences
+} from '../../engine/device-preferences.ts';
 import { createSoundPlayer } from '../../render-kit/audio/sound-player.ts';
 import { createFootstepTracker } from './audio/footsteps.ts';
 import { moveListener } from './audio/listener.ts';
 import { readMissionSounds } from './audio/mission-audio.ts';
-import { createWaterSounds } from './audio/water-sounds.ts';
+import { createWaterSounds, playerSoundSlots } from './audio/water-sounds.ts';
 import {
   CHANNEL_VOLUME,
   cuesFor,
@@ -41,6 +46,7 @@ import {
   MASTER_VOLUME,
   PROFILES
 } from './data/audio-table.ts';
+import { playerDefinitions, playerHeights } from './data/bot-presentation.ts';
 import { FLIGHT_SOUNDS, namedBlock } from './data/weapon-presentation.ts';
 import { createTriggerQueue } from './trigger-queue.ts';
 
@@ -55,8 +61,18 @@ export const SOUND_BASE = '/__dev/sound/';
  */
 // spec: docs/specs/game/engine/audio.md#engine
 export const soundOf = (description: Description): Sound => {
-  const volume =
-    description.volume * CHANNEL_VOLUME[description.channel] * MASTER_VOLUME;
+  /** The live device mix, including cached profiles and looping voices. */
+  const volume = () => {
+    const prefs = devicePreferences();
+    return prefs.muted
+      ? 0
+      : description.volume *
+          CHANNEL_VOLUME[description.channel] *
+          MASTER_VOLUME *
+          (prefs.master / 100) *
+          (prefs[description.channel] /
+            defaultPreferences[description.channel]);
+  };
 
   return description.positional
     ? {
@@ -64,9 +80,19 @@ export const soundOf = (description: Description): Sound => {
         maxDistance: description.maxDistance,
         positional: true,
         referenceDistance: description.referenceDistance,
-        volume
+        /** Read the live positional mix. */
+        get volume() {
+          return volume();
+        }
       }
-    : { isLooping: description.isLooping, positional: false, volume };
+    : {
+        isLooping: description.isLooping,
+        positional: false,
+        /** Read the live stereo mix. */
+        get volume() {
+          return volume();
+        }
+      };
 };
 
 /** The profiles' sounds, built once. */
@@ -103,6 +129,7 @@ export const createMatchAudio = ({
   blimp,
   content = null,
   fetchSound,
+  footTriggers,
   map = '',
   now = () => performance.now(),
   shapeSounds,
@@ -123,11 +150,12 @@ export const createMatchAudio = ({
   /** The content pack, for the mission's emitters and music (`audio/mission-audio.ts`); none plays none. */
   readonly content?: unknown;
   readonly fetchSound?: FetchBytes;
+  readonly footTriggers?: Parameters<typeof createFootstepTracker>[0];
   /** The mission's id in the content pack. */
   readonly map?: string;
   /** A millisecond clock, for the music's 3 s delay. */
   readonly now?: () => number;
-  /** The bot datablocks' sound slots (`audio/water-sounds.ts` `SHAPE_SOUNDS` by default). */
+  /** The bot datablocks' sound slots (selected from the loaded player generation by default). */
   readonly shapeSounds?: Readonly<Record<string, PlayerSoundSlots>>;
   /** The mission's water block for the bots' water sounds (T-187); `null` (none) by default. */
   readonly water?: null | WaterVolume;
@@ -137,17 +165,21 @@ export const createMatchAudio = ({
     source: audio,
     ...(fetchSound === undefined ? {} : { fetchSound })
   });
+  const stopMix = watchPreferences(player.updateMix);
   const { listener } = player;
   /** The number of the tick being handled, the mark of the bots it saw. */
   let tickNo = 0;
   let disposed = false;
   const created = now();
   /** The foot triggers of every bot's action thread (T-142). */
-  const footsteps = createFootstepTracker();
+  const footsteps = createFootstepTracker(footTriggers);
+  const definitions = playerDefinitions(content);
   /** The water rules of every bot: the footstep's profile, splash, exit and the underwater loops (T-187). */
-  const waterSounds = createWaterSounds(
-    shapeSounds === undefined ? { water } : { shapeSounds, water }
-  );
+  const waterSounds = createWaterSounds({
+    heights: playerHeights(content),
+    shapeSounds: shapeSounds ?? playerSoundSlots(content),
+    water
+  });
   /** The bots' running loops (`mMoveBubbleHandle`, `mWaterBreathHandle`), by `<id>:<slot>`. */
   const botLoops = new Map<string, { stopped: boolean }>();
   /**
@@ -399,19 +431,22 @@ export const createMatchAudio = ({
         continue;
       }
 
+      const bot =
+        'botId' in event
+          ? snapshot.entities.find((entity) => entity.id === event.botId)
+          : undefined;
       for (const cue of cuesFor(
         event,
         event.kind === 'explosion' &&
-          (water?.containsAt(event.position) ?? false)
+          (water?.containsAt(event.position) ?? false),
+        bot && definitions[bot.defId]?.generation
       )) {
-        const bot =
-          cue.anchor === 'bot' && 'botId' in event
-            ? snapshot.entities.find((entity) => entity.id === event.botId)
-            : undefined;
         const position =
           cue.anchor === 'explosion' && 'position' in event
             ? event.position
-            : bot?.curr.position;
+            : cue.anchor === 'bot'
+              ? bot?.curr.position
+              : undefined;
 
         playProfile(cue.profile, cue.delayMs, position);
       }
@@ -442,6 +477,7 @@ export const createMatchAudio = ({
     disposed = true;
     soundTriggers.dispose();
     stopWaiting();
+    stopMix();
     player.dispose();
     botLoops.clear();
     flights.clear();

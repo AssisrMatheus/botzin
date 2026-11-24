@@ -136,7 +136,7 @@ describe('the input block (ADR 0029)', () => {
     ]);
 
     expect(written).toBe(2);
-    expect(INPUT_LAYOUT_VERSION).toBe(1);
+    expect(INPUT_LAYOUT_VERSION).toBe(2);
     expect(
       Array.from({ length: 8 }, (_, word) =>
         view.getUint32(INPUT_RECORD_BYTES + word * 4, true)

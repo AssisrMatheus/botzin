@@ -42,12 +42,7 @@ export const bloomFeature = {
     const threshold = uniform(params.threshold).onFrameUpdate(
       () => bloomParams.threshold
     );
-    const node = bloom(
-      context.emissive,
-      strength,
-      radius,
-      threshold
-    );
+    const node = bloom(context.emissive, strength, radius, threshold);
     // The Inspector's Performance tab lists a pass by its name.
     node.name = 'bloom';
     let disposed = false;

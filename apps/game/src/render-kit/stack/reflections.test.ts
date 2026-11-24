@@ -120,14 +120,19 @@ describe('the Reflection quality levels (quality-tiers.md, "Reflections")', () =
   });
 
   test('the sky source follows Clouds quality: the Modern sky cube above classic, the painted sky otherwise', () => {
-    const resolved = resolveSettings({ cloudsQuality: 'high', reflectionQuality: 'ultra' });
+    const resolved = resolveSettings({
+      cloudsQuality: 'high',
+      reflectionQuality: 'ultra'
+    });
 
     if (resolved instanceof SettingsError) throw resolved;
 
     const modern = reflectionSetupOf(resolved.params);
 
     expect(modern.skySource).toBe('modern');
-    expect(reflectionsNeedRebuild(reflectionSetupOf(paramsAt('ultra')), modern)).toBe(true);
+    expect(
+      reflectionsNeedRebuild(reflectionSetupOf(paramsAt('ultra')), modern)
+    ).toBe(true);
   });
 
   test('only the step cap is live', () => {

@@ -40,7 +40,8 @@ EACH ITERATION
    with children, never one task.
 4. Do or dispatch. Chained work on the same files or data you do yourself. Self-contained, parallel pieces go to up to
    four agents at once, validators included, with disjoint write paths. Follow the botzin-orchestrator skill's
-   Dispatch section for live T3 Code provider selection, task complexity, model and effort. Use re-explorer for
+   Dispatch section for live T3 Code provider selection, task complexity, model and effort. After classification, assess actual scope; prefer low/medium effort and
+   reserve high or higher for highly complex tasks with a concrete reason in the brief. Use re-explorer for
    read-only lookups, re-analyst for focused analysis and ports, and re-architect for validators, ADRs and tasks
    at 3/3. Every return uses the shared shape in agent-loop.md.
 5. Record. Update docs/progress.md (Running table, counts, one short bullet per change) and docs/tasks/index.md.

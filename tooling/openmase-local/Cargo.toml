@@ -1,0 +1,22 @@
+[package]
+name = "botzin-openmase-local"
+version = "0.1.0"
+description = "Stages, builds, initializes and launches the optional local OpenMASE server and original v1.17 client under work/ without modifying vendor/."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "openmase_local"
+
+[[bin]]
+name = "openmase-local"
+path = "src/main.rs"
+# The binary only parses arguments and prints; the logic and its tests live in the library.
+test = false
+
+[dependencies]
+thiserror = "2.0.18"
+
+[lints]
+workspace = true

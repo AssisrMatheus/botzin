@@ -1146,6 +1146,53 @@ export const EXPLOSIONS = {
       times: [1, 1, 1]
     }
   },
+  BotG2Explosion: {
+    cite: 'script:base/server/player.cs:791',
+    data: {
+      debris: null,
+      debrisNum: 1,
+      debrisNumVariance: 0,
+      debrisPhiMax: 360,
+      debrisPhiMin: 0,
+      debrisThetaMax: 90,
+      debrisThetaMin: 0,
+      debrisVelocity: 2,
+      debrisVelocityVariance: 0,
+      delayMs: 0,
+      delayVarianceMs: 0,
+      emitters: [],
+      explosionShape: null,
+      lifetimeMs: 1200,
+      lifetimeVarianceMs: 0,
+      light: {
+        endColor: [0, 0, 0],
+        endRadius: 3,
+        startColor: [0.5, 0.5, 0],
+        startRadius: 6
+      },
+      offset: 0,
+      particleDensity: 10,
+      particleEmitter: null,
+      particleRadius: 1,
+      playSpeed: 1,
+      shake: {
+        amp: [1, 1, 1],
+        duration: 0.5,
+        enabled: true,
+        falloff: 10,
+        freq: [10, 11, 10],
+        radius: 10
+      },
+      sizes: [
+        [1, 1, 1],
+        [1, 1, 1],
+        [1, 1, 1]
+      ],
+      soundProfile: null,
+      subExplosions: ['WeaponSubExplosion1', 'WeaponSubExplosion2'],
+      times: [1, 1, 1]
+    }
+  },
   SingleCannonExplosion: {
     cite: 'script:base/server/weapons/singlecannon.cs:16',
     data: {

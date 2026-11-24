@@ -3,6 +3,12 @@
 import { describe, expect, test } from 'bun:test';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
+import {
+  createInputImage,
+  INPUT_FLAG_FIRST_PERSON,
+  INPUT_FLAG_FREE_LOOK,
+  INPUT_NO_SLOT
+} from './input-block.ts';
 import { hotSeatSetup } from './match-setup.ts';
 import { loadSimWasm } from './sim-wasm.ts';
 
@@ -67,6 +73,14 @@ const compare = async (
   };
   const byValue = make();
   const byCell = make();
+  const inputs = createInputImage(1);
+  inputs.words[1] = INPUT_NO_SLOT;
+  inputs.words[2] = INPUT_FLAG_FIRST_PERSON | INPUT_FLAG_FREE_LOOK;
+  expect(byCell.step(1, inputs.batch)).toBeUndefined();
+  expect(byValue.step(1, [...inputs.batch])).toBeUndefined();
+  // The legacy adapter may clear only the two supported camera bits. The module still rejects unknown flags.
+  inputs.words[2] = INPUT_FLAG_FIRST_PERSON | INPUT_FLAG_FREE_LOOK | 0x80;
+  expect(byCell.step(2, inputs.batch)).toBeInstanceOf(Error);
   /** The frame bytes, copied out of linear memory. */
   const copy = (memory: ArrayBufferLike, pointer: number, length: number) =>
     new Uint8Array(memory.slice(pointer, pointer + length));

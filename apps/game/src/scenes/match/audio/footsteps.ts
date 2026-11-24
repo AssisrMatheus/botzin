@@ -105,6 +105,7 @@ const activate = (triggers: readonly FootTrigger[], bits: number) => {
 export type FootSource = {
   readonly bodyPosition: number;
   readonly bodySequence: null | number;
+  readonly defId?: string;
   readonly id: number;
 };
 
@@ -125,7 +126,12 @@ type BotThread = {
  * does once per tick, the left foot's bit is read and cleared, else the right foot's; a second bit waits for the next tick.
  * The records are updated in place and walked by index, so a tick allocates nothing (T-331).
  */
-export const createFootstepTracker = () => {
+export const createFootstepTracker = (
+  footTriggers?: (
+    defId: string,
+    sequence: number
+  ) => readonly FootTrigger[] | undefined
+) => {
   const bots = new Map<number, BotThread>();
   /** The same records in a list, for `keepOnly` to walk without an iterator. */
   const list: BotThread[] = [];
@@ -151,7 +157,12 @@ export const createFootstepTracker = () => {
     known.mark = tickNo;
 
     const code = sequence ?? -1;
-    const triggers = sequence === null ? undefined : FOOT_TRIGGERS[sequence];
+    const triggers =
+      sequence === null
+        ? undefined
+        : footTriggers && bot.defId !== undefined
+          ? footTriggers(bot.defId, sequence)
+          : FOOT_TRIGGERS[sequence];
     let { bits } = known;
 
     if (triggers !== undefined) {

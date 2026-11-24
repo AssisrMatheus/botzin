@@ -336,6 +336,37 @@ describe.skipIf(!present)('detail level at the T-089 original camera', () => {
   });
 });
 
+// spec: docs/modern-rendering/quality-tiers.md#geometry-detail
+test('raising geometry detail extends a static’s finer level without extending its fog visibility', () => {
+  const shape = 'scene/probe.dts';
+  const entry = {
+    name: 'probe',
+    position: [30, 0, 0],
+    rotation: [0, 0, 1, 0],
+    scale: [1, 1, 1],
+    shape
+  };
+  const statics = createMatchStatics(
+    [entry],
+    new Map([[shape, fakeShape([0, 0, 0], [160, 64])]]),
+    (_height, distance) => (distance >= 40 ? 1 : 0)
+  );
+  if (statics instanceof Error) throw statics;
+  const camera = new PerspectiveCamera(60);
+  const view = viewOf(600);
+  const geometryDetail = { scale: 1 };
+
+  statics.update(camera, 800, view, geometryDetail);
+  expect(statics.describe()[0]?.detail).toBe(64);
+  geometryDetail.scale = 1.5;
+  statics.update(camera, 800, view, geometryDetail);
+  expect(statics.describe()[0]?.detail).toBe(160);
+
+  camera.position.x = -10;
+  statics.update(camera, 800, view, geometryDetail);
+  expect(statics.group.children[0]?.visible).toBe(false);
+});
+
 describe('the statics cull on the full haze (TSStatic::prepRenderImage, bin:0x4e0720, tsStatic.cc:175)', () => {
   /** Two statics 50 away from a camera 30 up: one level with it, one 100 above (outside the volume). */
   const build = (fogHaze: HazeAt) => {

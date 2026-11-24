@@ -108,6 +108,7 @@ export const composeFeature = async (
     target: {
       ...stack.pipeline,
       setFog: stack.setFog,
+      setGeometryDetail: stack.setGeometryDetail,
       setViewDistance: stack.setViewDistance
     }
   });

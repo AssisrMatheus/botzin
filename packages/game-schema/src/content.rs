@@ -24,6 +24,11 @@ pub struct ContentPack {
     pub bots: BTreeMap<String, BotDef>,
     /// Weapon definitions keyed by the original item name (`SingleCannon`).
     pub weapons: BTreeMap<String, WeaponDef>,
+    /// Passive drones of the shop (`$ItemType::Drone`), keyed by the original item name (`RepairDrone`). A loadout
+    /// lists them beside its weapons, as the original's client item table does, but they are never given, mounted
+    /// or fired. Packs written before drones were imported have none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub drones: BTreeMap<String, DroneDef>,
     /// Map definitions keyed by mission file stem (`world_1`).
     pub maps: BTreeMap<String, MapDef>,
     /// What each map's mission file places that the simulation does not read, keyed like `maps` (schema v4, T-190).
@@ -33,6 +38,34 @@ pub struct ContentPack {
 }
 
 impl ContentPack {
+    /// Resolves the named bot's body rig. Earlier packs keep their original static rig fallback.
+    #[must_use]
+    pub fn player_rig(&self, id: &str) -> Option<&crate::player_rig::PlayerRig> {
+        self.bots.get(id).and_then(|def| def.rig.as_ref())
+    }
+    /// Whether `id` names equipment a loadout may hold: a weapon, an engineering tool or a drone.
+    #[must_use]
+    pub fn is_equipment(&self, id: &str) -> bool {
+        self.weapons.contains_key(id) || self.drones.contains_key(id)
+    }
+    /// The generation of the weapon or drone `id`, or `None` when the pack registers no such equipment.
+    #[must_use]
+    pub fn equipment_generation(&self, id: &str) -> Option<u8> {
+        self.weapons
+            .get(id)
+            .map(|weapon| weapon.generation)
+            .or_else(|| self.drones.get(id).map(|drone| drone.generation))
+    }
+    /// The drone of `effect`'s kind a loadout holds, chosen as the original's `isItemEquipped` if/else chain does:
+    /// the lowest [`DroneDef::precedence`] wins (`script:base/server/game.cs:251`, `script:base/server/player.cs:1256`).
+    #[must_use]
+    pub fn equipped_drone<'a>(&'a self, items: &[String], kind: DroneKind) -> Option<&'a DroneDef> {
+        items
+            .iter()
+            .filter_map(|item| self.drones.get(item))
+            .filter(|drone| drone.effect.kind() == kind)
+            .min_by_key(|drone| drone.precedence)
+    }
     /// Resolves the snapshot key of a primary shot or an explosion’s child to its flight and damage rules.
     #[must_use]
     pub fn projectile(&self, key: &str) -> Option<&ProjectileDef> {
@@ -284,6 +317,9 @@ pub struct ShotRules {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BotDef {
+    /// Original player shape action timing and mount channels (T-486).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig: Option<crate::player_rig::PlayerRig>,
     /// Item id in the original's item table.
     pub item_id: u32,
     /// Display name.
@@ -296,6 +332,12 @@ pub struct BotDef {
     pub attributes: Attributes,
     /// Damage level at which the bot is disabled (hit points).
     pub max_damage: f32,
+    /// Effective `PlayerData` explosion datablock, absent in older packs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explosion: Option<String>,
+    /// Optional `PlayerData` debris shape path (`base/server/player.cs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debris_shape: Option<String>,
     /// Shape directory of the bot's model.
     pub shape_path: String,
     /// `PlayerData` movement values. Their use is engine code (`HYPOTHESIS` until a player-physics task).
@@ -406,6 +448,62 @@ pub struct WeaponDef {
     pub ammo: AmmoDef,
 }
 
+/// A passive drone of the shop: a `registerItem` row of type `$ItemType::Drone` (`script:base/main.cs:665-669`) and
+/// the script that reads it while the client has it enabled.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DroneDef {
+    /// Item id in the original's item table.
+    pub item_id: u32,
+    /// Generation.
+    pub generation: u8,
+    /// Payload the drone takes from the bot's capacity (0 for every shipped drone, so it takes no slot either).
+    pub payload: u8,
+    /// Position of this class in its script's `isItemEquipped` if/else chain: when a loadout holds two drones of one
+    /// kind, only the lowest counts.
+    pub precedence: u8,
+    /// What the drone does in a match.
+    pub effect: DroneEffect,
+}
+
+/// What a drone does while its client has it enabled.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase", tag = "kind")]
+pub enum DroneEffect {
+    /// `activateRepairDrones`: at every `nextTurn`, `applyRepair(amount)` on each living bot of the client
+    /// (`script:base/server/game.cs:241`). `applyRepair` ignores an amount that is not above 0.
+    Repair {
+        /// The amount the script passes to `applyRepair`.
+        amount: f32,
+    },
+    /// `Armor::Damage`: the target's damage, after `HTMod`, loses `reduction` and stops at 0
+    /// (`script:base/server/player.cs:1256`).
+    Shield {
+        /// Damage taken off each hit.
+        reduction: f32,
+    },
+}
+
+/// The kind of a [`DroneEffect`], without its values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DroneKind {
+    /// [`DroneEffect::Repair`].
+    Repair,
+    /// [`DroneEffect::Shield`].
+    Shield,
+}
+
+impl DroneEffect {
+    /// The kind of this effect.
+    #[must_use]
+    pub const fn kind(&self) -> DroneKind {
+        match self {
+            Self::Repair { .. } => DroneKind::Repair,
+            Self::Shield { .. } => DroneKind::Shield,
+        }
+    }
+}
+
 /// Original engineering callback families (base/server/weapons).
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -489,6 +587,9 @@ pub struct ImageDef {
     /// Item animation type used by `Player::setItemAnim`.
     #[serde(default)]
     pub item_type: String,
+    /// Whether the first-person eye ray can correct this image's shot direction.
+    #[serde(default)]
+    pub correct_muzzle_vector: bool,
     /// Projectiles per shot.
     pub num_projectiles: u8,
     /// Time between the projectiles of one shot.
@@ -499,6 +600,15 @@ pub struct ImageDef {
     /// Muzzle in the image’s attachment frame, from the weapon DTS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub muzzle_point: Option<[f64; 3]>,
+    /// Mount-space muzzle after Reload when it differs from the deployed socket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reload_muzzle_point: Option<[f64; 3]>,
+    /// Deployed muzzle's forward axis in the attachment frame (column 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muzzle_forward: Option<[f64; 3]>,
+    /// Forward axis after Reload when it differs from the deployed axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reload_muzzle_forward: Option<[f64; 3]>,
     /// Scripted vertical spread in degrees.
     #[serde(default)]
     pub spread_pitch: f32,
@@ -842,9 +952,8 @@ pub struct MissionObject {
 
 /// The field items of `base/server/item.cs` and their spawner `respawnItems` (T-145).
 ///
-/// Drones and the decoy producer are not here: they exist only for a client that enabled `RepairDrone`,
-/// `ShieldDrone`, `RepairDroneG2`, `ShieldDroneG2` or `DecoyProducer` in the lobby, which the MVP has no screen
-/// for (`docs/research/match-rules.md`, "Field items, drones and decoys (T-145)").
+/// Drones and the decoy producer are not here: they are loadout equipment a client enables in the lobby
+/// ([`ContentPack::drones`], [`ContentPack::weapons`]), not items `respawnItems` drops.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct FieldItems {

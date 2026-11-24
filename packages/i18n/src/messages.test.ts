@@ -49,7 +49,8 @@ const SAME_IN_BOTH_BUILDS: Readonly<Record<string, string>> = {
   hud_clock_unit:
     's in both lang/<code>/base/client/ui/menu/hud/top.png (en md5 95fa2df1, pt-br md5 dedf42e3)',
   hud_power_scale:
-    'the 0-100 scale, digits only, in both bottom.png (en md5 daa81845, pt-br md5 78f84524)'
+    'the 0-100 scale, digits only, in both bottom.png (en md5 daa81845, pt-br md5 78f84524)',
+  MsgGameScoreBonus: 'Bonus in en-us.lng:256 and pt-br.lng:225'
 };
 
 /**

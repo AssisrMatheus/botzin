@@ -159,12 +159,12 @@ phase, appends its Attempt log, and leaves the tree for the orchestrator to revi
 
 ## Milestone state (2026-11-21, T-466)
 
-| Task | State |
-| --- | --- |
-| T-451, T-452, T-453, T-456, T-457 | Done |
+| Task                                                                 | State                                                                                                         |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| T-451, T-452, T-453, T-456, T-457                                    | Done                                                                                                          |
 | T-454, T-455, T-458, T-459, T-460, T-461, T-462, T-463, T-464, T-465 | Built and merged; validator fixes applied (`modern/fix-a`, `modern/fix-b`); waiting for the batched validator |
-| T-466 | Closing phase built (part 1 `02ce46a2`, part 2 in `modern/fix-a`); waiting for the batched validator |
-| T-467 | Look calibration merged (`ec97b6e4`); the owner's eye is its final judge |
+| T-466                                                                | Closing phase built (part 1 `02ce46a2`, part 2 in `modern/fix-a`); waiting for the batched validator          |
+| T-467                                                                | Look calibration merged (`ec97b6e4`); the owner's eye is its final judge                                      |
 
 Open for the owner:
 

@@ -291,12 +291,12 @@ fn mapping_totals_are_pinned() {
         .iter()
         .map(|(reason, count)| (reason.as_str(), *count))
         .collect();
-    assert_eq!((report.mapped, report.hypotheses), (234, 0));
+    assert_eq!((report.mapped, report.hypotheses), (236, 0));
     assert_eq!(
         excluded,
         [
             ("Example", 2),
-            ("PostMvp", 161),
+            ("PostMvp", 159),
             ("Provenance", 9),
             ("Replaced", 9)
         ]
@@ -365,4 +365,23 @@ fn interior_only_map_omits_terrain_and_validates_physical_zones() {
             .iter()
             .any(|e| e.at == "/maps/interior_test/physicalZones/0")
     );
+}
+
+/// INV-NET-008: a replay input may carry view controls, while the simulation owns all shot geometry.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn input_accepts_view_buttons_and_rejects_claimed_shot_geometry() {
+    let mut input: Value = serde_json::from_str(INPUT).unwrap();
+    input["inputs"][0]["firstPerson"] = Value::Bool(true);
+    input["inputs"][0]["freeLook"] = Value::Bool(true);
+    let parsed: TickInputs = serde_json::from_value(input.clone()).unwrap();
+    assert!(parsed.inputs[0].first_person && parsed.inputs[0].free_look);
+    for key in ["muzzlePoint", "muzzleVector", "hitPosition", "eyeTransform"] {
+        let mut forged = input.clone();
+        forged["inputs"][0][key] = serde_json::json!([10.0, 20.0, 30.0]);
+        assert!(
+            serde_json::from_value::<TickInputs>(forged).is_err(),
+            "{key}"
+        );
+    }
 }

@@ -1,6 +1,8 @@
 // The Classic HUD's small overlays T-175 left unported (T-176): the lag icon, the crosshair and the top-centre broadcast
 // line. Each is one control of `script:base/client/ui/playGui.gui`; the rules are the scripts' and the stock engine's.
 // Pure, so a Bun test states them. `script:` paths are under `work/scripts/decompiled/`.
+import { weaponIconName } from '@botzin/design-system/atlases';
+
 import type { Rect } from './classic-layout.ts';
 
 /** A rectangle from the `.gui` extents. */
@@ -50,13 +52,9 @@ export const nextTrajectoryMode = (mode: TrajectoryMode): TrajectoryMode =>
   mode === 2 ? 0 : mode === 0 ? 1 : 2;
 
 /**
- * Whether the crosshair draws. The control's own `visible` (the mode) is the script's; the engine class adds the stock
- * `GuiCrossHairHud::onRender` guard (`vendor/tge14/.../game/fps/guiCrossHairHud.cc`): a connection, a control object that
- * is a Player or Vehicle, and `conn->isFirstPerson()`. The game starts in third person (`$firstPerson = 0`,
- * `default.bind.cs:4`, `:302`), so the bitmap shows only while first person is held (`setFirstPerson`, mouse button 1 or
- * `e`). The class matches the stock field list and layout (`bin:0x4e41ba`, fields at `+0xac`, `+0xbc`, `+0xcc`);
- * that its `onRender` is stock is a `HYPOTHESIS`, supported by the original's third-person frames drawing no crosshair
- * while `TrajectoryMode` is 0 (`work/t-175/a800-turn.png`: `CrossHair.visible = 1`, nothing at 400,300).
+ * The script selects visibility by trajectory mode. The native renderer also requires player or vehicle
+ * control and zero camera distance (bin:0x4e44cf..0x4e4523). The game starts in third person
+ * (`script:base/client/default.bind.cs:4,302`).
  */
 export const crosshairShown = (input: {
   readonly botControlled: boolean;
@@ -69,8 +67,10 @@ export const crosshairShown = (input: {
  * (`script:base/client/playGui.cs:62-67`, `:87`). Before any weapon is mounted the control keeps its authored
  * `./weapons/grenadelauncher_ch` (`playGui.gui:143`).
  */
-export const crosshairBitmap = (weapon: null | string) =>
-  `weapons/${(weapon ?? 'grenadelauncher').toLowerCase()}_ch.png`;
+export const crosshairIcon = (weapon: null | string, previous?: string) =>
+  weapon === null
+    ? (previous ?? 'grenadelauncher-crosshair')
+    : weaponIconName(weapon, 'crosshair');
 
 /**
  * The crosshair's damage bar under a targeted named shape (stock `drawDamage`, `guiCrossHairHud.cc`): the frame is

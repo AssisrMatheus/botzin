@@ -21,6 +21,9 @@ pub enum SimError {
     /// The state or setup names a weapon the content does not define.
     #[error("unknown weapon `{0}`")]
     UnknownWeapon(String),
+    /// The setup's loadout names an item that is neither a weapon nor a drone of the content.
+    #[error("unknown equipment `{0}`")]
+    UnknownEquipment(String),
     /// The match setup breaks a lobby rule.
     #[error("invalid match setup: {0}")]
     Setup(&'static str),

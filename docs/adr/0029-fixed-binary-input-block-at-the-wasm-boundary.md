@@ -62,6 +62,8 @@ cover it. ADR 0024 already uses this for the per-frame read.
    | 24     | f32  | `yaw`                                                |
    | 28     | f32  | `pitch`                                              |
 
+   Layout version 2 retains these offsets and adds two original Move buttons to the flag word. Bit 2 carries first person and bit 3 carries free look. The simulation checks these buttons when it updates the player's head and samples a corrected shot (`bin:0x4cd906..0x4cd91e`, `bin:0x4d5520`). All higher bits are reserved. The input digest and replay include both buttons.
+
 2. **New exports in `packages/sim/src/ffi.rs`** (layout and decoder in a new `packages/sim/src/input_block.rs`):
    - `botzin_sim_inputs_layout() -> u32` returns 1.
    - `botzin_sim_inputs_ptr(handle)` and `botzin_sim_inputs_capacity(handle)` (records) describe the block.

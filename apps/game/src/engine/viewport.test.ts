@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { GameBus, Viewport } from '../shell/game-bus.ts';
 
+import { devicePreferences, writePreferences } from './device-preferences.ts';
 import { createViewport } from './viewport.ts';
 
 const SIZE: Viewport = {
@@ -200,4 +201,19 @@ describe('createViewport', () => {
     expect(sizes).toEqual([]);
     expect(calls).toBe(0);
   });
+});
+
+test('an applied browser resolution resizes the live view and respects a lower scene cap', () => {
+  const { change, module, sizes } = harness();
+  const prior = devicePreferences();
+  try {
+    change(SIZE);
+    writePreferences({ resolution: 75 });
+    expect(sizes.at(-1)).toBe('1440x810 style=false');
+    module.setRenderScaleCap(1);
+    expect(sizes.at(-1)).toBe('960x540 style=false');
+  } finally {
+    module.dispose();
+    writePreferences(prior);
+  }
 });

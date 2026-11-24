@@ -5,12 +5,21 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
-Latest: [background browser tests](2026-11-21-background-browser-tests.md); before it [original weapons](2026-11-21-original-weapons.md); before it [2026-11-21-map-loading.md](2026-11-21-map-loading.md); before it [2026-11-21-world-combat-feedback.md](2026-11-21-world-combat-feedback.md); before it [bot water particles](2026-11-21-bot-water-particles.md); before it [2026-11-21-greenland-panel-light.md](2026-11-21-greenland-panel-light.md); before it [2026-11-21-turn-camera.md](2026-11-21-turn-camera.md); before it [2026-11-21-deadcolony-modern-terrain.md](2026-11-21-deadcolony-modern-terrain.md); before it [2026-11-21-snow-landings.md](2026-11-21-snow-landings.md); before it [2026-11-21-iceland-snowfall.md](2026-11-21-iceland-snowfall.md); before it [2026-11-21-t3-provider-routing.md](2026-11-21-t3-provider-routing.md); before it [2026-11-21-match-loading.md](2026-11-21-match-loading.md); before it [2026-11-21-bot-rendering.md](2026-11-21-bot-rendering.md); before it [`2026-11-21-agent-runtimes.md`](2026-11-21-agent-runtimes.md), [`2026-11-21-modern-rendering-3.md`](2026-11-21-modern-rendering-3.md) (merged to `main`), [`2026-11-20-modern-rendering-2.md`](2026-11-20-modern-rendering-2.md) and [`2026-11-20-modern-rendering-1.md`](2026-11-20-modern-rendering-1.md).
+Latest: [classic controls and screen components](2026-11-24-classic-components.md); before it [player settings and sandbox rooms](2026-11-24-options-and-sandbox.md); before it [classic menu and two-player cycle](2026-11-24-classic-menu.md); before it [classic room networking](2026-11-24-classic-room-network.md); before it [classic options and guest contacts](2026-11-24-classic-auxiliary.md); before it [local self-play](2026-11-23-local-self-play.md); before it [scratch and worktree cleanup](2026-11-21-work-cleanup.md); before it [background browser tests](2026-11-21-background-browser-tests.md); before it [original weapons](2026-11-21-original-weapons.md); before it [delegation effort](2026-11-21-delegation-effort.md); before it [2026-11-21-map-loading.md](2026-11-21-map-loading.md); before it [2026-11-21-world-combat-feedback.md](2026-11-21-world-combat-feedback.md); before it [bot water particles](2026-11-21-bot-water-particles.md); before it [2026-11-21-greenland-panel-light.md](2026-11-21-greenland-panel-light.md); before it [2026-11-21-turn-camera.md](2026-11-21-turn-camera.md); before it [2026-11-21-deadcolony-modern-terrain.md](2026-11-21-deadcolony-modern-terrain.md); before it [2026-11-21-snow-landings.md](2026-11-21-snow-landings.md); before it [2026-11-21-iceland-snowfall.md](2026-11-21-iceland-snowfall.md); before it [2026-11-21-t3-provider-routing.md](2026-11-21-t3-provider-routing.md); before it [2026-11-21-match-loading.md](2026-11-21-match-loading.md); before it [2026-11-21-bot-rendering.md](2026-11-21-bot-rendering.md); before it [`2026-11-21-agent-runtimes.md`](2026-11-21-agent-runtimes.md), [`2026-11-21-modern-rendering-3.md`](2026-11-21-modern-rendering-3.md) (merged to `main`), [`2026-11-20-modern-rendering-2.md`](2026-11-20-modern-rendering-2.md) and [`2026-11-20-modern-rendering-1.md`](2026-11-20-modern-rendering-1.md).
 
 [Modern shoreline foam](2026-11-21-shoreline-foam.md) records the per-map liquid settings and their visual review.
 
 [Swamp trees at the waterline](2026-11-21-swamp-tree-water.md) records the cutout fix and asset rebuild.
+[EnergyWall shading](2026-11-21-energywall-shading.md) records the deployed wall animation and material.
 
-[Robot selection inputs](2026-11-21-robot-selection-inputs.md) records the Tab, tray and camera target integration.
+[Weapon presentation](2026-11-21-weapon-presentation.md) records original cannon and engineering effects coverage.
+
+[Projectile launch and crosshair](2026-11-21-weapon-muzzle-crosshair.md) records the first visible flight segment and the original HUD rules.
+
+[First-person aim](2026-11-21-first-person-aim.md) records the native correction and camera inputs.
 
 [Match keyboard](2026-11-21-match-keyboard.md) records the original action maps, browser bindings and validation.
+
+[Geometry detail](2026-11-21-geometry-detail.md) records the level-of-detail control for the match.
+
+[Sandbox match controls](2026-11-21-sandbox-controls.md) covers local operator controls and the session boundary.

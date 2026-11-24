@@ -21,6 +21,10 @@
     "typescript": "^5.9.3"
   },
   "exports": {
+    "./arrow-button": {
+      "import": "./src/arrow-button/index.ts",
+      "types": "./src/arrow-button/index.ts"
+    },
     "./atlases": {
       "import": "./src/lib/atlases.ts",
       "types": "./src/lib/atlases.ts"
@@ -32,6 +36,10 @@
     "./button": {
       "import": "./src/button/index.ts",
       "types": "./src/button/index.ts"
+    },
+    "./checkbox": {
+      "import": "./src/checkbox/index.ts",
+      "types": "./src/checkbox/index.ts"
     },
     "./cn": {
       "import": "./src/lib/cva.ts",
@@ -109,6 +117,18 @@
       "import": "./src/lib/locale.ts",
       "types": "./src/lib/locale.ts"
     },
+    "./menu": {
+      "import": "./src/menu/index.ts",
+      "types": "./src/menu/index.ts"
+    },
+    "./menu/inventory": {
+      "import": "./src/menu/inventory/index.ts",
+      "types": "./src/menu/inventory/index.ts"
+    },
+    "./menu/room": {
+      "import": "./src/menu/room/index.ts",
+      "types": "./src/menu/room/index.ts"
+    },
     "./messages": {
       "import": "./src/lib/messages.ts",
       "types": "./src/lib/messages.ts"
@@ -125,6 +145,14 @@
       "import": "./src/root/index.ts",
       "types": "./src/root/index.ts"
     },
+    "./select": {
+      "import": "./src/select/index.ts",
+      "types": "./src/select/index.ts"
+    },
+    "./slider": {
+      "import": "./src/slider/index.ts",
+      "types": "./src/slider/index.ts"
+    },
     "./slot": {
       "import": "./src/slot/index.ts",
       "types": "./src/slot/index.ts"
@@ -133,6 +161,10 @@
     "./text": {
       "import": "./src/text/index.ts",
       "types": "./src/text/index.ts"
+    },
+    "./text-field": {
+      "import": "./src/text-field/index.ts",
+      "types": "./src/text-field/index.ts"
     },
     "./trough": {
       "import": "./src/trough/index.ts",

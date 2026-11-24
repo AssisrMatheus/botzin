@@ -87,7 +87,8 @@ export const reflectionSetupOf = (
       : null,
     skyCubeSize: Math.floor(positive(params['reflections.skyCubeSize']) ?? 64),
     skySource:
-      typeof params['clouds.kind'] === 'string' && params['clouds.kind'] !== 'classic'
+      typeof params['clouds.kind'] === 'string' &&
+      params['clouds.kind'] !== 'classic'
         ? 'modern'
         : 'classic',
     technique

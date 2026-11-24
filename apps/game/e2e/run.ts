@@ -85,6 +85,7 @@ import { gamePageUrl } from './page-url.ts';
 import { jobsFromArguments, runJobs } from './pool.ts';
 import { poseChecks, poseProductionChecks } from './pose.ts';
 import { relayChecks } from './relay.ts';
+import { sandboxChecks } from './sandbox.ts';
 import { scenarioChecks } from './scenario.ts';
 import { phase, timingReport } from './timing.ts';
 
@@ -951,6 +952,7 @@ const groups = (): Group[] => {
     // T-151: the mouse turns the bot and the chase camera follows.
     ...dev('follow', cameraFollowChecks),
     ...dev('match-keyboard', matchKeyboardChecks),
+    ...dev('sandbox', sandboxChecks),
     // T-028: the dev pose seam holds the bot at the original's read.
     ...dev('pose', poseChecks),
     // T-095: the dev-only three.js Inspector and its Parameters panel (it keeps its own state in localStorage, and its

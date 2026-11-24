@@ -108,6 +108,7 @@ fn match_state_clone_copies_every_field() {
         items => |s| s.items.push(item()),
         walls => |s| s.walls.push(crate::state::DeployedWall { id: 88, item_id: 8, position: [0.0;3], yaw: 0.0 }),
         next_entity_id => |s| s.next_entity_id += 1,
+        loop_turn_client => |s| toggle(&mut s.loop_turn_client, 1),
         scenario_wind => |s| toggle(&mut s.scenario_wind, WindHold { direction: [1.0, 0.0, 0.0], speed: 3, from_turn: 2 }),
     });
 
@@ -162,6 +163,8 @@ fn bot_state_clone_copies_every_field() {
         velocity => |b| b.velocity[0] += 1.0,
         yaw => |b| b.yaw += 1.0,
         pitch => |b| b.pitch += 1.0,
+        eye_angles => |b| b.eye_angles = Some([0.25,-0.5]),
+        first_person => |b| b.first_person = !b.first_person,
         move_locked => |b| b.move_locked = !b.move_locked,
         mounted_weapon => |b| toggle(&mut b.mounted_weapon, "AssaultRifle".to_owned()),
         inventory => |b| b.inventory[1].count += 1,
@@ -212,6 +215,7 @@ fn element_states_clone_copy_every_field() {
         owner_bot => |p| p.owner_bot += 1,
         position => |p| p.position[0] += 1.0,
         velocity => |p| p.velocity[2] += 1.0,
+        launch_position => |p| p.launch_position = Some([2.0; 3]),
         pending_inheritance => |p| p.pending_inheritance = !p.pending_inheritance,
         guided_velocity => |p| p.guided_velocity = Some([1.0; 3]),
         spawned_at_ms => |p| p.spawned_at_ms += 1,
@@ -262,4 +266,16 @@ fn clone_from_reuses_storage_and_handles_lengths() {
     shorter.bots.truncate(1);
     shorter.clone_from(&state);
     assert_eq!(shorter, state);
+}
+
+/// INV-NET-008: the first render point is produced by firing and cannot be supplied in restored state.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn projectile_launch_position_is_local_to_the_simulation() {
+    let mut shell = source().projectiles.remove(0);
+    shell.launch_position = Some([1.0, 2.0, 3.0]);
+    let mut json = serde_json::to_value(shell).unwrap();
+    assert!(json.get("launchPosition").is_none());
+    json["launchPosition"] = serde_json::json!([4, 5, 6]);
+    assert!(serde_json::from_value::<ProjectileState>(json).is_err());
 }

@@ -69,6 +69,49 @@ validation scene instead of the match (`scenes/match/validation/`, a dynamic imp
 match's composition over its own modules): [`validation.md`](validation.md#routing). `resolve` narrows the request
 like every debug switch.
 
+## Sandbox controls
+
+Start a local sandbox with `?match&type=sandbox&debug&inspector`. The Inspector groups actions by roster, supplies
+and turns. Choose the team and shape to add a bot, or select a living team member to kill. Supplies grant a weapon to
+a bot or spawn a field item near it. Turn controls select a player for one turn or repeatedly until the loop is
+cleared. The same actions are available through `window.botzin.sandbox`.
+
+`sandbox.state()` lists the loaded bot definitions, weapons, care packages, players and living bots. A command
+returns `queued` until the next simulation tick. Read `sandbox.state().status` or the Inspector status for the
+result. Forcing a turn clears a previous loop. **Resume rotation** lets the current player finish their turn
+before the usual rotation continues.
+
+A production client can join a sandbox room and use its Escape menu controls. Local sandboxes require a development
+or debug build. Demo and validation scenes always use ordinary match rules. The simulation checks the type fixed at
+session creation before accepting a debug command. Ranked validation rejects sandbox setups, and a sandbox records no
+replay (INV-NET-006). Scene disposal releases the controls and the bus binding, and a match restart starts with the
+original setup.
+
+### Sandbox rooms
+
+A room whose match URL carries `type=sandbox` starts both peers' rollback sessions as sandboxes. Either player may
+issue the same commands, and both peers apply each one after the same tick:
+
+- The local peer stamps a command on its newest input tick whose frame has not been sent yet. The command then travels
+  with that frame in the rollback message, under the optional `cmds` field (`packages/sim/src/net/message.rs`).
+- Both peers apply the tick's commands after the tick, the lower client id's first. A command that arrives late rolls
+  the match back like a late input. Prediction never guesses a command.
+- A tick carries up to four of a peer's commands and up to sixteen may wait. Further commands are refused with code 17.
+- Commands go to the rollback session only. Before the opponent joins, the route answers that the shared sandbox has
+  not started, and the waiting local session is never changed.
+- A peer's status reports its own commands once their tick is confirmed: `Queued`, then `Applied` or the simulation's
+  refusal.
+
+An ordinary room cannot be turned into a sandbox by a peer. A normal session refuses to queue a command and ignores
+any it receives. The two session kinds also salt their exchanged checkpoint hashes differently, so a sandbox peer
+facing a normal one stops as a desync at the first checkpoint, tick 30.
+
+The operator panel talks to the match over the game bus, with no `?debug` or Inspector
+(`scenes/match/sandbox-bus.ts`). A `sandbox/query` gets a `sandbox/view` of the content, the living bots, the
+connected players and the status. A `sandbox/command` is narrowed to the six operator commands, rebuilt from their
+known fields, queued, and answered with a view. Only a sandbox match binds the bus. On a `?debug` page the Inspector
+groups and `window.botzin.sandbox` use the same route.
+
 ## Recording and demo playback
 
 The shared keyboard profile defaults to F3 to start recording and F4 to save on key down in an active local or
@@ -163,6 +206,14 @@ fragment, plus the knobs and switches of `debug`:
 | `fullTerrain`         | `terrainlod=off`                | the terrain at full detail everywhere                       |
 | `interiorHazeOnly`    | `interiorhazeonly`              | interiors black under the haze (a readout)                  |
 | `skyCloudPreview`     | `levers=` (`skyClouds.preview`) | cloud layers to load before the lever registry installs     |
+
+A classic room's match URL adds `&roster=&turn=&wind=&slot=`. `roster` is the two seats' kits in connection order,
+each `{ botDef, items, team, name }`, where `name` is the guest's room nickname (`classic-network/client.ts`). The
+setup document passes it as each client's `name`; the sim plays that client under it in place of the offline
+`Player` connect argument, and the uniqueness rule still applies (`start_match_named`, `packages/sim/src/setup.rs`).
+Either both seats are named or neither is. A name must be trimmed, 1 to 32 characters long and free of control
+characters (`isRoster`, `sim/match-setup.ts`); any other roster is refused. A direct `?match` has no roster and keeps
+`Player`, `Player.1`.
 
 `matchParamsFromUrl` (`pages/_page-params.ts`) is the one function that reads that form, with each lobby choice's own
 reading rule (`sim/bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`). The Islands URL accepts lowercase `islands` and uses the canonical `Islands` mission stem in the match setup. The sim is the one `?sim=` names, else
@@ -460,6 +511,12 @@ unchanged) from the match's pieces; it decides no rule. It also builds the `grap
 ADR 0050) over the world's settings.
 
 ## Covers
+
+- `apps/game/src/debug/sandbox-controls.ts` the sandbox's Inspector groups and console commands
+- `apps/game/src/scenes/match/sandbox-bus.ts` the sandbox command route and its game-bus binding
+- `packages/sim/src/debug_commands.rs` the sandbox command effects
+- `packages/sim/src/net/session.rs` the rollback sandbox: command stamping, exchange, application and the checkpoint salt
+- `packages/sim/src/net/message.rs` the `cmds` field of the rollback message
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds

@@ -1,4 +1,5 @@
 import solid from '@astrojs/solid-js';
+import { classicDirectoryDev } from '@botzin/classic-directory/dev';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
@@ -13,6 +14,7 @@ import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 import { loadEnv } from 'vite';
 
+import { classicSignalingDev } from './classic-signaling.mjs';
 import { paraglideOptions } from './i18n.mjs';
 import { createDevShapeManifest } from './src/engine/assets/dev-shape-manifest.ts';
 
@@ -131,6 +133,10 @@ const WEAPON_FX_SHAPE =
   /^\/weapon-fx\/((?:shapes\/weapons\/\w+\/debris|fx\/exp_debris\/invisible)\.glb)$/;
 // T-185: the bots' footprint decals (player.cs:541-555).
 const PLAYER_DIR = `${ROOT}work/converted/data/shapes/player`;
+const PLAYER_MODEL_URL =
+  /^\/player\/(bot(?:\d{2}|g2_\d{2}))\/player\.ktx2\.glb$/u;
+const PLAYER_PREVIEW_URL =
+  /^\/player\/(bot(?:\d{2}|g2_\d{2}))\/player_view\.ktx2\.glb$/u;
 const PLAYER_URL = /^\/player\/(footprint(?:_g2_0[12])?\.webp)$/;
 const SOUNDS = [
   `${ROOT}work/converted/data/sound`,
@@ -241,10 +247,21 @@ const devAssets = () => ({
       const particle = PARTICLE_URL.exec(pathname)?.[1];
       const effectTexture = WEAPON_FX_PNG.exec(pathname)?.[1];
       const effectShape = WEAPON_FX_SHAPE.exec(pathname)?.[1];
+      const playerModel = PLAYER_MODEL_URL.exec(pathname)?.[1];
+      const playerPreview = PLAYER_PREVIEW_URL.exec(pathname)?.[1];
       const playerImage = PLAYER_URL.exec(pathname)?.[1];
       const guiFont = GUI_FONT_URL.exec(pathname)?.[1];
       const printFont = PRINT_FONT_URL.exec(pathname)?.[1];
       const hudImage = HUD_IMAGE_URL.exec(pathname)?.[1];
+      // The menu's private illustration inputs share the language overlay order of the original.
+      const menuImage =
+        /^\/menu-art\/(en|br)\/((?:\w+\/)*(?:bg_\w+|b(?:07|08|09|10)_[nhdi]|bot\w+|level_\d+|t[vb]01_n|ready|\d+(?:_big)?)\.png)$/u.exec(
+          pathname
+        );
+      // T-495: original mission preview banners (`missionList.cs`: `base/data/missions/<stem>.png`).
+      const missionImage = /^\/menu-missions\/(\w+(?:_sl)?)\.png$/u.exec(
+        pathname
+      )?.[1];
       const sound = SOUND_URL.exec(pathname);
       const scenario = SCENARIO_URL.exec(pathname)?.[1];
       const movie = MOVIE_JSON_URL.exec(pathname)?.[1];
@@ -252,9 +269,12 @@ const devAssets = () => ({
         '/bot01.ktx2.glb': BOT_MODEL,
         '/content.json': CONTENT,
         '/ktx2-manifest.json': KTX_MANIFEST,
+        '/menu-art/br/lobby/icons.png': `${ROOT}work/converted/client/ui/menu-art/br/lobby/icons.png`,
+        '/menu-art/en/lobby/icons.png': `${ROOT}work/converted/client/ui/menu-art/en/lobby/icons.png`,
+        '/menu-layout.json': `${ROOT}work/converted/client/ui/menu-layout.json`,
+        '/menu-text-br.json': `${ROOT}work/converted/client/ui/menu-text-br.json`,
+        '/menu-text-en.json': `${ROOT}work/converted/client/ui/menu-text-en.json`,
         '/movie.wasm': MOVIE_WASM,
-        '/player/botg2_01/player.ktx2.glb':
-          CONVERTED_SHAPES + '/player/botg2_01/player.ktx2.glb',
         '/sim.wasm': SIM_WASM,
         '/terrain.wasm': TERRAIN_WASM,
         // T-157: the wind arrow's shape (`dts-to-gltf convert work/assets/data/shapes/markers/windarrow.dts`).
@@ -293,6 +313,12 @@ const devAssets = () => ({
         (effectShape === undefined
           ? undefined
           : `${ROOT}work/converted/data/${effectShape}`) ??
+        (playerModel === undefined
+          ? undefined
+          : `${PLAYER_DIR}/${playerModel}/player.ktx2.glb`) ??
+        (playerPreview === undefined
+          ? undefined
+          : `${PLAYER_DIR}/${playerPreview}/player_view.ktx2.glb`) ??
         (playerImage === undefined
           ? undefined
           : `${PLAYER_DIR}/${playerImage}`) ??
@@ -301,6 +327,15 @@ const devAssets = () => ({
           ? undefined
           : `${PRINT_FONT_DIR}/${printFont}`) ??
         (hudImage === undefined ? undefined : `${HUD_IMAGE_DIR}/${hudImage}`) ??
+        (menuImage === null
+          ? undefined
+          : `${ROOT}work/converted/client/ui/menu-art/${menuImage[1]}/${menuImage[2]}`) ??
+        (missionImage === undefined
+          ? undefined
+          : findIgnoringCase(
+              `${ROOT}work/converted/client/ui/menu-missions`,
+              `${missionImage}.png`
+            )) ??
         (scenario === undefined
           ? undefined
           : `${SCENARIO_DIR}/${scenario}.json`) ??
@@ -602,6 +637,8 @@ export default defineConfig({
     optimizeDeps: { exclude: ['@ui-sdk/core'] },
     // spec: docs/specs/game/i18n.md#compiling-the-messages
     plugins: [
+      classicDirectoryDev(),
+      classicSignalingDev(),
       devAssets(),
       basisAssets(),
       paraglideVitePlugin(paraglideOptions),

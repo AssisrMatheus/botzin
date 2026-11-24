@@ -13,6 +13,30 @@
  * 12 of 14; FFF Galaxy Bold 10 of 12), on every platform alike (the files' own hhea and win metrics differ by OS).
  */
 
+/* Room cards and endGameDlg use real bold faces; game.cs also names Lucida Console for the score rows. */
+@font-face {
+  font-display: block;
+  font-family: 'Arial';
+  font-weight: 700;
+  src: url('../../../../packages/fonts/original/ms-corefonts/Arialbd.TTF');
+  ascent-override: 90.5%;
+  descent-override: 14%;
+}
+@font-face {
+  font-display: block;
+  font-family: 'Tahoma';
+  font-weight: 700;
+  src: url('../../../../packages/fonts/original/ms-tahoma/tahomabd.ttf');
+  ascent-override: 100%;
+  descent-override: 19%;
+}
+@font-face {
+  font-display: block;
+  font-family: 'Lucida Console';
+  font-weight: 400;
+  src: url('../../../../packages/fonts/original/ms-lucida/lucon.ttf');
+}
+
 @font-face {
   font-display: block;
   font-family: 'Ozone';

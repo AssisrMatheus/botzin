@@ -151,7 +151,7 @@ const assembleShape = (
   streams.guard();
   streams.ints(decalCount * 5);
   streams.guard();
-  streams.ints(iflCount * 5);
+  const iflWords = streams.ints(iflCount * 5);
   streams.guard();
 
   const subShapeFirstNode = streams.ints(subShapeCount);
@@ -236,6 +236,7 @@ const assembleShape = (
     detailWords,
     groundRotations,
     groundTranslations,
+    iflWords,
     meshes,
     names,
     nodeCount,
@@ -387,6 +388,13 @@ export const parseShape = (bytes: Uint8Array) => {
         size: detailSizes[index * 7 + 3] ?? 0,
         subShapeNum: detailWords[index * 7 + 1] ?? 0
       })),
+      iflMaterials: Array.from(
+        { length: tables.iflWords.length / 5 },
+        (_, index) => ({
+          name: tables.names[tables.iflWords[index * 5] ?? -1] ?? '',
+          slot: tables.iflWords[index * 5 + 1] ?? -1
+        })
+      ),
       nodes: Array.from({ length: tables.nodeCount }, (_, index) => ({
         name: tables.names[nodeWords[index * 5] ?? -1] ?? '',
         parent: nodeWords[index * 5 + 1] ?? -1

@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@botzin/classic-menu": "workspace:*",
     "@botzin/codec": "workspace:*",
     "@botzin/design-system": "workspace:*",
     "@botzin/graphics-presets": "workspace:*",
@@ -26,6 +27,7 @@
   "description": "Game app shell (T-057): Astro host, three.js WebGPU canvas, Solid 2 HUD (T-406), one store/event bus; localized pages /en/ and /br/ (T-405)",
   "devDependencies": {
     "@astrojs/solid-js": "file:upstream/astrojs-solid-js-8.0.0-git.c302892.tgz",
+    "@botzin/classic-directory": "workspace:*",
     "@botzin/eslint-config": "workspace:*",
     "@botzin/sim": "workspace:*",
     "@botzin/ui-testing": "workspace:*",
@@ -42,7 +44,8 @@
     "node-turn": "0.0.6",
     "tailwindcss": "4.3.5",
     "typescript": "^5.9.3",
-    "vite": "8.3.8"
+    "vite": "8.3.8",
+    "ws": "8.23.0"
   },
   "name": "@botzin/game",
   "private": true,
@@ -57,6 +60,7 @@
     "setup:browsers": "agent-browser install",
     "test": "bun test src --path-ignore-patterns=**/*.dom.test.tsx && bun --config=bunfig.dom.toml test .dom.test.tsx",
     "test:classic": "bun run e2e/classic.ts",
+    "test:classic-menu": "bun run e2e/classic-menu.ts",
     "test:dev-atlases": "bun run e2e/dev-atlases.ts",
     "test:dom": "bun --config=bunfig.dom.toml test .dom.test.tsx",
     "test:e2e": "bun run e2e/run.ts",

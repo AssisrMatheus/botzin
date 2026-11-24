@@ -21,9 +21,16 @@ import {
 
 import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
-import { depthPyramidFeature, levelSize, pyramidLevels } from './features/depth-pyramid.ts';
+import {
+  depthPyramidFeature,
+  levelSize,
+  pyramidLevels
+} from './features/depth-pyramid.ts';
 import { prePassFeature } from './features/pre-pass.ts';
-import { builtPyramidLevels, PYRAMID_MIN_SIDE } from './features/pyramid-size.ts';
+import {
+  builtPyramidLevels,
+  PYRAMID_MIN_SIDE
+} from './features/pyramid-size.ts';
 import { CLASSIC_FRAME, type FrameSetup } from './frame-setup.ts';
 import { createGraphicsSettings } from './graphics-settings.ts';
 import { createPipeline } from './pipeline.ts';
@@ -234,7 +241,9 @@ describe('the pre-pass and the pyramid features', () => {
 
       (
         feature.input as unknown as {
-          value: { addEventListener: (type: string, listener: () => void) => void };
+          value: {
+            addEventListener: (type: string, listener: () => void) => void;
+          };
         }
       ).value.addEventListener('dispose', () => {
         releases += 1;

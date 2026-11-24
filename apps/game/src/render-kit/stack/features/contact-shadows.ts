@@ -50,7 +50,11 @@ type SssInternals = {
   readonly _cameraProjectionMatrixInverse: Node<'mat4'>;
   readonly _cameraViewMatrix: Node<'mat4'>;
   readonly _mainLight: DirectionalLight;
-  readonly _material: { contextNode: unknown; fragmentNode: unknown; needsUpdate: boolean };
+  readonly _material: {
+    contextNode: unknown;
+    fragmentNode: unknown;
+    needsUpdate: boolean;
+  };
   readonly _textureNode: TextureNode;
 };
 
@@ -61,7 +65,11 @@ export class ContactShadowNode extends SSSNode {
   readonly distanceBias: UniformNode<'float'> = uniform(0.002);
   /** The pass's result as a plain texture (r187 `SSSNode._sssRenderTarget`), for materials to sample. */
   get output(): Texture {
-    return (this as unknown as { readonly _sssRenderTarget: { readonly texture: Texture } })._sssRenderTarget.texture;
+    return (
+      this as unknown as {
+        readonly _sssRenderTarget: { readonly texture: Texture };
+      }
+    )._sssRenderTarget.texture;
   }
   /** Whether {@link buildMarch} ran. */
   private built = false;
@@ -87,7 +95,10 @@ export class ContactShadowNode extends SSSNode {
   renderNow(renderer: Renderer) {
     if (!this.built) this.buildMarch();
     this.frames += 1;
-    SSSNode.prototype.updateBefore.call(this, { frameId: this.frames, renderer } as unknown as NodeFrame);
+    SSSNode.prototype.updateBefore.call(this, {
+      frameId: this.frames,
+      renderer
+    } as unknown as NodeFrame);
   }
 
   /** Nothing to build in a graph: no graph holds this node (materials read {@link output}); the march is built once. */
@@ -101,15 +112,27 @@ export class ContactShadowNode extends SSSNode {
     const at = uv();
     /** The pre-pass depth at `point`, as a perspective depth (r187 `projectionDepth`, as `SSSNode`). */
     const sampleDepth = (point: Node<'vec2'>) =>
-      projectionDepth(this.depthNode.sample(point).r, self._cameraNear, self._cameraFar);
+      projectionDepth(
+        this.depthNode.sample(point).r,
+        self._cameraNear,
+        self._cameraFar
+      );
     const march = Fn(() => {
       const depth = sampleDepth(at).toVar();
 
       isBackgroundDepth(depth).discard();
 
-      const start = getViewPosition(at, depth, self._cameraProjectionMatrixInverse).toVar();
+      const start = getViewPosition(
+        at,
+        depth,
+        self._cameraProjectionMatrixInverse
+      ).toVar();
       const toSun = self._cameraViewMatrix
-        .transformDirection(lightPosition(self._mainLight).sub(lightTargetPosition(self._mainLight)))
+        .transformDirection(
+          lightPosition(self._mainLight).sub(
+            lightTargetPosition(self._mainLight)
+          )
+        )
         .normalize()
         .toConst();
       const distance = start.z.negate();
@@ -122,13 +145,27 @@ export class ContactShadowNode extends SSSNode {
         // Off the surface by the bias, then one step per iteration, jittered per pixel.
         const along = float(i).add(jitter).mul(step).add(bias);
         const point = start.add(toSun.mul(along));
-        const screen = getScreenPosition(point, self._cameraProjectionMatrix).toVar();
+        const screen = getScreenPosition(
+          point,
+          self._cameraProjectionMatrix
+        ).toVar();
 
-        If(screen.x.lessThan(0).or(screen.x.greaterThan(1)).or(screen.y.lessThan(0)).or(screen.y.greaterThan(1)), () => {
-          Break();
-        });
+        If(
+          screen.x
+            .lessThan(0)
+            .or(screen.x.greaterThan(1))
+            .or(screen.y.lessThan(0))
+            .or(screen.y.greaterThan(1)),
+          () => {
+            Break();
+          }
+        );
 
-        const sceneZ = perspectiveDepthToViewZ(sampleDepth(screen), self._cameraNear, self._cameraFar);
+        const sceneZ = perspectiveDepthToViewZ(
+          sampleDepth(screen),
+          self._cameraNear,
+          self._cameraFar
+        );
         // Positive when the surface in the depth buffer is in front of the ray point (view z is negative).
         const gap = sceneZ.sub(point.z);
 

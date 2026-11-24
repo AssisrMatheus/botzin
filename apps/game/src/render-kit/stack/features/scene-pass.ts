@@ -87,7 +87,8 @@ export const scenePassFeature = {
         });
         // T-463: `emissive` blends with each material's own blending, as `output` does; an MRT entry other than
         // `output` defaults to none (r187 `MRTNode.js:123`), so a translucent self-lit surface overwrote what lay behind.
-        if (set.emissive) node.setBlendMode('emissive', new BlendMode(MaterialBlending));
+        if (set.emissive)
+          node.setBlendMode('emissive', new BlendMode(MaterialBlending));
         mrts.set(key, node);
       }
 

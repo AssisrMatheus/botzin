@@ -67,6 +67,10 @@ const UP: readonly [number, number, number] = [0, 0, 1];
 /** What the cannon triggers start effects through: the kit objects the effects file built from the match's data. */
 export type CannonTriggerDeps = {
   readonly begin: (name: string) => number;
+  readonly botExplosions?: Readonly<Record<string, BlowUp>>;
+  readonly breakShape?: (url: string, at: Vector, yaw: number) => void;
+  /** Records the previous client transform used to settle a debris piece. */
+  readonly captureDebrisTick?: () => void;
   readonly director: ReturnType<typeof createExplosionDirector>;
   /** Starts the Modern explosion light of another weapon's impact (T-463, `explosion-flashes.ts`); none in Classic. */
   readonly flash?: (weapon: string, position: Vec3, explosion: string) => void;
@@ -119,6 +123,9 @@ type MovieWasm = Exclude<Awaited<ReturnType<typeof loadMovieWasm>>, Error>;
  */
 export const createCannonTriggers = ({
   begin,
+  botExplosions = BOT_BLOW_UPS,
+  breakShape,
+  captureDebrisTick,
   director,
   flash,
   layerList,
@@ -134,8 +141,7 @@ export const createCannonTriggers = ({
   const flying = new Map<number, Flight>();
   /** The states of `flying` in insertion order, walked by index each tick (no `Map` iterator). */
   const flyingList: Flight[] = [];
-  /** The launch point of a projectile seen for the second tick (scratch, no per-tick allocation). */
-  const launch: [number, number, number] = [0, 0, 0];
+
   const crossing: [number, number, number] = [0, 0, 0];
 
   /** The water or dry explosion of a projectile datablock at `position`. */
@@ -171,6 +177,10 @@ export const createCannonTriggers = ({
     }
 
     blowUpPoint(snapshot, entityId, position, blowUpAt);
+    if (entry.debrisUrl) {
+      const bot = snapshot.entities.find((entity) => entity.id === entityId);
+      breakShape?.(entry.debrisUrl, blowUpAt, bot?.curr.yaw ?? 0);
+    }
     const name = blowUpExplosion(entry, water.containsAt(blowUpAt));
     if (queueExplosion === undefined) {
       director.spawn(name, blowUpAt, BLOW_UP_NORMAL, 1);
@@ -267,6 +277,7 @@ export const createCannonTriggers = ({
       readonly event: RenderSnapshot['events'][number]['event'];
     }[]
   ) => {
+    captureDebrisTick?.();
     // `ParticleEngine::windVelocity` is the sky's wind (`Sky::setWindVelocity`, `bin:0x60b090`), which is the direction
     // times the speed the server sent (`docs/research/play-gui.md`, "Wind source"); every particle accelerates along it
     // times its `windCoefficient` (`bin:0x5084ca`, `packages/movie/src/particles.rs` `set_wind`).
@@ -381,31 +392,17 @@ export const createCannonTriggers = ({
       }
       state.seen = true;
 
-      // The original's trail starts at the launch point, one tick of flight before the first position the snapshot
-      // shows: read from its memory (work/t-154/a8/run-*/particles.json, emitter at projectile + 0x758, particle list at
-      // emitter + 0x270), the oldest batch of eight lies between the muzzle and that first position, and the count is one
-      // batch more than a trail that starts at the first position. A new projectile's snapshot has no earlier pose
-      // (`render.rs` gives it `prev = curr`), so its first tick emits nothing; on its second tick the launch point is
-      // taken one tick back along the flight (`prev - (curr - prev)`) and the emitters start there (a 0 ms emit), then
-      // emit the launch segment and this tick's (`Projectile::emitParticles(from, to, vel, 32)`, `bin:0x4b57c0`).
+      // The snapshot starts the first segment at shootFrom's actual launch point
+      // (weapon.cs:143-155). A fragment can appear at rest there before its first step.
       if (!state.emitting) {
-        const px = entity.prev.position[0];
-        const py = entity.prev.position[1];
-        const pz = entity.prev.position[2];
-        const cx = entity.curr.position[0];
-        const cy = entity.curr.position[1];
-        const cz = entity.curr.position[2];
-
-        if (px === cx && py === cy && pz === cz) {
+        const start = entity.prev.position;
+        const end = entity.curr.position;
+        if (start[0] === end[0] && start[1] === end[1] && start[2] === end[2]) {
           continue;
         }
         state.emitting = true;
-        launch[0] = 2 * px - cx;
-        launch[1] = 2 * py - cy;
-        launch[2] = 2 * pz - cz;
-        layerOf(block.dry)?.rule.emit(state.drySlot, launch, UP, ZERO, 0);
-        layerOf(block.wet)?.rule.emit(state.wetSlot, launch, UP, ZERO, 0);
-        emitTrail(state, launch, entity.prev.position);
+        layerOf(block.dry)?.rule.emit(state.drySlot, start, UP, ZERO, 0);
+        layerOf(block.wet)?.rule.emit(state.wetSlot, start, UP, ZERO, 0);
       }
 
       emitTrail(state, entity.prev.position, entity.curr.position);
@@ -469,7 +466,7 @@ export const createCannonTriggers = ({
           snapshot,
           event.botId,
           event.position,
-          BOT_BLOW_UPS[defIdOf(entities, event.botId)]
+          botExplosions[defIdOf(entities, event.botId)]
         );
       } else if (event.kind === 'boobyTrapExploded') {
         blowUp(snapshot, event.itemId, event.position, ITEM_BLOW_UPS.BoobyTrap);
@@ -506,8 +503,10 @@ export const SHAPE_FOOTPRINTS: Readonly<Record<string, FootprintShape>> = {
  * a print is static once placed). The foot bookkeeping is `scenes/match/audio/footsteps.ts`.
  */
 export const createFootprintSteps = ({
+  footTriggers,
   print
 }: {
+  readonly footTriggers?: Parameters<typeof createFootstepTracker>[0];
   readonly print: (
     foot: Foot,
     shape: FootprintShape,
@@ -515,7 +514,7 @@ export const createFootprintSteps = ({
     yaw: number
   ) => void;
 }) => {
-  const tracker = createFootstepTracker();
+  const tracker = createFootstepTracker(footTriggers);
 
   /** One simulation tick of the snapshot's bots. */
   const onTick = (snapshot: RenderSnapshot) => {
@@ -799,6 +798,7 @@ export const createMatchEffects = ({
   );
   cannon?.bindTriggerQueue?.(effectQueue);
   const steps = createFootprintSteps({
+    footTriggers: footprints.footTriggers,
     /** Queues the footprint's pose while the snapshot still belongs to this tick. */
     print: (foot, shape, position, yaw) => {
       const slot = effectQueue.reserve();

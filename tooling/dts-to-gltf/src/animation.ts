@@ -294,6 +294,9 @@ export const buildAnimations = (
           numKeyframes: record.numKeyframes,
           origin: group.origin,
           priority: record.priority,
+          ...(record.iflMatters.length === 0
+            ? {}
+            : { toolBegin: record.toolBegin }),
           triggers,
           visibility
         }

@@ -1,3 +1,5 @@
+import type { AtlasSource } from '@botzin/ui/atlases';
+
 // The Classic in-match overlays the eleven HUD elements of T-413 do not cover: the lag icon, the crosshair and its
 // target bar, the wind speed and its unit, the centre and bottom prints, and the markers of where the canvas draws the
 // radar and the wind arrow. Drawn from the original's bitmaps and fonts in a centred 4:3 box (ADR 0018 Decision 4,
@@ -8,6 +10,7 @@
 //
 // The component runs once; every value below that reads `props` is a function, so each binding follows only the
 // values it shows.
+import { atlasIconStyle } from '@botzin/design-system/atlases';
 import { createMemo, Show } from 'solid-js';
 
 import type { MatchHud } from '../game-bus.ts';
@@ -30,7 +33,7 @@ import { GuiText } from './gui-text.tsx';
 import {
   CROSSHAIR,
   crosshairBar,
-  crosshairBitmap,
+  crosshairIcon,
   crosshairShown,
   LAG_ICON_RECT,
   lagIconVisible
@@ -46,6 +49,8 @@ export type PureClassicHudProps = {
   readonly match: MatchHud | null;
   /** The stage size the frame fits, in CSS pixels. */
   readonly stage: { readonly height: number; readonly width: number };
+  /** Original weapon crosshair cells delivered with the match HUD assets. */
+  readonly weaponsAtlas?: AtlasSource | undefined;
 };
 
 /** A rectangle from the `.gui` extents. */
@@ -123,6 +128,11 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
     );
   });
   // The crosshair and, over a target, its health bar (`crosshairShown`, `crosshairBar`).
+  const icon = createMemo<string>((previous) =>
+    props.match === null
+      ? crosshairIcon(null)
+      : crosshairIcon(props.match.weapon, previous)
+  );
   const aim = createMemo(() => {
     const { match } = props;
     const crosshair = match?.crosshair;
@@ -144,7 +154,13 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
         crosshair.targetHealth === null
           ? null
           : crosshairBar(crosshair.targetHealth),
-      bitmap: crosshairBitmap(match.weapon)
+      // GuiBitmapCtrl draws the profile border when its texture is absent (bin:0x538d41..0x538d76).
+      iconStyle: (props.weaponsAtlas &&
+        atlasIconStyle(
+          props.weaponsAtlas.manifest,
+          props.weaponsAtlas.url,
+          icon()
+        )) ?? { border: '1px solid black', 'box-sizing': 'border-box' }
     };
   });
   const lag = createMemo(() =>
@@ -176,11 +192,19 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
         <Show when={aim()}>
           {(shown) => (
             <>
-              <ClassicImage
-                name={shown().bitmap}
-                rect={at(CROSSHAIR.rect)}
-                testId="hud-crosshair"
-              />
+              <Show when={shown().iconStyle}>
+                {(style) => (
+                  <div
+                    class="classic-image"
+                    data-testid="hud-crosshair"
+                    style={{
+                      ...placeStyle(at(CROSSHAIR.rect)),
+                      '--game-space-unit': '1px',
+                      ...style()
+                    }}
+                  />
+                )}
+              </Show>
               <Show when={shown().bar}>
                 {(bar) => (
                   <>

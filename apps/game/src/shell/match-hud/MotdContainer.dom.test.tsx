@@ -3,10 +3,28 @@
 import { flush, screen } from '@botzin/ui-testing/render';
 import { describe, expect, test } from 'bun:test';
 
+import { createMotd, MotdContext } from '../motd.ts';
 import { busInMatch, renderHud } from './hud-test-support.tsx';
 import { MotdContainer } from './MotdContainer.tsx';
 
 describe('MotdContainer', () => {
+  test('a menu-launched match reads and updates the page bulletin', () => {
+    const motd = createMotd();
+    expect(motd.lines()).toEqual([]);
+    motd.append('First');
+    const bus = busInMatch();
+    const view = renderHud(() => (
+      <MotdContext value={motd}>
+        <MotdContainer bus={bus} />
+      </MotdContext>
+    ));
+    expect(screen.getByRole('log')).toHaveTextContent('First');
+    bus.emit({ text: 'Second', type: 'motd/broadcast' });
+    flush();
+    view.unmount();
+    expect(motd.lines()).toEqual(['First', 'Second']);
+  });
+
   test('empty offline; a broadcast event adds its line; unmounting stops listening', () => {
     const bus = busInMatch();
     const view = renderHud(() => <MotdContainer bus={bus} />);

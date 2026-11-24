@@ -5,6 +5,16 @@ use std::fs;
 use std::path::Path;
 
 use crate::error::ImportError;
+use botzin_game_schema::player_rig::PlayerRig;
+
+/// Mount-space points held when Ready is reached from Activate and from Reload.
+#[derive(Clone, Copy, Debug)]
+pub struct ImageMuzzles {
+    /// Point immediately following deployment.
+    pub deployed: botzin_dts_collision::ImageSocket,
+    /// Point following a shot and its reload.
+    pub reloaded: botzin_dts_collision::ImageSocket,
+}
 
 /// Decompiled scripts, relative to `work/scripts/decompiled`. The mission files are not listed: they are the
 /// `MissionList` entries (`crate::mission::stems`), loaded by [`Sources::load`].
@@ -33,10 +43,28 @@ pub struct Sources {
     pub exe: Vec<u8>,
     /// `work/assets/data/shapes/scene/itempack_g2.dts`, the shape of every field item (its bounds, T-145).
     pub item_shape: Vec<u8>,
-    /// Original image muzzle offsets by shapeFile, extracted once per distinct DTS.
-    pub image_muzzles: BTreeMap<String, [f64; 3]>,
+    /// Per-class node and sequence data from each registered bot's shape directory.
+    pub player_rigs: BTreeMap<String, PlayerRig>,
+    /// Deployed muzzle in mount space by registered item class.
+    pub image_muzzles: BTreeMap<String, ImageMuzzles>,
     /// Object-space collision triangles of script-deployed shapes.
     pub deployed_faces: BTreeMap<String, Vec<[[f32; 3]; 3]>>,
+}
+
+/// Read each registered bot's shape and sequences from its original item directory.
+fn player_rigs(
+    main: &str,
+    scripts_root: &Path,
+    assets: &Path,
+) -> Result<BTreeMap<String, PlayerRig>, ImportError> {
+    let mut player_rigs = BTreeMap::new();
+    for row in crate::items::shop_rows(main)? {
+        if row.arg(1)? == "$ItemType::Bot" {
+            let rig = crate::player_rig::load(scripts_root, assets, row.arg(17)?)?;
+            let _previous = player_rigs.insert(row.arg(2)?.to_owned(), rig);
+        }
+    }
+    Ok(player_rigs)
 }
 
 impl Sources {
@@ -81,9 +109,13 @@ impl Sources {
         let main = files
             .get("base/main.cs")
             .ok_or_else(|| ImportError::MissingSource("base/main.cs".to_owned()))?;
-        let classes = crate::items::weapon_classes(main)?;
+        let classes = crate::items::registered_classes(
+            main,
+            &["$ItemType::Weapon", "$ItemType::Engineering"],
+        )?;
         let weapons = classes.iter().map(|class| crate::items::weapon_path(class));
         let assets = scripts_root.join("../../assets");
+        let player_rigs = player_rigs(main, scripts_root, &assets)?;
         let mut deployed_faces = BTreeMap::new();
         let mut image_muzzles = BTreeMap::new();
         for path in missions.chain(weapons) {
@@ -114,18 +146,7 @@ impl Sources {
                     })?;
                 let _previous = deployed_faces.insert(shape, geometry.collision_triangles());
             }
-            let shape = image.text("shapeFile")?.value;
-            if let std::collections::btree_map::Entry::Vacant(entry) = image_muzzles.entry(shape) {
-                let full = assets.join(entry.key().trim_start_matches("~/"));
-                let bytes = fs::read(&full).map_err(|source| ImportError::Io {
-                    path: full.display().to_string(),
-                    source,
-                })?;
-                let muzzle = botzin_dts_collision::image_muzzle_point(&bytes).map_err(|error| {
-                    ImportError::Inconsistent(format!("{}: {error}", full.display()))
-                })?;
-                let _stored = entry.insert(muzzle);
-            }
+            let _stored = image_muzzles.insert(class.clone(), image_sockets(&assets, image)?);
         }
         let exe = fs::read(exe_path).map_err(|source| ImportError::Io {
             path: exe_path.display().to_string(),
@@ -148,8 +169,42 @@ impl Sources {
             files,
             exe,
             item_shape,
+            player_rigs,
             image_muzzles,
             deployed_faces,
         })
     }
+}
+
+/// Evaluates the bound state sequences in the order the image reaches its two ready poses.
+fn image_sockets(assets: &Path, image: &crate::block::Block) -> Result<ImageMuzzles, ImportError> {
+    let shape = image.text("shapeFile")?.value;
+    let full = assets.join(shape.trim_start_matches("~/"));
+    let bytes = fs::read(&full).map_err(|source| ImportError::Io {
+        path: full.display().to_string(),
+        source,
+    })?;
+    let sequence = |state: &str| {
+        let index = crate::items::state_index(image, state).ok()?;
+        image
+            .field(&format!("stateSequence[{index}]"))
+            .map(|field| field.value.as_str())
+    };
+    let states = [
+        "Activate",
+        "Ready",
+        "Power",
+        "StartFire",
+        "Fire",
+        "Reload",
+        "Ready",
+        "Power",
+    ];
+    let points = botzin_dts_collision::image_state_muzzles(&bytes, states.map(sequence))
+        .map_err(|error| ImportError::Inconsistent(format!("{}: {error}", full.display())))?;
+    // onStartFire reads the previously evaluated matrices before the next animation tick.
+    Ok(ImageMuzzles {
+        deployed: points[2],
+        reloaded: points[7],
+    })
 }

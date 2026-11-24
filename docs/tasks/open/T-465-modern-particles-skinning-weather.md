@@ -136,7 +136,7 @@ staged or committed.
   120.9 -> 146.1; `reduced` 157.1/128.2) and `r2-done-sinks/sink-swamp/overview.flash.png` (107.2 -> 120.4).
 - **Timings** (`r2-done/feature-particles-iceland/perf.<level>.json`, 2560x1440, the three settings at the level):
   classic 0.454, low 0.430, medium 0.517, high 0.616, ultra 0.672 ms frame mean; the weather stage is the `Render
-  Pipeline` row's growth (0.063 -> 0.18 ms at high and ultra).
+Pipeline` row's growth (0.063 -> 0.18 ms at high and ultra).
 - **Console:** 0 `[error]` lines over low to ultra with a held strike on `?feature=particles&map=iceland` and the swamp
   sink (agent-browser session, real GPU).
 - **Integration defect, not this phase:** every setting at `ultra` draws a black frame on both sinks, on this tree and

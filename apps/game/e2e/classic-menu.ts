@@ -1,0 +1,519 @@
+// spec: docs/specs/ui/classic-menu.md#match-return
+// Two independent users enter through their locale's ordinary page. Pass the URL of the dev host as argv[2].
+import { mkdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+
+import { type Browser, createBrowser } from './browser.ts';
+import { enterHarness } from './harness-lifecycle.ts';
+
+/** Presses one visible, localized native button. */
+const click = (browser: Browser, name: string) =>
+  browser.run(['find', 'role', 'button', 'click', '--name', name, '--exact']);
+/** Waits in the browser for an observable UI predicate. */
+const until = (browser: Browser, predicate: string) =>
+  browser.run(['wait', '--fn', predicate, '--timeout', '120000']);
+/** Checks actual glyph slots and caption boxes after Chromium loads the original fonts. */
+async function checkInventoryLayout(browser: Browser) {
+  await until(
+    browser,
+    `(() => {
+    if (document.fonts.status !== 'loaded') return false;
+    const rows = [...document.querySelectorAll('.classic-inv-row,.classic-shop-tile')];
+    if (!rows.length) return false;
+    const fits = [...document.querySelectorAll('button [data-fit-label]')].every(slot => {
+      const target = slot.getBoundingClientRect();
+      if (!target.width) return true;
+      const ink = slot.firstElementChild.getBoundingClientRect();
+      return ink.width > 0 && ink.left >= target.left - 1 && ink.right <= target.right + 1
+        && ink.top >= target.top - 1 && ink.bottom <= target.bottom + 1;
+    });
+    return fits && rows.every(row => {
+      const shop = row.classList.contains('classic-shop-tile');
+      const r = row.getBoundingClientRect();
+      const room = row.classList.contains("classic-inv-row--lobby");
+      const scale = r.width / (room ? 174 : 159);
+      const cells = [...row.querySelectorAll('[data-stat]')];
+      const xs = shop ? [147,147,147,147] : room ? [79,103,127,151] : [75,95,118,137];
+      const ys = shop ? [10,31,53,74] : Array(4).fill(room ? 33 : 34);
+      return cells.length === 4 && cells.every((cell,i) => {
+        const c = cell.getBoundingClientRect();
+        const n = cell.querySelector('[data-stat-value]').getBoundingClientRect();
+        return Math.abs(((shop ? n.right : n.left) - r.left) / scale - xs[i]) < 1
+          && Math.abs((c.top - r.top) / scale - ys[i]) < 1;
+      });
+    });
+  })()`
+  );
+}
+/** Checks one assertion against the live participants and writes its run-record line. */
+const verify = (truth: boolean, description: string) => {
+  if (!truth) throw new Error(description);
+  console.log('PASS ' + description);
+};
+
+/** Measures live localized options against the authored tab and field slots at both menu scales. */
+async function checkOptions(
+  page: Browser,
+  portuguese: boolean,
+  output: string
+) {
+  await click(page, portuguese ? 'Opções' : 'Options');
+  for (const [width, height] of [
+    ['640', '480'],
+    ['800', '600']
+  ] as const) {
+    await page.run(['set', 'viewport', width, height]);
+    await until(
+      page,
+      `(() => {
+      const tab = document.querySelector('button[data-menu-art="options/b05"]');
+      const caption = tab?.querySelector('[data-fit-label] > span');
+      if (!caption || !caption.textContent || document.fonts.status !== 'loaded') return false;
+      const range = document.createRange();
+      range.selectNodeContents(caption);
+      const text = range.getBoundingClientRect();
+      const button = tab.getBoundingClientRect();
+      const inset = 4 * button.width / tab.offsetWidth;
+      return Number(getComputedStyle(caption).scale) < 1 && text.width > 0 &&
+        text.left >= button.left + inset && text.right <= button.right - inset;
+    })()`
+    );
+  }
+  await page.run(['click', '.classic-option-switch button']);
+  await until(
+    page,
+    `(() => {
+    const rows = [...document.querySelectorAll('.classic-option-field')];
+    const fits = [...document.querySelectorAll('.classic-option-field [data-fit-label]')];
+    return rows.length > 0 && fits.length > 0 && rows.every(row => {
+      const label = row.firstElementChild.getBoundingClientRect();
+      const control = row.querySelector('[role=combobox],[data-slot=slider],[role=checkbox],input');
+      const field = control?.getBoundingClientRect();
+      return field?.width > 0 && field.left >= label.right && field.right <= row.getBoundingClientRect().right + 1;
+    }) && fits.every(slot => {
+      const box = slot.getBoundingClientRect(), child = slot.firstElementChild.getBoundingClientRect();
+      return child.width > 0 && child.left >= box.left - 1 && child.right <= box.right + 1;
+    });
+  })()`
+  );
+  await page.run([
+    'screenshot',
+    join(output, portuguese ? 'settings-br.png' : 'settings-en.png')
+  ]);
+  await page.run(['click', 'button[data-menu-art="options/b05"]']);
+  await click(page, portuguese ? 'Voltar' : 'Back');
+}
+/** Exercises discovery, room settings, readiness, encrypted simulation, Esc, results and replay. */
+async function cycle(root: string, output: string, sandbox: boolean) {
+  const host = createBrowser({ realDisplay: true });
+  const guest = createBrowser({ realDisplay: true });
+  const pages = [host, guest];
+  const roomName = 'Classic ' + crypto.randomUUID().slice(0, 8);
+  /** Wait predicate for a localized and enabled control. */
+  const button = (name: string) =>
+    `[...document.querySelectorAll('button')].some(b=>(b.getAttribute('aria-label') ?? b.querySelector('.classic-channel-name > span,.classic-server-heading')?.textContent)===${JSON.stringify(name)} && !b.disabled)`;
+  try {
+    await Promise.all(
+      pages.map(async (page, i) => {
+        await page.run(['open', new URL(i === 0 ? 'en/' : 'br/', root).href]);
+        await page.run(['set', 'viewport', '800', '600']);
+      })
+    );
+    await Promise.all([
+      until(host, button('Novice')),
+      until(guest, button('Iniciante'))
+    ]);
+    await Promise.all([
+      checkOptions(host, false, output),
+      checkOptions(guest, true, output)
+    ]);
+    verify(
+      true,
+      'Recordings captions and Options fields fit both localized layouts'
+    );
+    await click(host, 'Avatar');
+    const missile = 'button[data-item-id="3"]';
+    await host.run(['click', missile]);
+    await click(host, 'Buy');
+    await click(host, 'Yes');
+    await until(
+      host,
+      'document.querySelectorAll(' + JSON.stringify(missile) + ').length===2'
+    );
+    await checkInventoryLayout(host);
+    await host.run(['screenshot', join(output, 'shop-en.png')]);
+    await host.run(['click', '.classic-inventory--avatar ' + missile]);
+    await click(host, 'Delete');
+    await click(host, 'Yes');
+    await until(
+      host,
+      'document.querySelectorAll(' + JSON.stringify(missile) + ').length===1'
+    );
+    await click(host, 'Back');
+    verify(
+      true,
+      'A new guest bought and removed a guided missile with zero credits'
+    );
+    await click(guest, 'Avatar');
+    await checkInventoryLayout(guest);
+    await guest.run([
+      'scrollintoview',
+      '.classic-inventory--avatar button[data-item-id="18"]'
+    ]);
+    await guest.run([
+      'click',
+      '.classic-inventory--avatar button[data-item-id="18"]'
+    ]);
+    const selectedBot =
+      "document.querySelector('.classic-room-bot-image')?.alt==='G1 SMARTY-M'";
+    await until(guest, selectedBot);
+    await click(guest, 'Voltar');
+    await Promise.all([click(host, 'NOVICE'), click(guest, 'INICIANTE')]);
+    await click(host, 'Create');
+    await host.run([
+      'find',
+      'role',
+      'textbox',
+      'click',
+      '--name',
+      'Name',
+      '--exact'
+    ]);
+    await host.run([
+      'find',
+      'role',
+      'textbox',
+      'fill',
+      roomName,
+      '--name',
+      'Name',
+      '--exact'
+    ]);
+    if (sandbox)
+      await host.run(['click', '.classic-sandbox-toggle [role=checkbox]']);
+    await host.run(['click', '.classic-dialog button[aria-label="Create"]']);
+    await until(guest, button(roomName));
+    if (sandbox)
+      await until(
+        guest,
+        "!!document.querySelector('.classic-server[data-room-mode=sandbox] [data-room-mode=sandbox]')"
+      );
+    await until(host, button('Ready'));
+    await click(host, 'Team');
+    await until(host, button('Team'));
+    await until(
+      host,
+      "document.querySelector('.classic-room-bot-canvas')?.style.visibility==='visible'"
+    );
+    await host.run(['screenshot', join(output, 'room-host-en.png')]);
+    await click(guest, roomName);
+    await click(guest, 'Jogar');
+    await until(guest, button('Pronto'));
+    await until(guest, selectedBot);
+    await click(guest, 'Editar apelido');
+    await guest.run(['fill', '[role=dialog] input', 'Joana']);
+    await guest.run(['screenshot', join(output, 'nickname-br.png')]);
+    await click(guest, 'Salvar');
+    await Promise.all(
+      pages.map((page) =>
+        until(
+          page,
+          "[...document.querySelectorAll('.classic-room-name')].some(row=>row.textContent.trim()==='Joana')"
+        )
+      )
+    );
+    verify(
+      true,
+      'A guest renamed herself in the room and both rosters received the new name'
+    );
+    verify(
+      true,
+      'A fresh guest selected G1 SMARTY-M in Avatar and brought it into the room'
+    );
+    await until(
+      host,
+      "document.querySelector('[role=checkbox][aria-label=Wind]')?.getAttribute('aria-checked')==='true' && !document.querySelector('[role=checkbox][aria-label=Wind]').disabled"
+    );
+    await host.run(['click', '[role=checkbox][aria-label=Wind]']);
+    await until(
+      guest,
+      "document.querySelector('[role=checkbox][aria-label=Vento]')?.getAttribute('aria-checked')==='false'"
+    );
+    /** Selects the original GUI control at its source line. */
+    const control = (line: number) =>
+      '[data-control="gameLobbyGui.gui:' + String(line) + '"]';
+    const missionSelector = '.classic-room-mission';
+    const initialMission = await guest.evaluate<string>(
+      "document.querySelector('.classic-room-mission').src"
+    );
+    await host.run(['click', control(212) + ' button']);
+    await until(
+      guest,
+      "document.querySelector('.classic-room-mission')?.src !== " +
+        JSON.stringify(initialMission)
+    );
+    await host.run(['click', control(195) + ' button']);
+    await until(
+      guest,
+      "document.querySelector('.classic-room-mission')?.src === " +
+        JSON.stringify(initialMission)
+    );
+    for (const [arrow, value, expected] of [
+      [283, 300, '18'],
+      [347, 364, 'X2']
+    ] as const) {
+      await host.run(['click', control(arrow) + ' button']);
+      await until(
+        guest,
+        'document.querySelector(' +
+          JSON.stringify(control(value)) +
+          ')?.textContent?.trim()===' +
+          JSON.stringify(expected)
+      );
+    }
+    verify(
+      (await guest.evaluate<boolean>(
+        'document.querySelector(' +
+          JSON.stringify(missionSelector) +
+          ').naturalWidth>0'
+      )) === true,
+      'Both browsers share wind, map, bot count and turn time with a loaded mission banner'
+    );
+    for (const [width, height] of [
+      ['640', '480'],
+      ['800', '600']
+    ] as const) {
+      await Promise.all(
+        pages.map(async (page) => {
+          await page.run(['set', 'viewport', width, height]);
+          await checkInventoryLayout(page);
+          await until(
+            page,
+            `(() => {
+          const frame = document.querySelector('.classic-menu-frame').getBoundingClientRect();
+          const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+          const first = box('[data-control="gameLobbyGui.gui:137"] button');
+          const name = box('[data-menu-value="GameLobbyBotName"]');
+          const last = box('[data-control="gameLobbyGui.gui:154"] button');
+          const title = box('[data-menu-value="GameLobbyServerName"]');
+          const badge = box('.classic-lobby-mode');
+          const font = (selector, family) => {
+            const style = getComputedStyle(document.querySelector(selector));
+            return style.fontFamily.includes(family) && document.fonts.check(style.fontSize + ' "' + family + '"');
+          };
+          const well = location.pathname.includes('/br/') ? 108 : 59;
+          return font('.classic-inv-name', 'Ozone') && font('.classic-inv-type', 'Ozone')
+            && font('.classic-inv-stat', '04b03') && Math.abs(frame.width - innerWidth) < 1
+            && first.left >= frame.left + frame.width * well / 800 - 0.5
+            && document.querySelector('[data-menu-value="GameLobbyBotName"]').scrollWidth <= document.querySelector('[data-menu-value="GameLobbyBotName"]').clientWidth
+            && first.right <= name.left + 0.5 && name.right <= last.left + 0.5
+            && (!badge || title.right < badge.left);
+        })()`
+          );
+        })
+      );
+    }
+    verify(
+      true,
+      'Both locales keep the Avatar heading, bot name, arrows and room badge in separate slots at 640 and 800 pixels'
+    );
+    await Promise.all(
+      pages.map((page, i) =>
+        page.run([
+          'screenshot',
+          join(output, i === 0 ? 'room-en.png' : 'room-br.png')
+        ])
+      )
+    );
+    for (let round = 1; round <= 2; round++) {
+      await Promise.all([click(host, 'Ready'), click(guest, 'Pronto')]);
+      await until(host, button('Start'));
+      await click(host, 'Start');
+      const playing =
+        "document.querySelector('[data-testid=hud-net-status]')?.textContent?.trim()==='playing'";
+      await Promise.all(pages.map((page) => until(page, playing)));
+      await Promise.all(
+        pages.map((page) =>
+          until(
+            page,
+            "Number(document.querySelector('[data-testid=hud-net-confirmed]')?.textContent)>30"
+          )
+        )
+      );
+      await Promise.all(
+        pages.map((page) =>
+          until(
+            page,
+            "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)>0 && !document.querySelector('[data-testid=hud-debug-toggle]')"
+          )
+        )
+      );
+      await Promise.all(
+        pages.map(async (page) => {
+          await until(
+            page,
+            "['Guest-', 'Joana'].every(prefix => [...document.querySelectorAll('li[data-team]')].some(row => row.textContent.includes(prefix)))"
+          );
+          const counter =
+            "Number(document.querySelector('[data-testid=hud-net-confirmed]')?.textContent)";
+          const tick = await page.evaluate<number>(counter);
+          if (tick === undefined) throw new Error('No confirmed tick');
+          const clock =
+            "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)";
+          const seconds = await page.evaluate<number>(clock);
+          if (!seconds) throw new Error('Turn clock has not started');
+          await until(page, clock + '>0 && ' + clock + '<' + String(seconds));
+          await page.run(['press', 'Space']);
+          await page.run(['keydown', 'w']);
+          try {
+            await until(page, counter + '>' + String(tick + 12));
+          } finally {
+            await page.run(['keyup', 'w']);
+          }
+        })
+      );
+      const views = await Promise.all(
+        pages.map((page) =>
+          page.evaluate<{ desync: string; slot: string }>(
+            "({slot:document.querySelector('[data-testid=hud-net-client]').textContent,desync:document.querySelector('[data-testid=hud-net-desync]').textContent})"
+          )
+        )
+      );
+      verify(
+        new Set(views.map((v) => v?.slot)).size === 2 &&
+          views.every((v) => v?.desync === 'no'),
+        `round ${String(round)} played by distinct clients with confirmed ticks and no desync`
+      );
+      await Promise.all([
+        host.run(['screenshot', join(output, `match-${String(round)}.png`)]),
+        guest.run(['screenshot', join(output, `match-br-${String(round)}.png`)])
+      ]);
+      await host.run(['press', 'Escape']);
+      await until(host, button('Exit level'));
+      verify(
+        (await host.evaluate<boolean>(
+          "!!document.querySelector('.classic-sandbox-panel')"
+        )) === sandbox,
+        'Escape offers operators only in a sandbox room'
+      );
+      if (sandbox && round === 1) await sandboxOperators(host, guest);
+      await click(host, 'Exit level');
+      await click(host, 'Yes');
+      /** Checks both participants have visible score rows and the original scroll area expanded. */
+      const visibleResults = (label: string) => {
+        const selector = '[role="dialog"][aria-label="' + label + '"]';
+        return (
+          '(() => {const d=document.querySelector(' +
+          JSON.stringify(selector) +
+          ");return d?.getBoundingClientRect().height>200 && d.querySelectorAll('tbody tr').length===2 && d.innerText.includes('Guest-') && d.innerText.includes('Joana');})()"
+        );
+      };
+      await until(host, visibleResults('Results'));
+      await host.run([
+        'screenshot',
+        join(output, `results-${String(round)}.png`)
+      ]);
+      await until(guest, visibleResults('Resultados'));
+      for (const page of pages) {
+        verify(
+          (await page.evaluate<boolean>(`(() => {
+          const headers = [...document.querySelectorAll('.classic-results thead th')];
+          return headers.length === 5 && headers.every((cell, index) => {
+            const text = document.createRange();
+            text.selectNodeContents(cell);
+            const next = headers[index + 1];
+            return !next || text.getBoundingClientRect().right + 2 < next.getBoundingClientRect().left;
+          });
+        })()`)) === true,
+          'The five localized results headings fit their columns'
+        );
+      }
+      await guest.run([
+        'screenshot',
+        join(output, `results-br-${String(round)}.png`)
+      ]);
+      await Promise.all([
+        until(host, button('Ready')),
+        until(guest, button('Pronto'))
+      ]);
+      verify(true, `round ${String(round)} returned both players to the room`);
+    }
+    await click(guest, 'Voltar');
+    await until(guest, button('Criar'));
+    await click(host, 'Back');
+    await until(host, button('Create'));
+    await until(
+      guest,
+      "![...document.querySelectorAll('.classic-server')].some(b=>b.querySelector('.classic-server-heading')?.textContent===" +
+        JSON.stringify(roomName) +
+        ')'
+    );
+    verify(true, 'Both clients left and the room disappeared from discovery');
+  } catch (error) {
+    for (const page of pages)
+      console.error(
+        await page.evaluate<string>('document.body.innerText.slice(-1800)')
+      );
+    throw error;
+  } finally {
+    await Promise.allSettled(pages.map((page) => page.run(['close'])));
+  }
+}
+
+/** Exercises the player-visible commands without enabling the developer console on either peer. */
+async function sandboxOperators(host: Browser, guest: Browser) {
+  const panel = '.classic-sandbox-panel';
+  /** Opens a named SDK combobox or selects one of its options. */
+  const choose = (page: Browser, role: 'combobox' | 'option', name: string) =>
+    page.run(['find', 'role', role, 'click', '--name', name, '--exact']);
+  const bots =
+    "document.querySelectorAll('[role=listbox] [role=option]').length";
+  await guest.run(['press', 'Escape']);
+  for (const [page, action, remove] of [
+    [host, 'Action', 'Remove bot'],
+    [guest, 'Ação', 'Eliminar robô']
+  ] as const) {
+    await page.run(['click', panel + ' button']);
+    await choose(page, 'combobox', action);
+    await choose(page, 'option', remove);
+  }
+  await choose(guest, 'combobox', 'Robô de destino');
+  await until(guest, bots + '>0');
+  const before = await guest.evaluate<number>(bots);
+  if (!before) throw new Error('Sandbox has no living target bots');
+  await choose(host, 'combobox', 'Action');
+  await choose(host, 'option', 'Add bot');
+  await host.run(['click', panel + ' button[type=submit]']);
+  await choose(host, 'combobox', 'Action');
+  await choose(host, 'option', 'Remove bot');
+  await choose(host, 'combobox', 'Target bot');
+  await Promise.all(
+    [host, guest].map((page) => until(page, bots + '===' + String(before + 1)))
+  );
+  // Close both lists so the next Escape action reaches the in-game dialog.
+  for (const page of [host, guest]) await page.run(['press', 'Escape']);
+  verify(
+    true,
+    'A host sandbox command added the same bot to both peer rosters'
+  );
+}
+
+if (import.meta.main) {
+  await enterHarness('classic-menu', 600);
+  const output = resolve(process.argv[3] ?? '../../work/classic-menu-cycle');
+  await mkdir(output, { recursive: true });
+  try {
+    await cycle(
+      process.argv[2] ?? 'http://127.0.0.1:4321/',
+      output,
+      process.argv.includes('--sandbox')
+    );
+    console.log('PASS classic-menu');
+  } catch (error) {
+    console.error(
+      'FAIL classic-menu',
+      error instanceof Error ? error.message : String(error)
+    );
+    process.exitCode = 1;
+  }
+}

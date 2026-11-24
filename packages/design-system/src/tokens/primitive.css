@@ -71,6 +71,21 @@
     --game-primitive-color-azure-22: #0d2c48; /* top.png 125,35: display bottom edge, ring 1 */
     --game-primitive-color-azure-23: #0b2034; /* bottom.png 120,27: PowerBar tick dots */
 
+    /* Control: the menus' check boxes and arrow buttons (customProfiles.cs:186-201 botzinCheck*.png, frame 0 at row 1;
+       menu/options/dec_n.png and dec_h.png, which dec_d.png and inc_*.png repeat or mirror). */
+    --game-primitive-color-control-1: #008de9; /* botzinCheck.png 1,2: inner ring */
+    --game-primitive-color-control-2: #0086dd; /* botzinCheck.png 5,8: face; botzinCheckLobby.png 13,3: lower ring */
+    --game-primitive-color-control-3: #0083d7; /* botzinCheck.png 8,1 and dec_n.png 8,0: outer edge */
+    --game-primitive-color-control-4: #007fd2; /* botzinCheckLobby.png 5,8: lobby face */
+    --game-primitive-color-control-5: #007bca; /* botzinCheckLobby.png 6,1: lobby outer edge */
+    --game-primitive-color-control-6: #125b8e; /* botzinCheckLogin.png 1,2: login inner ring */
+    --game-primitive-color-control-7: #115687; /* botzinCheckLogin.png 8,8 and 10,1: login face and outer edge */
+    --game-primitive-color-control-8: #004e80; /* dec_h.png 3,3: hovered or pressed face */
+    --game-primitive-color-control-9: #004c7b; /* dec_h.png 8,0: hovered or pressed outer edge */
+    --game-primitive-color-control-10: #002944; /* botzinCheck.png 0,1 and dec_n.png 0,0: corner brackets */
+    --game-primitive-color-control-11: #00263f; /* dec_n.png 8,9: arrow; botzinCheckLobby.png 0,1: lobby corners */
+    --game-primitive-color-control-12: #061b29; /* botzinCheckLogin.png 0,1: login corner brackets */
+
     /* Indigo: the glow around displays and the lobby panel rims. */
     --game-primitive-color-indigo-1: #445cd2; /* top bar display glow: top.png 93..95,24 over the metal, solved for the
       4-unit blur with 1-unit spread of `shadow-display-glow` (T-415 fix; the composited pixel there is #5f6eb8) */
@@ -207,6 +222,7 @@
     --game-primitive-font-fff-galaxy: 'FFF Galaxy', 'Silkscreen', monospace;
     --game-primitive-font-ds-digital: 'DS-Digital', 'DSEG7 Classic', monospace;
     --game-primitive-font-impact: 'Impact', 'Anton', 'Oswald', sans-serif;
+    --game-primitive-font-lucida-console: 'Lucida Console', monospace;
     --game-primitive-font-arial: 'Arial', 'Arimo', sans-serif;
     --game-primitive-font-tahoma: 'Tahoma', sans-serif;
 

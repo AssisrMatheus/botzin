@@ -181,9 +181,9 @@ Distribution (enumerated, and pinned by `packages/sim/src/setup.rs` tests): two 
   read) quantised to `2 pi / 65536`; `fire` = `trigger[0]` (`script:base/client/default.bind.cs:219 "$mvTriggerCount0++"`),
   `jump` = `trigger[2]` (`script:base/client/default.bind.cs:209 "$mvTriggerCount2++"`), `trigger[1]` is the alternate image trigger
   (`Player::updateMove` `bin:0x4ac6ad..0x4ac6c6`). **`equip_slot` is not in the `Move`**: it is the `EquipItem` network command.
-  Not representable in `ClientInput`: `roll`, `freeLook`, `FP`, `Blimp`, triggers 1 and 3 to 5. `lockMove` (`bin:0x93c4bb`) swaps the
-  move for `NullMove` in `getNextMove` (`bin:0x48d117..0x48d12d`); no script sets it. `HYPOTHESIS`: the server's use of `FP` (`+0x39`) is
-  not located (`freeLook` and `Blimp` are tested at `bin:0x4ac764`, `bin:0x4ac774`).
+  `firstPerson` and `freeLook` carry the two held buttons. The remaining unrepresented fields are roll, blimp and triggers
+  1 and 3 to 5. `lockMove` (`bin:0x93c4bb`) swaps in `NullMove` (`bin:0x48d117..0x48d12d`). The first-person byte
+  selects the controlling connection's camera position before the image update. [Camera and muzzle evidence](camera.md#first-person-blimp-and-zoom).
 
 ### (g) The `Moving` image state (T-106)
 
@@ -215,6 +215,10 @@ Distribution (enumerated, and pinned by `packages/sim/src/setup.rs` tests): two 
   - `Player::processTick` (`bin:0x4b0712..0x4b0746`): while `Player+0x82c` is above 0 it drops by 1 each update, after `updateAnimation`
     (`bin:0x4b054a`) and before the action selector; the update that takes it to 0, for an enabled player (`+0x6f4 == 0`), calls
     `setImageMovingState(0, false)` and `(1, false)` and the script `onIdle`.
+- **Equipping during movement.** Both branches of the setter store the flag on the shape itself at +0x27e
+  (`bin:0x4d1e50`, `bin:0x4d1e61`). Mounting calls the slot reset before installing the new image
+  (`bin:0x4d5762..0x4d576f`). The reset copies the shape's flag into slot +0x2c (`bin:0x4d2d21..0x4d2d27`).
+  Starting a gesture with an empty slot therefore blocks a newly equipped weapon in the same way as an already mounted one.
 - **Timing.** The image updates first in a tick (`ShapeBase::processTick`, `bin:0x4b0318`), so a flag set by the selector at the end of tick `A`
   is seen by the image of tick `A + 1`. After the action returns to root at the end of tick `B`, the countdown reaches 0 in the update
   of tick `B + 4`, and the image sees the clear flag in tick `B + 5`.

@@ -135,6 +135,7 @@ fn the_copy_restores_every_field_of_match_state() {
         items => |s| s.items.push(item()),
         walls => |s| s.walls.push(botzin_game_schema::state::DeployedWall { id: 88, item_id: 8, position: [0.0;3], yaw: 0.0 }),
         next_entity_id => |s| s.next_entity_id += 1,
+        loop_turn_client => |s| toggle(&mut s.loop_turn_client, 1),
         scenario_wind => |s| toggle(&mut s.scenario_wind, WindHold { direction: [1.0, 0.0, 0.0], speed: 3, from_turn: 2 }),
     });
 
@@ -189,6 +190,8 @@ fn the_copy_restores_every_field_of_bot_state() {
         velocity => |b| b.velocity[0] += 1.0,
         yaw => |b| b.yaw += 1.0,
         pitch => |b| b.pitch += 1.0,
+        eye_angles => |b| b.eye_angles = Some([0.25, -0.5]),
+        first_person => |b| b.first_person = !b.first_person,
         move_locked => |b| b.move_locked = !b.move_locked,
         mounted_weapon => |b| toggle(&mut b.mounted_weapon, "AssaultRifle".to_owned()),
         inventory => |b| b.inventory[1].count += 1,
@@ -236,6 +239,7 @@ fn the_copy_restores_every_field_of_the_elements() {
         owner_bot => |p| p.owner_bot += 1,
         position => |p| p.position[0] += 1.0,
         velocity => |p| p.velocity[2] += 1.0,
+        launch_position => |p| p.launch_position = Some([2.0; 3]),
         pending_inheritance => |p| p.pending_inheritance = !p.pending_inheritance,
         guided_velocity => |p| p.guided_velocity = Some([1.0; 3]),
         spawned_at_ms => |p| p.spawned_at_ms += 1,

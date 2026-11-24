@@ -7,7 +7,7 @@ import type { Camera, Matrix4, Object3D } from 'three/webgpu';
 
 import { LOD, PerspectiveCamera } from 'three/webgpu';
 
-import type { ShapeHeader } from './static-detail.ts';
+import type { GeometryDetail, ShapeHeader } from './static-detail.ts';
 
 import {
   DETAIL_VIEWPORT_WIDTH,
@@ -32,7 +32,15 @@ export const SHAPE_OWNER_KEY = 'shapeOwner';
 export const SHAPE_FACTS = {
   assaultrifle: { radius: 0.889_718_47, smallestVisibleSize: 1 },
   bot01: { radius: 1.732_050_8, smallestVisibleSize: 3 },
+  bot02: { radius: 1.7320507764816284, smallestVisibleSize: 3 },
+  bot04: { radius: 1.8874585628509521, smallestVisibleSize: 3 },
+  bot05: { radius: 1.7320507764816284, smallestVisibleSize: 3 },
+  bot06: { radius: 2.1650636196136475, smallestVisibleSize: 3 },
+  bot10: { radius: 1.7320507764816284, smallestVisibleSize: 3 },
+  bot11: { radius: 1.7320507764816284, smallestVisibleSize: 3 },
+  bot12: { radius: 1.7320507764816284, smallestVisibleSize: 3 },
   botg2_01: { radius: 1.73916376, smallestVisibleSize: 3 },
+  botg2_02: { radius: 2.452770233154297, smallestVisibleSize: 3 },
   decoyproducer: { radius: 0.881453335, smallestVisibleSize: 1 },
   dualcannon: { radius: 1.396_473_77, smallestVisibleSize: 1 },
   dualcannon_g2: { radius: 2.713_920_83, smallestVisibleSize: 1 },
@@ -68,7 +76,8 @@ export const shapeFactsOf = (url: string): ShapeHeader | undefined => {
     /\/__dev\/(?:weapons\/)?(?<weapon>[a-z0-9_]+)\/weapon\.ktx2\.glb$/u.exec(
       url
     )?.groups?.weapon ??
-    /\/player\/(?<bot>botg2_\d+)\/player\.ktx2\.glb$/u.exec(url)?.groups?.bot ??
+    /\/player\/(?<bot>bot(?:g2_)?\d+)\/player\.ktx2\.glb$/u.exec(url)?.groups
+      ?.bot ??
     /\/__dev\/(?<bot>bot\d+)\.ktx2\.glb$/u.exec(url)?.groups?.bot;
 
   const facts: Readonly<Record<string, ShapeHeader>> = SHAPE_FACTS;
@@ -116,7 +125,8 @@ export const selectShapeLevelFrom = (
   header: ShapeHeader,
   sizes: readonly number[],
   cells: Float64Array,
-  view: DetailView
+  view: DetailView,
+  detail?: GeometryDetail
 ) => {
   if (viewCells[0] !== view.aspect || viewCells[1] !== view.fov) {
     detailScaleInto(
@@ -130,7 +140,7 @@ export const selectShapeLevelFrom = (
     viewCells[1] = view.fov;
   }
 
-  cells[PIXEL_PER_UNIT] = viewCells[2] ?? 0;
+  cells[PIXEL_PER_UNIT] = (viewCells[2] ?? 0) * (detail?.scale ?? 1);
   staticPixelSizeInto(header, cells);
 
   const size = selectDetailSizeFrom(sizes, cells, PIXEL_SIZE);
@@ -183,7 +193,12 @@ const largestAxisScaleInto = (
  * every level (each with `userData.dtsDetailSize`); the returned `lod` goes anywhere under the shape's owner, and the
  * renderer calls its `update(camera)` once per frame, before the objects are collected, as `LOD` does.
  */
-export const createShapeDetail = (model: Object3D, header: ShapeHeader) => {
+// spec: docs/modern-rendering/quality-tiers.md#geometry-detail
+export const createShapeDetail = (
+  model: Object3D,
+  header: ShapeHeader,
+  detail?: GeometryDetail
+) => {
   const visuals: { node: Object3D; size: number }[] = [];
 
   model.traverse((node) => {
@@ -238,7 +253,7 @@ export const createShapeDetail = (model: Object3D, header: ShapeHeader) => {
 
     selectCells[PIXEL_DISTANCE] = Math.sqrt(dx * dx + dy * dy + dz * dz);
     largestAxisScaleInto(owner.matrixWorld, selectCells, PIXEL_LARGEST_SCALE);
-    show(selectShapeLevelFrom(header, sizes, selectCells, camera));
+    show(selectShapeLevelFrom(header, sizes, selectCells, camera, detail));
 
     return level;
   };

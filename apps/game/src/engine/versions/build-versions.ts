@@ -6,7 +6,7 @@
 
 import type { ClientRelease } from './release-files.ts';
 
-import { FRAME_LAYOUT, INPUT_LAYOUT } from './abi.ts';
+import { FRAME_LAYOUT, WRITABLE_INPUT_LAYOUTS } from './abi.ts';
 import { DEV } from './compatibility.ts';
 
 /**
@@ -38,7 +38,7 @@ export const buildRelease = (env: BuildEnv): ClientRelease =>
   Object.freeze({
     abi: Object.freeze({
       frame: Object.freeze([FRAME_LAYOUT]),
-      input: Object.freeze([INPUT_LAYOUT])
+      input: WRITABLE_INPUT_LAYOUTS
     }),
     assets: buildValue(env.PUBLIC_BOTZIN_ASSETS_VERSION, env.DEV),
     client: buildValue(env.PUBLIC_BOTZIN_CLIENT_VERSION, env.DEV)

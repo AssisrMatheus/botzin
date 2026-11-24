@@ -22,16 +22,17 @@
 //!   against `Player` is not recovered.
 
 use botzin_game_schema::common::{SimMs, Vec3};
-use botzin_game_schema::content::{FieldItemEffect, FieldItems};
+use botzin_game_schema::content::{DroneEffect, DroneKind, FieldItemEffect, FieldItems};
 use botzin_game_schema::snapshot::{CombatFeedback, GameEvent};
 use botzin_game_schema::state::{
     BotState, FieldItemState, InventoryEntry, Life, MatchState, RunStage, TurnPhase,
 };
 
-use crate::access::{alloc_entity_id, bot, bot_mut, ms_to_seconds};
+use crate::access::{alloc_entity_id, bot, bot_mut, client, ms_to_seconds};
 use crate::damage_model::{Explosion, WorldBox};
 use crate::error::SimError;
 use crate::events::TickEventKind;
+use crate::players::MAX_PLAYERS_PER_CLIENT;
 use crate::rng::{self, Stream};
 use crate::spawn::terrain_level_on;
 use crate::tick::Ctx;
@@ -231,6 +232,49 @@ pub fn repair_bots(state: &mut MatchState, ctx: &mut Ctx<'_>) {
             found.repair_reserve -= step;
             if found.damage < before {
                 crate::combat_feedback::repair(found, ctx, now, found.damage - before);
+            }
+        }
+    }
+}
+
+/// `activateRepairDrones` (`script:base/server/game.cs:241`), the last step of `nextTurn` (`:239`): for every playing
+/// client whose loadout holds a repair drone (`isItemEquipped("RepairDrone")`, else `"RepairDroneG2"`, `:251`), each
+/// of its players that is not dead gets `applyRepair` of the drone's content amount (`:263`). The shipped script
+/// passes `$Game::RepairDroneAmount`, which no script assigns, so the imported amount is 0 and `applyRepair` adds
+/// nothing; the `%amount` of 2 or 4 the script computes (`:252`, `:254`) is never read.
+pub fn activate_repair_drones(state: &mut MatchState, ctx: &Ctx<'_>) {
+    let content = ctx.content;
+
+    for index in 0..state.playing_order.len() {
+        let Some(owner) = state
+            .playing_order
+            .get(index)
+            .and_then(|&client_id| client(state, client_id))
+        else {
+            continue;
+        };
+        let Some(DroneEffect::Repair { amount }) = content
+            .equipped_drone(&owner.items, DroneKind::Repair)
+            .map(|drone| drone.effect)
+        else {
+            continue;
+        };
+        if amount <= 0.0 {
+            continue;
+        }
+        let client_id = owner.id;
+        let players = owner.bots.len().min(MAX_PLAYERS_PER_CLIENT);
+
+        for slot in 0..players {
+            let Some(id) = client(state, client_id).and_then(|found| found.bots.get(slot).copied())
+            else {
+                continue;
+            };
+            // `%player.getState() !$= "Dead"`: `Player::getStateName` is "Dead" for every state but Enabled.
+            if let Some(found) = bot_mut(state, id)
+                && found.life == Life::Alive
+            {
+                apply_repair(found, amount);
             }
         }
     }

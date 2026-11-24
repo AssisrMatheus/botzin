@@ -81,7 +81,7 @@ pub(super) fn fixture() -> Fixture {
 
 impl Fixture {
     /// The environment the sessions simulate in.
-    fn env(&self) -> Env<'_> {
+    pub(super) fn env(&self) -> Env<'_> {
         Env {
             content: &self.content,
             world: &self.world,
@@ -107,6 +107,8 @@ fn sample(client: u8, state: &MatchState, equip: bool) -> ClientInput {
         pitch: 0.0,
         fire: mine && next % 40 < 10,
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: (equip && next.is_multiple_of(53)).then_some(1),
     }
 }
@@ -146,7 +148,7 @@ impl Wire {
     }
 
     /// Puts `bytes` on the link toward peer `to`.
-    fn send(&mut self, now: u32, to: usize, bytes: Vec<u8>) {
+    pub(super) fn send(&mut self, now: u32, to: usize, bytes: Vec<u8>) {
         if u32::try_from(self.next() % 1000).unwrap() < self.loss {
             return;
         }
@@ -156,7 +158,7 @@ impl Wire {
     }
 
     /// Takes what is due at `now`, oldest arrival first.
-    fn due(&mut self, now: u32) -> Vec<(usize, Vec<u8>)> {
+    pub(super) fn due(&mut self, now: u32) -> Vec<(usize, Vec<u8>)> {
         let (ready, rest): (Vec<_>, Vec<_>) = self.queue.drain(..).partition(|(at, ..)| *at <= now);
 
         self.queue = rest;
@@ -344,10 +346,13 @@ fn messages_round_trip_and_garbage_is_refused() {
                     pitch: -0.125,
                     fire: tick % 2 == 0,
                     jump: false,
+                    first_person: false,
+                    free_look: false,
                     equip_slot: (tick == 101).then_some(2),
                 }],
             })
             .collect(),
+        commands: Vec::new(),
     };
     let bytes = encode_message(&message).unwrap();
 
@@ -442,6 +447,8 @@ fn a_late_input_rolls_back_and_re_simulates_to_the_same_state() {
         pitch: 0.0,
         fire: (3..=5).contains(&tick),
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: None,
     };
 
@@ -453,6 +460,8 @@ fn a_late_input_rolls_back_and_re_simulates_to_the_same_state() {
             pitch: 0.0,
             fire: false,
             jump: false,
+            first_person: false,
+            free_look: false,
             equip_slot: None,
         };
 
@@ -482,6 +491,8 @@ fn a_late_input_rolls_back_and_re_simulates_to_the_same_state() {
             pitch: 0.0,
             fire: false,
             jump: false,
+            first_person: false,
+            free_look: false,
             equip_slot: None,
         };
         let inputs = botzin_game_schema::input::TickInputs {
@@ -519,6 +530,8 @@ fn prediction_repeats_the_held_state_without_edges() {
         pitch: 0.0,
         fire: true,
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: equip,
     };
 
@@ -664,6 +677,8 @@ fn delay_changes_keep_one_stamp_per_tick_and_lose_no_press() {
             pitch: 0.0,
             fire: true,
             jump: false,
+            first_person: false,
+            free_look: false,
             equip_slot: presses
                 .contains(&tick)
                 .then_some(u8::try_from(tick).unwrap()),
@@ -684,6 +699,8 @@ fn delay_changes_keep_one_stamp_per_tick_and_lose_no_press() {
                             pitch: 0.0,
                             fire: false,
                             jump: false,
+                            first_person: false,
+                            free_look: false,
                             equip_slot: None,
                         }],
                     })
@@ -699,6 +716,7 @@ fn delay_changes_keep_one_stamp_per_tick_and_lose_no_press() {
                     ack: 0,
                     hashes: Vec::new(),
                     frames: silent,
+                    commands: Vec::new(),
                 };
 
                 a.receive(&env, tick, &message).unwrap();
@@ -724,9 +742,12 @@ fn delay_changes_keep_one_stamp_per_tick_and_lose_no_press() {
                     pitch: 0.0,
                     fire: false,
                     jump: false,
+                    first_person: false,
+                    free_look: false,
                     equip_slot: None,
                 }],
             }],
+            commands: Vec::new(),
         };
 
         a.receive(&env, tick, &reply).unwrap();
@@ -782,6 +803,8 @@ fn a_departed_peer_is_neutral_and_the_match_goes_on() {
         pitch: 0.0,
         fire: true,
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: None,
     };
     let mut b = NetSession::new(&fixture.initial, 1, TICK_MS).unwrap();
@@ -823,6 +846,7 @@ fn heard(seq: u32, sent: u32, echo: Option<Echo>, rise: u8, fall: u8) -> NetMess
         ack: 0,
         hashes: Vec::new(),
         frames: Vec::new(),
+        commands: Vec::new(),
     }
 }
 
@@ -1031,6 +1055,8 @@ fn encoded_sample(client: u8, tick: u32, fire: bool) -> Vec<u8> {
             pitch: 0.0,
             fire,
             jump: false,
+            first_person: false,
+            free_look: false,
             equip_slot: None,
         }],
     })
@@ -1387,6 +1413,9 @@ fn the_shell_rollback_tick_allocates_nothing_but_its_decoders_once_warm() {
     const MEASURED: u32 = 3_000;
     /// Delivery lag in rounds of the messages each peer sends.
     const LAG: [u32; 2] = [1, 3];
+    let _log_guard = crate::tests::LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let terrain = flat_terrain();
     let mut peers = [
         Session::create_net(CONTENT.as_bytes(), &terrain, SETUP.as_bytes(), 0),
@@ -1455,4 +1484,73 @@ fn the_shell_rollback_tick_allocates_nothing_but_its_decoders_once_warm() {
     assert!(stats.rollbacks > 100, "{stats:?}");
     assert_eq!(peers[0].net().unwrap().desync(), None);
     assert_eq!(wrappers, [0, 0]);
+}
+
+/// T-486: both owned players use the seat's chosen `PlayerData` (game.cs:675,689).
+/// Per-client attack, defence, speed and trajectory use main.cs:673,679 and clientConnection.cs:187-197.
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mixed_seats_keep_their_own_rules_through_rollback() {
+    let setup = br#"{"mapId":"world_1","seed":[1,2],"settings":{"missionType":2,"turnTimeMs":15000,"playersPerClient":2,"windEnabled":true},"clients":[{"id":0,"team":1,"isAdmin":true,"botDef":"Bot02Shape","items":["SingleCannon"]},{"id":1,"team":2,"isAdmin":false,"botDef":"Bot12Shape","items":["SingleCannon"]}]}"#;
+    let terrain = flat_terrain();
+    let state = crate::ffi::Session::create_net(CONTENT.as_bytes(), &terrain, setup, 0);
+    assert_eq!(state.error(), 0);
+    let mut fixture = fixture();
+    fixture.initial = state.state().unwrap().clone();
+    for (id, expected, dx, iq) in [(0, "Bot02Shape", 0.9, 0.6), (1, "Bot12Shape", 0.8, 0.7)] {
+        let bots: Vec<_> = fixture
+            .initial
+            .bots
+            .iter()
+            .filter(|b| b.client_id == id)
+            .collect();
+        assert_eq!(bots.len(), 2);
+        assert!(bots.iter().all(|b| b.def_id == expected));
+        assert!(
+            (crate::damage::speed_modifier(&fixture.content, &fixture.initial, id) - dx).abs()
+                < 1e-12
+        );
+        assert!(
+            (crate::aim::max_trajectory(&fixture.content, &fixture.initial, id) - iq).abs() < 1e-12
+        );
+    }
+    let victim = fixture.initial.clients[1].bots[1];
+    let mut ctx = crate::tick::Ctx::new(&fixture.content, &fixture.world, 0);
+    // 12 x SMARTY-M's strength (1.1) / THINSMART's health (1.2).
+    crate::damage::apply_damage(
+        &mut fixture.initial,
+        &mut ctx,
+        0,
+        victim,
+        Some(0),
+        12.0,
+        "SingleCannonProjectile",
+        crate::damage::DamageKind::Direct,
+    )
+    .unwrap();
+    assert_eq!(
+        crate::access::bot(&fixture.initial, victim)
+            .unwrap()
+            .damage
+            .to_bits(),
+        11.0_f32.to_bits()
+    );
+    // Exercise the scheduled same-map restart during prediction and replay.
+    fixture.initial.schedules.end_mission = Some(128);
+    let first_new_id = fixture.initial.next_entity_id;
+    let mut wire = Wire::new(96, 32, 10);
+    let run = run(&fixture, &mut wire, 300, [0, 17], true);
+    assert_agree(&fixture, &run, 300);
+    assert!(run.peers.iter().any(|peer| peer.stats().rollbacks > 0));
+    for peer in &run.peers {
+        let restarted = peer.state();
+        assert_eq!(restarted.bots.len(), 4);
+        for bot in &restarted.bots {
+            assert!(bot.id >= first_new_id);
+            assert_eq!(
+                bot.def_id,
+                restarted.clients[usize::from(bot.client_id)].bot_def
+            );
+        }
+    }
 }

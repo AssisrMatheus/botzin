@@ -37,7 +37,7 @@ const partsOf = (events: Events, options: Options = {}) => {
   const uploads: { ceiling: number; count: number }[] = [];
   const fed: unknown[] = [];
   const wirings: {
-    camera: () => { direction: number[]; origin: number[]; range: number };
+    atPlayerEye: () => boolean;
   }[] = [];
   /** The zooms handed to the radar, the wind arrow and the plates, as `name:zoom`. */
   const zooms: string[] = [];
@@ -55,6 +55,8 @@ const partsOf = (events: Events, options: Options = {}) => {
         /** Records the `dispose` call. */
         dispose: () => events.push('-wiring'),
         onTick: wiringTick,
+        /** No camera change between frames in this fixture. */
+        readCrosshair: () => undefined,
         /** Records the `receive` call. */
         receive: (bytes: Uint8Array) =>
           events.push('receive:' + String(bytes.length)),
@@ -66,6 +68,8 @@ const partsOf = (events: Events, options: Options = {}) => {
       events.push('+feed');
 
       return {
+        /** The fixture records tick feeds separately. */
+        frameCrosshair: () => undefined,
         /** Records the `tick` call. */
         tick: (_report: unknown, playerList: boolean) => {
           fed.push(feed.hudFeed);
@@ -285,8 +289,8 @@ const wireOf = (
   trajectoryMode: 0 | 1 | 2 = 0,
   session?: HudSession
 ): HudWire => ({
-  /** Records the `boundingBox` call. */
-  boundingBox: () => undefined,
+  /** The test camera is in third person. */
+  atPlayerEye: () => false,
   bus: {
     /** Records the `dispatch` call. */
     dispatch: () => events.push('dispatch'),
@@ -628,21 +632,17 @@ describe('the tick, the wiring and the feed', () => {
     expect(fed[0]).toBe(wiringTick);
   });
 
-  test("the wiring's camera ray is the camera's in Torque axes with the map's visible distance", async () => {
-    const { camera, events, hud, wirings } = await build();
-
-    camera.position.set(1, 2, 3);
-    camera.lookAt(1, 2, 2);
-    camera.updateMatrixWorld(true);
-    hud.wire(wireOf(events));
-    const ray = wirings[0]?.camera();
-
-    // Scene (x, y, z) is Torque (x, -z, y): the camera looks down scene -z, which is Torque +y.
-    expect(ray?.origin).toEqual([1, -3, 2]);
-    expect(ray?.range).toBe(640);
-    expect(ray?.direction[0]).toBeCloseTo(0);
-    expect(ray?.direction[1]).toBeCloseTo(1);
-    expect(ray?.direction[2]).toBeCloseTo(0);
+  test('the crosshair waits for the chase camera to reach the eye', async () => {
+    const { events, hud, wirings } = await build();
+    let atEye = false;
+    hud.wire({
+      ...wireOf(events),
+      /** The chase camera can reach the player eye after the key press. */
+      atPlayerEye: () => atEye
+    });
+    expect(wirings[0]?.atPlayerEye()).toBe(false);
+    atEye = true;
+    expect(wirings[0]?.atPlayerEye()).toBe(true);
   });
 
   test('a reliable frame goes to the wiring', async () => {

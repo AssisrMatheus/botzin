@@ -11,6 +11,10 @@ import { join } from 'node:path';
 import type { TickReport } from './sim/tick-driver.ts';
 
 import { createAudioContextSource } from '../../engine/audio-context.ts';
+import {
+  devicePreferences,
+  writePreferences
+} from '../../engine/device-preferences.ts';
 import { createWaterVolume } from '../../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { createMatchAudio, soundOf } from './audio.ts';
@@ -244,6 +248,7 @@ const setup = (
   const audio = createMatchAudio({
     audio: source,
     baseUrl: '/s/',
+    content: CONTENT,
     ...options,
     /** Test double: fetchSound. */
     fetchSound: (url) => {
@@ -301,6 +306,29 @@ describe('createMatchAudio', () => {
     audio.dispose();
   });
   // spec: docs/specs/game/engine/audio.md#scene
+  test('a gesture follows the emitting player and selects its generation in a mixed roster', async () => {
+    const { audio, fake, settle, target } = setup({ content: CONTENT });
+    target.dispatchEvent(new Event('keydown'));
+    audio.handleTick(
+      report(
+        [
+          { botId: 1, kind: 'gestureStarted', number: 2 },
+          { botId: 2, kind: 'gestureStarted', number: 2 }
+        ],
+        1,
+        [bot(1, [1, 0, 0]), { ...bot(2, [2, 0, 0]), defId: 'BotG201Shape' }]
+      )
+    );
+    await settle();
+    expect(
+      fake.started.map((sound) => [sound.buffer, sound.panner?.position[0]])
+    ).toEqual([
+      [{ bytes: '/s/player/gr2.ogg'.length }, 1],
+      [{ bytes: '/s/player/grg202.ogg'.length }, 2]
+    ]);
+    audio.dispose();
+  });
+
   test('a sound written before the scene disposes is dropped, never started', async () => {
     const { audio, fake, target } = setup();
     target.dispatchEvent(new Event('keydown'));
@@ -665,6 +693,19 @@ describe('a loop that follows a moving object (the blimp, T-110)', () => {
     place = [0, 300, 0];
     audio.handleTick(report([], 1, [bot(1, [0, 0, 0])]));
     expect(gain?.gain.value).toBe(0);
+    const previous = devicePreferences();
+    try {
+      writePreferences({ master: 50 });
+      writePreferences({ sim: 50 });
+      expect(gain?.gain.value).toBe(0);
+      place = [0, 5, 0];
+      audio.handleTick(report([], 1, [bot(1, [0, 0, 0])]));
+      expect(gain?.gain.value).toBe(0.25);
+      writePreferences({ muted: true });
+      expect(gain?.gain.value).toBe(0);
+    } finally {
+      writePreferences(previous);
+    }
     place = undefined;
     audio.handleTick(report([], 1, [bot(1, [0, 0, 0])]));
     expect(gain?.gain.value).toBe(0);

@@ -214,6 +214,7 @@ cmd_pick() {
   draw=$RANDOM
   while (( draw >= limit )); do draw=$RANDOM; done
   printf '%s\n' "${eligible[draw % count]}"
+  printf '%s\n' "After classification, assess the actual task: prefer low/medium effort; high or higher requires highly complex work and a reason in the brief." >&2
 }
 
 case "${1:-help}" in

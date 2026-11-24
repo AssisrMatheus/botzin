@@ -26,10 +26,19 @@ export const createMatchHudFeed = ({
   // spec: docs/specs/ui/hud.md#events
   // The HUD's events, derived here from tick to tick (ADR 0040): the HUD never follows a per-tick value.
   const events = createHudEvents(bus.emit);
+  let hasTick = false;
 
   return {
+    /** Updates the camera-dependent crosshair on a draw between simulation ticks. */
+    frameCrosshair: (value: HudFeed['crosshair']) => {
+      if (hasTick && scratch.crosshair !== value) {
+        scratch.crosshair = value;
+        bus.dispatch(action);
+      }
+    },
     /** Reads one tick report into the HUD and tells the bus. `playerList` is `controls.view().playerList`. */
     tick: (report: TickReport, playerList: boolean) => {
+      hasTick = true;
       fillMatchHud(
         scratch,
         report,

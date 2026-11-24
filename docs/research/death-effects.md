@@ -49,6 +49,17 @@ destroyed in water makes the same `BotG1Explosion` / `BoobyTrapExplosion` as on 
   play speed 1.5), `particleEmitter = WeaponExplosionFireEmitter4` (75 in radius 2), `emitter[0] = WeaponExplosionSmokeEmitter5`,
   `emitter[1] = WeaponExplosionSparkEmitter1`, and `BoobyTrapExplosionSound`.
 
+The eight registered G1 bots inherit `BotG1Explosion`. Both G2 bots inherit `BotG2Explosion`
+(`base/server/player.cs:791–808,830–869`). It uses the same light, sub-explosions and camera shake.
+Each G2 PlayerData also supplies `debrisShapeName` and `PlayerG2DebrisDefault`.
+The converted G201 debris model has 34 mesh objects and G202 has 25. At destruction,
+`bin:0x4cf040` launches the objects from the box centre within 50 degrees of the upward axis. Ghidra 12.2 on `work/bin/botzin.patch.exe`
+(SHA-256 `18a1eb2e67ffddffa8e3a70b68331c98cbb6c4d93c4f26dbdb7c14ecd393e46b`)
+shows the subshape-zero split at `bin:0x63da60` and one call to `bin:0x5a4a30` per part,
+with the 50° and 360° float bounds at `bin:0x725558` and `bin:0x727530`.
+The datablock supplies speed 6 with variance 2, three bounces with variance one, a 60-second base lifetime with variance 5, a flat orientation on the last bounce,
+and a fade during the last second (`base/server/player.cs:809–828`, stock `Debris::renderObject`).
+
 ## `impulseRadius` and `impulseForce` (resolved)
 
 `BotG1Explosion` and `BoobyTrapExplosion` set them (`player.cs:575-576`, `item.cs:158-159`). They are **not** fields of the
@@ -71,5 +82,5 @@ sim state.** The sim's pushes come from the projectile's `radiusImpulse` and `ra
   `frame.rs` (round trip of both events); `apps/game/src/scenes/match/data/blow-up.test.ts` and `singlecannon-data.test.ts` (every new
   datablock equals its script).
 - `sphere.dts` is loaded from the WebP GLB (`/__dev/particles/sphere.glb`): the asset pack made no KTX2 copy of it.
-- Not done: the first-person damage flash; the G2 bots' `BotG2Explosion` and `debrisShape` (not MVP content); a frame of the
+- Not done: the first-person damage flash and a frame of the
   original's destroyed bot (no capture; the values are from scripts and the binary).

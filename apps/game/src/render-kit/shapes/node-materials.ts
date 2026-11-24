@@ -2,6 +2,7 @@ import { materialColor } from 'three/tsl';
 import {
   type Material,
   Mesh,
+  MeshBasicMaterial,
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
@@ -70,6 +71,25 @@ class ShapeMaterial extends MeshBasicNodeMaterial {
   }
 }
 
+/** Copies glTF properties into the matching node material while keeping the source textures shared. */
+export const createShapeNodeMaterial = (
+  material: MeshBasicMaterial | MeshStandardMaterial,
+  lighting: SceneLighting | undefined,
+  kind: ShapeKind
+) => {
+  const node =
+    material instanceof MeshBasicMaterial
+      ? new MeshBasicNodeMaterial()
+      : lighting === undefined
+        ? new MeshStandardNodeMaterial()
+        : new ShapeMaterial(lighting, kind);
+  Object.assign(node, material);
+  node.colorNode = materialColor;
+  if (node instanceof ShapeMaterial) trackReflectiveMaterial(node);
+
+  return node;
+};
+
 /** Converts glTF standard materials once per shared material, preserving their properties and texture references. */
 export const convertNodeMaterials = (
   root: Object3D,
@@ -84,13 +104,7 @@ export const convertNodeMaterials = (
   const convert = (material: MeshStandardMaterial) => {
     let node = converted.get(material);
     if (node === undefined) {
-      node =
-        lighting === undefined
-          ? Object.assign(new MeshStandardNodeMaterial(), material)
-          : Object.assign(new ShapeMaterial(lighting, kind), material);
-      node.colorNode = materialColor;
-      // T-459: its name and DTS flags are set now; a reflective class is rebuilt when a Reflection level changes.
-      if (node instanceof ShapeMaterial) trackReflectiveMaterial(node);
+      node = createShapeNodeMaterial(material, lighting, kind);
       converted.set(material, node);
     }
     return node;

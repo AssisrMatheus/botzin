@@ -40,7 +40,10 @@ describe('distanceAttenuation (r187 getDistanceAttenuation, LightUtils.js:13-25)
     const d = 2;
     const r = 4;
 
-    expect(distanceAttenuation(d, r, 0)).toBeCloseTo((1 - (d / r) ** 4) ** 2, 12);
+    expect(distanceAttenuation(d, r, 0)).toBeCloseTo(
+      (1 - (d / r) ** 4) ** 2,
+      12
+    );
   });
 
   test('the falloff never exceeds 100 near the light (the 0.01 floor)', () => {
@@ -61,7 +64,8 @@ describe('selectLights: the steal rule (lighting-shadows.md "Pitfalls", oracle a
   test('an explosion is never stolen by brighter projectiles or items', () => {
     const sink = createLocalLightSink();
 
-    for (let i = 0; i < 6; i += 1) sink.submit('projectile', 0, 0, -2, 10, 1, 1, 1, 50);
+    for (let i = 0; i < 6; i += 1)
+      sink.submit('projectile', 0, 0, -2, 10, 1, 1, 1, 50);
     sink.submit('item', 0, 0, -1, 10, 1, 1, 1, 100);
     sink.submit('explosion', 0, 0, -100, 3, 0.1, 0.1, 0, 0.1);
 
@@ -105,7 +109,8 @@ describe('selectLights: the steal rule (lighting-shadows.md "Pitfalls", oracle a
   test('strike flashes take only their reserved slots and never an event slot', () => {
     const sink = createLocalLightSink();
 
-    for (let i = 0; i < 5; i += 1) sink.submit('lightning', 0, 50, 0, 100, 1, 1, 1, 10);
+    for (let i = 0; i < 5; i += 1)
+      sink.submit('lightning', 0, 50, 0, 100, 1, 1, 1, 10);
     sink.submit('explosion', 0, 0, -5, 6, 0.5, 0.5, 0, 1);
 
     const out = output();
@@ -138,7 +143,8 @@ describe('selectLights: the steal rule (lighting-shadows.md "Pitfalls", oracle a
   test('static emitters keep their own budget: events never steal them', () => {
     const sink = createLocalLightSink();
 
-    for (let i = 0; i < 10; i += 1) sink.submit('explosion', 0, 0, -5, 6, 1, 1, 0, 5);
+    for (let i = 0; i < 10; i += 1)
+      sink.submit('explosion', 0, 0, -5, 6, 1, 1, 0, 5);
 
     const lava: StaticEmitter = {
       colour: [1, 0.3, 0],
@@ -186,7 +192,8 @@ describe('selectLights: the steal rule (lighting-shadows.md "Pitfalls", oracle a
   test('a full sink drops and counts the overflow, and clear empties it', () => {
     const sink = createLocalLightSink();
 
-    for (let i = 0; i < 200; i += 1) sink.submit('item', 0, 0, 0, 1, 1, 0, 0, 1);
+    for (let i = 0; i < 200; i += 1)
+      sink.submit('item', 0, 0, 0, 1, 1, 0, 0, 1);
 
     expect(sink.count()).toBe(128);
     expect(sink.dropped()).toBe(72);

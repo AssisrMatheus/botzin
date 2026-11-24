@@ -8,6 +8,7 @@ use botzin_game_schema::input::TickInputs;
 use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{DamageKind, MatchState, RunStage, TurnPhase};
 
+use super::LOG_TEST_LOCK;
 use super::harness::{Sim, config, content, setups};
 use crate::access::{bot, client, turn_client_id};
 use crate::damage::apply_damage;
@@ -51,7 +52,9 @@ use crate::world::{FlatWorld, MissionAreaWorld, WorldQuery};
 /// Repinned by T-156: `MatchSettings.missionType` (the room, one byte, 1 in this match) is hashed. Checked by running the
 /// scripted match with the field `skip_serializing`: it gives the previous hash `0x9fda_a816_110a_a2fe` again, so no
 /// simulated value changed.
-const GOLDEN_HASH_10000: u64 = 0x5bf8_9b9f_ea8e_e463;
+/// Both bots hold their reload socket at tick 10,000. Clearing just those two flags recovers
+/// the previous checksum `0x5bf8_9b9f_ea8e_e463`. Native and WASM independently reproduce this value.
+const GOLDEN_HASH_10000: u64 = 0xfbd4_cf3f_d03f_2b03;
 
 /// A stepper that, on chosen turns, kills the other client's bot when the shot lands: the stand-in for T-047's
 /// damage, deterministic and stateless.
@@ -164,6 +167,8 @@ fn recorded_match(
                     jump: false,
                     // Nothing is mounted at spawn: the turn client presses tray key 1 while it controls its bot
                     // (`script:base/server/weapon.cs:53`); pressing it again changes nothing.
+                    first_person: false,
+                    free_look: false,
                     equip_slot: (matches!(
                         state.turn.phase,
                         TurnPhase::Starting | TurnPhase::Active
@@ -462,6 +467,18 @@ fn the_state_hash_covers_every_field() {
 
     assert_eq!(base, state_hash(&sim.state.clone()));
     let changes: Vec<(&str, Change)> = vec![
+        (
+            "first person",
+            Box::new(|state| state.bots[0].first_person = true),
+        ),
+        (
+            "head angles",
+            Box::new(|state| state.bots[0].eye_angles = Some([0.1, 0.2])),
+        ),
+        (
+            "reload socket",
+            Box::new(|state| state.bots[0].image.at_reload_socket = true),
+        ),
         ("tick", Box::new(|state| state.tick += 1)),
         ("rng counter", Box::new(|state| state.rng.wind += 1)),
         ("score", Box::new(|state| state.clients[1].score -= 1)),
@@ -559,9 +576,6 @@ fn recorded_matches_end_with_consistent_clients() {
         );
     }
 }
-
-/// Serializes tests that change the process-wide log filter with allocation measurements.
-static LOG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A log sink that keeps every line.
 struct Capture(std::sync::Mutex<Vec<String>>);
@@ -790,6 +804,8 @@ fn terrain_movement_ticks_do_not_allocate() {
                 pitch: 0.0,
                 fire: false,
                 jump: false,
+                first_person: false,
+                free_look: false,
                 equip_slot: None,
             })
             .collect(),
@@ -837,6 +853,8 @@ fn static_movement_ticks_do_not_allocate() {
                 pitch: 0.0,
                 fire: false,
                 jump: false,
+                first_person: false,
+                free_look: false,
                 equip_slot: None,
             })
             .collect(),

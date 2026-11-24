@@ -103,6 +103,8 @@ pub(crate) struct Body {
     pub yaw: f32,
     /// Head pitch.
     pub pitch: f32,
+    /// Head orientation when different from the body heading and aim.
+    pub eye_angles: Option<[f32; 2]>,
     /// The bot is `Enabled` (`mDamageState == Enabled`).
     pub enabled: bool,
     /// `mState == RecoverState`.
@@ -152,6 +154,8 @@ pub(crate) struct Move {
     pub yaw: f32,
     /// Elevation change.
     pub pitch: f32,
+    /// Route the look deltas to the head.
+    pub free_look: bool,
     /// Jump trigger.
     pub jump: bool,
 }
@@ -264,6 +268,7 @@ fn move_of(input: Option<&ClientInput>) -> Move {
         y: crate::input_legality::axis(input.axes[1]),
         yaw: crate::input_legality::angle(input.yaw),
         pitch: crate::input_legality::angle(input.pitch),
+        free_look: input.free_look,
         jump: input.jump,
     })
 }
@@ -277,6 +282,7 @@ fn body_of(state: &MatchState, index: usize) -> Option<Body> {
         velocity: bot.velocity,
         yaw: bot.yaw,
         pitch: bot.pitch,
+        eye_angles: bot.eye_angles,
         enabled: bot.life == Life::Alive,
         recovering: bot.recovering,
         recover_ticks: bot.recover_ticks,
@@ -295,6 +301,7 @@ fn store_body(state: &mut MatchState, index: usize, body: &Body) {
         bot.position = body.position;
         bot.velocity = body.velocity;
         bot.yaw = body.yaw;
+        bot.eye_angles = body.eye_angles;
         bot.pitch = body.pitch;
         bot.recovering = body.recovering;
         bot.recover_ticks = body.recover_ticks;
@@ -460,7 +467,13 @@ fn step_selected(
         .iter_mut()
         .filter(|live| live.life != Life::Parked && selected.is_none_or(|id| live.id == id))
     {
-        crate::action::advance_for_bot(&live.def_id, &mut live.action, &mut live.action_playback);
+        let rig = content.player_rig(&live.def_id);
+        crate::action::advance_for_bot(
+            &live.def_id,
+            rig,
+            &mut live.action,
+            &mut live.action_playback,
+        );
         // The idle countdown follows `updateAnimation` in the same `processTick` (`bin:0x4b0712`), before the selector.
         crate::action::tick_idle(&mut live.action_playback, live.life == Life::Alive);
     }
@@ -562,7 +575,7 @@ fn step_selected(
         let Some(impacts) = stepped else {
             // The world has no collision model, but the server still selects an action.
             if let Some(bot) = state.bots.get_mut(index) {
-                crate::action::update_thread(
+                crate::action::update_for_rig(
                     &mut bot.action,
                     &mut bot.action_playback,
                     crate::action::Motion {
@@ -570,6 +583,7 @@ fn step_selected(
                         yaw: bot.yaw,
                         can_pick: bot.life == Life::Alive && !bot.recovering,
                     },
+                    def.rig.as_ref(),
                 );
             }
             continue;
@@ -587,7 +601,7 @@ fn step_selected(
             )?;
         }
         if let Some(bot) = state.bots.get_mut(index) {
-            crate::action::update_thread(
+            crate::action::update_for_rig(
                 &mut bot.action,
                 &mut bot.action_playback,
                 crate::action::Motion {
@@ -595,6 +609,7 @@ fn step_selected(
                     yaw: bot.yaw,
                     can_pick: bot.life == Life::Alive && !bot.recovering,
                 },
+                def.rig.as_ref(),
             );
         }
     }

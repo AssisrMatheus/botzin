@@ -39,6 +39,13 @@ describe('matchParamsFromUrl', () => {
     expect(of('?match&warmupmetrics')).toHaveProperty('warmUpMetrics', true);
     expect(of('?match')).not.toHaveProperty('warmUpMetrics');
   });
+  // spec: docs/specs/game/scenes/match.md#sandbox-controls
+  test('only an explicit sandbox launch carries the privileged type', () => {
+    expect(of('?match&type=sandbox').type).toBe('sandbox');
+    expect(of('?match&debug&inspector').type).toBeUndefined();
+    expect(of('?match&type=ranked').type).toBeUndefined();
+  });
+
   test('a bare ?match is the local hot-seat match with the lobby defaults on the working tree sim', () => {
     expect(of('?match')).toEqual({
       debug: DEBUG_OFF,
@@ -225,6 +232,60 @@ describe('parseFogStart and parseSkyCloudPreview', () => {
 });
 
 // spec: docs/specs/game/shell.md#the-page-url
+// spec: docs/specs/game/scenes/match.md#params
+describe('the classic room roster', () => {
+  /**
+   * One kit of the MVP content.
+   * @param team the kit's team
+   * @returns the kit
+   */
+  const kit = (team: number) => ({
+    botDef: 'Bot01Shape',
+    items: ['SingleCannon'],
+    team
+  });
+  /**
+   * The setup roster the page reads from a `?roster=` of these entries.
+   * @param entries the roster entries
+   * @returns the parsed roster
+   */
+  const roster = (entries: readonly object[]) =>
+    of(`?match&roster=${encodeURIComponent(JSON.stringify(entries))}`).setup
+      .roster;
+
+  test('both guest nicknames reach the setup in roster order', () => {
+    expect(
+      roster([
+        { ...kit(1), name: 'Guest-54529e' },
+        { ...kit(2), name: 'Visitante-2cc232' }
+      ])?.map((entry) => entry.name)
+    ).toEqual(['Guest-54529e', 'Visitante-2cc232']);
+  });
+
+  test('a roster without names keeps the offline names; no roster keeps the direct match', () => {
+    expect(roster([kit(1), kit(2)])).toEqual([kit(1), kit(2)]);
+    expect(of('?match').setup).not.toHaveProperty('roster');
+  });
+
+  test('one name, a blank, padded, too long or control-character name makes the roster invalid', () => {
+    for (const names of [
+      ['Guest', undefined],
+      ['Guest', ''],
+      ['Guest', ' Pad'],
+      ['Guest', 'x'.repeat(33)],
+      ['Guest', 'a\u0007b']
+    ])
+      expect(
+        roster(
+          names.map((name, index) => ({
+            ...kit(index + 1),
+            ...(name === undefined ? {} : { name })
+          }))
+        )
+      ).toEqual([]);
+  });
+});
+
 describe('readPageParams', () => {
   test('a page without ?match shows the demo: no match params', () => {
     expect(readPageParams({ hash: '', search: '' })).toEqual({

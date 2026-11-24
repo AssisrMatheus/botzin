@@ -254,18 +254,24 @@ describe('shadow values (T-216)', () => {
 const SHAPES = join(
   import.meta.dir,
   '../../../../../..',
-  'work/assets/data/shapes'
+  'originals/game/base/data/shapes/player'
 );
-const present = existsSync(join(SHAPES, 'player/bot01/player.dts'));
 
-describe('shape bounds (T-216)', () => {
-  test.skipIf(!present)('the table is the header of player.dts', () => {
-    const bounds = readShapeBounds(
-      new Uint8Array(readFileSync(join(SHAPES, 'player/bot01/player.dts')))
-    );
-
-    expect(bounds).toEqual(SHAPE_BOUNDS.bot01);
-  });
+describe('shape bounds (T-216, T-486)', () => {
+  test.skipIf(!existsSync(join(SHAPES, 'bot01/player.dts')))(
+    'each player template uses the bounds of its original DTS',
+    () => {
+      for (const [name, expected] of Object.entries(SHAPE_BOUNDS)) {
+        const bounds = readShapeBounds(
+          new Uint8Array(readFileSync(join(SHAPES, name, 'player.dts')))
+        );
+        expect(bounds).toEqual(expected);
+        expect(shapeBoundsOf(`/__dev/player/${name}/player.ktx2.glb`)).toBe(
+          expected
+        );
+      }
+    }
+  );
 });
 
 /**

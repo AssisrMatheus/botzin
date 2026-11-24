@@ -3,10 +3,13 @@ import type { Material, Object3D } from 'three/webgpu';
 
 import { describe, expect, test } from 'bun:test';
 import {
+  AnimationClip,
   BoxGeometry,
   DataTexture,
   Group,
   Mesh,
+  MeshBasicMaterial,
+  MeshBasicNodeMaterial,
   MeshStandardMaterial,
   PerspectiveCamera
 } from 'three/webgpu';
@@ -305,5 +308,70 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     b.dispose();
     cache.flush();
     expect(cache.entries()).toBe(0);
+  });
+
+  test('deployed shapes switch shared unlit IFL frames on each instance’s own ambient clock', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const frames = Array.from(
+      { length: 3 },
+      () =>
+        new MeshBasicMaterial({
+          map: new DataTexture(new Uint8Array(16), 2, 2)
+        })
+    );
+    const [first, second, third] = frames;
+    if (!first || !second || !third) throw new Error('missing test frames');
+    const scene = new Group();
+    scene.add(new Mesh(new BoxGeometry(), first));
+    const clip = Object.assign(new AnimationClip('ambient', 3 / 30, []), {
+      userData: { dts: { iflNodes: [0], toolBegin: 0 } }
+    });
+    const disposals: number[] = [];
+    frames.forEach((frame, index) => {
+      frame.map?.addEventListener('dispose', () => disposals.push(index));
+    });
+    const template = await loadItemModel(
+      '/deployed.glb',
+      KTX,
+      lightingOf('match'),
+      cache,
+      () =>
+        Promise.resolve({
+          ...sourceOf([]),
+          /** Returns the ambient animation started by StaticShapeData::onAdd. */
+          clip: (name) => (name === clip.name ? clip : undefined),
+          ifl: new Map([
+            [first, { frames, index: 0, offTimes: [1 / 30, 2 / 30, 3 / 30] }]
+          ]),
+          scene
+        })
+    );
+    const a = template.create();
+    const b = template.create();
+    const defaultMaterial = materialOf(a.holder);
+    expect(defaultMaterial).toBe(materialOf(b.holder));
+    expect(defaultMaterial).toBeInstanceOf(MeshBasicNodeMaterial);
+    expect(defaultMaterial.transparent).toBe(false);
+    expect(defaultMaterial.depthWrite).toBe(true);
+    expect(defaultMaterial).toHaveProperty('map', first.map);
+
+    a.sampler?.apply(new Float64Array([1 / 30]));
+    expect(materialOf(a.holder)).toBe(defaultMaterial);
+    a.sampler?.apply(new Float64Array([1.5 / 30]));
+    const secondMaterial = materialOf(a.holder);
+    expect(secondMaterial).toHaveProperty('map', second.map);
+    expect(materialOf(b.holder)).toBe(defaultMaterial);
+    expect(materialOf(scene)).toBe(first);
+    b.sampler?.apply(new Float64Array([1.5 / 30]));
+    expect(materialOf(b.holder)).toBe(secondMaterial);
+    a.sampler?.apply(new Float64Array([2.5 / 30]));
+    expect(materialOf(a.holder)).toHaveProperty('map', third.map);
+    a.sampler?.apply(new Float64Array([3.5 / 30]));
+    expect(materialOf(a.holder)).toBe(defaultMaterial);
+
+    template.dispose();
+    expect(disposals).toEqual([]);
+    cache.flush();
+    expect(disposals.toSorted()).toEqual([0, 1, 2]);
   });
 });

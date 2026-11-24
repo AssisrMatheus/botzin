@@ -260,9 +260,9 @@ pub fn validate_state(
         );
         for item in &client.items {
             c.check(
-                content.weapons.contains_key(item),
+                content.is_equipment(item),
                 &format!("{at}/items"),
-                "unknown weapon",
+                "unknown equipment",
             );
         }
         c.check(
@@ -280,6 +280,13 @@ pub fn validate_state(
     }
     for id in &state.playing_order {
         c.check(client_ids.contains(id), "/playingOrder", "unknown client");
+    }
+    if let Some(client) = state.loop_turn_client {
+        c.check(
+            state.playing_order.contains(&client),
+            "/loopTurnClient",
+            "client is outside playingOrder",
+        );
     }
     if let Some(index) = state.turn.turn_client {
         c.check(

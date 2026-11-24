@@ -99,6 +99,8 @@ fn expand(runs: &Value, id: u8, end: u32) -> Vec<ClientInput> {
                 pitch: number(&run[5]),
                 fire: flags & 1 != 0,
                 jump: flags & 2 != 0,
+                first_person: flags & 4 != 0,
+                free_look: flags & 8 != 0,
                 equip_slot: match &run[7] {
                     Value::Plain(Wire::Nil) => None,
                     other => Some(u8::try_from(uint(other)).unwrap()),
@@ -175,6 +177,8 @@ impl Script {
             input.axes = [0.0, 1.0, 0.0];
         } else if (fire_from..fire_from + 10).contains(&k) {
             input.fire = true;
+            input.first_person = true;
+            input.free_look = true;
         } else if k == fire_from + 10 {
             self.fired += 1;
         }

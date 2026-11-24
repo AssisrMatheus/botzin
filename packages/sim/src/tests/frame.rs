@@ -321,6 +321,8 @@ fn inputs(tick: u32, last: &RenderSnapshot) -> Vec<u8> {
                 pitch: 0.0,
                 fire,
                 jump: false,
+                first_person: false,
+                free_look: false,
                 equip_slot: equip,
             })
             .collect(),

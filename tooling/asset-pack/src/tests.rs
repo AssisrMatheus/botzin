@@ -304,13 +304,13 @@ fn glb_structure_is_checked() {
         out
     }
     let good = glb(
-        r#"{"asset":{"version":"2.0"},"nodes":[{}],"meshes":[{}],"animations":[{"name":"run"}],"bufferViews":[{"byteOffset":0,"byteLength":8}]}"#,
+        r#"{"asset":{"version":"2.0"},"nodes":[{}],"meshes":[{}],"animations":[{"name":"run","extras":{"dts":{"origin":"forward.dsq"}}}],"bufferViews":[{"byteOffset":0,"byteLength":8}]}"#,
         &[0; 8],
     );
     let info = crate::check::check_glb(&good).unwrap_or_default();
     assert_eq!(
         (info.nodes, info.meshes, info.animations),
-        (1, 1, vec!["run".to_owned()])
+        (1, 1, vec![("run".to_owned(), "forward.dsq".to_owned())])
     );
     let outside = glb(
         r#"{"asset":{"version":"2.0"},"bufferViews":[{"byteOffset":4,"byteLength":8}]}"#,
@@ -376,11 +376,10 @@ fn wav_header_parsing_validates_pcm_and_rejects_corrupt_files() {
     assert!(crate::check::parse_wav_info(&non_pcm).is_err());
 }
 
-/// `scanItems()` in `base/main.cs` registers weapons, engineering items and the primary G2 bot (`BotG201Shape`);
-/// G1 bots, extra G2 bots and drones are excluded.
+/// The asset roots include every registered bot, weapon and engineering item.
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn registered_weapons_and_engineering_reads_scan_items() {
+fn registered_items_read_scan_items() {
     let main_cs = "\
 function scanItems() {
   registerItem(\"5\", $ItemType::Weapon, \"SingleCannon\", $Str::Desc, \"1\", \"50\");
@@ -394,12 +393,14 @@ function scanItems() {
 ";
     let scripts = Scripts::from_texts([("base/main.cs", main_cs)]);
     assert_eq!(
-        scripts.registered_weapons_and_engineering(),
+        scripts.registered_items(),
         vec![
-            "SingleCannon".to_owned(),
-            "WallPistol".to_owned(),
-            "GuidedTeleport".to_owned(),
-            "BotG201Shape".to_owned(),
+            ("SingleCannon".into(), None),
+            ("WallPistol".into(), None),
+            ("Bot01Shape".into(), Some("player/bot01/".into())),
+            ("GuidedTeleport".into(), None),
+            ("BotG201Shape".into(), Some("player/botg2_01/".into())),
+            ("BotG202Shape".into(), Some("player/botg2_02/".into())),
         ]
     );
 }

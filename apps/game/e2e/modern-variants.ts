@@ -39,8 +39,14 @@ export const parseVariants = (text: string): Error | Variant[] => {
   for (const entry of parsed as unknown[]) {
     const name = (entry as { name?: unknown }).name;
 
-    if (typeof name !== 'string' || !/^[\w-]+$/u.test(name) || names.has(name)) {
-      return new Error(`--variants: bad or repeated name ${JSON.stringify(name)}`);
+    if (
+      typeof name !== 'string' ||
+      !/^[\w-]+$/u.test(name) ||
+      names.has(name)
+    ) {
+      return new Error(
+        `--variants: bad or repeated name ${JSON.stringify(name)}`
+      );
     }
 
     names.add(name);
@@ -52,7 +58,10 @@ export const parseVariants = (text: string): Error | Variant[] => {
 /** The per-pass GPU means of a perf snapshot, by pass name. */
 export const passTimes = (perf: Record<string, unknown>) => {
   const passes =
-    (perf.gpu as undefined | { passes?: { gpuMs?: { mean?: number }; name?: string }[] })?.passes ?? [];
+    (
+      perf.gpu as
+        undefined | { passes?: { gpuMs?: { mean?: number }; name?: string }[] }
+    )?.passes ?? [];
 
   return Object.fromEntries(
     passes
@@ -97,7 +106,9 @@ export const runVariants = async (
     );
 
     if (typeof report === 'object' && report !== null && 'error' in report) {
-      throw new Error(`variant ${variant.name}: settings refused: ${JSON.stringify(report)}`);
+      throw new Error(
+        `variant ${variant.name}: settings refused: ${JSON.stringify(report)}`
+      );
     }
 
     if (variant.levers !== undefined) {
@@ -106,14 +117,18 @@ export const runVariants = async (
       );
 
       if (typeof set === 'object' && set !== null && 'error' in set) {
-        throw new Error(`variant ${variant.name}: levers refused: ${JSON.stringify(set)}`);
+        throw new Error(
+          `variant ${variant.name}: levers refused: ${JSON.stringify(set)}`
+        );
       }
     }
 
     const frames: string[] = [];
 
     for (const pose of options.poses) {
-      await browser.evaluate(`window.botzin.${options.seam}.setPose(${JSON.stringify(pose)})`);
+      await browser.evaluate(
+        `window.botzin.${options.seam}.setPose(${JSON.stringify(pose)})`
+      );
       await options.hooks.draw(options.settleFrames);
 
       const path = join(options.dir, `${pose}.${variant.name}.png`);
@@ -129,17 +144,25 @@ export const runVariants = async (
         `JSON.parse(JSON.stringify(window.botzin.perf.snapshot(${String(options.perfFrames)})))`
       )) ?? {};
 
-    writeFileSync(join(options.dir, `perf.${variant.name}.json`), `${JSON.stringify(perf, undefined, 1)}\n`);
+    writeFileSync(
+      join(options.dir, `perf.${variant.name}.json`),
+      `${JSON.stringify(perf, undefined, 1)}\n`
+    );
     records.push({
       frames,
-      gpuFrameMs: (perf.gpu as undefined | { frameMs?: { mean?: number } })?.frameMs?.mean ?? null,
+      gpuFrameMs:
+        (perf.gpu as undefined | { frameMs?: { mean?: number } })?.frameMs
+          ?.mean ?? null,
       name: variant.name,
       passes: passTimes(perf),
       report
     });
   }
 
-  writeFileSync(join(options.dir, 'variants.json'), `${JSON.stringify(records, undefined, 1)}\n`);
+  writeFileSync(
+    join(options.dir, 'variants.json'),
+    `${JSON.stringify(records, undefined, 1)}\n`
+  );
 
   return records;
 };

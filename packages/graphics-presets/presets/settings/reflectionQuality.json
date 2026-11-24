@@ -1,12 +1,6 @@
 {
   "$schema": "../../schema/setting.schema.json",
-  "built": [
-    "classic",
-    "low",
-    "medium",
-    "high",
-    "ultra"
-  ],
+  "built": ["classic", "low", "medium", "high", "ultra"],
   "cite": {
     "classic": "The original's water reflection: docs/research/sky-water.md",
     "high": "T-459 measured (feature:reflect, 2560x1440, RTX 3070, docs/modern-rendering/reflections.md#reflections-as-built-t-459): pyramid march 64 at 0.5 (QuadMesh 0.18 ms, pyramid about 0.09 ms); frame +0.38 ms",

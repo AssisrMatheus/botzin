@@ -24,6 +24,7 @@ import {
 import type { GpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import type { RigData } from '../animation/thread-pose.ts';
 import type { SceneLighting } from '../stack/scene-lighting.ts';
+import type { GeometryDetail } from './static-detail.ts';
 
 import {
   createClipPlayer,
@@ -32,7 +33,12 @@ import {
 import { skeletonNodes } from '../animation/rig-data.ts';
 import { setTorqueBasis } from '../effects/effect-shapes.ts';
 import { markFogOrigin } from '../stack/world-fog-shapes.ts';
-import { convertNodeMaterials, type ShapeKind } from './node-materials.ts';
+import { createIflSampler } from './ifl.ts';
+import {
+  convertNodeMaterials,
+  createShapeNodeMaterial,
+  type ShapeKind
+} from './node-materials.ts';
 import {
   createShapeDetail,
   SHAPE_OWNER_KEY,
@@ -75,6 +81,7 @@ const leaseShape = async (
   let scene: Object3D;
   let materials: Material[];
   let rig: RigData;
+  let ifl: ReturnType<typeof prepareIflMaterials>;
 
   try {
     scene = clone(source.scene);
@@ -98,7 +105,9 @@ const leaseShape = async (
     }
     // The rig indexes skeleton nodes, which pruning (detail meshes only) never removes, so the source's rig holds.
     rig = source.rig;
-    materials = convertNodeMaterials(scene, lighting, 'dynamic');
+    ifl = prepareIflMaterials(scene, source.ifl, lighting);
+    materials = [...ifl.values()].flatMap(({ frames }) => frames);
+    materials.push(...convertNodeMaterials(scene, lighting, 'dynamic'));
   } catch (error) {
     release();
 
@@ -120,6 +129,7 @@ const leaseShape = async (
       release();
     },
     header,
+    ifl,
     /** Counts this URL's retained meshes. */
     meshCount: () => {
       let count = 0;
@@ -134,13 +144,62 @@ const leaseShape = async (
   };
 };
 
+/** Copies the visible IFL slots' frame materials once for this scene. */
+const prepareIflMaterials = (
+  root: Object3D,
+  source: Awaited<ReturnType<ShapeLoad>>['ifl'],
+  lighting: SceneLighting
+) => {
+  const animated = new Map<
+    Material,
+    {
+      frames: Material[];
+      index: number;
+      offTimes: readonly number[];
+    }
+  >();
+  if (source === undefined || source.size === 0) return animated;
+  const replaced = new Map<Material, Material>();
+
+  /** Replaces only IFL slots, keeping the cache's untouched glTF materials. */
+  const prepare = (material: Material) => {
+    const sequence = source.get(material);
+    if (sequence === undefined) return material;
+    const existing = replaced.get(material);
+    if (existing !== undefined) return existing;
+    const frames = sequence.frames.map((frame) => {
+      const node = createShapeNodeMaterial(frame, lighting, 'dynamic');
+      if (hasDtsFlag(node, 'additive')) {
+        node.blending = AdditiveBlending;
+        node.depthWrite = false;
+      }
+      return node;
+    });
+    const first = frames[0];
+    if (first === undefined) return material;
+    replaced.set(material, first);
+    animated.set(first, { ...sequence, frames });
+    return first;
+  };
+
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    const mesh = object as Mesh;
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(prepare)
+      : prepare(mesh.material);
+  });
+  return animated;
+};
+
 /** Loads the bot model: a template cloned per bot. */
 export const loadBotModel = async (
   url: string,
   ktx: KTX2Loader,
   lighting: SceneLighting,
   cache: GpuContentCache,
-  load: ShapeLoad = loadShapeSource
+  load: ShapeLoad = loadShapeSource,
+  geometryDetail?: GeometryDetail
 ) => {
   const shape = await leaseShape(cache, url, ktx, lighting, load);
 
@@ -157,7 +216,7 @@ export const loadBotModel = async (
     const detail =
       shape.header === undefined
         ? undefined
-        : createShapeDetail(model, shape.header);
+        : createShapeDetail(model, shape.header, geometryDetail);
 
     holder.userData[SHAPE_OWNER_KEY] = true;
 
@@ -181,6 +240,7 @@ export const loadBotModel = async (
   };
 
   return {
+    clip: shape.clip,
     create,
     /** Frees the scene's materials and gives the shape's lease back (T-220, T-390); the cache keeps the geometry and textures. */
     dispose: shape.dispose,
@@ -195,7 +255,8 @@ export const loadWeaponModel = async (
   ktx: KTX2Loader,
   lighting: SceneLighting,
   cache: GpuContentCache,
-  load: ShapeLoad = loadShapeSource
+  load: ShapeLoad = loadShapeSource,
+  geometryDetail?: GeometryDetail
 ) => {
   const shape = await leaseShape(cache, url, ktx, lighting, load);
 
@@ -222,7 +283,7 @@ export const loadWeaponModel = async (
     const detail =
       shape.header === undefined
         ? undefined
-        : createShapeDetail(model, shape.header);
+        : createShapeDetail(model, shape.header, geometryDetail);
 
     if (detail !== undefined) {
       root.add(detail.lod);
@@ -291,11 +352,26 @@ export const loadItemModel = async (
     // spec: docs/research/hud-allocation.md (T-330): the looping `ambient` thread plays through the clip sampler, which
     // `clip-sampler.test.ts` holds equal to `AnimationMixer` (an `AnimationMixer.update` allocates per frame inside three.js);
     // a clip the sampler cannot play (a track that is not linear position, quaternion or scale) keeps the mixer.
-    const sampler =
+    const pose =
       ambient === undefined ? undefined : createClipSampler(model, ambient);
+    const ifl =
+      ambient === undefined || shape.ifl.size === 0
+        ? undefined
+        : createIflSampler(model, ambient, shape.ifl);
+    const sampler =
+      ifl === undefined || pose === undefined
+        ? (ifl ?? pose)
+        : {
+            /** Advances both the node pose and the material slot on the shared ambient clock. */
+            apply: (cell: Float64Array) => {
+              pose.apply(cell);
+              ifl.apply(cell);
+            },
+            duration: pose.duration
+          };
     let mixer: AnimationMixer | undefined;
 
-    if (ambient !== undefined && sampler === undefined) {
+    if (ambient !== undefined && pose === undefined) {
       mixer = new AnimationMixer(model);
       mixer.clipAction(ambient).play();
     }

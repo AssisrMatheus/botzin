@@ -91,6 +91,20 @@ export const checkServerRendering = async (
       problems.push(`${name}: the server render logged ${log}`);
     if (result.html === undefined) continue;
     const view = render(() => ui() as never);
+    // Solid sets a range input's and textarea's live value as a property. Preserve them when serializing the client
+    // so we compare them with the server's rendered markup.
+    for (const input of view.container.querySelectorAll<HTMLInputElement>(
+      'input[type="range"]'
+    )) {
+      input.setAttribute('value', input.value);
+    }
+    for (const textarea of view.container.querySelectorAll<HTMLTextAreaElement>(
+      'textarea'
+    )) {
+      if (textarea.value !== '' && textarea.textContent === '') {
+        textarea.textContent = textarea.value;
+      }
+    }
     const difference = markupDifference(
       normalizeMarkup(result.html),
       normalizeMarkup(view.container.innerHTML)

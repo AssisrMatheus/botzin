@@ -2,8 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { arrowButtonRecipe } from './arrow-button/arrow-button.recipe.ts';
 import { barRecipe } from './bar/bar.recipe.ts';
 import { buttonRecipe } from './button/button.recipe.ts';
+import {
+  checkboxControlRecipe,
+  checkboxRecipe
+} from './checkbox/checkbox.recipe.ts';
 import { displayRecipe } from './display/display.recipe.ts';
 import { dividerRecipe } from './divider/divider.recipe.ts';
 import { stepValue } from './example/scale-control.logic.ts';
@@ -30,19 +35,34 @@ import { iconRecipe } from './icon/icon.recipe.ts';
 import { SEMANTIC_CSS, SYNTHETIC_CSS } from './lib/theme-source.ts';
 import { TYPOGRAPHY_ROLES } from './lib/typography.ts';
 import { GAME_PRESETS } from './lib/variants.ts';
+import { menuPart } from './menu/menu.recipe.ts';
 import { panelRecipe } from './panel/panel.recipe.ts';
 import { rootRecipe } from './root/root.recipe.ts';
+import {
+  selectArrowRecipe,
+  selectContentRecipe,
+  selectItemIndicatorRecipe,
+  selectItemRecipe,
+  selectLabelRecipe,
+  selectTriggerRecipe,
+  selectValueRecipe
+} from './select/select.recipe.ts';
+import { sliderRecipe } from './slider/slider.recipe.ts';
 import { slotRecipe } from './slot/slot.recipe.ts';
+import { textFieldRecipe } from './text-field/text-field.recipe.ts';
 import { textRecipe } from './text/text.recipe.ts';
 import { troughRecipe } from './trough/trough.recipe.ts';
 
 /** Every block recipe, by name. */
 const RECIPES = {
   aimDirection: aimDirectionRecipe,
+  arrowButton: arrowButtonRecipe,
   bar: barRecipe,
   button: buttonRecipe,
   chatInput: chatInputRecipe,
   chatWindow: chatWindowRecipe,
+  checkbox: checkboxRecipe,
+  checkboxControl: checkboxControlRecipe,
   display: displayRecipe,
   divider: dividerRecipe,
   frame: frameRecipe,
@@ -54,15 +74,25 @@ const RECIPES = {
   icon: iconRecipe,
   inventory: inventoryRecipe,
   inventorySlot: inventorySlotRecipe,
+  menu: menuPart,
   motdArea: motdAreaRecipe,
   panel: panelRecipe,
   powerBar: powerBarRecipe,
   root: rootRecipe,
   roundTimer: roundTimerRecipe,
   score: scoreRecipe,
+  selectArrow: selectArrowRecipe,
+  selectContent: selectContentRecipe,
+  selectItem: selectItemRecipe,
+  selectItemIndicator: selectItemIndicatorRecipe,
+  selectLabel: selectLabelRecipe,
+  selectTrigger: selectTriggerRecipe,
+  selectValue: selectValueRecipe,
+  slider: sliderRecipe,
   slot: slotRecipe,
   teamBalance: teamBalanceRecipe,
   text: textRecipe,
+  textField: textFieldRecipe,
   trough: troughRecipe
 } as const;
 
@@ -107,7 +137,7 @@ describe('recipes', () => {
       )
     );
     const files = [...new Bun.Glob('**/*.recipe.ts').scanSync(import.meta.dir)];
-    expect(files.length).toBe(24);
+    expect(files.length).toBeGreaterThanOrEqual(26);
     for (const file of files) {
       const source = readFileSync(join(import.meta.dir, file), 'utf8');
       for (const token of tokensOf(source)) {

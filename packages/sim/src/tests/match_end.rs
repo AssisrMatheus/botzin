@@ -50,6 +50,8 @@ fn scripted(state: &MatchState, active_since: Option<u32>) -> TickInputs {
                 pitch: 0.0,
                 fire: firing == Some(client.id),
                 jump: false,
+                first_person: false,
+                free_look: false,
                 equip_slot: None,
             })
             .collect(),

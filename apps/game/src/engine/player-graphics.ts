@@ -1,0 +1,129 @@
+// spec: docs/specs/ui/classic-menu.md#options-access
+import {
+  isBuilt,
+  type Level,
+  normaliseValue,
+  SETTINGS,
+  type SettingValue,
+  valueAtLevel
+} from '@botzin/graphics-presets/settings';
+
+import {
+  readPlayerValue,
+  writePlayerValue
+} from '../classic-network/profile-storage.ts';
+
+/** The graphics choices supported by the active renderer. */
+type PlayerGraphicsTarget = {
+  get: (id: string) => SettingValue | undefined;
+  set: (id: string, value: unknown) => unknown;
+  setMany: (values: Readonly<Record<string, unknown>>) => unknown;
+};
+
+/** Explicit player controls. Renderer inspection, scene visibility and simulation parameters require separate review. */
+export const playerGraphicsSections = {
+  display: [
+    'targetResolution',
+    'dynamicResolution',
+    'targetFps',
+    'limitFps',
+    'antiAliasing',
+    'resampleSharpness',
+    'textureFiltering'
+  ],
+  effects: [
+    'bloomIntensity',
+    'chromaticAberration',
+    'depthEffects',
+    'lensDistortion',
+    'motionBlur'
+  ],
+  environment: [
+    'cloudsQuality',
+    'liquidQuality',
+    'reflectionQuality',
+    'shadowQuality',
+    'aoQuality',
+    'giQuality',
+    'volumetricsQuality',
+    'particleQuality',
+    'geometryDetail'
+  ],
+  movement: ['cameraFov', 'cameraShake']
+} as const;
+
+const allowed = new Set<string>(Object.values(playerGraphicsSections).flat());
+export const playerGraphicsSettings = SETTINGS.filter((setting) =>
+  allowed.has(setting.id)
+);
+const storageKey = 'botzin.player.graphics.v1';
+type Values = Record<string, SettingValue>;
+
+/** Applies the same allowlist, type, supported-quality and range checks to UI and saved values. */
+function checked(id: string, raw: unknown) {
+  const setting = playerGraphicsSettings.find((item) => item.id === id);
+  if (!setting) return undefined;
+  if (setting.control === 'slider' && typeof raw !== 'number') return undefined;
+  if (setting.control === 'toggle' && typeof raw !== 'boolean')
+    return undefined;
+  const value = normaliseValue(setting, raw);
+  return value instanceof Error || !isBuilt(setting, value) ? undefined : value;
+}
+
+/** Invalid or unavailable storage leaves that preference at the renderer's default. */
+function read(): Values {
+  const result: Values = {};
+  try {
+    const data: unknown = JSON.parse(
+      readPlayerValue('graphics', storageKey) ?? '{}'
+    );
+    if (data && typeof data === 'object') {
+      for (const setting of playerGraphicsSettings) {
+        const value = checked(setting.id, Reflect.get(data, setting.id));
+        if (value !== undefined) result[setting.id] = value;
+      }
+    }
+  } catch {
+    /* Private browsing and SSR can have no storage. */
+  }
+  return result;
+}
+
+let saved: undefined | Values;
+let live: PlayerGraphicsTarget | undefined;
+/** Applies saved settings when a normal match attaches and releases the scene on teardown. */
+export function attachPlayerGraphics(settings: NonNullable<typeof live>) {
+  const values = (saved ??= read());
+  if (Object.keys(values).length) settings.setMany(values);
+  live = settings;
+  return () => {
+    if (live === settings) live = undefined;
+  };
+}
+
+/** Loads the selected player's renderer preferences before the shell attaches a scene. */
+export function loadPlayerGraphics() {
+  saved = read();
+}
+
+/** The value the currently mounted renderer is using, or the choice for the next match. */
+export function playerGraphicsValue(
+  setting: (typeof SETTINGS)[number],
+  baseline: Level = 'classic'
+) {
+  return (
+    live?.get(setting.id) ??
+    (saved ??= read())[setting.id] ??
+    valueAtLevel(setting, baseline)
+  );
+}
+
+/** Applies an approved edit before saving it. Refused changes leave the last good choice intact. */
+export function setPlayerGraphics(id: string, raw: unknown) {
+  const value = checked(id, raw);
+  if (value === undefined || live?.set(id, value) instanceof Error)
+    return false;
+  saved = { ...(saved ?? read()), [id]: value };
+  writePlayerValue('graphics', JSON.stringify(saved), storageKey);
+  return true;
+}

@@ -168,6 +168,6 @@ baseline`.
   renderTargets 14 -> 47 -> 14 and texturesSize 137.38 -> 783.6 -> 137.58 MB each time, programs 56 back to 56; the
   +4 small textures (0.19 MB) after the first switch, flat afterwards, are the base batch's known residue. The
   middle-step refusal test (`a refused middle step puts the earlier steps back last-first and never runs the later
-  ones`) and `features/resolve.test.ts` pass; `tsc` clean. `p2-max.result` PASS 12/12 at TRAA.
+ones`) and `features/resolve.test.ts` pass; `tsc` clean. `p2-max.result` PASS 12/12 at TRAA.
 - **Diff.** `features/resolve.ts` owns every texture its nodes read (`ownedTexture`, no depth), freed with the stage.
 - **Verdict.** PASS.

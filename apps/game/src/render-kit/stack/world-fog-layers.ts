@@ -180,7 +180,10 @@ export const seedFogLook = (
     skyAffect?: number;
   }> = {}
 ): FogLook => {
-  const ambient = saturated(linearOf(sky.fogColor), options.look?.saturation ?? 1);
+  const ambient = saturated(
+    linearOf(sky.fogColor),
+    options.look?.saturation ?? 1
+  );
   const start = options.fogStart ?? sky.fogDistance;
   const span = Math.max(sky.visibleDistance - start, 1);
   const distance: FogLayer = {

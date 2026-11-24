@@ -36,6 +36,7 @@ block, `sideEffects: ["*.css"]`.
 | `./frame`      | `src/frame/`            | `Frame`, hairline frame with foot and chamfer                           |
 | `./slot`       | `src/slot/`             | `Slot`, a tray field, idle or mounted                                   |
 | `./divider`    | `src/divider/`          | `Divider` on ui-sdk Separator                                           |
+| `./slider`     | `src/slider/`           | `ClassicSlider`, a bounded value or interval on ui-sdk Slider           |
 | `./gauge`      | `src/gauge/`            | `Gauge`, `GaugeTrack`, `GaugeFill` on ui-sdk Meter (stripes, meter)     |
 | `./button`     | `src/button/`           | `Button` on ui-sdk Button                                               |
 | `./text`       | `src/text/`             | `Text`, live text in a typography role                                  |

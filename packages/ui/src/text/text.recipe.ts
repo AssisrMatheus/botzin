@@ -42,7 +42,8 @@ export const textRecipe = cva({
       'menu-value': 'typo-menu-value',
       'menu-value-lg': 'typo-menu-value-lg',
       motd: 'typo-motd',
-      print: 'typo-print'
+      print: 'typo-print',
+      'results-row': 'typo-results-row'
     },
     tone: {
       accent: 'text-game-fg-accent',

@@ -38,7 +38,7 @@ export const sinkLevers = defineLevers(
       value: SINK_POSES[0]
     },
     projectile: {
-      cite: "dev only: a projectile held in space beside the bot, its shape, trail and light running as in flight (T-463, owner 2026-11-20; `sink-fx.ts`)",
+      cite: 'dev only: a projectile held in space beside the bot, its shape, trail and light running as in flight (T-463, owner 2026-11-20; `sink-fx.ts`)',
       flag: true
     },
     strike: {
@@ -64,7 +64,10 @@ export type SinkTargets = Readonly<{
   /** The static effects (T-463): their levers' values and the write. */
   fx: Readonly<{
     describe: () => Readonly<SinkFxState>;
-    set: <K extends keyof SinkFxState>(key: K, value: SinkFxState[K]) => null | string;
+    set: <K extends keyof SinkFxState>(
+      key: K,
+      value: SinkFxState[K]
+    ) => null | string;
   }>;
   setPose: (name: string) => null | string;
   strike: () => null | string;

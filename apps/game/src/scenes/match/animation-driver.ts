@@ -109,7 +109,8 @@ const log = createLogger().scope('animation');
 export const createBotAnimator = (
   bot: BotInstance,
   content: unknown,
-  warn = log.warn
+  warn = log.warn,
+  actions?: readonly number[]
 ) => {
   // The bot's pose state over its shape's shared data (animation.md, "Per-instance pose state").
   const bodyPose = bot.rig === undefined ? undefined : createPoseState(bot.rig);
@@ -401,13 +402,15 @@ export const createBotAnimator = (
     model?: WeaponModel
   ) => {
     const body = bodySequences(entity.mountedWeapon);
+    const canonical =
+      actions === undefined || entity.bodySequence === null
+        ? entity.bodySequence
+        : (actions[entity.bodySequence] ?? null);
     const named =
-      pinned === undefined ? bodySequenceName(entity.bodySequence) : undefined;
+      pinned === undefined ? bodySequenceName(canonical) : undefined;
     const root = pinned?.rootSequence ?? named ?? body.root;
     onRootAction =
-      pinned === undefined
-        ? isRootSequence(entity.bodySequence)
-        : root === body.root;
+      pinned === undefined ? isRootSequence(canonical) : root === body.root;
     setBody(root, body.arm, named !== undefined);
     bodyIndex = entity.bodySequence;
     syncBodyThread(entity, named !== undefined, inputs);
@@ -430,6 +433,7 @@ export const createBotAnimator = (
     const imageState = pinnedState ?? entity.imageState;
     // The thread changes only on entering a state or another weapon, into whichever of the two records is not the current
     // one (`stepImageThreadInto`), so neither a frame nor a state entry makes an object (T-329).
+    const previousThread = thread;
     let stepped: ImageThread;
     let entered = false;
 
@@ -462,7 +466,8 @@ export const createBotAnimator = (
             sequence: forced,
             sequenceState: stepped.state
           };
-    pendingEntry ||= entered || thread !== stepped;
+    const startingClip = pendingEntry || entered || thread !== stepped;
+    pendingEntry = startingClip;
 
     if (
       pendingEntry &&
@@ -472,6 +477,20 @@ export const createBotAnimator = (
     ) {
       startImage(weapon, thread.sequence, thread.sequenceState);
       pendingEntry = false;
+    }
+
+    // Ready holds the finished Activate or Reload pose (bin:0x4d530c..0x4d5314).
+    // Apply it immediately even if the model became available after the transition.
+    if (
+      imageState === 'ready' &&
+      (startingClip || stepped !== previousThread) &&
+      (thread.sequenceState === 'activate' ||
+        thread.sequenceState === 'reload') &&
+      imageIndex >= 0 &&
+      weaponPlayer !== undefined
+    ) {
+      imageTime[0] = imageLength[0] ?? 0;
+      weaponPlayer.apply(imageIndex, imageTime, false);
     }
 
     lookPitch[0] = inputs[SYNC_PITCH] ?? 0;

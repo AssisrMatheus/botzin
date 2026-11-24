@@ -91,10 +91,12 @@ For each needed T3 Code subagent, including a fresh validator:
    | Orchestration, independent validation, coding without an example or direction | Astra | Opus if advertised | Opus |
    | Large orchestration or open-ended research | Astra | | Fable |
 
-   Prefer medium effort for example-led work, high for hard implementation and independent validation, and xhigh
-   for large orchestration or research. Use the closest supported setting when the preferred one is missing. A
-   focused three.js port or reverse-engineering task with a known evidence path can use the first row. Unresolved
-   engine behavior or broad evidence synthesis can call for the higher rows.
+   After the classifier/picker returns, the orchestrator assesses the actual scope before choosing effort.
+   Prefer low for bounded lookups and routine edits, and medium for implementation, research and independent
+   validation. A role or model family never implies high effort. Reserve high (and any higher advertised setting)
+   for highly complex tasks, with a concrete complexity reason in the dispatch brief. Do not automatically round
+   an unavailable low/medium setting up to high: choose a suitable advertised model/setting or report the limitation.
+   Explicit user choices take precedence.
 
 4. Say which provider and model you selected. Call `delegate_task` with `target.providerInstanceId`, `target.model`
    and the advertised effort option in `target.options`. Use the role instructions for `re-explorer` (read-only

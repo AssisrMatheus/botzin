@@ -69,6 +69,22 @@ describe('match HUD feed', () => {
     expect(bus.live.clockMs).toBe(14_936);
     expect(bus.live.clockRunning).toBe(true);
   });
+  test('the crosshair follows the rendered camera between ticks', () => {
+    const bus = createGameBus();
+    const feed = createMatchHudFeed({
+      bus,
+      /** The first tick is in chase view. */
+      hudFeed: () => ({ crosshair: undefined, lagging: false })
+    });
+    const atEye = { firstPerson: true, mode: 0, targetHealth: null } as const;
+    feed.tick(report(1, 15_000, 0), false);
+    feed.frameCrosshair(atEye);
+    const drawn = bus.getState().match;
+    expect(drawn?.crosshair).toEqual(atEye);
+    feed.frameCrosshair(atEye);
+    expect(bus.getState().match).toBe(drawn);
+    expect(bus.live.tick).toBe(1);
+  });
   // ADR 0040, T-421
   test('a turning bot never replaces the bus match: its aim goes to live and to aim/set only', () => {
     const bus = createGameBus();

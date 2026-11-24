@@ -428,10 +428,50 @@ export type ShapeBounds = {
 /** `TSShape::center` and `bounds` of the MVP's shapes, read from the `.dts` memory buffer (a test re-reads the file). */
 export const SHAPE_BOUNDS = {
   bot01: { center: [0, 0, 1], max: [1, 1, 2], min: [-1, -1, 0] },
+  bot02: {
+    center: [0.0, 0.0, 1.0],
+    max: [1.0, 1.0, 2.0],
+    min: [-1.0, -1.0, 0.0]
+  },
+  bot04: {
+    center: [0.0, 0.0, 1.25],
+    max: [1.0, 1.0, 2.5],
+    min: [-1.0, -1.0, 0.0]
+  },
+  bot05: {
+    center: [0.0, 0.0, 1.0],
+    max: [1.0, 1.0, 2.0],
+    min: [-1.0, -1.0, 0.0]
+  },
+  bot06: {
+    center: [0.0, 0.0, 1.25],
+    max: [1.25, 1.25, 2.5],
+    min: [-1.25, -1.25, 0.0]
+  },
+  bot10: {
+    center: [0.0, 0.0, 1.0],
+    max: [1.0, 1.0, 2.0],
+    min: [-1.0, -1.0, 0.0]
+  },
+  bot11: {
+    center: [0.0, 0.0, 1.0],
+    max: [1.0, 1.0, 2.0],
+    min: [-1.0, -1.0, 0.0]
+  },
+  bot12: {
+    center: [0.0, 0.0, 1.0],
+    max: [1.0, 1.0, 2.0],
+    min: [-1.0, -1.0, 0.0]
+  },
   botg2_01: {
     center: [0, 0, 1.0933529138565063],
     max: [1.3101582527160645, 0.3357907235622406, 2.1867058277130127],
     min: [-1.3101582527160645, -0.3357907235622406, 0]
+  },
+  botg2_02: {
+    center: [0.0, 0.0, 1.2549999952316284],
+    max: [2.0, 0.6641215682029724, 2.509999990463257],
+    min: [-2.0, -0.6641215682029724, 0.0]
   }
 } as const satisfies Record<string, ShapeBounds>;
 
@@ -439,7 +479,8 @@ export const SHAPE_BOUNDS = {
 export const shapeBoundsOf = (url: string): ShapeBounds | undefined => {
   const key =
     /\/__dev\/(?<bot>bot\d+)\.ktx2\.glb$/u.exec(url)?.groups?.bot ??
-    /\/player\/(?<bot>botg2_\d+)\/player\.ktx2\.glb$/u.exec(url)?.groups?.bot;
+    /\/player\/(?<bot>bot(?:g2_)?\d+)\/player\.ktx2\.glb$/u.exec(url)?.groups
+      ?.bot;
   const known: Readonly<Record<string, ShapeBounds>> = SHAPE_BOUNDS;
 
   return key !== undefined && Object.hasOwn(known, key)

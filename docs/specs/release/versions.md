@@ -133,6 +133,8 @@ a client build lists the ones it reads and writes. A client refuses to run a sim
 does not know, even if the sim's list names it. A wrong list then fails loudly at load instead of drawing
 garbage.
 
+The current client writes input layouts 1 and 2. Both use 32-byte records. When writing layout 1, the client clears the first-person and free-look bits introduced in layout 2. The module still rejects unknown flag bits. The replay validator uses the simulation build named by the replay.
+
 The check runs where the sim is loaded: `scenes/match/sim/sim-files.ts` reads `<sim base>/<sim>/release.json`, parses it
 (`parseSimRelease`), and fits it to this build with `simFits` before fetching any other file. A development build
 (`client` is `dev`) may run a released sim (`?sim=<version>` from the local CDN, owner answer Q2 of T-370): it checks

@@ -74,8 +74,12 @@ describe('probe setup per GI quality level', () => {
     const odd = probeSetupOf({ ...level('high'), 'gi.raysPerProbe': 50 });
 
     expect(odd?.rays).toBe(64);
-    expect(sameProbeBuild(probeSetupOf(level('high')), probeSetupOf(level('high')))).toBe(true);
-    expect(sameProbeBuild(probeSetupOf(level('high')), probeSetupOf(level('ultra')))).toBe(false);
+    expect(
+      sameProbeBuild(probeSetupOf(level('high')), probeSetupOf(level('high')))
+    ).toBe(true);
+    expect(
+      sameProbeBuild(probeSetupOf(level('high')), probeSetupOf(level('ultra')))
+    ).toBe(false);
     expect(sameProbeBuild(null, null)).toBe(true);
   });
 });

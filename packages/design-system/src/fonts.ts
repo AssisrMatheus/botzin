@@ -63,6 +63,12 @@ export const GAME_FONTS = {
     fontType: 'Impact',
     original: '@botzin/fonts/original/ms-corefonts/Impact.TTF'
   },
+  'lucida-console': {
+    alternative: undefined,
+    family: 'Lucida Console',
+    fontType: 'Lucida Console',
+    original: '@botzin/fonts/original/ms-lucida/lucon.ttf'
+  },
   ozone: {
     alternative: {
       family: 'Doto',

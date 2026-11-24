@@ -23,7 +23,9 @@ const sources = () => {
     );
 
   return walk(root)
-    .filter((file) => /\.(?:ts|tsx)$/u.test(file) && !file.endsWith('.test.ts'))
+    .filter(
+      (file) => /\.(?:ts|tsx)$/u.test(file) && !/\.test\.tsx?$/u.test(file)
+    )
     .map((file) => ({ file, text: readFileSync(file, 'utf8') }));
 };
 

@@ -18,6 +18,7 @@ import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import {
   detailScaleInto,
   FOG_CULL,
+  type GeometryDetail,
   PIXEL_DISTANCE,
   PIXEL_LARGEST_SCALE,
   PIXEL_PER_UNIT,
@@ -246,7 +247,8 @@ export const createMatchStatics = (
   const update = (
     camera: PerspectiveCamera,
     deviceWidth: number,
-    view: Float64Array
+    view: Float64Array,
+    detail?: GeometryDetail
   ) => {
     // The detail height comes through the view's cell: a double passed as an argument would be boxed (P4, T-330).
     detailScaleInto(
@@ -256,6 +258,8 @@ export const createMatchStatics = (
       view[WORLD_DETAIL_HEIGHT] ?? 0,
       camera.fov
     );
+    pixelCells[PIXEL_PER_UNIT] =
+      (pixelCells[PIXEL_PER_UNIT] ?? 0) * (detail?.scale ?? 1);
 
     const eye = camera.position;
 

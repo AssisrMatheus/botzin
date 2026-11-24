@@ -100,6 +100,7 @@ impl StateCopier {
             walls,
             next_entity_id,
             scenario_wind,
+            loop_turn_client,
         } = into;
 
         *schema_version = from.schema_version;
@@ -132,6 +133,7 @@ impl StateCopier {
         copy_vec(items, &from.items, spare_items, copy_item);
         walls.clone_from(&from.walls);
         *next_entity_id = from.next_entity_id;
+        *loop_turn_client = from.loop_turn_client;
         *scenario_wind = from.scenario_wind;
     }
 }
@@ -195,6 +197,7 @@ impl Spare for ProjectileState {
             owner_bot: source.owner_bot,
             position: source.position,
             velocity: source.velocity,
+            launch_position: source.launch_position,
             spawned_at_ms: source.spawned_at_ms,
             pending_inheritance: source.pending_inheritance,
             guided_velocity: source.guided_velocity,
@@ -368,6 +371,8 @@ fn copy_bot(
         velocity,
         yaw,
         pitch,
+        eye_angles,
+        first_person,
         move_locked,
         mounted_weapon,
         inventory,
@@ -404,6 +409,8 @@ fn copy_bot(
     *velocity = from.velocity;
     *yaw = from.yaw;
     *pitch = from.pitch;
+    *eye_angles = from.eye_angles;
+    *first_person = from.first_person;
     *move_locked = from.move_locked;
     copy_option(
         mounted_weapon,
@@ -468,6 +475,7 @@ fn copy_projectile(into: &mut ProjectileState, from: &ProjectileState) {
         owner_bot,
         position,
         velocity,
+        launch_position,
         spawned_at_ms,
         pending_inheritance,
         guided_velocity,
@@ -482,6 +490,7 @@ fn copy_projectile(into: &mut ProjectileState, from: &ProjectileState) {
     *owner_bot = from.owner_bot;
     *position = from.position;
     *velocity = from.velocity;
+    *launch_position = from.launch_position;
     *spawned_at_ms = from.spawned_at_ms;
     *pending_inheritance = from.pending_inheritance;
     *guided_velocity = from.guided_velocity;

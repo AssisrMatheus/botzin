@@ -621,7 +621,7 @@ describe('the cannon triggers read the snapshot', () => {
     triggers.onTick(tickSnapshot([shot(1, [10, 0, 5], [10, 0, 5])]), []);
     triggers.onTick(tickSnapshot([shot(1, [10, 0, 5], [12, 0, 5])]), []);
     triggers.onTick(tickSnapshot([shot(1, [12, 0, 5], [14, 0, 5])]), []);
-    expect(ofKind(calls, 'trail').map((call) => call[4])).toEqual([32, 32, 32]);
+    expect(ofKind(calls, 'trail').map((call) => call[4])).toEqual([32, 32]);
 
     /** The slot `begin` gave an emitter. */
     const slotOf = (name: string) =>
@@ -638,26 +638,24 @@ describe('the cannon triggers read the snapshot', () => {
     ]);
   });
 
-  test('a new projectile emits nothing on its first tick; its second starts the emitters at the launch point and emits the launch segment and the tick', () => {
+  test('the first moving segment begins at the snapshot muzzle and emits exactly once', () => {
     const { calls, triggers } = triggerHarness();
 
     triggers.onTick(tickSnapshot([shot(1, [10, 0, 5], [10, 0, 5])]), []);
     expect(ofKind(calls, 'trail')).toHaveLength(0);
     expect(ofKind(calls, 'emit')).toHaveLength(0);
     triggers.onTick(tickSnapshot([shot(1, [10, 0, 5], [12, 0, 5])]), []);
-    // the launch point is one tick back: `2 * prev - curr`
     expect(ofKind(calls, 'emit').map((call) => call[1])).toEqual([
       PROJECTILE.particleEmitter,
       PROJECTILE.particleWaterEmitter
     ]);
-    expect(ofKind(calls, 'emit')[0]?.[3]).toEqual([8, 0, 5]);
+    expect(ofKind(calls, 'emit')[0]?.[3]).toEqual([10, 0, 5]);
     expect(ofKind(calls, 'emit')[0]?.[6]).toBe(0);
     expect(ofKind(calls, 'trail').map((call) => call[1])).toEqual([
-      TRAIL_MODE.dry,
       TRAIL_MODE.dry
     ]);
     triggers.onTick(tickSnapshot([shot(1, [12, 0, 5], [14, 0, 5])]), []);
-    expect(ofKind(calls, 'trail')).toHaveLength(3);
+    expect(ofKind(calls, 'trail')).toHaveLength(2);
     expect(ofKind(calls, 'emit')).toHaveLength(2);
   });
 

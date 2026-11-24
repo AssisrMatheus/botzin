@@ -3,6 +3,7 @@
 // scene (the match: T-378). Pure: types only.
 
 import type { Versions } from '../engine/versions/versions.ts';
+import type { RosterEntry } from './match/sim/match-setup.ts';
 
 /** What every scene's params carry. */
 // spec: docs/specs/game/engine/scene-management.md#scenes-and-their-params
@@ -76,6 +77,8 @@ export type MatchParams = BaseSceneParams & {
   /** The room to host or join, or null for a local hot-seat match. */
   readonly room: MatchRoomParams | null;
   readonly setup: MatchSetupParams;
+  /** Explicit start mode for a local debug sandbox. Absent on ordinary matches. */
+  readonly type?: 'sandbox';
 };
 
 /** Which networked match the page asks for. */
@@ -90,6 +93,8 @@ export type MatchRoomParams = {
   readonly host: boolean;
   /** `?relay=`: a relay URL that replaces the build's transport choice, or null. */
   readonly relay: null | string;
+  /** Stable client id assigned by the two-seat classic directory. */
+  readonly slot?: 0 | 1;
 };
 
 /** The lobby's choices for a match: what every peer must start from, so the state hash covers them. */
@@ -101,10 +106,16 @@ export type MatchSetupParams = {
   readonly difficulty: 'advanced' | 'g2' | 'novice' | 'pro';
   /** The item keys every bot is given, in equip order. */
   readonly items: readonly string[];
+  /** Ordered client kits from a classic room, each with the room nickname it plays under. */
+  readonly roster?: readonly RosterEntry[];
   /** A dev scenario: compact JSON or the name of a file under `apps/game/scenarios/`; null plays the ported start. */
   readonly scenario: null | string;
   /** The match seed, agreed before tick 0: any `u32` pair. */
   readonly seed: readonly [number, number];
+  /** Original host turn clock selection in milliseconds. */
+  readonly turnTimeMs?: number;
+  /** Original host wind switch. */
+  readonly windEnabled?: boolean;
 };
 
 /** A scene's registry key. */

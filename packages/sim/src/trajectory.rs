@@ -40,8 +40,8 @@ use botzin_game_schema::state::{Life, MatchState};
 use crate::access::{bot, client, turn_client_id};
 use crate::ballistics::{MissionBounds, ProjectileState, TickEnvironment, ballistic_tick};
 use crate::flight::{
-    DRAG, GRAVITY_REDUCTION, GRAVITY_SCALE, ProjectileWorld, START_BACK, aim_vector,
-    mission_bounds, mounted_muzzle_point, wind_vector,
+    DRAG, GRAVITY_REDUCTION, GRAVITY_SCALE, ProjectileWorld, START_BACK, mission_bounds,
+    wind_vector,
 };
 use crate::world::WorldQuery;
 
@@ -98,7 +98,7 @@ struct Launch {
 }
 
 /// Steps 1 to 3: `None` when the routine draws nothing.
-fn launch(content: &ContentPack, state: &MatchState) -> Option<Launch> {
+fn launch(content: &ContentPack, state: &MatchState, world: &dyn WorldQuery) -> Option<Launch> {
     let shooter = turn_client_id(state)
         .and_then(|id| client(state, id))
         .and_then(|owner| owner.player)
@@ -114,8 +114,16 @@ fn launch(content: &ContentPack, state: &MatchState) -> Option<Launch> {
         return None;
     }
     let tick_ms = content.ruleset.tick_ms.max(1);
-    let point = mounted_muzzle_point(shooter, &weapon.image, &shooter.action_playback);
-    let front = aim_vector(shooter.yaw, shooter.pitch);
+    let shot = crate::muzzle_aim::sample(
+        content,
+        state,
+        world,
+        shooter,
+        &weapon.image,
+        &shooter.action_playback,
+    );
+    let point = shot.point;
+    let front = shot.vector;
     let speed = def.muzzle_velocity * power;
 
     Some(Launch {
@@ -177,7 +185,7 @@ pub fn trace_path_end(
 ) -> usize {
     out.clear();
     *end = [0.0; END_FLOATS];
-    let Some(shot) = launch(content, state) else {
+    let Some(shot) = launch(content, state, world) else {
         return 0;
     };
     let map = content.maps.get(&state.map_id);

@@ -30,6 +30,9 @@ pub const MAX_CLIENTS: usize = 256;
 /// Placeholder for fields that were not seen, replaced before any value is read.
 static NIL: Value = Value::Plain(Wire::Nil);
 
+/// Missing optional button fields decode as released.
+static FALSE: Value = Value::Plain(Wire::Boolean(false));
+
 /// Why a `TickInputs` message could not be encoded or decoded.
 #[derive(Debug, thiserror::Error)]
 pub enum InputCodecError {
@@ -128,7 +131,7 @@ fn client_to_value(input: &ClientInput) -> Result<Value, InputCodecError> {
         .equip_slot
         .map_or(Value::Plain(Wire::Nil), |slot| uint(u64::from(slot)));
 
-    Ok(Value::Object(vec![
+    let mut entries = vec![
         (key("clientId"), uint(u64::from(input.client_id))),
         (
             key("axes"),
@@ -143,7 +146,16 @@ fn client_to_value(input: &ClientInput) -> Result<Value, InputCodecError> {
         (key("fire"), Value::Plain(Wire::Boolean(input.fire))),
         (key("jump"), Value::Plain(Wire::Boolean(input.jump))),
         (key("equipSlot"), equip),
-    ]))
+    ];
+    for (name, held) in [
+        ("firstPerson", input.first_person),
+        ("freeLook", input.free_look),
+    ] {
+        if held {
+            entries.push((key(name), Value::Plain(Wire::Boolean(true))));
+        }
+    }
+    Ok(Value::Object(entries))
 }
 
 /// Matches an object's entries against the exact field list `names`, in any order.
@@ -151,11 +163,15 @@ fn fields<'a, const N: usize>(
     owner: &'static str,
     value: &'a Value,
     names: [&'static str; N],
+    required: usize,
 ) -> Result<[&'a Value; N], InputCodecError> {
     let Value::Object(entries) = value else {
         return Err(InputCodecError::Field(owner));
     };
     let mut found = [&NIL; N];
+    for field in found.iter_mut().skip(required) {
+        *field = &FALSE;
+    }
     let mut seen = [false; N];
 
     for (entry_key, entry_value) in entries {
@@ -176,7 +192,7 @@ fn fields<'a, const N: usize>(
         *flag = true;
         *slot = entry_value;
     }
-    if seen.contains(&false) {
+    if seen.iter().take(required).any(|seen| !seen) {
         return Err(InputCodecError::Field(owner));
     }
 
@@ -227,7 +243,7 @@ fn bool_of(name: &'static str, value: &Value) -> Result<bool, InputCodecError> {
 
 /// The decoded root map as `TickInputs`.
 fn root_from_value(root: &Value) -> Result<TickInputs, InputCodecError> {
-    let [tick, inputs] = fields("tickInputs", root, ["tick", "inputs"])?;
+    let [tick, inputs] = fields("tickInputs", root, ["tick", "inputs"], 2)?;
     let Value::Array(clients) = inputs else {
         return Err(InputCodecError::Field("inputs"));
     };
@@ -247,7 +263,17 @@ fn root_from_value(root: &Value) -> Result<TickInputs, InputCodecError> {
 
 /// One decoded wire object as a `ClientInput`.
 fn client_from_value(value: &Value) -> Result<ClientInput, InputCodecError> {
-    let [client_id, axes, yaw, pitch, fire, jump, equip] = fields(
+    let [
+        client_id,
+        axes,
+        yaw,
+        pitch,
+        fire,
+        jump,
+        equip,
+        first_person,
+        free_look,
+    ] = fields(
         "clientInput",
         value,
         [
@@ -258,7 +284,10 @@ fn client_from_value(value: &Value) -> Result<ClientInput, InputCodecError> {
             "fire",
             "jump",
             "equipSlot",
+            "firstPerson",
+            "freeLook",
         ],
+        7,
     )?;
     let Value::Array(axes) = axes else {
         return Err(InputCodecError::Field("axes"));
@@ -282,6 +311,8 @@ fn client_from_value(value: &Value) -> Result<ClientInput, InputCodecError> {
         pitch: float_of("pitch", pitch)?,
         fire: bool_of("fire", fire)?,
         jump: bool_of("jump", jump)?,
+        first_person: bool_of("firstPerson", first_person)?,
+        free_look: bool_of("freeLook", free_look)?,
         equip_slot,
     })
 }

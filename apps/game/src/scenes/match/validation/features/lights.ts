@@ -32,10 +32,19 @@ import {
 import type { FeatureDefinition } from './registry.ts';
 
 import { bloomParams } from '../../../../render-kit/stack/features/bloom-params.ts';
-import { EMISSIVE_DECISIONS, itemLightOf } from '../../../../render-kit/stack/features/emissive/emissive-decisions.ts';
-import { emissiveTuning, markSelfLit } from '../../../../render-kit/stack/features/emissive/emissive-output.ts';
+import {
+  EMISSIVE_DECISIONS,
+  itemLightOf
+} from '../../../../render-kit/stack/features/emissive/emissive-decisions.ts';
+import {
+  emissiveTuning,
+  markSelfLit
+} from '../../../../render-kit/stack/features/emissive/emissive-output.ts';
 import { localLightTuning } from '../../../../render-kit/stack/features/local-lights/params.ts';
-import { distanceAttenuation, type StaticEmitter } from '../../../../render-kit/stack/features/local-lights/pool.ts';
+import {
+  distanceAttenuation,
+  type StaticEmitter
+} from '../../../../render-kit/stack/features/local-lights/pool.ts';
 
 /** The scene's own levers: what the match would trigger. */
 // spec: docs/modern-rendering/lighting-shadows.md#local-lights-as-built-t-463
@@ -104,7 +113,8 @@ const toScene = (x: number, y: number, z: number) => [x, z, -y] as const;
 const lightOf = (id: string) => {
   const light = EMISSIVE_DECISIONS[id]?.light;
 
-  if (light === undefined) throw new Error(`emissive-decisions.json has no light for ${id}`);
+  if (light === undefined)
+    throw new Error(`emissive-decisions.json has no light for ${id}`);
 
   return light;
 };
@@ -118,10 +128,16 @@ const rgb = (value: unknown): [number, number, number] => {
 
 /** The mean linear colour of the texels over the mask, read from the decoded image (derived, never painted). */
 const glowColourOf = (map: Texture): [number, number, number] => {
-  const image = map.image as CanvasImageSource & { height: number; width: number };
+  const image = map.image as CanvasImageSource & {
+    height: number;
+    width: number;
+  };
   const canvas = new OffscreenCanvas(image.width, image.height);
   // A CPU-backed canvas: the accelerated one read back zeros on the real-GPU flags (measured, T-463).
-  const context = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
+  const context = canvas.getContext('2d', {
+    colorSpace: 'srgb',
+    willReadFrequently: true
+  });
 
   if (context === null) return [1, 0.4, 0.1];
 
@@ -150,7 +166,14 @@ const glowColourOf = (map: Texture): [number, number, number] => {
   }
 
   glowDiagnostics.texels = count;
-  glowDiagnostics.size = [String(image.width), String(image.height), image.constructor.name, String(data[0]), String(data[1]), String(data.length)].join(' ');
+  glowDiagnostics.size = [
+    String(image.width),
+    String(image.height),
+    image.constructor.name,
+    String(data[0]),
+    String(data[1]),
+    String(data.length)
+  ].join(' ');
 
   return count === 0
     ? [0, 0, 0]
@@ -161,7 +184,14 @@ const glowColourOf = (map: Texture): [number, number, number] => {
 const glowDiagnostics = { size: '', texels: 0 };
 
 /** Reads a byte channel at a fractional pixel of a top-row-first readback. */
-const byteAt = (pixels: Uint8Array, width: number, height: number, x: number, y: number, channel: number) => {
+const byteAt = (
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  channel: number
+) => {
   const px = Math.min(width - 1, Math.max(0, Math.round(x)));
   const py = Math.min(height - 1, Math.max(0, Math.round(y)));
 
@@ -180,22 +210,37 @@ export const feature: FeatureDefinition = {
 
     stack.lighting.setSunLight({
       ...mission,
-      ambient: [mission.ambient[0] * NIGHT, mission.ambient[1] * NIGHT, mission.ambient[2] * NIGHT],
-      color: [mission.color[0] * NIGHT, mission.color[1] * NIGHT, mission.color[2] * NIGHT]
+      ambient: [
+        mission.ambient[0] * NIGHT,
+        mission.ambient[1] * NIGHT,
+        mission.ambient[2] * NIGHT
+      ],
+      color: [
+        mission.color[0] * NIGHT,
+        mission.color[1] * NIGHT,
+        mission.color[2] * NIGHT
+      ]
     });
     disposer.add(() => {
       stack.lighting.setSunLight(mission);
     });
 
-    const lavaMap = await new TextureLoader().loadAsync('/__dev/data/textures/lavapool.webp');
+    const lavaMap = await new TextureLoader().loadAsync(
+      '/__dev/data/textures/lavapool.webp'
+    );
 
     lavaMap.colorSpace = SRGBColorSpace;
 
     const grey = new MeshLambertNodeMaterial({ color: 0x8c8c8c });
     const stone = new MeshLambertNodeMaterial({ color: 0xb0a890 });
     const lava = new MeshBasicNodeMaterial();
-    const smoke = new MeshBasicNodeMaterial({ color: 0x606060, side: DoubleSide });
-    const lavaGain = uniform(emissiveTuning.lavaGain).onFrameUpdate(() => emissiveTuning.lavaGain);
+    const smoke = new MeshBasicNodeMaterial({
+      color: 0x606060,
+      side: DoubleSide
+    });
+    const lavaGain = uniform(emissiveTuning.lavaGain).onFrameUpdate(
+      () => emissiveTuning.lavaGain
+    );
 
     lava.colorNode = texture(lavaMap);
     // The lava surface is self-lit (`liquid:Lava` decision): its own colour times the lava gain and `emissive.gain`.
@@ -282,7 +327,9 @@ export const feature: FeatureDefinition = {
       const r1 = Number(explosion.endRadius);
 
       return {
-        colour: [0, 1, 2].map((c) => (start[c] ?? 0) + ((end[c] ?? 0) - (start[c] ?? 0)) * phase) as [number, number, number],
+        colour: [0, 1, 2].map(
+          (c) => (start[c] ?? 0) + ((end[c] ?? 0) - (start[c] ?? 0)) * phase
+        ) as [number, number, number],
         radius: r0 + (r1 - r0) * phase
       };
     };
@@ -291,12 +338,24 @@ export const feature: FeatureDefinition = {
     const submit = () => {
       if (!sink.active) return;
 
-      const phase = state.explode ? (seconds * 1000) % EXPLOSION_MS / EXPLOSION_MS : state.explosionPhase;
+      const phase = state.explode
+        ? ((seconds * 1000) % EXPLOSION_MS) / EXPLOSION_MS
+        : state.explosionPhase;
 
       if (phase >= 0) {
         const { colour, radius } = explosionAt(phase);
 
-        sink.submit('explosion', probeAt[0], probeAt[1], probeAt[2], radius, colour[0], colour[1], colour[2], 1);
+        sink.submit(
+          'explosion',
+          probeAt[0],
+          probeAt[1],
+          probeAt[2],
+          radius,
+          colour[0],
+          colour[1],
+          colour[2],
+          1
+        );
       }
 
       if (probeOnly) return;
@@ -309,14 +368,34 @@ export const feature: FeatureDefinition = {
       );
       const p = rgb(projectile.colour);
 
-      sink.submit('projectile', px, py, pz, Number(projectile.radius), p[0], p[1], p[2], 1);
+      sink.submit(
+        'projectile',
+        px,
+        py,
+        pz,
+        Number(projectile.radius),
+        p[0],
+        p[1],
+        p[2],
+        1
+      );
 
       if (itemLight !== undefined) {
         const [ix, iy, iz] = toScene(ITEM.x, ITEM.y, ITEM.height);
         // Stock `Item::registerLights`: the pulse over `lightTime` (`pool.ts` `pulsingLightIntensity`).
-        const wave = 0.5 + 0.5 * Math.sin((Math.PI * seconds * 1000) / itemLight.lightTimeMs);
+        const wave =
+          0.5 +
+          0.5 * Math.sin((Math.PI * seconds * 1000) / itemLight.lightTimeMs);
 
-        sink.submit('item', ix, iy, iz, itemLight.radius, ...itemLight.colour, 0.15 + wave * 0.85);
+        sink.submit(
+          'item',
+          ix,
+          iy,
+          iz,
+          itemLight.radius,
+          ...itemLight.colour,
+          0.15 + wave * 0.85
+        );
       }
     };
 
@@ -355,7 +434,13 @@ export const feature: FeatureDefinition = {
         mesh.removeFromParent();
       }
 
-      for (const geometry of [planeGeometry, boxGeometry, columnGeometry, sphereGeometry, itemGeometry]) {
+      for (const geometry of [
+        planeGeometry,
+        boxGeometry,
+        columnGeometry,
+        sphereGeometry,
+        itemGeometry
+      ]) {
         geometry.dispose();
       }
 
@@ -364,10 +449,19 @@ export const feature: FeatureDefinition = {
     });
 
     /** Projects a Torque point to pixels of a `width` x `height` readback (top row first). */
-    const project = (x: number, y: number, z: number, width: number, height: number) => {
+    const project = (
+      x: number,
+      y: number,
+      z: number,
+      width: number,
+      height: number
+    ) => {
       const point = new Vector3(...toScene(x, y, z)).project(camera);
 
-      return [((point.x + 1) / 2) * width, ((1 - point.y) / 2) * height] as const;
+      return [
+        ((point.x + 1) / 2) * width,
+        ((1 - point.y) / 2) * height
+      ] as const;
     };
 
     /** Reads a frame of the current view with only the probe light, or with all of them. */
@@ -393,10 +487,16 @@ export const feature: FeatureDefinition = {
 
         const width = CHECK_WIDTH;
         const height = Math.round(width / camera.aspect);
-        const { colour, radius } = explosionAt(Math.max(0, state.explosionPhase));
+        const { colour, radius } = explosionAt(
+          Math.max(0, state.explosionPhase)
+        );
         // Ground probes on a ray from the probe light's foot: 0.5 m to 90 % of the radius.
         const distances = [0.5, 1, 1.5, 2, 3, 4, 0.9 * radius];
-        const probes = distances.map((s) => ({ s, x: PROBE.x + s, y: PROBE.y }));
+        const probes = distances.map((s) => ({
+          s,
+          x: PROBE.x + s,
+          y: PROBE.y
+        }));
         const peak = Math.max(...colour) * localLightTuning.gain;
         const verdict: Record<string, unknown> = { mode: params.mode };
         let pass = true;
@@ -417,18 +517,29 @@ export const feature: FeatureDefinition = {
             const d = Math.hypot(s, PROBE.height);
             const lambert = PROBE.height / d;
             const expected = [0, 1, 2].map(
-              (c) => (colour[c] ?? 0) * localLightTuning.gain * lambert * distanceAttenuation(d, radius, localLightTuning.decay)
+              (c) =>
+                (colour[c] ?? 0) *
+                localLightTuning.gain *
+                lambert *
+                distanceAttenuation(d, radius, localLightTuning.decay)
             );
             const [px, py] = project(x, y, 0, width, height);
-            const measured = [0, 1, 2].map((c) => (byteAt(pixels, width, height, px, py, c) / 255) * stretch);
-            const error = Math.max(...expected.map((value, c) => Math.abs(value - (measured[c] ?? 0))));
+            const measured = [0, 1, 2].map(
+              (c) => (byteAt(pixels, width, height, px, py, c) / 255) * stretch
+            );
+            const error = Math.max(
+              ...expected.map((value, c) =>
+                Math.abs(value - (measured[c] ?? 0))
+              )
+            );
 
             return { distance: s, error, expected, measured };
           });
           // Tolerance: two 8-bit steps of the stretched view plus 3 % of the expected value (half-float, the buffer's
           // half resolution against a 1 m texel of the falloff near the light).
           const failures = rows.filter(
-            (row) => row.error > (2 / 255) * stretch + 0.03 * Math.max(...row.expected)
+            (row) =>
+              row.error > (2 / 255) * stretch + 0.03 * Math.max(...row.expected)
           );
 
           verdict.falloff = { failures: failures.length, rows, stretch };
@@ -436,9 +547,13 @@ export const feature: FeatureDefinition = {
 
           // (2) Pool and buffer agree on the final frame at the same probes (the check switches the path, then back).
           const buffered = await read(true, width, height);
-          const switched = stack.pipeline.setLocalLights({ maxLocal: params.maxLocal, mode: 'pool' });
+          const switched = stack.pipeline.setLocalLights({
+            maxLocal: params.maxLocal,
+            mode: 'pool'
+          });
 
-          if (switched !== undefined) return { error: switched.message, pass: false };
+          if (switched !== undefined)
+            return { error: switched.message, pass: false };
 
           await read(true, width, height);
 
@@ -449,13 +564,20 @@ export const feature: FeatureDefinition = {
           const agreement = probes.map(({ s, x, y }) => {
             const [px, py] = project(x, y, 0, width, height);
             const diff = Math.max(
-              ...[0, 1, 2].map(
-                (c) =>
-                  Math.abs(byteAt(buffered, width, height, px, py, c) - byteAt(pooled, width, height, px, py, c))
+              ...[0, 1, 2].map((c) =>
+                Math.abs(
+                  byteAt(buffered, width, height, px, py, c) -
+                    byteAt(pooled, width, height, px, py, c)
+                )
               )
             );
 
-            return { buffer: byteAt(buffered, width, height, px, py, 0), diff, distance: s, pool: byteAt(pooled, width, height, px, py, 0) };
+            return {
+              buffer: byteAt(buffered, width, height, px, py, 0),
+              diff,
+              distance: s,
+              pool: byteAt(pooled, width, height, px, py, 0)
+            };
           });
           const worst = Math.max(...agreement.map((row) => row.diff));
 
@@ -486,9 +608,15 @@ export const feature: FeatureDefinition = {
           /** The emission's luminance at a Torque point of the check frame. */
           const luminance = (x: number, y: number, z: number) => {
             const [px, py] = project(x, y, z, width, height);
-            const value = [0, 1, 2].map((c) => (byteAt(pixels, width, height, px, py, c) / 255) * stretch);
+            const value = [0, 1, 2].map(
+              (c) => (byteAt(pixels, width, height, px, py, c) / 255) * stretch
+            );
 
-            return 0.2126 * (value[0] ?? 0) + 0.7152 * (value[1] ?? 0) + 0.0722 * (value[2] ?? 0);
+            return (
+              0.2126 * (value[0] ?? 0) +
+              0.7152 * (value[1] ?? 0) +
+              0.0722 * (value[2] ?? 0)
+            );
           };
           // Five points inside the patch (its centre and four inner corners), the smoke's centre, and bare ground.
           const lavaPoints = [
@@ -497,20 +625,38 @@ export const feature: FeatureDefinition = {
             [0.3, -0.3],
             [-0.3, 0.3],
             [0.3, 0.3]
-          ].map(([u = 0, v = 0]) => luminance(LAVA.x + u * LAVA.side, LAVA.y + v * LAVA.side, 0.02));
-          const lavaMean = lavaPoints.reduce((sum, value) => sum + value, 0) / lavaPoints.length;
+          ].map(([u = 0, v = 0]) =>
+            luminance(LAVA.x + u * LAVA.side, LAVA.y + v * LAVA.side, 0.02)
+          );
+          const lavaMean =
+            lavaPoints.reduce((sum, value) => sum + value, 0) /
+            lavaPoints.length;
           const smokeValue = luminance(SMOKE.x, SMOKE.y, SMOKE.z);
           const groundValue = luminance(-4, -6, 0);
-          const ok = lavaMean > floor && smokeValue < floor && groundValue < floor;
+          const ok =
+            lavaMean > floor && smokeValue < floor && groundValue < floor;
 
-          verdict.emissive = { floor, ground: groundValue, lava: lavaPoints, lavaMean, ok, smoke: smokeValue };
+          verdict.emissive = {
+            floor,
+            ground: groundValue,
+            lava: lavaPoints,
+            lavaMean,
+            ok,
+            smoke: smokeValue
+          };
           pass &&= ok;
           camera.position.copy(eye);
           camera.quaternion.copy(quaternion);
           camera.updateMatrixWorld();
         }
 
-        return { ...verdict, glowDiagnostics, lavaGlow: glow, lights: lights.describe() ?? null, pass };
+        return {
+          ...verdict,
+          glowDiagnostics,
+          lavaGlow: glow,
+          lights: lights.describe() ?? null,
+          pass
+        };
       },
       /** The feature read-outs: the built lights and the emitters. */
       describe: () => ({
@@ -519,9 +665,15 @@ export const feature: FeatureDefinition = {
         statics: statics.length
       }),
       poses: {
-        lava: { eye: [LAVA.x - 2, LAVA.y - 12, 6], target: [LAVA.x + 1, LAVA.y, 0.5] },
+        lava: {
+          eye: [LAVA.x - 2, LAVA.y - 12, 6],
+          target: [LAVA.x + 1, LAVA.y, 0.5]
+        },
         overview: OVERVIEW,
-        probe: { eye: [PROBE.x, PROBE.y - 9, 7], target: [PROBE.x + 2, PROBE.y, 0] }
+        probe: {
+          eye: [PROBE.x, PROBE.y - 9, 7],
+          target: [PROBE.x + 2, PROBE.y, 0]
+        }
       },
       /** Submits the frame's lights at the scene clock. */
       update: (next: number) => {

@@ -23,4 +23,6 @@ pub use session::{Env, NetSession, NetStats, Stall, StepOutcome};
 #[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
+mod sandbox_tests;
+#[cfg(test)]
 mod tests;

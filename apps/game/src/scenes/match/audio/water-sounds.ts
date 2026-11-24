@@ -29,7 +29,8 @@ import type { PROFILES } from '../data/audio-table.ts';
 import type { Vector } from '../explosion-director.ts';
 import type { Foot } from './footsteps.ts';
 
-import { BOT_HEIGHT, splashesInto, TICK_SECONDS } from '../player-water.ts';
+import { playerDefinitions } from '../data/bot-presentation.ts';
+import { splashesInto, TICK_SECONDS } from '../player-water.ts';
 
 /** The two underwater loops of `updateWaterSounds`. */
 export type LoopSlot = 'moveBubbles' | 'waterBreath';
@@ -97,22 +98,30 @@ export const DEFAULT_SHAPE_SOUNDS = {
   waterBreath: null
 } as const satisfies PlayerSoundSlots;
 
+/** DefaultG2Shape assigns all foot materials and depths the same sound (player.cs:829-839). */
+export const G2_SHAPE_SOUNDS = {
+  ...DEFAULT_SHAPE_SOUNDS,
+  cite: 'script:base/server/player.cs:829-839',
+  footHard: 'FootSoundDefault_G2',
+  footShallow: 'FootSoundDefault_G2',
+  footUnderwater: 'FootSoundDefault_G2',
+  footWading: 'FootSoundDefault_G2'
+} as const satisfies PlayerSoundSlots;
+
 /**
  * The bot datablocks that inherit `DefaultShape`'s sounds unchanged (`script:base/server/player.cs:755-790`). The G2
  * shapes (`DefaultG2Shape`, `:829-839`) set every foot slot to `FootSoundDefault_G2` (`footfall_g2.ogg`,
- * `AudioClosest3d`, `:126-130`); no G2 bot is in the content and its sound is not produced, so they are not listed.
+ * `AudioClosest3d`, `:126-130`).
  */
-export const SHAPE_SOUNDS: Readonly<Record<string, PlayerSoundSlots>> = {
-  Bot01Shape: DEFAULT_SHAPE_SOUNDS,
-  Bot02Shape: DEFAULT_SHAPE_SOUNDS,
-  Bot04Shape: DEFAULT_SHAPE_SOUNDS,
-  Bot05Shape: DEFAULT_SHAPE_SOUNDS,
-  Bot06Shape: DEFAULT_SHAPE_SOUNDS,
-  Bot07Shape: DEFAULT_SHAPE_SOUNDS,
-  Bot10Shape: DEFAULT_SHAPE_SOUNDS,
-  Bot11Shape: DEFAULT_SHAPE_SOUNDS,
-  Bot12Shape: DEFAULT_SHAPE_SOUNDS
-};
+export const playerSoundSlots = (
+  content: unknown
+): Readonly<Record<string, PlayerSoundSlots>> =>
+  Object.fromEntries(
+    Object.entries(playerDefinitions(content)).map(([id, def]) => [
+      id,
+      def.generation === 2 ? G2_SHAPE_SOUNDS : DEFAULT_SHAPE_SOUNDS
+    ])
+  );
 
 /** The rule constants of the engine (not datablock fields). */
 export const WATER_SOUND_RULES = {
@@ -229,10 +238,12 @@ type BotWaterSounds = {
 
 /** The water sound rules for every bot, one call per tick. */
 export const createWaterSounds = ({
-  shapeSounds = SHAPE_SOUNDS,
+  heights,
+  shapeSounds = {},
   water
 }: {
   /** The datablocks' slots, by `defId`; the original's by default. */
+  readonly heights: Readonly<Record<string, number>>;
   readonly shapeSounds?: Readonly<Record<string, PlayerSoundSlots>>;
   /** The mission's water block, or `null` for none. */
   readonly water: null | WaterVolume;
@@ -311,7 +322,7 @@ export const createWaterSounds = ({
       state.coveredAt[1] !== current[1] ||
       state.coveredAt[2] !== current[2]
     ) {
-      coverageInto(coverageCell, water, current, BOT_HEIGHT[bot.defId] ?? 0);
+      coverageInto(coverageCell, water, current, heights[bot.defId] ?? 0);
       state.coveredValue = coverageCell[0] ?? 0;
       state.coveredAt[0] = current[0];
       state.coveredAt[1] = current[1];

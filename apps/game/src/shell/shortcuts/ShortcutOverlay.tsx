@@ -10,9 +10,17 @@ import {
   getHotkeyRegistrationViews,
   isHotkeyHintVisible
 } from '@tanstack/hotkeys/adapter';
-import { createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
+import {
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+  useContext
+} from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { ClassicMatchContext } from '../classic-menu/match-context.ts';
 import { type CommandId } from './app-hotkeys.ts';
 import { shortcutStore, useHotkey } from './bindings.ts';
 import { HotkeysProvider } from './HotkeysProvider.tsx';
@@ -108,14 +116,9 @@ const useHotkeyRecorder = (
   return recorder;
 };
 
-/** Exclusive keyboard editor opened from F1 or the match menu. */
-const ShortcutDialog = (props: {
-  readonly close: () => void;
-  readonly menu: boolean;
-}) => {
-  let dialog: HTMLDialogElement | undefined;
+/** Editable bindings shared by the match dialog and the classic keys panel. */
+export const ShortcutEditor = () => {
   const list = useAppHotkeyList();
-  const [settings, setSettings] = createSignal(false);
   const [editing, setEditing] = createSignal<CommandId>('F1');
   const [status, setStatus] = createSignal('');
   const recorder = useHotkeyRecorder(
@@ -123,6 +126,55 @@ const ShortcutDialog = (props: {
     () => setStatus(m.port_shortcut_conflict()),
     () => setStatus('')
   );
+  return (
+    <>
+      <p role="status">{status()}</p>
+      <For each={list()} keyed={false}>
+        {(row) => {
+          /** Reads the effective command for this row. */
+          const command = () => row().appHotkey;
+          /** Reads the stable command id. */
+          const id = () => command().id;
+          return (
+            <div class="flex items-center justify-between gap-2">
+              <span>{commandLabel(command())}</span>
+              <button
+                type="button"
+                aria-label={commandLabel(command())}
+                onClick={() => {
+                  recorder.stop();
+                  setEditing(id());
+                  setStatus(m.port_shortcut_record());
+                  recorder.start();
+                }}
+              >
+                {bindingLabel(command())}
+              </button>
+              <Show when={row().isCustom}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    shortcutStore.resetCustomHotkey(id());
+                  }}
+                >
+                  {m.port_shortcut_reset()}
+                </button>
+              </Show>
+            </div>
+          );
+        }}
+      </For>
+    </>
+  );
+};
+
+/** Exclusive keyboard editor opened from F1 or the match menu. */
+const ShortcutDialog = (props: {
+  readonly close: () => void;
+  readonly menu: boolean;
+}) => {
+  let dialog: HTMLDialogElement | undefined;
+  const [settings, setSettings] = createSignal(false);
   onSettled(() => {
     const manager = getHotkeyManager();
     if (document.pointerLockElement) document.exitPointerLock();
@@ -199,43 +251,8 @@ const ShortcutDialog = (props: {
           {m.MsgGameHelpOptions()}
         </button>
       </Show>
-      <p role="status">{status()}</p>
       <Show when={!props.menu || settings()}>
-        <For each={list()} keyed={false}>
-          {(row) => {
-            /** Reads the effective command for this row. */
-            const command = () => row().appHotkey;
-            /** Reads the stable command id. */
-            const id = () => command().id;
-            return (
-              <div class="flex items-center justify-between gap-2">
-                <span>{commandLabel(command())}</span>
-                <button
-                  type="button"
-                  aria-label={commandLabel(command())}
-                  onClick={() => {
-                    recorder.stop();
-                    setEditing(id());
-                    setStatus(m.port_shortcut_record());
-                    recorder.start();
-                  }}
-                >
-                  {bindingLabel(command())}
-                </button>
-                <Show when={row().isCustom}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      shortcutStore.resetCustomHotkey(id());
-                    }}
-                  >
-                    {m.port_shortcut_reset()}
-                  </button>
-                </Show>
-              </div>
-            );
-          }}
-        </For>
+        <ShortcutEditor />
       </Show>
     </dialog>
   );
@@ -245,9 +262,15 @@ const ShortcutDialog = (props: {
 export const ShortcutOverlay = () => {
   const [panel, setPanel] = createSignal<'help' | 'menu' | null>(null);
   const hint = useHotkeyHint();
+  const owner = useContext(ClassicMatchContext);
   onSettled(() => {
     const help = useHotkey('F1', () => setPanel('help'), window);
-    const menu = useHotkey('Escape', () => setPanel('menu'), window, 'keyup');
+    const menu = useHotkey(
+      'Escape',
+      owner?.escape ?? (() => setPanel('menu')),
+      window,
+      'keyup'
+    );
     return () => {
       help();
       menu();

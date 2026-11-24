@@ -6,11 +6,17 @@
 //! `ArrayBuffer`, so the input encoding stays in one place and the shell never looks inside either layer.
 //!
 //! ```text
-//! { seq, sent, echo: { sent, hold } | nil, delay, rise, fall, ack, hashes: [[tick, hash] ...], frames: [bytes ...] }
+//! { seq, sent, echo: { sent, hold } | nil, delay, rise, fall, ack, hashes: [[tick, hash] ...], frames: [bytes ...],
+//!   cmds?: [[tick, bytes] ...] }
 //! ```
+//!
+//! `cmds` exists only in a sandbox match, and only when the message carries a command: each entry is a
+//! `DebugCommand` stamped on one of the message's frame ticks, encoded as its own `MessagePack` map and carried as an
+//! `ArrayBuffer`. Every command of a carried tick travels with that tick's frame, so the receiver holds a tick's
+//! commands exactly when it holds its input.
 
 use botzin_codec_rs::{Value, decode, encode};
-use botzin_game_schema::input::TickInputs;
+use botzin_game_schema::input::{DebugCommand, TickInputs};
 use botzin_input_codec::{decode_tick_inputs, encode_tick_inputs};
 use rmpv::Value as Wire;
 
@@ -20,6 +26,11 @@ use super::error::NetError;
 pub const MAX_FRAMES: usize = 100;
 /// The most checkpoint hashes one message may carry.
 pub const MAX_HASHES: usize = 8;
+
+/// The most sandbox commands one message may carry.
+pub const MAX_COMMANDS: usize = 32;
+/// The most bytes one encoded sandbox command may take.
+pub const MAX_COMMAND_BYTES: usize = 512;
 
 /// Placeholder for fields that were not seen, replaced before any value is read.
 static NIL: Value = Value::Plain(Wire::Nil);
@@ -54,6 +65,9 @@ pub struct NetMessage {
     pub hashes: Vec<(u32, u64)>,
     /// The sender's own inputs, one `TickInputs` per tick, oldest first.
     pub frames: Vec<TickInputs>,
+    /// The sender's sandbox commands `(tick, command)`, ascending by tick, each on a tick of [`Self::frames`]. Empty
+    /// outside a sandbox match, and then absent from the bytes.
+    pub commands: Vec<(u32, DebugCommand)>,
 }
 
 /// An unsigned integer value.
@@ -72,8 +86,11 @@ fn key(name: &str) -> Value {
 ///
 /// [`NetError::Message`] when an input frame cannot be encoded or the message carries too many frames.
 pub fn encode_message(message: &NetMessage) -> Result<Vec<u8>, NetError> {
-    if message.frames.len() > MAX_FRAMES || message.hashes.len() > MAX_HASHES {
-        return Err(NetError::Message("too many frames or hashes"));
+    if message.frames.len() > MAX_FRAMES
+        || message.hashes.len() > MAX_HASHES
+        || message.commands.len() > MAX_COMMANDS
+    {
+        return Err(NetError::Message("too many frames, hashes or commands"));
     }
     let frames = message
         .frames
@@ -95,7 +112,7 @@ pub fn encode_message(message: &NetMessage) -> Result<Vec<u8>, NetError> {
         .iter()
         .map(|(tick, hash)| Value::Array(vec![uint(u64::from(*tick)), uint(*hash)]))
         .collect();
-    let root = Value::Object(vec![
+    let mut root = vec![
         (key("seq"), uint(u64::from(message.seq))),
         (key("sent"), uint(u64::from(message.sent))),
         (key("echo"), echo),
@@ -105,15 +122,39 @@ pub fn encode_message(message: &NetMessage) -> Result<Vec<u8>, NetError> {
         (key("ack"), uint(u64::from(message.ack))),
         (key("hashes"), Value::Array(hashes)),
         (key("frames"), Value::Array(frames)),
-    ]);
+    ];
 
-    encode(&root).map_err(|_| NetError::Message("message does not encode"))
+    if !message.commands.is_empty() {
+        let commands = message
+            .commands
+            .iter()
+            .map(|(tick, command)| {
+                Ok(Value::Array(vec![
+                    uint(u64::from(*tick)),
+                    Value::ArrayBuffer(encode_command(command)?),
+                ]))
+            })
+            .collect::<Result<Vec<_>, NetError>>()?;
+
+        root.push((key("cmds"), Value::Array(commands)));
+    }
+
+    encode(&Value::Object(root)).map_err(|_| NetError::Message("message does not encode"))
 }
 
 /// Matches an object's entries against the exact field list `names`, in any order.
 fn fields<'a, const N: usize>(
     value: &'a Value,
     names: [&'static str; N],
+) -> Result<[&'a Value; N], NetError> {
+    fields_with(value, names, [false; N])
+}
+
+/// Like [`fields`], except that a field whose `optional` flag is set may be missing; it then reads as nil.
+fn fields_with<'a, const N: usize>(
+    value: &'a Value,
+    names: [&'static str; N],
+    optional: [bool; N],
 ) -> Result<[&'a Value; N], NetError> {
     let Value::Object(entries) = value else {
         return Err(NetError::Message("not an object"));
@@ -139,7 +180,11 @@ fn fields<'a, const N: usize>(
         *flag = true;
         *slot = entry_value;
     }
-    if seen.contains(&false) {
+    if seen
+        .iter()
+        .zip(optional)
+        .any(|(seen, optional)| !seen && !optional)
+    {
         return Err(NetError::Message("missing field"));
     }
 
@@ -173,10 +218,24 @@ fn array_of(value: &Value) -> Result<&[Value], NetError> {
 /// `TickInputs` decoder rejects.
 pub fn decode_message(bytes: &[u8]) -> Result<NetMessage, NetError> {
     let root = decode(bytes).map_err(|_| NetError::Message("not MessagePack"))?;
-    let [seq, sent, echo, delay, rise, fall, ack, hashes, frames] = fields(
+    let [
+        seq,
+        sent,
+        echo,
+        delay,
+        rise,
+        fall,
+        ack,
+        hashes,
+        frames,
+        cmds,
+    ] = fields_with(
         &root,
         [
-            "seq", "sent", "echo", "delay", "rise", "fall", "ack", "hashes", "frames",
+            "seq", "sent", "echo", "delay", "rise", "fall", "ack", "hashes", "frames", "cmds",
+        ],
+        [
+            false, false, false, false, false, false, false, false, false, true,
         ],
     )?;
     let echo = match echo {
@@ -211,6 +270,25 @@ pub fn decode_message(bytes: &[u8]) -> Result<NetMessage, NetError> {
             _ => Err(NetError::Message("frame is not bytes")),
         })
         .collect::<Result<Vec<_>, NetError>>()?;
+    let commands = match cmds {
+        Value::Plain(Wire::Nil) => Vec::new(),
+        present => {
+            let items = array_of(present)?;
+
+            if items.is_empty() || items.len() > MAX_COMMANDS {
+                return Err(NetError::Message("command count out of range"));
+            }
+            items
+                .iter()
+                .map(|pair| match array_of(pair)? {
+                    [tick, Value::ArrayBuffer(bytes)] => {
+                        Ok((uint_of(tick)?, decode_command(bytes)?))
+                    }
+                    _ => Err(NetError::Message("command entry is not [tick, bytes]")),
+                })
+                .collect::<Result<Vec<_>, NetError>>()?
+        }
+    };
 
     Ok(NetMessage {
         seq: uint_of(seq)?,
@@ -222,5 +300,114 @@ pub fn decode_message(bytes: &[u8]) -> Result<NetMessage, NetError> {
         ack: uint_of(ack)?,
         hashes,
         frames,
+        commands,
     })
+}
+
+/// A JSON value of a command as a plain `MessagePack` value: maps with text keys, arrays, text, booleans, integers
+/// and `f64` numbers (an `f32` field widens exactly, so it narrows back to the same bits).
+fn json_to_wire(value: &serde_json::Value) -> Wire {
+    match value {
+        serde_json::Value::Null => Wire::Nil,
+        serde_json::Value::Bool(flag) => Wire::Boolean(*flag),
+        serde_json::Value::Number(number) => number.as_u64().map_or_else(
+            || {
+                number
+                    .as_i64()
+                    .map_or_else(|| Wire::F64(number.as_f64().unwrap_or(0.0)), Wire::from)
+            },
+            Wire::from,
+        ),
+        serde_json::Value::String(text) => Wire::from(text.as_str()),
+        serde_json::Value::Array(items) => Wire::Array(items.iter().map(json_to_wire).collect()),
+        serde_json::Value::Object(entries) => Wire::Map(
+            entries
+                .iter()
+                .map(|(name, item)| (Wire::from(name.as_str()), json_to_wire(item)))
+                .collect(),
+        ),
+    }
+}
+
+/// The inverse of [`json_to_wire`]; anything a command cannot hold (binary, extensions, non-text keys) is refused.
+fn wire_to_json(value: &Wire) -> Result<serde_json::Value, NetError> {
+    Ok(match value {
+        Wire::Nil => serde_json::Value::Null,
+        Wire::Boolean(flag) => serde_json::Value::Bool(*flag),
+        Wire::Integer(number) => number
+            .as_u64()
+            .map(serde_json::Value::from)
+            .or_else(|| number.as_i64().map(serde_json::Value::from))
+            .ok_or(NetError::Message("command integer out of range"))?,
+        Wire::F32(number) => serde_json::Number::from_f64(f64::from(*number))
+            .map(serde_json::Value::Number)
+            .ok_or(NetError::Message("command number is not finite"))?,
+        Wire::F64(number) => serde_json::Number::from_f64(*number)
+            .map(serde_json::Value::Number)
+            .ok_or(NetError::Message("command number is not finite"))?,
+        Wire::String(text) => serde_json::Value::String(
+            text.as_str()
+                .ok_or(NetError::Message("command text is not UTF-8"))?
+                .to_owned(),
+        ),
+        Wire::Array(items) => {
+            serde_json::Value::Array(items.iter().map(wire_to_json).collect::<Result<_, _>>()?)
+        }
+        Wire::Map(entries) => serde_json::Value::Object(
+            entries
+                .iter()
+                .map(|(name, item)| match name {
+                    Wire::String(text) => Ok((
+                        text.as_str()
+                            .ok_or(NetError::Message("command key is not UTF-8"))?
+                            .to_owned(),
+                        wire_to_json(item)?,
+                    )),
+                    _ => Err(NetError::Message("command key is not text")),
+                })
+                .collect::<Result<_, _>>()?,
+        ),
+        Wire::Binary(_) | Wire::Ext(..) => {
+            return Err(NetError::Message("command holds bytes or an extension"));
+        }
+    })
+}
+
+/// Encodes one sandbox command as a `MessagePack` map of its schema fields.
+///
+/// # Errors
+///
+/// [`NetError::Message`] when the command does not serialise or takes more than [`MAX_COMMAND_BYTES`].
+pub fn encode_command(command: &DebugCommand) -> Result<Vec<u8>, NetError> {
+    let json = serde_json::to_value(command)
+        .map_err(|_| NetError::Message("command does not serialise"))?;
+    let mut bytes = Vec::new();
+
+    rmpv::encode::write_value(&mut bytes, &json_to_wire(&json))
+        .map_err(|_| NetError::Message("command does not encode"))?;
+    if bytes.len() > MAX_COMMAND_BYTES {
+        return Err(NetError::Message("command too large"));
+    }
+    Ok(bytes)
+}
+
+/// Decodes one sandbox command written by [`encode_command`], refusing trailing bytes and anything the schema does
+/// not describe.
+///
+/// # Errors
+///
+/// [`NetError::Message`] for oversized or malformed bytes, or a value that is not a `DebugCommand`.
+pub fn decode_command(bytes: &[u8]) -> Result<DebugCommand, NetError> {
+    if bytes.len() > MAX_COMMAND_BYTES {
+        return Err(NetError::Message("command too large"));
+    }
+    let mut reader = bytes;
+    let wire = rmpv::decode::read_value(&mut reader)
+        .map_err(|_| NetError::Message("command is not MessagePack"))?;
+
+    if !reader.is_empty() {
+        return Err(NetError::Message("command has trailing bytes"));
+    }
+    serde_json::from_value(wire_to_json(&wire)?)
+        .map_err(|_| NetError::Message("command is not a DebugCommand"))
 }

@@ -3,6 +3,7 @@
 
 import type { GraphicsPreset } from '@botzin/graphics-presets/preset';
 
+import { CLASSIC_GEOMETRY_DETAIL_SCALE } from '@botzin/graphics-presets/settings';
 import {
   type Camera,
   NoColorSpace,
@@ -14,6 +15,7 @@ import {
 } from 'three/webgpu';
 
 import type { Disposer } from '../../engine/disposer.ts';
+import type { GeometryDetail } from '../shapes/static-detail.ts';
 import type { FogDescription } from './features/fog.ts';
 import type { LightingDesc } from './scene-lighting.ts';
 import type { FogSetup } from './world-fog-layers.ts';
@@ -35,6 +37,8 @@ export type RenderStack = {
   readonly fog: ReturnType<typeof FEATURES.fog.create>['model'];
   /** The fog model drawn now, without allocating (the per-frame underwater sync reads it). */
   readonly fogModel: () => FogSetup['model'];
+  /** The live geometry detail scale read by the scene's world and shape views. */
+  readonly geometryDetail: GeometryDetail;
   /** The lighting materials are prepared for. */
   readonly lighting: ReturnType<typeof FEATURES.lighting.create>;
   /** The render pipeline (stages, features, `describe`). */
@@ -61,6 +65,8 @@ export type RenderStack = {
    * The graphics settings call it with `fogSetupOf( params )`; it never runs per frame.
    */
   readonly setFog: (setup: FogSetup) => Error | undefined;
+  /** Sets the geometry detail multiplier for this scene. */
+  readonly setGeometryDetail: (scale: number) => void;
   /**
    * Applies View distance (T-465, `view-distance.ts`): the far plane, the haze's start and end and the scaled objects,
    * all times `scale` of the mission's. Never per frame; scale 1 on a stack never scaled touches nothing.
@@ -163,6 +169,7 @@ export const createRenderStack = (
     visibleDistance: missionSky.visibleDistance
   };
   const scaled = new Set<Object3D>();
+  const geometryDetail = { scale: CLASSIC_GEOMETRY_DETAIL_SCALE };
 
   viewDistance.scale = 1;
   disposer.add(() => {
@@ -181,6 +188,7 @@ export const createRenderStack = (
     fog: fog.model,
     /** The fog model drawn now. */
     fogModel: () => fog.setup().model,
+    geometryDetail,
     lighting,
     pipeline,
     // The target is 8-bit and not `SRGBColorSpace`: the pipeline's `output` stage already encodes in the shader, so an
@@ -232,6 +240,11 @@ export const createRenderStack = (
     /** Draws the fog a Volumetrics level asks for, over the lighting's sun; `high`/`ultra` read the built fog volume (T-462). */
     setFog: (setup) =>
       fog.setModel(setup, lighting.sun, pipeline.volumetrics.volume()?.lookup),
+    /** Applies the resolved multiplier to the next draw. */
+    // spec: docs/modern-rendering/quality-tiers.md#geometry-detail
+    setGeometryDetail: (scale) => {
+      geometryDetail.scale = scale;
+    },
     // spec: docs/modern-rendering/quality-tiers.md#texture-filtering-and-view-distance-as-built-t-465
     /** Applies a View distance scale (see the type). */
     setViewDistance: (scale) => {

@@ -12,6 +12,7 @@ import {
 } from '@botzin/graphics-presets/resolve-settings';
 import { type DeviceFacts, FULL_DEVICE } from '@botzin/graphics-presets/rules';
 import {
+  CLASSIC_GEOMETRY_DETAIL_SCALE,
   isLevel,
   SettingsError,
   type SettingValue
@@ -95,6 +96,8 @@ export type GraphicsTarget = {
   readonly setFog?: (fog: FogSetup) => Error | undefined;
   readonly setFrame?: (frame: FrameSetup) => Error | undefined;
   readonly setFrameView?: (view: FrameViewChoice) => Error | undefined;
+  /** The scene's projected size multiplier for geometry LOD. */
+  readonly setGeometryDetail?: (scale: number) => void;
   /** The output transform and the lens stages (T-457, lens-effects.md), applied after the frame they read. */
   readonly setLens?: (lens: LensSetup) => Error | undefined;
   /** The water, acid and lava of the resolved Liquid quality (T-461), where the target has them. */
@@ -161,12 +164,20 @@ const resolveValid = (
 // spec: docs/modern-rendering/quality-tiers.md#levers
 export const createGraphicsSettings = ({
   device = FULL_DEVICE,
+  initialBloom,
   target
 }: {
   readonly device?: DeviceFacts;
+  readonly initialBloom?: number;
   readonly target: GraphicsTarget;
 }) => {
-  let current: ResolvedSettings = resolveValid(applyToAll('classic'), device);
+  let current: ResolvedSettings = resolveValid(
+    {
+      ...applyToAll('classic'),
+      ...(initialBloom === undefined ? {} : { bloomIntensity: initialBloom })
+    },
+    device
+  );
 
   // A new scene starts at the original's camera (the taste values are module state the camera reads).
   setCameraTaste(cameraTasteOf(current.params));
@@ -264,6 +275,18 @@ export const createGraphicsSettings = ({
       /** View distance (T-465): after the fog, whose mission haze it scales. */
       apply: ({ params }) => target.setViewDistance?.(viewDistanceOf(params)),
       id: 'viewDistance'
+    },
+    {
+      /** Applies the resolved geometry detail scale. */
+      apply: ({ params }) => {
+        target.setGeometryDetail?.(
+          Number(
+            params['geometry.detailScale'] ?? CLASSIC_GEOMETRY_DETAIL_SCALE
+          )
+        );
+        return undefined;
+      },
+      id: 'geometryDetail'
     },
     {
       /** Texture filtering (T-465): independent of every other step. */

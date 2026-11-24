@@ -134,7 +134,9 @@ pub fn digest_input(digest: &mut Sha256, tick: u32, input: &ClientInput) {
     digest.update([
         u8::from(input.fire)
             | u8::from(input.jump) << 1
-            | u8::from(input.equip_slot.is_some()) << 2,
+            | u8::from(input.equip_slot.is_some()) << 2
+            | u8::from(input.first_person) << 3
+            | u8::from(input.free_look) << 4,
         input.equip_slot.unwrap_or(0),
     ]);
 }
@@ -149,6 +151,8 @@ pub const fn neutral(client_id: u8) -> ClientInput {
         pitch: 0.0,
         fire: false,
         jump: false,
+        first_person: false,
+        free_look: false,
         equip_slot: None,
     }
 }
@@ -371,7 +375,12 @@ impl Recorder {
                     float(z)?,
                     float(input.yaw)?,
                     float(input.pitch)?,
-                    uint(u64::from(input.fire) | u64::from(input.jump) << 1),
+                    uint(
+                        u64::from(input.fire)
+                            | u64::from(input.jump) << 1
+                            | u64::from(input.first_person) << 2
+                            | u64::from(input.free_look) << 3,
+                    ),
                     input
                         .equip_slot
                         .map_or(Value::Plain(Wire::Nil), |slot| uint(u64::from(slot))),

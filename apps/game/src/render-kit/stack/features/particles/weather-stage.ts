@@ -96,8 +96,7 @@ export const weatherStageNode = (previous: Node, parts: WeatherStageParts) => {
   const up = select(surface, smoothstep(0.6, 0.8, normal.y), float(0));
   let rgb = colour.rgb;
 
-  if (parts.wet)
-    rgb = rgb.mul(mix(float(1), u.wetAlbedo, u.wetness.mul(up)));
+  if (parts.wet) rgb = rgb.mul(mix(float(1), u.wetAlbedo, u.wetness.mul(up)));
 
   if (parts.puddles !== null) {
     const flat = select(surface, smoothstep(0.95, 0.99, normal.y), float(0));
@@ -113,7 +112,7 @@ export const weatherStageNode = (previous: Node, parts: WeatherStageParts) => {
     const ray = reflect(toEye.negate(), vec3(0, 1, 0));
     const sky: Node<'vec3'> =
       parts.sky === undefined
-        ? (vec3(u.horizon as unknown as Node<'vec3'>))
+        ? vec3(u.horizon as unknown as Node<'vec3'>)
         : (parts.sky.sample(ray) as unknown as Node<'vec4'>).rgb;
     // Still water over a dark wet bed: the bed darkens, the sky shows by Fresnel.
     // At least 8 % of the sky shows (a puddle's ripples and the overcast keep it from going black at a steep view).
@@ -128,7 +127,10 @@ export const weatherStageNode = (previous: Node, parts: WeatherStageParts) => {
     const origin = uniform(window.origin);
     /** The map's value at a scene x and z (0 past the window's edge: the edge texel is the falloff's tail). */
     const at = (xz: Node<'vec2'>) =>
-      texture(map, xz.sub(origin).div(window.span).add(0.5).clamp(vec2(0), vec2(1))).r;
+      texture(
+        map,
+        xz.sub(origin).div(window.span).add(0.5).clamp(vec2(0), vec2(1))
+      ).r;
     const ground = at(world.xz);
     // The sky: where the view ray meets the cloud deck (none for a ray going down).
     const dir = normalize(world.sub(cameraPosition));

@@ -33,6 +33,7 @@ describe('the settings resolver', () => {
 
       expect(result.id).toBe('classic');
       expect(result.preset).toEqual(classicData as never);
+      expect(result.params['geometry.detailScale']).toBe(1.5);
       expect(result.report).toEqual([]);
     }
   });
@@ -380,5 +381,7 @@ test('independence: changing one setting changes only its own parameters, the ru
     }
   }
 
-  expect(pairs).toBe(23 * 22 * LEVELS.length * 2);
+  expect(pairs).toBe(
+    SETTINGS.length * (SETTINGS.length - 1) * LEVELS.length * 2
+  );
 });

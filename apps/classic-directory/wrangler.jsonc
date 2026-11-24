@@ -1,0 +1,9 @@
+{
+  "compatibility_date": "2025-01-01",
+  "durable_objects": {
+    "bindings": [{ "class_name": "ClassicDirectory", "name": "DIRECTORY" }]
+  },
+  "main": "src/worker.ts",
+  "migrations": [{ "new_sqlite_classes": ["ClassicDirectory"], "tag": "v1" }],
+  "name": "botzin-classic-directory"
+}

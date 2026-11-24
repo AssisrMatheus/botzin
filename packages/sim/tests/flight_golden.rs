@@ -250,6 +250,8 @@ fn inputs(state: &MatchState, client: u8, fire: bool) -> TickInputs {
                 fire: fire && other.id == client,
                 jump: false,
                 // Nothing is mounted at spawn: the turn client presses tray key 1 (`EquipItem`) every turn.
+                first_person: false,
+                free_look: false,
                 equip_slot: (matches!(state.turn.phase, TurnPhase::Starting | TurnPhase::Active)
                     && botzin_sim::tick::active_client(state) == Some(other.id))
                 .then_some(0),

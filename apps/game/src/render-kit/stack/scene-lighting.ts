@@ -298,7 +298,12 @@ export const createSceneLighting = (
   // spec: docs/modern-rendering/reference-frame.md#look-calibration
   const applySunDirection = () => {
     if (model === 'realtime') {
-      modernSunInto(liveSunDirection, mapSunDirection, leverSunDirection, activeLook);
+      modernSunInto(
+        liveSunDirection,
+        mapSunDirection,
+        leverSunDirection,
+        activeLook
+      );
     } else {
       liveSunDirection[0] = leverSunDirection[0];
       liveSunDirection[1] = leverSunDirection[1];

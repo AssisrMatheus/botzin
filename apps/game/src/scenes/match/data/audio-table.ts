@@ -161,6 +161,11 @@ export const PROFILES = {
     description: 'AudioClose3d',
     file: 'player/footfall.ogg'
   },
+  FootSoundDefault_G2: {
+    cite: 'script:base/server/player.cs:126-130',
+    description: 'AudioClosest3d',
+    file: 'player/footfall_g2.ogg'
+  },
   PlayerExplosionSound: {
     cite: 'script:base/server/player.cs:111-115',
     description: 'AudioClose3d',
@@ -205,6 +210,46 @@ export const PROFILES = {
     cite: 'script:base/server/player.cs:250-253 (gr8.ogg, AudioClosest3d)',
     description: 'AudioClosest3d',
     file: 'player/gr8.ogg'
+  },
+  PlayerGRV201: {
+    cite: 'script:base/server/player.cs:255-259',
+    description: 'AudioClosest3d',
+    file: 'player/gr1.ogg'
+  },
+  PlayerGRV202: {
+    cite: 'script:base/server/player.cs:260-264',
+    description: 'AudioClosest3d',
+    file: 'player/grg202.ogg'
+  },
+  PlayerGRV203: {
+    cite: 'script:base/server/player.cs:265-269',
+    description: 'AudioClosest3d',
+    file: 'player/grg203.ogg'
+  },
+  PlayerGRV204: {
+    cite: 'script:base/server/player.cs:270-274',
+    description: 'AudioClosest3d',
+    file: 'player/gr4.ogg'
+  },
+  PlayerGRV205: {
+    cite: 'script:base/server/player.cs:275-279',
+    description: 'AudioClosest3d',
+    file: 'player/grg205.ogg'
+  },
+  PlayerGRV206: {
+    cite: 'script:base/server/player.cs:280-284',
+    description: 'AudioClosest3d',
+    file: 'player/gr6.ogg'
+  },
+  PlayerGRV207: {
+    cite: 'script:base/server/player.cs:285-289',
+    description: 'AudioClosest3d',
+    file: 'player/grg207.ogg'
+  },
+  PlayerGRV208: {
+    cite: 'script:base/server/player.cs:290-294',
+    description: 'AudioClosest3d',
+    file: 'player/grg208.ogg'
   },
   SFX_Dirigible: {
     cite: 'script:base/server/audioProfiles.cs:132-137 (rockets_loop.ogg, AudioActorHalfLooping3d; `volume = "0.5"` is not an AudioProfile field in stock TGE, `tge:audio/audioDataBlock.cc:410-415` has filename, description and preload, HYPOTHESIS the same in Botzin)',
@@ -359,7 +404,7 @@ export const FOOTSTEP_CUE = {
 
 /**
  * `Player::playGrAnimation` plays `"PlayerGR" @ %anim` on the bot for a data block of `generation` 1 (`player.cs:1409-1412`;
- * `PlayerGRV2<nn>` for generation 2, `:1410`, which the port's content has no bot of: `Bot01Shape` is generation 1,
+ * `PlayerGRV2<nn>` for generation 2, `:1410`. `Bot01Shape` is generation 1,
  * `player.cs:751`). `PlayerGR01`..`PlayerGR08` exist (`:215-254`); gestures 9 and 10 name no `AudioProfile`, so
  * `playAudio` finds none and nothing plays. `HYPOTHESIS`: stock `ShapeBase::playAudio` ignores a missing datablock.
  */
@@ -374,10 +419,23 @@ export const GESTURE_PROFILES = [
   'PlayerGR08'
 ] as const satisfies readonly (keyof typeof PROFILES)[];
 
+/** The G2 branch of Player::playGrAnimation (player.cs:1409-1412). */
+const G2_GESTURE_PROFILES = [
+  'PlayerGRV201',
+  'PlayerGRV202',
+  'PlayerGRV203',
+  'PlayerGRV204',
+  'PlayerGRV205',
+  'PlayerGRV206',
+  'PlayerGRV207',
+  'PlayerGRV208'
+] as const;
+
 /** The cues one event starts; empty for an event the original plays nothing for, or a weapon with no table row. */
 export const cuesFor = (
   event: GameEvent,
-  underwater = false
+  underwater = false,
+  generation = 1
 ): readonly Cue[] => {
   if (event.kind === 'shotFired') {
     const cue = namedBlock(FIRE_SOUNDS, event.weaponId);
@@ -394,7 +452,9 @@ export const cuesFor = (
   }
 
   if (event.kind === 'gestureStarted') {
-    const profile = GESTURE_PROFILES[event.number - 1];
+    const profile = (generation === 2 ? G2_GESTURE_PROFILES : GESTURE_PROFILES)[
+      event.number - 1
+    ];
 
     return profile === undefined
       ? []

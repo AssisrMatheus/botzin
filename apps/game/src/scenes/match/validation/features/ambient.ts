@@ -164,7 +164,8 @@ const skyDownRatio = async (
     const rgb = [0, 1, 2].map((channel) =>
       basis.reduce(
         (sum, value, index) =>
-          sum + (coefficients[index * 4 + channel] ?? 0) * (FOLD[index] ?? 0) * value,
+          sum +
+          (coefficients[index * 4 + channel] ?? 0) * (FOLD[index] ?? 0) * value,
         0
       )
     );

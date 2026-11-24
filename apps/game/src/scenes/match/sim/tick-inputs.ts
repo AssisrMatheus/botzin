@@ -7,6 +7,8 @@ export type ClientInput = {
   readonly clientId: number;
   readonly equipSlot: null | number;
   readonly fire: boolean;
+  readonly firstPerson?: boolean;
+  readonly freeLook?: boolean;
   readonly jump: boolean;
   readonly pitch: number;
   readonly yaw: number;

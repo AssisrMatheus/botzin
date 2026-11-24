@@ -110,6 +110,8 @@ export type DebugSeamDeps = Readonly<{
   matchWorld: MatchWorld;
   preset: Exclude<ReturnType<typeof resolve>, Error>;
   renderer: WebGPURenderer;
+  /** The sandbox route's send (`sandbox-bus.ts`), present only on a debug page of a sandbox match. */
+  sandbox?: (command: string) => string | undefined;
   simLoop: ReturnType<typeof createSimLoop>;
   sound: ReturnType<typeof createMatchAudio>;
   ticks: Pick<TickFanout, 'advance' | 'events'>;
@@ -431,16 +433,17 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
               ? undefined
               : 'no print: the ray from above the point found no terrain',
           /** Returns Classic and refuses unavailable variants. */
-          preset: (id?: string) => matchWorld.setPreset(id),
+          preset: (id?: string) => matchWorld.setPreset(id)
+        }
+      : {}),
+    ...(DEBUG_BUILD && deps.sandbox !== undefined
+      ? {
           /**
-           * Queues a debug command for the local sim (T-183, `debug/sim-commands.ts`, `docs/architecture/levers.md`):
-           * JSON of the schema's `DebugCommand`. Returns the refusal message, or undefined when it was queued; a
-           * match against a peer refuses it.
+           * Queues a debug command for the sandbox (T-183, `debug/sim-commands.ts`, `docs/architecture/levers.md`):
+           * JSON of the schema's `DebugCommand`, through the same route as the operator panel (the local session, or
+           * the rollback session that shares it with the peer). Returns the refusal message, or undefined when queued.
            */
-          simDebug: (command: string) =>
-            simLoop.session() === undefined
-              ? 'no local match: debug commands run only in a local match'
-              : simLoop.session()?.debug(command)?.message
+          simDebug: deps.sandbox
         }
       : {}),
     ...(import.meta.env.DEV
@@ -489,6 +492,7 @@ export const createDebugSeam = (deps: DebugSeamDeps) => {
                 sky: mapEnvironment.sky,
                 sun: mapEnvironment.sun
               },
+              geometryDetail: stack.geometryDetail.scale,
               height,
               preset,
               renderer,

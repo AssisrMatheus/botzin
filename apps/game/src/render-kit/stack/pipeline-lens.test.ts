@@ -6,10 +6,19 @@
 import { classic } from '@botzin/graphics-presets/preset';
 import { describe, expect, test } from 'bun:test';
 import { pass, vec4 } from 'three/tsl';
-import { HalfFloatType, PerspectiveCamera, Scene, type WebGPURenderer } from 'three/webgpu';
+import {
+  HalfFloatType,
+  PerspectiveCamera,
+  Scene,
+  type WebGPURenderer
+} from 'three/webgpu';
 
 import { WORLD_1_SUN } from '../world/world-environment.ts';
-import { createDofStage, createLensStage, DOF_TARGETS } from './features/lens.ts';
+import {
+  createDofStage,
+  createLensStage,
+  DOF_TARGETS
+} from './features/lens.ts';
 import { CLASSIC_FRAME } from './frame-setup.ts';
 import { CLASSIC_LENS, type LensSetup } from './lens-setup.ts';
 import { createPipeline } from './pipeline.ts';
@@ -39,7 +48,13 @@ const stage = () => {
   const scene = new Scene();
   const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 500);
   const lighting = createSceneLighting(renderer, WORLD_1_SUN);
-  const pipeline = createPipeline({ camera, lighting, preset: classic, renderer, scene });
+  const pipeline = createPipeline({
+    camera,
+    lighting,
+    preset: classic,
+    renderer,
+    scene
+  });
 
   return { camera, lighting, pipeline };
 };
@@ -67,7 +82,9 @@ describe('the output and lens stages in the pipeline', () => {
     const { lighting, pipeline } = stage();
     const before = pipeline.describe();
 
-    expect(pipeline.setLens({ ...CLASSIC_LENS, motionBlur: 0.5 })).toBeInstanceOf(Error);
+    expect(
+      pipeline.setLens({ ...CLASSIC_LENS, motionBlur: 0.5 })
+    ).toBeInstanceOf(Error);
     expect(pipeline.describe()).toEqual(before);
     pipeline.dispose();
     lighting.dispose();
@@ -82,7 +99,13 @@ describe('the output and lens stages in the pipeline', () => {
     for (let cycle = 0; cycle < 3; cycle += 1) {
       expect(pipeline.setFrame(velocityFrame)).toBeUndefined();
       expect(pipeline.setLens(FULL)).toBeUndefined();
-      expect(ids(pipeline)).toEqual(['scene', 'dof', 'motion-blur', 'output', 'lens']);
+      expect(ids(pipeline)).toEqual([
+        'scene',
+        'dof',
+        'motion-blur',
+        'output',
+        'lens'
+      ]);
       expect(pipeline.describe().lens).toEqual(FULL);
       // The Classic encode keeps its identity operator; the curve runs before it (ADR 0051).
       expect(pipeline.describe().output.toneMapping).toBe('NoToneMapping');
@@ -94,10 +117,26 @@ describe('the output and lens stages in the pipeline', () => {
       });
 
       // A technique change replaces the stage; a live value keeps it.
-      expect(pipeline.setLens({ ...FULL, dof: { kind: 'gaussian', scale: 0.5 } })).toBeUndefined();
-      expect(pipeline.ownedResources()).toMatchObject({ dof: DOF_TARGETS.gaussian });
-      expect(pipeline.setLens({ ...FULL, dof: { kind: 'gaussian', scale: 0.5 }, motionBlur: 1 })).toBeUndefined();
-      expect(ids(pipeline)).toEqual(['scene', 'dof', 'motion-blur', 'output', 'lens']);
+      expect(
+        pipeline.setLens({ ...FULL, dof: { kind: 'gaussian', scale: 0.5 } })
+      ).toBeUndefined();
+      expect(pipeline.ownedResources()).toMatchObject({
+        dof: DOF_TARGETS.gaussian
+      });
+      expect(
+        pipeline.setLens({
+          ...FULL,
+          dof: { kind: 'gaussian', scale: 0.5 },
+          motionBlur: 1
+        })
+      ).toBeUndefined();
+      expect(ids(pipeline)).toEqual([
+        'scene',
+        'dof',
+        'motion-blur',
+        'output',
+        'lens'
+      ]);
 
       expect(pipeline.setLens(CLASSIC_LENS)).toBeUndefined();
       expect(pipeline.setFrame(CLASSIC_FRAME)).toBeUndefined();
@@ -119,10 +158,14 @@ describe('the output and lens stages in the pipeline', () => {
       id: 'fxaa',
       slot: 'display'
     });
-    expect(pipeline.setLens({ ...CLASSIC_LENS, aberration: true })).toBeUndefined();
+    expect(
+      pipeline.setLens({ ...CLASSIC_LENS, aberration: true })
+    ).toBeUndefined();
     expect(ids(pipeline)).toEqual(['scene', 'output', 'fxaa', 'lens']);
     // Turning distortion on as well is a live change: the same stage.
-    expect(pipeline.setLens({ ...CLASSIC_LENS, aberration: true, distortion: true })).toBeUndefined();
+    expect(
+      pipeline.setLens({ ...CLASSIC_LENS, aberration: true, distortion: true })
+    ).toBeUndefined();
     expect(ids(pipeline)).toEqual(['scene', 'output', 'fxaa', 'lens']);
     expect(pipeline.setLens(CLASSIC_LENS)).toBeUndefined();
     expect(ids(pipeline)).toEqual(['scene', 'output', 'fxaa']);
@@ -160,7 +203,10 @@ describe('the lens stages own and free their targets', () => {
         expect(dof.ownedResources()).toBe(0);
       }
 
-      const lens = createLensStage({ aberration: true, distortion: false }, { value: 16 / 9 });
+      const lens = createLensStage(
+        { aberration: true, distortion: false },
+        { value: 16 / 9 }
+      );
 
       lens.build(vec4(scenePass.getTextureNode().rgb, 1));
       expect(lens.ownedResources()).toBe(1);

@@ -62,7 +62,8 @@ pub struct ClientSetup {
     pub base_attributes: Attributes,
     /// Selected bot, a key in `ContentPack.bots`.
     pub bot_def: String,
-    /// Enabled items, keys in `ContentPack.weapons`.
+    /// Enabled items, keys in `ContentPack.weapons` or `ContentPack.drones` (the original's client item table holds
+    /// both, `script:base/server/gamelobby.cs:264`).
     pub items: Vec<String>,
 }
 
@@ -298,8 +299,8 @@ fn validate(
             return Err(SimError::UnknownBot(client.bot_def.clone()));
         }
         for item in &client.items {
-            if !content.weapons.contains_key(item) {
-                return Err(SimError::UnknownWeapon(item.clone()));
+            if !content.is_equipment(item) {
+                return Err(SimError::UnknownEquipment(item.clone()));
             }
         }
     }
@@ -343,12 +344,8 @@ fn generation_filtered(
             }
             let mut kept = client.clone();
 
-            kept.items.retain(|item| {
-                content
-                    .weapons
-                    .get(item)
-                    .is_some_and(|weapon| allowed(weapon.generation))
-            });
+            kept.items
+                .retain(|item| content.equipment_generation(item).is_some_and(allowed));
             Ok(kept)
         })
         .collect()
@@ -362,6 +359,7 @@ fn initial_state(
     clients: &[ClientSetup],
     rng_state: RngState,
     playing_order: Vec<u8>,
+    requested_names: &[String],
 ) -> Result<MatchState, SimError> {
     let rules = &content.ruleset;
     let map = content
@@ -373,8 +371,12 @@ fn initial_state(
     let spheres = map.spawns.len();
     let mut names: Vec<String> = Vec::with_capacity(clients.len());
 
-    for _ in clients {
-        names.push(unique_player_name(&names, DEFAULT_PLAYER_NAME));
+    for index in 0..clients.len() {
+        let requested = requested_names
+            .get(index)
+            .map_or(DEFAULT_PLAYER_NAME, String::as_str);
+
+        names.push(unique_player_name(&names, requested));
     }
     Ok(MatchState {
         schema_version: SCHEMA_VERSION,
@@ -447,6 +449,7 @@ fn initial_state(
         walls: Vec::new(),
         next_entity_id: 1,
         scenario_wind: None,
+        loop_turn_client: None,
     })
 }
 
@@ -478,6 +481,50 @@ pub fn start_match_with(
     clients: &[ClientSetup],
     scenario: Option<&Scenario>,
 ) -> Result<(MatchState, Vec<TickEvent>), SimError> {
+    start_match_named(content, world, config, clients, &[], scenario)
+}
+
+/// The longest player name a room supplies, in characters: the directory's nickname bound
+/// (`packages/classic-directory/src/directory.ts`, `label(fields.nickname, 32)`).
+pub const MAX_PLAYER_NAME_CHARS: usize = 32;
+
+/// Checks the names a room supplies: none, or one per client, each non-empty, trimmed, at most
+/// [`MAX_PLAYER_NAME_CHARS`] characters and free of control characters.
+fn validate_names(clients: &[ClientSetup], names: &[String]) -> Result<(), SimError> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    if names.len() != clients.len() {
+        return Err(SimError::Setup("player names must name every client"));
+    }
+    if names.iter().any(|name| {
+        name.is_empty()
+            || name.trim() != name
+            || name.chars().count() > MAX_PLAYER_NAME_CHARS
+            || name.chars().any(char::is_control)
+    }) {
+        return Err(SimError::Setup("a player name is not a room nickname"));
+    }
+    Ok(())
+}
+
+/// [`start_match_with`] where a room names its players: `names` holds one per client, in connection order, and stands
+/// in for the connect argument `$Pref::Player::Name` ([`DEFAULT_PLAYER_NAME`]) each client would send; the server's
+/// uniqueness rule ([`unique_player_name`]) still applies. Empty `names` is [`start_match_with`].
+///
+/// # Errors
+///
+/// [`SimError`] when the setup breaks a lobby rule, names content that does not exist, the scenario is refused or a
+/// name is not a room nickname.
+pub fn start_match_named(
+    content: &ContentPack,
+    world: &dyn WorldQuery,
+    config: &MatchConfig,
+    clients: &[ClientSetup],
+    names: &[String],
+    scenario: Option<&Scenario>,
+) -> Result<(MatchState, Vec<TickEvent>), SimError> {
+    validate_names(clients, names)?;
     let seeded;
     let config = match scenario.and_then(|scenario| scenario.seed) {
         Some(seed) => {
@@ -509,7 +556,7 @@ pub fn start_match_with(
     };
 
     let playing_order = build_playing_order(&mut rng_state, clients);
-    let mut state = initial_state(content, config, clients, rng_state, playing_order)?;
+    let mut state = initial_state(content, config, clients, rng_state, playing_order, names)?;
     let mut ctx = Ctx::new(content, world, 0);
 
     // `initSpawning`: roll the team mix, then spawn each playing client's bots

@@ -613,6 +613,8 @@ fn bots_stand_on_the_interiors_of_metalworld_2() -> Check<()> {
                         pitch: 0.0,
                         fire: false,
                         jump: false,
+                        first_person: false,
+                        free_look: false,
                         equip_slot: None,
                     })
                     .collect(),

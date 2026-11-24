@@ -92,12 +92,12 @@ built here.
 - **Citations.** three.js r187 lines checked in `apps/game/node_modules/three` (0.187.0): `PassNode.js:354` `contextNode`,
   `:970` `_getContextNode`, `NodeMaterial.js:1034` `getGI`, `:1066` `getAO`, `AnalyticLightNode.js:233` `getShadow`,
   `WebGPUBackend.js:258` `compatibilityMode`: all match. `doc-links check`: `PASS doc-links check: 5168 citations in
-  1217 files, 266 Covers entries, 0 broken`; `refs packages/graphics-presets/src/resolve-settings.ts` lists
+1217 files, 266 Covers entries, 0 broken`; `refs packages/graphics-presets/src/resolve-settings.ts` lists
   `quality-tiers.md` Covers.
 - **Oracle.** `cd packages/graphics-presets && bun test src`: 29 pass, 0 fail (incl. all-classic equals `classic.json`,
   monotonic with the listed exceptions, 23 level files). Game tests of the touched files: 766 pass, 2 fail, both
   T-452's (see T-452). Batch run record `work/runs/1bc0cc2-9820a485f10c6f9a/modern-batch-classic.result` (`PASS modern
-  summary: 15/15 checks`, nvidia/ampere, key valid for the clean tree at 1bc0cc2).
+summary: 15/15 checks`, nvidia/ampere, key valid for the clean tree at 1bc0cc2).
 - **Classic unchanged / dispose.** Live match `?match&debug&map=world_1`, nvidia/ampere: the Classic `describe()` is
   stages `scene, output`, `mrt []`, no `lightingContributions`, no `model`, slots with `resolve` (the only change from
   1ac58c6, matching the one-line diff of `e2e/materials.ts`). `applyToAll('ultra')` then `applyToAll('classic')` three

@@ -2,12 +2,12 @@
 // Container of `MOTDArea`: the broadcast lines the bus carries (`motd/broadcast`, the MASE server's
 // `infoInGameBroadCastList.addText`, `mase.cs:825-828`), kept for this match. Offline no server sends one.
 import { MOTDArea } from '@botzin/ui/hud/motd-area';
-import { createSignal, untrack } from 'solid-js';
+import { untrack, useContext } from 'solid-js';
 
 import type { GameBus } from '../game-bus.ts';
 
 import { onBusEvent } from '../bus-signals.ts';
-import { pushBroadcast } from './hud-rules.ts';
+import { createMotd, MotdContext } from '../motd.ts';
 
 /**
  * Feeds the broadcast lines from the bus's events.
@@ -17,11 +17,11 @@ import { pushBroadcast } from './hud-rules.ts';
  */
 export const MotdContainer = (props: { readonly bus: GameBus }) => {
   const bus = untrack(() => props.bus);
-  const [lines, setLines] = createSignal<readonly string[]>([]);
+  const motd = useContext(MotdContext) ?? createMotd();
 
   onBusEvent(bus, 'motd/broadcast', ({ text }) => {
-    setLines((previous) => pushBroadcast(previous, text));
+    motd.append(text);
   });
 
-  return <MOTDArea lines={lines()} />;
+  return <MOTDArea lines={motd.lines()} />;
 };

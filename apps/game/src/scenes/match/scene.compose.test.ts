@@ -10,6 +10,7 @@ import type { MatchData } from './resolve.ts';
 
 import { createDisposer } from '../../engine/disposer.ts';
 import { fluidRegion } from '../../render-kit/world/water-depth.ts';
+import { createGameBus } from '../../shell/game-bus.ts';
 import { inFlightPeaks } from './data/in-flight-data.ts';
 import { composeMatch, type MatchModules, matchModules } from './scene.ts';
 
@@ -100,6 +101,7 @@ const bed = (options: Options = {}) => {
     mesh: `water-${String(index)}`
   }));
   const bus = {
+    ...createGameBus(),
     /** Records the event. */
     dispatch: (event: unknown) => {
       note('bus.dispatch', event);
@@ -112,13 +114,20 @@ const bed = (options: Options = {}) => {
   const world = {
     precipitation: [],
     ...releasable('world'),
-    botModel: {
-      /** The create handler of this fake or option. */
-      create: () => 'bot',
-      hasIdle: false,
-      /** The mesh count handler of this fake or option. */
-      meshCount: () => 0
-    },
+    botModels: new Map([
+      [
+        'Bot01Shape',
+        {
+          model: {
+            /** The create handler of this fake or option. */
+            create: () => 'bot',
+            hasIdle: false,
+            /** The mesh count handler of this fake or option. */
+            meshCount: () => 0
+          }
+        }
+      ]
+    ]),
     camera: { camera: true },
     environment: { tuning: { waters: waterMeshes } },
     lighting: { lighting: true },
@@ -158,6 +167,7 @@ const bed = (options: Options = {}) => {
       engineSoundDelayMs: options.blimpDelay,
       wasm: 'wasm'
     },
+    stack: { geometryDetail: { scale: 1 } },
     statics: { statics: true }
   };
   const hud = {
@@ -215,9 +225,17 @@ const bed = (options: Options = {}) => {
   };
   const rig = {
     ...releasable('rig'),
+    readout: {
+      /** The local camera follows the bot. */
+      mode: () => 'bot'
+    },
     routeLook: 'look',
     /** The set dev camera handler of this fake or option. */
-    setDevCamera: () => null
+    setDevCamera: () => null,
+    state: {
+      /** A zero chase distance puts the camera at the eye. */
+      pos: () => 0
+    }
   };
   const matchNet = {
     ...releasable('matchNet'),
@@ -603,6 +621,7 @@ describe('the boot order', () => {
     const { args } = await compose();
 
     expect(first(args, 'createShapeLoaders')).toEqual({
+      geometryDetail: { scale: 1 },
       gpu: 'gpu',
       ktx: 'ktx',
       lighting: { lighting: true }
@@ -798,15 +817,14 @@ describe('the HUD', () => {
   test('the HUD is wired over the controls and the bus, and its terrain ray is the sim ray', async () => {
     const { args } = await compose();
     const wired = first(args, 'hud.wire') as {
-      boundingBox: (id: string) => unknown;
+      atPlayerEye: () => boolean;
       local: boolean;
       terrainT: (from: number[], to: number[]) => number;
     };
 
     expect(wired.local).toBe(true);
     expect(wired.terrainT([0, 0, 0], [1, 1, 1])).toBe(1);
-    expect(wired.boundingBox('missing')).toBeUndefined();
-    expect(wired.boundingBox('b1')).toEqual([1, 2, 3]);
+    expect(wired.atPlayerEye()).toBe(true);
   });
 
   test('the HUD is built over the world camera and scene with the height field of the terrain', async () => {

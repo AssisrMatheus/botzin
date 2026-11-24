@@ -365,7 +365,11 @@ export type TwoPhase = {
 };
 
 /** {@link twoPhase} into `out` (the frame path: nothing allocated, T-466); the same numbers. */
-export const twoPhaseInto = (seconds: number, period: number, out: TwoPhase) => {
+export const twoPhaseInto = (
+  seconds: number,
+  period: number,
+  out: TwoPhase
+) => {
   const phaseA = wrap(seconds / period, 1);
   const weightA = 1 - Math.abs(2 * phaseA - 1);
 

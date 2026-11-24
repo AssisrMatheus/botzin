@@ -17,17 +17,27 @@ import type {
 import { createWaterVolume } from '../../../render-kit/effects/water-volume.ts';
 import { WORLD_1_WATER } from '../../../render-kit/world/world-environment.ts';
 import { PROFILES } from '../data/audio-table.ts';
+import { playerHeights } from '../data/bot-presentation.ts';
 import {
   createWaterSounds,
   DEFAULT_SHAPE_SOUNDS,
   footstepProfiles,
+  G2_SHAPE_SOUNDS,
   impactWaterProfile,
-  SHAPE_SOUNDS,
+  playerSoundSlots,
   WATER_SOUND_RULES,
   waterCoverage
 } from './water-sounds.ts';
 
 const ROOT = join(import.meta.dir, '../../../../../..');
+const content: unknown = JSON.parse(
+  readFileSync(
+    join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'),
+    'utf8'
+  )
+);
+const heights = playerHeights(content);
+const SHAPE_SOUNDS = playerSoundSlots(content);
 const SCRIPTS = join(ROOT, 'work/scripts/decompiled');
 const PLAYER = join(SCRIPTS, 'base/server/player.cs');
 const AUDIO = join(SCRIPTS, 'base/server/audioProfiles.cs');
@@ -113,7 +123,9 @@ describe.skipIf(!present)('the bot sound slots equal player.cs', () => {
   });
 
   test('every listed bot inherits DefaultShape and overrides no sound field', () => {
-    for (const name of Object.keys(SHAPE_SOUNDS)) {
+    for (const name of Object.keys(SHAPE_SOUNDS).filter(
+      (id) => !id.startsWith('BotG2')
+    )) {
       expect(player).toContain(`datablock PlayerData(${name} : DefaultShape)`);
       expect(
         [...fields(player, 'PlayerData', name).keys()].filter((key) =>
@@ -122,6 +134,24 @@ describe.skipIf(!present)('the bot sound slots equal player.cs', () => {
       ).toEqual([]);
       expect(SHAPE_SOUNDS[name]).toBe(DEFAULT_SHAPE_SOUNDS);
     }
+  });
+
+  test('both G2 shapes inherit their hard, shallow, wading and submerged footsteps from DefaultG2Shape', () => {
+    for (const id of ['BotG201Shape', 'BotG202Shape']) {
+      expect(player).toContain(`datablock PlayerData(${id} : DefaultG2Shape)`);
+      expect(SHAPE_SOUNDS[id]).toBe(G2_SHAPE_SOUNDS);
+    }
+    const parent = fields(player, 'PlayerData', 'DefaultG2Shape');
+    for (const [field, profile] of Object.entries({
+      FootHardSound: G2_SHAPE_SOUNDS.footHard,
+      FootShallowSound: G2_SHAPE_SOUNDS.footShallow,
+      FootUnderwaterSound: G2_SHAPE_SOUNDS.footUnderwater,
+      FootWadingSound: G2_SHAPE_SOUNDS.footWading
+    }))
+      expect(parent.get(field)).toBe(profile);
+    expect(
+      fields(player, 'AudioProfile', 'FootSoundDefault_G2').get('fileName')
+    ).toBe(`~/data/sound/${PROFILES.FootSoundDefault_G2.file}`);
   });
 
   test('the wet foot profiles: file and description', () => {
@@ -251,7 +281,7 @@ const recorder = () => {
 
 describe('createWaterSounds', () => {
   test("the original's slots: a bot that dives, swims and climbs out plays only footsteps", () => {
-    const sounds = createWaterSounds({ water });
+    const sounds = createWaterSounds({ heights, water });
     const { log, sink } = recorder();
     const above: [number, number, number] = [X, Y, SURFACE + 2];
     const under: [number, number, number] = [X, Y, SURFACE - 3];
@@ -271,6 +301,7 @@ describe('createWaterSounds', () => {
 
   test('createSplash: entering fast and steeply picks the slot by speed, once', () => {
     const sounds = createWaterSounds({
+      heights,
       shapeSounds: { Bot01Shape: ASSIGNED },
       water
     });
@@ -288,6 +319,7 @@ describe('createWaterSounds', () => {
 
   test('updateWaterSounds: fully under and alive, breath loops and bubbles loop while faster than 1; dying stops both', () => {
     const sounds = createWaterSounds({
+      heights,
       shapeSounds: { Bot01Shape: ASSIGNED },
       water
     });
@@ -314,6 +346,7 @@ describe('createWaterSounds', () => {
 
   test('exitingWater: in the liquid at coverage 1, out under 0.8 a tick later (the coverage updateMove sees), at >= 5 m/s', () => {
     const sounds = createWaterSounds({
+      heights,
       shapeSounds: { Bot01Shape: { ...ASSIGNED, waterBreath: null } },
       water
     });
@@ -333,6 +366,7 @@ describe('createWaterSounds', () => {
 
   test('exitingWater: a slow exit (under exitSplashSoundVelocity 5) plays nothing', () => {
     const sounds = createWaterSounds({
+      heights,
       shapeSounds: { Bot01Shape: { ...ASSIGNED, waterBreath: null } },
       water
     });
@@ -356,6 +390,7 @@ describe('createWaterSounds', () => {
 
   test('a removed bot stops its loops', () => {
     const sounds = createWaterSounds({
+      heights,
       shapeSounds: { Bot01Shape: ASSIGNED },
       water
     });

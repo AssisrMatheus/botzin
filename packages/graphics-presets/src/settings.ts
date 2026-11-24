@@ -14,6 +14,7 @@ import chromaticAberration from '../presets/settings/chromaticAberration.json';
 import cloudsQuality from '../presets/settings/cloudsQuality.json';
 import depthEffects from '../presets/settings/depthEffects.json';
 import dynamicResolution from '../presets/settings/dynamicResolution.json';
+import geometryDetail from '../presets/settings/geometryDetail.json';
 import giQuality from '../presets/settings/giQuality.json';
 import lensDistortion from '../presets/settings/lensDistortion.json';
 import limitFps from '../presets/settings/limitFps.json';
@@ -29,6 +30,11 @@ import textureFiltering from '../presets/settings/textureFiltering.json';
 import viewDistance from '../presets/settings/viewDistance.json';
 import volumetricsQuality from '../presets/settings/volumetricsQuality.json';
 import schema from '../schema/setting.schema.json';
+
+/** The geometry detail multiplier the render stack starts with. */
+// spec: docs/modern-rendering/quality-tiers.md#geometry-detail
+export const CLASSIC_GEOMETRY_DETAIL_SCALE =
+  geometryDetail.levels.classic['geometry.detailScale'];
 
 /** The levels every setting has, lowest first; `classic` is the original game (ADR 0050 Decision 1). */
 // spec: docs/modern-rendering/quality-tiers.md#reasoning
@@ -156,6 +162,7 @@ const FILES: readonly unknown[] = [
   resampleSharpness,
   bloomIntensity,
   viewDistance,
+  geometryDetail,
   antiAliasing,
   depthEffects,
   textureFiltering,

@@ -93,6 +93,26 @@
     --game-color-button-face-low: var(--game-primitive-color-pewter-2);
     --game-color-button-edge-low: var(--game-primitive-color-steel-19);
 
+    /* Control (menus): check boxes and arrow buttons, drawn as SVG from the original bitmaps' geometry
+       (customProfiles.cs:186-201 botzinCheck*.png; menu/options/dec_n.png, dec_h.png) */
+    --game-color-control-face: var(--game-primitive-color-control-2);
+    --game-color-control-ring: var(--game-primitive-color-control-1);
+    --game-color-control-edge: var(--game-primitive-color-control-3);
+    --game-color-control-corner: var(--game-primitive-color-control-10);
+    --game-color-control-arrow: var(--game-primitive-color-control-11);
+    --game-color-control-mark: var(--game-primitive-color-black);
+    --game-color-control-face-lobby: var(--game-primitive-color-control-4);
+    --game-color-control-edge-lobby: var(--game-primitive-color-control-5);
+    --game-color-control-ring-lobby-low: var(--game-primitive-color-control-2);
+    --game-color-control-corner-lobby: var(--game-primitive-color-control-11);
+    --game-color-control-face-login: var(--game-primitive-color-control-7);
+    --game-color-control-ring-login: var(--game-primitive-color-control-6);
+    --game-color-control-corner-login: var(--game-primitive-color-control-12);
+    --game-color-control-face-active: var(--game-primitive-color-control-8);
+    --game-color-control-edge-active: var(--game-primitive-color-control-9);
+    --game-color-control-corner-active: var(--game-primitive-color-black);
+    --game-color-control-arrow-active: var(--game-primitive-color-black);
+
     /* Foreground: text and glyphs */
     --game-color-fg-default: var(--game-primitive-color-black);
     --game-color-fg-inverse: var(--game-primitive-color-white);
@@ -546,6 +566,13 @@
     --game-typo-heading-leading: var(--game-primitive-leading-cell);
     --game-typo-heading-tracking: var(--game-primitive-tracking-0);
 
+    --game-typo-results-row-family: var(--game-primitive-font-lucida-console);
+    --game-typo-results-row-size: var(--game-primitive-font-size-12);
+    --game-typo-results-row-weight: var(--game-primitive-font-weight-regular);
+    --game-typo-results-row-style: var(--game-primitive-font-style-normal);
+    --game-typo-results-row-leading: var(--game-primitive-leading-cell);
+    --game-typo-results-row-tracking: var(--game-primitive-tracking-0);
+
     --game-typo-menu-value-family: var(--game-primitive-font-ozone);
     --game-typo-menu-value-size: var(--game-primitive-font-size-12);
     --game-typo-menu-value-weight: var(--game-primitive-font-weight-regular);
@@ -607,6 +634,12 @@
     --game-size-button-height-sm: calc(
       19 * var(--game-primitive-unit)
     ); /* common/b00_n.png 67x19 */
+    --game-size-control: calc(
+      20 * var(--game-primitive-unit)
+    ); /* botzinCheck.png frames 20x20 */
+    --game-size-control-sm: calc(
+      15 * var(--game-primitive-unit)
+    ); /* botzinCheckLobby.png frames 15x15 */
     --game-border-width-hairline: calc(1 * var(--game-primitive-unit));
     --game-border-width-frame-foot: calc(
       8 * var(--game-primitive-unit)

@@ -1,6 +1,6 @@
 //! T-145: field items (`respawnItems`, `getItemSpawnPoint`, `item.cs`), `DoubleDamage` wiring and the repair reserve.
 //!
-//! Drones require a lobby choice. The decoy producer is available in explicitly equipped loadouts.
+//! Drones and the decoy producer are loadout equipment, not field items: drones are pinned in `tests/drones.rs`.
 
 use botzin_game_schema::state::{
     FieldItemState, InventoryEntry, Life, MatchState, RunStage, TurnPhase,
@@ -732,23 +732,31 @@ fn a_new_game_starts_without_items_or_double_damage() {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-/// The four drones are outside the weapon registry. The engineering decoy is an explicit
-/// loadout choice (base/main.cs:640 and game.cs:680).
-fn decoys_are_selectable_and_drones_stay_outside_the_weapon_registry() {
+/// The four drones are loadout equipment outside the weapon registry: a G1 room accepts the G1 drones and drops the
+/// G2 ones like any item of another generation (`script:base/server/clientConnection.cs:116`). The engineering decoy
+/// is an explicit loadout choice (base/main.cs:640 and game.cs:680). The default loadout stays `SingleCannon`.
+fn decoys_and_drones_are_selectable_and_drones_stay_outside_the_weapon_registry() {
     let content = content();
     let world = MissionAreaWorld::new(content.maps["world_1"].mission_area);
 
-    for name in [
-        "RepairDrone",
-        "RepairDroneG2",
-        "ShieldDrone",
-        "ShieldDroneG2",
+    for (name, kept) in [
+        ("RepairDrone", true),
+        ("RepairDroneG2", false),
+        ("ShieldDrone", true),
+        ("ShieldDroneG2", false),
     ] {
         let mut clients = setups(&[1, 2]);
 
+        assert!(!content.weapons.contains_key(name), "{name}");
         clients[0].items = vec![name.to_owned()];
-        assert!(
-            start_match(&content, &world, &config([1, 2]), &clients).is_err(),
+        let (state, _) = start_match(&content, &world, &config([1, 2]), &clients).unwrap();
+        assert_eq!(
+            client(&state, 0)
+                .unwrap()
+                .items
+                .iter()
+                .any(|item| item == name),
+            kept,
             "{name}"
         );
     }

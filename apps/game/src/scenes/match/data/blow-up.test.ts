@@ -10,6 +10,7 @@ import type { Hooks, Vector } from '../explosion-director.ts';
 import {
   blowUpExplosion,
   BOT_BLOW_UPS,
+  botBlowUps,
   ITEM_BLOW_UPS
 } from '../../../render-kit/effects/blow-up.ts';
 import { createRandom } from '../../../render-kit/effects/random.ts';
@@ -221,4 +222,24 @@ describe('BoobyTrapExplosion as the director plays it', () => {
     );
     expect(EXPLOSIONS.BoobyTrapExplosion.data.sizes[0]).toEqual([10, 10, 10]);
   });
+});
+
+// spec: docs/research/death-effects.md#the-explosions
+test('each selected bot uses its inherited explosion and authored break-apart model', () => {
+  const content = {
+    bots: {
+      Bot12Shape: { explosion: 'BotG1Explosion' },
+      BotG202Shape: {
+        debrisShape: '~/data/shapes/player/botg2_02/debris.dts',
+        explosion: 'BotG2Explosion'
+      }
+    }
+  };
+  const chosen = botBlowUps(content, ['Bot12Shape', 'BotG202Shape']);
+  expect(chosen.Bot12Shape?.explosion).toBe('BotG1Explosion');
+  expect(chosen.Bot12Shape?.debrisUrl).toBeUndefined();
+  expect(chosen.BotG202Shape?.explosion).toBe('BotG2Explosion');
+  expect(chosen.BotG202Shape?.debrisUrl).toBe(
+    '/__dev/player/botg2_02/debris.ktx2.glb'
+  );
 });

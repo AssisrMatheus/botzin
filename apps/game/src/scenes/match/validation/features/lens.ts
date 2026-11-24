@@ -68,7 +68,10 @@ export const feature: FeatureDefinition = {
     const board = new MeshStandardNodeMaterial({ roughness: 1 });
     const ground = new MeshStandardNodeMaterial({ roughness: 1 });
     const glow = new MeshStandardNodeMaterial({ color: 0x000000 });
-    const block = new MeshStandardNodeMaterial({ color: 0xd04020, roughness: 0.7 });
+    const block = new MeshStandardNodeMaterial({
+      color: 0xd04020,
+      roughness: 0.7
+    });
 
     board.colorNode = texture(map);
     ground.colorNode = texture(groundMap);
@@ -99,17 +102,37 @@ export const feature: FeatureDefinition = {
     floor.scale.set(300, 300, 1);
 
     // Boards face the camera (scene +z is Torque -y).
-    place(new Mesh(plane, board), [-1.2, -8.5, 1.4], 'near board').scale.set(0.8, 0.8, 1);
-    place(new Mesh(plane, board), [0, 0, 1.5], 'focus board').scale.set(3, 3, 1);
+    place(new Mesh(plane, board), [-1.2, -8.5, 1.4], 'near board').scale.set(
+      0.8,
+      0.8,
+      1
+    );
+    place(new Mesh(plane, board), [0, 0, 1.5], 'focus board').scale.set(
+      3,
+      3,
+      1
+    );
     for (const [index, distance] of [60, 90, 120].entries()) {
-      place(new Mesh(plane, board), [-30 + index * 30, distance, 5], `far board ${String(distance)}`).scale.set(10, 10, 1);
+      place(
+        new Mesh(plane, board),
+        [-30 + index * 30, distance, 5],
+        `far board ${String(distance)}`
+      ).scale.set(10, 10, 1);
     }
 
     for (const [index, x] of [-3, 0, 3].entries()) {
-      place(new Mesh(sphere, glow), [x, 1.5, 3.4 + index * 0.3], `glow ${String(index)}`);
+      place(
+        new Mesh(sphere, glow),
+        [x, 1.5, 3.4 + index * 0.3],
+        `glow ${String(index)}`
+      );
     }
 
-    const mover = place(new Mesh(cube, block), [...ORBIT.centre], 'moving block');
+    const mover = place(
+      new Mesh(cube, block),
+      [...ORBIT.centre],
+      'moving block'
+    );
 
     disposer.add(() => {
       for (const mesh of meshes) {

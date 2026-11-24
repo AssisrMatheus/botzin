@@ -292,6 +292,17 @@ fn chain_transform(
     position: f64,
     shifts: &[&[[f64; 3]]],
 ) -> Affine {
+    chain_transform_with_look(chain, root, position, shifts, |_, posed| posed)
+}
+
+/// Composes the additional paused look thread after the arm blend for each local node.
+fn chain_transform_with_look(
+    chain: &[RigNode],
+    root: Option<(&[RootKeys], f64)>,
+    position: f64,
+    shifts: &[&[[f64; 3]]],
+    append_look: impl Fn(usize, Affine) -> Affine,
+) -> Affine {
     chain
         .iter()
         .enumerate()
@@ -318,7 +329,7 @@ fn chain_transform(
                 base
             };
 
-            mul(&parent, &posed)
+            mul(&parent, &append_look(i, posed))
         })
 }
 
@@ -327,22 +338,34 @@ fn chain_transform(
 /// `root` thread position `root_position` in `0..1` ([`root_thread_position`]; ignored for the static [`ActionPose::ShotRifle`]).
 #[must_use]
 pub(crate) fn muzzle_offset_for(pose: ActionPose, head_x: f32, root_position: f64) -> Vec3 {
-    muzzle_offset_for_image("Bot01Shape", pose, head_x, root_position, 0, None)
+    mount_and_muzzle_offsets(None, "Bot01Shape", pose, head_x, root_position, 0, None)[1]
 }
 
 /// Composes the equipped image muzzle with the selected player body mount. The neutral
 /// pose uses the normal root/look pair even while an image is mounted; equipping an
 /// item selects its shot root/look pair (`script:base/server/player.cs:1506-1515`).
-pub(crate) fn muzzle_offset_for_image(
+pub(crate) fn mount_and_muzzle_offsets(
+    rig: Option<&botzin_game_schema::player_rig::PlayerRig>,
     bot_def: &str,
     pose: ActionPose,
     head_x: f32,
     root_position: f64,
     mount_point: u8,
     muzzle: Option<[f64; 3]>,
-) -> Vec3 {
+) -> [Vec3; 2] {
     let position = ((f64::from(head_x) + ARM_RANGE) / (2.0 * ARM_RANGE)).clamp(0.0, 1.0);
-    let mount = if bot_def == crate::muzzle_g2::BOT_DEF {
+    let mount = if let Some(rig) = rig {
+        player_chain(
+            rig,
+            rig.mounts
+                .get(usize::from(mount_point))
+                .map_or(&[], Vec::as_slice),
+            pose,
+            position,
+            root_position,
+            false,
+        )
+    } else if bot_def == crate::muzzle_g2::BOT_DEF {
         g2_mount(pose, mount_point, position, root_position)
     } else {
         bot01_mount(pose, mount_point, position, root_position)
@@ -352,15 +375,198 @@ pub(crate) fn muzzle_offset_for_image(
         |point| local([0.0, 0.0, 0.0, 1.0], point),
     );
     let image = mul(&mount, &socket);
-    let [x, y, z] = image.map(|row| row.get(3).copied().unwrap_or(0.0));
+    [mount, image].map(|matrix| matrix.map(|row| crate::collide::store(row[3])))
+}
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the offset is a few world units; the sim stores f32"
-    )]
-    let narrow = |v: f64| v as f32;
+/// Position of the Eye node in body coordinates, sampled at the server action-thread phase.
+pub(crate) fn eye_offset(
+    rig: Option<&botzin_game_schema::player_rig::PlayerRig>,
+    bot: &str,
+    pose: ActionPose,
+    head_x: f32,
+    phase: f64,
+) -> Vec3 {
+    use crate::eye_rigs as eye;
+    if let Some(rig) = rig.filter(|rig| !rig.eye.is_empty()) {
+        let arm = ((f64::from(head_x) + ARM_RANGE) / (2.0 * ARM_RANGE)).clamp(0.0, 1.0);
+        return player_chain(rig, &rig.eye, pose, arm, phase, true)
+            .map(|row| crate::collide::store(row[3]));
+    }
+    let g2 = bot == crate::muzzle_g2::BOT_DEF;
+    let (chain, root, shifts) = match (g2, pose) {
+        (false, ActionPose::Root) => (
+            &eye::BOT01_NORMAL_CHAIN,
+            &eye::BOT01_NORMAL_ROOT,
+            &eye::BOT01_NORMAL_SHIFTS,
+        ),
+        (false, ActionPose::ShotRifle) => (
+            &eye::BOT01_SHOTRIFLE_CHAIN,
+            &eye::BOT01_SHOTRIFLE_ROOT,
+            &eye::BOT01_SHOTRIFLE_SHIFTS,
+        ),
+        (false, ActionPose::ShotPistol) => (
+            &eye::BOT01_SHOTPISTOL_CHAIN,
+            &eye::BOT01_SHOTPISTOL_ROOT,
+            &eye::BOT01_SHOTPISTOL_SHIFTS,
+        ),
+        (false, ActionPose::ShotBackpack) => (
+            &eye::BOT01_SHOTBACKPACK_CHAIN,
+            &eye::BOT01_SHOTBACKPACK_ROOT,
+            &eye::BOT01_SHOTBACKPACK_SHIFTS,
+        ),
+        (false, ActionPose::ShotLauncher) => (
+            &eye::BOT01_SHOTLAUNCHER_CHAIN,
+            &eye::BOT01_SHOTLAUNCHER_ROOT,
+            &eye::BOT01_SHOTLAUNCHER_SHIFTS,
+        ),
+        (true, ActionPose::Root | ActionPose::ShotLauncher) => (
+            &eye::BOTG2_01_NORMAL_CHAIN,
+            &eye::BOTG2_01_NORMAL_ROOT,
+            &eye::BOTG2_01_NORMAL_SHIFTS,
+        ),
+        (true, ActionPose::ShotRifle) => (
+            &eye::BOTG2_01_SHOTRIFLE_CHAIN,
+            &eye::BOTG2_01_SHOTRIFLE_ROOT,
+            &eye::BOTG2_01_SHOTRIFLE_SHIFTS,
+        ),
+        (true, ActionPose::ShotPistol) => (
+            &eye::BOTG2_01_SHOTPISTOL_CHAIN,
+            &eye::BOTG2_01_SHOTPISTOL_ROOT,
+            &eye::BOTG2_01_SHOTPISTOL_SHIFTS,
+        ),
+        (true, ActionPose::ShotBackpack) => (
+            &eye::BOTG2_01_SHOTBACKPACK_CHAIN,
+            &eye::BOTG2_01_SHOTBACKPACK_ROOT,
+            &eye::BOTG2_01_SHOTBACKPACK_SHIFTS,
+        ),
+    };
+    let arm = ((f64::from(head_x) + ARM_RANGE) / (2.0 * ARM_RANGE)).clamp(0.0, 1.0);
+    let (look_nodes, look_shifts) = if g2 {
+        (&eye::BOTG2_01_NORMAL_CHAIN, &eye::BOTG2_01_NORMAL_SHIFTS)
+    } else {
+        (&eye::BOT01_NORMAL_CHAIN, &eye::BOT01_NORMAL_SHIFTS)
+    };
+    // Root action: arm follows pitch, the general look thread stays at its midpoint
+    // (bin:0x4a4180). Both blend in node space before the parent multiplication.
+    chain_transform_with_look(chain, Some((root, phase)), arm, shifts, |i, posed| {
+        let rotation = look_nodes
+            .get(i)
+            .and_then(|node| look_delta(node.look, 0.5));
+        let shift = look_shifts
+            .get(i)
+            .and_then(|keys| look_translation(keys, 0.5));
+        mul(
+            &posed,
+            &local(
+                rotation.unwrap_or([0.0, 0.0, 0.0, 1.0]),
+                shift.unwrap_or([0.0; 3]),
+            ),
+        )
+    })
+    .map(|row| crate::collide::store(row[3]))
+}
 
-    [narrow(x), narrow(y), narrow(z)]
+/// Converts Torque's row-vector `Quat16` to a normalized quaternion for column-vector composition.
+fn unpack(key: [i16; 4]) -> [f64; 4] {
+    let [x, y, z, w] = key.map(f64::from);
+    let length = (x * x + y * y + z * z + w * w).sqrt();
+    if length == 0.0 {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+    [-x / length, -y / length, -z / length, w / length]
+}
+
+/// Selects adjacent keys as `TSThread::selectKeyframes` does, including the cyclic wrap (T-086).
+fn sample<T: Copy>(keys: &[T], position: f64, cyclic: bool) -> Option<(T, T, f64)> {
+    let last = keys.len().checked_sub(1)?;
+    let (first, second, t) = if cyclic {
+        cyclic_pair(keys.len(), position)
+    } else {
+        let at = position.clamp(0.0, 1.0) * f64::from(u32::try_from(last).ok()?);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "position is clamped to this slice"
+        )]
+        let i = at.floor() as usize;
+        (i, (i + 1).min(last), at.fract())
+    };
+    Some((*keys.get(first)?, *keys.get(second)?, t))
+}
+
+/// Samples absolute root tracks or relative arm tracks in Torque space.
+fn sampled_local(
+    track: Option<&botzin_game_schema::player_rig::NodeTrack>,
+    fallback: ([f64; 4], [f64; 3]),
+    position: f64,
+    cyclic: bool,
+) -> Affine {
+    let rot = track
+        .and_then(|t| sample(&t.rotations, position, cyclic))
+        .map_or(fallback.0, |(a, b, t)| {
+            if a == b {
+                unpack(a)
+            } else {
+                slerp(unpack(a), unpack(b), t)
+            }
+        });
+    let pos = track
+        .and_then(|t| sample(&t.translations, position, cyclic))
+        .map_or(fallback.1, |(a, b, t)| {
+            let [ax, ay, az] = a.map(f64::from);
+            let [bx, by, bz] = b.map(f64::from);
+            [
+                (bx - ax).mul_add(t, ax),
+                (by - ay).mul_add(t, ay),
+                (bz - az).mul_add(t, az),
+            ]
+        });
+    local(rot, pos)
+}
+
+/// Walks the selected body's actual hand or back chain, applying the base animation then its look deltas.
+fn player_chain(
+    rig: &botzin_game_schema::player_rig::PlayerRig,
+    chain: &[usize],
+    pose: ActionPose,
+    look_position: f64,
+    root_position: f64,
+    apply_general_look: bool,
+) -> Affine {
+    let sequence = crate::action::root_sequence(pose);
+    let root = rig.clip(sequence);
+    let look = rig.clip(sequence + 1);
+    let mut result = IDENTITY;
+    for &i in chain {
+        let Some(bind) = rig.nodes.get(i) else {
+            continue;
+        };
+        let base = sampled_local(
+            root.and_then(|clip| clip.nodes.get(i)),
+            (unpack(bind.rotation), bind.translation.map(f64::from)),
+            root_position,
+            root.is_some_and(|clip| clip.cyclic),
+        );
+        let delta = sampled_local(
+            look.and_then(|clip| clip.nodes.get(i)),
+            ([0.0, 0.0, 0.0, 1.0], [0.0; 3]),
+            look_position,
+            look.is_some_and(|clip| clip.cyclic),
+        );
+        let mut posed = mul(&base, &delta);
+        if apply_general_look {
+            let look = rig.clip(1);
+            let general = sampled_local(
+                look.and_then(|clip| clip.nodes.get(i)),
+                ([0.0, 0.0, 0.0, 1.0], [0.0; 3]),
+                0.5,
+                look.is_some_and(|clip| clip.cyclic),
+            );
+            posed = mul(&posed, &general);
+        }
+        result = mul(&result, &posed);
+    }
+    result
 }
 
 /// Original Bot01 body animation channels for the equipped image.

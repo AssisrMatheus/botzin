@@ -11,7 +11,7 @@ import {
   SettingsError
 } from './settings.ts';
 
-// The 23 controls of T-450's settings table, by control kind.
+// The settings table's controls, by control kind.
 const CONTROLS = {
   dropdown: [
     'antiAliasing',
@@ -34,7 +34,8 @@ const CONTROLS = {
     'motionBlur',
     'resampleSharpness',
     'bloomIntensity',
-    'viewDistance'
+    'viewDistance',
+    'geometryDetail'
   ],
   toggle: [
     'dynamicResolution',
@@ -132,7 +133,7 @@ describe('the settings level files', () => {
       }
     }
 
-    expect(SETTINGS).toHaveLength(23);
+    expect(SETTINGS).toHaveLength(24);
   });
 
   test('every level has a citation, and every Modern value cites its page', () => {

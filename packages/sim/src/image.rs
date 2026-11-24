@@ -18,9 +18,7 @@
 use botzin_game_schema::common::SimMs;
 use botzin_game_schema::content::{ContentPack, ImageDef, WeaponDef};
 use botzin_game_schema::input::TickInputs;
-use botzin_game_schema::state::{
-    ImageState, ImageStateName, Life, MatchState, MuzzleSample, TurnPhase,
-};
+use botzin_game_schema::state::{ImageState, ImageStateName, Life, MatchState, TurnPhase};
 
 use crate::access::{bot, bot_mut, ms_to_seconds, turn_client_id};
 use crate::error::SimError;
@@ -183,6 +181,12 @@ fn enter(
 
     while let Some(state) = next.take() {
         guard += 1;
+        if state == ImageStateName::Activate {
+            image.at_reload_socket = false;
+        } else if state == ImageStateName::Ready && image.state == ImageStateName::Reload {
+            image.at_reload_socket = step.image.reload_muzzle_point.is_some()
+                || step.image.reload_muzzle_forward.is_some();
+        }
         image.state = state;
         if step.image.power_rate == 0.0 {
             // No charge state (datablock +0xf60 == -1): setImageState installs full lastPower.
@@ -313,6 +317,18 @@ pub fn update_images(
         if current.life != Life::Alive {
             continue;
         }
+        let controlling = active_client == Some(current.client_id)
+            && crate::players::controlled_bot(state, current.client_id) == Some(id)
+            && !current.move_locked;
+        let input = inputs
+            .inputs
+            .iter()
+            .find(|input| input.client_id == current.client_id);
+        let first_person = controlling && input.is_some_and(|input| input.first_person);
+        let Some(current) = bot_mut(state, id) else {
+            continue;
+        };
+        current.first_person = first_person;
         let Some(weapon_id) = current.mounted_weapon.as_deref() else {
             continue;
         };
@@ -321,13 +337,7 @@ pub fn update_images(
             .get_key_value(weapon_id)
             .ok_or_else(|| SimError::UnknownWeapon(weapon_id.to_owned()))?;
         let client_id = current.client_id;
-        let trigger = active_client == Some(client_id)
-            && crate::players::controlled_bot(state, client_id) == Some(id)
-            && !current.move_locked
-            && inputs
-                .inputs
-                .iter()
-                .any(|input| input.client_id == client_id && input.fire);
+        let trigger = controlling && input.is_some_and(|input| input.fire);
         let has_ammo = current.inventory.iter().any(|entry| {
             entry.item.strip_suffix("Ammo") == Some(weapon_id.as_str()) && entry.count > 0
         });
@@ -359,15 +369,21 @@ pub fn update_images(
                         // advances the stored state later in our tick, so sample that pending advance.
                         let mut action = shooter.action;
                         let mut playback = shooter.action_playback;
-                        crate::action::advance_for_bot(&shooter.def_id, &mut action, &mut playback);
-                        let sample = MuzzleSample {
-                            point: crate::flight::mounted_muzzle_point(
-                                shooter,
-                                &weapon.image,
-                                &playback,
-                            ),
-                            vector: crate::flight::aim_vector(shooter.yaw, shooter.pitch),
-                        };
+                        let rig = content.player_rig(&shooter.def_id);
+                        crate::action::advance_for_bot(
+                            &shooter.def_id,
+                            rig,
+                            &mut action,
+                            &mut playback,
+                        );
+                        let sample = crate::muzzle_aim::sample(
+                            content,
+                            state,
+                            ctx.world,
+                            shooter,
+                            &weapon.image,
+                            &playback,
+                        );
                         if let Some(shooter) = bot_mut(state, id) {
                             shooter.image.muzzle_sample = Some(sample);
                         }

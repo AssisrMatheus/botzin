@@ -98,6 +98,7 @@ const contextOf = (
       ? new Error('relay must be wss://')
       : PLAN;
   },
+  sandboxEnabled: true,
   signal: new AbortController().signal,
   versions
 });
@@ -121,6 +122,68 @@ const resolved = async (input: unknown): Promise<MatchData> => {
 
 // spec: docs/specs/game/scenes/match.md#resolve
 describe('resolveMatch: valid input', () => {
+  test('only an explicitly started sandbox receives the privileged setup', async () => {
+    expect((await resolved(PARAMS)).setup.type).toBeUndefined();
+    expect((await resolved(withPart({ type: 'sandbox' }))).setup.type).toBe(
+      'sandbox'
+    );
+    expect(
+      await resolveMatch(
+        { ...contextOf(), sandboxEnabled: false },
+        withPart({ type: 'sandbox' })
+      )
+    ).toBeInstanceOf(MatchInputError);
+    for (const part of [
+      { demo: 'replay' },
+      { debug: { ...PARAMS.debug, devScene: { kind: 'sink' } } }
+    ]) {
+      expect(
+        await resolveMatch(contextOf(), withPart({ ...part, type: 'sandbox' }))
+      ).toBeInstanceOf(MatchInputError);
+    }
+  });
+
+  // spec: docs/specs/game/scenes/match.md#sandbox-controls
+  test('a room the directory started as a sandbox gives both peers a sandbox setup over the planned transport', async () => {
+    for (const room of [
+      { fragment: '', host: true, relay: null },
+      {
+        fragment: formatRoomFragment(createRoomCredentials()),
+        host: false,
+        relay: null
+      }
+    ]) {
+      const data = await resolved(withPart({ room, type: 'sandbox' }));
+
+      expect(data.setup.type).toBe('sandbox');
+      expect(data.room.kind).toBe(room.host ? 'host' : 'join');
+      expect(data.transport).toBe(PLAN);
+      expect(
+        await resolveMatch(
+          { ...contextOf(), sandboxEnabled: false },
+          withPart({ room, type: 'sandbox' })
+        )
+      ).toMatchObject({ setup: { type: 'sandbox' }, transport: PLAN });
+    }
+    expect(
+      await resolveMatch(
+        { ...contextOf(), sandboxEnabled: false },
+        withPart({
+          room: { fragment: '', host: false, relay: null },
+          type: 'sandbox'
+        })
+      )
+    ).toBeInstanceOf(MatchInputError);
+    // The same room without the type is an ordinary match: no peer can turn it into a sandbox later.
+    expect(
+      (
+        await resolved(
+          withPart({ room: { fragment: '', host: true, relay: null } })
+        )
+      ).setup.type
+    ).toBeUndefined();
+  });
+
   test('params resolve to a local match with the setup the sim starts from', async () => {
     const data = await resolved(PARAMS);
 
@@ -222,7 +285,10 @@ describe('resolveMatch: valid input', () => {
     const feature = await resolveMatch(
       contextOf(),
       withPart({
-        debug: { ...PARAMS.debug, devScene: { kind: 'feature', name: 'caster' } }
+        debug: {
+          ...PARAMS.debug,
+          devScene: { kind: 'feature', name: 'caster' }
+        }
       })
     );
     const bad = await resolveMatch(

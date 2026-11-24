@@ -1,6 +1,9 @@
 // spec: docs/specs/game/scenes/match.md#recording-and-demo-playback
 // The browser's demo storage uses the render frame ABI (ADR 0024).
+export { listDemos } from '../../../engine/demo-storage.ts';
 import type { MatchParams } from '../../params.ts';
+
+import { openDemoStore, readDemo } from '../../../engine/demo-storage.ts';
 
 /** The browser demo format version, independent of the frame ABI. */
 const DEMO_VERSION = 1;
@@ -108,30 +111,9 @@ export const createDemoRecorder = (save: (demo: Demo) => void) => {
   return { capture, start, stop };
 };
 
-/** Opens the origin's database of browser demos. */
-const open = () =>
-  new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('botzin-demos', 1);
-
-    /** Creates the demos store on the first visit. */
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('demos');
-    };
-    /** Reports why storage could not be accessed. */
-    request.onerror = () => {
-      reject(
-        request.error ?? new Error('Could not access browser recordings.')
-      );
-    };
-    /** Returns the database or the requested record. */
-    request.onsuccess = () => {
-      resolve(request.result);
-    };
-  });
-
 /** Allocates a name and stores the demo in the same transaction, including when two tabs save concurrently. */
 export const saveDemo = async (demo: Demo) => {
-  const database = await open();
+  const database = await openDemoStore();
 
   try {
     return await new Promise<string>((resolve, reject) => {
@@ -154,31 +136,6 @@ export const saveDemo = async (demo: Demo) => {
         if (name === undefined)
           reject(new Error('All 1,000 recording slots are occupied.'));
         else resolve(name);
-      };
-    });
-  } finally {
-    database.close();
-  }
-};
-
-/** Reads one value from the demo store and closes the connection. */
-const read = async (key?: string) => {
-  const database = await open();
-
-  try {
-    return await new Promise<unknown>((resolve, reject) => {
-      const store = database.transaction('demos').objectStore('demos');
-      const request = key === undefined ? store.getAllKeys() : store.get(key);
-
-      /** Reports why storage could not be accessed. */
-      request.onerror = () => {
-        reject(
-          request.error ?? new Error('Could not access browser recordings.')
-        );
-      };
-      /** Returns the database or the requested record. */
-      request.onsuccess = () => {
-        resolve(request.result);
       };
     });
   } finally {
@@ -239,7 +196,7 @@ export const loadDemo = async (name: string) => {
   if (!/^demo\d{3}$/u.test(name)) return new Error('Invalid recording name.');
 
   try {
-    const demo = await read(name);
+    const demo = await readDemo(name);
 
     return isDemo(demo)
       ? demo
@@ -249,16 +206,4 @@ export const loadDemo = async (name: string) => {
   } catch {
     return new Error('Could not open browser recordings.');
   }
-};
-
-/** Lists recording names in slot order. */
-export const listDemos = async () => {
-  const names = await read();
-
-  return Array.isArray(names)
-    ? names.filter(
-        (name): name is string =>
-          typeof name === 'string' && /^demo\d{3}$/u.test(name)
-      )
-    : [];
 };

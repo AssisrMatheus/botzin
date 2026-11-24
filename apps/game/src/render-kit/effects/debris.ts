@@ -62,7 +62,9 @@ type Body = {
   position: Vector;
   radius: number;
   rotation: Vector;
+  settled: boolean;
   slots: number[];
+  tickPosition: Vector;
   velocity: Vector;
 };
 
@@ -126,7 +128,9 @@ export const createDebris = ({
     position: [0, 0, 0],
     radius: START_RADIUS,
     rotation: [0, 0, 0],
+    settled: false,
     slots: Array.from({ length: block.emitters.length }, () => -1),
+    tickPosition: [0, 0, 0],
     velocity: [0, 0, 0]
   }));
   const hit: Hit = { normal: [0, 0, 1], t: 0 };
@@ -152,7 +156,12 @@ export const createDebris = ({
   let launched = 0;
 
   /** `Debris::init` and `onAdd`: a body leaves `position` with `velocity`. */
-  const launch = (position: Vector, velocity: Vector) => {
+  const launch = (
+    position: Vector,
+    velocity: Vector,
+    radius = START_RADIUS,
+    yaw = 0
+  ) => {
     const body = pool.find((candidate) => !candidate.active);
 
     if (body === undefined) {
@@ -160,6 +169,9 @@ export const createDebris = ({
     }
 
     body.active = true;
+    body.tickPosition[0] = position[0];
+    body.tickPosition[1] = position[1];
+    body.tickPosition[2] = position[2];
     body.position[0] = position[0];
     body.position[1] = position[1];
     body.position[2] = position[2];
@@ -169,7 +181,13 @@ export const createDebris = ({
     for (let index = 0; index < 9; index += 1) {
       body.orientation[index] = index % 4 === 0 ? 1 : 0;
     }
-    body.radius = START_RADIUS;
+    body.settled = false;
+    if (yaw !== 0) {
+      body.orientation[0] = body.orientation[4] = Math.cos(yaw);
+      body.orientation[3] = Math.sin(yaw);
+      body.orientation[1] = -body.orientation[3];
+    }
+    body.radius = radius;
     launched += 1;
 
     // `lifeVar = (variance * 2 * randF(-1, 1)) - variance`, which the engine adds to the lifetime (`:447`).
@@ -327,6 +345,7 @@ export const createDebris = ({
         continue;
       }
 
+      if (body.settled) continue;
       body.lastPosition[0] = body.position[0];
       body.lastPosition[1] = body.position[1];
       body.lastPosition[2] = body.position[2];
@@ -379,7 +398,28 @@ export const createDebris = ({
             continue;
           }
 
+          if (block.snapOnMaxBounce) {
+            // Debris::advanceTime (debris.cc:641-653): flatten the forward column, rebuild its right and up axes.
+            const forwardX = body.orientation[1] ?? 0;
+            const forwardY = body.orientation[4] ?? 0;
+            const length = Math.hypot(forwardX, forwardY);
+            body.orientation[0] = length > 0 ? forwardY / length : 0;
+            body.orientation[3] = length > 0 ? -forwardX / length : -1;
+            body.orientation[1] = forwardX;
+            body.orientation[4] = forwardY;
+            body.orientation[2] =
+              body.orientation[5] =
+              body.orientation[6] =
+              body.orientation[7] =
+                0;
+            body.orientation[8] = length;
+            body.position[0] = body.tickPosition[0];
+            body.position[1] = body.tickPosition[1];
+            body.position[2] = body.tickPosition[2] + 0.1;
+          }
+
           if (block.staticOnMaxBounce) {
+            body.settled = true;
             body.velocity[0] = body.velocity[1] = body.velocity[2] = 0;
             body.rotation[0] = body.rotation[1] = body.rotation[2] = 0;
           }
@@ -473,6 +513,15 @@ export const createDebris = ({
      */,
     launched: launchedCount,
     live,
+    /** Debris::processTick copies the render transform used by snapOnMaxBounce (debris.cc:599,651). */
+    processTick() {
+      for (const body of pool) {
+        if (!body.active) continue;
+        body.tickPosition[0] = body.position[0];
+        body.tickPosition[1] = body.position[1];
+        body.tickPosition[2] = body.position[2];
+      }
+    },
     visit
   };
 };

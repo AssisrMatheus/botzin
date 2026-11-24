@@ -31,6 +31,7 @@ fn impact(sim: &mut Sim, world: &FlatWorld, key: &str, x: f32) {
         counter: 8,
         exploded_at_ms: None,
         follow: false,
+        launch_position: None,
         pending_inheritance: false,
         guided_velocity: None,
     });

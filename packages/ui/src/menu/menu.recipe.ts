@@ -1,0 +1,68 @@
+// spec: docs/specs/ui/classic-menu.md#control-layout
+// The original 800 x 600 control slots use the same unit and palette as the match HUD.
+import { cva } from '../lib/cva.ts';
+import { baseVariants } from '../lib/variants.ts';
+
+/** Classic screen geometry and states for the shell's localized and data-bound content. */
+export const menuPart = cva({
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: {
+    ...baseVariants,
+    part: {
+      backdrop: 'classic-backdrop pointer-events-none block size-full',
+      broadcast:
+        'classic-broadcast pointer-events-auto h-62 w-305 overflow-y-scroll text-center font-game-heading text-[12px] leading-[1.2] font-bold [scrollbar-color:var(--game-color-metal-lit)_var(--game-color-bg-backdrop)]',
+      button:
+        'classic-button pointer-events-auto size-full px-3 py-0 uppercase active:text-game-fg-interactive-hover aria-pressed:text-game-fg-interactive-hover aria-pressed:shadow-[inset_1px_1px_2px_currentColor]',
+      channel:
+        'classic-channel group pointer-events-auto bg-none shadow-none block size-full overflow-hidden bg-game-bg-backdrop p-0 text-left after:pointer-events-none after:absolute after:inset-x-8 after:bottom-7 after:h-73 after:rounded-[8px] after:bg-linear-to-b after:from-game-metal/50 after:to-game-metal-shadow/50',
+      channelArt:
+        'classic-channel-art absolute inset-x-0 top-0 bottom-80 block bg-(image:--channel-idle) bg-size-[191px_422px] bg-top-left bg-no-repeat group-hover:bg-(image:--channel-hover) group-focus-visible:bg-(image:--channel-hover) group-active:bg-(image:--channel-down) group-disabled:bg-(image:--channel-disabled)',
+      channelLevel:
+        'classic-channel-level absolute bottom-48 left-8 z-1 flex h-17 w-128 items-center border-t-2 border-game-display-rim bg-game-display-face-deep px-8 font-game-body text-[10px] font-bold tracking-[0.6px] text-game-fg-inverse uppercase [clip-path:polygon(0_0,86%_0,100%_100%,0_100%)]',
+      channelName:
+        'classic-channel-name absolute inset-x-8 bottom-7 z-1 flex h-41 items-center justify-between rounded-[0_6px_6px_6px] bg-game-button-face bg-(image:--game-gradient-button-face) pl-8 font-game-menu-value text-[18px] font-bold text-game-fg-default uppercase [&>b]:grid [&>b]:h-full [&>b]:w-47 [&>b]:place-items-center [&>b]:border-l [&>b]:border-game-metal-shadow',
+      dialog: 'classic-dialog absolute inset-0 bg-game-bg-scrim/35',
+      list: 'classic-list pointer-events-auto block size-full overflow-auto font-game-body text-[12px] leading-none',
+      menuFrame:
+        'classic-menu-frame absolute h-600 w-800 origin-top-left overflow-hidden has-[.classic-lobby-mode]:[&_[data-menu-value=GameLobbyServerName]]:w-228',
+      menuStage:
+        'classic-menu-stage fixed inset-0 overflow-hidden bg-game-bg-backdrop',
+      meter: 'classic-meter block size-full border border-game-display-rim',
+      notice: 'classic-notice absolute inset-x-1/4 top-[42%] p-16',
+      optionField:
+        'classic-option-field grid min-h-25 grid-cols-[minmax(0,1fr)_minmax(0,min(156px,45%))] items-center gap-8 py-2 wrap-anywhere',
+      optionGroup:
+        'classic-option-group m-0 mb-10 min-w-0 border border-game-display-rim px-8 pt-5 pb-8 [border-style:inset] [&_legend]:px-5 [&_legend]:font-game-menu-value [&_legend]:text-[14px] [&_legend]:leading-[1.2] [&_legend]:font-normal [&_legend]:uppercase',
+      optionLevers:
+        'classic-option-levers pointer-events-auto absolute inset-[273px_35px_39px_223px] box-border overflow-auto overscroll-contain bg-linear-[105deg,var(--game-color-display-face),var(--game-color-display-face-lobby)] p-10 font-game-heading text-[12px] leading-[1.2] font-bold text-game-fg-display [scrollbar-color:var(--game-color-metal-lit)_var(--game-color-display-face-tab)] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-game-fg-inverse',
+      optionSwitch:
+        'classic-option-switch absolute top-195 left-232 h-19 w-186',
+      results:
+        'classic-results pointer-events-auto box-border flex h-268 w-428 flex-col items-stretch border-2 border-game-metal-lit bg-game-bg-backdrop-deep pl-[5%] text-game-fg-inverse [border-style:ridge] [&_h2]:mr-[5%] [&_h2]:mb-25 [&_h2]:text-center [&_h2]:font-game-body [&_h2]:text-[25px] [&_h2]:font-bold [&_h2]:text-game-fg-accent [&_table]:w-full [&_table]:border-collapse [&_table]:font-game-results-row [&_table]:text-[12px] [&_tr]:grid [&_tr]:grid-cols-[130px_repeat(4,60px)] [&_:is(td,th)]:py-1 [&_:is(td,th)]:text-left [&_:is(td,th)]:wrap-anywhere [&_thead_th]:font-game-body [&_thead_th]:text-[14px] [&_thead_th]:whitespace-nowrap [&_thead_th]:pr-3 [&_thead_th]:font-bold [&_tbody_th]:max-w-130 [&_tbody_th]:font-normal',
+      row: 'classic-row pointer-events-auto aria-pressed:text-game-fg-interactive-hover aria-pressed:shadow-[inset_0_0_0_2px_currentColor]',
+      sandboxField: 'classic-sandbox-field grid gap-2',
+      sandboxPanel:
+        'classic-sandbox-panel pointer-events-auto absolute top-182 left-565 w-211 font-game-heading text-[12px] font-bold [&_form]:mt-4 [&_form]:grid [&_form]:gap-8 [&_form]:border-2 [&_form]:border-game-display-rim [&_form]:bg-game-display-face [&_form]:p-10 [&_form]:[border-style:ridge]',
+      server:
+        'classic-server relative inline-flex h-136 w-187 flex-col items-start overflow-hidden bg-linear-[112deg,var(--game-color-metal-lit),var(--game-color-metal-shadow)_49%,var(--game-color-metal-lit)] p-0 text-left align-top font-game-body text-[12px] text-game-fg-default before:absolute before:inset-x-7 before:top-6 before:h-52 before:border-2 before:border-game-display-rim before:[border-style:ridge] before:bg-linear-to-br before:from-game-display-face-bright before:to-game-display-face hover:before:from-game-display-face-light aria-pressed:before:from-game-display-face-light',
+      serverBots:
+        'classic-server-bots absolute top-98 left-7 w-79 border-2 border-game-display-rim bg-game-display-face px-4 py-6 [border-style:ridge]',
+      serverCount: 'classic-server-count absolute top-36 left-16',
+      serverHeading:
+        'classic-server-heading absolute top-13 left-16 block w-154 truncate border-b border-current text-left',
+      serverLock: 'classic-server-lock absolute top-87 left-78',
+      serverMap:
+        'classic-server-map absolute top-40 left-74 max-w-101 overflow-hidden text-[10px]',
+      serverMode:
+        'classic-server-mode absolute top-109 left-100 box-border w-76 truncate rounded-[2px] border border-game-metal-shadow bg-game-charge-mid px-3 py-2 text-center font-game-body text-[9px] leading-none font-bold tracking-[0.4px] text-game-fg-default uppercase',
+      serverPreview:
+        'classic-server-preview absolute top-67 left-98 block h-60 w-80',
+      serverTurn:
+        'classic-server-turn absolute top-66 left-7 w-79 border-2 border-game-display-rim bg-game-display-face px-4 py-6 [border-style:ridge]',
+      transcript: 'classic-transcript leading-[20px] whitespace-pre-line',
+      value:
+        'classic-value block w-full truncate font-game-body text-[14px] leading-none text-game-fg-default data-[profile^=GuiBotzin01]:font-game-heading data-[profile^=GuiBotzin01]:text-[11px] data-[profile^=GuiBotzin01]:font-bold data-[profile^=GuiBotzin01a]:text-[12px] data-[profile^=GuiBotzin01c]:text-[16px] data-[profile^=GuiBotzin01d]:text-[20px] data-[profile^=GuiBotzin01f]:text-[18px] data-[profile^=GuiBotzin01h]:text-[10px] data-[profile^=GuiBotzin02]:font-game-menu-value data-[profile^=GuiBotzin02]:text-[9px] data-[profile^=GuiBotzin02a]:not-data-compact:text-[12px] data-[profile^=GuiBotzin02name]:text-[14px] data-[profile^=GuiBotzin02b]:text-[18px] data-[profile^=GuiBotzin02c]:text-[26px] data-[profile^=GuiBotzin03]:font-game-hud-label data-[profile^=GuiBotzin03]:text-[8px] data-[profile=GuiBotzin03WhiteTextProfile]:text-game-fg-inverse data-[profile=GuiBotzin03BlackTextProfile]:text-right data-[profile^=GuiBotzin04]:text-right data-[profile^=GuiBotzin04]:font-game-hud-weapon-name data-[profile^=GuiBotzin04]:text-[12px] data-[profile^=GuiBotzin04Left]:text-left data-[profile^=GuiBotzin05]:text-right data-[profile^=GuiBotzin05]:font-game-body data-[profile*=Center]:text-center data-compact:leading-[14px]'
+    }
+  }
+});

@@ -111,7 +111,10 @@ export const createGodRays = (
     Fn(() => {
       // The sky's brightness at the sun, one tap per pixel: overcast or a storm at the sun gives weaker beams than a
       // clear sky (the cloud cover's scale).
-      const lit = dot(scenePass.getTextureNode().sample(sunUv).rgb, vec3(...LUMA))
+      const lit = dot(
+        scenePass.getTextureNode().sample(sunUv).rgb,
+        vec3(...LUMA)
+      )
         .min(1)
         .toVar();
       const step = sunUv.sub(screenUV).mul(density).div(samples.toFloat());
@@ -122,14 +125,11 @@ export const createGodRays = (
       const weight = float(1).toVar();
       const sum = float(0).toVar();
 
-      Loop(
-        { condition: '<', end: samples, start: int(0), type: 'int' },
-        () => {
-          sum.addAssign(mask.sample(coord).r.mul(weight));
-          weight.mulAssign(decay);
-          coord.addAssign(step);
-        }
-      );
+      Loop({ condition: '<', end: samples, start: int(0), type: 'int' }, () => {
+        sum.addAssign(mask.sample(coord).r.mul(weight));
+        weight.mulAssign(decay);
+        coord.addAssign(step);
+      });
 
       return vec4(sum.mul(lit).div(samples.toFloat()), 0, 0, 1);
     })();
@@ -157,9 +157,7 @@ export const createGodRays = (
       const reach = float(1).sub(exp(z.mul(air).negate()));
       const ray = source.sample(screenUV).r;
       const beamed = vec4(
-        colour.rgb.add(
-          sunColour.mul(ray.mul(reach).mul(intensity).mul(fade))
-        ),
+        colour.rgb.add(sunColour.mul(ray.mul(reach).mul(intensity).mul(fade))),
         colour.a
       );
       // Debug views (`volumetrics.view`): 5 the march's result, 6 the sky mask at the pixel.

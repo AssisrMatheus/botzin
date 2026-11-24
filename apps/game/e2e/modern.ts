@@ -276,7 +276,12 @@ const LIGHTING_TIMEOUT_MS = 90_000;
 // spec: docs/specs/game/scenes/validation.md#the-harness
 const settleLighting = async (browser: Browser, count: number) => {
   await drawFrames(browser, 2);
-  await waitFor(browser, LIGHTING_SETTLED, 'the lighting to settle', LIGHTING_TIMEOUT_MS);
+  await waitFor(
+    browser,
+    LIGHTING_SETTLED,
+    'the lighting to settle',
+    LIGHTING_TIMEOUT_MS
+  );
   await drawFrames(browser, count);
 };
 
@@ -479,7 +484,9 @@ const runMixes = async (
       // T-467: the guard settles the lighting after each of its nine suns, longer than one evaluation may take: it is
       // started, and its result polled from the page.
       await browser.evaluate(
-        "(() => { window.__botzinShadow = undefined; const run = window.botzin.sink.shadowCheck?.(true, " + JSON.stringify(guardSearch) + "); if (run === undefined) { window.__botzinShadow = null; return true; } run.then((result) => { window.__botzinShadow = result === null ? null : JSON.parse(JSON.stringify(result)); }, (error) => { window.__botzinShadow = { pass: false, why: String(error) }; }); return true; })()"
+        '(() => { window.__botzinShadow = undefined; const run = window.botzin.sink.shadowCheck?.(true, ' +
+          JSON.stringify(guardSearch) +
+          '); if (run === undefined) { window.__botzinShadow = null; return true; } run.then((result) => { window.__botzinShadow = result === null ? null : JSON.parse(JSON.stringify(result)); }, (error) => { window.__botzinShadow = { pass: false, why: String(error) }; }); return true; })()'
       );
       await waitFor(
         browser,
@@ -562,10 +569,12 @@ const runMixes = async (
     const trace = resolve?.resolution.trace;
     // The frame cap the page resolved, not only the mix's own keys: a level turns it on too (`low` caps at 30, T-456),
     // and judging such a mix as uncapped left a standing FAIL (T-466).
-    const resolvedCap =
-      (await browser.evaluate<{ limitFps: unknown; targetFps: unknown }>(
-        "({ limitFps: window.botzin.graphics.get('limitFps'), targetFps: window.botzin.graphics.get('targetFps') })"
-      )) ?? { limitFps: undefined, targetFps: undefined };
+    const resolvedCap = (await browser.evaluate<{
+      limitFps: unknown;
+      targetFps: unknown;
+    }>(
+      "({ limitFps: window.botzin.graphics.get('limitFps'), targetFps: window.botzin.graphics.get('targetFps') })"
+    )) ?? { limitFps: undefined, targetFps: undefined };
     const capped =
       mixSettings.limitFps === true || resolvedCap.limitFps === true;
     const cap =
@@ -635,16 +644,17 @@ const runPairs = async (
     );
     await settleLighting(browser, mixSettle);
 
-    const shot = await shoot(browser, join(dir, `${pose}.${mix.name}.png`), seam);
+    const shot = await shoot(
+      browser,
+      join(dir, `${pose}.${mix.name}.png`),
+      seam
+    );
     const messages = parseConsole(await browser.run(['console', '--json']));
     const errors = parseErrors(await browser.run(['errors', '--json']));
     // Console problems and page errors counted apart: the page errors come after every console line in the list.
     const logged = consoleProblems(messages, []);
     const thrown = consoleProblems([], errors);
-    const problems = [
-      ...logged.slice(seen),
-      ...thrown.slice(seenErrors)
-    ];
+    const problems = [...logged.slice(seen), ...thrown.slice(seenErrors)];
     const refused =
       typeof report === 'object' && report !== null && 'error' in report
         ? [`settings refused: ${JSON.stringify(report)}`]
@@ -785,9 +795,7 @@ const runScene = async (
         (Object.keys(poses).includes('bot') ? 'bot' : Object.keys(poses)[0]);
 
       if (pose === undefined) throw new Error(`${label}: no pose for --pairs`);
-      results.push(
-        ...(await runPairs(browser, seam, dir, label, pose, pairs))
-      );
+      results.push(...(await runPairs(browser, seam, dir, label, pose, pairs)));
 
       return { results, sky, skyPose };
     }
@@ -949,10 +957,12 @@ const runScene = async (
     const gpu = perf.gpu as undefined | { frameMs?: { mean?: number } };
     // A level with the frame cap on (`low`: 30 fps, T-456) is judged by its rate, as a capped mix is: the Inspector
     // resolves no timestamps on the skipped callbacks, so its GPU record may be short (T-466).
-    const cap =
-      (await browser.evaluate<{ limitFps: unknown; targetFps: unknown }>(
-        "({ limitFps: window.botzin.graphics.get('limitFps'), targetFps: window.botzin.graphics.get('targetFps') })"
-      )) ?? { limitFps: undefined, targetFps: undefined };
+    const cap = (await browser.evaluate<{
+      limitFps: unknown;
+      targetFps: unknown;
+    }>(
+      "({ limitFps: window.botzin.graphics.get('limitFps'), targetFps: window.botzin.graphics.get('targetFps') })"
+    )) ?? { limitFps: undefined, targetFps: undefined };
     const cappedAt =
       cap.limitFps === true && typeof cap.targetFps === 'number'
         ? cap.targetFps
@@ -964,7 +974,9 @@ const runScene = async (
       ...(cappedAt === undefined ||
       Math.abs((fps?.mean ?? 0) - cappedAt) <= 0.05 * cappedAt
         ? []
-        : [`fps ${String(fps?.mean)} not within 5% of the cap ${String(cappedAt)}`])
+        : [
+            `fps ${String(fps?.mean)} not within 5% of the cap ${String(cappedAt)}`
+          ])
     ];
 
     results.push({

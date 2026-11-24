@@ -129,8 +129,7 @@ export const createRainComposite = (
     /** Frees what this part created. */
     dispose: () => {
       geometry.dispose();
-      for (const { mesh } of meshes)
-        (mesh.material).dispose();
+      for (const { mesh } of meshes) mesh.material.dispose();
     },
     /** Places each sheet before the camera at its distance, covering the view. */
     follow: (camera: PerspectiveCamera) => {
@@ -209,7 +208,9 @@ export const createRainSplashes = (
       ? float(1)
       : cameraWorldMatrix
           .mul(vec4(normal.load(texel).xyz, 0))
-          .xyz.dot(cameraWorldMatrix.mul(vec4(view.normalize().negate(), 0)).xyz)
+          .xyz.dot(
+            cameraWorldMatrix.mul(vec4(view.normalize().negate(), 0)).xyz
+          )
           .max(0.15);
   const keep = distance
     .div(RAIN_BOX)
