@@ -46,7 +46,7 @@ pub(super) fn fixture() -> Fixture {
 }
 
 /// Builds a balanced lobby roster.
-fn team_fixture(count: u8) -> Fixture {
+pub(super) fn team_fixture(count: u8) -> Fixture {
     let content = content();
     let map = &content.maps["world_1"];
     let world = MissionAreaWorld::new(map.mission_area);
@@ -97,7 +97,7 @@ impl Fixture {
 
 /// The local player's input: hold the trigger for ten ticks out of forty while it is this client's active turn
 /// (read from the speculative state, as the shell reads the snapshot), and move the stick on a slow pattern.
-fn sample(client: u8, state: &MatchState, equip: bool) -> ClientInput {
+pub(super) fn sample(client: u8, state: &MatchState, equip: bool) -> ClientInput {
     let mine = turn_client_id(state) == Some(client) && state.turn.phase == TurnPhase::Active;
     let next = state.tick + 1;
 

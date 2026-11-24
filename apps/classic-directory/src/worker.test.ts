@@ -36,6 +36,7 @@ const SETTINGS = {
 /** An in-memory Durable Object storage with transactional commit and structured-clone values. */
 const createStore = () => {
   const data = new Map<string, unknown>();
+  const reads: string[] = [];
   /** The transaction surface `ClassicDirectory` uses, over a private working copy. */
   const transaction = async <T>(
     work: (tx: {
@@ -52,8 +53,10 @@ const createStore = () => {
       /** Removes a key from the working copy. */
       delete: (key) => Promise.resolve(copy.delete(key)),
       /** Reads a clone of one value. */
-      get: <V>(key: string) =>
-        Promise.resolve(structuredClone(copy.get(key)) as undefined | V),
+      get: <V>(key: string) => {
+        reads.push(key);
+        return Promise.resolve(structuredClone(copy.get(key)) as undefined | V);
+      },
       /** Reads clones of every value under a prefix, in key order. */
       list: <V>({ prefix }: { prefix: string }) =>
         Promise.resolve(
@@ -74,7 +77,7 @@ const createStore = () => {
     for (const [key, value] of copy) data.set(key, value);
     return result;
   };
-  return { data, transaction };
+  return { data, reads, transaction };
 };
 
 /** A fresh shard with a typed call helper. */
@@ -373,5 +376,103 @@ describe('the directory shard keeps dormant rooms cold and reserved', () => {
       value: 'Leave current room first'
     });
     expect(shard.keys('reserved/')).toEqual(['reserved/' + roomId('1')]);
+  });
+});
+
+test('sealed early departures stay in independent storage values until all seats return', async () => {
+  const shard = createShard();
+  const id = roomId('1');
+  const players = ['a', 'b', 'c', 'd'].map((seed) =>
+    player(seed, 'Player ' + seed)
+  );
+  const host = players[0];
+  if (!host) throw new Error('Missing host fixture');
+  expect(
+    (
+      await shard.call({
+        ...host,
+        id,
+        multi: true,
+        name: 'Multiplayer',
+        op: 'create',
+        settings: SETTINGS,
+        verifier: ''
+      })
+    ).status
+  ).toBe(200);
+  for (const who of players.slice(1)) {
+    expect(
+      (await shard.call({ ...who, id, multi: true, op: 'join', verifier: '' }))
+        .status
+    ).toBe(200);
+  }
+  for (const who of players) {
+    expect(
+      (
+        await shard.call({
+          ...who,
+          id,
+          op: 'ready',
+          ready: true,
+          settings: SETTINGS
+        })
+      ).status
+    ).toBe(200);
+  }
+  const launch = (
+    (await shard.call({ ...host, id, op: 'poll' })).value as {
+      nextLaunch: string;
+    }
+  ).nextLaunch;
+  const keyEnvelopes = players.map((who) => ({
+    envelope: 'a'.repeat(120),
+    publicKey: who.publicKey
+  }));
+  expect(
+    (await shard.call({ ...host, id, keyEnvelopes, launch, op: 'start' }))
+      .status
+  ).toBe(200);
+  const sealed = 'A'.repeat(32 * 1024);
+  expect(
+    (await shard.call({ ...host, id, launch, op: 'rematch', sealed, tick: 10 }))
+      .status
+  ).toBe(200);
+  expect(shard.keys('departure/')).toEqual(['departure/' + id + '/0']);
+  expect(shard.store.data.get('departure/' + id + '/0')).toBe(sealed);
+  const unrelated = player('e', 'Other host');
+  const otherId = roomId('4');
+  shard.store.reads.length = 0;
+  expect((await create(shard, unrelated, otherId, 'Other room')).status).toBe(
+    200
+  );
+  expect(
+    (await shard.call({ ...unrelated, id: otherId, op: 'poll' })).status
+  ).toBe(200);
+  expect((await shard.call({ channel: 1, op: 'list' })).status).toBe(200);
+  expect((await shard.call({ channel: 1, op: 'channelMessages' })).status).toBe(
+    200
+  );
+  expect(
+    shard.store.reads.filter((key) => key.startsWith('departure/'))
+  ).toEqual([]);
+  expect(shard.store.data.get('departure/' + id + '/0')).toBe(sealed);
+
+  expect(await shard.call({ ...players[1], id, op: 'poll' })).toMatchObject({
+    status: 200,
+    value: { departures: [{ sealed, slot: 0, tick: 10 }], launch }
+  });
+  expect((await shard.call({ ...host, id, op: 'leave' })).status).toBe(200);
+  expect((await create(shard, host, roomId('3'), 'Another room')).status).toBe(
+    200
+  );
+  for (const who of players.slice(1)) {
+    expect(
+      (await shard.call({ ...who, id, launch, op: 'rematch' })).status
+    ).toBe(200);
+  }
+  expect(shard.keys('departure/')).toEqual([]);
+  expect(await shard.call({ ...players[1], id, op: 'poll' })).toMatchObject({
+    status: 200,
+    value: { host: true, launch: null, slot: 0 }
   });
 });

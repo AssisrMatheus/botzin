@@ -183,6 +183,8 @@ struct Run {
     stats_words: Vec<u32>,
     /// `(tick, hash low, hash high)` words, written by [`botzin_net_hashes`].
     hash_words: Vec<u32>,
+    /// `(client, last tick)` words of the agreed departures, written by [`botzin_net_departures`].
+    departure_words: Vec<u32>,
     /// The trajectory aid's samples, written by [`botzin_sim_trajectory`] (`crate::trajectory`).
     path: Vec<f32>,
     /// The end record of the last trajectory trace, written by [`botzin_sim_trajectory`] (`crate::trajectory::END_FLOATS`).
@@ -386,6 +388,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         outgoing: Vec::new(),
         stats_words: Vec::new(),
         hash_words: Vec::new(),
+        departure_words: Vec::new(),
         path: Vec::with_capacity(crate::trajectory::MAX_SAMPLES * crate::trajectory::SAMPLE_FLOATS),
         path_end: [0.0; crate::trajectory::END_FLOATS],
         cast_block: [0.0; CAST_BLOCK_FLOATS],
@@ -1084,11 +1087,18 @@ impl Session {
         }
     }
 
-    /// Writes the hand-over for the other peer, whose page reloaded, into the outgoing buffer (read it through
-    /// [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`]); see [`NetSession::export_resume`]. 0, or an error
-    /// code.
+    /// Writes the hand-over for the other peer of a two-client match, whose page reloaded, into the outgoing buffer
+    /// (see [`Self::net_export_resume_to`]).
     // spec: docs/specs/game/scenes/match.md#reconnecting
     pub fn net_export_resume(&mut self) -> u32 {
+        self.net_export_resume_to(None)
+    }
+
+    /// Writes the hand-over for client `peer` (the only other one when `None`), which joined again, into the outgoing
+    /// buffer (read it through [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`]); see
+    /// [`NetSession::export_resume_to`]. 0, or an error code.
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    pub fn net_export_resume_to(&mut self, peer: Option<u8>) -> u32 {
         let Some(run) = self.run.as_mut() else {
             return NO_SESSION;
         };
@@ -1102,7 +1112,10 @@ impl Session {
             projectiles: &stepper,
         };
 
-        match net.export_resume(&env) {
+        match peer
+            .map_or_else(|| net.only_peer(), Ok)
+            .and_then(|slot| net.export_resume_to(&env, slot))
+        {
             Ok(bytes) => {
                 run.outgoing = bytes;
                 run.sync_net();
@@ -1136,6 +1149,95 @@ impl Session {
                 warn("checkpoint refused", &error.to_string());
                 run.outgoing.clear();
                 NET_SETUP
+            }
+        }
+    }
+
+    /// Writes this seat's departure into the outgoing buffer (see [`NetSession::farewell`]). 0, or an error code.
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    pub fn net_farewell(&mut self) -> u32 {
+        let Some(run) = self.run.as_mut() else {
+            return NO_SESSION;
+        };
+        let Some(net) = run.net.as_ref() else {
+            return WRONG_KIND;
+        };
+
+        match net.farewell() {
+            Ok(bytes) => {
+                run.outgoing = bytes;
+                0
+            }
+            Err(error) => {
+                warn("farewell refused", &error.to_string());
+                run.outgoing.clear();
+                NET_MESSAGE
+            }
+        }
+    }
+
+    /// Merges another seat's departure (see [`NetSession::receive_departure`]). 0, or 11 malformed bytes, 13 a
+    /// departure that does not fit this session, 7 a failed tick.
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    pub fn net_receive_departure(&mut self, bytes: &[u8]) -> u32 {
+        self.with_net_env(|net, env| net.receive_departure(env, bytes).map(|_| ()))
+    }
+
+    /// Records that client `peer` left after its stamped tick `last` (see [`NetSession::depart_at`]). 0, or 13 a
+    /// departure that does not fit this session, 7 a failed tick.
+    // spec: docs/specs/game/scenes/match.md#reconnecting
+    pub fn net_depart_at(&mut self, peer: u8, last: u32) -> u32 {
+        self.with_net_env(|net, env| net.depart_at(env, peer, last))
+    }
+
+    /// Fills and returns the agreed departures as words: client, last tick.
+    pub fn net_departures(&mut self) -> &[u32] {
+        let Some(run) = self.run.as_mut() else {
+            return &[];
+        };
+        let Some(net) = run.net.as_ref() else {
+            return &[];
+        };
+
+        run.departure_words = net
+            .departures()
+            .iter()
+            .flat_map(|(client, last)| [u32::from(*client), *last])
+            .collect();
+        run.departure_words.as_slice()
+    }
+
+    /// Runs `change` on the rollback session with its environment, then refreshes what the snapshot reads; the error
+    /// becomes its code (11 malformed bytes, 13 a refused change, 7 a failed tick).
+    fn with_net_env(
+        &mut self,
+        change: impl FnOnce(&mut NetSession, &Env<'_>) -> Result<(), NetError>,
+    ) -> u32 {
+        let Some(run) = self.run.as_mut() else {
+            return NO_SESSION;
+        };
+        let Some(net) = run.net.as_mut() else {
+            return WRONG_KIND;
+        };
+        let stepper = BallisticFlight;
+        let env = Env {
+            content: &run.content,
+            world: &run.world,
+            projectiles: &stepper,
+        };
+
+        match change(net, &env) {
+            Ok(()) => {
+                run.sync_net();
+                0
+            }
+            Err(error) => {
+                warn("net change refused", &error.to_string());
+                match error {
+                    NetError::Message(_) => NET_MESSAGE,
+                    NetError::Setup(_) => NET_SETUP,
+                    NetError::Sim(_) => TICK,
+                }
             }
         }
     }
@@ -2351,6 +2453,76 @@ pub unsafe extern "C" fn botzin_net_departed(handle: *mut c_void, peer: u8) -> u
     unsafe { session(handle) }.map_or(NO_SESSION, |s| s.net_departed(Some(peer)))
 }
 
+/// Prepares the hand-over for client `peer`, which joined again (see [`Session::net_export_resume_to`]), to be read
+/// through [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`]. Returns 0, or 9 no session, 12 not a rollback
+/// session, 13 an unknown client or one that left.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_export_resume_to(handle: *mut c_void, peer: u8) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |s| s.net_export_resume_to(Some(peer)))
+}
+
+/// Prepares this seat's departure (see [`Session::net_farewell`]), at most
+/// [`crate::net::session::FAREWELL_MAX_BYTES`], to be read through [`botzin_net_outgoing_ptr`] and
+/// [`botzin_net_outgoing_len`]. Returns 0, or 9, 11, 12.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_farewell(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, Session::net_farewell)
+}
+
+/// Merges another seat's departure (see [`Session::net_receive_departure`]). Returns 0, or 7, 9, 11, 12, 13.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`]; the pointer must address `len` readable
+/// bytes, or the length must be zero.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_receive_departure(
+    handle: *mut c_void,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+
+    found.map_or(NO_SESSION, |active| active.net_receive_departure(bytes))
+}
+
+/// Records that client `peer` left after its stamped tick `last` (see [`Session::net_depart_at`]). Returns 0, or 7,
+/// 9, 12, 13.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_depart_at(handle: *mut c_void, peer: u8, last: u32) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |s| s.net_depart_at(peer, last))
+}
+
+/// Writes the agreed departures and returns their number of `u32` words (two per departure: client, last tick),
+/// readable at [`botzin_net_words_ptr`] with `which` 2.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_net_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_net_departures(handle: *mut c_void) -> usize {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| found.net_departures().len())
+}
+
 /// Prepares the hand-over for the other peer, whose page reloaded (see [`Session::net_export_resume`]), to be read
 /// through [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`]. Returns 0, or 9 no session, 12 not a rollback
 /// session, 13 a match that cannot be handed over.
@@ -2455,8 +2627,8 @@ pub unsafe extern "C" fn botzin_net_hashes(handle: *mut c_void, from_tick: u32) 
 /// Returns the address of the words the last [`botzin_net_stats`] or [`botzin_net_hashes`] call wrote.
 ///
 /// # Safety
-/// `handle` must be null or a live handle from [`botzin_net_create`]; `which` is 0 for the counters and 1 for the
-/// hashes.
+/// `handle` must be null or a live handle from [`botzin_net_create`]; `which` is 0 for the counters, 1 for the
+/// hashes and 2 for the departures.
 #[expect(
     unsafe_code,
     reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
@@ -2465,13 +2637,14 @@ pub unsafe extern "C" fn botzin_net_hashes(handle: *mut c_void, from_tick: u32) 
 pub unsafe extern "C" fn botzin_net_words_ptr(handle: *mut c_void, which: u32) -> *const u32 {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(core::ptr::null(), |found| {
-        found.run.as_ref().map_or(core::ptr::null(), |run| {
-            if which == 0 {
-                run.stats_words.as_ptr()
-            } else {
-                run.hash_words.as_ptr()
-            }
-        })
+        found
+            .run
+            .as_ref()
+            .map_or(core::ptr::null(), |run| match which {
+                0 => run.stats_words.as_ptr(),
+                1 => run.hash_words.as_ptr(),
+                _ => run.departure_words.as_ptr(),
+            })
     })
 }
 

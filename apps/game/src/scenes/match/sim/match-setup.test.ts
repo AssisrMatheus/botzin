@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
 import { createFrameReader } from './frame-reader.ts';
-import { hotSeatSetup } from './match-setup.ts';
+import { hotSeatSetup, isRoster } from './match-setup.ts';
 import { loadSimWasm } from './sim-wasm.ts';
 
 /**
@@ -44,6 +44,21 @@ describe('hotSeatSetup', () => {
       { id: 0, isAdmin: true, name: 'Guest-54529e' },
       { id: 1, isAdmin: false, name: 'Visitante-2cc232' }
     ]);
+  });
+
+  test('larger rosters keep client ids in connection order, not team order', () => {
+    for (const size of [3, 8, 10]) {
+      const roster = Array.from({ length: size }, (_, index) =>
+        kit(index % 2 === 0 ? 1 : 2, `Guest-${String(index)}`)
+      );
+      expect(isRoster(roster)).toBe(true);
+      expect(
+        clientsOf(roster).map(({ id, name, team }) => ({ id, name, team }))
+      ).toEqual(roster.map(({ name, team }, id) => ({ id, name, team })));
+    }
+    expect(
+      isRoster(Array.from({ length: 6 }, () => kit(1)).concat([kit(2)]))
+    ).toBe(false);
   });
 
   test('an unnamed roster and the direct match send no name (the sim keeps Player, Player.1)', () => {
@@ -88,9 +103,13 @@ const flatTerrain = () => {
 /**
  * The score names and bot names the built sim reports at tick 0 for a roster.
  * @param roster the room roster, or absent for the direct match
+ * @param botsPerPlayer the number of controlled bots per client
  * @returns the player list names and the sorted bot names
  */
-const namesInTheSim = async (roster?: Parameters<typeof hotSeatSetup>[8]) => {
+const namesInTheSim = async (
+  roster?: Parameters<typeof hotSeatSetup>[8],
+  botsPerPlayer = 1
+) => {
   const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
   if (module instanceof Error) throw module;
   const session = module.createSession({
@@ -99,7 +118,7 @@ const namesInTheSim = async (roster?: Parameters<typeof hotSeatSetup>[8]) => {
       hotSeatSetup(
         'world_1',
         [2, 3],
-        undefined,
+        botsPerPlayer,
         undefined,
         undefined,
         undefined,
@@ -134,6 +153,19 @@ describe('the built simulation', () => {
       bots: ['Guest-54529e (1)', 'Visitante-2cc232 (1)'],
       scores: ['Guest-54529e', 'Visitante-2cc232']
     });
+  });
+
+  test('reads every score and bot name from a full ten-seat match', async () => {
+    const roster = Array.from({ length: 10 }, (_, index) =>
+      kit(index % 2 === 0 ? 1 : 2, 'Guest-' + String(index))
+    );
+    const names = await namesInTheSim(roster, 2);
+    expect(names.scores).toEqual(roster.map(({ name }) => String(name)));
+    expect(names.bots).toEqual(
+      roster
+        .flatMap(({ name }) => [String(name) + ' (1)', String(name) + ' (2)'])
+        .sort()
+    );
   });
 
   test('keeps the offline names for a direct match', async () => {

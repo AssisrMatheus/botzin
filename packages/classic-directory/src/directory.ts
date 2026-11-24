@@ -4,6 +4,8 @@ import {
   type DirectorySnapshot,
   isRoomMode,
   isRoomProfile,
+  ROOM_CAPACITY,
+  ROOM_TEAM_CAPACITY,
   type RoomMode,
   roomModeOf,
   type RoomProfile,
@@ -26,7 +28,10 @@ export type Room = {
   messages: ChatLine[];
   /** Immutable play mode; omitted on older stored normal rooms. */
   mode?: RoomMode;
+  /** New clients advertise support for the ten-seat roster. */
+  multi?: true;
   name: string;
+  nextLaunch?: string;
   players: Member[];
   settings: RoomSettings;
   verifier: string;
@@ -38,6 +43,11 @@ export type Rooms = Room[];
 type Fields = Record<string, unknown>;
 /** One admission, with a private bearer token scoped to this directory room. */
 type Member = RoomProfile & {
+  /** A departed seat remains in the active round roster until every remaining player returns. */
+  departureSeal?: string;
+  departureTick?: number;
+  detached?: true;
+  keyEnvelope?: string;
   nickname: string;
   publicKey: string;
   ready: boolean;
@@ -100,9 +110,10 @@ const sessionOf = (value: unknown): string | undefined => {
 };
 /** Whether a seated member is the candidate's identity or browser session. */
 const sameSeat = (member: Member, candidate: Member) =>
-  member.token === candidate.token ||
-  member.publicKey === candidate.publicKey ||
-  (candidate.session !== undefined && member.session === candidate.session);
+  !member.detached &&
+  (member.token === candidate.token ||
+    member.publicKey === candidate.publicKey ||
+    (candidate.session !== undefined && member.session === candidate.session));
 /** Checks whether a member identity or browser session is already seated in any active room. */
 const hasActiveSeat = (rooms: Rooms, candidate: Member): boolean =>
   rooms.some((room) =>
@@ -120,11 +131,29 @@ const releaseOtherReleaseSeats = (
   candidate: Member,
   versions: string
 ) => {
+  if (
+    rooms.some(
+      (room) =>
+        room.versions !== versions &&
+        room.launch &&
+        room.players.some(
+          (member) => sameSeat(member, candidate) && !member.returned
+        )
+    )
+  )
+    throw new Error('Return from the current round first');
   for (let index = rooms.length - 1; index >= 0; index--) {
     const room = rooms[index];
     if (!room || room.versions === versions) continue;
     const at = room.players.findIndex((member) => sameSeat(member, candidate));
     if (at < 0) continue;
+    if (room.multi && room.launch && room.players.length > 2) {
+      const member = room.players[at];
+      if (member?.returned) {
+        member.detached = true;
+        continue;
+      }
+    }
     if (at === 0) {
       rooms.splice(index, 1);
       continue;
@@ -167,12 +196,107 @@ const memberOf = (
     token: hex(fields.token, 64)
   };
 };
+/** Counts current members on one team. */
+const teamCount = (room: Pick<Room, 'players'>, team: number) =>
+  room.players.filter((member) => member.team === team).length;
+
+/** Balances new admissions, choosing randomly when both teams have the same population. */
+const joinTeam = (room: Pick<Room, 'players'>) => {
+  const red = teamCount(room, 1);
+  const white = teamCount(room, 2);
+  return red === white
+    ? 1 + ((crypto.getRandomValues(new Uint8Array(1))[0] ?? 0) % 2)
+    : red < white
+      ? 1
+      : 2;
+};
+
+/** Issues one round challenge per waiting-room generation. */
+const freshLaunch = () =>
+  toHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+
+/** Clears per-round state before reopening admissions. */
+const reopen = (room: Room) => {
+  room.launch = null;
+  if (room.multi) room.nextLaunch = freshLaunch();
+  room.players = room.players.filter((player) => !player.detached);
+  for (const player of room.players) {
+    player.ready = false;
+    player.returned = false;
+    delete player.keyEnvelope;
+    delete player.departureTick;
+    delete player.departureSeal;
+  }
+};
+
+/** Checks sealed per-peer key material against the admitted roster before launching. */
+const launchRound = (room: Room, fields: Fields) => {
+  if (
+    !room.multi &&
+    fields.launch === undefined &&
+    fields.keyEnvelopes === undefined &&
+    room.players.length === 2
+  ) {
+    room.launch = toHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+    return;
+  }
+  const launch = hex(fields.launch, 32);
+  if (room.multi && room.nextLaunch !== launch) return invalid();
+  const envelopes = fields.keyEnvelopes;
+  if (!Array.isArray(envelopes) || envelopes.length !== room.players.length)
+    return invalid();
+  const sealed = room.players.map((player) => {
+    const entry: unknown = envelopes.find(
+      (value: unknown) =>
+        typeof value === 'object' &&
+        value !== null &&
+        'publicKey' in value &&
+        value.publicKey === player.publicKey
+    );
+    if (
+      typeof entry !== 'object' ||
+      entry === null ||
+      !('envelope' in entry) ||
+      typeof entry.envelope !== 'string' ||
+      entry.envelope.length !== 120 ||
+      !/^[0-9a-f]+$/u.test(entry.envelope)
+    )
+      return invalid();
+    return { envelope: entry.envelope, player };
+  });
+  for (const { envelope, player } of sealed) player.keyEnvelope = envelope;
+  room.launch = launch;
+  delete room.nextLaunch;
+};
+
 /** The member-only snapshot omits admission credentials. */
 const snapshot = (room: Room, self: Member): DirectorySnapshot => ({
   ...(room.managedRelay ? { managedRelay: true } : {}),
+  ...(room.multi && room.launch
+    ? {
+        departures: room.players.flatMap((player, slot) =>
+          player.departureTick === undefined
+            ? []
+            : [
+                {
+                  ...(player.departureSeal && !self.returned
+                    ? { sealed: player.departureSeal }
+                    : {}),
+                  slot,
+                  tick: player.departureTick
+                }
+              ]
+        )
+      }
+    : {}),
+  ...(room.players[0] === self && room.nextLaunch
+    ? { nextLaunch: room.nextLaunch }
+    : {}),
   host: room.players[0] === self,
   id: room.id,
+  ...(self.keyEnvelope && room.launch ? { keyEnvelope: self.keyEnvelope } : {}),
   launch: self.returned ? null : room.launch,
+  ...(self.returned && room.launch ? { roundActive: true } : {}),
   messages: room.messages,
   mode: roomModeOf(room.mode),
   name: room.name,
@@ -186,7 +310,8 @@ const snapshot = (room: Room, self: Member): DirectorySnapshot => ({
       team
     })
   ),
-  settings: room.settings
+  settings: room.settings,
+  slot: room.players.indexOf(self)
 });
 /** Keeps the latest twenty lines of guest chat in each room or public channel. */
 const appendLine = (lines: ChatLine[], nickname: string, text: unknown) => {
@@ -218,7 +343,7 @@ const dispatch = (
     const cutoff = now - (room.launch ? 8 * 60 * 60_000 : 90_000);
     const host = room.players[0];
     if (!host || (!host.session && host.seen < cutoff)) rooms.splice(index, 1);
-    else
+    else if (!room.launch)
       room.players = room.players.filter(
         (member) => member.session !== undefined || member.seen >= cutoff
       );
@@ -241,7 +366,8 @@ const dispatch = (
           room.settings.channel === fields.channel &&
           !room.launch
       )
-      .map(({ id, mode, name, players, settings, verifier }) => ({
+      .map(({ id, mode, multi, name, players, settings, verifier }) => ({
+        ...(multi ? { capacity: ROOM_CAPACITY } : {}),
         channel: settings.channel,
         count: players.length,
         id,
@@ -261,7 +387,12 @@ const dispatch = (
     if (name.length < 2) return invalid();
     const mode = modeOf(fields.mode);
     const settings = settingsOf(fields.settings);
-    const self = memberOf(fields, now, 1, settings);
+    const self = memberOf(
+      fields,
+      now,
+      fields.multi === true ? joinTeam({ players: [] }) : 1,
+      settings
+    );
     releaseOtherReleaseSeats(rooms, self, versions);
     if (hasActiveSeat(rooms, self)) throw new Error('Leave current room first');
     const room: Room = {
@@ -270,6 +401,9 @@ const dispatch = (
       launch: null,
       messages: [],
       mode,
+      ...(fields.multi === true
+        ? { multi: true, nextLaunch: freshLaunch() }
+        : {}),
       name,
       players: [self],
       settings,
@@ -291,16 +425,12 @@ const dispatch = (
     }
     if (
       room.launch ||
-      room.players.length >= 2 ||
+      (room.multi && fields.multi !== true) ||
+      room.players.length >= (room.multi ? ROOM_CAPACITY : 2) ||
       fields.verifier !== room.verifier
     )
       throw new Error('Admission refused');
-    const self = memberOf(
-      fields,
-      now,
-      room.players[0]?.team === 2 ? 1 : 2,
-      room.settings
-    );
+    const self = memberOf(fields, now, joinTeam(room), room.settings);
     if (
       room.players.some(
         (member) =>
@@ -313,28 +443,43 @@ const dispatch = (
     room.players.push(self);
     return snapshot(room, self);
   }
-  const self = room.players.find((member) => member.token === fields.token);
+  const self = room.players.find(
+    (member) => !member.detached && member.token === fields.token
+  );
   if (!self) throw new Error('Membership expired');
   self.seen = now;
   const host = self === room.players[0];
   switch (fields.op) {
-    case 'kick':
-      if (!host || room.launch || room.players.length !== 2)
+    case 'kick': {
+      const slot = fields.slot ?? (room.players.length === 2 ? 1 : undefined);
+      if (
+        !host ||
+        room.launch ||
+        typeof slot !== 'number' ||
+        !Number.isInteger(slot) ||
+        slot < 1 ||
+        slot >= room.players.length
+      )
         throw new Error(
           'Only the room host can remove the other waiting player'
         );
-      room.players.pop();
+      if (room.multi && fields.publicKey !== room.players[slot]?.publicKey)
+        throw new Error('Selected player changed');
+      room.players.splice(slot, 1);
       self.ready = false;
       break;
+    }
     case 'leave':
+      if (room.multi && room.launch && room.players.length > 2) {
+        if (!self.returned)
+          throw new Error('Return from the current round first');
+        self.detached = true;
+        return null;
+      }
       if (host) rooms.splice(rooms.indexOf(room), 1);
       else {
         room.players.splice(room.players.indexOf(self), 1);
-        room.launch = null;
-        for (const player of room.players) {
-          player.ready = false;
-          player.returned = false;
-        }
+        reopen(room);
       }
       return null;
     case 'poll':
@@ -342,6 +487,11 @@ const dispatch = (
     case 'profile':
       if (room.launch || self.ready || !isRoomProfile(fields.profile))
         return invalid();
+      if (
+        self.team !== fields.profile.team &&
+        teamCount(room, fields.profile.team) >= ROOM_TEAM_CAPACITY
+      )
+        throw new Error('Team is full');
       self.team = fields.profile.team;
       self.botDef = fields.profile.botDef;
       self.items = fields.profile.items;
@@ -363,10 +513,34 @@ const dispatch = (
       break;
     case 'rematch':
       if (room.launch && fields.launch === room.launch) {
-        room.launch = null;
-        for (const player of room.players) {
-          player.ready = false;
-          player.returned = false;
+        if (!room.multi || room.players.length <= 2) reopen(room);
+        else if (!self.returned) {
+          if (fields.tick === undefined && fields.sealed !== undefined)
+            return invalid();
+          if (fields.tick !== undefined) {
+            if (
+              typeof fields.tick !== 'number' ||
+              !Number.isSafeInteger(fields.tick) ||
+              fields.tick < 0 ||
+              fields.tick > 0xffff_ffff
+            )
+              return invalid();
+            if (fields.sealed !== undefined) {
+              if (
+                typeof fields.sealed !== 'string' ||
+                fields.sealed.length === 0 ||
+                fields.sealed.length > 32 * 1024 ||
+                fields.sealed.length % 4 !== 0 ||
+                !/^[A-Za-z0-9+/]+={0,2}$/u.test(fields.sealed)
+              )
+                return invalid();
+              self.departureSeal = fields.sealed;
+            }
+            self.departureTick = fields.tick;
+          }
+          self.returned = true;
+          self.ready = false;
+          if (room.players.every((player) => player.returned)) reopen(room);
         }
       }
       break;
@@ -391,13 +565,13 @@ const dispatch = (
       if (
         !host ||
         room.launch ||
-        room.players.length !== 2 ||
+        room.players.length < 2 ||
         room.players.some((member) => !member.ready)
       )
-        throw new Error('Both players must be ready');
-      if (room.players[0]?.team === room.players[1]?.team)
+        throw new Error('All players must be ready');
+      if (teamCount(room, 1) !== teamCount(room, 2))
         throw new Error('Choose opposing teams');
-      room.launch = toHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+      launchRound(room, fields);
       break;
     default:
       return invalid();
@@ -434,7 +608,7 @@ export const directoryRequest = async (
     return reply('Origin refused', 403);
   const reader = request.body?.getReader();
   if (!reader) return reply('Empty request', 400);
-  const frame = new Uint8Array(4096);
+  const frame = new Uint8Array(48 * 1024);
   let size = 0;
   try {
     for (;;) {

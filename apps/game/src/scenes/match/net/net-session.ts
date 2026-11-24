@@ -10,7 +10,7 @@ import type { RecordStorage } from '../../../engine/versions/active-match.ts';
 import type { Versions } from '../../../engine/versions/versions.ts';
 import type { NetHud } from '../../../shell/game-bus.ts';
 import type { createSimLoop } from '../sim/sim-loop.ts';
-import type { NetSession } from '../sim/sim-wasm.ts';
+import type { NetSession, SeatDeparture } from '../sim/sim-wasm.ts';
 import type {
   MatchAction,
   MatchEffect,
@@ -32,6 +32,7 @@ import {
   matchReducer,
   selectHoldsRecord
 } from '../state.ts';
+import { byeFrame } from './net-link.ts';
 import { createReconnect, type SetTimer, timeoutTimer } from './reconnect.ts';
 import {
   createResumeAssembler,
@@ -104,6 +105,11 @@ export type MatchNetOptions = {
   /** The clock, in milliseconds (a test seam; the page's `performance.now`). */
   readonly now?: () => number;
   /**
+   * Called once for every seat that left the match on purpose, whatever told this side (the seat itself, a third seat
+   * forwarding it, the directory, a hand-over or the checkpoint).
+   */
+  readonly onDeparture?: (departure: SeatDeparture) => void;
+  /**
    * Calls `hidden` when the page is hidden or torn down, so the checkpoint is written then; returns the unsubscribe (a
    * test seam; the window's `pagehide` and the document's `visibilitychange`).
    */
@@ -116,6 +122,11 @@ export type MatchNetOptions = {
   readonly roomId: null | string;
   /** Starts the pump's timer and returns its stop (a test seam; `setInterval`). */
   readonly schedule?: (work: () => void, everyMs: number) => () => void;
+  /**
+   * The room seat this device plays, when the room assigned one: what a leave before the first join names (tick 0).
+   * Without it such a leave has nothing to offer.
+   */
+  readonly seat?: number;
   /** Starts a one-shot timer of the reconnect schedule (a test seam; `setTimeout`). */
   readonly setTimer?: SetTimer;
   /** Where the active-match record is written (`localStorage`). */
@@ -126,7 +137,11 @@ export type MatchNetOptions = {
 
 /** What the link's events call: the session's handlers. */
 export type NetLinkHandlers = {
+  /** A seat's departure bytes (`net-link.ts`, a `bye` frame). */
+  readonly onDeparture: (bytes: Uint8Array, slot?: number) => void;
   readonly onFailure: () => void;
+  /** Seats a peer's announcement says left the match (team links). */
+  readonly onGone: (slots: readonly number[]) => void;
   readonly onJoin: (opponent: {
     readonly clientId: number;
     readonly peer: string;
@@ -195,17 +210,61 @@ const windowHidden = (hidden: () => void) => {
   };
 };
 
-/** The client a checkpoint was written by (its `from`), or undefined for bytes that are not a checkpoint. */
-const checkpointClient = (bytes: Uint8Array) => {
+/** The decoded MessagePack object of a module record (a checkpoint, a departure), or undefined. */
+const recordOf = (bytes: Uint8Array) => {
   const decoded = decode(bytes);
   const value = 'ok' in decoded ? decoded.value : undefined;
 
-  return typeof value === 'object' &&
-    value !== null &&
-    'from' in value &&
-    typeof value.from === 'number'
-    ? value.from
+  return typeof value === 'object' && value !== null ? value : undefined;
+};
+
+/** A non-negative integer field of a decoded record, or undefined. */
+const countField = (value: object | undefined, name: string) => {
+  const field =
+    value !== undefined && name in value
+      ? (value as Record<string, unknown>)[name]
+      : undefined;
+
+  return typeof field === 'number' && Number.isInteger(field) && field >= 0
+    ? field
     : undefined;
+};
+
+/** The client a checkpoint was written by (its `from`), or undefined for bytes that are not a checkpoint. */
+const checkpointClient = (bytes: Uint8Array) =>
+  countField(recordOf(bytes), 'from');
+
+/** The departures a checkpoint holds (`gone: [[seat, tick] ...]`), spec: match.md, "Reconnecting". */
+const checkpointDepartures = (bytes: Uint8Array): SeatDeparture[] => {
+  const value = recordOf(bytes);
+  const gone =
+    value !== undefined && 'gone' in value && Array.isArray(value.gone)
+      ? (value.gone as unknown[])
+      : [];
+
+  return gone.flatMap((item) => {
+    if (!Array.isArray(item)) return [];
+
+    const [seat, tick] = item as unknown[];
+
+    return typeof seat === 'number' && typeof tick === 'number'
+      ? [{ seat, tick }]
+      : [];
+  });
+};
+
+/** The seat and tick a module departure names (`{ k: 'bye', from, tick, ... }`), or undefined. */
+const departureOf = (bytes: Uint8Array): SeatDeparture | undefined => {
+  const value = recordOf(bytes);
+  const seat = countField(value, 'from');
+  const tick = countField(value, 'tick');
+
+  return seat === undefined || tick === undefined ? undefined : { seat, tick };
+};
+
+/** A departure offered by this device or learned by it: the seat, its last tick, and the module's bytes when known. */
+export type OfferedDeparture = SeatDeparture & {
+  readonly bytes?: Uint8Array;
 };
 
 /** The key of the opponent of a two-peer room in the set of lost seats (team seats are 0 and up). */
@@ -248,11 +307,13 @@ export const createMatchNet = ({
   loop,
   network = windowNetwork,
   now = () => performance.now(),
+  onDeparture,
   pageHidden = windowHidden,
   publish,
   random = Math.random,
   roomId,
   schedule = intervalSchedule,
+  seat: roomSeat,
   setTimer,
   storage,
   versions
@@ -275,24 +336,42 @@ export const createMatchNet = ({
   let relink: (() => MatchNetLink) | undefined;
   /** The seats lost and not back yet: team slots, or {@link OPPONENT}. */
   const lost = new Set<number>();
-  /** Whether the match waits for the opponent's resume hand-over before it advances (after every join). */
-  let syncing = false;
-  /** Frames of our hand-over not sent yet (the reliable channel refused them for now). */
-  const outbox: Uint8Array[] = [];
-  const assembler = createResumeAssembler();
+  /**
+   * The seats whose resume hand-over the match waits for before it advances (team slots, or {@link OPPONENT}): every
+   * seat after this page's first join or a fresh link, one seat when only that one came back.
+   */
+  const syncWith = new Set<number>();
+  /** Frames of our hand-over not sent yet to each seat (the reliable channel refused them for now). */
+  const outboxes = new Map<number, Uint8Array[]>();
+  /** The hand-over parts arriving from each seat, put back together per sender. */
+  const assemblers = new Map<
+    number,
+    ReturnType<typeof createResumeAssembler>
+  >();
   let transfers = 0;
   /** The checkpoint loaded at `connect`: `undefined` while loading, `null` when there is none. */
   let restored: null | Uint8Array | undefined =
     checkpoints === undefined ? null : undefined;
-  /** The latest whole hand-over of the opponent not merged yet (it arrived before this side could take it). */
-  let inbound: ReceivedHandOver | undefined;
-  /** When this side last sent its hand-over while waiting for the other's. */
+  /** Whole hand-overs of seats not merged yet (they arrived before this side had a session to take them). */
+  const inbound = new Map<number, ReceivedHandOver>();
+  /** When this side last sent its hand-overs while waiting for some. */
   let lastSyncSend = 0;
   /** Counts the links built, so a link replaced while it was still closing is not built twice. */
   let generation = 0;
   /** A first join that arrived while the checkpoint was still loading. */
   let pendingJoin: Parameters<NetLinkHandlers['onJoin']>[0] | undefined;
   let stopHidden: (() => void) | undefined;
+  /**
+   * The seats that left the match on purpose, by seat: agreed by the session, or learned before it exists (applied when
+   * it is created). The bytes are kept to forward them once.
+   */
+  const departed = new Map<number, OfferedDeparture>();
+  /** Seats whose departure this side has forwarded to the other seats. */
+  const forwarded = new Set<number>();
+  /** Seats whose departure the shell was told of (`onDeparture`). */
+  const announced = new Set<number>();
+  /** The first tick of the latest run of `over` snapshots, or undefined while the match is not over. */
+  let overFrom: number | undefined;
   // The pump's clock as cells, not captured `let`s: a double in a closure variable is a new heap number per write
   // (T-340). `lastPump` is valid only while `pumped` holds.
   const cells = new Float64Array(3);
@@ -300,6 +379,15 @@ export const createMatchNet = ({
   const LAST_PUBLISH = 1;
   const LAST_CHECKPOINT = 2;
   let pumped = false;
+
+  /** The lost-seat key of a link slot: the team slot, or {@link OPPONENT} for a two-peer link. */
+  const keyOf = (slot?: number) => slot ?? OPPONENT;
+
+  /** The link slot of a lost-seat key. */
+  const slotOf = (key: number) => (key === OPPONENT ? undefined : key);
+
+  /** The seats this side waits for or talks to on the link: team slots, or the opponent. */
+  const seatedKeys = () => (link?.seated() ?? []).map((slot) => keyOf(slot));
 
   /** Publishes the rollback session's status and counters to the network panel. */
   const publishStats = (status: MatchNetStatus) => {
@@ -377,10 +465,11 @@ export const createMatchNet = ({
   };
 
   /**
-   * Reports what the sim loop shows to the state: the failure that stopped the match (a desync, a sim error) and the
-   * drawn snapshot's phase when the match is over. The reducer clears the device's active-match record (the effect)
-   * when either ends a match it held. The session calls it after each of its own failures and at the end of each pump
-   * run, the only places a networked match fails or ends; it builds no action once both are reported.
+   * Reports what the sim loop shows to the state: the failure that stopped the match (a desync, a sim error), and the
+   * end of the match once its first `over` tick is confirmed (a predicted end may still roll back, and a reload must
+   * then find the record and the checkpoint). The reducer clears the device's active-match record (the effect) when
+   * either ends a match it held. The session calls it after each of its own failures and at the end of each pump run,
+   * the only places a networked match fails or ends; it builds no action once both are reported.
    */
   // spec: docs/specs/game/scenes/match.md#the-net-session
   const observe = () => {
@@ -391,9 +480,338 @@ export const createMatchNet = ({
       dispatch({ message: failed.message, type: 'match/stopped' });
     }
 
-    if (loop.latest()?.hud.phase === 'over') {
+    const latest = loop.latest();
+
+    if (latest?.hud.phase !== 'over') {
+      overFrom = undefined;
+
+      return;
+    }
+
+    if (overFrom === undefined || latest.tick < overFrom) {
+      overFrom = latest.tick;
+    }
+
+    if (latest.confirmedTick >= overFrom) {
       over();
     }
+  };
+
+  /** Reads the session's state into the loop again after it changed outside a step; false when it failed. */
+  const refreshed = () => {
+    const current = driver?.refresh();
+
+    if (current instanceof Error) {
+      fail(current);
+      observe();
+
+      return false;
+    }
+
+    if (current !== undefined) loop.setLatest(current);
+
+    return true;
+  };
+
+  /** Sends what the reliable channel takes of our hand-overs now; the rest waits for the next pump run. */
+  const flushOutboxes = () => {
+    for (const [key, outbox] of outboxes) {
+      while (outbox.length > 0 && link !== undefined) {
+        const frame = outbox[0];
+
+        if (frame === undefined || !link.sendReliable(frame, slotOf(key))) {
+          break;
+        }
+
+        outbox.shift();
+      }
+
+      if (outbox.length === 0) outboxes.delete(key);
+    }
+  };
+
+  /** Queues our hand-over for one seat on the reliable channel (`want`: we still wait for theirs); false on failure. */
+  const sendHandOver = (key: number, want: boolean) => {
+    const handOver = session?.exportResume(slotOf(key));
+
+    // A session that cannot hand the match over to that seat (it left) has nothing to exchange with it.
+    if (handOver === undefined || handOver instanceof Error) {
+      return false;
+    }
+
+    transfers += 1;
+    outboxes.set(key, resumeParts(handOver, transfers, want));
+    flushOutboxes();
+
+    return true;
+  };
+
+  /** The match may go on: no seat is lost and every awaited hand-over is merged. */
+  const settle = () => {
+    if (lost.size > 0 || syncWith.size > 0) {
+      return;
+    }
+
+    recovery.stop();
+
+    if (store.getState().net === 'reconnecting') {
+      log.debug('reconnected');
+      dispatch(RECONNECTED);
+    }
+  };
+
+  /**
+   * After a join, each side sends what it knows of the match to the seats that joined and waits for theirs before it
+   * advances: a page that reloaded learns the inputs it had lost, the others the ones the reloaded page restored, and
+   * all go on from the same state (spec: match.md, "Reconnecting"). A page that starts its session or builds a fresh
+   * link waits for every seat; a page that sees one seat come back waits for that seat only.
+   */
+  // spec: docs/specs/game/scenes/match.md#reconnecting
+  function beginSync(keys: readonly number[]) {
+    if (session === undefined) {
+      return;
+    }
+
+    lastSyncSend = now();
+
+    const sent = keys.filter(
+      (key) => !departed.has(key) && sendHandOver(key, true)
+    );
+
+    // Exporting a hand-over may re-simulate a tick: the loop reads the state again first.
+    if (sent.length > 0 && !refreshed()) {
+      return;
+    }
+
+    for (const key of sent) {
+      syncWith.add(key);
+    }
+
+    for (const key of sent) {
+      // That seat's hand-over may already be here: it can be sent before this page had a session to take it.
+      const early = inbound.get(key);
+
+      inbound.delete(key);
+      if (early !== undefined) {
+        takeHandOver(key, early);
+      }
+    }
+
+    settle();
+  }
+
+  /** Merges a seat's hand-over while this side waits for it, and lets the match go on once none is awaited. */
+  function takeHandOver(key: number, received: ReceivedHandOver) {
+    if (session === undefined) {
+      return;
+    }
+
+    const refused = session.mergeResume(received.bytes);
+
+    if (refused !== undefined) {
+      fail(refused);
+      observe();
+
+      return;
+    }
+
+    if (!refreshed()) {
+      return;
+    }
+
+    syncWith.delete(key);
+    pumped = false;
+    log.debug('resume hand-over merged', {
+      bytes: received.bytes.length,
+      seat: key
+    });
+    // A hand-over may name departures this side did not know (it was away when they happened).
+    noteDepartures();
+
+    if (syncWith.size === 0) {
+      saveCheckpoint();
+    }
+
+    settle();
+  }
+
+  /** Writes the durable checkpoint of a running match. */
+  const saveCheckpoint = () => {
+    const state = store.getState();
+
+    if (
+      checkpoints === undefined ||
+      session === undefined ||
+      syncWith.size > 0 ||
+      state.phase !== 'playing' ||
+      (state.net !== 'playing' && state.net !== 'reconnecting')
+    ) {
+      return;
+    }
+
+    const bytes = session.checkpoint();
+
+    if (bytes instanceof Uint8Array) {
+      checkpoints.save(bytes);
+    }
+  };
+
+  /**
+   * A seat left the match for good: it is no longer lost, waited for or held by the link, the other seats get its
+   * departure once from this side (when its bytes are known), and the shell hears of it once.
+   */
+  const settleDeparture = (departure: OfferedDeparture, from?: number) => {
+    const bytes = departure.bytes ?? departed.get(departure.seat)?.bytes;
+
+    departed.set(departure.seat, {
+      seat: departure.seat,
+      tick: departure.tick,
+      ...(bytes === undefined ? {} : { bytes })
+    });
+
+    // The seat no longer counts: as a team slot, or as the opponent of a two-peer link (its only other seat).
+    for (const key of [departure.seat, OPPONENT]) {
+      lost.delete(key);
+      syncWith.delete(key);
+      outboxes.delete(key);
+    }
+
+    link?.depart(departure.seat);
+
+    if (
+      bytes !== undefined &&
+      link !== undefined &&
+      !forwarded.has(departure.seat)
+    ) {
+      forwarded.add(departure.seat);
+
+      for (const slot of link.seated()) {
+        if (slot !== undefined && slot !== from && slot !== departure.seat) {
+          link.sendReliable(byeFrame(bytes), slot);
+        }
+      }
+    }
+
+    if (!announced.has(departure.seat)) {
+      announced.add(departure.seat);
+      log.debug('seat departed', {
+        seat: departure.seat,
+        tick: departure.tick
+      });
+      onDeparture?.({ seat: departure.seat, tick: departure.tick });
+    }
+  };
+
+  /** Hands a departure to the session (none yet: kept for it); false (logged) when the session refuses it. */
+  const applyDeparture = (departure: OfferedDeparture) => {
+    if (session === undefined) {
+      return true;
+    }
+
+    const refused =
+      departure.bytes === undefined
+        ? session.departAt(departure.seat, departure.tick)
+        : session.receiveDeparture(departure.bytes);
+
+    if (refused !== undefined) {
+      log.warn('departure refused', {
+        message: refused.message,
+        seat: departure.seat,
+        tick: departure.tick
+      });
+
+      return false;
+    }
+
+    return refreshed();
+  };
+
+  /** Records every departure the session agreed (from a hand-over or the checkpoint) that this side did not know. */
+  function noteDepartures() {
+    for (const departure of session?.departures() ?? []) {
+      if (!departed.has(departure.seat)) {
+        settleDeparture(departure);
+      }
+    }
+
+    afterDepartures();
+  }
+
+  /** Once every other seat left, the opponent left; otherwise a match that waited may go on. */
+  function afterDepartures() {
+    const state = store.getState();
+    const seats = loop.latest()?.hud.clients.length ?? 0;
+
+    if (
+      session !== undefined &&
+      seats > 1 &&
+      departed.size >= seats - 1 &&
+      (state.net === 'playing' || state.net === 'reconnecting')
+    ) {
+      dispatch(OPPONENT_LEFT);
+
+      return;
+    }
+
+    settle();
+  }
+
+  /**
+   * A departure learned by this side: from a seat's `bye` (its own, or forwarded by `from`), or from the directory.
+   * The same seat with the same tick changes nothing (its bytes, arriving later, still bring the inputs they carry); a
+   * departure that names another tick, or that the session refuses, is logged and ignored.
+   */
+  // spec: docs/specs/game/scenes/match.md#reconnecting
+  const depart = (departure: OfferedDeparture, from?: number) => {
+    if (disposed || departure.seat === client || departure.seat === roomSeat) {
+      return;
+    }
+
+    const known = departed.get(departure.seat);
+
+    if (known !== undefined && known.tick !== departure.tick) {
+      log.warn('departure names another tick', {
+        known: known.tick,
+        seat: departure.seat,
+        tick: departure.tick
+      });
+
+      return;
+    }
+
+    const news =
+      known === undefined ||
+      (departure.bytes !== undefined && known.bytes === undefined);
+
+    if (!news || !applyDeparture(departure)) {
+      return;
+    }
+
+    settleDeparture(departure, from);
+    afterDepartures();
+  };
+
+  /** A seat's `bye` frame on the link: its departure bytes, sent by the seat itself or forwarded by another. */
+  const departureReceived = (bytes: Uint8Array, slot?: number) => {
+    const named = departureOf(bytes);
+
+    if (named === undefined) {
+      log.warn('malformed departure', { seat: keyOf(slot) });
+
+      return;
+    }
+
+    depart({ ...named, bytes }, slot);
+  };
+
+  /** A peer's announcement named seats that left: they no longer count as lost (the session learns the tick later). */
+  const goneSeats = (slots: readonly number[]) => {
+    for (const slot of slots) {
+      lost.delete(slot);
+      syncWith.delete(slot);
+    }
+
+    settle();
   };
 
   /** The opponent is reachable: start the rollback session as the client the two transport ids decide. */
@@ -464,9 +882,9 @@ export const createMatchNet = ({
 
     const net = createDriver({
       clientId: seat,
-      /** Moves one message to the opponent. */
-      send: (bytes, slot) => {
-        link?.send(bytes, slot);
+      /** Moves one message to a seat. */
+      send: (bytes, to) => {
+        link?.send(bytes, to);
       },
       session: created
     });
@@ -505,173 +923,58 @@ export const createMatchNet = ({
       restored: checkpoint !== null
     });
 
-    // A page that relinked while it waited for this first join stops once the hand-overs are exchanged.
-    if (!beginSync()) {
-      recovery.stop();
-    }
-  };
-
-  /** Sends what the reliable channel takes of our hand-over now; the rest waits for the next pump run. */
-  const flushOutbox = () => {
-    while (outbox.length > 0 && link !== undefined) {
-      const frame = outbox[0];
-
-      if (frame === undefined || !link.sendReliable(frame)) {
-        return;
-      }
-
-      outbox.shift();
-    }
-  };
-
-  /** Reads the session's state into the loop again after it changed outside a step; false when it failed. */
-  const refreshed = () => {
-    const current = driver?.refresh();
-
-    if (current instanceof Error) {
-      fail(current);
-      observe();
-
-      return false;
+    // Departures learned before the session existed (the directory, the checkpoint, a seat's `bye`) apply now, before
+    // any tick.
+    for (const departure of [...departed.values()]) {
+      departed.delete(departure.seat);
+      depart(departure);
     }
 
-    if (current !== undefined) loop.setLatest(current);
+    noteDepartures();
 
-    return true;
+    // The first join brings every seat: the hand-overs are exchanged with all of them before the match advances.
+    beginSync(seatedKeys());
   };
 
   /**
-   * After a join, each side sends what it knows of the match and waits for the other's before it advances: a page
-   * that reloaded learns the inputs it had lost, the other side the ones the reloaded page restored, and both go on
-   * from the same state (spec: match.md, "Reconnecting"). A match the module cannot hand over (a team or sandbox
-   * match) does not wait. Returns whether it waits.
+   * A part of a seat's hand-over. A whole one is merged while this side waits for it, kept until this side can take it
+   * (no session yet: the checkpoint is still loading), or, when this side already finished and the seat still waits
+   * (`want`), answered with ours: no side waits for a hand-over lost on the way.
    */
   // spec: docs/specs/game/scenes/match.md#reconnecting
-  function beginSync() {
-    const handOver = session?.exportResume();
+  const resumed = (part: unknown, slot?: number) => {
+    const key = keyOf(slot);
+    let assembler = assemblers.get(key);
 
-    if (handOver === undefined || handOver instanceof Error) {
-      syncing = false;
-
-      return false;
+    if (assembler === undefined) {
+      assembler = createResumeAssembler();
+      assemblers.set(key, assembler);
     }
 
-    if (!refreshed()) {
-      return false;
-    }
-
-    syncing = true;
-    sendHandOver(handOver, true);
-
-    // The other side's hand-over may already be here: it can be sent before this page had a session to take it.
-    const early = inbound;
-
-    inbound = undefined;
-    if (early !== undefined) {
-      takeHandOver(early);
-    }
-
-    return true;
-  }
-
-  /** Queues one hand-over of ours on the reliable channel (`want`: we still wait for theirs). */
-  function sendHandOver(handOver: Uint8Array, want: boolean) {
-    transfers += 1;
-    lastSyncSend = now();
-    outbox.length = 0;
-    outbox.push(...resumeParts(handOver, transfers, want));
-    flushOutbox();
-  }
-
-  /** Merges the opponent's hand-over while this side waits for it, and lets the match go on. */
-  function takeHandOver(received: ReceivedHandOver) {
-    if (session === undefined) {
-      return;
-    }
-
-    const refused = session.mergeResume(received.bytes);
-
-    if (refused !== undefined) {
-      fail(refused);
-      observe();
-
-      return;
-    }
-
-    if (!refreshed()) {
-      return;
-    }
-
-    syncing = false;
-    pumped = false;
-    log.debug('resume hand-over merged', { bytes: received.bytes.length });
-    saveCheckpoint();
-
-    if (lost.size === 0) {
-      recovery.stop();
-
-      if (store.getState().net === 'reconnecting') {
-        dispatch(RECONNECTED);
-      }
-    }
-  }
-
-  /** Writes the durable checkpoint of a running match. */
-  const saveCheckpoint = () => {
-    const state = store.getState();
-
-    if (
-      checkpoints === undefined ||
-      session === undefined ||
-      syncing ||
-      state.phase !== 'playing' ||
-      (state.net !== 'playing' && state.net !== 'reconnecting')
-    ) {
-      return;
-    }
-
-    const bytes = session.checkpoint();
-
-    if (bytes instanceof Uint8Array) {
-      checkpoints.save(bytes);
-    }
-  };
-
-  /**
-   * A part of the opponent's hand-over. A whole one is merged while this side waits for it, kept until this side can
-   * take it (no session yet: the checkpoint is still loading), or, when this side already finished and the other still
-   * waits (`want`), answered with ours: neither side waits for a hand-over lost on the way.
-   */
-  // spec: docs/specs/game/scenes/match.md#reconnecting
-  const resumed = (part: unknown) => {
     const received = assembler.add(part);
 
-    if (received === undefined || disposed) {
+    if (received === undefined || disposed || departed.has(key)) {
       return;
     }
 
     if (session === undefined) {
-      inbound = received;
+      inbound.set(key, received);
 
       return;
     }
 
-    if (syncing) {
-      takeHandOver(received);
+    if (syncWith.has(key)) {
+      takeHandOver(key, received);
 
       return;
     }
 
-    if (received.want) {
-      const handOver = session.exportResume();
-
-      if (handOver instanceof Uint8Array && refreshed()) {
-        sendHandOver(handOver, false);
-      }
+    if (received.want && sendHandOver(key, false)) {
+      refreshed();
     }
   };
 
-  /** The opponent's frames go straight to the module; a rollback they cause shows in the next draw. */
+  /** A seat's frames go straight to the module; a rollback they cause shows in the next draw. */
   const received = (bytes: Uint8Array, slot?: number) => {
     if (driver === undefined || loop.failure() !== undefined) {
       return;
@@ -701,8 +1004,10 @@ export const createMatchNet = ({
       return false;
     }
 
-    for (const seat of seats) {
-      const failed = session.peerLeft(seat === OPPONENT ? undefined : seat);
+    for (const key of seats) {
+      if (departed.has(key)) continue;
+
+      const failed = session.peerLeft(slotOf(key));
 
       if (failed !== undefined) {
         fail(failed);
@@ -731,8 +1036,8 @@ export const createMatchNet = ({
         return;
       }
 
-      for (const seat of old?.seated() ?? []) {
-        lost.add(seat ?? OPPONENT);
+      for (const slot of old?.seated() ?? []) {
+        lost.add(keyOf(slot));
       }
 
       generation += 1;
@@ -761,51 +1066,51 @@ export const createMatchNet = ({
     (candidate.sinceLastReceivedMs() ?? Number.POSITIVE_INFINITY) <
       LINK_ALIVE_MS;
 
-  /** A lost seat is back (`slot` undefined: every seat). Once none is missing, the same match resumes. */
+  /**
+   * A lost seat is back (`slot` undefined: every seat, a fresh link's first join). The hand-overs are exchanged with the
+   * seats that came back; the same match resumes once none is lost and none is awaited. The recovery keeps running
+   * until then: if this link dies before the exchange, a fresh one follows.
+   */
   const back = (slot?: number) => {
+    const keys = slot === undefined ? seatedKeys() : [slot];
+
     if (slot === undefined) {
       lost.clear();
     } else {
       lost.delete(slot);
     }
 
-    if (lost.size === 0 && store.getState().net === 'reconnecting') {
-      log.debug('reconnected');
-
-      // The two sides exchange their hand-overs first; the match goes on once the other's is merged. The recovery
-      // keeps running until then: if this link dies before the exchange, a fresh one follows.
-      if (!beginSync()) {
-        recovery.stop();
-        dispatch(RECONNECTED);
-      }
-    }
+    beginSync(keys.filter((key) => !departed.has(key)));
   };
 
   /**
    * A seat's peer left. While the match runs, that is a lost link: the match pauses and reconnects, and the session
-   * keeps waiting for the seat's inputs, so the same match resumes when it is back. Once the match is over or stopped,
-   * nothing is resumed: the peer left.
+   * keeps waiting for the seat's inputs, so the same match resumes when it is back. A seat that left the match on
+   * purpose is not lost. Once the match is over or stopped, nothing is resumed: the peer left.
    */
   // spec: docs/specs/game/scenes/match.md#reconnecting
   const left = (slot?: number, last = slot === undefined) => {
     if (last) peer = undefined;
 
     const state = store.getState();
+    const key = keyOf(slot);
 
     if (
       session === undefined ||
+      departed.has(key) ||
       (state.net !== 'playing' && state.net !== 'reconnecting')
     ) {
       return;
     }
 
     if (state.phase !== 'playing') {
-      if (departSeats([slot ?? OPPONENT]) && last) dispatch(OPPONENT_LEFT);
+      if (departSeats([key]) && last) dispatch(OPPONENT_LEFT);
 
       return;
     }
 
-    lost.add(slot ?? OPPONENT);
+    lost.add(key);
+    syncWith.delete(key);
     saveCheckpoint();
     dispatch(CONNECTION_LOST);
     // With other peers still joined the link is healthy: the lost one comes back through it.
@@ -828,8 +1133,8 @@ export const createMatchNet = ({
       return;
     }
 
-    for (const seat of link?.seated() ?? []) {
-      lost.add(seat ?? OPPONENT);
+    for (const slot of link?.seated() ?? []) {
+      lost.add(keyOf(slot));
     }
 
     saveCheckpoint();
@@ -846,27 +1151,29 @@ export const createMatchNet = ({
 
     cells[LAST_PUMP] = nowMs;
     pumped = true;
-    flushOutbox();
+    flushOutboxes();
 
-    // Waiting for the other's hand-over: ours again, now and then, in case it was lost or came too early.
+    // Waiting for hand-overs: ours again to those seats, now and then, in case one was lost or came too early.
     if (
-      syncing &&
+      syncWith.size > 0 &&
       session !== undefined &&
       link !== undefined &&
       nowMs - lastSyncSend >= SYNC_RETRY_MS
     ) {
-      const handOver = session.exportResume();
+      lastSyncSend = nowMs;
 
-      if (handOver instanceof Uint8Array) {
-        sendHandOver(handOver, true);
+      for (const key of syncWith) {
+        sendHandOver(key, true);
       }
+
+      refreshed();
     }
 
     // A lost link pauses the match: the time passes, nothing is simulated or replayed later.
     if (
       driver === undefined ||
       halted() ||
-      syncing ||
+      syncWith.size > 0 ||
       store.getState().net === 'reconnecting'
     ) {
       return;
@@ -904,6 +1211,15 @@ export const createMatchNet = ({
     }
   };
 
+  /** Tells a freshly built link which seats left the match, so it neither holds nor waits for them. */
+  const seedLink = (built: MatchNetLink) => {
+    for (const seat of departed.keys()) {
+      built.depart(seat);
+    }
+
+    return built;
+  };
+
   /**
    * Opens the link and starts the pump, once. `makeLink` builds the link around the session's handlers (the page's
    * transport and the feeds that read the reliable channel stay with the caller). A local match, a second call and a
@@ -917,6 +1233,7 @@ export const createMatchNet = ({
     }
 
     const handlers: NetLinkHandlers = {
+      onDeparture: departureReceived,
       /** Publishes an unsuccessful connection attempt while still waiting for an opponent. */
       onFailure: () => {
         dispatch(CONNECTION_FAILED);
@@ -924,19 +1241,20 @@ export const createMatchNet = ({
         // No match yet and the first connection failed: keep trying fresh links instead of waiting on this one.
         if (session === undefined) recovery.lost('relink');
       },
+      onGone: goneSeats,
       onJoin: joined,
       onLeave: left,
       onMessage: received,
       onResume: resumed
     };
 
-    /** Builds a fresh link around the handlers; a fresh link starts a fresh transfer. */
+    /** Builds a fresh link around the handlers; a fresh link starts fresh transfers. */
     relink = () => {
-      assembler.reset();
-      inbound = undefined;
-      outbox.length = 0;
+      assemblers.clear();
+      inbound.clear();
+      outboxes.clear();
 
-      return makeLink(handlers);
+      return seedLink(makeLink(handlers));
     };
     link = relink();
     stopPump = schedule(pump, PUMP_MS);
@@ -971,6 +1289,16 @@ export const createMatchNet = ({
         pendingJoin = undefined;
         if (disposed) {
           return;
+        }
+
+        // The seats the checkpoint says left are not waited for by the link (the session learns them at the merge).
+        for (const departure of restored === null
+          ? []
+          : checkpointDepartures(restored)) {
+          if (!departed.has(departure.seat)) {
+            departed.set(departure.seat, departure);
+            link?.depart(departure.seat);
+          }
         }
 
         if (join !== undefined) {
@@ -1008,11 +1336,73 @@ export const createMatchNet = ({
   };
 
   /**
-   * This device leaves the match on purpose (the leave command): it forgets the match, so neither a reload nor a new
-   * tab reopens it, then disposes. A plain `dispose` (a page torn down) keeps the record for the reload.
+   * The departure this device offers when it leaves on purpose: from the running session (its last stamped tick and
+   * the inputs the others may lack), from the stored checkpoint when the page has no session yet (a reload that never
+   * found the other seats), or tick 0 for a seat that never played. Undefined without a seat to name.
    */
   // spec: docs/specs/game/scenes/match.md#reconnecting
-  const leave = () => {
+  const farewell = (): OfferedDeparture | undefined => {
+    /** The departure a session writes, with the seat and tick read back from its bytes. */
+    const fromSession = (source: NetSession) => {
+      const bytes = source.farewell();
+
+      if (bytes instanceof Error) {
+        log.warn('farewell refused', { message: bytes.message });
+
+        return;
+      }
+
+      const named = departureOf(bytes);
+
+      return named === undefined ? undefined : { ...named, bytes };
+    };
+
+    if (session !== undefined) {
+      return fromSession(session);
+    }
+
+    const seat =
+      (restored instanceof Uint8Array
+        ? checkpointClient(restored)
+        : undefined) ?? roomSeat;
+
+    if (seat === undefined) {
+      return undefined;
+    }
+
+    if (restored instanceof Uint8Array) {
+      const scratch = createSession(seat);
+
+      if (!(scratch instanceof Error)) {
+        try {
+          if (scratch.mergeResume(restored) === undefined) {
+            const offered = fromSession(scratch);
+
+            if (offered !== undefined) return offered;
+          }
+        } finally {
+          scratch.free();
+        }
+      }
+    }
+
+    return { seat, tick: 0 };
+  };
+
+  /**
+   * This device leaves the match on purpose (the leave command): it tells every seat its departure (they remove it at
+   * the same tick and play on), forgets the match, so neither a reload nor a new tab reopens it, then disposes. A plain
+   * `dispose` (a page torn down) keeps the record for the reload. Returns the departure, for the shell to publish to
+   * the directory (a seat that missed the link's frame learns it there); undefined without a seat to name.
+   */
+  // spec: docs/specs/game/scenes/match.md#reconnecting
+  const leave = (): OfferedDeparture | undefined => {
+    const offered = disposed ? undefined : farewell();
+
+    if (offered?.bytes !== undefined) {
+      link?.sendReliable(byeFrame(offered.bytes));
+    }
+
     if (selectHoldsRecord(store.getState())) {
       dispatch(ABANDONED);
     } else {
@@ -1020,16 +1410,27 @@ export const createMatchNet = ({
     }
 
     dispose();
+
+    return offered;
   };
 
   return {
     connect,
+    /** A departure learned outside the link (the directory's polls): `{ seat, tick, bytes? }`. Idempotent. */
+    depart: (departure: OfferedDeparture) => {
+      depart(departure);
+    },
+    /** The seats that left the match on purpose, ascending by seat. */
+    departures: (): readonly SeatDeparture[] =>
+      [...departed.values()]
+        .map(({ seat, tick }) => ({ seat, tick }))
+        .sort((a, b) => a.seat - b.seat),
     dispatch,
     dispose,
     /** Whether an opponent has joined and not left. */
     hasOpponent: () => peer !== undefined,
-    /** Whether the match waits for the opponent's resume hand-over. */
-    isSyncing: () => syncing,
+    /** Whether the match waits for a seat's resume hand-over. */
+    isSyncing: () => syncWith.size > 0,
     leave,
     /** The link, once connected. */
     link: () => link,

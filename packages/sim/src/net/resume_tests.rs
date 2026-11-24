@@ -294,13 +294,15 @@ fn the_hand_over_round_trips() {
         tick: 3,
         hash: u64::MAX - 7,
         from: 0,
-        to: 1,
         runs: vec![
             vec![(1, input(0, false)), (3, input(0, true))],
             vec![(1, input(1, false)), (2, input(1, true))],
         ],
-        sender: vec![(5, input(0, true)), (7, input(0, false))],
-        own: vec![input(1, false), input(1, true)],
+        pending: vec![
+            vec![input(0, true), input(0, false)],
+            vec![input(1, false), input(1, true)],
+        ],
+        gone: vec![(1, 5)],
         commands: None,
     };
     let bytes = encode_resume(&resume).unwrap();
@@ -350,9 +352,9 @@ fn a_diverging_hand_over_is_refused() {
 
     // Peer 0 hitched, so it holds inputs of peer 1 past its confirmed tick; one of them changed is a divergence.
     let mut changed = decoded;
-    let first = changed.own[0];
+    let first = changed.pending[1][0];
 
-    changed.own[0] = ClientInput {
+    changed.pending[1][0] = ClientInput {
         jump: !first.jump,
         ..first
     };

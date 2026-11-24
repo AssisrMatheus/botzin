@@ -1,3 +1,5 @@
+import { ROOM_CAPACITY } from '@botzin/transport/classic-room';
+
 import type { MatchHud, NetHud } from '../game-bus.ts';
 
 // spec: docs/specs/ui/classic-menu.md#local-player-profiles
@@ -100,18 +102,21 @@ export function roundHistory(
   };
 }
 
-/** Looks up a complete, unambiguous two-seat scoreboard. */
+/** Looks up a complete, unambiguous scoreboard. */
 function isRecord(value: unknown): value is RoundRecord {
   if (!value || typeof value !== 'object') return false;
   const record = value as Partial<RoundRecord>;
   return (
     typeof record.round === 'string' &&
     /^[\da-f]{32}$/u.test(record.round) &&
-    (record.localSeat === 0 || record.localSeat === 1) &&
+    typeof record.localSeat === 'number' &&
+    Number.isInteger(record.localSeat) &&
     Array.isArray(record.rows) &&
-    record.rows.length === 2 &&
+    record.rows.length >= 2 &&
+    record.rows.length <= ROOM_CAPACITY &&
     record.rows.every(isRow) &&
-    record.rows[0]?.id !== record.rows[1]?.id
+    new Set(record.rows.map((row) => row.id)).size === record.rows.length &&
+    record.rows.some((row) => row.id === record.localSeat)
   );
 }
 
@@ -120,7 +125,10 @@ function isRow(value: unknown): value is ScoreRow {
   if (!value || typeof value !== 'object') return false;
   const row = value as Partial<ScoreRow>;
   return (
-    (row.id === 0 || row.id === 1) &&
+    typeof row.id === 'number' &&
+    Number.isInteger(row.id) &&
+    row.id >= 0 &&
+    row.id < ROOM_CAPACITY &&
     (row.team === 1 || row.team === 2) &&
     typeof row.name === 'string' &&
     row.name.length > 0 &&

@@ -501,6 +501,41 @@ pub fn apply_debug_command(
     crate::debug_commands::apply(state, &mut ctx, now, command)
 }
 
+/// Removes a client that left the match on purpose (`GameConnection::onClientLeaveGame`, [`crate::respawn::leave_client`])
+/// right after the tick just run, with the tick's buffers: the rollback session applies an agreed departure this way, so
+/// it is part of the hashed state and of every re-simulation. Its events join that tick's.
+///
+/// # Errors
+///
+/// [`SimError`] when the state is inconsistent or the time overflows.
+// spec: docs/specs/game/scenes/match.md#reconnecting
+pub fn apply_leave_client(
+    content: &ContentPack,
+    state: &mut MatchState,
+    world: &dyn WorldQuery,
+    buffers: &mut TickBuffers,
+    client_id: u8,
+) -> Result<(), SimError> {
+    let TickBuffers {
+        events,
+        strings,
+        removed,
+        blocked,
+        explosion,
+        collision,
+        ..
+    } = buffers;
+    let now = state
+        .tick
+        .checked_mul(content.ruleset.tick_ms)
+        .ok_or(SimError::TimeOverflow)?;
+    let mut ctx = Ctx::with_events(
+        content, world, state.tick, events, strings, removed, blocked, explosion, collision,
+    );
+
+    crate::respawn::leave_client(state, &mut ctx, now, client_id)
+}
+
 /// Advances `state` by one tick with an explicit world and projectile stepper.
 ///
 /// Order within a tick (T-005 (d), recovered from the engine: `bin:0x4966c0` runs `serverProcess` (`ProcessList::

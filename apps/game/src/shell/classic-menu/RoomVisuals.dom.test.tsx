@@ -1,5 +1,8 @@
 // spec: docs/specs/ui/classic-menu.md#control-layout
-import { loadClassicMenuWasm } from '@botzin/classic-menu/classic-menu-wasm';
+import {
+  loadClassicMenuWasm,
+  MenuAction
+} from '@botzin/classic-menu/classic-menu-wasm';
 import { flush, render } from '@botzin/ui-testing/render';
 import { afterEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -17,7 +20,9 @@ import {
   itemName,
   menuValue,
   missionDescription,
-  missionName
+  missionName,
+  settingsOf,
+  syncLobbySettings
 } from './menu-values.ts';
 import {
   CreateRoomSandboxToggle,
@@ -144,7 +149,8 @@ test('renderRoomVisual renders mission banner, team roster cards with ready badg
       map: 'world_1',
       turnSeconds: 15,
       wind: true
-    }
+    },
+    slot: 0
   });
   const props = { data, room, state };
   const view = render(() => (
@@ -324,5 +330,30 @@ test('sandbox creation toggle, listing card flag and lobby badge render localize
     } finally {
       view.unmount();
     }
+  }
+});
+
+test('a promoted host edits existing directory settings rather than local defaults', async () => {
+  const data = await loadFixture('en');
+  const menu = data.module.createMenu();
+  try {
+    menu.dispatch(MenuAction.OpenServerList, 1, 0);
+    menu.dispatch(MenuAction.HostGame, 4, 0);
+    const initial = {
+      bots: 2,
+      channel: 1,
+      map: 'iceland',
+      turnSeconds: 21,
+      wind: false
+    } as const;
+    expect(syncLobbySettings(menu, data, initial)).toBe(true);
+    expect(settingsOf(menu.snapshot(), data)).toEqual(initial);
+    menu.dispatch(MenuAction.LobbyToggleWind, 0, 0);
+    expect(settingsOf(menu.snapshot(), data)).toEqual({
+      ...initial,
+      wind: true
+    });
+  } finally {
+    menu.dispose();
   }
 });

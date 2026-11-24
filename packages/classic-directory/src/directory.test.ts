@@ -561,3 +561,154 @@ test('global history crosses lobby channels while channel and room chat stay sco
   });
   expect(await call('channelMessages', 2)).toMatchObject({ value: [] });
 });
+
+test('ten seats balance admissions and require equal ready teams before a host launch', async () => {
+  const rooms: Rooms = [];
+  const versions = { assets: 'b', client: 'a', sim: 'c' };
+  const id = '8'.repeat(32);
+  const settings = {
+    bots: 1,
+    channel: 1,
+    map: 'world_1',
+    turnSeconds: 15,
+    wind: true
+  };
+  /** Sends one admission or room command as the specified seat. */
+  const call = async (seat: number, fields: Record<string, unknown>) => {
+    const result = await directoryRequest(
+      new Request('https://test.invalid/classic-directory', {
+        body: encode({
+          id,
+          multi: true,
+          nickname: 'Guest' + String(seat),
+          publicKey: '04' + seat.toString(16).padStart(2, '0').repeat(64),
+          token: seat.toString(16).padStart(2, '0').repeat(32),
+          verifier: '',
+          versions,
+          ...fields
+        }),
+        headers: { 'content-type': 'application/msgpack' },
+        method: 'POST'
+      }),
+      (change) => Promise.resolve(change(rooms, []))
+    );
+    const body = decode(await result.arrayBuffer());
+    if (body instanceof Error) throw body;
+    return { status: result.status, value: body.value };
+  };
+  expect(
+    (await call(0, { name: 'Full room', op: 'create', settings })).status
+  ).toBe(200);
+  for (let seat = 1; seat < 10; seat++) {
+    expect(await call(seat, { op: 'join' })).toMatchObject({
+      status: 200,
+      value: { slot: seat }
+    });
+    const roster = rooms[0]?.players ?? [];
+    expect(
+      Math.abs(
+        roster.filter((p) => p.team === 1).length -
+          roster.filter((p) => p.team === 2).length
+      )
+    ).toBeLessThanOrEqual(1);
+  }
+  expect((await call(10, { op: 'join' })).status).toBe(400);
+  expect(
+    (
+      await call(0, {
+        op: 'profile',
+        profile: {
+          botDef: 'Bot01Shape',
+          items: [],
+          team: rooms[0]?.players[0]?.team === 1 ? 2 : 1
+        }
+      })
+    ).status
+  ).toBe(400);
+  for (let seat = 0; seat < 10; seat++) {
+    expect(
+      (await call(seat, { op: 'ready', ready: true, settings })).status
+    ).toBe(200);
+  }
+  const launch = rooms[0]?.nextLaunch;
+  if (!launch) throw new Error('Missing launch challenge');
+  const keyEnvelopes = rooms[0]?.players.map((p, seat) => ({
+    envelope: seat.toString(16).padStart(2, '0').repeat(60),
+    publicKey: p.publicKey
+  }));
+  expect((await call(1, { keyEnvelopes, launch, op: 'start' })).status).toBe(
+    400
+  );
+  expect(
+    (await call(0, { keyEnvelopes: [], launch, op: 'start' })).status
+  ).toBe(400);
+  expect(
+    (await call(0, { keyEnvelopes, launch: '0'.repeat(32), op: 'start' }))
+      .status
+  ).toBe(400);
+  expect(await call(0, { keyEnvelopes, launch, op: 'start' })).toMatchObject({
+    status: 200,
+    value: { keyEnvelope: keyEnvelopes?.[0]?.envelope, launch, slot: 0 }
+  });
+  for (let seat = 1; seat < 10; seat++) {
+    expect(await call(seat, { op: 'poll' })).toMatchObject({
+      status: 200,
+      value: { keyEnvelope: keyEnvelopes?.[seat]?.envelope, launch, slot: seat }
+    });
+  }
+  expect((await call(10, { op: 'join' })).status).toBe(400);
+  expect(
+    (
+      await call(0, {
+        id: '9'.repeat(32),
+        name: 'Other build',
+        op: 'create',
+        settings,
+        versions: { ...versions, sim: 'new' }
+      })
+    ).status
+  ).toBe(400);
+  expect(await call(5, { launch, op: 'rematch', tick: 120 })).toMatchObject({
+    status: 200,
+    value: { launch: null }
+  });
+  expect(await call(0, { op: 'poll' })).toMatchObject({
+    status: 200,
+    value: { departures: [{ slot: 5, tick: 120 }], launch }
+  });
+  expect((await call(5, { op: 'leave' })).status).toBe(200);
+  expect(await call(9, { op: 'poll' })).toMatchObject({
+    status: 200,
+    value: { launch, slot: 9 }
+  });
+  for (let seat = 0; seat < 10; seat++) {
+    if (seat !== 5)
+      expect((await call(seat, { launch, op: 'rematch' })).status).toBe(200);
+  }
+  expect((await call(0, { op: 'poll' })).value).not.toHaveProperty(
+    'keyEnvelope'
+  );
+  expect(
+    (
+      await call(0, {
+        op: 'kick',
+        publicKey: keyEnvelopes?.[7]?.publicKey,
+        slot: 4
+      })
+    ).status
+  ).toBe(400);
+  expect(
+    (
+      await call(0, {
+        op: 'kick',
+        publicKey: keyEnvelopes?.[4]?.publicKey,
+        slot: 4
+      })
+    ).status
+  ).toBe(200);
+  expect((await call(4, { op: 'poll' })).status).toBe(400);
+  expect(await call(9, { op: 'poll' })).toMatchObject({
+    status: 200,
+    value: { slot: 7 }
+  });
+});

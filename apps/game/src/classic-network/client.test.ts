@@ -242,3 +242,115 @@ test('a rename updates only the authenticated seat, invalidates votes, and freez
   ).toBeInstanceOf(Error);
   expect((await host.poll())?.players[1]?.nickname).toBe('Piloto');
 });
+
+// spec: docs/specs/networking/classic-directory.md#match-handoff-and-return
+test.each([4, 8, 10])(
+  '%i people derive one fragment and reload into their distinct original seats',
+  async (count) => {
+    const rooms: Rooms = [];
+    stubDirectoryFetch(rooms);
+    const profiles = Array.from({ length: count }, (_, i) => ({
+      href: 'https://botzin.test/en/',
+      session: 'participant-' + String(i),
+      storage: memoryStorage(),
+      versions: VERSIONS
+    }));
+    const players = profiles.map(createClassicNetwork);
+    const host = players[0];
+    if (!host) throw new Error('Missing host');
+    const created = await host.create(
+      'Team Arena',
+      '',
+      'Player 0',
+      { ...SETTINGS, bots: 2 },
+      HOST_KIT
+    );
+    for (const [i, player] of players.entries()) {
+      if (i)
+        await player.join(created.id, '', 'Player ' + String(i), GUEST_KIT);
+      if (i === 2) {
+        await Promise.all(
+          players.slice(0, 3).map((member) => member.ready(true))
+        );
+        expect(
+          await host.start().then(
+            () => false,
+            () => true
+          )
+        ).toBe(true);
+      }
+    }
+    await Promise.all(players.map((player) => player.ready(true)));
+    const launched = await host.start();
+    const first = new URL(launched.matchUrl ?? '');
+    expect(JSON.stringify(rooms)).not.toContain(
+      new URLSearchParams(first.hash.slice(1)).get('s') ?? ''
+    );
+    for (const [i, profile] of profiles.entries()) {
+      const restored = await createClassicNetwork(profile).poll();
+      const url = new URL(restored?.matchUrl ?? '');
+      expect(url.hash).toBe(first.hash);
+      expect(url.searchParams.get('slot')).toBe(String(i));
+      expect(url.searchParams.get('roster')).toBe(
+        first.searchParams.get('roster')
+      );
+      const roster = JSON.parse(
+        url.searchParams.get('roster') ?? 'null'
+      ) as RoomProfileForTest[];
+      expect(roster[i]?.name).toBe('Player ' + String(i));
+      expect(roster.filter((player) => player.team === 1)).toHaveLength(
+        count / 2
+      );
+      expect(readPageParams(url).match?.room?.slot).toBe(i);
+    }
+  }
+);
+
+/** Public roster fields passed to the deterministic setup. */
+type RoomProfileForTest = { name: string; team: number };
+
+// spec: docs/specs/networking/classic-directory.md#match-handoff-and-return
+test('an offline exit survives reload and its last inputs reach the remaining seats privately', async () => {
+  const rooms: Rooms = [];
+  stubDirectoryFetch(rooms);
+  const profiles = Array.from({ length: 4 }, () => ({
+    href: 'https://botzin.test/en/',
+    storage: memoryStorage(),
+    versions: VERSIONS
+  }));
+  const players = profiles.map(createClassicNetwork);
+  const [host, , , leaver] = players;
+  if (!host || !leaver) throw new Error('Missing seats');
+  const room = await host.create('Four', '', 'Admin', SETTINGS);
+  for (const [index, player] of players.slice(1).entries())
+    await player.join(room.id, '', 'Guest ' + String(index));
+  await Promise.all(players.map((player) => player.ready(true)));
+  await host.start();
+  await leaver.poll();
+  const packet = new Uint8Array([71, 51, 23, 99]);
+  /** Simulates the directory becoming unreachable immediately before Escape. */
+  globalThis.fetch = Object.assign(
+    () => Promise.reject(new TypeError('offline')),
+    {
+      preconnect: originalFetch.preconnect
+    }
+  );
+  expect(
+    await leaver.rematch(32, packet).then(
+      () => false,
+      () => true
+    )
+  ).toBe(true);
+  stubDirectoryFetch(rooms);
+  const profile = profiles.at(-1);
+  if (!profile) throw new Error('Missing saved profile');
+  expect((await createClassicNetwork(profile).poll())?.phase).toBe('room');
+  const active = await host.poll();
+  expect(active?.phase).toBe('playing');
+  expect(active?.departures).toEqual([{ bytes: packet, slot: 3, tick: 32 }]);
+  const state = rooms[0]?.players[3];
+  expect(state?.departureSeal).toBeTruthy();
+  expect(state?.departureSeal).not.toContain(
+    btoa('G3' + String.fromCharCode(23, 99))
+  );
+});

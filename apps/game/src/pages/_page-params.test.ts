@@ -86,7 +86,8 @@ describe('matchParamsFromUrl', () => {
   });
 
   test('reads the last lobby seat and leaves a blank seat for validation to reject', () => {
-    expect(of('?match&host&slot=5').room?.slot).toBe(5);
+    expect(of('?match&host&slot=9').room?.slot).toBe(9);
+    expect(of('?match&host&slot=10').room?.slot).toBeNaN();
     expect(of('?match&host&slot=').room?.slot).toBeNaN();
   });
 

@@ -74,7 +74,7 @@ const teamRosterRows = (
   team: 1 | 2
 ): readonly RoomRosterPlayer[] => {
   if (!room) return [];
-  const localIndex = room.host ? 0 : 1;
+  const localIndex = room.slot;
   return room.players.flatMap((player, index) => {
     if (player.team !== team) return [];
     const stats = playerStats(data, state, player.botDef, index === localIndex);

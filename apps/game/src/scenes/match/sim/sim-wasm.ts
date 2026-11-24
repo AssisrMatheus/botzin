@@ -39,6 +39,12 @@ export type NetStats = {
   readonly tick: number;
 };
 
+/**
+ * A seat that left the match on purpose: its real inputs count through its stamped `tick`, and it is removed right after
+ * the tick after that (spec: match.md, "Reconnecting").
+ */
+export type SeatDeparture = { readonly seat: number; readonly tick: number };
+
 /** Floats per sample of the trajectory aid's path (`SAMPLE_FLOATS` in `packages/sim/src/trajectory.rs`). */
 export const PATH_SAMPLE_FLOATS = 8;
 
@@ -795,8 +801,8 @@ export const loadSimWasm = async (bytes: BufferSource) => {
   };
 
   /**
-   * Starts a rollback session for the client `localClient` of a two-client setup (ADR 0006, ADR 0010). The shell
-   * calls `step` with the local input, `receive` with each message the other peer sent and `outgoing` for what to
+   * Starts a rollback session for the client `localClient` of a setup of two to ten clients (ADR 0006, ADR 0010). The
+   * shell calls `step` with the local input, `receive` with each message a peer sent and `outgoing` for what to
    * send; prediction, rollback, delay and the confirmed hashes are the module's. `nowMs` is a monotonic clock in
    * whole milliseconds, which only the module's delay controller reads.
    */
@@ -1004,11 +1010,62 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       takeOutgoing(must('botzin_net_checkpoint', handle));
 
     /**
-     * The hand-over for the other peer, which joined again (`botzin_net_export_resume`); it may re-simulate a tick, so
-     * the caller reads the latest snapshot again.
+     * The hand-over for the peer of seat `peer` (the only other one when omitted), which joined again
+     * (`botzin_net_export_resume_to`); it may re-simulate a tick, so the caller reads the latest snapshot again.
      */
-    const exportResume = () =>
-      takeOutgoing(must('botzin_net_export_resume', handle));
+    const exportResume = (peer?: number) =>
+      takeOutgoing(
+        peer === undefined
+          ? must('botzin_net_export_resume', handle)
+          : must('botzin_net_export_resume_to', handle, peer)
+      );
+
+    /**
+     * This seat's departure (`botzin_net_farewell`): its last stamped tick and the inputs the other seats may still
+     * lack, at most 4 KiB, for every other seat and the directory.
+     */
+    const farewell = () => takeOutgoing(must('botzin_net_farewell', handle));
+
+    /**
+     * Merges another seat's departure (`botzin_net_receive_departure`); a rollback it causes changes the latest
+     * state, so the caller reads the latest snapshot again.
+     */
+    const receiveDeparture = (bytes: Uint8Array) => {
+      const buffer = put(bytes);
+
+      try {
+        const reason = must(
+          'botzin_net_receive_departure',
+          handle,
+          buffer.pointer,
+          buffer.length
+        );
+
+        return reason === 0 ? undefined : new SimStepError('resume', reason);
+      } finally {
+        release(buffer);
+      }
+    };
+
+    /** Records that `seat` left after its stamped tick `tick`, learned without its bytes (`botzin_net_depart_at`). */
+    const departAt = (seat: number, tick: number) => {
+      const reason = must('botzin_net_depart_at', handle, seat, tick >>> 0);
+
+      return reason === 0 ? undefined : new SimStepError('resume', reason);
+    };
+
+    /** The agreed departures, `{ seat, tick }`, ascending by seat (`botzin_net_departures`). */
+    const departures = (): readonly SeatDeparture[] => {
+      const values = words(handle, 2, must('botzin_net_departures', handle));
+
+      return Array.from(
+        { length: Math.floor(values.length / 2) },
+        (_, row) => ({
+          seat: values[row * 2] ?? 0,
+          tick: values[row * 2 + 1] ?? 0
+        })
+      );
+    };
 
     /** Merges the other peer's hand-over, or this peer's own checkpoint, into the session (`botzin_net_resume`). */
     const mergeResume = (bytes: Uint8Array) => {
@@ -1042,7 +1099,10 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       ...common(handle),
       ...sandboxCommands(handle),
       checkpoint,
+      departAt,
+      departures,
       exportResume,
+      farewell,
       hashes,
       limit,
       mergeResume,
@@ -1050,6 +1110,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       peerLeft,
       ready,
       receive,
+      receiveDeparture,
       stats,
       step,
       stepEncoded

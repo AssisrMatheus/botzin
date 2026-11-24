@@ -5,6 +5,7 @@ import {
   MenuOverlay,
   MenuScreen
 } from '@botzin/classic-menu/classic-menu-wasm';
+import { ROOM_TEAM_CAPACITY } from '@botzin/transport/classic-room';
 import { frameFit, watchStage } from '@botzin/ui-behaviours/scale';
 import { Button } from '@botzin/ui/button';
 import {
@@ -51,7 +52,13 @@ import { InventoryPane } from './InventoryPane.tsx';
 import { bindLocalAvatar } from './local-avatar.ts';
 import { ClassicMatchContext } from './match-context.ts';
 import { MatchResults } from './MatchResults.tsx';
-import { menuValue, overlays, screens, settingsOf } from './menu-values.ts';
+import {
+  menuValue,
+  overlays,
+  screens,
+  settingsOf,
+  syncLobbySettings
+} from './menu-values.ts';
 import { type MenuBindings, MenuControls } from './MenuControls.tsx';
 import { OfflineContainer } from './OfflineContainer.tsx';
 import { optionLeverGroups, setOptionLever } from './option-levers.ts';
@@ -136,8 +143,30 @@ export function MenuContainer(props: {
   };
   /** Enforces host revocations on settings, roster and membership changes. */
   const acceptRoom = (room: null | RoomSnapshot) => {
-    acknowledgedReady = room?.players[room.host ? 0 : 1]?.ready;
+    const local = controller.snapshot();
+    if (
+      room &&
+      local.screen === MenuScreen.GameLobby &&
+      local.lobby.isAdmin !== room.host
+    ) {
+      apply(MenuAction.LeaveLobby);
+      apply(
+        room.host ? MenuAction.HostGame : MenuAction.JoinGame,
+        room.name.length
+      );
+    }
+    acknowledgedReady = room?.players[room.slot]?.ready;
     syncReady(acknowledgedReady ?? false);
+    if (room?.phase === 'playing' && room.departures) {
+      for (const { bytes, slot, tick } of room.departures) {
+        bus?.emit({
+          seat: slot,
+          tick,
+          type: 'match/player-departed',
+          ...(bytes ? { bytes } : {})
+        });
+      }
+    }
     if (untrack(match) && room?.phase === 'room') untrack(finish);
   };
   const session = menuSession(
@@ -270,7 +299,7 @@ export function MenuContainer(props: {
   /** Finds the seat assigned to this tab. */
   const currentPlayer = () => {
     const room = session.room();
-    return room?.players[room.host ? 0 : 1];
+    return room?.players[room.slot];
   };
   /** Reads the most recently acknowledged vote. */
   const currentReady = () => currentPlayer()?.ready ?? state().lobby.ready;
@@ -322,7 +351,7 @@ export function MenuContainer(props: {
       listing?.mode
     );
     apply(MenuAction.JoinGame);
-    const seat = room.players[room.host ? 0 : 1];
+    const seat = room.players[room.slot];
     if (seat && controller.snapshot().lobby.team !== seat.team)
       apply(MenuAction.LobbyChangeTeam);
     setDialog('');
@@ -403,10 +432,13 @@ export function MenuContainer(props: {
       return;
     }
     if (command === 'KickPlayerDlg.askKick();') {
-      const name = fields().KickList;
-      if (name)
+      const key = fields().KickList;
+      const slot =
+        room?.players.findIndex((player) => player.publicKey === key) ?? -1;
+      const name = room?.players[slot]?.nickname;
+      if (key && name && slot > 0)
         confirm(m.menu_kick() + ' ' + name + '?', () => {
-          void untrack(() => request(session.kick));
+          void untrack(() => request(() => session.kick(slot, key)));
         });
       return;
     }
@@ -430,8 +462,17 @@ export function MenuContainer(props: {
       confirm(m.MsgEndMissionMsg(), () => {
         untrack(() => {
           finish();
-          void session.rematch().catch(() => undefined);
+          let tick = 0;
+          let bytes: Uint8Array | undefined;
+          const stop = bus?.onEvent((event) => {
+            if (event.type === 'match/left-round') {
+              tick = event.tick;
+              bytes = event.bytes;
+            }
+          });
           bus?.emit({ type: 'match/leave-round' });
+          stop?.();
+          void session.rematch(tick, bytes).catch(() => undefined);
         });
       });
       return;
@@ -464,6 +505,16 @@ export function MenuContainer(props: {
       return;
     }
     if (key === MenuAction.LeaveLobby) await session.leave();
+    if (
+      room?.host &&
+      key >= MenuAction.LobbySelectMission &&
+      key <= MenuAction.LobbyToggleWind
+    ) {
+      if (!syncLobbySettings(controller, data, room.settings)) {
+        setState(controller.snapshot());
+        throw new Error('Room settings unavailable');
+      }
+    }
     if (!apply(key, a, b)) return;
     if (key === MenuAction.OpenServerList)
       session.channel(controller.snapshot().roomLevel);
@@ -483,7 +534,16 @@ export function MenuContainer(props: {
       key >= MenuAction.LobbyChangeTeam &&
       key <= MenuAction.LobbyToggleItem
     )
-      await session.profile(profile(controller.snapshot().lobby.team));
+      try {
+        await session.profile(profile(controller.snapshot().lobby.team));
+      } catch (error) {
+        if (
+          key === MenuAction.LobbyChangeTeam &&
+          controller.snapshot().lobby.team !== currentPlayer()?.team
+        )
+          apply(MenuAction.LobbyChangeTeam);
+        throw error;
+      }
     if (
       room?.host &&
       key >= MenuAction.LobbySelectMission &&
@@ -501,7 +561,7 @@ export function MenuContainer(props: {
           room.host ? MenuAction.HostGame : MenuAction.JoinGame,
           room.name.length
         );
-        const self = room.players[room.host ? 0 : 1];
+        const self = room.players[room.slot];
         if (self && self.team !== controller.snapshot().lobby.team)
           apply(MenuAction.LobbyChangeTeam);
       });
@@ -532,20 +592,44 @@ export function MenuContainer(props: {
         OptionsTOP: flags.options
       };
       if (c.name in buttons) return Boolean(buttons[c.name]);
+      if (session.room()?.roundActive) {
+        const action = menuAction(c.fields.command ?? '')?.[0];
+        if (
+          c.name === 'KickBtn' ||
+          (action !== undefined &&
+            action >= MenuAction.LobbySelectMission &&
+            action <= MenuAction.LobbyStartMission)
+        )
+          return false;
+      }
       if (c.name === 'KickBtn')
         return Boolean(session.room()?.host && session.room()?.players[1]);
       if (c.fields.command === 'KickPlayerDlg.askKick();')
         return Boolean(fields().KickList);
-      if (c.name === 'ServerListJoinBtn') return Boolean(session.selected());
+      if (c.name === 'ServerListJoinBtn') {
+        const listing = session
+          .rooms()
+          .find((room) => room.id === session.selected());
+        return Boolean(listing && listing.count < (listing.capacity ?? 2));
+      }
       if (c.name === 'txtgamepass') return locked() || dialog() === 'password';
       if (c.name === 'GameLobbyStartButton')
         return Boolean(
           session.room()?.host &&
-          session.room()?.players.length === 2 &&
-          session.room()?.players.every((p) => p.ready)
+          (session.room()?.players.length ?? 0) >= 2 &&
+          session.room()?.players.every((p) => p.ready) &&
+          session.room()?.players.filter((p) => p.team === 1).length ===
+            session.room()?.players.filter((p) => p.team === 2).length
+        );
+      if (c.name === 'gameLobbyChangeTeam')
+        return (
+          !currentReady() &&
+          (session
+            .room()
+            ?.players.filter((p) => p.team !== currentPlayer()?.team).length ??
+            0) < ROOM_TEAM_CAPACITY
         );
       if (
-        c.name === 'gameLobbyChangeTeam' ||
         c.name.startsWith('GameLobbyBotD') ||
         c.name.startsWith('GameLobbyBotI')
       )
@@ -571,17 +655,19 @@ export function MenuContainer(props: {
     content: function renderContent(c) {
       if (c.name === 'KickList') {
         return (
-          <Show when={session.room()?.players[1]?.nickname}>
-            {(name) => (
+          <For each={session.room()?.players.slice(1) ?? []} keyed={false}>
+            {(player) => (
               <Button
                 class={menuPart({ part: 'row' })}
-                aria-pressed={fields().KickList === name() ? 'true' : 'false'}
-                onClick={() => setField('KickList', name())}
+                aria-pressed={
+                  fields().KickList === player().publicKey ? 'true' : 'false'
+                }
+                onClick={() => setField('KickList', player().publicKey ?? '')}
               >
-                {name()}
+                {player().nickname}
               </Button>
             )}
-          </Show>
+          </For>
         );
       }
       const content = auxiliary.content(c);
@@ -659,7 +745,9 @@ export function MenuContainer(props: {
             data={data}
             state={state()}
             field={c.name}
-            locked={busy() || currentReady()}
+            locked={
+              busy() || currentReady() || Boolean(session.room()?.roundActive)
+            }
             apply={apply}
             onLobbyItem={(id) => {
               void request(async () => {

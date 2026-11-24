@@ -61,6 +61,17 @@ export type GameAction =
 export type GameEvent =
   | HudEvent
   | SandboxEvent
+  | {
+      readonly bytes?: Uint8Array;
+      readonly seat: number;
+      readonly tick: number;
+      readonly type: 'match/player-departed';
+    }
+  | {
+      readonly bytes?: Uint8Array;
+      readonly tick: number;
+      readonly type: 'match/left-round';
+    }
   | { readonly lap: number; readonly type: 'object/lap' }
   | { readonly type: 'match/leave-round' }
   | { readonly type: 'scene/reset' };

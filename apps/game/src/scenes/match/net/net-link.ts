@@ -1,11 +1,14 @@
 // The transport side of a rollback match (T-066): waits for the one opponent, decides who plays which client, and moves
 // opaque bytes between the transport's unreliable channel and the simulation module (INV-STRUCTURE-005). The frames
 // are the module's messages (`TickInputs` and the rollback envelope, INV-NET-004); this file never decodes them.
-import { decode } from '@botzin/codec/msgpack';
+import { decode, encode } from '@botzin/codec/msgpack';
 import { createLogger } from '@botzin/log/logger';
 import { type Transport } from '@botzin/transport/transport';
 
 import { createTeamLink, type MatchSeat } from './team-link.ts';
+
+/** How often a team link checks for a silent seat holder a waiting claimant may replace, in milliseconds. */
+export const SEAT_SWEEP_MS = 1000;
 
 const log = createLogger().scope('net');
 
@@ -19,6 +22,15 @@ const MATCH_PEERS = 1;
  */
 export const STALE_OPPONENT_MS = 4000;
 
+/** The `k` of a decoded reliable frame (`resume`, `bye`, `chat`, ...), or undefined. */
+const kindOf = (value: unknown) =>
+  typeof value === 'object' && value !== null && 'k' in value
+    ? value.k
+    : undefined;
+
+/** Encodes a seat's departure bytes as the reliable frame every other seat receives. */
+export const byeFrame = (bytes: Uint8Array) => encode({ b: bytes, k: 'bye' });
+
 /**
  * Connects a transport to a rollback match. The peer with the lower transport id plays client 0, the other client 1,
  * which both sides compute from the two ids alone, so no message is needed to agree. `lagMs` delays every received
@@ -27,7 +39,9 @@ export const STALE_OPPONENT_MS = 4000;
 export const createNetLink = ({
   lagMs = 0,
   now = () => performance.now(),
+  onDeparture,
   onFailure,
+  onGone,
   onJoin,
   onLeave,
   onMessage,
@@ -40,8 +54,15 @@ export const createNetLink = ({
   readonly lagMs?: number;
   /** The clock for the last-received time, in ms (a test seam; the page's `performance.now`). */
   readonly now?: () => number;
+  /**
+   * Called with a seat's departure bytes (a `{ k: 'bye', b }` frame on the reliable channel: the leaver's own, or one a
+   * third seat forwarded); such frames never reach `onReliable`.
+   */
+  readonly onDeparture?: (bytes: Uint8Array, slot?: number) => void;
   /** Called when a peer connection attempt fails before an opponent joins. */
   readonly onFailure: () => void;
+  /** Called when a peer's seat announcement names seats that left the match, which this link did not know. */
+  readonly onGone?: (slots: readonly number[]) => void;
   /**
    * Called when the opponent is reachable: once at the start, and again when a lost peer comes back (`slot`: the team
    * seat that returned; absent when every seat is back at once).
@@ -91,8 +112,24 @@ export const createNetLink = ({
             opponent ??= peer;
             lastReceivedAt = now();
             onJoin({ clientId: seat.slot, peer, slot });
+          },
+          {
+            ...(onGone === undefined ? {} : { gone: onGone }),
+            now,
+            /** A silent connection lost its seat to the same player's newer one: forget it as the opponent. */
+            replaced: (peer) => {
+              if (opponent === peer) {
+                opponent = team?.players.values().next().value;
+              }
+            }
           }
         );
+  const sweepTimer =
+    team === undefined
+      ? undefined
+      : setInterval(() => {
+          team.sweep();
+        }, SEAT_SWEEP_MS);
 
   const stopFailure = transport.onConnectionFailed?.(() => {
     if (opponent === undefined) {
@@ -137,6 +174,7 @@ export const createNetLink = ({
     });
   });
   const stopFrames = transport.onFrame((peer, channel, frame) => {
+    team?.heard(peer);
     if (channel === 'reliable' && team?.consume(peer, frame)) return;
     const slot = team?.slots.get(peer);
     if (team === undefined ? peer !== opponent : slot === undefined) {
@@ -146,17 +184,19 @@ export const createNetLink = ({
     lastReceivedAt = now();
 
     if (channel === 'reliable') {
-      const decoded = onResume === undefined ? undefined : decode(frame);
-      const value =
-        decoded !== undefined && 'ok' in decoded ? decoded.value : undefined;
+      const decoded = decode(frame);
+      const value = 'ok' in decoded ? decoded.value : undefined;
+      const kind = kindOf(value);
 
-      if (
-        typeof value === 'object' &&
-        value !== null &&
-        'k' in value &&
-        value.k === 'resume'
-      ) {
+      if (kind === 'resume') {
         onResume?.(value, slot);
+      } else if (kind === 'bye') {
+        const bytes =
+          typeof value === 'object' && value !== null && 'b' in value
+            ? value.b
+            : undefined;
+
+        if (bytes instanceof Uint8Array) onDeparture?.(bytes, slot);
       } else {
         onReliable?.(frame, slot);
       }
@@ -247,8 +287,22 @@ export const createNetLink = ({
   const sinceLastReceivedMs = () =>
     lastReceivedAt === undefined ? null : now() - lastReceivedAt;
 
+  /**
+   * A seat left the match on purpose: the team link stops holding and waiting for it (a two-peer link has no seats to
+   * drop; its opponent's departure ends the match).
+   */
+  const depart = (slot: number) => {
+    const peer = team?.depart(slot);
+
+    if (peer !== undefined && peer === opponent) {
+      opponent = team?.players.values().next().value;
+      if (opponent === undefined) lastReceivedAt = undefined;
+    }
+  };
+
   /** Stops listening, cancels delayed frames and closes the transport. */
   const dispose = async () => {
+    if (sweepTimer !== undefined) clearInterval(sweepTimer);
     stopJoin();
     stopFrames();
     stopLeave();
@@ -273,5 +327,13 @@ export const createNetLink = ({
         : [undefined]
       : [...team.players.keys()];
 
-  return { dispose, seated, send, sendReliable, sinceLastReceivedMs, stats };
+  return {
+    depart,
+    dispose,
+    seated,
+    send,
+    sendReliable,
+    sinceLastReceivedMs,
+    stats
+  };
 };

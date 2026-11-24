@@ -267,7 +267,8 @@ export const composeMatch = async (
   const { demo, room, setup, transport: transportPlan } = data;
   const assignedSlot = data.params.room?.slot;
   const teamSeat =
-    assignedSlot !== undefined && isBotRoster(data.params.setup.roster)
+    assignedSlot !== undefined &&
+    (setup.clients.length > 2 || isBotRoster(data.params.setup.roster))
       ? { count: setup.clients.length, slot: assignedSlot }
       : undefined;
   const demoSpeed = demo === undefined ? undefined : createDemoSpeed();
@@ -750,6 +751,7 @@ export const composeMatch = async (
     publish: (net) => {
       bus.dispatch({ net, type: 'net/update' });
     },
+    ...(assignedSlot === undefined ? {} : { seat: assignedSlot }),
     roomId: room.kind === 'local' ? null : room.roomId,
     storage: localStorage,
     // The match's own assets, client and sim versions (T-392), each in its own field.
@@ -1066,7 +1068,15 @@ export const composeMatch = async (
 
     disposer.add(
       bus.onEvent((event) => {
-        if (event.type === 'match/leave-round') matchNet.leave();
+        if (event.type === 'match/leave-round') {
+          const leave = matchNet.leave();
+          bus.emit({
+            tick: leave?.tick ?? 0,
+            type: 'match/left-round',
+            ...(leave?.bytes ? { bytes: leave.bytes } : {})
+          });
+        }
+        if (event.type === 'match/player-departed') matchNet.depart(event);
       })
     );
     matchNet.connect((handlers) =>

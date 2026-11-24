@@ -83,6 +83,10 @@ const upgradeWebSocket = (
   } as WebSocketResponseInit);
 };
 
+/** Keeps each opaque departure payload independently bounded by the storage value limit. */
+const departureKey = (room: Room, slot: number) =>
+  'departure/' + room.id + '/' + String(slot);
+
 /** One bounded directory shared by all independent browsers on this origin. */
 export class ClassicDirectory {
   /** Binds the managed shard storage. */
@@ -124,8 +128,25 @@ export class ClassicDirectory {
         for (const [key, room] of stored) {
           if (key.startsWith('reserved/')) {
             for (const player of room.players)
-              if (player.session)
+              if (player.session && !player.detached)
                 previous.set('seat/' + player.session, JSON.stringify(room.id));
+          }
+        }
+        // The small roster metadata tracks blob keys without reading ciphertexts from unrelated games.
+        const priorDepartures = new Set<string>();
+        const loadedDepartures = new Map<string, string>();
+        for (const room of rooms) {
+          if (!room.launch) continue;
+          for (const [slot, player] of room.players.entries()) {
+            if (player.departureTick === undefined) continue;
+            const key = departureKey(room, slot);
+            priorDepartures.add(key);
+            if (room.id !== scope.id && room.id !== reserved) continue;
+            const sealed = await tx.get<string>(key);
+            if (sealed !== undefined) {
+              player.departureSeal = sealed;
+              loadedDepartures.set(key, sealed);
+            }
           }
         }
         const result = change(rooms, channels, guests);
@@ -134,12 +155,28 @@ export class ClassicDirectory {
           Channels[number] | Guest | Room | string
         >();
         const now = Date.now();
+        const retainedDepartures = new Set<string>();
         for (const room of rooms) {
           const active = !room.players.at(0)?.session || roomPresent(room, now);
-          current.set((active ? 'room/' : 'reserved/') + room.id, room);
+          const players = [];
+          for (const [
+            slot,
+            { departureSeal, ...player }
+          ] of room.players.entries()) {
+            players.push(player);
+            if (!room.launch || player.departureTick === undefined) continue;
+            const key = departureKey(room, slot);
+            retainedDepartures.add(key);
+            if (departureSeal && loadedDepartures.get(key) !== departureSeal)
+              await tx.put(key, departureSeal);
+          }
+          current.set((active ? 'room/' : 'reserved/') + room.id, {
+            ...room,
+            players
+          });
           if (!active) {
             for (const player of room.players)
-              if (player.session)
+              if (player.session && !player.detached)
                 current.set('seat/' + player.session, room.id);
           }
         }
@@ -151,6 +188,8 @@ export class ClassicDirectory {
             await tx.put(key, value);
         for (const key of previous.keys())
           if (!current.has(key)) await tx.delete(key);
+        for (const key of priorDepartures)
+          if (!retainedDepartures.has(key)) await tx.delete(key);
         return result;
       })
     );

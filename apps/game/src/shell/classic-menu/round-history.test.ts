@@ -121,3 +121,35 @@ test('malformed data and unavailable storage leave results usable in memory', ()
   history.save({ ...result, round: firstRound });
   expect(history.find(firstRound)).toEqual({ ...result, round: firstRound });
 });
+
+test('all ten seats survive scoreboard persistence with the local seat among them', () => {
+  let stored = '';
+  /** Reopens the history for this profile. */
+  const open = () =>
+    roundHistory(
+      () => stored || null,
+      (value) => {
+        stored = value;
+      }
+    );
+  const rows = Array.from({ length: 10 }, (_, id) => ({
+    id,
+    kills: id,
+    name: 'Player ' + String(id),
+    score: id,
+    team: (id % 2) + 1
+  }));
+  const record = { localSeat: 9, round: firstRound, rows };
+  open().save(record);
+  expect(open().find(firstRound)).toEqual(record);
+  const malformed = {
+    ...record,
+    round: 'b'.repeat(32),
+    rows: [
+      ...rows.slice(0, 9),
+      { id: 0, kills: 0, name: 'Duplicate', score: 0, team: 1 }
+    ]
+  };
+  open().save(malformed);
+  expect(open().find(malformed.round)).toBeUndefined();
+});

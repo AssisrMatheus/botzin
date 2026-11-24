@@ -1,4 +1,4 @@
-//! Rollback netcode for two peers (T-066; ADR 0006, ADR 0010, ADR 0011).
+//! Rollback netcode for rooms of two to ten peers (T-066; ADR 0006, ADR 0010, ADR 0011).
 //!
 //! - [`session`]: [`NetSession`], the rollback session: stamps local inputs, predicts the remote client's by
 //!   repeating its last input, re-simulates when a late input differs, confirms ticks and hashes them.
@@ -6,7 +6,8 @@
 //! - [`replay`]: the recorder of confirmed inputs and chunk hashes, exported as `MessagePack` (T-134, ADR 0020).
 //! - [`message`]: the `MessagePack` envelope peers exchange; each frame in it is a `TickInputs` from
 //!   `botzin-input-codec`.
-//! - [`resume`]: the hand-over that lets a peer whose page reloaded resume a running two-client match.
+//! - [`resume`]: the hand-over that lets a peer whose page reloaded resume a running match, and the departure a seat
+//!   that leaves on purpose sends every other one.
 //!
 //! The session is pure Rust over plain data. It never reads a clock (the caller passes `now_ms`, used only by
 //! the delay controller), never touches a socket (the shell moves the bytes, INV-STRUCTURE-005), and shares no
@@ -28,5 +29,7 @@ mod replay_tests;
 mod resume_tests;
 #[cfg(test)]
 mod sandbox_tests;
+#[cfg(test)]
+mod team_tests;
 #[cfg(test)]
 mod tests;

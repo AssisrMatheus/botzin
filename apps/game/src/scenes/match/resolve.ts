@@ -3,6 +3,8 @@
 // transport, loads the dev scenario and builds the setup document, and returns an `Error` for anything it cannot
 // accept. Nothing here starts a connection, a simulation or a renderer.
 
+import { ROOM_CAPACITY } from '@botzin/transport/classic-room';
+
 import type { ResolveContext } from '../../engine/scenes/scene-definition.ts';
 import type {
   DevSceneRequest,
@@ -244,10 +246,13 @@ const readRoom = (value: unknown): MatchInputError | MatchRoomParams | null => {
     );
   }
 
-  if (value.slot !== undefined && !isIntegerIn(value.slot, 0, 5))
+  if (
+    value.slot !== undefined &&
+    !isIntegerIn(value.slot, 0, ROOM_CAPACITY - 1)
+  )
     return new MatchInputError(
       'room.slot',
-      'expected an assigned player slot from 0 to 5'
+      `expected an assigned player slot from 0 to ${String(ROOM_CAPACITY - 1)}`
     );
   return {
     fragment: value.fragment,
@@ -313,7 +318,7 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
   if (roster !== undefined && !isRoster(roster) && !isBotRoster(roster))
     return new MatchInputError(
       'setup.roster',
-      'must list two valid classic kits or one, two, four or six bot keys'
+      'must list 2 to 10 valid classic kits or one to ten bot keys (even for multiple seats)'
     );
   if (
     turnTimeMs !== undefined &&
@@ -403,13 +408,11 @@ export const readMatchParams = (
   // spec: docs/specs/game/scenes/match.md#sandbox-controls
   if (
     input.type === 'sandbox' &&
-    (input.demo !== undefined ||
-      debug.devScene !== undefined ||
-      (room !== null && seats > 2))
+    (input.demo !== undefined || debug.devScene !== undefined)
   ) {
     return new MatchInputError(
       'type',
-      'sandbox requires a local or two-peer match without a demo or validation scene'
+      'sandbox requires a match without a demo or validation scene'
     );
   }
 

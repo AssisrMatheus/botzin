@@ -59,7 +59,7 @@ export function RoomTeamRoster(props: RoomTeamRosterProps) {
       data-game-preset={props.preset}
       data-game-theme={props.theme}
     >
-      <For each={props.players} keyed={(row) => row.host}>
+      <For each={props.players} keyed={false}>
         {(row) => (
           <div
             class={roomPlayerRecipe({

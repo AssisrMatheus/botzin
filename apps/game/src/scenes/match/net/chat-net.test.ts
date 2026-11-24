@@ -137,3 +137,40 @@ test('the flood guard counts, penalises and forgives as message.cs gives it', ()
   expect(guard.check(9999)).toBe(4);
   expect(guard.check(14_000)).toBe(null);
 });
+
+test('in a five-versus-five room, team chat goes only to the four teammates and all chat to every seat', () => {
+  const clients = Array.from({ length: 10 }, (_, id) => ({
+    id,
+    name: 'P' + String(id),
+    team: id < 5 ? 1 : 2
+  }));
+  const chat = createChatStore();
+  const sentTo: (number | undefined)[] = [];
+  const net = createChatNet({
+    chat,
+    /** The ten seats. */
+    clients: () => clients,
+    /** This page plays seat 2. */
+    localClient: () => 2,
+    /** A fixed clock. */
+    now: () => 0,
+    /** No two-peer opponent. */
+    opponentClient: () => null,
+    /** Records the destination seat (undefined: every seat). */
+    sendReliable: (_bytes, slot) => {
+      sentTo.push(slot);
+
+      return true;
+    }
+  });
+
+  chat.open(true);
+  chat.send('push left', 'P2');
+  expect(sentTo).toEqual([0, 1, 3, 4]);
+
+  sentTo.length = 0;
+  chat.open(false);
+  chat.send('gg', 'P2');
+  expect(sentTo).toEqual([undefined]);
+  net.dispose();
+});

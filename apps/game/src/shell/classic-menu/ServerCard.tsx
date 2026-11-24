@@ -20,6 +20,7 @@ export function ServerCard(props: {
   return (
     <RoomCard
       bots={props.listing.settings.bots}
+      capacity={props.listing.capacity}
       count={props.listing.count}
       name={props.listing.name}
       map={missionName(props.data, props.listing.settings.map)}
@@ -35,7 +36,11 @@ export function ServerCard(props: {
       modeLabel={m.menu_sandbox_mode()}
       selected={props.selected}
       onSelect={props.onSelect}
-      onJoin={props.onJoin}
+      onJoin={
+        props.listing.count < (props.listing.capacity ?? 2)
+          ? props.onJoin
+          : undefined
+      }
     />
   );
 }

@@ -37,6 +37,8 @@ const fixture = (
     /** Runs inside the loop's `advance`, as a sim error or a desync does. */
     readonly onAdvance?: () => void;
     readonly roomId?: null | string;
+    /** The room seat the device plays (a leave before the first join names it). */
+    readonly seat?: number;
     readonly session?: Partial<NetSession>;
     /** A durable checkpoint store holding these bytes (null: an empty store; absent: no store). */
     readonly stored?: null | Uint8Array;
@@ -56,6 +58,10 @@ const fixture = (
   const network: { offline?: () => void; online?: () => void } = {};
   let seated: readonly (number | undefined)[] = [undefined];
   const reliable: Uint8Array[] = [];
+  /** The slot each reliable frame went to (undefined: every seat, or the opponent). */
+  const reliableTo: (number | undefined)[] = [];
+  /** The departures the shell was told of. */
+  const departures: { seat: number; tick: number }[] = [];
   const heard: { ms: null | number } = { ms: null };
   const reliableOpen = { value: true };
   const saved: Uint8Array[] = [];
@@ -87,8 +93,16 @@ const fixture = (
   const session = {
     /** No checkpoint by default. */
     checkpoint: () => new Error('not resumable'),
+    /** Records a departure learned without bytes. */
+    departAt: (seat: number, tick: number) => {
+      calls.push('departAt ' + String(seat) + '@' + String(tick));
+    },
+    /** No departure by default. */
+    departures: () => [],
     /** Not resumable by default (a team match): the join does not wait. */
     exportResume: () => new Error('not resumable'),
+    /** This seat's departure: client 0 after tick 12. */
+    farewell: () => encode({ from: 0, inputs: [], k: 'bye', tick: 12, v: 1 }),
     /** The module's rollback frame size. */
     frameBytes: () => 0,
     /** Frees the session. */
@@ -99,6 +113,10 @@ const fixture = (
     mergeResume: () => undefined,
     /** The other peer left. */
     peerLeft: () => undefined,
+    /** Records a departure merged from bytes. */
+    receiveDeparture: () => {
+      calls.push('receiveDeparture');
+    },
     /** The counters. */
     stats: () => ({
       confirmedTick: 7,
@@ -213,6 +231,10 @@ const fixture = (
     },
     /** The clock the test sets. */
     now: () => clock.now,
+    /** Records a departure the shell is told of. */
+    onDeparture: (departure) => {
+      departures.push({ ...departure });
+    },
     /** No page events in the test. */
     pageHidden: () => () => undefined,
     /** Records what the panel is told. */
@@ -223,6 +245,7 @@ const fixture = (
     /** No jitter: every delay is exact. */
     random: () => 0.5,
     roomId: options.roomId === undefined ? 'room-1' : options.roomId,
+    ...(options.seat === undefined ? {} : { seat: options.seat }),
     /** A timer the test fires by hand. */
     schedule: (work, everyMs) => {
       const timer = { everyMs, stopped: false, work };
@@ -247,6 +270,10 @@ const fixture = (
     versions: VERSIONS
   });
   const link = {
+    /** Records a seat the link no longer holds. */
+    depart: (slot: number) => {
+      calls.push('depart ' + String(slot));
+    },
     /** Counts disposals. */
     dispose: () => {
       linkDisposed += 1;
@@ -262,9 +289,10 @@ const fixture = (
       sent.push(bytes);
     },
     /** Keeps what was sent on the reliable channel while it takes frames. */
-    sendReliable: (bytes: Uint8Array) => {
+    sendReliable: (bytes: Uint8Array, slot?: number) => {
       if (!reliableOpen.value) return false;
       reliable.push(bytes);
+      reliableTo.push(slot);
 
       return true;
     },
@@ -289,6 +317,7 @@ const fixture = (
       });
     },
     created,
+    departures,
     /** The loop stops with a failure, as `SimLoop.fail` leaves it. */
     failLoop: (error: Error) => {
       loopFailure = error;
@@ -317,15 +346,23 @@ const fixture = (
     oneShots,
     reliable,
     reliableOpen,
+    reliableTo,
     saved,
     /** Sets the seats the link holds. */
     seat: (seats: readonly (number | undefined)[]) => {
       seated = seats;
     },
     sent,
-    /** The loop's latest snapshot has this HUD phase. */
-    showPhase: (phase: string) => {
-      loopLatest = { hud: { phase } };
+    /** The loop shows a snapshot of `phase` at `tick`, confirmed up to `confirmedTick` (all of it by default). */
+    showPhase: (phase: string, tick = 10, confirmedTick = tick, seats = 0) => {
+      loopLatest = {
+        confirmedTick,
+        hud: {
+          clients: Array.from({ length: seats }, (_, id) => ({ id })),
+          phase
+        },
+        tick
+      };
     },
     snapshots,
     storage,
@@ -1576,5 +1613,237 @@ describe('createMatchNet: the hand-over exchange never deadlocks', () => {
 
     expect(run.net.state().net).toBe('playing');
     expect(run.oneShots.every((timer) => timer.cancelled)).toBe(true);
+  });
+});
+
+describe('createMatchNet: rooms of more than two seats', () => {
+  /** A team session that hands over per seat and records every merge, export and departure. */
+  const teamSession = (
+    merged: Uint8Array[],
+    exported: (number | undefined)[]
+  ) => ({
+    /** The checkpoint bytes. */
+    checkpoint: () => Uint8Array.of(7),
+    /** Records the seat the hand-over was written for. */
+    exportResume: (peer?: number) => {
+      exported.push(peer);
+
+      return Uint8Array.of(peer ?? 99);
+    },
+    /** Records the merge. */
+    mergeResume: (bytes: Uint8Array) => {
+      merged.push(bytes);
+
+      return undefined;
+    }
+  });
+
+  test('the first join exchanges hand-overs with every seat, reassembles each seat on its own, and waits for all', () => {
+    const merged: Uint8Array[] = [];
+    const exported: (number | undefined)[] = [];
+    const run = fixture({ session: teamSession(merged, exported) });
+
+    run.seat([0, 2, 3]);
+    run.connect();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+
+    expect(exported).toEqual([0, 2, 3]);
+    expect(run.reliableTo).toEqual([0, 2, 3]);
+    expect(run.net.isSyncing()).toBe(true);
+
+    // Two seats' parts interleave: each is put back together from its own sender.
+    /** Part `i` of two of a transfer `id` of `bytes`. */
+    const two = (id: number, bytes: Uint8Array, i: number) => ({
+      b: bytes.subarray(i, i + 1),
+      i,
+      id,
+      k: 'resume',
+      n: 2,
+      w: true
+    });
+
+    run.handlers()?.onResume(two(5, Uint8Array.of(20, 21), 0), 2);
+    run.handlers()?.onResume(two(9, Uint8Array.of(30, 31), 0), 3);
+    run.handlers()?.onResume(two(5, Uint8Array.of(20, 21), 1), 2);
+    run.handlers()?.onResume(two(9, Uint8Array.of(30, 31), 1), 3);
+    run.timers[0]?.work();
+
+    expect(merged.map((bytes) => [...bytes])).toEqual([
+      [20, 21],
+      [30, 31]
+    ]);
+    expect(run.advances()).toBe(0);
+
+    run.handlers()?.onResume(handOver(Uint8Array.of(10)), 0);
+    run.timers[0]?.work();
+
+    expect(run.net.isSyncing()).toBe(false);
+    expect(run.advances()).toBe(1);
+  });
+
+  test('one seat coming back is the only one awaited; the others play on once its hand-over is merged', () => {
+    const merged: Uint8Array[] = [];
+    const exported: (number | undefined)[] = [];
+    const run = fixture({ session: teamSession(merged, exported) });
+
+    run.seat([0, 2]);
+    run.connect();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
+    run.handlers()?.onResume(handOver(Uint8Array.of(2)), 2);
+    run.handlers()?.onLeave(2, false);
+    exported.length = 0;
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p2b', slot: 2 });
+
+    expect(exported).toEqual([2]);
+    expect(run.net.state().net).toBe('reconnecting');
+
+    run.handlers()?.onResume(handOver(Uint8Array.of(3), 2), 2);
+
+    expect(run.net.state().net).toBe('playing');
+    expect(run.net.isSyncing()).toBe(false);
+  });
+
+  test('a seat that left on purpose is departed at its tick, forwarded once to the other seats, and not awaited', () => {
+    const received: Uint8Array[] = [];
+    const run = fixture({
+      session: {
+        /** Records the bytes. */
+        receiveDeparture: (bytes: Uint8Array) => {
+          received.push(bytes);
+
+          return undefined;
+        }
+      }
+    });
+    const bye = encode({ from: 2, inputs: [], k: 'bye', tick: 40, v: 1 });
+
+    run.seat([0, 2, 3]);
+    run.connect();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+    run.handlers()?.onLeave(2, false);
+
+    expect(run.net.state().net).toBe('reconnecting');
+
+    run.handlers()?.onDeparture(bye, 2);
+    // The same bye forwarded by seat 0 changes nothing.
+    run.handlers()?.onDeparture(bye, 0);
+
+    expect(received).toEqual([bye]);
+    expect(run.calls).toContain('depart 2');
+    expect(run.reliableTo).toEqual([0, 3]);
+    expect(run.departures).toEqual([{ seat: 2, tick: 40 }]);
+    expect(run.net.departures()).toEqual([{ seat: 2, tick: 40 }]);
+    expect(run.net.lostSeats()).toEqual([]);
+    expect(run.net.state().net).toBe('playing');
+
+    // Its connection closing afterwards is not a lost seat.
+    run.handlers()?.onLeave(2, false);
+
+    expect(run.net.state().net).toBe('playing');
+  });
+
+  test('a departure the directory publishes before the first join applies when the session starts', () => {
+    const run = fixture();
+
+    run.seat([0, 2]);
+    run.connect();
+    run.net.depart({ seat: 2, tick: 0 });
+
+    expect(run.calls).toContain('depart 2');
+    expect(run.departures).toEqual([{ seat: 2, tick: 0 }]);
+
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+
+    expect(run.calls).toContain('departAt 2@0');
+    // The same departure again, and one that names another tick, change nothing.
+    run.net.depart({ seat: 2, tick: 0 });
+    run.net.depart({ seat: 2, tick: 9 });
+
+    expect(run.calls.filter((call) => call.startsWith('departAt'))).toEqual([
+      'departAt 2@0'
+    ]);
+    expect(run.logs).toContain('warn departure names another tick');
+  });
+
+  test('once every other seat has left, the opponent left', () => {
+    const run = fixture();
+
+    run.seat([0]);
+    run.connect();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+    run.showPhase('playing', 10, 10, 2);
+    run
+      .handlers()
+      ?.onDeparture(
+        encode({ from: 0, inputs: [], k: 'bye', tick: 9, v: 1 }),
+        0
+      );
+
+    expect(run.net.state().net).toBe('left');
+  });
+
+  test('leaving on purpose sends the departure to every seat and returns it for the directory', () => {
+    const run = fixture();
+
+    run.seat([0, 2]);
+    run.connect();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+
+    const offered = run.net.leave();
+
+    expect(offered?.seat).toBe(0);
+    expect(offered?.tick).toBe(12);
+    expect(offered?.bytes).toBeInstanceOf(Uint8Array);
+    const frame = decode(run.reliable.at(-1) ?? new Uint8Array());
+
+    expect('ok' in frame && (frame.value as { k: string }).k).toBe('bye');
+    expect(run.reliableTo.at(-1)).toBeUndefined();
+  });
+
+  test('a leave before the first join names the room seat at tick 0', () => {
+    const run = fixture({ seat: 3 });
+
+    run.connect();
+
+    expect(run.net.leave()).toEqual({ seat: 3, tick: 0 });
+  });
+
+  test('a page with only its checkpoint offers the departure the checkpoint gives', async () => {
+    const run = fixture({ seat: 3, stored: checkpointOf(3) });
+
+    run.connect();
+    await settle();
+
+    const offered = run.net.leave();
+
+    // The scratch session's farewell (the fake's: client 0 at tick 12), and the scratch session is freed.
+    expect(offered?.tick).toBe(12);
+    expect(run.freed()).toBe(1);
+  });
+
+  test('a predicted end of the match keeps the record; only its confirmed end clears it', () => {
+    const run = fixture();
+
+    run.connect();
+    run.handlers()?.onJoin(JOIN);
+    run.showPhase('over', 20, 15);
+    run.timers[0]?.work();
+    run.timers[0]?.work();
+
+    expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(true);
+
+    // The prediction rolls back: the match goes on, and a later end must be confirmed again.
+    run.showPhase('playing', 21, 18);
+    run.timers[0]?.work();
+    run.showPhase('over', 30, 29);
+    run.timers[0]?.work();
+
+    expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(true);
+
+    run.showPhase('over', 31, 30);
+    run.timers[0]?.work();
+
+    expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
   });
 });

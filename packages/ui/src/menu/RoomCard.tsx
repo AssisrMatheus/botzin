@@ -8,6 +8,7 @@ import { menuPart } from './menu.recipe.ts';
 /** One localized room listing supplied by the channel. */
 export type RoomCardProps = {
   readonly bots: number;
+  readonly capacity?: number;
   readonly count: number;
   readonly lockedLabel?: string;
   readonly map: string;
@@ -27,7 +28,7 @@ export function RoomCard(props: RoomCardProps) {
     <Button
       aria-description={[
         props.map,
-        `${String(props.count)}/2`,
+        `${String(props.count)}/${String(props.capacity ?? 2)}`,
         `${String(props.turnSeconds)} s`,
         `×${String(props.bots)}`,
         props.modeLabel && props.sandboxLabel ? props.modeLabel : undefined,
@@ -45,7 +46,9 @@ export function RoomCard(props: RoomCardProps) {
         <FitLabel align="left" text={props.name} />
       </span>
       <span aria-hidden="true" class="contents">
-        <span class={menuPart({ part: 'serverCount' })}>{props.count}/2</span>
+        <span class={menuPart({ part: 'serverCount' })}>
+          {props.count}/{props.capacity ?? 2}
+        </span>
         <span class={menuPart({ part: 'serverMap' })}>{props.map}</span>
         <span class={menuPart({ part: 'serverTurn' })}>
           ◷ {props.turnSeconds}

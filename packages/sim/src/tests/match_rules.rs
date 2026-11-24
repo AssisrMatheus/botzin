@@ -714,6 +714,39 @@ fn two_clients_with_two_bots_hold_four_bots_in_their_slots() {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// A larger match retains every client's id and gives each client its chosen number of bots.
+fn larger_matches_keep_all_client_slots_and_turn_order() {
+    for seats in [3, 8, 10] {
+        let teams: Vec<u8> = (0..seats).map(|index| 1 + index % 2).collect();
+        for bots in [1, 2] {
+            let mut settings = config([1, 2]);
+            settings.settings.players_per_client = bots;
+            let mut sim = Sim::with(content(), &teams, &settings);
+            assert_eq!(sim.state.bots.len(), usize::from(seats * bots));
+            let order = sim.state.playing_order.clone();
+            let mut sorted = order.clone();
+            sorted.sort_unstable();
+            assert_eq!(sorted, (0..seats).collect::<Vec<_>>());
+            for id in 0..seats {
+                assert_eq!(
+                    client(&sim.state, id).unwrap().bots.len(),
+                    usize::from(bots)
+                );
+                for (slot, bot_id) in bots_of(&sim, id) {
+                    let held = bot(&sim.state, bot_id).unwrap();
+                    assert_eq!(held.client_id, id);
+                    assert_eq!(held.slot, slot);
+                }
+            }
+            for id in order {
+                assert_eq!(step_to_next_turn(&mut sim), id);
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// `nextTurn` (`script:base/server/game.cs:217 "if ($Game::TurnClient.numPlayers < $Game::PlayersPerClient)"`) adds a
 /// bot only for the client whose turn begins; the other client keeps its gap until its own turn. Both bots exist from
 /// the start (`:537`), so a full pair needs no add.

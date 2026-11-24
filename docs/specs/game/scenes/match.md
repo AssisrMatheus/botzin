@@ -207,11 +207,11 @@ fragment, plus the knobs and switches of `debug`:
 | `interiorHazeOnly`    | `interiorhazeonly`              | interiors black under the haze (a readout)                  |
 | `skyCloudPreview`     | `levers=` (`skyClouds.preview`) | cloud layers to load before the lever registry installs     |
 
-A classic room's match URL adds `&roster=&turn=&wind=&slot=`. `roster` is the two seats' kits in connection order,
+A classic room's match URL adds `&roster=&turn=&wind=&slot=`. `roster` is the admitted seats’ kits in connection order,
 each `{ botDef, items, team, name }`, where `name` is the guest's room nickname (`classic-network/client.ts`). The
 setup document passes it as each client's `name`; the sim plays that client under it in place of the offline
 `Player` connect argument, and the uniqueness rule still applies (`start_match_named`, `packages/sim/src/setup.rs`).
-Either both seats are named or neither is. A name must be trimmed, 1 to 32 characters long and free of control
+The roster supplies a name for every seat or uses the offline defaults for every seat. A name must be trimmed, 1 to 32 characters long and free of control
 characters (`isRoster`, `sim/match-setup.ts`); any other roster is refused. A direct `?match` has no roster and keeps
 `Player`, `Player.1`.
 
@@ -387,10 +387,12 @@ stopped, ends it. The net session does it this way:
   that loses its opponent while the opponent's new connection is already in the room takes that one, and a peer that
   joins while the opponent has been silent for 4 s (`STALE_OPPONENT_MS`) replaces it (the same player's old
   connection).
-- **Hand-over** (`packages/sim/src/net/resume.rs`, `net/resume-transfer.ts`). After every join, each side of a
-  two-client match sends what it knows of the match's inputs (the confirmed history as change runs, its own inputs
-  past the confirmed tick, the other client's gap-free inputs past it) on the reliable channel, in parts of at most
-  128 KiB, and waits for the other's before it advances. A part says whether its sender still waits (`w`). A side
+- **Hand-over** (`packages/sim/src/net/resume.rs`, `net/resume-transfer.ts`). After a join each live player sends what it knows of the match's inputs (the confirmed history as change runs, its own inputs
+  past the confirmed tick, every other client's gap-free inputs past it, and the agreed departures; format v3) on the
+  reliable channel, in parts of at most 128 KiB put back together per sender, and waits before it advances: a page
+  that starts its session or builds a fresh link waits for every seat's hand-over, a page that sees one seat come back
+  waits for that seat's only. Writing a hand-over for a seat first forgets that seat's inputs held past its last
+  gap-free tick (it may stamp those ticks anew). A part says whether its sender still waits (`w`). A side
   that waits sends its hand-over again every 3 s (`SYNC_RETRY_MS`); a side that already finished answers a waiting
   hand-over with its own; a whole hand-over that arrives before this side has a session (its checkpoint still loading)
   is kept and merged as soon as the exchange starts. A checkpoint that takes more than 3 s to load is not waited for. Merging one simulates the confirmed ticks the session lacks
@@ -401,9 +403,15 @@ stopped, ends it. The net session does it this way:
   operator command it knows, confirmed or stamped past the confirmed tick, each with its client's input of that tick,
   so a resumed sandbox applies each command once, on the same tick on both sides; a command queued on a page that
   reloads before it was stamped is lost, like an unsent key press. A hand-over of the other kind (sandbox or normal) is
-  refused. Every room the Classic directory hosts has exactly two seats (`packages/classic-directory/src/directory.ts`,
-  `join` and `start`), normal or sandbox. A party-lobby team match of more than two clients has no hand-over: it
-  recovers a lost link within the page, and a reloaded page cannot resume it.
+  refused. Classic matches use stable seat numbers throughout the round, including across replacement tabs. Each live seat participates in recovery. A voluntary exit is recorded at its final stamped input tick. After that tick the simulation removes that player’s bots and checks the original turn and end-game rules. The directory preserves an encrypted copy of the final inputs for peers reconnecting after the exit.
+- **Departure** (`NetSession::farewell`, `receive_departure`, `depart_at`). The leaver's departure names its last
+  stamped tick T and carries its inputs still held (oldest left out past 4 KiB, `FAREWELL_MAX_BYTES`). Every peer
+  uses its real inputs through T and neutral ones after, and runs `respawn::leave_client` right after tick T + 1 inside
+  the rollback state; T + 1 cannot be confirmed before the departure is known, so every peer applies it on the same
+  tick. A peer forwards a departure's bytes once to every other seat; one learned without bytes (the directory) waits
+  for the inputs. A departure for another tick, or past a confirmed tick, is refused; the leaver's own seat merging a
+  hand-over that names it gone is refused. A leave before the first join names tick 0, and the team link stops waiting
+  for departed seats (its seat announcement carries them).
 - **Checkpoint** (`net/checkpoint-store.ts`). The session writes its own hand-over (itself the author) to IndexedDB
   under the room every 2 s, on every loss, when the page is hidden or torn down, and after a merge; it is cleared with
   the active-match record. A page that loads with a checkpoint plays the client the checkpoint names and merges it into
@@ -590,6 +598,7 @@ ADR 0050) over the world's settings.
 - `apps/game/src/scenes/match/net/reconnect.ts` the reconnect schedule: grace, backoff, offline and online
 - `apps/game/src/scenes/match/net/resume-transfer.ts` the hand-over's parts on the reliable channel
 - `apps/game/src/scenes/match/net/checkpoint-store.ts` the durable checkpoint in IndexedDB
+- `apps/game/src/scenes/match/net/team-link.ts` the team link's seats: announcements, takeover by a newer page, departed seats
 - `packages/sim/src/net/resume.rs` the hand-over format, merged by `NetSession::merge_resume` in `packages/sim/src/net/session.rs`
 - `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)
 - `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's (wind, control object, trails, explosion and blow-up events), the footprint steps, the lightning wiring and ground ray, and the drive of the effect parts in one order (T-386)

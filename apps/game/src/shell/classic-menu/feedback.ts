@@ -36,6 +36,7 @@ const CAPABILITY_UNAVAILABLE_ERROR =
 
 const NETWORK_ERROR_MESSAGES = {
   'Admission refused': m.menu_error_admission_refused,
+  'All players must be ready': m.menu_error_both_players_ready,
   'Both players must be ready': m.menu_error_both_players_ready,
   'Choose opposing teams': m.menu_error_opposing_teams,
   'Directory requires a secure same-origin endpoint':
@@ -56,10 +57,13 @@ const NETWORK_ERROR_MESSAGES = {
     m.menu_error_kick_unavailable,
   'Origin refused': m.menu_error_invalid_request,
   'Request too large': m.menu_error_request_too_large,
+  'Return from the current round first': m.menu_error_return_current_round,
   'Room expired': m.menu_error_room_expired,
   'Room settings changed. Review them before readying':
     m.menu_error_settings_changed,
-  'Room unavailable': m.menu_error_room_unavailable
+  'Room unavailable': m.menu_error_room_unavailable,
+  'Selected player changed': m.menu_error_kick_unavailable,
+  'Team is full': m.menu_error_team_full
 } as const satisfies Record<string, () => string>;
 
 /** Resolves a Rust classic-menu ActionStatus code to localized user feedback. */

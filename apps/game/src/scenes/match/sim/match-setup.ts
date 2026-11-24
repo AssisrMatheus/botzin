@@ -3,6 +3,8 @@
 // simulation validates them against the content (`packages/sim/src/setup.rs`).
 import {
   isRoomProfile,
+  ROOM_CAPACITY,
+  ROOM_TEAM_CAPACITY,
   type RoomProfile
 } from '@botzin/transport/classic-room';
 
@@ -32,13 +34,27 @@ export const isPlayerName = (name: unknown): name is string =>
   !/\p{Cc}/u.test(name);
 
 /**
- * A classic room's two ordered kits, each named by its nickname or none named (the sim takes a name for every client
+ * A classic room's ordered kits, each named by its nickname or none named (the sim takes a name for every client
  * or for none).
  * @param raw the value to check
  * @returns whether it is a roster
  */
 export const isRoster = (raw: unknown): raw is readonly RosterEntry[] => {
-  if (!Array.isArray(raw) || raw.length !== 2 || !raw.every(isRoomProfile))
+  if (
+    !Array.isArray(raw) ||
+    raw.length < 2 ||
+    raw.length > ROOM_CAPACITY ||
+    !raw.every(isRoomProfile)
+  )
+    return false;
+  const firstTeam = raw.filter((entry) => entry.team === 1).length;
+  const secondTeam = raw.length - firstTeam;
+  if (
+    firstTeam === 0 ||
+    secondTeam === 0 ||
+    firstTeam > ROOM_TEAM_CAPACITY ||
+    secondTeam > ROOM_TEAM_CAPACITY
+  )
     return false;
   const names = raw.map((entry: object) =>
     'name' in entry ? entry.name : undefined
@@ -53,7 +69,8 @@ export type MatchRoster = readonly RosterEntry[] | readonly string[];
 /** Checks a party lobby roster or the shared bot selection for a local match. */
 export const isBotRoster = (raw: unknown): raw is readonly string[] =>
   Array.isArray(raw) &&
-  [1, 2, 4, 6].includes(raw.length) &&
+  (raw.length === 1 ||
+    (raw.length >= 2 && raw.length <= ROOM_CAPACITY && raw.length % 2 === 0)) &&
   raw.every(
     (key: unknown) => typeof key === 'string' && /^[A-Za-z0-9]+$/u.test(key)
   );

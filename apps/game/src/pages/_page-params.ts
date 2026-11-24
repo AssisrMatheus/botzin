@@ -56,7 +56,7 @@ export type PageUrl = {
 /** The seed a match without `?seed=` and `?seed2=` starts from (the local slice's fixed pair, T-059). */
 export const DEFAULT_SEED: readonly [number, number] = [2, 3];
 
-/** Reads party bot keys or two ordered classic kits with room nicknames. */
+/** Reads party bot keys or ordered classic kits with room nicknames. */
 const rosterOf = (text: string): MatchRoster => {
   if (!text.trimStart().startsWith('['))
     return text.split(',').map((key) => key.trim());
@@ -112,7 +112,7 @@ const roomOf = (
         fragment: hash,
         ...(slot === null
           ? {}
-          : { slot: /^[0-5]$/u.test(slot) ? Number(slot) : Number.NaN }),
+          : { slot: /^[0-9]$/u.test(slot) ? Number(slot) : Number.NaN }),
         host: query.has('host'),
         // Only an empty `?relay=` leaves the build's choice; blank text is a relay URL the plan then refuses.
         relay: query.get('relay') === '' ? null : query.get('relay')

@@ -10,8 +10,8 @@ use tokio::sync::{Notify, mpsc};
 
 use crate::protocol::{Channel, DIGEST_BYTES, ErrorCode, ServerMessage, encode_server};
 
-/// Members per room. A match has two; the room format leaves space for spectators.
-pub const MAX_MEMBERS: usize = 8;
+/// Classic supports two teams of five human players (base/client/ui/creategameDlg.gui).
+pub const MAX_MEMBERS: usize = 10;
 /// Encoded messages queued for one member before frames start being dropped.
 pub const QUEUE_DEPTH: usize = 1024;
 

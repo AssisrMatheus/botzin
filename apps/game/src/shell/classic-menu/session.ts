@@ -176,7 +176,8 @@ export function menuSession(
       mode?: RoomMode
     ) => update(client.join(id, pass, nick, profile, mode)),
     /** Removes the other seat after host confirmation. */
-    kick: () => update(client.kick()),
+    kick: (slot: number, publicKey: string) =>
+      update(client.kick(slot, publicKey)),
     /** Withdraws membership before returning to the channel listing. */
     leave: async () => {
       ++epoch;
@@ -191,9 +192,9 @@ export function menuSession(
     ready: (value: boolean) => update(client.ready(value)),
     refresh,
     /** Returns to the same room with a fresh ready vote. */
-    rematch: async () => {
+    rematch: async (tick?: number, bytes?: Uint8Array) => {
       launched = null;
-      return update(client.rematch());
+      return update(client.rematch(tick, bytes));
     },
     /** Replaces only the current guest's displayed name on the admitted roster. */
     rename: (nickname: string) => update(client.rename(nickname)),

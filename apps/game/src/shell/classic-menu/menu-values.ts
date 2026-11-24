@@ -1,7 +1,13 @@
 // spec: docs/specs/ui/classic-menu.md#control-layout
-import type { MenuSnapshot } from '@botzin/classic-menu/classic-menu-wasm';
+import {
+  MenuAction,
+  type MenuSnapshot
+} from '@botzin/classic-menu/classic-menu-wasm';
 
-import type { RoomSnapshot } from '../../classic-network/client.ts';
+import type {
+  RoomSettings,
+  RoomSnapshot
+} from '../../classic-network/client.ts';
 import type { MenuControl } from './layout.ts';
 import type { MenuData } from './model.ts';
 
@@ -186,6 +192,39 @@ export const settingsOf = (state: MenuSnapshot, data: MenuData) => ({
   turnSeconds: state.lobby.turnTimeSecs,
   wind: state.lobby.windEnabled
 });
+
+/** Reconciles a restored or promoted host's editor with the acknowledged room using its WASM menu actions. */
+export const syncLobbySettings = (
+  menu: ReturnType<MenuData['module']['createMenu']>,
+  data: MenuData,
+  desired: RoomSettings
+) => {
+  for (
+    let i = 0;
+    i < data.module.missions.length &&
+    settingsOf(menu.snapshot(), data).map !== desired.map;
+    i++
+  )
+    menu.dispatch(MenuAction.LobbySelectMission, 1, 0);
+  for (
+    let i = 0;
+    i < 3 && menu.snapshot().lobby.turnTimeSecs !== desired.turnSeconds;
+    i++
+  )
+    menu.dispatch(MenuAction.LobbySelectTurnTime, 1, 0);
+  if (menu.snapshot().lobby.playersPerClient !== desired.bots)
+    menu.dispatch(MenuAction.LobbySelectNumBotz, 1, 0);
+  if (menu.snapshot().lobby.windEnabled !== desired.wind)
+    menu.dispatch(MenuAction.LobbyToggleWind, 0, 0);
+  const actual = settingsOf(menu.snapshot(), data);
+  return (
+    actual.map === desired.map &&
+    actual.channel === desired.channel &&
+    actual.bots === desired.bots &&
+    actual.turnSeconds === desired.turnSeconds &&
+    actual.wind === desired.wind
+  );
+};
 
 /** Values assigned by InfoGui, the avatar GUI and GameLobbyGui when the active player changes. */
 export function menuValue(
