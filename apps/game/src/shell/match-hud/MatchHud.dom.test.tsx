@@ -3,9 +3,10 @@
 // at its site; the zoom keys step the user's multiplier on the bus (ADR 0035 Decision 4, option B); unmounting gives
 // the keys back.
 import { captureConsole } from '@botzin/ui-testing/console';
-import { flush, render } from '@botzin/ui-testing/render';
+import { flush, render, setupUser } from '@botzin/ui-testing/render';
 import { describe, expect, test } from 'bun:test';
 
+import { ClassicMatchContext } from '../classic-menu/match-context.ts';
 import { createGameBus } from '../game-bus.ts';
 import { hudPlacement } from './hud-layout.ts';
 import { matchAt } from './hud-test-support.tsx';
@@ -53,6 +54,38 @@ describe('MatchHud', () => {
     );
     expect(layer?.querySelector('[data-anchor-layer]')).not.toBeNull();
     view.unmount();
+  });
+
+  test('Classic Escape and the bulletin are available before the first frame', async () => {
+    const user = setupUser();
+    const bus = createGameBus();
+    let opens = 0;
+    const owner = {
+      /** Provides an empty scene disposer. */
+      attach: () => () => undefined,
+      /** Counts releases delivered to the Classic menu. */
+      escape: () => {
+        opens += 1;
+      },
+      /** Supplies the empty pre-frame scoreboard. */
+      scores: () => null
+    };
+    const view = render(() => (
+      <ClassicMatchContext value={owner}>
+        <MatchHud bus={bus} />
+      </ClassicMatchContext>
+    ));
+    expect(
+      view.container.querySelector('[data-hud-element="MOTDArea"]')
+    ).not.toBeNull();
+    expect(
+      view.container.querySelector('[data-hud-element="Inventory"]')
+    ).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(opens).toBe(1);
+    view.unmount();
+    await user.keyboard('{Escape}');
+    expect(opens).toBe(1);
   });
 
   // T-415: the e2e console check caught `[STRICT_READ_UNTRACKED]` on the atlases handed to `AtlasesContext`; Solid's

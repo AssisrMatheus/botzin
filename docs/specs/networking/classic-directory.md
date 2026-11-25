@@ -32,3 +32,4 @@ Directory membership and the private key persist in the browser profile across r
 - `packages/transport/src/classic-room.ts` defines the public wire fields.
 - `apps/game/src/classic-network/` connects the menu to the directory and assembles match URLs.
 - `apps/game/e2e/classic-directory.ts` exercises independent browser clients and encrypted rollback.
+- `apps/game/e2e/classic-teams.ts` checks team admission, bot counts, room and match takeover, reconnecting, and confirmed departures through the Classic menus.

@@ -17,13 +17,14 @@ import { LocaleContext } from '@botzin/ui/locale';
 import { MessagesContext } from '@botzin/ui/messages';
 import { GameRoot } from '@botzin/ui/root';
 import { getHotkeyManager } from '@tanstack/hotkeys';
-import { createMemo, Show, untrack } from 'solid-js';
+import { createMemo, Show, untrack, useContext } from 'solid-js';
 
 import type { GameBus } from '../game-bus.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { getLocale } from '../../../__generated__/paraglide/runtime.js';
 import { createBusSignal } from '../bus-signals.ts';
+import { ClassicMatchContext } from '../classic-menu/match-context.ts';
 import { appHotkeys } from '../shortcuts/app-hotkeys.ts';
 import { loadCustomHotkeys, saveCustomHotkeys } from '../shortcuts/bindings.ts';
 import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
@@ -63,6 +64,7 @@ const classicBase = (metrics: StageMetrics) =>
  */
 export const MatchHud = (props: { readonly bus: GameBus }) => {
   const bus = untrack(() => props.bus);
+  const owner = useContext(ClassicMatchContext);
   const inMatch = createBusSignal(bus, (state) => state.match !== null);
   const userScale = createBusSignal(bus, (state) => state.settings.userScale);
   const atlases = createHudAtlases();
@@ -136,7 +138,7 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
         data-ui-scaled={scale.attrs()['data-ui-scaled']}
         style={layerStyle()}
       >
-        <Show when={inMatch()}>
+        <Show when={owner ?? inMatch()}>
           <MessagesContext value={m}>
             <AtlasesContext value={atlases}>
               {/* ADR 0044: the elements follow the page locale's bars; the bars' look follows `<html lang>`. */}
@@ -147,21 +149,25 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
                   preset="classic"
                   theme="original"
                 >
-                  <Anchored name="Score">
-                    <ScoreContainer bus={bus} />
-                  </Anchored>
-                  <Anchored name="TeamBalance">
-                    <TeamBalanceContainer bus={bus} />
-                  </Anchored>
+                  <Show when={inMatch()}>
+                    <Anchored name="Score">
+                      <ScoreContainer bus={bus} />
+                    </Anchored>
+                    <Anchored name="TeamBalance">
+                      <TeamBalanceContainer bus={bus} />
+                    </Anchored>
+                  </Show>
                   <Anchored name="MOTDArea">
                     <MotdContainer bus={bus} />
                   </Anchored>
-                  <Anchored name="RoundTimer">
-                    <RoundTimerContainer bus={bus} />
-                  </Anchored>
-                  <Anchored name="GameLeaderboard">
-                    <LeaderboardContainer bus={bus} />
-                  </Anchored>
+                  <Show when={inMatch()}>
+                    <Anchored name="RoundTimer">
+                      <RoundTimerContainer bus={bus} />
+                    </Anchored>
+                    <Anchored name="GameLeaderboard">
+                      <LeaderboardContainer bus={bus} />
+                    </Anchored>
+                  </Show>
                   <HotkeysProvider
                     scope="match"
                     appHotkeys={appHotkeys}
@@ -169,17 +175,21 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
                     onCustomHotkeysChange={saveCustomHotkeys}
                   >
                     <ShortcutOverlay />
-                    <ChatContainer bus={bus} />
+                    <Show when={inMatch()}>
+                      <ChatContainer bus={bus} />
+                    </Show>
                   </HotkeysProvider>
-                  <Anchored name="AimDirection">
-                    <AimDirectionContainer bus={bus} />
-                  </Anchored>
-                  <Anchored name="PowerBar">
-                    <PowerBarContainer bus={bus} />
-                  </Anchored>
-                  <Anchored name="Inventory">
-                    <InventoryContainer bus={bus} />
-                  </Anchored>
+                  <Show when={inMatch()}>
+                    <Anchored name="AimDirection">
+                      <AimDirectionContainer bus={bus} />
+                    </Anchored>
+                    <Anchored name="PowerBar">
+                      <PowerBarContainer bus={bus} />
+                    </Anchored>
+                    <Anchored name="Inventory">
+                      <InventoryContainer bus={bus} />
+                    </Anchored>
+                  </Show>
                 </GameRoot>
               </LocaleContext>
             </AtlasesContext>

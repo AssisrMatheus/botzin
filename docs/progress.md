@@ -6,7 +6,7 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-24_
 
-T-499 extends Classic rooms to the original ten-player capacity and tracks larger-match recovery and bot spawning.
+T-499 delivered Classic matches for up to ten players. Eight browsers passed room and match takeover, offline recovery and departure while reloading. [Classic teams](handoff/2026-11-24-classic-teams.md).
 
 T-498 delivered the offline PWA and public two-player rooms. WebRTC and encrypted-relay matches passed tab takeover, disconnection and refresh on the staging server. [Hosted play](handoff/2026-11-24-hosted-play.md).
 

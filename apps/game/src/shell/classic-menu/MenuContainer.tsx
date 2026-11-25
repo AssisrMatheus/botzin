@@ -107,6 +107,7 @@ export function MenuContainer(props: {
   const history = roundHistory();
   let round: null | string = null;
   let exitRequested = false;
+  let restoring = false;
   const [box, setBox] = createSignal(frameFit(800, 600));
   const [nick, setNick] = createSignal(guestNickname(window, m.menu_guest()));
   const [draftNick, setDraftNick] = createSignal('');
@@ -254,7 +255,7 @@ export function MenuContainer(props: {
   const owner = {
     /** The game bus is valid for this mount only. */
     attach(value: GameBus) {
-      setPeerOffline(false);
+      setPeerOffline(restoring);
       bus = value;
       const confirmed = confirmedResult();
       let saved = false;
@@ -265,7 +266,8 @@ export function MenuContainer(props: {
       });
       const stop = value.subscribe(() => {
         const game = value.getState();
-        setPeerOffline(game.net?.status === 'reconnecting');
+        if (game.net?.status === 'playing') restoring = false;
+        setPeerOffline(restoring || game.net?.status === 'reconnecting');
         // The rollback HUD can show a predicted final tick before all seats have confirmed it.
         if (!saved) {
           const result = confirmed(game.match, game.net);
@@ -564,6 +566,7 @@ export function MenuContainer(props: {
     if (!stage) return undefined;
     void request(async () => {
       await session.restore((room) => {
+        restoring = room.phase === 'playing';
         apply(MenuAction.OpenServerList, room.settings.channel);
         session.channel(room.settings.channel);
         apply(

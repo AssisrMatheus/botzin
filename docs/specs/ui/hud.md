@@ -309,6 +309,8 @@ a signal.
 
 ## Layout
 
+A Classic room match mounts the Escape shortcut and MOTD while the first frame is pending. Simulation-dependent controls appear with the first match frame.
+
 `MatchHud.tsx` mounts with the match: a box over the stage at the largest centred 4:3 rectangle (`frameFit`, ADR 0023),
 and inside it the Classic scale layer (`createUiScale` with base `frameFit(stage).scale` and the bus's user multiplier;
 its size `layerUnits(box, scale)`), then the messages, the atlases and a `GameRoot` that is the anchor layer. Each element

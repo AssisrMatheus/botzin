@@ -31,6 +31,22 @@ const listed = (name: string) =>
   "[...document.querySelectorAll('.classic-server-heading')].some(x => x.textContent === " +
   JSON.stringify(name) +
   ')';
+const unavailable =
+  "document.body?.innerText.includes('The room directory is currently unavailable. Try again shortly.')";
+/** Enters the room, acknowledging a transient directory failure just as a player can. */
+async function joinRoom(page: Browser, name: string) {
+  const joined = "!!document.querySelector('.classic-room-name')";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await until(page, [listed(name), unavailable, joined].join(' || '));
+    if (await page.evaluate<boolean>(unavailable)) await click(page, 'OK');
+    if (await page.evaluate<boolean>(joined)) return;
+    await click(page, name);
+    await click(page, 'Play');
+    await until(page, joined + ' || ' + unavailable);
+    if (await page.evaluate<boolean>(joined)) return;
+  }
+  throw new Error('Could not join the listed room after three attempts');
+}
 const confirmed =
   "Number(document.querySelector('[data-testid=hud-net-confirmed]')?.textContent)";
 /** Retries a fresh document if a transient asset request fails during its first menu boot. */
@@ -92,10 +108,7 @@ async function teams(root: string, count: number) {
       await host.run(['click', '.classic-sandbox-toggle [role=checkbox]']);
     await host.run(['click', '.classic-dialog button[aria-label="Create"]']);
     for (const [guestIndex, page] of pages.slice(1).entries()) {
-      await until(page, listed(name));
-      await click(page, name);
-      await click(page, 'Play');
-      await until(page, "!!document.querySelector('.classic-room-name')");
+      await joinRoom(page, name);
       if (guestIndex === 1) {
         const firstThree = pages.slice(0, 3);
         await Promise.all(firstThree.map((player) => click(player, 'Ready')));
@@ -201,6 +214,7 @@ async function teams(root: string, count: number) {
         ' controlled bots'
     );
     const id = await guest.evaluate<string>(round);
+    assert.ok(id);
     const before = await host.evaluate<number>(confirmed);
     await guest.run(['reload']);
     await Promise.all(pages.map((page) => advances(page, (before ?? 0) + 30)));
@@ -258,9 +272,42 @@ async function teams(root: string, count: number) {
         )
     );
     console.log('PASS chat reached every remaining seat');
+    const absent = process.argv.includes('--exit-reloading') ? pages[1] : null;
+    const reconnecting =
+      "document.body.innerText.includes('Connection lost. Rejoining your game')";
+    const exitIntent =
+      'JSON.parse(localStorage.getItem(' +
+      JSON.stringify('botzin.pendingExit:' + id) +
+      '))';
+    if (absent) {
+      await absent.run(['open', 'about:blank']);
+      await until(host, reconnecting);
+      await guest.run(['reload']);
+      await until(guest, reconnecting);
+    }
     await guest.run(['press', 'Escape']);
     await click(guest, 'Exit level');
     await click(guest, 'Yes');
+    if (absent) {
+      await until(guest, exitIntent + '?.room === ' + JSON.stringify(id));
+      assert.equal(
+        await guest.evaluate<boolean>(exitIntent + '.tick === undefined'),
+        true
+      );
+      await guest.run(['reload']);
+      await until(guest, reconnecting);
+      assert.equal(
+        await guest.evaluate<boolean>(
+          exitIntent + '?.room === ' + JSON.stringify(id)
+        ),
+        true
+      );
+      await absent.run(['open', url.href]);
+      await until(guest, exitIntent + ' === null');
+      console.log(
+        'PASS a reload preserved the pending exit until the absent seat returned'
+      );
+    }
     const after = await host.evaluate<number>(confirmed);
     await Promise.all(
       pages.slice(0, -1).map((page) => advances(page, (after ?? 0) + 90))
