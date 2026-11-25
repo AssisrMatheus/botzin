@@ -1,0 +1,7 @@
+# @botzin/i18n
+
+## 2026.11.25-2.18.43
+
+### Patch Changes
+
+- 9e88353: Support Classic rooms with up to ten players, per-player bot spawning and seat recovery during a match.

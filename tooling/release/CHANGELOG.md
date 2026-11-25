@@ -1,0 +1,7 @@
+# @botzin/release
+
+## 2026.11.25-2.18.43
+
+### Minor Changes
+
+- 9e88353: Stamp changed packages and their consumers with the game’s UTC release date in a release PR and retain immutable game assets across browser releases.

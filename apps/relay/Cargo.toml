@@ -1,6 +1,6 @@
 [package]
 name = "botzin-relay"
-version = "2026.11.25-0.16.1"
+version = "2026.11.25-2.18.43"
 description = "Room relay for the browser transport (T-085, ADR 0013): forwards opaque encrypted frames between the peers of a room"
 edition.workspace = true
 publish.workspace = true
