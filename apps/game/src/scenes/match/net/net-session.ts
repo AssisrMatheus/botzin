@@ -24,6 +24,7 @@ import type { createNetLink } from './net-link.ts';
 import { createStore } from '../../../engine/store.ts';
 import {
   clearActiveMatch,
+  readActiveMatch,
   writeActiveMatch
 } from '../../../engine/versions/active-match.ts';
 import { MAX_FRAME_MS } from '../sim/sim-loop.ts';
@@ -33,6 +34,7 @@ import {
   selectHoldsRecord
 } from '../state.ts';
 import { byeFrame } from './net-link.ts';
+import { readPendingExit, writePendingExit } from './pending-exit.ts';
 import { createReconnect, type SetTimer, timeoutTimer } from './reconnect.ts';
 import {
   createResumeAssembler,
@@ -109,6 +111,12 @@ export type MatchNetOptions = {
    * forwarding it, the directory, a hand-over or the checkpoint).
    */
   readonly onDeparture?: (departure: SeatDeparture) => void;
+  /**
+   * Called once this device's explicit exit is safe to publish (its farewell can no longer name a tick behind inputs
+   * its peers hold): at once from `leave` on the fast path, later for a pending exit, and again at `connect` for a
+   * departure stored by an earlier page and not acknowledged yet (spec: match.md, "Reconnecting").
+   */
+  readonly onExitReady?: (departure: OfferedDeparture) => void;
   /**
    * Calls `hidden` when the page is hidden or torn down, so the checkpoint is written then; returns the unsubscribe (a
    * test seam; the window's `pagehide` and the document's `visibilitychange`).
@@ -308,6 +316,7 @@ export const createMatchNet = ({
   network = windowNetwork,
   now = () => performance.now(),
   onDeparture,
+  onExitReady,
   pageHidden = windowHidden,
   publish,
   random = Math.random,
@@ -372,6 +381,23 @@ export const createMatchNet = ({
   const announced = new Set<number>();
   /** The first tick of the latest run of `over` snapshots, or undefined while the match is not over. */
   let overFrom: number | undefined;
+  /** Whether the device's active-match record named this room when the page started: it may have stamped before. */
+  const playedBefore =
+    roomId !== null && readActiveMatch(storage)?.room === roomId;
+  /**
+   * This device's explicit exit: none, pending (asked for, waiting until the farewell is safe), or ready (offered).
+   */
+  let exit: 'none' | 'pending' | 'ready' = 'none';
+  /** The departure offered once the exit is ready. */
+  let readyExit: OfferedDeparture | undefined;
+  /**
+   * Whether every stamp of ours any seat holds is in this session: it merged every seat's hand-over in a full sync (the
+   * first join of the session or of a fresh link), or the page can never have stamped. Its farewell then names a tick
+   * no seat is past.
+   */
+  let caughtUp = false;
+  /** A full sync with every seat is under way: its end catches the session up. */
+  let fullSync = false;
   // The pump's clock as cells, not captured `let`s: a double in a closure variable is a new heap number per write
   // (T-340). `lastPump` is valid only while `pumped` holds.
   const cells = new Float64Array(3);
@@ -552,12 +578,19 @@ export const createMatchNet = ({
       return;
     }
 
+    if (fullSync && session !== undefined) {
+      fullSync = false;
+      caughtUp = true;
+    }
+
     recovery.stop();
 
     if (store.getState().net === 'reconnecting') {
       log.debug('reconnected');
       dispatch(RECONNECTED);
     }
+
+    if (exit === 'pending') release();
   };
 
   /**
@@ -830,6 +863,15 @@ export const createMatchNet = ({
 
     // A peer that leaves and comes back does not restart the match: the same session goes on (the client this device
     // plays stays the one it started with, whatever the new link's ids would decide).
+    if (exit === 'ready') {
+      // An exit offered by an earlier page and not acknowledged yet: tell the seats again, play nothing.
+      if (readyExit?.bytes !== undefined) {
+        link?.sendReliable(byeFrame(readyExit.bytes));
+      }
+
+      return;
+    }
+
     if (session !== undefined) {
       peer = joinedPeer;
       back(slot);
@@ -932,7 +974,10 @@ export const createMatchNet = ({
 
     noteDepartures();
 
+    // A page that can never have stamped holds every stamp of its own already.
+    caughtUp = !mayHavePlayed();
     // The first join brings every seat: the hand-overs are exchanged with all of them before the match advances.
+    fullSync = true;
     beginSync(seatedKeys());
   };
 
@@ -1076,6 +1121,8 @@ export const createMatchNet = ({
 
     if (slot === undefined) {
       lost.clear();
+      // A fresh link's first join: a sync with every seat again.
+      fullSync = true;
     } else {
       lost.delete(slot);
     }
@@ -1173,6 +1220,7 @@ export const createMatchNet = ({
     if (
       driver === undefined ||
       halted() ||
+      exit !== 'none' ||
       syncWith.size > 0 ||
       store.getState().net === 'reconnecting'
     ) {
@@ -1256,6 +1304,19 @@ export const createMatchNet = ({
 
       return seedLink(makeLink(handlers));
     };
+    const stored = readPendingExit(storage, roomId);
+
+    if (stored?.tick !== undefined) {
+      exit = 'ready';
+      readyExit = {
+        seat: stored.seat ?? roomSeat ?? 0,
+        tick: stored.tick,
+        ...(stored.bytes === undefined ? {} : { bytes: stored.bytes })
+      };
+    } else if (stored !== undefined) {
+      exit = 'pending';
+    }
+
     link = relink();
     stopPump = schedule(pump, PUMP_MS);
     stopNetwork = network({ offline, online: recovery.online });
@@ -1303,13 +1364,29 @@ export const createMatchNet = ({
 
         if (join !== undefined) {
           joined(join);
-        } else if (restored !== null && session === undefined) {
+        } else if (exit === 'pending') {
+          release();
+        }
+
+        // The exit may have been offered just now (the page is disposed then).
+        if (exitNow() === 'ready') {
+          return;
+        }
+
+        if (join === undefined && restored !== null && session === undefined) {
           // A page that reloaded into a running match keeps relinking until the other side is found.
           recovery.lost('relink');
         }
       });
     }
     publishStats(store.getState().net);
+
+    if (exit === 'ready' && readyExit !== undefined) {
+      onExitReady?.(readyExit);
+    } else if (exit === 'pending') {
+      // Without a checkpoint store nothing loads: a seat that never played exits now.
+      release();
+    }
   };
 
   /** Stops the pump, closes the link and frees the rollback session; a second call does nothing. */
@@ -1335,71 +1412,56 @@ export const createMatchNet = ({
     store.dispose();
   };
 
+  /** Whether this page may have stamped inputs of this match before (an earlier page, or this one before a reload). */
+  function mayHavePlayed() {
+    // A pending exit keeps the checkpoint and the record, so a page that stamped before stays marked by them.
+    return playedBefore || restored instanceof Uint8Array;
+  }
+
   /**
-   * The departure this device offers when it leaves on purpose: from the running session (its last stamped tick and
-   * the inputs the others may lack), from the stored checkpoint when the page has no session yet (a reload that never
-   * found the other seats), or tick 0 for a seat that never played. Undefined without a seat to name.
+   * Whether a farewell now names a tick no seat is past: the session caught up, or the page has no session and can never
+   * have stamped (tick 0).
+   */
+  const exitSafe = () =>
+    session === undefined
+      ? restored !== undefined && !mayHavePlayed()
+      : caughtUp;
+
+  /**
+   * The departure this device offers when it leaves on purpose: the running session's (its last stamped tick and the
+   * inputs the others may lack), or tick 0 for a seat that never played. Undefined without a seat to name.
    */
   // spec: docs/specs/game/scenes/match.md#reconnecting
   const farewell = (): OfferedDeparture | undefined => {
-    /** The departure a session writes, with the seat and tick read back from its bytes. */
-    const fromSession = (source: NetSession) => {
-      const bytes = source.farewell();
+    if (session === undefined) {
+      const seat = client ?? roomSeat;
 
-      if (bytes instanceof Error) {
-        log.warn('farewell refused', { message: bytes.message });
-
-        return;
-      }
-
-      const named = departureOf(bytes);
-
-      return named === undefined ? undefined : { ...named, bytes };
-    };
-
-    if (session !== undefined) {
-      return fromSession(session);
+      return seat === undefined ? undefined : { seat, tick: 0 };
     }
 
-    const seat =
-      (restored instanceof Uint8Array
-        ? checkpointClient(restored)
-        : undefined) ?? roomSeat;
+    const bytes = session.farewell();
 
-    if (seat === undefined) {
+    if (bytes instanceof Error) {
+      log.warn('farewell refused', { message: bytes.message });
+
       return undefined;
     }
 
-    if (restored instanceof Uint8Array) {
-      const scratch = createSession(seat);
+    const named = departureOf(bytes);
 
-      if (!(scratch instanceof Error)) {
-        try {
-          if (scratch.mergeResume(restored) === undefined) {
-            const offered = fromSession(scratch);
-
-            if (offered !== undefined) return offered;
-          }
-        } finally {
-          scratch.free();
-        }
-      }
-    }
-
-    return { seat, tick: 0 };
+    return named === undefined ? undefined : { ...named, bytes };
   };
 
   /**
-   * This device leaves the match on purpose (the leave command): it tells every seat its departure (they remove it at
-   * the same tick and play on), forgets the match, so neither a reload nor a new tab reopens it, then disposes. A plain
-   * `dispose` (a page torn down) keeps the record for the reload. Returns the departure, for the shell to publish to
-   * the directory (a seat that missed the link's frame learns it there); undefined without a seat to name.
+   * Offers the exit: stores the departure until the server acknowledges it, tells every seat, tells the shell, then
+   * forgets the match (neither a reload nor a new tab reopens it) and disposes.
    */
-  // spec: docs/specs/game/scenes/match.md#reconnecting
-  const leave = (): OfferedDeparture | undefined => {
-    const offered = disposed ? undefined : farewell();
-
-    if (offered?.bytes !== undefined) {
+  const offerExit = (offered: OfferedDeparture) => {
+    exit = 'ready';
+    readyExit = offered;
+    if (roomId !== null)
+      writePendingExit(storage, { room: roomId, ...offered });
+    if (offered.bytes !== undefined) {
       link?.sendReliable(byeFrame(offered.bytes));
     }
 
@@ -1409,10 +1471,74 @@ export const createMatchNet = ({
       checkpoints?.clear();
     }
 
+    log.debug('exit ready', { seat: offered.seat, tick: offered.tick });
+    onExitReady?.(offered);
     dispose();
-
-    return offered;
   };
+
+  /** A pending exit whose farewell became safe is offered now. */
+  function release() {
+    if (exit !== 'pending' || disposed || !exitSafe()) {
+      return;
+    }
+
+    const offered = farewell();
+
+    if (offered !== undefined) {
+      offerExit(offered);
+    }
+  }
+
+  /**
+   * This device leaves the match on purpose (the leave command). When its farewell is safe (the session caught up with
+   * every seat, or the seat never played) the exit is offered at once: every seat is told its departure (they remove it
+   * at the same tick and play on), the shell gets it (`onExitReady`, and the return value) to publish to the directory,
+   * and the page forgets the match and disposes. Otherwise (a page that reloaded and has not merged every seat's
+   * hand-over yet) the exit is pending: the intent is stored, the match stops advancing, the page keeps reconnecting
+   * and trading hand-overs, and offers the exit the moment it caught up. Returns the departure when offered at once,
+   * undefined while pending. A local match just ends.
+   */
+  // spec: docs/specs/game/scenes/match.md#reconnecting
+  const leave = (): OfferedDeparture | undefined => {
+    if (disposed) {
+      return exit === 'ready' ? readyExit : undefined;
+    }
+
+    if (roomId === null) {
+      if (selectHoldsRecord(store.getState())) dispatch(ABANDONED);
+      dispose();
+
+      return undefined;
+    }
+
+    if (exit === 'ready') {
+      return readyExit;
+    }
+
+    exit = 'pending';
+
+    const seat = client ?? roomSeat;
+
+    writePendingExit(storage, {
+      room: roomId,
+      ...(seat === undefined ? {} : { seat })
+    });
+    release();
+
+    if (exitNow() === 'pending') {
+      log.debug('exit pending', { caughtUp, restored: restored !== null });
+      saveCheckpoint();
+
+      return undefined;
+    }
+
+    return readyExit;
+  };
+
+  /** The exit state now (read through a call: `release` may have changed it). */
+  function exitNow() {
+    return exit;
+  }
 
   return {
     connect,
@@ -1427,6 +1553,8 @@ export const createMatchNet = ({
         .sort((a, b) => a.seat - b.seat),
     dispatch,
     dispose,
+    /** This device's explicit exit: none, pending (waiting to catch up) or ready (offered). */
+    exitState: () => exit,
     /** Whether an opponent has joined and not left. */
     hasOpponent: () => peer !== undefined,
     /** Whether the match waits for a seat's resume hand-over. */

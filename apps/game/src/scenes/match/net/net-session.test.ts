@@ -22,6 +22,13 @@ import {
   PUMP_MS,
   SYNC_RETRY_MS
 } from './net-session.ts';
+import {
+  clearPendingExit,
+  PENDING_EXIT_KEY,
+  readPendingExit,
+  requestPendingExit,
+  writePendingExit
+} from './pending-exit.ts';
 import { RECONNECT_BACKOFF_MS, RECONNECT_GRACE_MS } from './reconnect.ts';
 
 const VERSIONS: Versions = { assets: 'dev', client: 'dev', sim: 'dev' };
@@ -34,6 +41,8 @@ const fixture = (
     readonly disposeFails?: boolean;
     readonly driver?: Partial<MatchNetDriver>;
     readonly halted?: boolean;
+    /** What the page's storage holds before the session starts. */
+    readonly initial?: Readonly<Record<string, string>>;
     /** Runs inside the loop's `advance`, as a sim error or a desync does. */
     readonly onAdvance?: () => void;
     readonly roomId?: null | string;
@@ -47,7 +56,11 @@ const fixture = (
   } = {}
 ) => {
   const calls: string[] = [];
-  const storage = new Map<string, string>();
+  const storage = new Map<string, string>(
+    Object.entries(options.initial ?? {})
+  );
+  /** The exits offered to the shell. */
+  const exits: { bytes?: Uint8Array; seat: number; tick: number }[] = [];
   const updates: NetUpdate[] = [];
   const failures: Error[] = [];
   const logs: string[] = [];
@@ -235,6 +248,10 @@ const fixture = (
     onDeparture: (departure) => {
       departures.push({ ...departure });
     },
+    /** Records an exit offered to the shell. */
+    onExitReady: (departure) => {
+      exits.push({ ...departure });
+    },
     /** No page events in the test. */
     pageHidden: () => () => undefined,
     /** Records what the panel is told. */
@@ -318,6 +335,7 @@ const fixture = (
     },
     created,
     departures,
+    exits,
     /** The loop stops with a failure, as `SimLoop.fail` leaves it. */
     failLoop: (error: Error) => {
       loopFailure = error;
@@ -1809,19 +1827,6 @@ describe('createMatchNet: rooms of more than two seats', () => {
     expect(run.net.leave()).toEqual({ seat: 3, tick: 0 });
   });
 
-  test('a page with only its checkpoint offers the departure the checkpoint gives', async () => {
-    const run = fixture({ seat: 3, stored: checkpointOf(3) });
-
-    run.connect();
-    await settle();
-
-    const offered = run.net.leave();
-
-    // The scratch session's farewell (the fake's: client 0 at tick 12), and the scratch session is freed.
-    expect(offered?.tick).toBe(12);
-    expect(run.freed()).toBe(1);
-  });
-
   test('a predicted end of the match keeps the record; only its confirmed end clears it', () => {
     const run = fixture();
 
@@ -1845,5 +1850,233 @@ describe('createMatchNet: rooms of more than two seats', () => {
     run.timers[0]?.work();
 
     expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
+  });
+});
+
+describe('createMatchNet: a pending explicit exit', () => {
+  /** A session that hands over per seat (a resumable team session). */
+  const handing = () => ({
+    /** The checkpoint bytes. */
+    checkpoint: () => Uint8Array.of(7),
+    /** The hand-over for one seat. */
+    exportResume: (peer?: number) => Uint8Array.of(peer ?? 99),
+    /** Takes every merge. */
+    mergeResume: () => undefined
+  });
+  /** The active-match record of `room-1` an earlier page wrote. */
+  const RECORD = {
+    [ACTIVE_MATCH_KEY]: JSON.stringify({
+      format: 1,
+      room: 'room-1',
+      versions: VERSIONS
+    })
+  };
+  /** The stored exit of `room-1`. */
+  const stored = (run: ReturnType<typeof fixture>) =>
+    readPendingExit(
+      {
+        /** Reads the fixture's storage. */
+        getItem: (key) => run.storage.get(key) ?? null,
+        /** Removes from it. */
+        removeItem: (key) => run.storage.delete(key),
+        /** Writes to it. */
+        setItem: (key, value) => run.storage.set(key, value)
+      },
+      'room-1'
+    );
+
+  test('a reload then an immediate Escape waits until every seat handed over, then offers the exact tick', async () => {
+    const run = fixture({
+      seat: 1,
+      session: handing(),
+      stored: checkpointOf(1)
+    });
+
+    run.seat([0, 2]);
+    run.connect();
+
+    // The checkpoint is still loading: the farewell could name a tick behind the others'.
+    expect(run.net.leave()).toBeUndefined();
+    expect(run.net.exitState()).toBe('pending');
+    expect(stored(run)).toEqual({ room: 'room-1', seat: 1 });
+
+    await settle();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
+    run.timers[0]?.work();
+
+    expect(run.net.exitState()).toBe('pending');
+    expect(run.advances()).toBe(0);
+    expect(run.exits).toEqual([]);
+
+    run.handlers()?.onResume(handOver(Uint8Array.of(2)), 2);
+
+    expect(run.net.exitState()).toBe('ready');
+    expect(run.exits).toHaveLength(1);
+    expect(run.exits[0]?.tick).toBe(12);
+    const frame = decode(run.reliable.at(-1) ?? new Uint8Array());
+
+    expect('ok' in frame && (frame.value as { k: string }).k).toBe('bye');
+    expect(stored(run)?.tick).toBe(12);
+    expect(stored(run)?.bytes).toBeInstanceOf(Uint8Array);
+    expect(run.storage.has(ACTIVE_MATCH_KEY)).toBe(false);
+    expect(run.store.cleared).toBeGreaterThan(0);
+    expect(run.linkDisposed()).toBe(1);
+  });
+
+  test('a refresh while pending keeps the intent: the next page catches up and offers the exit without a new Escape', async () => {
+    const run = fixture({
+      initial: {
+        ...RECORD,
+        [PENDING_EXIT_KEY + 'room-1']: JSON.stringify({
+          room: 'room-1',
+          seat: 1
+        })
+      },
+      session: handing(),
+      stored: checkpointOf(1)
+    });
+
+    run.seat([0]);
+    run.connect();
+    await settle();
+
+    expect(run.net.exitState()).toBe('pending');
+
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+    run.timers[0]?.work();
+
+    expect(run.advances()).toBe(0);
+
+    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
+
+    expect(run.exits.map(({ tick }) => tick)).toEqual([12]);
+  });
+
+  test('a page that loads with a departure already offered re-offers it, tells the seats again and plays nothing', async () => {
+    const run = fixture({
+      initial: {
+        [PENDING_EXIT_KEY + 'room-1']: JSON.stringify({
+          bytes: btoa(String.fromCodePoint(1, 2, 3)),
+          room: 'room-1',
+          seat: 1,
+          tick: 40
+        })
+      },
+      stored: null
+    });
+
+    run.connect();
+
+    expect(run.exits).toEqual([
+      { bytes: Uint8Array.of(1, 2, 3), seat: 1, tick: 40 }
+    ]);
+
+    await settle();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+
+    expect(run.created).toEqual([]);
+    expect(decode(run.reliable.at(-1) ?? new Uint8Array())).toEqual({
+      ok: true,
+      value: { b: Uint8Array.of(1, 2, 3), k: 'bye' }
+    });
+    expect(run.net.leave()?.tick).toBe(40);
+  });
+
+  test('a seat that never played leaves at tick 0 at once, even when the menu recorded its Escape first', async () => {
+    const early = fixture({ seat: 3, stored: null });
+
+    early.connect();
+    await settle();
+
+    expect(early.net.leave()).toEqual({ seat: 3, tick: 0 });
+    expect(early.exits).toEqual([{ seat: 3, tick: 0 }]);
+
+    const menu = fixture({
+      initial: {
+        [PENDING_EXIT_KEY + 'room-1']: JSON.stringify({
+          room: 'room-1',
+          seat: 3
+        })
+      },
+      seat: 3,
+      stored: null
+    });
+
+    menu.connect();
+    await settle();
+
+    expect(menu.exits).toEqual([{ seat: 3, tick: 0 }]);
+    expect(menu.net.exitState()).toBe('ready');
+  });
+
+  test('a page that caught up stays on the fast path, also while it reconnects after going offline', () => {
+    const run = fixture({ initial: RECORD, session: handing() });
+
+    run.seat([0]);
+    run.connect();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
+    run.network.offline?.();
+
+    expect(run.net.state().net).toBe('reconnecting');
+    expect(run.net.leave()?.tick).toBe(12);
+    expect(run.exits).toHaveLength(1);
+  });
+
+  test('a page that played before (its record names the room) but lost its checkpoint waits for the hand-overs', () => {
+    const run = fixture({ initial: RECORD, session: handing() });
+
+    run.seat([0]);
+    run.connect();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+
+    expect(run.net.leave()).toBeUndefined();
+
+    run.handlers()?.onResume(handOver(Uint8Array.of(1)), 0);
+
+    expect(run.exits.map(({ tick }) => tick)).toEqual([12]);
+  });
+
+  test('the stored exit round-trips; a recorded intent keeps a departure already stored; the acknowledgement clears it', () => {
+    const map = new Map<string, string>();
+    const storage = {
+      /** Reads a key. */
+      getItem: (key: string) => map.get(key) ?? null,
+      /** Removes a key. */
+      removeItem: (key: string) => {
+        map.delete(key);
+      },
+      /** Writes a key. */
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      }
+    };
+
+    requestPendingExit(storage, 'r', 2);
+    expect(readPendingExit(storage, 'r')).toEqual({ room: 'r', seat: 2 });
+
+    writePendingExit(storage, {
+      bytes: Uint8Array.of(0, 255, 7),
+      room: 'r',
+      seat: 2,
+      tick: 9
+    });
+    requestPendingExit(storage, 'r', 2);
+    expect(readPendingExit(storage, 'r')).toEqual({
+      bytes: Uint8Array.of(0, 255, 7),
+      room: 'r',
+      seat: 2,
+      tick: 9
+    });
+    expect(readPendingExit(storage, 'other')).toBeUndefined();
+
+    map.set(PENDING_EXIT_KEY + 'r', '{broken');
+    expect(readPendingExit(storage, 'r')).toBeUndefined();
+    expect(map.size).toBe(0);
+
+    requestPendingExit(storage, 'r');
+    clearPendingExit(storage, 'r');
+    expect(map.size).toBe(0);
   });
 });

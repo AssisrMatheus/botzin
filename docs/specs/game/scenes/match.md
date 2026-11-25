@@ -412,6 +412,14 @@ stopped, ends it. The net session does it this way:
   for the inputs. A departure for another tick, or past a confirmed tick, is refused; the leaver's own seat merging a
   hand-over that names it gone is refused. A leave before the first join names tick 0, and the team link stops waiting
   for departed seats (its seat announcement carries them).
+- **Pending exit** (`net/pending-exit.ts`). A page offers a departure only once its farewell is safe: its session merged
+  every seat's hand-over in a full sync (the first join of the session or of a fresh link), or the page can never have
+  stamped (no checkpoint, and the active-match record did not name the room). Before that, Escape stores the intent
+  under the room (`botzin.pendingExit:<room>`), the match stops advancing, and the page keeps reconnecting and trading
+  hand-overs; it offers the exit (`onExitReady`) the moment it caught up. The stored exit, intent or offered departure,
+  survives refreshes and network loss and is cleared only when the directory acknowledged it; a page that loads with
+  an offered departure re-offers it and plays nothing. A page that caught up once stays on the fast path while it
+  lives.
 - **Checkpoint** (`net/checkpoint-store.ts`). The session writes its own hand-over (itself the author) to IndexedDB
   under the room every 2 s, on every loss, when the page is hidden or torn down, and after a merge; it is cleared with
   the active-match record. A page that loads with a checkpoint plays the client the checkpoint names and merges it into
@@ -598,6 +606,7 @@ ADR 0050) over the world's settings.
 - `apps/game/src/scenes/match/net/reconnect.ts` the reconnect schedule: grace, backoff, offline and online
 - `apps/game/src/scenes/match/net/resume-transfer.ts` the hand-over's parts on the reliable channel
 - `apps/game/src/scenes/match/net/checkpoint-store.ts` the durable checkpoint in IndexedDB
+- `apps/game/src/scenes/match/net/pending-exit.ts` the stored explicit exit: intent, offered departure, acknowledgement
 - `apps/game/src/scenes/match/net/team-link.ts` the team link's seats: announcements, takeover by a newer page, departed seats
 - `packages/sim/src/net/resume.rs` the hand-over format, merged by `NetSession::merge_resume` in `packages/sim/src/net/session.rs`
 - `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)

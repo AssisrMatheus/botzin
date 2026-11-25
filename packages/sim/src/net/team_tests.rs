@@ -673,3 +673,39 @@ fn a_farewell_is_bounded_and_keeps_its_newest_inputs() {
             .all(|(tick, _)| *tick >= first)
     );
 }
+
+#[test]
+/// The stale-checkpoint Escape: a page that reloads from a checkpoint older than the stamps its peers confirmed names a
+/// tick they are past, so they refuse it (no confirmed tick rolls back). The same page, once it merged every seat's
+/// hand-over (the pending exit's release point), names its true last tick: every seat takes it and plays on.
+fn a_reloaded_seat_offers_a_safe_farewell_only_after_it_caught_up() {
+    let mut room = Room::new(4, false, Mesh::new(20, 10, 0));
+
+    room.run(80);
+    let stale = room.peer(2).checkpoint().unwrap();
+
+    room.run(60);
+    room.drop_page(2);
+    let fixture = team_fixture(4);
+    let env = fixture.env();
+    let mut reloaded = NetSession::new(&fixture.initial, 2, TICK_MS).unwrap();
+
+    reloaded.merge_resume(&env, &stale).unwrap();
+    let early = reloaded.farewell().unwrap();
+    let early_tick = decode_departure(&early, &[0, 1, 2, 3]).unwrap().tick;
+
+    assert!(early_tick < room.peer(0).confirmed_tick());
+    assert!(room.peer(0).receive_departure(&env, &early).is_err());
+    room.come_back(&[(2, stale)]);
+    let safe = room.peer(2).farewell().unwrap();
+    let last = decode_departure(&safe, &[0, 1, 2, 3]).unwrap().tick;
+
+    assert!(last >= room.peer(0).confirmed_tick());
+    room.drop_page(2);
+    for id in [0, 1, 3] {
+        assert_eq!(room.peer(id).receive_departure(&env, &safe).unwrap(), 2);
+    }
+    room.run(150);
+    room.settle(260);
+    room.assert_agree(260, &[(2, last)]);
+}

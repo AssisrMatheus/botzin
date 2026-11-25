@@ -692,6 +692,14 @@ export const composeMatch = async (
   // The net session (T-381): the rollback session and its driver exist once the opponent has joined; it owns the
   // match's state (the network status, the active-match record, the failure that stopped it) and the link.
   const matchNet = modules.createMatchNet({
+    /** Publishes the farewell once every input needed to leave is available. */
+    onExitReady: ({ bytes, tick }) => {
+      bus.emit({
+        tick,
+        type: 'match/left-round',
+        ...(bytes ? { bytes } : {})
+      });
+    },
     // The match's durable checkpoint on this device, so a reload or a new tab resumes it (match.md, "Reconnecting").
     ...(room.kind === 'local'
       ? {}
@@ -1068,14 +1076,7 @@ export const composeMatch = async (
 
     disposer.add(
       bus.onEvent((event) => {
-        if (event.type === 'match/leave-round') {
-          const leave = matchNet.leave();
-          bus.emit({
-            tick: leave?.tick ?? 0,
-            type: 'match/left-round',
-            ...(leave?.bytes ? { bytes: leave.bytes } : {})
-          });
-        }
+        if (event.type === 'match/leave-round') matchNet.leave();
         if (event.type === 'match/player-departed') matchNet.depart(event);
       })
     );

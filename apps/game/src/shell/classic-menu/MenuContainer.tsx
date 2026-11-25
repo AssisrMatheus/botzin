@@ -34,7 +34,11 @@ import type { MenuControl } from './layout.ts';
 import type { MenuData } from './model.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
-import { type RoomSnapshot } from '../../classic-network/client.ts';
+import {
+  readPendingExit,
+  requestPendingExit,
+  type RoomSnapshot
+} from '../../classic-network/client.ts';
 import {
   guestNickname,
   normalizedGuestNickname,
@@ -102,6 +106,7 @@ export function MenuContainer(props: {
   const [restoredResult, setRestoredResult] = createSignal(false);
   const history = roundHistory();
   let round: null | string = null;
+  let exitRequested = false;
   const [box, setBox] = createSignal(frameFit(800, 600));
   const [nick, setNick] = createSignal(guestNickname(window, m.menu_guest()));
   const [draftNick, setDraftNick] = createSignal('');
@@ -176,10 +181,10 @@ export function MenuContainer(props: {
       if (!alive || untrack(match)) return;
       if (!apply(MenuAction.MatchLaunchConfirmed)) return;
       const url = navigation.play(href);
-      round =
-        url.match?.type === 'sandbox'
-          ? null
-          : new URLSearchParams(url.hash.slice(1)).get('r');
+      const launch = new URLSearchParams(url.hash.slice(1)).get('r');
+      exitRequested =
+        !!launch && !!readPendingExit(window.localStorage, launch);
+      round = url.match?.type === 'sandbox' ? null : launch;
       setMatch(url);
       const saved = round && history.find(round);
       if (saved) {
@@ -253,14 +258,19 @@ export function MenuContainer(props: {
       bus = value;
       const confirmed = confirmedResult();
       let saved = false;
+      const stopExit = value.onEvent((event) => {
+        if (event.type !== 'match/left-round') return;
+        untrack(finish);
+        void session.rematch(event.tick, event.bytes).catch(() => undefined);
+      });
       const stop = value.subscribe(() => {
         const game = value.getState();
         setPeerOffline(game.net?.status === 'reconnecting');
-        // The rollback HUD can show a predicted final tick before both players' inputs have arrived.
-        if (round && !saved) {
+        // The rollback HUD can show a predicted final tick before all seats have confirmed it.
+        if (!saved) {
           const result = confirmed(game.match, game.net);
           if (result) {
-            history.save({ ...result, round });
+            if (round) history.save({ ...result, round });
             saved = true;
             untrack(() => {
               showResults(result.rows);
@@ -269,13 +279,15 @@ export function MenuContainer(props: {
           }
         }
         if (
-          (!round && game.match?.phase === 'over') ||
-          game.net?.status === 'left' ||
-          game.net?.status === 'failed'
+          !exitRequested &&
+          (game.net?.status === 'left' ||
+            game.net?.status === 'failed' ||
+            (!game.net && game.match?.phase === 'over'))
         )
           untrack(finish);
       });
       return () => {
+        stopExit();
         stop();
         bus = null;
       };
@@ -461,18 +473,15 @@ export function MenuContainer(props: {
     if (command === 'escapeFromGame();' || command === 'inGameQuit();') {
       confirm(m.MsgEndMissionMsg(), () => {
         untrack(() => {
-          finish();
-          let tick = 0;
-          let bytes: Uint8Array | undefined;
-          const stop = bus?.onEvent((event) => {
-            if (event.type === 'match/left-round') {
-              tick = event.tick;
-              bytes = event.bytes;
-            }
-          });
+          const launch = new URLSearchParams(match()?.hash.slice(1)).get('r');
+          if (!launch) {
+            finish();
+            return;
+          }
+          exitRequested = true;
+          requestPendingExit(window.localStorage, launch);
+          apply(MenuAction.MatchCloseOverlay);
           bus?.emit({ type: 'match/leave-round' });
-          stop?.();
-          void session.rematch(tick, bytes).catch(() => undefined);
         });
       });
       return;

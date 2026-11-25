@@ -12,6 +12,7 @@ import {
 } from '@botzin/transport/classic-room';
 import { formatRoomFragment } from '@botzin/transport/room-url';
 
+import { clearPendingExit } from '../scenes/match/net/pending-exit.ts';
 import { isPlayerName } from '../scenes/match/sim/match-setup.ts';
 import { checkRoomKit, matchCapabilities } from './capabilities.ts';
 import { type Departure, openDeparture, sealDeparture } from './departure.ts';
@@ -19,6 +20,10 @@ import { activePlayerProfileId, profileRoomStorage } from './player-profile.ts';
 import { legacyRoundKey, openRound, sealRound } from './round-key.ts';
 import { membershipKey } from './tab.ts';
 
+export {
+  readPendingExit,
+  requestPendingExit
+} from '../scenes/match/net/pending-exit.ts';
 export type { ChatLine, RoomListing, RoomMode, RoomProfile, RoomSettings };
 /** Roster, settings and an optional URL computed locally after host start. */
 export type RoomSnapshot = Omit<
@@ -267,6 +272,8 @@ export const createClassicNetwork = ({
     lastState = result;
     const matchUrl = roundUrl;
     if (!launch) {
+      if (own.launch && typeof window !== 'undefined')
+        clearPendingExit(window.localStorage, own.launch);
       delete own.returning;
       delete own.returnTick;
       delete own.returnSealed;
