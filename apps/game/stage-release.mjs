@@ -1,8 +1,8 @@
-import { Buffer } from 'node:buffer';
-// Stages a self-contained static release of the game: one dated version for the client, its assets and its sim, laid
+// Stages a self-contained static release of the game: a dated client, its pinned assets and its default sim, laid
 // out as the CDN serves them (versions.md "Serving", asset-bundles.md "CDN layout"), ready for any static host.
 //
-//   pnpm --filter @botzin/game run stage:release <dated-version> [--out <dir>] [--base-assets <dir>]
+//   pnpm --filter @botzin/game run stage:release <dated-client> [--previous <root>] [--sim-version <dated>]
+//       [--assets-version <dated>] [--out <dir>] [--base-assets <dir>]
 //
 // Inputs (the CI contract, versions.md "Static release staging"): `work/assets`, `work/converted`, `work/sim/dev`, the
 // released assets under `apps/game/public/assets/`, `originals/` and the built WASM of `packages/{sim,terrain,movie}`.
@@ -20,11 +20,13 @@ import { Buffer } from 'node:buffer';
 // tree. Every check fails the run with `FAIL stage-release: <reason>` and exit 1; success prints `PASS stage-release`.
 // spec: docs/specs/release/versions.md#static-release-staging
 // spec: docs/specs/game/engine/asset-bundles.md#game-files-bundle
+import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import console from 'node:console';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -39,6 +41,7 @@ import {
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 import { devFeatureManifest, listReleaseRoutes } from './dev-routes.mjs';
 import {
@@ -88,14 +91,17 @@ const fail = (why) => {
 };
 
 /**
- * The command line: the version, then `--out` and `--base-assets`.
+ * Reads the release stamp, optional artifact versions, previous archive and staging directories.
  * @param {readonly string[]} argv the arguments after the script
- * @returns {{ version: string, out: string, baseAssets: string }} the options
+ * @returns {{assetsVersion:string, baseAssets:string, out:string, previous:string, simVersion:string, version:string}} validated options
  */
 const parseArguments = (argv) => {
   const options = {
+    assetsVersion: '',
     baseAssets: join(APP, 'public/assets'),
     out: join(ROOT, 'work/cloudflare-site'),
+    previous: '',
+    simVersion: '',
     version: ''
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -107,16 +113,32 @@ const parseArguments = (argv) => {
     } else if (argument === '--base-assets' && value !== undefined) {
       options.baseAssets = resolve(value);
       index += 1;
+    } else if (argument === '--previous' && value !== undefined) {
+      options.previous = resolve(value);
+      index += 1;
+    } else if (argument === '--assets-version' && value !== undefined) {
+      options.assetsVersion = value;
+      index += 1;
+    } else if (argument === '--sim-version' && value !== undefined) {
+      options.simVersion = value;
+      index += 1;
     } else if (options.version === '' && !argument.startsWith('--')) {
       options.version = argument;
     } else {
       fail(`unknown argument ${argument}`);
     }
   }
-  if (!DATED.test(options.version))
-    fail(
-      `give a dated version (year-month-day-hour.min.sec, no zero padding), got "${options.version}"`
-    );
+  options.simVersion ||= options.version;
+  for (const stamp of [
+    options.version,
+    options.simVersion,
+    ...(options.assetsVersion ? [options.assetsVersion] : [])
+  ])
+    if (!DATED.test(stamp))
+      fail(
+        'give a dated version (year-month-day-hour.min.sec, no zero padding), got ' +
+          JSON.stringify(stamp)
+      );
   const inWork = relative(WORK, options.out);
   if (
     inWork === '' ||
@@ -199,8 +221,7 @@ const writeJson = (path, value) => {
 /**
  * Reads a JSON document.
  * @param {string} path the file
- * @returns {{ bundle?: string, bundles: Record<string, string>, files: Record<string, { bytes: number, sha256: string }> }} an
- *   assets index or a bundle manifest (the fields this script reads)
+ * @returns {{ assets: string, client: string, sim: string, abi: unknown, clients: string[], bundle?: string, bundles: Record<string, string>, files: Record<string, {bytes:number, sha256:string}> }} the fields read from the requested release document
  */
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -354,7 +375,41 @@ const headers = () =>
     ''
   ].join('\n');
 
-const { baseAssets, out, version } = parseArguments(process.argv.slice(2));
+/**
+ * Compares complete assets trees, ignoring only the release's own stamp in its root index.
+ * @param {string} source the candidate assets tree
+ * @param {string} prior the previously published tree
+ * @param {string} [subdir] the relative folder being compared
+ * @returns {boolean} whether both releases serve identical content
+ */
+const sameAssets = (source, prior, subdir = '') => {
+  const entries = readdirSync(join(source, subdir)).toSorted();
+  if (!isDeepStrictEqual(entries, readdirSync(join(prior, subdir)).toSorted()))
+    return false;
+  return entries.every((entry) => {
+    const name = join(subdir, entry);
+    const left = join(source, name);
+    const right = join(prior, name);
+    if (statSync(left).isDirectory())
+      return statSync(right).isDirectory() && sameAssets(source, prior, name);
+    if (!statSync(right).isFile()) return false;
+    if (name === 'index.json') {
+      const a = readJson(left);
+      const b = readJson(right);
+      return isDeepStrictEqual({ ...a, assets: null }, { ...b, assets: null });
+    }
+    return readFileSync(left).equals(readFileSync(right));
+  });
+};
+
+const {
+  assetsVersion: requestedAssets,
+  baseAssets,
+  out,
+  previous,
+  simVersion,
+  version
+} = parseArguments(process.argv.slice(2));
 console.log(`# stage-release ${version}`);
 for (const [name, path] of Object.entries(WASM))
   if (!existsSync(path))
@@ -381,7 +436,41 @@ for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () => process.exit(130));
 
 // The assets version: the base version's bundles, the lobby's world pack and the game files, all in one folder.
-const assetsFolder = join(stage, 'assets', version);
+let assetsVersion = requestedAssets || version;
+const assetsFolder = join(stage, 'candidate-assets');
+let priorSim;
+let priorAssets;
+if (previous) {
+  const stableClient = readJson(
+    join(previous, 'client/channels/stable.json')
+  ).client;
+  priorSim = readJson(join(previous, 'sim/channels/stable.json')).sim;
+  if (!DATED.test(stableClient) || !DATED.test(priorSim))
+    fail('invalid previous stable channels');
+  priorAssets = readJson(
+    join(previous, 'client', stableClient, 'client.json')
+  ).assets;
+  if (
+    !DATED.test(priorAssets) ||
+    !existsSync(join(previous, 'assets', priorAssets, 'index.json'))
+  )
+    fail('invalid previous stable assets pin');
+  for (const kind of ['client', 'sim', 'assets']) {
+    for (const dir of readdirSync(join(previous, kind), {
+      withFileTypes: true
+    })) {
+      if (dir.isDirectory() && DATED.test(dir.name))
+        cpSync(join(previous, kind, dir.name), join(stage, kind, dir.name), {
+          recursive: true
+        });
+    }
+  }
+  if (
+    existsSync(join(stage, 'client', version)) ||
+    existsSync(join(stage, 'sim', simVersion))
+  )
+    fail('client or sim version is already published');
+}
 /** @type {Record<string, string>} */
 const bundles = {};
 const copied = copyBundles(
@@ -421,17 +510,44 @@ console.log(
   `GAME FILES ${String(game.files)} files, ${(game.bytes / 1e6).toFixed(1)} MB`
 );
 writeJson(join(assetsFolder, 'index.json'), {
-  assets: version,
+  assets: assetsVersion,
   bundles: Object.fromEntries(
     Object.entries(bundles).toSorted(([a], [b]) => a.localeCompare(b))
   )
 });
 
+// An explicit assets pin must match the candidate exactly. Otherwise reuse the stable client's pin when possible.
+const compareAssets = requestedAssets || priorAssets;
+if (
+  compareAssets &&
+  existsSync(join(stage, 'assets', compareAssets)) &&
+  sameAssets(assetsFolder, join(stage, 'assets', compareAssets))
+) {
+  assetsVersion = compareAssets;
+  rmSync(assetsFolder, { recursive: true });
+} else {
+  const target = join(stage, 'assets', assetsVersion);
+  if (existsSync(target))
+    fail(
+      'assets ' + assetsVersion + ' is already published with different content'
+    );
+  mkdirSync(dirname(target), { recursive: true });
+  renameSync(assetsFolder, target);
+}
+console.log(
+  'VERSIONS client ' +
+    version +
+    ', assets ' +
+    assetsVersion +
+    ', sim ' +
+    simVersion
+);
+
 // The sim: every derived map, listing this client as the one it was tested with.
 release(stage, [
   'sim',
   '--version',
-  version,
+  simVersion,
   '--clients',
   version,
   '--frame',
@@ -445,6 +561,19 @@ release(stage, [
   '--wasm',
   WASM.sim
 ]);
+if (priorSim) {
+  const earlier = readJson(join(stage, 'sim', priorSim, 'release.json'));
+  const manifest = join(stage, 'sim', simVersion, 'release.json');
+  const current = readJson(manifest);
+  if (
+    isDeepStrictEqual(earlier.files, current.files) &&
+    isDeepStrictEqual(earlier.abi, current.abi)
+  )
+    writeJson(manifest, {
+      ...current,
+      clients: [...new Set([...earlier.clients, version])]
+    });
+}
 release(stage, [
   'channel',
   '--kind',
@@ -452,27 +581,27 @@ release(stage, [
   '--name',
   'stable',
   '--version',
-  version
+  simVersion
 ]);
 
 // The client, built at `/client/<v>/` and pinned to this assets version and sim; other build variables pass through.
 const build = join(stage, 'client-build');
 run('astro build', 'pnpm', ['exec', 'astro', 'build', '--outDir', build], APP, {
   PUBLIC_BOTZIN_ASSETS_BASE: undefined,
-  PUBLIC_BOTZIN_ASSETS_VERSION: version,
+  PUBLIC_BOTZIN_ASSETS_VERSION: assetsVersion,
   PUBLIC_BOTZIN_CLIENT_BASE: undefined,
   PUBLIC_BOTZIN_CLIENT_VERSION: version,
   PUBLIC_BOTZIN_LOBBY_ASSETS_BASE: undefined,
   PUBLIC_BOTZIN_MENU_ASSETS: undefined,
   PUBLIC_BOTZIN_SIM_BASE: undefined,
-  PUBLIC_BOTZIN_SIM_VERSION: version
+  PUBLIC_BOTZIN_SIM_VERSION: simVersion
 });
 release(stage, [
   'client',
   '--version',
   version,
   '--assets',
-  version,
+  assetsVersion,
   '--frame',
   String(FRAME_LAYOUT),
   '--input',

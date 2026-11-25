@@ -17,5 +17,6 @@
     "test": "bun test src",
     "typecheck": "tsc --noEmit"
   },
-  "type": "module"
+  "type": "module",
+  "version": "0.1.0"
 }

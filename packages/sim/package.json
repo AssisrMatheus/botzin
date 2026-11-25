@@ -15,5 +15,6 @@
   "exports": {
     "./botzin_sim.wasm": "./dist/botzin_sim.wasm"
   },
-  "sideEffects": false
+  "sideEffects": false,
+  "version": "0.1.0"
 }

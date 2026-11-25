@@ -22,5 +22,6 @@
     "test:e2e": "bun run e2e/run.ts",
     "typecheck": "rust-gate typecheck && tsc --noEmit"
   },
-  "type": "module"
+  "type": "module",
+  "version": "0.1.0"
 }

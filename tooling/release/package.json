@@ -9,7 +9,9 @@
     "lint": "rust-gate lint",
     "start": "rust-gate cargo run --locked --release --quiet --package botzin-release --",
     "test": "rust-gate test",
-    "typecheck": "rust-gate typecheck"
+    "typecheck": "rust-gate typecheck",
+    "version:workspaces": "rust-gate cargo run --locked --quiet --package botzin-release -- version-workspaces"
   },
-  "type": "module"
+  "type": "module",
+  "version": "0.1.0"
 }

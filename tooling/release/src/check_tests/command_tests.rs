@@ -332,7 +332,7 @@ fn run_parses_options_and_root() -> Result<(), String> {
     let cwd = &base.root;
     for flag in ["--help", "-h", "help"] {
         let out = run_in(cwd, &args(&[flag]))?;
-        if !out.contains("All commands accept --root") || !out.ends_with("PASS release help") {
+        if !out.contains("CDN commands accept --root") || !out.ends_with("PASS release help") {
             return Err(format!("{flag}: {out}"));
         }
     }

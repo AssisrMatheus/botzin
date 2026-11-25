@@ -503,6 +503,8 @@ Gates: `pnpm --filter @botzin/mutate lint|typecheck|test`. The logic and its tes
 
 ### release
 
+`pnpm --filter @botzin/release run version:workspaces` consumes pending Changesets, updates the pnpm package versions and changelogs, aligns Cargo members with their adjacent package manifests, and refreshes both lockfiles. A package bump records the UTC release identifier in `release.json`. Empty notes are consumed without changing that identifier.
+
 `pnpm --filter @botzin/release start <sim|client|channel|check|serve> [options]`
 
 `sim` publishes the named sim version from `sim-derive` output and a sim WASM; it requires `--version` (dated: `year-month-day-hour.min.sec`, local time, no zero padding, e.g. `2026-11-17-22.4.9`), `--clients` (the exact client versions it accepts, comma separated, each dated, none twice; written to `release.json` as `clients`), `--frame`, `--input`, `--derived` and `--wasm`, and either `--map <id>` (`--derived` is that map's folder) or `--maps <id,id,...>` (`--derived` holds one folder per map, all derived with the same content pack; T-498). `client` publishes a build and updates `releases.json` (listed in numeric order); it requires `--version` (dated), `--assets` (dated), `--frame`, `--input` (each a comma-separated list of layouts in the build's order, e.g. `--input 1,2`) and `--build`. The build must contain a `client.json` with the same version, assets pin and ABI. `channel` changes a channel and requires `--kind <sim|client>`, `--name` and `--version` (dated). A version that is zero padded, semantic, `dev` or not a real date and time is refused. `check` validates releases, references, hashes and derived documents. `serve` runs the local static server.

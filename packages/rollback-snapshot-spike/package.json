@@ -12,5 +12,6 @@
   "devDependencies": {
     "@botzin/rust-gate": "workspace:*",
     "agent-browser": "0.41.0"
-  }
+  },
+  "version": "0.1.0"
 }

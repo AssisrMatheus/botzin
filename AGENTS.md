@@ -4,6 +4,8 @@
 
 ## Read first
 
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for changesets, package versioning and game releases.
+
 1. [`docs/invariants/index.md`](docs/invariants/index.md) and the invariant files your task touches. **Never break,
    edit or work around an invariant.** If a task conflicts with one or is ambiguous against one, stop and tell the
    user which one and why.

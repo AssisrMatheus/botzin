@@ -13,5 +13,6 @@
     "test": "rust-gate cargo test --locked",
     "typecheck": "rust-gate cargo check --all-targets --locked && RUSTDOCFLAGS='-D warnings' rust-gate cargo doc --no-deps --document-private-items --locked"
   },
-  "sideEffects": false
+  "sideEffects": false,
+  "version": "0.1.0"
 }

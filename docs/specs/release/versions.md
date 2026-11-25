@@ -20,8 +20,8 @@ Owner requirements (2026-11-17):
 
 Owner answers the same day: a match runs one sim version (INV-RELEASE-001); a client pins one assets version, and a
 player who opens the game while in a match loads the version that match requires (INV-RELEASE-002); every peer in a
-match runs the same client version; published version folders never change (INV-RELEASE-003). Nothing is served
-publicly for now: everything runs locally, laid out and served exactly as it would be from a CDN ([Serving](#serving)).
+match runs the same client version; published version folders never change (INV-RELEASE-003). Local staging and
+public hosting use the same CDN layout ([Serving](#serving)).
 
 ## The three versions
 
@@ -213,12 +213,16 @@ server, a build without versions) reads; a release build reads its pinned versio
 The dev assets index lists `dev/shapes`, a manifest whose file entries map the served dev shape URLs to their SHA-256
 hashes (T-401). A source missing from that dev manifest keeps the URL fallback.
 
+### Workspace package versions
+
+The pnpm workspaces use semantic versions. Each release PR consumes the pending Changesets, writes changelogs, aligns paired Cargo package versions and refreshes the lockfiles. Its root `release.json` records the approved dated release ID for GitHub Actions. The UTC runner records an increasing stamp for each package release. Empty notes carry no package bump. The deployment resolves the latest commit on the first-parent history of `main` that changed the marker. Reruns use an existing archive for that commit when available. [Contributor workflow](../../../CONTRIBUTING.md)
+
 ### Static release staging
 
-`pnpm --filter @botzin/game run stage:release <dated version> [--out <dir>] [--base-assets <dir>]`
-(`apps/game/stage-release.mjs`, T-498) writes a self-contained static site, default `work/cloudflare-site/`, in which
-the client, its assets and its sim share the one dated version given. The tree is built beside the output and swapped
-in at the end; it prints `PASS stage-release <version>` or `FAIL stage-release: <reason>` (exit 1).
+`pnpm --filter @botzin/game run stage:release <dated-client> [--previous <site>] [--sim-version <dated>] [--assets-version <dated>] [--out <dir>] [--base-assets <dir>]`
+writes a self-contained static site under `work/cloudflare-site/` by default. The positional date supplies the
+client ID and the default ID for new sim and asset releases. Staging builds beside the output and swaps it in after
+validation. A successful run prints the selected triple and `PASS stage-release <dated-client>`.
 
 - **Inputs (the CI contract).** `work/assets/`, `work/converted/`, `work/sim/dev/<map>/` (`sim-derive` output, every
   map), the released assets under `apps/game/public/assets/<dated>/` (`asset-pack push`; the newest by its numbers is
@@ -227,21 +231,25 @@ in at the end; it prints `PASS stage-release <version>` or `FAIL stage-release: 
   SHA-pinned private archive, checks out `originals/` through Git LFS and builds the WASM packages before staging.
 - **Assets.** `assets/<v>/` holds the base version's bundles copied in (sizes and hashes checked, no reference to an
   older folder), `lobby/world` (`asset-pack bundle-lobby`) and the
-  [game files bundle](../game/engine/asset-bundles.md#game-files-bundle).
+  [game files bundle](../game/engine/asset-bundles.md#game-files-bundle). With a previous site, staging compares the
+  entire candidate tree against the stable client’s pinned tree. Identical file names and bytes (apart from the assets
+  stamp in the root index) keep the existing ID. A changed tree gets a new dated ID. An explicit existing assets ID
+  must match the candidate exactly.
 - **Sim.** `release sim --maps <every map> --derived work/sim/dev` publishes one sim version carrying every derived map
   (one shared content pack; `--map` still publishes one), listing this client in `clients`; `sim/channels/stable.json`
-  names it.
+  names it. When all sim file hashes and the ABI match the previous stable sim, the new manifest also carries forward
+  its accepted client IDs. The old sim manifest keeps its original contents.
 - **Client.** `astro build` with `PUBLIC_BOTZIN_CLIENT_VERSION`, `PUBLIC_BOTZIN_ASSETS_VERSION` and
-  `PUBLIC_BOTZIN_SIM_VERSION` set to the version, the three bases at their defaults (`/client`, `/assets`, `/sim`), then
+  `PUBLIC_BOTZIN_SIM_VERSION` set to their respective IDs, the three bases at their defaults (`/client`, `/assets`, `/sim`), then
   `release client` and `client/channels/stable.json`. Other `PUBLIC_` variables (relay, signaling, lobby URL) pass
   through from the environment. A page whose URL names no `?sim=` runs `PUBLIC_BOTZIN_SIM_VERSION`
   (`build-versions.ts` `DEFAULT_SIM`), since a released client never runs the `dev` sim.
 - **Root and headers.** `index.html` is the stable client's `/` page (its links are absolute), as `tooling/release
 serve` answers `/`. `_headers` gives every dated folder `public, max-age=31536000, immutable` and the channels,
   `releases.json` and `/` `no-cache`, with no two rules matching one path.
-- **One version per site.** The tree holds only the version staged. A host that must keep older clients reachable
-  (INV-RELEASE-002, INV-RELEASE-003) merges the new version folders into what it already serves and never replaces a
-  published folder; a version is never staged twice with different bytes.
+- **Retention.** `--previous` copies the previous site’s dated asset, sim and client folders. Publishing the new client
+  enumerates the retained folders in `client/releases.json`. Existing client and sim IDs are refused before publishing
+  the new builds (INV-RELEASE-003). A first release can omit `--previous`.
 - **Check.** `release check` runs on the staged root before the swap; `tooling/release serve --root
 work/cloudflare-site` serves it locally with the same paths and cache policy.
 

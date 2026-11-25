@@ -9,5 +9,6 @@
     "lint": "rust-gate lint",
     "typecheck": "rust-gate typecheck",
     "test": "rust-gate test"
-  }
+  },
+  "version": "0.1.0"
 }

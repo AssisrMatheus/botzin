@@ -1,0 +1,27 @@
+# Contributing to Botzin
+
+Install the workspace with `pnpm install --frozen-lockfile`. Before submitting a change, run `pnpm lint && pnpm format && pnpm typecheck && pnpm test`. The repository setup and game-specific development rules are in [README.md](README.md) and [AGENTS.md](AGENTS.md).
+
+## Describe what ships
+
+Run `pnpm exec changeset` in the repository root, select the workspaces your change affects, choose a bump and describe the change for players or package consumers. Commit the generated `.changeset/*.md` file alongside the implementation. Use a patch for a compatible fix, a minor for a compatible feature and a major for a breaking API change. Changesets combines pending notes, applies the highest requested bump per package and updates dependent packages according to the workspace configuration.
+
+| Change                                                                        | Package to select                                     |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------- |
+| A change in a reusable package                                                | Its own workspace, such as `@botzin/ui`               |
+| A browser-shell change                                                        | `@botzin/game`                                        |
+| Simulation rules, WASM, or derived data the simulation reads                  | `@botzin/sim`, plus any independently changed package |
+| A texture, sound, map presentation asset, or refreshed renderer asset archive | `@botzin/game`, which ships the asset pin             |
+| Hosted room directory behavior                                                | The affected directory package or Worker workspace    |
+
+Documentation-only changes outside the release paths can go straight to review. For a test or maintenance PR under a checked path that ships nothing, use `pnpm exec changeset --empty`. To preview the pending package versions locally, run `pnpm exec changeset status`. The **Check release notes** workflow shows the proposed versions for your PR. Empty notes are cleared with the next package release.
+
+## Review and deploy a release
+
+1. When changesets reach `main`, GitHub Actions opens or updates **Release Botzin**. Review the package versions, changelogs, lockfiles and root `release.json` in that PR. Paired Rust crates and pnpm packages get the same semantic version. The packages stay private.
+2. Merge the release PR to deploy. Its `release.json` records the dated game release ID. Actions checks out the commit that introduced that ID, builds the client and simulation, and compares the complete renderer asset set with the prior release.
+3. In **Publish Botzin**, the job summary lists the actual client, simulation and assets IDs. The job verifies the stable channels, client asset pin, simulation client list and sealed offline download before deploying to Cloudflare. Earlier dated directories remain available for open matches and installed clients.
+
+The package version and the CDN version answer different questions. A package version such as `0.2.0` describes the scope of its changes. CDN directories use a UTC date such as `2026-11-25-0.16.1`. If a HUD fix uses the previous assets byte for byte, the new client pins that same assets ID. The new simulation release manifest lists the new client even when the simulation payload is identical. A changed asset set receives a fresh assets ID. [Release rules and file formats](docs/specs/release/versions.md)
+
+To retry a failed deployment, rerun **Publish Botzin** on `main`. It resolves the latest reviewed release and uses its archived site when available. Source changes merged since that release are picked up by the next release PR. The workflow archives to the private GitHub repository and deploys the game through the production Cloudflare environment. [Deployment setup](docs/architecture/cloudflare.md)

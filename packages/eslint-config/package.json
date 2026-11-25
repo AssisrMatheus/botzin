@@ -29,5 +29,6 @@
     "lint:fix": "bun lint --no-script --fix --max-warnings 0"
   },
   "sideEffects": false,
-  "type": "module"
+  "type": "module",
+  "version": "0.1.0"
 }
