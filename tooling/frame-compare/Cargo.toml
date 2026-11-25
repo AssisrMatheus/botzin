@@ -1,6 +1,6 @@
 [package]
 name = "botzin-frame-compare"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Compares a frame of the port with a capture of the original by the 95% look rule, with named masks (T-197)."
 edition.workspace = true
 publish.workspace = true

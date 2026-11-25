@@ -14,5 +14,5 @@
     "lint:fix": "bun lint --no-script --fix --max-warnings 0"
   },
   "sideEffects": false,
-  "version": "0.1.0"
+  "version": "2026.11.25-0.16.1"
 }

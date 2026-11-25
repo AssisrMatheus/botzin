@@ -100,6 +100,10 @@ jobs:
           pnpm --filter @botzin/pwa-stage start --root work/cloudflare-site
       - name: Verify stable pins and the sealed offline download
         run: |
+          package_version=$(sed -E 's/^([0-9]+)-([0-9]+)-/\1.\2./' <<< "$BOTZIN_VERSION")
+          for manifest in apps/game/package.json packages/sim/package.json; do
+            jq -e --arg expected "$package_version" '.version == $expected' "$manifest"
+          done
           cd work/cloudflare-site
           client=$(jq -er .client client/channels/stable.json)
           sim=$(jq -er .sim sim/channels/stable.json)

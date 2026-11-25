@@ -1,6 +1,6 @@
 [package]
 name = "botzin-dif"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Reader of Torque DIF v44 interior resources: render geometry, collision data, lightmaps and sub-objects (T-012)."
 edition.workspace = true
 publish.workspace = true

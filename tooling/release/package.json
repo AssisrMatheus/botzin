@@ -7,11 +7,12 @@
   "private": true,
   "scripts": {
     "lint": "rust-gate lint",
+    "preview:workspaces": "rust-gate cargo run --locked --quiet --package botzin-release -- preview-workspaces",
     "start": "rust-gate cargo run --locked --release --quiet --package botzin-release --",
     "test": "rust-gate test",
     "typecheck": "rust-gate typecheck",
     "version:workspaces": "rust-gate cargo run --locked --quiet --package botzin-release -- version-workspaces"
   },
   "type": "module",
-  "version": "0.1.0"
+  "version": "2026.11.25-0.16.1"
 }

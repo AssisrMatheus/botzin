@@ -3,4 +3,4 @@
 '@botzin/game': patch
 ---
 
-Prepare workspace version bumps in a release PR and retain immutable game assets across browser releases.
+Stamp changed packages and their consumers with the game’s UTC release date in a release PR and retain immutable game assets across browser releases.

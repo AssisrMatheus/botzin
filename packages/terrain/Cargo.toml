@@ -1,6 +1,6 @@
 [package]
 name = "botzin-terrain"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Torque TER v3 terrain data loader"
 edition.workspace = true
 publish.workspace = true

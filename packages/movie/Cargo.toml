@@ -1,6 +1,6 @@
 [package]
 name = "botzin-movie"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Scene-object rules: recorded actor paths of Botzin .mv files (Actor::advanceTime), the stock particle emitter and the fxSunLight flare"
 edition.workspace = true
 publish.workspace = true

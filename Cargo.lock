@@ -149,7 +149,7 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "botzin-asset-pack"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-dif",
  "botzin-log-rs",
@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-ballistics-ref"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-cite-check"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-log-rs",
  "thiserror",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-classic-menu"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-codec-rs"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "rmp-serde",
  "rmpv",
@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-content-import"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-dts-collision",
  "botzin-game-schema",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-damage-ref"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -233,14 +233,14 @@ dependencies = [
 
 [[package]]
 name = "botzin-determinism-spike"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "wasmtime",
 ]
 
 [[package]]
 name = "botzin-dif"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "thiserror",
  "wasm-bindgen-test",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-dif-to-gltf"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-dif",
  "serde_json",
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-doc-links"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "serde_json",
  "thiserror",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-dts-collision"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "libm",
  "thiserror",
@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-frame-compare"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-log-rs",
  "image",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-game-schema"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "jsonschema",
  "schemars",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-gft-convert"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-log-rs",
  "thiserror",
@@ -307,14 +307,14 @@ dependencies = [
 
 [[package]]
 name = "botzin-hello-wasm"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "wasm-bindgen-test",
 ]
 
 [[package]]
 name = "botzin-input-codec"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-log-rs"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "serde_json",
  "wasm-bindgen-test",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-log-wasm-demo"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-log-rs",
  "wasm-bindgen-test",
@@ -343,14 +343,14 @@ dependencies = [
 
 [[package]]
 name = "botzin-movie"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "wasm-bindgen-test",
 ]
 
 [[package]]
 name = "botzin-mutate"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "ctrlc",
  "nix",
@@ -362,21 +362,21 @@ dependencies = [
 
 [[package]]
 name = "botzin-one-module-spike"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "wasm-bindgen-test",
 ]
 
 [[package]]
 name = "botzin-openmase-local"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "botzin-portability-scan"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-log-rs",
  "serde_json",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-pwa-stage"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "serde_json",
  "sha2",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-relay"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-codec-rs",
  "futures-util",
@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-release"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-asset-pack",
  "botzin-sim",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-review-board"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-rollback-gate"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -443,14 +443,14 @@ dependencies = [
 
 [[package]]
 name = "botzin-rollback-snapshot-spike"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "wasm-bindgen-test",
 ]
 
 [[package]]
 name = "botzin-run-record"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "serde_json",
  "sha2",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "allocation-counter",
  "botzin-ballistics-ref",
@@ -482,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim-derive"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "allocation-counter",
  "botzin-codec-rs",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-snapshot"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-terrain"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "thiserror",
  "wasm-bindgen-test",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-trace-capture"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "sha2",
  "thiserror",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-validator"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",

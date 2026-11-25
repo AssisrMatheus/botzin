@@ -1,6 +1,6 @@
 [package]
 name = "botzin-cite-check"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Checks that every script: citation in docs/research resolves to a line containing its quoted token (T-035)."
 edition.workspace = true
 publish.workspace = true

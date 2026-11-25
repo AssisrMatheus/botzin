@@ -1,6 +1,6 @@
 [package]
 name = "botzin-portability-scan"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Scans package scripts, git hooks, lint-staged and tool sources for constructs that run on one operating system only (T-025)."
 edition.workspace = true
 publish.workspace = true

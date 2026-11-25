@@ -1,6 +1,6 @@
 [package]
 name = "botzin-gft-convert"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Converts Torque GOldFont .gft bitmap fonts to PNG sheets plus a metrics JSON, and measures strings with them (T-115)."
 edition.workspace = true
 publish.workspace = true

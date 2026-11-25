@@ -46,5 +46,4 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          pnpm exec changeset status --since="$BASE" --output="$RUNNER_TEMP/changesets.json"
-          jq -r '[.releases[] | select(.oldVersion != .newVersion) | "- \(.name)  \(.oldVersion) → \(.newVersion)"] | if length == 0 then "No package version changes." else .[] end' "$RUNNER_TEMP/changesets.json" >> "$GITHUB_STEP_SUMMARY"
+          pnpm --silent --filter @botzin/release run preview:workspaces --since "$BASE" >> "$GITHUB_STEP_SUMMARY"

@@ -503,7 +503,7 @@ Gates: `pnpm --filter @botzin/mutate lint|typecheck|test`. The logic and its tes
 
 ### release
 
-`pnpm --filter @botzin/release run version:workspaces` consumes pending Changesets, updates the pnpm package versions and changelogs, aligns Cargo members with their adjacent package manifests, and refreshes both lockfiles. A package bump records the UTC release identifier in `release.json`. Empty notes are consumed without changing that identifier.
+`pnpm --filter @botzin/release run version:workspaces` consumes pending Changesets, stamps affected workspaces with the UTC package version and updates their changelogs, aligns Cargo members with their adjacent package manifests, and refreshes both lockfiles. A package bump records the UTC release identifier in `release.json`. Empty notes are consumed without changing that identifier. `pnpm --filter @botzin/release run preview:workspaces` lists the affected packages. Use `pnpm --filter @botzin/release start preview-workspaces [--since <git ref>]` to list affected packages before the release PR assigns its timestamp.
 
 `pnpm --filter @botzin/release start <sim|client|channel|check|serve> [options]`
 

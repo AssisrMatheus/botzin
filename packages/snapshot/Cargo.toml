@@ -1,6 +1,6 @@
 [package]
 name = "botzin-snapshot"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Writer and reference reader of the render-snapshot byte layout (ADR 0011, schema v3), built native and to WebAssembly."
 edition.workspace = true
 publish.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "botzin-rollback-snapshot-spike"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Deterministic state workload for the rollback snapshot experiment."
 edition.workspace = true
 publish.workspace = true

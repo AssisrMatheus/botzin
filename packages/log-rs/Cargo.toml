@@ -1,6 +1,6 @@
 [package]
 name = "botzin-log-rs"
-version = "0.1.0"
+version = "2026.11.25-0.16.1"
 description = "Structured, coloured logging for Rust tools and the WebAssembly module (T-040); format spec in docs/architecture/logging.md."
 edition.workspace = true
 publish.workspace = true

@@ -753,11 +753,18 @@ fn run_in(cwd: &Path, args: &[String]) -> Result<String, String> {
     let (command, rest) = args
         .split_first()
         .ok_or("expected sim, client, channel, check or serve")?;
+    if command == "preview-workspaces" {
+        return match rest {
+            [] => workspaces::preview(cwd, None),
+            [flag, base] if flag == "--since" => workspaces::preview(cwd, Some(base)),
+            _ => Err("expected preview-workspaces [--since <git ref>]".into()),
+        };
+    }
     if command == "version-workspaces" && rest.is_empty() {
         return workspaces::version(cwd);
     }
     if matches!(command.as_str(), "--help" | "-h" | "help") {
-        return Ok("# release\n\nsim --version <dated> --clients <dated,dated,...> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <dated> --assets <dated> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nserve [--address 127.0.0.1:8765]\nversion-workspaces\n\nCDN commands accept --root <directory under work/>.\nPASS release help".into());
+        return Ok("# release\n\nsim --version <dated> --clients <dated,dated,...> --frame <n> --input <n> --map <id> --derived <directory> --wasm <file>\nclient --version <dated> --assets <dated> --frame <n> --input <n> --build <directory>\nchannel --kind <sim|client> --name <name> --version <version>\ncheck\nserve [--address 127.0.0.1:8765]\npreview-workspaces [--since <git ref>]\nversion-workspaces\n\nCDN commands accept --root <directory under work/>.\nPASS release help".into());
     }
     let mut options = BTreeMap::new();
     for pair in rest.chunks(2) {

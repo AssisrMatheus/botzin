@@ -1,4 +1,6 @@
 //! Consume Changesets for the pnpm workspace and keep paired Cargo packages at the same version.
+mod usage;
+
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Value, json};
 use std::fs;
@@ -125,32 +127,76 @@ fn dated_id(instant: Timestamp) -> String {
         .to_string()
 }
 
-/// Bumps pnpm packages, synchronizes Cargo members and both locks, then records the reviewed deployment ID.
+/// Encodes the same UTC second for Cargo and pnpm, whose version fields require `SemVer`.
+fn package_id(version: &str) -> String {
+    version.replacen('-', ".", 2)
+}
+
+/// Reads the Changesets plan and gives each affected package the package spelling of the release ID.
+fn plan(cwd: &Path, version: &str, since: Option<&str>) -> Result<Value, String> {
+    let report = report_path(cwd);
+    fs::create_dir_all(cwd.join("work")).map_err(|e| e.to_string())?;
+    let mut command = pnpm()?;
+    let _ = command
+        .args(["exec", "changeset", "status", "--output"])
+        .arg(&report);
+    if let Some(base) = since {
+        let _ = command.args(["--since", base]);
+    }
+    step(cwd, &mut command)?;
+    let mut plan: Value =
+        serde_json::from_slice(&super::read(&report)?).map_err(|e| e.to_string())?;
+    fs::remove_file(report).map_err(|e| e.to_string())?;
+    usage::stamp_plan(cwd, &mut plan, &package_id(version))?;
+    Ok(plan)
+}
+
+/// Per-process transfer file for the Changesets command and library.
+fn report_path(cwd: &Path) -> PathBuf {
+    cwd.join("work")
+        .join(format!("changeset-plan-{}.json", std::process::id()))
+}
+
+/// Reads the package entries from a prepared Changesets plan.
+fn releases(plan: &Value) -> Result<&Vec<Value>, String> {
+    plan.get("releases")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "missing releases".to_owned())
+}
+
+/// Prints the current versions of packages that would take the release PR's UTC stamp.
+pub(super) fn preview(cwd: &Path, since: Option<&str>) -> Result<String, String> {
+    let plan = plan(cwd, &dated_id(Timestamp::now()), since)?;
+    let mut lines = Vec::new();
+    for entry in releases(&plan)? {
+        if entry["type"] != "none" {
+            lines.push(format!(
+                "- {} ({})",
+                entry["name"].as_str().ok_or("missing package")?,
+                entry["oldVersion"].as_str().ok_or("missing version")?
+            ));
+        }
+    }
+    lines.sort();
+    if lines.is_empty() {
+        return Ok("No package version changes.".into());
+    }
+    Ok(format!(
+        "Packages receiving the release timestamp (current versions):\n{}",
+        lines.join("\n")
+    ))
+}
+
+/// Stamps pnpm packages, synchronizes Cargo members and both locks, then records the reviewed deployment ID.
 // spec: docs/specs/release/versions.md#workspace-package-versions
 pub(super) fn version(cwd: &Path) -> Result<String, String> {
     let pending = notes(cwd)?;
     if pending.is_empty() {
         return Ok("PASS release version-workspaces: no changesets".to_owned());
     }
-    let report = cwd
-        .join("work")
-        .join(format!("changeset-plan-{}.json", std::process::id()));
-    fs::create_dir_all(cwd.join("work")).map_err(|e| e.to_string())?;
-    step(
-        cwd,
-        pnpm()?
-            .args(["exec", "changeset", "status", "--output"])
-            .arg(&report),
-    )?;
-    let plan: Value = serde_json::from_slice(&super::read(&report)?).map_err(|e| e.to_string())?;
-    fs::remove_file(report).map_err(|e| e.to_string())?;
-    let has_bump = plan
-        .get("releases")
-        .and_then(Value::as_array)
-        .ok_or("missing Changesets release plan")?
-        .iter()
-        .any(|entry| entry.get("oldVersion") != entry.get("newVersion"));
     let version = dated_id(Timestamp::now());
+    let plan = plan(cwd, &version, None)?;
+    let has_bump = releases(&plan)?.iter().any(|entry| entry["type"] != "none");
     let marker = cwd.join("release.json");
     if has_bump && marker.exists() {
         let old: Value =
@@ -168,7 +214,15 @@ pub(super) fn version(cwd: &Path) -> Result<String, String> {
             ));
         }
     }
-    step(cwd, pnpm()?.args(["exec", "changeset", "version"]))?;
+    let report = report_path(cwd);
+    super::write_json(&report, &plan)?;
+    step(
+        cwd,
+        Command::new("node")
+            .arg(".changeset/apply.mjs")
+            .arg(&report),
+    )?;
+    fs::remove_file(report).map_err(|e| e.to_string())?;
     if pending.iter().any(|note| note.exists()) {
         return Err("Changesets did not consume all pending notes".into());
     }
@@ -201,6 +255,29 @@ mod tests {
         assert_eq!(aligned(source, "0.1.1"), Ok(Some(updated.clone())));
         assert_eq!(aligned(&updated, "0.1.1"), Ok(None));
         assert!(aligned(source, "invalid").is_err());
+    }
+
+    /// The package and CDN forms name the same second and sort consecutive dates and hours chronologically.
+    #[test]
+    fn package_dates_sort_in_release_order() -> Result<(), String> {
+        let mut earlier = semver::Version::new(0, 0, 0);
+        for date in [
+            "2026-2-9-9.2.1",
+            "2026-2-9-10.2.1",
+            "2026-2-10-0.0.0",
+            "2026-11-25-0.16.1",
+        ] {
+            let next = semver::Version::parse(&package_id(date)).map_err(|e| e.to_string())?;
+            if earlier >= next {
+                return Err(format!("{next} must follow {earlier}"));
+            }
+            earlier = next;
+        }
+        if earlier.to_string() == "2026.11.25-0.16.1" {
+            Ok(())
+        } else {
+            Err(format!("unexpected final stamp {earlier}"))
+        }
     }
 
     /// UTC and unpadded date and time survive a timezone boundary.
