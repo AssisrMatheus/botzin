@@ -94,6 +94,14 @@ colors, and a 30 fps recording (`swamp-l5/frames/screen.mkv` and `out/l5-particl
 The velocity fixture controls the route; instance counts depend on the velocity the client
 actually receives and the frame at which each list is sampled.
 
+**Normal movement input.** In the final original run (`swamp-l6`), holding forward for four
+seconds moved the player from Y −439.999 to −418.850. At release it was still wading, with
+feet at Z 40.0301 and forward velocity 5.44126 m/s. At 3.004 seconds the live lists held
+136 foam droplets and 58 foam particles. This sample precedes the later velocity fixture
+and jump. The matching original video frame is `work/classic-water-original/normal-walk.png`.
+The port's walking and jump-entry frame comparisons are `walking-comparison.png` and
+`jump-entry-comparison.png` in that directory. Camera framing and particle seeds differ.
+
 ## In the port
 
 - `apps/game/src/scenes/match/player-water.ts`: the rules above for every bot of the snapshot, presentation only. The splash decision uses the tick's
