@@ -205,24 +205,35 @@ async function cycle(
     await until(guest, selectedBot);
     await click(guest, 'Voltar');
     await Promise.all([click(host, 'NOVICE'), click(guest, 'AVANÇADO')]);
-    await Promise.all([
-      click(host, 'Global chat'),
-      click(guest, 'Chat global')
-    ]);
+    for (const page of pages) {
+      verify(
+        (await page.evaluate<boolean>(
+          "!document.querySelector('[data-global-chat]')"
+        )) === true,
+        'No floating global chat overlay sits over the Classic lobby'
+      );
+    }
     await exchangeChat(
       host,
       guest,
-      '[data-global-chat] input',
+      'input[aria-label=Chat]',
       'Global ' + roomName,
       true
     );
-    await Promise.all([
-      click(host, 'Global chat'),
-      click(guest, 'Chat global')
-    ]);
-    verify(true, 'Global lobby chat reached a different channel');
+    verify(
+      true,
+      'Global lobby chat reached a different channel via the lobby transcript'
+    );
     await click(guest, 'Voltar');
     await click(guest, 'INICIANTE');
+    await until(
+      guest,
+      `[...document.querySelectorAll('[role=log]')].some(log => log.textContent.includes(${JSON.stringify('Global ' + roomName)}))`
+    );
+    verify(
+      true,
+      'Retained global lobby chat history stayed visible after switching channels'
+    );
     await click(host, 'Create');
     await host.run([
       'find',

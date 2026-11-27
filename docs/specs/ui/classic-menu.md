@@ -45,8 +45,8 @@ In a shared sandbox, either player can open **Esc → Sandbox**. The controls us
 
 Sent global and room chat lines render inline Markdown ([ADR 0059](../../adr/0059-chat-markdown-parser.md)). Typing is
 unchanged: the field is plain text, with no toolbar and no preview, and the directory stores and returns exactly what
-was sent, within its 240-character bound. Only the transcript renders it. The channel lobby transcript, nicknames and
-match chat stay plain.
+was sent, within its 240-character bound. Only the transcript renders it. Global lobby chat renders in the channel
+lobby's bottom blue transcript (`ServerLobbyChatList`), while nicknames and match chat stay plain.
 
 | Typed                                                             | Shown                                                       |
 | ----------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -79,8 +79,7 @@ match chat stay plain.
 - `packages/ui/src/menu/` places DOM controls in source order.
 - `packages/ui/src/menu/chat-markup.ts` parses a sent chat line into its allowlisted inline pieces.
 - `packages/ui/src/menu/ChatMarkup.tsx` renders those pieces; `ChatTranscript.tsx` opts in with `markup`.
-- `apps/game/src/shell/classic-menu/GlobalChat.tsx` renders global chat with markup.
-- `apps/game/src/shell/classic-menu/` binds the control trees to Rust, guest discovery, the match and the score table.
+- `apps/game/src/shell/classic-menu/` binds the control trees to Rust, guest discovery, global and room chat, the match and the score table.
 - `apps/game/e2e/classic-menu.ts` exercises two localized sessions.
 - `apps/game/e2e/local-player-profile.ts` exercises saved identity, inventory and settings across tab lifetimes.
 - `apps/game/src/engine/player-graphics.ts` validates and applies the production settings allowlist.

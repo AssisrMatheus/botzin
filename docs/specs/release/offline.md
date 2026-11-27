@@ -150,7 +150,8 @@ captures look as before.
 Play solo opens a local match (`solo.ts`): the landing page's path with `?match`, the release's sim, the map
 (`world_1` when the release has it, else its first map) and the player's selected bot in both seats, and no `#`
 fragment, so no directory, signaling or relay is involved (`pages/_page-params.ts` `roomOf`). The maps are those whose
-sim files the release lists.
+sim files the release lists. Once downloaded, the solo match can launch and advance both when the browser is offline
+and when the browser is online but the chat directory is unreachable.
 
 ## Installing
 

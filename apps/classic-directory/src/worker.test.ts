@@ -81,8 +81,7 @@ const createStore = () => {
 };
 
 /** A fresh shard with a typed call helper. */
-const createShard = () => {
-  const store = createStore();
+const createShard = (store = createStore()) => {
   const directory = new ClassicDirectory({
     storage: { transaction: store.transaction }
   });
@@ -135,6 +134,23 @@ const listed = async (shard: ReturnType<typeof createShard>) => {
   const { value } = await shard.call({ channel: 1, op: 'list' });
   return (value as { id: string }[]).map((room) => room.id);
 };
+
+// spec: docs/specs/networking/classic-directory.md#global-lobby-chat
+test('a new player reads the last twenty global messages after the shard restarts', async () => {
+  const writer = createShard();
+  const lines = Array.from({ length: 21 }, (_, index) => ({
+    nickname: 'Ana',
+    text: String(index)
+  }));
+  for (const line of lines) {
+    expect((await writer.call({ ...line, op: 'globalSay' })).status).toBe(200);
+  }
+
+  const restarted = createShard(writer.store);
+  const history = await restarted.call({ op: 'globalMessages' });
+  expect(history.status).toBe(200);
+  expect(history.value).toMatchObject(lines.slice(1));
+});
 
 describe('the directory shard keeps dormant rooms cold and reserved', () => {
   beforeEach(() => setSystemTime(new Date(T0)));
