@@ -29,6 +29,12 @@ export type AuxiliaryOptions = {
   tab: () => number;
 };
 const channels = ['master', 'music', 'sim'] as const;
+/** The volume bars and the device preference each one sets. */
+const volumeBars: Partial<Record<string, (typeof channels)[number]>> = {
+  gvolume: 'sim',
+  ivolume: 'music',
+  mvolume: 'master'
+};
 const panels = ['videobtn', 'Audiobtn', 'Teclasbtn', 'Miscbtn'];
 const resolutions = [50, 75, 100];
 /** Matches original declarations without executing the embedded script. */
@@ -230,6 +236,11 @@ export function createAuxiliary(options: AuxiliaryOptions) {
     }
     return false;
   }
+  /** Sets a volume bar to the percentage clicked on it; the arrows keep stepping through the WASM menu. */
+  function setMeter(c: MenuControl, percent: number) {
+    const field = volumeBars[c.name];
+    if (field) writePreferences({ [field]: percent });
+  }
   /** Text and progress meters from live and staged preferences. */
   function text(c: MenuControl) {
     switch (c.name) {
@@ -375,6 +386,7 @@ export function createAuxiliary(options: AuxiliaryOptions) {
           ? panels.indexOf(c.name) === options.tab()
           : undefined,
     content,
+    setMeter,
     text
   };
 }

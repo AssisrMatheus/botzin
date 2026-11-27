@@ -29,6 +29,8 @@ export type MenuBindings = {
   readonly change: (name: string, value: string) => void;
   readonly checked: (control: MenuControl) => boolean;
   readonly content: (control: MenuControl) => JSX.Element;
+  /** Sets a meter that has a stored percentage (the volume bars) from a pointer position. */
+  readonly setMeter?: (control: MenuControl, percent: number) => void;
   readonly shown: (
     control: MenuControl,
     controls: readonly MenuControl[]
@@ -82,6 +84,20 @@ const arrowOf = (image: string) =>
       : image === 'options/inc'
         ? ('right' as const)
         : undefined;
+
+/** The volume bars are the only meters a click sets; the arrows beside them still step. */
+const volumeMeters = new Set(['gvolume', 'ivolume', 'mvolume']);
+
+/** The percentage under a pointer along a bar, 0 at its left edge and 100 at its right. */
+const percentAt = (event: PointerEvent, bar: HTMLElement) => {
+  const { left, width } = bar.getBoundingClientRect();
+  return width > 0
+    ? Math.max(
+        0,
+        Math.min(100, Math.round(((event.clientX - left) / width) * 100))
+      )
+    : 0;
+};
 
 /** A progress control needs a finite DOM value even when its binding has no number. */
 const progressValue = (text: string) => {
@@ -286,8 +302,8 @@ export function MenuControls(props: {
           )}
         </span>
       );
-    if (c.type === 'GuiProgressCtrl')
-      return (
+    if (c.type === 'GuiProgressCtrl') {
+      const gauge = (
         <Gauge
           aria-label={c.name || m.menu_setting()}
           class={menuPart({ part: 'meter' })}
@@ -300,6 +316,29 @@ export function MenuControls(props: {
           </GaugeTrack>
         </Gauge>
       );
+      const setMeter = props.bindings.setMeter;
+      if (!setMeter || !volumeMeters.has(c.name)) return gauge;
+      /** Clicking or dragging anywhere on the bar sets that percentage. */
+      const set = (event: PointerEvent) => {
+        setMeter(c, percentAt(event, event.currentTarget as HTMLElement));
+      };
+      return (
+        <div
+          class="pointer-events-auto size-full cursor-pointer touch-none"
+          data-menu-meter={c.name}
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            set(event);
+          }}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId))
+              set(event);
+          }}
+        >
+          {gauge}
+        </div>
+      );
+    }
     return props.bindings.content(c);
   };
   return <MenuLayer controls={shown()} renderControl={render} />;

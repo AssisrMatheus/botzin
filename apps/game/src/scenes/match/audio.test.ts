@@ -4,7 +4,7 @@ import type {
   RenderSnapshot
 } from '@botzin/snapshot/types';
 
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -12,6 +12,7 @@ import type { TickReport } from './sim/tick-driver.ts';
 
 import { createAudioContextSource } from '../../engine/audio-context.ts';
 import {
+  defaultPreferences,
   devicePreferences,
   writePreferences
 } from '../../engine/device-preferences.ts';
@@ -21,6 +22,16 @@ import { WORLD_1_WATER } from '../../render-kit/world/world-environment.ts';
 import { createMatchAudio, soundOf } from './audio.ts';
 import { DEFAULT_SHAPE_SOUNDS } from './audio/water-sounds.ts';
 import { CHANNEL_VOLUME, MASTER_VOLUME } from './data/audio-table.ts';
+
+/** The original's mix (`defaults.cs:51-53`): the sound tests below check its gains, not the 25% fresh-profile start. */
+const ORIGINAL_MIX = { master: 100, music: 60, sim: 100 };
+const startingPreferences = devicePreferences();
+beforeAll(() => {
+  writePreferences(ORIGINAL_MIX);
+});
+afterAll(() => {
+  writePreferences(startingPreferences);
+});
 
 /** The content pack the match reads its mission's sounds from (T-221). */
 const CONTENT: unknown = JSON.parse(
@@ -1174,5 +1185,43 @@ describe('the match on the engine audio (T-387)', () => {
     audio.playOneShot('ThunderCrash1Sound', 0, [10, 20, 0]);
     await Bun.sleep(5);
     expect(fake.started).toHaveLength(2);
+  });
+});
+
+// spec: docs/specs/game/engine/audio.md#player-volumes
+describe('fresh device volumes', () => {
+  test('start at 25% on every channel and scale the match gain from the original mix', () => {
+    const before = devicePreferences();
+    try {
+      writePreferences({
+        master: defaultPreferences.master,
+        music: defaultPreferences.music,
+        sim: defaultPreferences.sim
+      });
+      expect(defaultPreferences).toMatchObject({
+        master: 25,
+        music: 25,
+        sim: 25
+      });
+      const music = soundOf({
+        channel: 'music',
+        cite: 'test',
+        isLooping: false,
+        positional: false,
+        volume: 1
+      });
+      const sim = soundOf({
+        channel: 'sim',
+        cite: 'test',
+        isLooping: false,
+        positional: false,
+        volume: 1
+      });
+      // Master 0.25 times the channel's 25% of its own range (music 0.6 in the original, sim 1).
+      expect(music.volume).toBeCloseTo(0.25 * 0.6 * (25 / 60), 10);
+      expect(sim.volume).toBeCloseTo(0.25 * 1 * 0.25, 10);
+    } finally {
+      writePreferences(before);
+    }
   });
 });

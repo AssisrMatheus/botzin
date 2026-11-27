@@ -61,8 +61,8 @@ test('original controls update the device profile through WASM, expose keyboard 
   try {
     await aux.activate(control('', 'OptionVolumeChange(1, 0);'));
     flush();
-    expect(devicePreferences().music).toBe(50);
-    expect(aux.text(control('ivolume'))).toBe('50');
+    expect(devicePreferences().music).toBe(15);
+    expect(aux.text(control('ivolume'))).toBe('15');
     await aux.activate(control('', 'OptMiscSetMouse(0);'));
     expect(devicePreferences().sensitivity).toBe(90);
     await aux.activate(control('', 'OptionVideoChange($resolution, 1, 1);'));

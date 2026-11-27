@@ -1003,6 +1003,8 @@ export function MenuContainer(props: {
         );
       return null;
     },
+    /** Clicking a volume bar sets that percentage. */
+    setMeter: auxiliary.setMeter,
     /** Checks the selected tab and the original parent visibility. */
     shown: (c, tree) => controlShown(c, tree, optionsTab(), shopTab()),
     /** Resolves an edit buffer, preference or localized game value. */

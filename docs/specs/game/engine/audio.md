@@ -57,9 +57,10 @@ dispose as before.
 ## Player volumes
 
 The Master, Music and Sound Effects controls store percentages from 0 to 100 in the browser profile. A match takes
-those values when it creates its sound player. The defaults are 100, 60 and 100, respectively, matching the existing
-master and channel gains. Each cue multiplies its description volume by the master percentage and the percentage of
-its channel. Music uses the Music control. Ambient emitters, moving loops and simulation cues use Sound Effects.
+those values when it creates its sound player. A fresh profile starts every control at 25 (owner, 2026-11-27); saved
+values win. The match scales each device channel from the original mix (master 100, music 60, sound effects 100,
+`defaults.cs:51-53`), so a bar at its original value plays the original gain. Each cue multiplies its description volume
+by the master percentage and the percentage of its channel. Music uses the Music control. Ambient emitters, moving loops and simulation cues use Sound Effects.
 The music start delay, spatial attenuation and scene disposal still follow the sound and listener rules.
 
 Development reads sounds from the dev route. Production looks up sound paths in the client's pinned assets index,

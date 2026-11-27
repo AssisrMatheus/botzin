@@ -3,15 +3,16 @@ import {
   readPlayerValue,
   writePlayerValue
 } from '../classic-network/profile-storage.ts';
-/** Device preferences in percent. The defaults are base/client/defaults.cs and the browser's native resolution. */
+const DEFAULT_VOLUME = 25;
+/** Device preferences in percent. Volumes start at 25% (owner, 2026-11-27); the other defaults follow base/client/defaults.cs and the browser's native resolution. */
 export const defaultPreferences = {
   gamma: 50,
-  master: 100,
-  music: 60,
+  master: DEFAULT_VOLUME,
+  music: DEFAULT_VOLUME,
   muted: false,
   resolution: 100,
   sensitivity: 100,
-  sim: 100
+  sim: DEFAULT_VOLUME
 };
 
 /** One browser profile shared by the menu and its game devices. */

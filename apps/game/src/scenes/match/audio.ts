@@ -36,7 +36,6 @@ import {
   gameFileUrl
 } from '../../engine/assets/game-files.ts';
 import {
-  defaultPreferences,
   devicePreferences,
   watchPreferences
 } from '../../engine/device-preferences.ts';
@@ -144,7 +143,7 @@ export const soundOf = (
           master *
           (prefs.master / PERCENT) *
           (prefs[description.channel] /
-            defaultPreferences[description.channel]);
+            (CHANNEL_VOLUME[description.channel] * PERCENT));
   };
 
   return description.positional

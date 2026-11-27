@@ -39,10 +39,10 @@ describe('player preferences', () => {
     expect(readSavedPlayerSettings()).toBeUndefined();
     expect(readPlayerSettings()).toEqual({
       graphicsQuality: 'low',
-      masterVolume: 100,
-      musicVolume: 60,
+      masterVolume: 25,
+      musicVolume: 25,
       postProcessing: false,
-      sfxVolume: 100,
+      sfxVolume: 25,
       shadows: true
     });
   });

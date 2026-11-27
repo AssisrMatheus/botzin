@@ -13,12 +13,14 @@ export type PlayerSettings = Readonly<{
 
 const STORAGE_KEY = 'botzin.player-settings.v1';
 const MAX_VOLUME = 100;
+/** Fresh profiles start every volume at 25% (owner, 2026-11-27); saved values win. */
+const DEFAULT_VOLUME = 25;
 const DEFAULT_SETTINGS: PlayerSettings = {
   graphicsQuality: 'low',
-  masterVolume: MAX_VOLUME,
-  musicVolume: 60,
+  masterVolume: DEFAULT_VOLUME,
+  musicVolume: DEFAULT_VOLUME,
   postProcessing: false,
-  sfxVolume: MAX_VOLUME,
+  sfxVolume: DEFAULT_VOLUME,
   shadows: true
 };
 let sessionSettings: PlayerSettings | undefined;
