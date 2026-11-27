@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Trajectory preview](2026-11-27-trajectory-preview.md) covers the player HUD in released matches.
+
 [Classic loading meter](2026-11-27-loading-meter.md) covers the scene-loading indicator.
 
 [World-space player names](2026-11-27-player-name-sharpness.md) records the GPU comparison at native and fractional scales.

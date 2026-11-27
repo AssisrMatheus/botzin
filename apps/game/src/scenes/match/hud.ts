@@ -78,8 +78,8 @@ export type HudParts = Readonly<{
   createRadar: typeof createRadar;
   createWindArrow: typeof createWindArrow;
   createWorldLabels: typeof createWorldLabels;
-  /** The trajectory aid with its textures, or `undefined` when there is none (a production build, a missing image). */
-  loadAid: (spectating: boolean) => Promise<HudAid | undefined>;
+  /** The trajectory aid with its textures, or `undefined` when its dot texture is unavailable. */
+  loadAid: () => Promise<HudAid | undefined>;
   /** Loads the combat label fonts when this HUD draws combat feedback. */
   loadCombatFeedbackAtlas?: typeof loadCombatFeedbackAtlas;
   loadGuiFont: typeof loadGuiFont;
@@ -116,26 +116,24 @@ export type HudWire = Readonly<{
  * The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's
  * ceiling. Spectators also load these textures from the pinned release’s game files.
  */
-const loadAid = async (spectating: boolean) =>
-  import.meta.env.DEV || spectating
-    ? new TextureLoader()
-        .loadAsync(gameFileUrl('hud/reticle.png'))
-        .then(async (map) => {
-          // The end marker's texture (`spotbitmap`, T-172); the aid still draws its dots without it.
-          const spotMap = await new TextureLoader()
-            .loadAsync(gameFileUrl('hud/reticleSpot.png'))
-            .catch(() => undefined);
+const loadAid = async () =>
+  new TextureLoader()
+    .loadAsync(gameFileUrl('hud/reticle.png'))
+    .then(async (map) => {
+      // The end marker's texture (`spotbitmap`, T-172); the aid still draws its dots without it.
+      const spotMap = await new TextureLoader()
+        .loadAsync(gameFileUrl('hud/reticleSpot.png'))
+        .catch(() => undefined);
 
-          return createTrajectoryAid({ map, spotMap });
-        })
-        .catch((error: unknown) => {
-          log.warn('trajectory aid not loaded', {
-            message: error instanceof Error ? error.message : String(error)
-          });
+      return createTrajectoryAid({ map, spotMap });
+    })
+    .catch((error: unknown) => {
+      log.warn('trajectory aid not loaded', {
+        message: error instanceof Error ? error.message : String(error)
+      });
 
-          return undefined;
-        })
-    : undefined;
+      return undefined;
+    });
 
 /** The real parts. */
 const REAL_PARTS: HudParts = {
@@ -354,7 +352,7 @@ export const createHud = async (
     labels,
     /** Loads the aid and puts its mesh in the scene. */
     loadAid: async () => {
-      aid = await parts.loadAid(deps.spectatorView !== undefined);
+      aid = await parts.loadAid();
 
       if (aid !== undefined) {
         const loaded = aid;
