@@ -7,6 +7,7 @@ import { createMemo, createSignal, flush, onCleanup, Show } from 'solid-js';
 import type { OptionLeverControl, optionLeverGroups } from './option-levers.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { resetClassicVideoSettings } from '../../engine/player-graphics.ts';
 import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
 import {
   type BenchmarkResult,
@@ -186,13 +187,25 @@ export function ClassicOptions(props: {
           </Show>
         </HotkeysProvider>
         <Show when={props.tab === VIDEO_TAB}>
-          <div class="pointer-events-auto absolute top-569 left-223 h-19 w-186">
+          <div class="pointer-events-auto absolute top-569 left-223 grid h-19 w-378 grid-cols-2 gap-6">
             <Button
               class={menuPart({ part: 'button' })}
               disabled={benchmark().phase !== 'idle'}
               onClick={startBenchmark}
             >
               <FitLabel text={m.menu_benchmark_launch()} />
+            </Button>
+            <Button
+              class={menuPart({ part: 'button' })}
+              disabled={benchmark().phase !== 'idle'}
+              onClick={() => {
+                setRejectedTab(
+                  resetClassicVideoSettings() ? undefined : VIDEO_TAB
+                );
+                setRevision((previous) => previous + 1);
+              }}
+            >
+              <FitLabel text={m.menu_options_classic_settings()} />
             </Button>
           </div>
         </Show>

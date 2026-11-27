@@ -57,6 +57,14 @@ const allowed = new Set<string>(Object.values(playerGraphicsSections).flat());
 export const playerGraphicsSettings = SETTINGS.filter((setting) =>
   allowed.has(setting.id)
 );
+const videoIds = new Set<string>([
+  ...playerGraphicsSections.display,
+  ...playerGraphicsSections.environment,
+  ...playerGraphicsSections.effects
+]);
+export const playerVideoSettings = playerGraphicsSettings.filter(({ id }) =>
+  videoIds.has(id)
+);
 const storageKey = 'botzin.player.graphics.v1';
 type Values = Record<string, SettingValue>;
 
@@ -93,9 +101,9 @@ function read(): Values {
 let saved: undefined | Values;
 let live: PlayerGraphicsTarget | undefined;
 let activeLoop: Pick<Loop, 'isRunning' | 'start' | 'stop'> | undefined;
-/** Validates and commits the finished benchmark as one renderer and profile update. */
+/** Validates and commits the selected graphics settings as one renderer and profile update. */
 // spec: docs/specs/ui/classic-menu.md#graphics-benchmark
-export function applyBenchmarkGraphics(values: Readonly<Values>) {
+export function applyPlayerGraphicsSettings(values: Readonly<Values>) {
   const patch: Values = {};
   for (const [id, raw] of Object.entries(values)) {
     const value = checked(id, raw);
@@ -139,6 +147,18 @@ export function playerGraphicsValue(
     live?.get(setting.id) ??
     (saved ??= read())[setting.id] ??
     valueAtLevel(setting, baseline)
+  );
+}
+
+/** Restores the Video controls from the same Classic preset used by the renderer. */
+export function resetClassicVideoSettings() {
+  return applyPlayerGraphicsSettings(
+    Object.fromEntries(
+      playerVideoSettings.map((setting) => [
+        setting.id,
+        valueAtLevel(setting, 'classic')
+      ])
+    )
   );
 }
 

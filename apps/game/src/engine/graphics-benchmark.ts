@@ -8,10 +8,7 @@ import {
   valueAtLevel
 } from '@botzin/graphics-presets/settings';
 
-import {
-  playerGraphicsSections,
-  playerGraphicsSettings
-} from './player-graphics.ts';
+import { playerVideoSettings } from './player-graphics.ts';
 
 const TARGET_FPS = 70;
 const FRAME_JITTER = 0.01;
@@ -23,11 +20,6 @@ type Measure = (
 ) => Promise<null | number[]>;
 type Settings = Record<string, SettingValue>;
 
-const video = new Set<string>([
-  ...playerGraphicsSections.display,
-  ...playerGraphicsSections.environment,
-  ...playerGraphicsSections.effects
-]);
 // Resolve prerequisites before their consumers (temporal AO, realtime lighting, weather).
 const order = [
   'targetResolution',
@@ -38,9 +30,9 @@ const order = [
   'cloudsQuality',
   'volumetricsQuality'
 ];
-const controls = playerGraphicsSettings
-  .filter(({ id }) => video.has(id))
-  .sort((a, b) => priority(a.id) - priority(b.id));
+const controls = [...playerVideoSettings].sort(
+  (a, b) => priority(a.id) - priority(b.id)
+);
 
 /** Selects supported Video values on both maps and records fresh samples of the exact final profile. */
 export async function calibrateGraphics(

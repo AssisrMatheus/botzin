@@ -93,6 +93,7 @@ test('shows the benchmark launch button only in expanded Video, mounts an inert 
   let receivedSignal: AbortSignal | undefined;
   let reportProgress: ((map: string, trial: number) => void) | undefined;
   const [result, setResult] = createSignal<BenchmarkResult>();
+  let leverReads = 0;
   let returned = false;
 
   /** Captures the mounted iframe and abort signal for assertions. */
@@ -118,7 +119,10 @@ test('shows the benchmark launch button only in expanded Video, mounts an inert 
           }}
           layouts={layouts}
           tab={tab()}
-          readLevers={videoLevers}
+          readLevers={(selected) => {
+            leverReads += 1;
+            return videoLevers(selected);
+          }}
           writeLever={() => true}
           runBenchmark={runner}
         />
@@ -143,6 +147,10 @@ test('shows the benchmark launch button only in expanded Video, mounts an inert 
     await user.click(view.getByRole('button', { name: 'More settings' }));
     const launch = view.getByRole('button', { name: 'Run benchmark' });
     expect(launch).toBeInTheDocument();
+    const readsBeforeReset = leverReads;
+    await user.click(view.getByRole('button', { name: 'Classic settings' }));
+    expect(leverReads).toBeGreaterThan(readsBeforeReset);
+    expect(receivedFrame).toBeUndefined();
 
     // Hidden on non-Video tabs even while expanded.
     setTab(3);

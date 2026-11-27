@@ -1,10 +1,9 @@
 // spec: docs/specs/ui/classic-menu.md#graphics-benchmark
 import { calibrateGraphics } from '../../engine/graphics-benchmark.ts';
 import {
-  applyBenchmarkGraphics,
-  playerGraphicsSections,
-  playerGraphicsSettings,
+  applyPlayerGraphicsSettings,
   playerGraphicsValue,
+  playerVideoSettings,
   suspendPlayerRendering
 } from '../../engine/player-graphics.ts';
 
@@ -49,15 +48,10 @@ export async function runGraphicsBenchmark(
   let map: string | undefined;
   let trial = 0;
   try {
-    const video = new Set<string>([
-      ...playerGraphicsSections.display,
-      ...playerGraphicsSections.environment,
-      ...playerGraphicsSections.effects
-    ]);
     const initial = Object.fromEntries(
-      playerGraphicsSettings
-        .filter(({ id }) => video.has(id))
-        .map((setting) => [setting.id, playerGraphicsValue(setting)] as const)
+      playerVideoSettings.map(
+        (setting) => [setting.id, playerGraphicsValue(setting)] as const
+      )
     );
     const result = await calibrateGraphics(
       async (nextMap, settings, verification) => {
@@ -108,7 +102,7 @@ export async function runGraphicsBenchmark(
       initial
     );
     signal.throwIfAborted();
-    if (!applyBenchmarkGraphics(result.settings))
+    if (!applyPlayerGraphicsSettings(result.settings))
       throw new Error('The renderer rejected the benchmark settings');
     return result;
   } finally {

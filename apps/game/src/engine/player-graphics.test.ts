@@ -1,10 +1,13 @@
 // spec: docs/specs/ui/classic-menu.md#options-access
+import { valueAtLevel } from '@botzin/graphics-presets/settings';
 import { expect, test } from 'bun:test';
 
 import {
-  applyBenchmarkGraphics,
+  applyPlayerGraphicsSettings,
   attachPlayerGraphics,
   playerGraphicsSettings,
+  playerVideoSettings,
+  resetClassicVideoSettings,
   setPlayerGraphics
 } from './player-graphics.ts';
 
@@ -54,14 +57,44 @@ test('benchmark settings are validated together and applied once', () => {
   try {
     batches.length = 0;
     expect(
-      applyBenchmarkGraphics({ limitFps: false, viewDistance: 'ultra' })
+      applyPlayerGraphicsSettings({ limitFps: false, viewDistance: 'ultra' })
     ).toBe(false);
     expect(batches).toHaveLength(0);
-    expect(applyBenchmarkGraphics({ limitFps: false, targetFps: 70 })).toBe(
-      true
-    );
+    expect(
+      applyPlayerGraphicsSettings({ limitFps: false, targetFps: 70 })
+    ).toBe(true);
     expect(batches).toEqual([{ limitFps: false, targetFps: 70 }]);
   } finally {
     detach();
   }
+});
+
+test('Classic reset applies every Video default together and retains camera preferences on match entry', () => {
+  const batches: Record<string, unknown>[] = [];
+  const renderer = {
+    /** Uses profile values for reads. */
+    get: () => undefined,
+    /** Individual edits are outside this batch fixture. */
+    set: () => undefined,
+    /** Records the reset and the next scene attachment. */
+    setMany: (values: Record<string, unknown>) => batches.push({ ...values })
+  };
+  expect(setPlayerGraphics('cameraFov', 80)).toBe(true);
+  expect(setPlayerGraphics('targetFps', 70)).toBe(true);
+  const classic = Object.fromEntries(
+    playerVideoSettings.map((setting) => [
+      setting.id,
+      valueAtLevel(setting, 'classic')
+    ])
+  );
+  const detach = attachPlayerGraphics(renderer);
+  try {
+    batches.length = 0;
+    expect(resetClassicVideoSettings()).toBe(true);
+    expect(batches).toEqual([classic]);
+  } finally {
+    detach();
+  }
+  attachPlayerGraphics(renderer)();
+  expect(batches.at(-1)).toEqual({ ...classic, cameraFov: 80 });
 });
