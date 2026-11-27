@@ -23,9 +23,6 @@ const PLAYER: &str = "base/server/player.cs";
 const REPAIR_FUNCTION: &str = "activateRepairDrones";
 /// The script function that applies the shield drones to a hit.
 const SHIELD_FUNCTION: &str = "Armor::Damage";
-/// Why an `applyRepair` global no loaded script assigns is 0.
-const UNSET_GLOBAL_WHY: &str = "activateRepairDrones passes a global no loaded script assigns (game.cs:263 $Game::RepairDroneAmount); an unset TorqueScript variable is the empty string, which dAtof reads as 0";
-
 /// The `isItemEquipped("<class>")` anchors of one function, in script order.
 fn chain(cursor: Cursor<'_>) -> Vec<(String, Cursor<'_>)> {
     let mut found = Vec::new();
@@ -38,9 +35,18 @@ fn chain(cursor: Cursor<'_>) -> Vec<(String, Cursor<'_>)> {
     found
 }
 
-/// The amount `activateRepairDrones` passes to `applyRepair`: a literal, or a global read from its assignment in a
-/// loaded script, or 0 for a global none assigns.
-fn repair_amount(imp: &mut Importer<'_>, pointer: &str) -> Result<f32, ImportError> {
+/// The amount a repair drone restores each turn: the literal `activateRepairDrones` passes to `applyRepair`, or the
+/// assignment of the global it passes, or else the `%amount = N` its class's `isItemEquipped` branch sets
+/// (`script:base/server/game.cs:251-254`).
+///
+/// Owner decision, 2026-11-27: the shipped script passes `$Game::RepairDroneAmount`, which no loaded script assigns,
+/// so in the original every repair drone restores 0 (an unset variable reads as 0) and the `%amount` it computes is
+/// never read. The port fixes that bug and restores the computed amount (2 for `RepairDrone`, 4 for `RepairDroneG2`).
+fn repair_amount(
+    imp: &mut Importer<'_>,
+    pointer: &str,
+    test: Cursor<'_>,
+) -> Result<f32, ImportError> {
     let call = imp
         .function(GAME, REPAIR_FUNCTION)?
         .after(".applyRepair(")?;
@@ -58,8 +64,8 @@ fn repair_amount(imp: &mut Importer<'_>, pointer: &str) -> Result<f32, ImportErr
             return Ok(to_f32(found.value));
         }
     }
-    imp.record_constant(pointer, UNSET_GLOBAL_WHY);
-    Ok(0.0)
+    let found = imp.number(pointer, test.after("%amount = ")?)?;
+    Ok(to_f32(found.value))
 }
 
 /// The `%damage -= N` that follows the class's `isItemEquipped` test in `Armor::Damage`.
@@ -118,7 +124,7 @@ pub fn drones(imp: &mut Importer<'_>) -> Result<Vec<(String, DroneDef)>, ImportE
             .enumerate()
             .find(|(_, (name, _))| *name == class)
         {
-            let amount = repair_amount(imp, &format!("{base}/effect/amount"))?;
+            let amount = repair_amount(imp, &format!("{base}/effect/amount"), *test)?;
             (index, DroneEffect::Repair { amount }, GAME, test.line())
         } else if let Some(index) = shields.iter().position(|(name, _)| *name == class) {
             let test = shields

@@ -240,8 +240,8 @@ pub fn repair_bots(state: &mut MatchState, ctx: &mut Ctx<'_>) {
 /// `activateRepairDrones` (`script:base/server/game.cs:241`), the last step of `nextTurn` (`:239`): for every playing
 /// client whose loadout holds a repair drone (`isItemEquipped("RepairDrone")`, else `"RepairDroneG2"`, `:251`), each
 /// of its players that is not dead gets `applyRepair` of the drone's content amount (`:263`). The shipped script
-/// passes `$Game::RepairDroneAmount`, which no script assigns, so the imported amount is 0 and `applyRepair` adds
-/// nothing; the `%amount` of 2 or 4 the script computes (`:252`, `:254`) is never read.
+/// passes the unassigned `$Game::RepairDroneAmount` (0); by owner decision (2026-11-27) the content carries the
+/// `%amount` the script computes instead (2, 4, `:252`, `:254`), so a repair drone repairs as intended.
 pub fn activate_repair_drones(state: &mut MatchState, ctx: &Ctx<'_>) {
     let content = ctx.content;
 

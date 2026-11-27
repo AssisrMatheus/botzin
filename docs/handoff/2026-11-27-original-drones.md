@@ -18,7 +18,7 @@ Repair and shield drones now appear in matches. Each bot shows the drones its ow
 
 **Uncertain:**
 
-- **Repair drone:** the original's repair drone heals 0. The script passes the unassigned `$Game::RepairDroneAmount`. The port keeps this, and changing it needs the owner.
+- **Repair drone:** the original's repair drone heals 0 because the script passes the unassigned `$Game::RepairDroneAmount`. By owner decision the port now heals the computed 2 (G1) or 4 (G2) at the end of each turn.
 - **Labelled `HYPOTHESIS`:**
   - That `+0x720` is `mFadeVal`.
   - What the global `0x9bd360` does in the drone draw.

@@ -33322,7 +33322,7 @@
   "drones": {
     "RepairDrone": {
       "effect": {
-        "amount": 0,
+        "amount": 2,
         "kind": "repair"
       },
       "generation": 1,
@@ -33332,7 +33332,7 @@
     },
     "RepairDroneG2": {
       "effect": {
-        "amount": 0,
+        "amount": 4,
         "kind": "repair"
       },
       "generation": 2,

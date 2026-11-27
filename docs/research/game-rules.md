@@ -498,7 +498,7 @@ consumed when that shot ends (`script:base/server/weapon.cs:221 "%obj.Player.set
 A repair drone is meant to heal every drone-equipped bot at every `nextTurn`
 (`script:base/server/game.cs:239 "activateRepairDrones()"`), but the loop applies `$Game::RepairDroneAmount`, which no script ever
 sets (`script:base/server/game.cs:263 "%player.applyRepair($Game::RepairDroneAmount)"`), so the original drone repair
-heals nothing (`HYPOTHESIS`: the computed `%amount` of 2 or 4 was meant to be used; T-005 confirms). Match "Cataclysm" water
+heals nothing (`HYPOTHESIS`: the computed `%amount` of 2 or 4 was meant to be used; T-005 confirms). By owner decision (2026-11-27) the port heals that computed amount ([match rules](match-rules.md#repair-drones-row-61-fixed-by-owner-decision)). Match "Cataclysm" water
 rise exists but is off in every shipped mission (`script:base/server/game.cs:282 "if ($Game::Mission.useCataclism == 0.0)"`,
 `script:base/missionList.cs:41 "useCataclism = \"0\""` is the only value set); world 1 does not use it.
 

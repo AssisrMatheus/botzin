@@ -58,11 +58,12 @@ fn after_hit(sim: &mut Sim, id: u32, amount: f64) -> f32 {
 /// The rows (`registerItem("15", $ItemType::Drone, "RepairDrone", ..., "0", ..., "1")`, `"16"`, `"40"`, `"41"`): each
 /// drone has its id, generation and a payload of 0, takes no weapon key, and its effect is the one its script names:
 /// `ShieldDrone` 2 and `ShieldDroneG2` 4 (`script:base/server/player.cs:1258 "%damage -= 2.0"`, `:1264`), both repair
-/// drones the never-assigned `$Game::RepairDroneAmount`, 0 (`script:base/server/game.cs:263`).
+/// drones the `%amount` their branch computes, 2 and 4 (`script:base/server/game.cs:252`, `:254`; owner decision
+/// 2026-11-27, the shipped script passes the never-assigned `$Game::RepairDroneAmount` at `:263`).
 fn the_four_drones_are_imported_from_the_item_table_and_their_scripts() {
     let content = content();
     let expected = [
-        ("RepairDrone", 15, 1, 0, DroneEffect::Repair { amount: 0.0 }),
+        ("RepairDrone", 15, 1, 0, DroneEffect::Repair { amount: 2.0 }),
         (
             "ShieldDrone",
             16,
@@ -75,7 +76,7 @@ fn the_four_drones_are_imported_from_the_item_table_and_their_scripts() {
             40,
             2,
             1,
-            DroneEffect::Repair { amount: 0.0 },
+            DroneEffect::Repair { amount: 4.0 },
         ),
         (
             "ShieldDroneG2",
@@ -184,23 +185,34 @@ fn shield_drones_take_their_reduction_off_each_hit() {
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-/// `activateRepairDrones` (`script:base/server/game.cs:241-268`) runs at every `nextTurn` but passes
-/// `$Game::RepairDroneAmount`, which no script assigns, to `applyRepair`, which ignores an amount that is not above
-/// 0: an equipped repair drone repairs nothing, and the computed `%amount` (2, 4) is never read.
-fn shipped_repair_drones_repair_nothing() {
-    let mut sim = Sim::new(&[1, 2], [5, 6]);
-    let id = first_bot(&sim, 0);
+/// `activateRepairDrones` (`script:base/server/game.cs:241-268`) runs at every `nextTurn`. The original passes the
+/// unassigned `$Game::RepairDroneAmount` (0) to `applyRepair`; by owner decision (2026-11-27) the shipped content
+/// carries the `%amount` the script computes: 2 for `RepairDrone`, 4 for `RepairDroneG2`, the first of the chain
+/// winning when both are held, drained into `damage` at the bot's `repairRate`.
+fn shipped_repair_drones_repair_their_computed_amount() {
+    for (items, healed) in [
+        (&["SingleCannon", "RepairDrone"][..], 2.0),
+        (&["SingleCannon", "RepairDroneG2"][..], 4.0),
+        (&["SingleCannon", "RepairDrone", "RepairDroneG2"][..], 2.0),
+    ] {
+        let mut sim = Sim::new(&[1, 2], [5, 6]);
+        let id = first_bot(&sim, 0);
 
-    loadout(
-        &mut sim,
-        0,
-        &["SingleCannon", "RepairDrone", "RepairDroneG2"],
-    );
-    bot_mut(&mut sim.state, id).unwrap().damage = 50.0;
-    sim.act(|state, ctx| activate_repair_drones(state, ctx));
-    assert_eq!(bot(&sim.state, id).unwrap().repair_reserve, 0.0);
-    sim.act(repair_bots);
-    assert_eq!(bot(&sim.state, id).unwrap().damage, 50.0);
+        loadout(&mut sim, 0, items);
+        bot_mut(&mut sim.state, id).unwrap().damage = 50.0;
+        sim.act(|state, ctx| activate_repair_drones(state, ctx));
+        assert_eq!(
+            bot(&sim.state, id).unwrap().repair_reserve,
+            healed,
+            "{items:?}"
+        );
+        sim.act(repair_bots);
+        assert_eq!(
+            bot(&sim.state, id).unwrap().damage,
+            50.0 - healed,
+            "{items:?}"
+        );
+    }
 }
 
 #[test]
