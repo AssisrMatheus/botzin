@@ -12,6 +12,8 @@ import {
   isSameOriginUpgrade
 } from '@botzin/classic-directory/signaling';
 
+import { gamePage } from './game-page.ts';
+
 /** Optional static assets fetcher attached by Wrangler when serving the client bundle. */
 type AssetsBinding = {
   fetch(request: Request): Promise<Response>;
@@ -279,7 +281,7 @@ export default {
       return env.RELAY.get(env.RELAY.idFromName('classic')).fetch(request);
     }
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      return gamePage(request, env.ASSETS);
     }
     return new Response('Not found', { status: 404 });
   }

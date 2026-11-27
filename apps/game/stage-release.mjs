@@ -367,11 +367,10 @@ const headers = () =>
       '/client/channels/*',
       '/sim/channels/*',
       '/client/releases.json',
-      '/',
-      '/index.html',
       '/offline.json',
       '/sw.js'
     ].map((path) => `${path}\n  Cache-Control: no-cache`),
+    ...['/', '/index.html'].map((path) => `${path}\n  Cache-Control: no-store`),
     ''
   ].join('\n');
 

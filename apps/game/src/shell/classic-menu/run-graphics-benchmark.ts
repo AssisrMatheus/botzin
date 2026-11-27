@@ -6,6 +6,7 @@ import {
   playerVideoSettings,
   suspendPlayerRendering
 } from '../../engine/player-graphics.ts';
+import { gameLink } from '../../pages/_release-query.ts';
 
 /** Owns the isolated local match frame, the user's input lock and the single final preference write. */
 export async function runGraphicsBenchmark(
@@ -59,8 +60,9 @@ export async function runGraphicsBenchmark(
         const id = ++trial;
         onProgress(nextMap, id);
         if (nextMap !== map) {
-          const url = new URL(location.pathname, location.origin);
+          const url = gameLink(location.href);
           url.search = new URLSearchParams({
+            ...Object.fromEntries(url.searchParams),
             benchmarkScene: '1',
             map: nextMap,
             match: '',

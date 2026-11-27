@@ -155,3 +155,18 @@ describe('remembering the choice', () => {
     }).not.toThrow();
   });
 });
+
+test('public entry delegates latest selection to the locale and preserves explicit pins and room links', () => {
+  expect(redirect({ publicEntry: true })).toBe('/en');
+  expect(
+    redirect({
+      hash: '#r=a',
+      languages: ['pt'],
+      publicEntry: true,
+      search: '?match'
+    })
+  ).toBe('/br?match#r=a');
+  expect(
+    redirect({ publicEntry: true, search: '?version=2026-11-27-15.51.13' })
+  ).toBe('/en?version=2026-11-27-15.51.13');
+});

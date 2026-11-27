@@ -53,8 +53,14 @@ export const clientUrl = (
   version: string,
   search: string,
   hash: string
-) =>
-  `${clientBase.replace(/\/+$/u, '')}/${encodeURIComponent(version)}/${search}${hash}`;
+) => {
+  const query = new URLSearchParams(search);
+  if (query.has('version')) {
+    query.set('version', version);
+    return `?${query.toString()}${hash}`;
+  }
+  return `${clientBase.replace(/\/+$/u, '')}/${encodeURIComponent(version)}/${search}${hash}`;
+};
 
 /**
  * Decides the boot step from the page's versions, the record (if any), the published clients (undefined when they

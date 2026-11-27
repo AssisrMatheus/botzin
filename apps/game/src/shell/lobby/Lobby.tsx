@@ -32,6 +32,7 @@ import {
   type TeamSize
 } from '../../lobby-network/client.ts';
 import { lobbyMatchUrl, practiceUrl } from '../../pages/_lobby-launch.ts';
+import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { loadLobbyScene } from '../../scenes/registry.ts';
 import { lobbyNotice } from './notice.ts';
 import {
@@ -187,7 +188,8 @@ export function Lobby(props: {
         /** Navigates only for an assignment belonging to the active connection. */
         onLaunch: (launch) => {
           if (current === generation)
-            window.location.assign(
+            launchStandaloneMatch(
+              window,
               lobbyMatchUrl(
                 window.location.href,
                 props.catalog,
@@ -464,7 +466,8 @@ export function Lobby(props: {
               );
               const arena = allowed()[0];
               if (arena && bot)
-                window.location.assign(
+                launchStandaloneMatch(
+                  window,
                   practiceUrl(window.location.href, arena, bot, versions.sim)
                 );
             }}

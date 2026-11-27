@@ -5,6 +5,7 @@ import type { OfflineFile, OfflineManifest } from './offline-manifest.ts';
 
 /** The release's files by URL path, and its pages by the paths a navigation may ask for. */
 export type ReleaseIndex = {
+  readonly client: string;
   readonly files: ReadonlyMap<string, OfflineFile>;
   readonly manifestPath: string;
   readonly pages: ReadonlyMap<string, OfflineFile>;
@@ -13,11 +14,17 @@ export type ReleaseIndex = {
 /** How the worker answers one request. */
 // spec: docs/specs/release/offline.md#serving
 export type Route =
+  /** Read the live stable entry first, with the installed entry available offline. */
+  | {
+      readonly file: OfflineFile;
+      readonly kind: 'entry';
+      readonly offlineUrl?: string;
+    }
   /** A mutable file: the network first, the cached copy when it fails. */
   | { readonly file: OfflineFile; readonly kind: 'mutable' }
-  /** A page of the release: its cached copy, else the network. */
+  /** A release page: the cached copy, else the network. */
   | { readonly file: OfflineFile; readonly kind: 'page' }
-  /** An immutable file of the release: its cached copy, else the network, checked and cached. */
+  /** An immutable file of the release: the verified cached copy, else the network. */
   | { readonly file: OfflineFile; readonly kind: 'release' }
   /** The worker's own release manifest, for the page. */
   | { readonly kind: 'manifest' }
@@ -35,7 +42,7 @@ export const indexRelease = (
     const file = files.get(target);
     if (file !== undefined) pages.set(page, file);
   }
-  return { files, manifestPath, pages };
+  return { client: manifest.client, files, manifestPath, pages };
 };
 
 /** The part of a request a route reads. */
@@ -62,6 +69,20 @@ export const routeRequest = (
     return { kind: 'network' };
   if (url.pathname === index.manifestPath) return { kind: 'manifest' };
   if (request.mode === 'navigate') {
+    const entry = index.pages.get(url.pathname);
+    if (url.pathname === '/' && entry) return { file: entry, kind: 'entry' };
+    const locale = /^\/(br|en)$/u.exec(url.pathname)?.[1];
+    if (locale) {
+      const version = url.searchParams.get('version');
+      if (version !== null && version !== index.client)
+        return { kind: 'network' };
+      const file = index.pages.get(`/client/${index.client}/${locale}/`);
+      if (version === null && file) {
+        url.searchParams.set('version', index.client);
+        return { file, kind: 'entry', offlineUrl: url.href };
+      }
+      return file ? { file, kind: 'entry' } : { kind: 'network' };
+    }
     const file = index.pages.get(url.pathname) ?? index.files.get(url.pathname);
     return file === undefined ? { kind: 'network' } : { file, kind: 'page' };
   }

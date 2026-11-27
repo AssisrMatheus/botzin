@@ -7,7 +7,9 @@ if (list !== null) {
     for (const name of names) {
       const row = document.createElement('li');
       const link = document.createElement('a');
-      link.href = `${list.dataset.home ?? '../'}?demo=${name}`;
+      const target = new URL(list.dataset.home ?? '../', document.baseURI);
+      target.searchParams.set('demo', name);
+      link.href = target.href;
       link.textContent = name;
       row.append(link);
       list.append(row);

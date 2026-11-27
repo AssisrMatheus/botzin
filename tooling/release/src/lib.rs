@@ -626,6 +626,35 @@ fn serve(root: &Path, address: &str) -> Result<(), String> {
     }
     Ok(())
 }
+/// Current public client selected by the stable channel.
+#[cfg(not(target_arch = "wasm32"))]
+fn stable_client(root: &Path) -> Option<String> {
+    let channel = document(&root.join("client/channels/stable.json"), CHANNEL_SCHEMA).ok()?;
+    let version = string(&channel, "client").ok()?;
+    release_id(version).then(|| version.to_owned())
+}
+/// Adds the stable client's menu link to a public page while preserving the archived file.
+#[cfg(not(target_arch = "wasm32"))]
+fn public_page(root: &Path, version: &str, locale: &str) -> Result<Vec<u8>, String> {
+    let page = read_under(root, &format!("client/{version}/{locale}/index.html"))?;
+    let Some(stable) = stable_client(root).filter(|stable| stable != version) else {
+        return Ok(page);
+    };
+    let Ok(fragment) = read_under(
+        root,
+        &format!("client/{stable}/{locale}/migration/index.html"),
+    ) else {
+        return Ok(page);
+    };
+    let mut html = String::from_utf8(page).map_err(|e| e.to_string())?;
+    if let Some(end) = html.rfind("</body>") {
+        html.insert_str(
+            end,
+            std::str::from_utf8(&fragment).map_err(|e| e.to_string())?,
+        );
+    }
+    Ok(html.into_bytes())
+}
 /// Responds to one local HTTP request: GET, or HEAD (GET's headers, no body); any other method gets 404.
 #[cfg(not(target_arch = "wasm32"))]
 fn respond(root: &Path, stream: &mut std::net::TcpStream) -> Result<(), String> {
@@ -652,20 +681,39 @@ fn respond(root: &Path, stream: &mut std::net::TcpStream) -> Result<(), String> 
     let url = line.next().unwrap_or_default();
     // A reload keeps the query (`?scene=…`, `?room=…`); it never names a file, nor does a fragment.
     // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
-    let url = url.split(['?', '#']).next().unwrap_or_default();
+    let url = url.split('#').next().unwrap_or_default();
+    let (url, query) = url.split_once('?').unwrap_or((url, ""));
+    let mut localized = None;
     let mut path = url.trim_start_matches('/').to_owned();
     if path.is_empty() {
-        if let Ok(channel) = document(&root.join("client/channels/stable.json"), CHANNEL_SCHEMA)
-            && let Ok(version) = string(&channel, "client")
-            && release_id(version)
-        {
+        if let Some(version) = stable_client(root) {
             path = format!("client/{version}/index.html");
+        }
+    } else if matches!(path.as_str(), "br" | "en" | "br/" | "en/")
+        && matches!(method, "GET" | "HEAD")
+    {
+        let locale = path.trim_end_matches('/');
+        let version = query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("version="));
+        if let Some(version) = version.filter(|v| release_id(v)) {
+            localized = Some(public_page(root, version, locale));
+            path = format!("client/{version}/{locale}/index.html");
+        } else if version.is_none()
+            && let Some(version) = stable_client(root)
+        {
+            let suffix = if query.is_empty() {
+                String::new()
+            } else {
+                format!("&{query}")
+            };
+            return write!(stream, "HTTP/1.1 302 Found\r\nLocation: /{locale}?version={version}{suffix}\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|e| e.to_string());
         }
     } else if path.ends_with('/') {
         path.push_str("index.html");
     }
     let content = if matches!(method, "GET" | "HEAD") {
-        read_under(root, &path)
+        localized.unwrap_or_else(|| read_under(root, &path))
     } else {
         Err("method".into())
     };

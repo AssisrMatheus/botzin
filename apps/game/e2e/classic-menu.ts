@@ -473,7 +473,7 @@ async function cycle(
           pages.map((page) =>
             until(
               page,
-              "new URLSearchParams(location.search).get('relay')==='/classic-relay'"
+              "Object.keys(localStorage).filter(k=>k.startsWith('botzin.player.v1.') && k.endsWith('.room')).some(k=>JSON.parse(localStorage[k] || 'null')?.cached?.managedRelay === true) && !new URLSearchParams(location.search).has('relay')"
             )
           )
         );
@@ -484,7 +484,7 @@ async function cycle(
         const tick = await guest.evaluate<number>(confirmed);
         if (tick === undefined) throw new Error('Missing confirmed match tick');
         const roundId = await guest.evaluate<string>(
-          "new URLSearchParams(location.hash.slice(1)).get('r')"
+          "new URLSearchParams(location.search).get('match')"
         );
         await guest.run([
           'tab',
@@ -496,7 +496,7 @@ async function cycle(
         await until(guest, playing);
         await until(
           guest,
-          "new URLSearchParams(location.hash.slice(1)).get('r')===" +
+          "new URLSearchParams(location.search).get('match')===" +
             JSON.stringify(roundId)
         );
         verify(true, 'The new tab entered the existing match');
@@ -827,7 +827,14 @@ async function soloRound(root: string) {
       "document.querySelector('button[aria-label=Start]')?.disabled===false"
     );
     await click(host, 'Start');
-    verify(true, 'The lone host pressed Start');
+    await until(
+      host,
+      "/^[0-9a-f]{32}$/.test(new URLSearchParams(location.search).get('match')) && !location.hash && [...new URLSearchParams(location.search).keys()].every(k => k === 'version' || k === 'match')"
+    );
+    verify(
+      true,
+      'The solo round address contains only its match ID and release'
+    );
     const clock =
       "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)";
     await until(host, clock + '>0');

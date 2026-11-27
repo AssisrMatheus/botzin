@@ -48,6 +48,7 @@ import {
   normalizedGuestNickname,
   setGuestNickname
 } from '../../classic-network/player-profile.ts';
+import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { Game } from '../Game.tsx';
 import { createMotd, MotdContext } from '../motd.ts';
 import { createAuxiliary } from './auxiliary.tsx';
@@ -1109,7 +1110,7 @@ export function MenuContainer(props: {
                   botDef={() => profile(0).botDef}
                   href={navigation.href}
                   launch={(url) => {
-                    window.location.assign(url);
+                    launchStandaloneMatch(window, url);
                   }}
                 />
               </Show>

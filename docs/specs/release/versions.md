@@ -182,6 +182,7 @@ All three are small JSON files, validated at the boundary like any delivered JSO
 - **Channels are the only mutable files**: `<client base>/channels/<name>.json` names the client version a channel
   serves (`{ "client": "2026-11-17-22.6.0" }`), and `<sim base>/channels/<name>.json` names the sim version new matches use. They
   are fetched with `no-cache`.
+- Public game links use `/en?version=<client>` and `/br?version=<client>`. Omitting the query selects the stable client.
 - **Every client version has its own URL** (`<client base>/2026-11-17-22.6.0/`). The site's root serves the client the `stable`
   channel names. `<client base>/releases.json` lists every published client with its version, so a page can find a
   client a sim lists.
@@ -246,7 +247,7 @@ validation. A successful run prints the selected triple and `PASS stage-release 
   (`build-versions.ts` `DEFAULT_SIM`), since a released client never runs the `dev` sim.
 - **Root and headers.** `index.html` is the stable client's `/` page (its links are absolute), as `tooling/release
 serve` answers `/`. `_headers` gives every dated folder `public, max-age=31536000, immutable` and the channels,
-  `releases.json` and `/` `no-cache`, with no two rules matching one path.
+  `releases.json` `no-cache` and the root entry `no-store`, with no two rules matching one path.
 - **Retention.** `--previous` copies the previous site’s dated asset, sim and client folders. Publishing the new client
   enumerates the retained folders in `client/releases.json`. Existing client and sim IDs are refused before publishing
   the new builds (INV-RELEASE-003). A first release can omit `--previous`.

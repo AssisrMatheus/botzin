@@ -3,6 +3,8 @@ import { formatRoomFragment } from '@botzin/transport/room-url';
 import type { LobbyLaunch } from '../lobby-network/client.ts';
 import type { MenuCatalog } from '../shell/lobby/catalog.ts';
 
+import { gameLink } from './_release-query.ts';
+
 /** Creates the match link from the directory's agreed roster. Cosmetic display choices stay in the lobby. */
 // spec: docs/specs/networking/lobby.md#room-key-agreement
 export const lobbyMatchUrl = (
@@ -11,7 +13,7 @@ export const lobbyMatchUrl = (
   assignment: LobbyLaunch,
   sim: string
 ) => {
-  const url = new URL(href);
+  const url = gameLink(href);
   const seats = assignment.teamSize * 2;
   if (
     assignment.roster.length !== seats ||
@@ -36,7 +38,6 @@ export const lobbyMatchUrl = (
   if (!catalog.maps.some((map) => map.id === assignment.map)) {
     throw new Error('Unknown match map');
   }
-  url.search = '';
   url.searchParams.set('match', '');
   url.searchParams.set('sim', sim);
   url.searchParams.set('map', assignment.map);
@@ -58,9 +59,7 @@ export const practiceUrl = (
   bot: MenuCatalog['bots'][number],
   sim: string
 ) => {
-  const url = new URL(href);
-  url.hash = '';
-  url.search = '';
+  const url = gameLink(href);
   url.searchParams.set('match', '');
   url.searchParams.set('sim', sim);
   url.searchParams.set('map', map);

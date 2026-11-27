@@ -271,9 +271,23 @@ fn serve_ignores_the_query_and_answers_head() -> Result<(), String> {
         &f.root.join("client/2026-11-17-22.5.0/app.js"),
         b"export const v = 2;\n",
     )?;
+    write(
+        &f.root.join("client/2026-11-17-22.5.0/br/index.html"),
+        b"Portuguese",
+    )?;
     let address = free_address()?;
     let (root, listen) = (f.root.clone(), address.clone());
     let _server = std::thread::spawn(move || serve(&root, &listen));
+    expect(
+        &get(&address, "/br?version=2026-11-17-22.5.0")?,
+        &["HTTP/1.1 200 OK"],
+        "Portuguese",
+    )?;
+    expect(
+        &get(&address, "/en?lobby=abc")?,
+        &["HTTP/1.1 302 Found", "Location: /en?version="],
+        "\r\n\r\n",
+    )?;
     let immutable = "Cache-Control: public, max-age=31536000, immutable\r\n";
     for url in [
         "/client/2026-11-17-22.5.0/?scene=lobby",

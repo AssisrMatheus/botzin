@@ -15,6 +15,7 @@ const manifest = {
     },
     { mutable: ['/client/channels/stable.json'] }
   )),
+  client: 'c',
   navigation: {
     '/': '/client/c/index.html',
     '/client/c/en/': '/client/c/en/index.html'
@@ -28,12 +29,21 @@ const route = (url: string, mode = 'cors', method = 'GET', ranged = false) =>
 test('a navigation to a release page is the cached page, whatever its query', () => {
   expect(route('/', 'navigate')).toMatchObject({
     file: { url: '/client/c/index.html' },
-    kind: 'page'
+    kind: 'entry'
   });
   expect(route('/client/c/en/?match&map=world_1', 'navigate')).toMatchObject({
     file: { url: '/client/c/en/index.html' },
     kind: 'page'
   });
+  expect(route('/en?version=c', 'navigate')).toMatchObject({
+    file: { url: '/client/c/en/index.html' },
+    kind: 'entry'
+  });
+  expect(route('/en?lobby=x', 'navigate')).toMatchObject({
+    kind: 'entry',
+    offlineUrl: ORIGIN + '/en?lobby=x&version=c'
+  });
+  expect(route('/en?version=other', 'navigate')).toEqual({ kind: 'network' });
   expect(route('/client/other/en/', 'navigate')).toEqual({ kind: 'network' });
 });
 

@@ -356,7 +356,7 @@ test('lone room owner enables Start once ready, launches locally, and keeps mult
     const launched = new URL(launchedUrls[0] ?? '');
     expect(launched.hash).toBe('');
     expect(launched.searchParams.get('slot')).toBeNull();
-    expect(launched.searchParams.get('match')).toBe('');
+    expect(launched.searchParams.get('match')).toBe(rooms[0]?.launch ?? null);
     const roster = JSON.parse(
       launched.searchParams.get('roster') ?? 'null'
     ) as { botDef: string; team: number }[];

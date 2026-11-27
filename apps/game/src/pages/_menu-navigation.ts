@@ -1,7 +1,9 @@
 // spec: docs/specs/ui/classic-menu.md#match-return
 import { RoomLevel } from '@botzin/classic-menu/classic-menu-wasm';
 
+import { matchAddress } from './_match-navigation.ts';
 import { readPageParams } from './_page-params.ts';
+import { gameLink } from './_release-query.ts';
 
 /** Returns the landing page remembered by a menu-launched history entry. */
 export const classicLanding = (entry: unknown): string | undefined =>
@@ -20,6 +22,7 @@ export const menuNavigation = (page: Window) => {
     candidate.origin === page.location.origin
       ? candidate
       : new URL(page.location.href);
+  if (landing.searchParams.get('match')) landing.searchParams.delete('match');
   const id = landing.searchParams.get('lobby');
   const channel = Object.values(RoomLevel).find(
     (level) => String(level) === landing.searchParams.get('channel')
@@ -48,19 +51,22 @@ export const menuNavigation = (page: Window) => {
         target.searchParams.set('debug', '');
       target.searchParams.set(
         'preset',
-        landing.searchParams.get('preset') ?? 'modern'
+        import.meta.env.DEV || import.meta.env.MODE === 'debug'
+          ? (landing.searchParams.get('preset') ?? 'modern')
+          : 'modern'
       );
+      const address = matchAddress(target);
       page.history.replaceState(
         { classicLanding: landing.href },
         '',
-        target.href
+        address.href
       );
-      return readPageParams(target);
+      return { ...readPageParams(target), search: address.search };
     },
     // spec: docs/specs/ui/classic-menu.md#lobby-invites
     /** Builds an invite on this locale and release, omitting private match and browser settings. */
     shareLobby(roomId: string, roomChannel: number) {
-      const url = new URL(landing.pathname, landing.origin);
+      const url = gameLink(landing.href);
       const sim = landing.searchParams.get('sim');
       if (sim) url.searchParams.set('sim', sim);
       url.searchParams.set('lobby', roomId);

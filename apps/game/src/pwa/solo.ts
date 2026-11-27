@@ -1,3 +1,4 @@
+import { gameLink } from '../pages/_release-query.ts';
 // The offline solo match: a local match (no room fragment, so no directory, signaling or relay) on the release's own
 // sim, which the offline download holds. Pure.
 
@@ -20,9 +21,7 @@ const isSecondGeneration = (botDef: string) => botDef.startsWith('BotG2');
  */
 // spec: docs/specs/release/offline.md#solo-offline
 export const soloMatchUrl = (href: string, choice: SoloChoice) => {
-  const url = new URL(href);
-  url.hash = '';
-  url.search = '';
+  const url = gameLink(href);
   url.searchParams.set('match', '');
   url.searchParams.set('sim', choice.sim);
   url.searchParams.set('map', choice.map);

@@ -1,8 +1,10 @@
 {
   "assets": {
+    "binding": "ASSETS",
     "directory": "../../work/cloudflare-site",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "none"
+    "not_found_handling": "none",
+    "run_worker_first": ["/en", "/br", "/en/", "/br/"]
   },
   "compatibility_date": "2025-01-01",
   "compatibility_flags": ["web_socket_auto_reply_to_close"],

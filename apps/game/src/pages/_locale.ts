@@ -79,6 +79,8 @@ export type LocaleRedirectInput = {
   readonly hash: string;
   /** `navigator.languages`. */
   readonly languages: readonly string[];
+  /** The site entry uses the public language routes, which resolve the live stable channel. */
+  readonly publicEntry?: boolean;
   /** `location.search`, kept byte for byte. */
   readonly search: string;
   /** The stored choice (`LOCALE_STORAGE_KEY`), or null. */
@@ -94,13 +96,14 @@ export const localeRedirectUrl = ({
   base,
   hash,
   languages,
+  publicEntry,
   search,
   stored
 }: LocaleRedirectInput) => {
   const locale = localeOfTag(stored) ?? negotiateLocale(languages);
   const root = base.endsWith('/') ? base : `${base}/`;
 
-  return `${root}${LOCALE_SEGMENTS[locale]}/${search}${hash}`;
+  return `${root}${LOCALE_SEGMENTS[locale]}${publicEntry ? '' : '/'}${search}${hash}`;
 };
 
 /** `localStorage`, or undefined where touching it throws (sandboxed frames, storage blocked by the browser). */
@@ -137,11 +140,20 @@ export const rememberLocale = (
 };
 
 /** The locale's landing page, under the client's release base. */
-export const localeHomeUrl = () => {
+const archivedHomeUrl = () => {
   const base = import.meta.env.BASE_URL.replace(/\/?$/u, '/');
 
   return `${base}${LOCALE_SEGMENTS[getLocale()]}/`;
 };
 
+/** The public home URL for the current locale, keeping its client pin. */
+export const localeHomeUrl = () => {
+  const url = new URL(location.href);
+  const version = url.searchParams.get('version');
+  return version === null
+    ? archivedHomeUrl()
+    : `${url.pathname}?version=${encodeURIComponent(version)}`;
+};
+
 /** The recordings list for the currently selected language. */
-export const recordingsUrl = () => `${localeHomeUrl()}recordings/`;
+export const recordingsUrl = () => `${archivedHomeUrl()}recordings/`;

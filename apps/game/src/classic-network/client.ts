@@ -149,6 +149,7 @@ const matchUrlOf = async (
   const settings = state.settings;
   const mode = roomModeOf(state.mode);
   url.search = new URLSearchParams({
+    ...(url.searchParams.has('version') ? { version: versions.client } : {}),
     bots: String(settings.bots),
     difficulty:
       (
@@ -158,7 +159,7 @@ const matchUrlOf = async (
         >
       )[settings.channel] ?? 'novice',
     map: settings.map,
-    match: '',
+    match: state.launch,
     // Each guest plays under its room nickname: the sim names the client and its bots from it (`start_match_named`).
     // A nickname the sim would refuse leaves both players with the offline name rather than failing the match.
     roster: JSON.stringify(

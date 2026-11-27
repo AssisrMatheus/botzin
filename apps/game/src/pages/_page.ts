@@ -76,7 +76,7 @@ export const createPage = (page: PageWindow): EnginePage => ({
   },
   /** Leaves this page for another URL (a version reload). */
   replace: (url) => {
-    page.location.replace(url);
+    page.location.replace(new URL(url, page.location.href).href);
   },
   search: page.location.search,
   /** The credentials go in the address bar's fragment, which the browser never sends anywhere (INV-NET-003). */

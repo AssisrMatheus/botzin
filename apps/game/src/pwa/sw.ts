@@ -183,6 +183,23 @@ const answer = async (event: FetchEvent): Promise<Response> => {
     io.origin
   );
   switch (route.kind) {
+    case 'entry': {
+      try {
+        return await fetch(event.request, { cache: 'no-store' });
+      } catch {
+        if (route.offlineUrl) return Response.redirect(route.offlineUrl);
+        return (
+          (await cached(new URL(route.file.url, io.origin).href)) ??
+          Response.error()
+        );
+      }
+    }
+    case 'page': {
+      return (
+        (await cached(new URL(route.file.url, io.origin).href)) ??
+        fetch(event.request)
+      );
+    }
     case 'manifest': {
       return new Response(serializeOfflineManifest(manifest), {
         headers: {
@@ -210,12 +227,6 @@ const answer = async (event: FetchEvent): Promise<Response> => {
     }
     case 'network': {
       return fetch(event.request);
-    }
-    case 'page': {
-      return (
-        (await cached(new URL(route.file.url, io.origin).href)) ??
-        fetch(event.request)
-      );
     }
     case 'release': {
       const url = new URL(route.file.url, io.origin).href;

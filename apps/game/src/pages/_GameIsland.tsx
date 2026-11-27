@@ -1,5 +1,7 @@
 import { createSignal, onSettled, Show } from 'solid-js';
 
+import type { PageParams } from './_page-params.ts';
+
 import { m } from '../../__generated__/paraglide/messages.js';
 import { savedRoom } from '../classic-network/client.ts';
 import { acquirePlayerProfile } from '../classic-network/player-profile.ts';
@@ -13,12 +15,12 @@ import {
   loadCustomHotkeys,
   shortcutStore
 } from '../shell/shortcuts/bindings.ts';
+import { openMatchEntry } from './_match-navigation.ts';
 import {
   classicLanding,
   menuNavigation,
   type MenuNavigation
 } from './_menu-navigation.ts';
-import { type PageParams, readPageParams } from './_page-params.ts';
 
 /** Preserves direct match and debug URLs; a normal visit enters the original guest menu. */
 export function GameIsland() {
@@ -33,7 +35,7 @@ export function GameIsland() {
   const [error, setError] = createSignal('');
   let retryLoad: (() => void) | undefined;
   onSettled(() => {
-    const params = readPageParams(window.location);
+    const params = openMatchEntry(window);
     // A local profiling frame borrows the page's release without acquiring the player's seat.
     if (
       params.match?.room === null &&
@@ -71,17 +73,24 @@ export function GameIsland() {
         if (!mounted()) return;
         const admission = savedRoom();
         const pinned = admission?.client;
-        const path = window.location.pathname;
+        const url = new URL(window.location.href);
+        const path = url.pathname;
         if (
           typeof pinned === 'string' &&
           pinned !== 'dev' &&
           isVersion(pinned) &&
-          path.startsWith('/client/') &&
-          path.split('/')[2] !== pinned
+          (url.searchParams.has('version')
+            ? url.searchParams.get('version') !== pinned
+            : path.startsWith('/client/') && path.split('/')[2] !== pinned)
         ) {
-          window.location.replace(
-            path.replace(/^\/client\/[^/]+/u, '/client/' + pinned)
-          );
+          if (url.searchParams.has('version'))
+            url.searchParams.set('version', pinned);
+          else
+            url.pathname = path.replace(
+              /^\/client\/[^/]+/u,
+              '/client/' + pinned
+            );
+          window.location.replace(url.href);
           return;
         }
         loadDevicePreferences();
@@ -106,7 +115,8 @@ export function GameIsland() {
           hash: params.hash,
           /** Keeps the match on the client release selected by the boot check. */
           replace: (url) => {
-            if (mounted()) window.location.replace(url);
+            if (mounted())
+              window.location.replace(new URL(url, window.location.href).href);
           },
           search: params.search
         });

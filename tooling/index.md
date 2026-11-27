@@ -514,7 +514,7 @@ Gates: `pnpm --filter @botzin/mutate lint|typecheck|test`. The logic and its tes
 | `--root <directory>`  | `work/cdn`       | Local CDN directory under `work/`   |
 | `--address <address>` | `127.0.0.1:8765` | Loopback listen address for `serve` |
 
-Output is a `PASS release <command>` line on success or `FAIL release: <reason>` on error; exit 0 for success and 1 for failure. `serve` runs until stopped and serves immutable version folders with year-long cache headers and channels with `no-cache`. It answers GET and HEAD (other methods 404), ignores the query and fragment, serves the client the `stable` channel names at `/`, and answers a missing file with 404 and `no-cache`.
+Output is a `PASS release <command>` line on success or `FAIL release: <reason>` on error; exit 0 for success and 1 for failure. `serve` runs until stopped and serves immutable version folders with year-long cache headers and channels with `no-cache`. It answers GET and HEAD (other methods 404), resolves `/en` and `/br` to the stable client and `?version=<client>` to its dated locale page, serves the client the `stable` channel names at `/`, and answers a missing file with 404 and `no-cache`.
 
 Example: `pnpm --filter @botzin/release start check --root work/cdn`
 

@@ -172,13 +172,16 @@ async function teams(root: string, count: number) {
         until(page, "new URLSearchParams(location.search).has('match')")
       )
     );
-    const round = "new URLSearchParams(location.hash.slice(1)).get('r')";
+    const round = "new URLSearchParams(location.search).get('match')";
     const launches = await Promise.all(
       pages.map((page) =>
         page.evaluate<{ id: string; slot: number; teams: number[] }>(
-          '({id:' +
-            round +
-            ",slot:Number(new URLSearchParams(location.search).get('slot')),teams:JSON.parse(new URLSearchParams(location.search).get('roster')).map(p=>p.team)})"
+          `(() => {
+            const id = ${round};
+            const seat = Object.keys(localStorage).filter(key => key.startsWith('botzin.player.v1.') && key.endsWith('.room'))
+              .map(key => JSON.parse(localStorage[key] || 'null')).find(member => member?.launch === id)?.cached;
+            return {id, slot: seat?.slot, teams: seat?.players.map(player => player.team)};
+          })()`
         )
       )
     );
