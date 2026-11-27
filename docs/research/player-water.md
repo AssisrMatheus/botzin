@@ -32,6 +32,44 @@ stock**: velocity through the vtable `+0xe8`, `>= PlayerData+0xbf4` and `isMount
 (`bin:0x4afa60`); `dot >= PlayerData+0xbf8 / _DAT_00727960` (360); `castRay` against water (`FUN_005fbff0`, type `0x10`); `createSplash` `bin:0x4a8730`; `this+0x1d8 = 0`
 (`mBubbleEmitterTime`). **Closed by a second REA pass (2026-11-09):** `updateFroth` is `bin:0x4ac3b0` and equals stock (`this+0x1d8` += dt; while `< PlayerData+0xc04` the emitter `this+0x1d7` (`splashEmitter[2]`) emits `(int)(dt * 1000)` ms from `mLastPos` to the render position `bin:0x5fb6b0` with the velocity; `collidingWithWater` false sets `mLastWaterPos` (`this+0x23d`) from `mLastPos` (`+0x23a`); speed under `+0xc00` is 0; the two other emitters emit `(int)(+0xbfc * speed * dt)` ms to the contact point; `mLastWaterPos` = contact). `collidingWithWater` is `bin:0x4a8620` and equals stock (ray from the position plus `|objBox.max.z - min.z|` down to the position, type `0x10`, `RTDynamicCast` to `WaterBlock`, its `isWater(liquidType @ +0x50c)`, the hit point out). `createSplash` is `bin:0x4a8730` and equals stock (speed `>= +0xc0c` hard sound slot `+0x410`, `>= +0xc08` medium `+0x40c`, else easy `+0x408`; a `Splash` of `+0xbec`, `player.cc` line `0x1283`). No value or rule differs from what is ported, so no fix.
 
+### How the original draws the spray
+
+For live reads, the `this` subscripts above index 32-bit words. The player’s three emitter pointers occupy
+byte offsets `0x754`, `0x758`, and `0x75c`, followed by the bubble timer at `0x760`. The player datablock
+pointer is at `0x8e4`; the previous position and previous water contact are vectors at `0x8e8` and `0x8f4`.
+These addresses follow the loads and stores in `bin:0x4ac3b0`.
+
+The entry fan and walking droplets use different particles. `PlayerSplashParticle` has no texture field
+(`script:base/server/player.cs:428-444`). `PlayerFoamDropletsParticle` names `splash` (`:396-413`).
+In the original executable, `ParticleEmitter::renderObject` (`bin:0x509a40`) walks the live particle list
+at emitter byte offset `0x270`. Each record points to its particle datablock at `+0x34`. For a static
+texture the renderer loads the handle at datablock offset `0x190`, then binds texture zero when that handle
+is absent (`bin:0x509d3d` and the following texture bind). Both emitters draw velocity-oriented quads
+(`bin:0x507dc0`) with source-alpha additive blending. The walking droplets sample the original 16 × 16
+`splash.png`. Its converted WebP decodes to the same RGBA bytes.
+
+**Swamp memory capture, 2026-11-27.** Botzin v1.17 ran under GE-Proton10-34 in an offline local match.
+The console logged `LOADING MISSION: base/data/missions/swamp.mis`. The server player was at
+`0x448c970`, and the rendered player at `0x498f820`. Both player datablocks read 4, 67, 300,
+0.600000024 and 0.400000006 at byte offsets `0xbf4..0xc04`. Only the rendered player had three live emitter pointers.
+The table comes from direct process reads of named ParticleData objects, vtable `0x72f704`.
+Raw bytes are in `work/classic-water-original/swamp-l1/run/named-particle-memory.json`.
+
+| Particle      | Address in capture | Size keys (metres)           | Lifetime ± variance (ms) | First alpha | Texture handle |
+| ------------- | ------------------ | ---------------------------- | ------------------------ | ----------- | -------------- |
+| Foam droplets | `0x3e69e50`        | 0.796557, 0.296039, 0        | 576 ± 0                  | 1           | `0x4497d60`    |
+| Foam          | `0x3e69aa0`        | 0.195324, 0.396753, 1.596167 | 384 ± 96                 | 0.188976    | `0x4497d60`    |
+| Entry spray   | `0x3e794a0`        | 0.494415, 0.494415, 0.494415 | 576 ± 0                  | 1           | `0`            |
+| Entry mist    | `0x3fe6ec0`        | 0.494415, 0.494415, 0.796557 | 384 ± 96                 | 1           | `0x4497d60`    |
+| Bubbles       | `0x3fe7130`        | 0.094610, 0.296039, 0.296039 | 384 ± 96                 | 0.385827    | `0x4497d60`    |
+
+All five read RGB (0.692913, 0.787402, 1) and middle key time 0.498039. The local connection
+round-trips each datablock twice. `ParticleData::packData` (`bin:0x506d90`) and
+`unpackData` (`bin:0x507120`) encode colors in 7 bits, sizes in 14 and times in 8.
+`SimDataBlockEvent::process` (`bin:0x48b9f0`) serializes the received block back into the
+existing local object. This explains why copying the authored colors, sizes and gravity directly
+into the renderer produced different values.
+
 ## In the port
 
 - `apps/game/src/scenes/match/player-water.ts`: the rules above for every bot of the snapshot, presentation only. The splash decision uses the tick's

@@ -125,21 +125,16 @@ import {
   orientFromDirection
 } from './explosion-director.ts';
 import { createExplosionFlashes } from './explosion-flashes.ts';
-import { createPlayerWater } from './player-water.ts';
+import {
+  clientLifetime,
+  localClientParticle
+} from './local-client-particle.ts';
+import { createPlayerWater, PLAYER_WATER } from './player-water.ts';
 
 /** The weapon these effects are for; the owner scoped T-150 to SingleCannon. */
 export const EFFECT_WEAPON = 'SingleCannon';
 
-/**
- * A lifetime as the client holds it: the datablocks send `lifetimeMS >> 5` in 10 bits and the client restores `<< 5`, so
- * 250 ms reads back 224, 100 ms 96, 5000 ms 4992 and a variance of 300 ms 288.
- * Binary: `ParticleEmitterData` pack `bin:0x506e6c` / `0x506e7a` (`sar 5`, `[+0x48]` lifetime and `[+0x4c]` variance, 10 bits)
- * and unpack `bin:0x50719a` / `0x5071a9` (`shl 5`); `ParticleData` pack `bin:0x508f9d` / `0x508fad` (`shr 5`, `[+0x64]`,
- * `[+0x68]`) and unpack `bin:0x509849` / `0x509858` (`shl 5`). Memory read of the original's lists
- * (`work/t-172/cap/stops.json` E1): emitter lifetimes 224 / 96 / 4992, smoke particle lifetimes 1893 to 2464 (mean 2178 =
- * 2176 +- 288), fire 1703 to 2270 (1984 +- 288), sparks 215 to 795 (480 +- 320).
- */
-export const clientLifetime = (ms: number) => Math.floor(ms / 32) * 32;
+export { clientLifetime } from './local-client-particle.ts';
 
 /** `TickMs`: a simulation tick, in ms and in seconds. */
 
@@ -198,6 +193,12 @@ const PROJECTILE: ProjectileBlock['data'] =
 const SPLASH: SplashBlock['data'] = SPLASHES.WeaponSplash1.data;
 /** `Splash = PlayerSplash` of a bot (`player.cs:637`). */
 const PLAYER_SPLASH: SplashBlock['data'] = SPLASHES.PlayerSplash.data;
+
+/** The continuous player emitters and the emitters started by the player's splash datablock. */
+const PLAYER_WATER_EMITTERS: ReadonlySet<string> = new Set([
+  ...PLAYER_WATER.splashEmitters,
+  ...PLAYER_SPLASH.emitters
+]);
 
 /** The `activate` thread of a projectile shape ends at its duration, then `maintain` loops (`Projectile::advanceTime`). */
 const ACTIVATE = 'activate';
@@ -425,12 +426,16 @@ export const loadSingleCannonEffects = async ({
   for (const [order, name] of names.entries()) {
     const emitter = MATCH_EMITTERS[name];
     const particle = MATCH_PARTICLES[emitter.particles];
+    // The five player-water blocks as the original's local client holds them (`local-client-particle.ts`); other effects stay authored.
+    const particleData = PLAYER_WATER_EMITTERS.has(name)
+      ? localClientParticle(particle.data)
+      : particle.data;
     const period = Math.max(
       1,
       emitter.data.ejectionPeriodMs - emitter.data.periodVarianceMs
     );
     const particleLife =
-      particle.data.lifetimeMs + particle.data.lifetimeVarianceMs;
+      particleData.lifetimeMs + particleData.lifetimeVarianceMs;
     const emissionLife =
       emitter.data.lifetimeMs + emitter.data.lifetimeVarianceMs;
     const lifetime =
@@ -453,9 +458,9 @@ export const loadSingleCannonEffects = async ({
         ...emitter.data,
         lifetimeMs: clientLifetime(emitter.data.lifetimeMs),
         particle: {
-          ...particle.data,
-          lifetimeMs: clientLifetime(particle.data.lifetimeMs),
-          lifetimeVarianceMs: clientLifetime(particle.data.lifetimeVarianceMs)
+          ...particleData,
+          lifetimeMs: clientLifetime(particleData.lifetimeMs),
+          lifetimeVarianceMs: clientLifetime(particleData.lifetimeVarianceMs)
         }
       },
       slots: pool.slots
@@ -475,7 +480,7 @@ export const loadSingleCannonEffects = async ({
       oriented: emitter.orientParticles,
       // spec: docs/modern-rendering/emissives.md#weapons-projectiles-and-explosions-t-463
       overdraw: Math.sqrt(
-        clientLifetime(particle.data.lifetimeMs) /
+        clientLifetime(particleData.lifetimeMs) /
           Math.max(1, emitter.data.ejectionPeriodMs)
       ),
       renderOrder: 10 + order,
