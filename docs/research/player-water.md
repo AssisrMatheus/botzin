@@ -80,6 +80,20 @@ the 40.3313 surface again. The live bubble list peaked at 357. The entry frames 
 particles around the player (`work/classic-water-original/swamp-l2/frames/f047.png` and `f048.png`).
 An earlier port drew an additional solid white fan by starting the two unused splash emitter slots.
 
+A second live read found two Splash instances with vtable `0x7306d4`, at `0x47b2600` and
+`0x4358160`. Both had flags `0x100` and three null emitter slots. The player's splash datablock
+pointer was valid in a separate launch (`0x3dde800`, named `PlayerSplash`). The missing fan
+therefore follows the object's flag check. See `work/classic-water-original/swamp-l5/run/samples.jsonl`
+and `swamp-l3/run/resolved-splash.json` under the same capture directory.
+
+For the controlled wading reference, the capture script placed the player at (−76, −440, 40.4)
+and requested 5.55 m/s horizontal velocity on the server every 32 ms for three seconds. The
+first pass ended at (−76, −434.545, 40.0183). The live droplet records reached 0.796557 m
+with a 576 ms lifetime. The capture includes the client player samples, particle ages, sizes,
+colors, and a 30 fps recording (`swamp-l5/frames/screen.mkv` and `out/l5-particle-stats.json`).
+The velocity fixture controls the route; instance counts depend on the velocity the client
+actually receives and the frame at which each list is sampled.
+
 ## In the port
 
 - `apps/game/src/scenes/match/player-water.ts`: the rules above for every bot of the snapshot, presentation only. The splash decision uses the tick's

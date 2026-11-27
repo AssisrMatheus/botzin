@@ -1,0 +1,7 @@
+# Classic player water particles
+
+Classic wading uses the two continuous surface emitters from `DefaultShape`. After a dry frame, their first wet segment starts at the position retained by the original's `updateFroth`. Classic accumulates fractional browser milliseconds before advancing the player water clock. This preserves the original speed-dependent wake budget and the 400 ms bubble window across different refresh rates. On entry the original draws rings and bubbles. Its local splash object skips the two emitters that had produced an extra white fan in the port. [Original player water rules](../research/player-water.md#the-bots-water-rules-stock-player).
+
+The Swamp regression loads the mission water and the bot's bounding-box height from the content fixture. It exercises walking across the shoreline, an upward exit and a descending re-entry, checks both wake streams, and verifies that the entry fires once and the bubbles expire. The match debug readout exposes visible particle instance counts by emitter so the browser test can distinguish a player's wake from ambient Swamp particles.
+
+An independent check compared the five player particle datablocks with the original process on Swamp. All 165 numeric comparisons matched. The RTX 3070 browser check exercises walking, jumping and landing with the other bot on dry ground. [Original memory and frames](../research/player-water.md#how-the-original-draws-the-spray).

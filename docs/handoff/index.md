@@ -20,6 +20,8 @@ one before starting work.
 [Swamp tree placement](2026-11-27-swamp-tree-placement.md) records the original terrain clearance.
 [Player capture removal](2026-11-27-player-captures.md) covers the retired match and menu controls.
 
+[Classic water contact](2026-11-27-classic-water-contact.md) records the Swamp wake and jump-entry checks.
+
 [Classic loading meter](2026-11-27-loading-meter.md) covers the scene-loading indicator.
 
 [World-space player names](2026-11-27-player-name-sharpness.md) records the GPU comparison at native and fractional scales.
