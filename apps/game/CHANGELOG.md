@@ -1,5 +1,15 @@
 # @botzin/game
 
+## 2026.11.27-15.14.58
+
+### Minor Changes
+
+- 1bd0d29: Play the original soundtrack in Classic menus and lobby rooms, with sound feedback on buttons and volume adjustments.
+
+### Patch Changes
+
+- Publish main commit `1bd0d29ced2a9fab150269a3dab3c1a621e4d915`.
+
 ## 2026.11.27-14.57.11
 
 ### Patch Changes
