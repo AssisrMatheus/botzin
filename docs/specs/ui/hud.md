@@ -346,7 +346,11 @@ the `snapshots:parity` call; the entries whose element draws [digit glyphs](#dig
 
 ## Keyboard shortcuts
 
-The match attaches the TanStack keyboard profile when it starts. F1 opens the shortcut list and Escape release opens the menu. Both give their dialog exclusive keyboard ownership. The message field suspends match shortcuts while it is open. Closing an overlay restores the previous scope. Pressing a binding in the list starts the recorder. Enter commits a chord or sequence, Backspace clears it, and Escape cancels recording. Conflicting bindings leave the previous assignment in place. Labels and modifier hints follow the user's platform.
+The match attaches the TanStack keyboard profile when it starts. F1 opens the shortcut list and Escape release opens the menu. Both give their dialog exclusive keyboard ownership. The message field suspends match shortcuts while it is open. Closing an overlay restores the previous scope. Direct matches and room matches render the same centered six-control Escape strip from `base/client/ui/ingameDlg.gui:11–125`, including its localized artwork. Direct matches load Classic's GUI data on the first Escape. The exit questions use the Classic message box. Contacts and Options open their original layouts.
+
+F1 shows the 200 × 334 right-side panel from `base/client/ui/helpList.gui:13–110`. Its two columns show the current bindings in the original 18-row order. Edit keys opens the editable list, including port actions. Holding a modifier shows a compact HUD reference until release. This reference is a port addition. The original binds Ctrl with a digit directly to a gesture (`base/client/default.bind.cs:609–618`).
+
+Pressing a binding in the editor starts the recorder. Enter commits a chord or sequence, Backspace clears it, and Escape cancels recording. Conflicting bindings leave the previous assignment in place. Labels and modifier hints follow the user's platform.
 
 The list includes recording and playback shortcuts. Playback activates an exclusive scope that suspends the match menu.
 

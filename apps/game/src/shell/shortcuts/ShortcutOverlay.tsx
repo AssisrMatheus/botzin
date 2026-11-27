@@ -1,273 +1,196 @@
+// spec: docs/specs/ui/hud.md#keyboard-shortcuts
 // script:base/client/ui/helpList.gui:88-125 and default.bind.cs:629 (Escape release).
-import {
-  type AppHotkey,
-  formatForDisplay,
-  getHotkeyManager,
-  getKeyStateTracker,
-  HotkeyRecorder
-} from '@tanstack/hotkeys';
-import {
-  getHotkeyRegistrationViews,
-  isHotkeyHintVisible
-} from '@tanstack/hotkeys/adapter';
-import {
-  createSignal,
-  For,
-  onCleanup,
-  onSettled,
-  Show,
-  useContext
-} from 'solid-js';
+import { Button } from '@botzin/ui/button';
+import { MenuNotice } from '@botzin/ui/menu';
+import { getHotkeyManager } from '@tanstack/hotkeys';
+import { createSignal, onSettled, Show, useContext } from 'solid-js';
+
+import type { MenuData } from '../classic-menu/model.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { getLocale } from '../../../__generated__/paraglide/runtime.js';
+import {
+  type BenchmarkResult,
+  BenchmarkResultsOverlay
+} from '../classic-menu/GraphicsBenchmark.tsx';
 import { ClassicMatchContext } from '../classic-menu/match-context.ts';
-import { type CommandId } from './app-hotkeys.ts';
-import { shortcutStore, useHotkey } from './bindings.ts';
+import { loadMenu } from '../classic-menu/model.ts';
+import { useHotkey } from './bindings.ts';
+import { DirectMatchMenu } from './DirectMatchMenu.tsx';
 import { HotkeysProvider } from './HotkeysProvider.tsx';
+import { ShortcutEditor } from './ShortcutEditor.tsx';
+import { ShortcutHelp } from './ShortcutHelp.tsx';
+import { ShortcutHint } from './ShortcutHint.tsx';
 
-/** Subscribes to the declared list, including actions that have not registered yet. */
-const useAppHotkeyList = () => {
-  /** Reads effective bindings from the profile. */
-  const rows = () => shortcutStore.getList(getHotkeyRegistrationViews());
-  const [list, setList] = createSignal(rows());
-  const subscription = shortcutStore.store.subscribe(() => setList(rows()));
-  onCleanup(() => {
-    subscription.unsubscribe();
-  });
-  return list;
-};
-
-/** Localizes the action, including the number of an inventory slot or gesture. */
-const commandLabel = (action: AppHotkey) => {
-  const messages: Readonly<Record<string, unknown>> = m;
-  const message = messages[action.meta?.name ?? ''];
-  const number = /^(?:Digit|gesture)(\d)$/u.exec(action.id)?.[1];
-  const label =
-    typeof message === 'function' ? (message as () => string)() : action.id;
-  return number === undefined
-    ? label
-    : label + ' ' + (action.id === 'gesture0' ? '10' : number);
-};
-
-/** The effective shortcut's platform label, also used after an action is unbound. */
-const bindingLabel = (action: AppHotkey) =>
-  action.hotkey ? formatForDisplay(action.hotkey) : '—';
-
-/** Tracks modifier hints for commands with active registrations. */
-const useHotkeyHint = () => {
-  const [labels, setLabels] = createSignal('');
-  onSettled(() => {
-    const tracker = getKeyStateTracker();
-    /** Rebuilds the visible labels when a modifier or its keyboard scope changes. */
-    const update = () => {
-      const keys = tracker.getHeldKeys();
-      setLabels(
-        Object.values(shortcutStore.appHotkeys)
-          .filter((action) =>
-            isHotkeyHintVisible(action, keys, {}, shortcutStore)
-          )
-          .map((action) => bindingLabel(action) + ' ' + commandLabel(action))
-          .join(' · ')
-      );
-    };
-    const sub = tracker.store.subscribe(update);
-    const scopes = getHotkeyManager().scopes.subscribe(update);
-    return () => {
-      sub.unsubscribe();
-      scopes.unsubscribe();
-    };
-  });
-  return labels;
-};
-
-/** Records chords and sequences and checks both live and declared bindings. */
-const useHotkeyRecorder = (
-  id: () => CommandId,
-  reject: () => void,
-  finish: () => void
-) => {
-  const recorder = new HotkeyRecorder({
-    detectConflicts: {
-      /** Ignores the command being rebound. */
-      exclude: (entry) => entry.options.appHotkeyId === id()
-    },
-    idleTimeoutMs: 800,
-    maxSteps: Infinity,
-    onCancel: finish,
-    /** Backspace unassigns the edited binding. */
-    onClear: () => {
-      shortcutStore.setCustomHotkey(id(), null);
-      finish();
-    },
-    /** Commits a validated recording. */
-    onRecord: (binding, context) => {
-      shortcutStore.setCustomHotkey(id(), binding, context);
-      finish();
-    },
-    onReject: reject,
-    recordTab: true,
-    /** Rejects conflicts with every declared command. */
-    validate: (binding, context) =>
-      shortcutStore.findConflicts(id(), binding, context).length === 0
-  });
-  onCleanup(() => {
-    recorder.destroy();
-  });
-  return recorder;
-};
-
-/** Editable bindings shared by the match dialog and the classic keys panel. */
-export const ShortcutEditor = () => {
-  const list = useAppHotkeyList();
-  const [editing, setEditing] = createSignal<CommandId>('F1');
-  const [status, setStatus] = createSignal('');
-  const recorder = useHotkeyRecorder(
-    editing,
-    () => setStatus(m.port_shortcut_conflict()),
-    () => setStatus('')
-  );
-  return (
-    <>
-      <p role="status">{status()}</p>
-      <For each={list()} keyed={false}>
-        {(row) => {
-          /** Reads the effective command for this row. */
-          const command = () => row().appHotkey;
-          /** Reads the stable command id. */
-          const id = () => command().id;
-          return (
-            <div class="flex items-center justify-between gap-2">
-              <span>{commandLabel(command())}</span>
-              <button
-                type="button"
-                aria-label={commandLabel(command())}
-                onClick={() => {
-                  recorder.stop();
-                  setEditing(id());
-                  setStatus(m.port_shortcut_record());
-                  recorder.start();
-                }}
-              >
-                {bindingLabel(command())}
-              </button>
-              <Show when={row().isCustom}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    shortcutStore.resetCustomHotkey(id());
-                  }}
-                >
-                  {m.port_shortcut_reset()}
-                </button>
-              </Show>
-            </div>
-          );
-        }}
-      </For>
-    </>
-  );
-};
-
-/** Exclusive keyboard editor opened from F1 or the match menu. */
-const ShortcutDialog = (props: {
+/** Native modality isolates gameplay input. Its contents fit the same 800 × 600 frame as Classic. */
+function ShortcutDialog(props: {
   readonly close: () => void;
+  readonly data: MenuData | undefined;
+  readonly failed: boolean;
   readonly menu: boolean;
-}) => {
-  let dialog: HTMLDialogElement | undefined;
-  const [settings, setSettings] = createSignal(false);
+  readonly onResults: (result: BenchmarkResult) => void;
+  readonly scale: number;
+}) {
+  const [editing, setEditing] = createSignal(false);
+  let dialog!: HTMLDialogElement;
+  let childHandledEscape = false;
   onSettled(() => {
-    const manager = getHotkeyManager();
     if (document.pointerLockElement) document.exitPointerLock();
-    if (dialog?.showModal) dialog.showModal();
-    else dialog?.setAttribute('open', '');
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    const dismiss = props.close;
+    /** The inner message box consumes Escape on press; reserve its matching release. */
+    const capture = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (event.repeat || (props.menu && !props.data)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      childHandledEscape =
+        event.target instanceof Element &&
+        (Boolean(event.target.closest('.classic-notice')) ||
+          Boolean(dialog.querySelector('[data-editing]')));
+    };
+    dialog.addEventListener('keydown', capture, true);
+    const manager = getHotkeyManager();
+    const close = manager.register(
+      'Escape',
+      () => {
+        if (!childHandledEscape) dismiss();
+        childHandledEscape = false;
+      },
+      { eventType: 'keyup', scope: 'keyboard-dialog' }
+    );
+    const toggle = useHotkey(
+      'F1',
+      dismiss,
+      window,
+      'keydown',
+      'keyboard-dialog'
+    );
     const top = useHotkey(
       'sheetTop',
-      () => dialog?.scrollTo({ top: 0 }),
+      () => {
+        dialog.querySelector('[data-shortcut-scroll]')?.scrollTo({ top: 0 });
+      },
       document
     );
-    const close = manager.register('Escape', props.close, {
-      scope: 'keyboard-dialog'
-    });
-    const help = shortcutStore.appHotkeys.F1.hotkey;
-    const toggle = help
-      ? manager.register(help, props.close, { scope: 'keyboard-dialog' })
-      : undefined;
     return () => {
+      dialog.removeEventListener('keydown', capture, true);
       top();
       close.unregister();
-      toggle?.unregister();
+      toggle();
     };
   });
   return (
     <dialog
-      ref={(element) => {
-        dialog = element;
-      }}
+      ref={dialog}
+      aria-label={props.menu ? m.MsgGameHelpOptions() : m.MsgGameHelpTitle()}
+      aria-modal="true"
       onCancel={(event) => {
         event.preventDefault();
-        props.close();
       }}
-      aria-modal="true"
-      aria-label={m.MsgGameHelpOptions()}
-      class="pointer-events-auto absolute right-2 top-8 z-50 max-h-[85%] w-80 overflow-auto bg-slate-950 p-3 text-sm text-white"
+      style={{ zoom: 'calc(1 / var(--ui-scale, 1))' }}
+      class="pointer-events-auto fixed inset-0 m-auto h-dvh max-h-none w-dvw max-w-none overflow-hidden border-0 bg-transparent p-0 text-game-fg-default backdrop:bg-transparent"
     >
-      <header class="flex justify-between">
-        <strong>{m.MsgGameHelpOptions()}</strong>
-        <button
-          type="button"
-          onClick={() => {
-            props.close();
-          }}
+      <div
+        class="absolute top-1/2 left-1/2 h-600 w-800 origin-center"
+        style={{
+          transform: `translate(-50%, -50%) scale(${String(props.scale)})`
+        }}
+      >
+        <Show
+          when={props.menu}
+          fallback={
+            <Show
+              when={editing()}
+              fallback={
+                <div class="absolute right-0 top-39">
+                  <ShortcutHelp
+                    onClose={props.close}
+                    onEdit={() => setEditing(true)}
+                  />
+                </div>
+              }
+            >
+              <section
+                aria-label={m.port_shortcut_edit_keys()}
+                class="absolute right-0 top-39 grid w-360 max-h-515 grid-rows-[auto_minmax(0,1fr)] border border-game-frame-line bg-game-bg-backdrop-deep text-game-fg-inverse"
+              >
+                <header class="flex items-center justify-between border-b border-game-frame-line px-6 py-4 font-game-heading text-[13px] font-bold text-game-fg-chat">
+                  {m.port_shortcut_edit_keys()}
+                  <Button size="sm" onClick={() => setEditing(false)}>
+                    {m.menu_back()}
+                  </Button>
+                </header>
+                <div
+                  data-shortcut-scroll=""
+                  class="min-h-0 overflow-y-auto overscroll-contain p-5"
+                >
+                  <ShortcutEditor tone="hud" />
+                </div>
+              </section>
+            </Show>
+          }
         >
-          {m.port_resume()}
-        </button>
-      </header>
-      <Show when={props.menu && !settings()}>
-        <a
-          href="./"
-          onClick={(event) => {
-            if (!window.confirm(m.MsgEndMissionMsg())) event.preventDefault();
-          }}
-        >
-          {m.MsgEndMissionTitle()}
-        </a>
-        <a
-          href="./"
-          onClick={(event) => {
-            if (!window.confirm(m.MsgInGameQuitMsg())) event.preventDefault();
-          }}
-        >
-          {m.MsgInGameQuitTitle()}
-        </a>
-        <button
-          type="button"
-          onClick={() => {
-            window.alert(m.MsgInfoChargeMsg());
-          }}
-        >
-          {m.port_contacts()}
-        </button>
-        <button type="button" onClick={() => setSettings(true)}>
-          {m.MsgGameHelpOptions()}
-        </button>
-      </Show>
-      <Show when={!props.menu || settings()}>
-        <ShortcutEditor />
-      </Show>
+          <Show
+            when={props.data}
+            fallback={
+              <MenuNotice
+                label={
+                  props.failed ? m.menu_unavailable() : m.port_status_loading()
+                }
+                primary={m.menu_cancel()}
+                onAccept={props.close}
+                closeLabel={m.menu_close()}
+              />
+            }
+          >
+            {(data) => (
+              <DirectMatchMenu
+                data={data()}
+                close={props.close}
+                onResults={props.onResults}
+              />
+            )}
+          </Show>
+        </Show>
+      </div>
     </dialog>
   );
-};
+}
 
-/** Owns the in-match keyboard sheet and the release-triggered menu. */
-export const ShortcutOverlay = () => {
+/** Owns the in-match help and delegates room departures to the player's room session. */
+export const ShortcutOverlay = (props: { readonly scale: number }) => {
   const [panel, setPanel] = createSignal<'help' | 'menu' | null>(null);
-  const hint = useHotkeyHint();
+  const [data, setData] = createSignal<MenuData>();
+  const [failed, setFailed] = createSignal(false);
+  const [benchmark, setBenchmark] = createSignal<BenchmarkResult>();
   const owner = useContext(ClassicMatchContext);
+  let pending = false;
+  /** Direct URLs only need Classic's menu resources when the player opens Escape. */
+  const openMenu = async () => {
+    setPanel('menu');
+    if (pending || data()) return;
+    pending = true;
+    setFailed(false);
+    try {
+      setData(await loadMenu(getLocale()));
+    } catch {
+      setFailed(true);
+    } finally {
+      pending = false;
+    }
+  };
   onSettled(() => {
     const help = useHotkey('F1', () => setPanel('help'), window);
     const menu = useHotkey(
       'Escape',
-      owner?.escape ?? (() => setPanel('menu')),
+      owner?.escape ??
+        (() => {
+          void openMenu();
+        }),
       window,
       'keyup'
     );
@@ -278,12 +201,8 @@ export const ShortcutOverlay = () => {
   });
   return (
     <>
-      <Show when={hint()}>
-        {(label) => (
-          <kbd class="absolute right-2 top-2 bg-slate-950 px-2 text-white">
-            {label()}
-          </kbd>
-        )}
+      <Show when={!panel()}>
+        <ShortcutHint />
       </Show>
       <Show when={panel()}>
         {(mode) => (
@@ -291,6 +210,22 @@ export const ShortcutOverlay = () => {
             <ShortcutDialog
               close={() => setPanel(null)}
               menu={mode() === 'menu'}
+              data={data()}
+              onResults={setBenchmark}
+              failed={failed()}
+              scale={props.scale}
+            />
+          </HotkeysProvider>
+        )}
+      </Show>
+      <Show when={benchmark()}>
+        {(result) => (
+          <HotkeysProvider scope="benchmark-results" exclusive>
+            <BenchmarkResultsOverlay
+              result={result()}
+              onBack={() => {
+                setBenchmark(undefined);
+              }}
             />
           </HotkeysProvider>
         )}

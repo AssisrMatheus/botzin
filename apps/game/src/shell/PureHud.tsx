@@ -16,6 +16,8 @@ import type { GameStatus, MatchHud, NetHud } from './game-bus.ts';
 import type { LiveKey, LiveText } from './live-text.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
+import { getLocale } from '../../__generated__/paraglide/runtime.js';
+import { menuArtRoot } from './classic-menu/menu-assets.ts';
 import { clockText, powerText, TICK_DIGITS, writeDigits } from './live-text.ts';
 import { useHotkey } from './shortcuts/bindings.ts';
 
@@ -32,6 +34,7 @@ export type PureHudProps = {
   readonly laps: number;
   /** Writes the clock, power and tick text from the live values; absent, the panel shows the `match` values it was given. */
   readonly live?: LiveText | undefined;
+  readonly loading?: null | number;
   readonly match: MatchHud | null;
   readonly message: string;
   readonly net: NetHud | null;
@@ -425,10 +428,25 @@ export const PureHud = (props: PureHudProps) => {
       <Show when={overlay()}>
         {(shown) => (
           <div class="overlay" data-testid="hud-overlay" role={shown().role}>
-            <p>
-              {props.status === 'error'
-                ? `${shown().text()} ${props.message}`
-                : shown().text()}
+            <p
+              class="match-status"
+              data-loading={shown().role === 'status' ? '' : undefined}
+              style={{
+                'background-image': `url("${menuArtRoot(getLocale())}/common/popup/${shown().role === 'status' ? 'bg_loading' : 'bg_singlebutton'}.png")`
+              }}
+            >
+              <span>
+                {props.status === 'error'
+                  ? `${shown().text()} ${props.message}`
+                  : shown().text()}
+              </span>
+              <Show when={props.status === 'loading' && props.loading != null}>
+                <progress
+                  max={1}
+                  value={props.loading ?? 0}
+                  aria-label={m.port_status_loading()}
+                />
+              </Show>
             </p>
           </div>
         )}

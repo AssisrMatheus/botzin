@@ -174,7 +174,7 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
                     customHotkeys={loadCustomHotkeys()}
                     onCustomHotkeysChange={saveCustomHotkeys}
                   >
-                    <ShortcutOverlay />
+                    <ShortcutOverlay scale={box()?.scale ?? 1} />
                     <Show when={inMatch()}>
                       <ChatContainer bus={bus} />
                     </Show>

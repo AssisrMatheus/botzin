@@ -50,7 +50,8 @@ export const useHotkey = (
   id: CommandId,
   callback: HotkeyCallback,
   target: Target,
-  eventType: 'keydown' | 'keyup' = 'keydown'
+  eventType: 'keydown' | 'keyup' = 'keydown',
+  scope?: string
 ) => {
   const manager = getHotkeyManager();
   let previous: unknown;
@@ -74,7 +75,7 @@ export const useHotkey = (
               appHotkeyId: id,
               eventType,
               ignoreInputs: true,
-              scope: action.scope ?? 'global',
+              scope: scope ?? action.scope ?? 'global',
               target
             }
           ).unregister;

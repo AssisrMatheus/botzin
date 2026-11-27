@@ -86,6 +86,8 @@ mount in the composition root `Game.tsx`, never at module level, so two shells n
 | Solid    | `createBusSignal(bus, selector)` (`bus-signals.ts`): one signal per selected value, fed by one bus subscription that ends with its owner. This is the only way state reaches components. `onBusEvent(bus, type, listener)` listens to one event type for the owner's life. No `window` global.                                                                                                                            |
 | Renderer | `renderer-binding.ts` subscribes to the bus and calls a small `RendererPort` (`setLabelsVisible`, `setPaused`, `reset`). It imports no three.js.                                                                                                                                                                                                                                                                          |
 
+Loading uses the centered 400 × 100 frame from `base/client/ui/loadingGui.gui:10–44`. Its progress bar follows the blocking asset lane when the total byte count is available. Startup errors and WebGPU support notices keep their localized explanations inside the Classic message frame.
+
 Per-frame values never cross the bus. Only UI-boundary state does (status, backend, viewport, settings, the match's
 drawn values). The per-tick values (`bus.live`: the clock, the charge, the active bot's aim, the tick and the sim time;
 `subscribeLive`, T-331) serve the debug panel, and a match HUD container reads them once at mount; no match HUD element
@@ -539,7 +541,6 @@ were; it does not switch scene grading on, so how a graded frame interacts with 
 ## Open
 
 - Localisation of status copy (English only today).
-- Asset loading progress (the `loading` status has no byte progress yet).
 - Adaptive resolution and a debug panel.
 - Snapshot v3 needs the damage level (or remaining health) per bot; until then the HUD reads the health export (mail to T-058's owner in `docs/mail/T-058.md`).
 - Static shapes of the mission (bridges, platforms, trees) are neither drawn nor collided.

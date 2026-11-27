@@ -28,6 +28,7 @@ export const Hud = (props: {
   const backend = createBusSignal(bus, (state) => state.backend);
   const labels = createBusSignal(bus, (state) => state.settings.labels);
   const match = createBusSignalWhere(bus, (state) => state.match, panelSame);
+  const loading = createBusSignal(bus, (state) => state.loading);
   const message = createBusSignal(bus, (state) => state.message);
   const net = createBusSignal(bus, (state) => state.net);
   const notice = createBusSignal(bus, (state) => state.notice);
@@ -55,6 +56,7 @@ export const Hud = (props: {
         labels={labels()}
         laps={laps()}
         live={live}
+        loading={loading()}
         match={match()}
         message={message()}
         net={net()}

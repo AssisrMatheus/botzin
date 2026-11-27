@@ -68,6 +68,11 @@ test('recording in the sheet rejects a conflicting binding and saves a new chord
   const detach = controls.attach(window);
   try {
     press('F1', 'F1');
+    expect(
+      view.container.querySelector('[data-testid=shortcut-help]')
+    ).toBeTruthy();
+    view.getByRole('button', { name: 'Edit keys' }).click();
+    flush();
     const change = view.container.querySelector<HTMLButtonElement>(
       'button[aria-label="Next Bot"]'
     );
@@ -117,6 +122,8 @@ test('the sheet edits demo bindings and exclusive playback keeps Escape out of t
 
     press('F1', 'F1');
     press('F1', 'F1', 'keyup');
+    view.getByRole('button', { name: 'Edit keys' }).click();
+    flush();
     expect(
       view.container.querySelector('button[aria-label="Start recording"]')
     ).toBeTruthy();

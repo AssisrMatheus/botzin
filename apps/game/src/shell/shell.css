@@ -108,6 +108,63 @@ body {
   pointer-events: auto;
 }
 
+/* loadingGui.gui:10-44. The blocking asset lane supplies progress once its byte total is known. */
+.match-status {
+  box-sizing: border-box;
+  position: relative;
+  width: calc(0.5 * var(--box));
+  aspect-ratio: 400 / 178;
+  margin: 0;
+  background-size: 100% 100%;
+  background-color: #b4b6c0;
+  color: #101418;
+  font:
+    bold calc(0.02 * var(--box)) / 1.2 Tahoma,
+    sans-serif;
+}
+
+.match-status[data-loading] {
+  aspect-ratio: 4 / 1;
+}
+
+.match-status span {
+  position: absolute;
+  inset: 14% 7% 22% 2%;
+  align-content: center;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.match-status[data-loading] span {
+  inset: 2% 6% 77% 9%;
+  text-align: left;
+}
+
+.match-status progress {
+  position: absolute;
+  left: 2.5%;
+  top: 32%;
+  width: 89.75%;
+  height: 27%;
+  accent-color: var(--game-color-display-face-bright, #138ada);
+}
+
+.hud > .notice {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(var(--box-top) + 0.08 * var(--box));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(90%, calc(0.7 * var(--box)));
+  margin: 0;
+  padding: var(--unit) calc(1.5 * var(--unit));
+  border: thin solid #a5a9b3;
+  background: rgb(0 0 0 / 80%);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
 /* The match panel sits opposite the shell panel, so the two never overlap. */
 .panel.match {
   left: auto;

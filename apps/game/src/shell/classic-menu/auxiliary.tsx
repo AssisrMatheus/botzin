@@ -17,7 +17,7 @@ import {
   writePreferences
 } from '../../engine/device-preferences.ts';
 import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
-import { ShortcutEditor } from '../shortcuts/ShortcutOverlay.tsx';
+import { ShortcutEditor } from '../shortcuts/ShortcutEditor.tsx';
 import { buddyClient } from './buddy-client.ts';
 
 /** The container owns navigation, guest name, edit fields, and the selected Rust options tab. */
