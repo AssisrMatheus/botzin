@@ -1,0 +1,5 @@
+# End-of-match scoreboard
+
+The Classic results dialog now reuses the player-list frame and translucent HUD fill. Its placement and scrolling come from the original GUI declaration. The DeathMatch columns follow the server script’s absolute tab stops. The comparison used the shipped GUI, image and scripts. [Match return](../specs/ui/classic-menu.md#match-return)
+
+The Portuguese v1.17 client rendered the original dialog at 800 × 600 under GE-Proton10-34 on Brave River. The capture fixture sets two initial clients with one team empty, invokes the shipped end-state check (the log reports stage 2), then supplies Adow and zero scores to the shipped server score-answer handler. The original frame, fixture and run provenance are under `work/original-scoreboard-proton/`. The port frame is `work/original-scoreboard-capture/results-br.png`. The offline client has no live MASE result source. In normal solo play, the original instead sends a centre print when the last bot dies (`base/server/game.cs:1300–1311`). The port keeps its existing solo results flow. A headed RTX 3070 run checked the Portuguese dialog’s dimensions and column placement and returned to the same room.

@@ -65,3 +65,5 @@ Latest: [Room heartbeat expiry](2026-11-27-room-heartbeats.md). Previously: [Pub
 [Offline PWA](2026-11-24-offline-pwa.md) records the installable offline release, `tooling/pwa-stage` and the solo-offline check.
 
 [Modern water on Metal](2026-11-27-metal-water.md) covers the missing deep-water triangles.
+
+[End-of-match scoreboard](2026-11-27-scoreboard.md) records the original results layout.

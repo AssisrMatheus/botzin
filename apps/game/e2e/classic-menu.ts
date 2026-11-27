@@ -46,6 +46,30 @@ async function checkInventoryLayout(browser: Browser) {
   })()`
   );
 }
+/** Checks the published results against endGameDlg.gui and the server text tab stops in both locales. */
+async function checkResultsLayout(page: Browser) {
+  verify(
+    (await page.evaluate<boolean>(`(() => {
+          const panel = document.querySelector('.classic-results');
+          const frame = document.querySelector('.classic-menu-frame').getBoundingClientRect();
+          const scale = frame.width / 800;
+          const box = panel.getBoundingClientRect();
+          const near = (actual, expected) => Math.abs(actual / scale - expected) <= 1;
+          if (!near(box.left - frame.left, 175) || !near(box.top - frame.top, 165)
+            || !near(box.width, 430) || !near(box.height, 270)) return false;
+          const headers = [...panel.querySelectorAll('thead th')];
+          return headers.length === 5 && headers.every((cell, index) => {
+            const text = document.createRange();
+            text.selectNodeContents(cell);
+            const next = headers[index + 1];
+            const ink = text.getBoundingClientRect();
+            const x = [22, 131, 191, 251, 311][index];
+            return near(ink.left - box.left, x) && (!next || ink.right + 2 < next.getBoundingClientRect().left);
+          });
+        })()`)) === true,
+    'The results frame and five localized headings match the original layout'
+  );
+}
 /** Checks delivery through the visible input and the other player's transcript. */
 async function exchangeChat(
   sender: Browser,
@@ -635,18 +659,7 @@ async function cycle(
       ]);
       await until(guest, visibleResults('Resultados'));
       for (const page of pages) {
-        verify(
-          (await page.evaluate<boolean>(`(() => {
-          const headers = [...document.querySelectorAll('.classic-results thead th')];
-          return headers.length === 5 && headers.every((cell, index) => {
-            const text = document.createRange();
-            text.selectNodeContents(cell);
-            const next = headers[index + 1];
-            return !next || text.getBoundingClientRect().right + 2 < next.getBoundingClientRect().left;
-          });
-        })()`)) === true,
-          'The five localized results headings fit their columns'
-        );
+        await checkResultsLayout(page);
       }
       await guest.run([
         'screenshot',
@@ -862,6 +875,7 @@ async function soloRound(root: string, managedRelay: boolean) {
       host,
       "document.querySelectorAll('.classic-results tbody tr').length===1"
     );
+    await checkResultsLayout(host);
     await until(
       host,
       "document.querySelector('[data-menu-value=GameLobbyServerName]')?.textContent.trim()===" +

@@ -976,7 +976,11 @@ export function MenuContainer(props: {
             {data.text[c.name].join('\n')}
           </div>
         );
-      if (c.name === 'EndGameText') return <MatchResults rows={results()} />;
+      if (
+        c.id.startsWith('endGameDlg.gui:') &&
+        c.type === 'GuiBitmapBorderCtrl'
+      )
+        return <MatchResults rows={results()} />;
       if (
         c.name.startsWith('BuyItens_FrameC') ||
         c.name === 'LobbyInventory' ||
@@ -1147,7 +1151,15 @@ export function MenuContainer(props: {
                 {renderFile('InfoGui.gui')}
               </Show>
               <Show when={state().overlay}>
-                <div class={menuPart({ part: 'dialog' })}>
+                <div
+                  class={menuPart({
+                    class:
+                      state().overlay === MenuOverlay.EndGame
+                        ? 'bg-transparent'
+                        : undefined,
+                    part: 'dialog'
+                  })}
+                >
                   {renderFile(overlayFile())}
                   <Show when={state().overlay === MenuOverlay.CreateGame}>
                     <CreateRoomSandboxToggle

@@ -106,7 +106,12 @@ const LAYOUTS: MenuLayouts = {
     }),
     button('./menu/common/popup/b02', 'CreateGameDlg.hostGame();')
   ],
-  'endGameDlg.gui': [control('GuiMLTextCtrl', 'EndGameText')],
+  'endGameDlg.gui': [
+    control('GuiBitmapBorderCtrl', '', {
+      extent: '430 270',
+      position: '175 165'
+    })
+  ],
   'gameLobbyGui.gui': [
     button('./menu/lobby/b03', 'gameLobbyChangeTeam();', 'gameLobbyChangeTeam'),
     button('./menu/lobby/b04', 'gameLobbyReady();', 'GameLobbyReady', {

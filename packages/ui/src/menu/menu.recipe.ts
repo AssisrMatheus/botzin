@@ -52,7 +52,7 @@ export const menuPart = cva({
       optionSwitch:
         'classic-option-switch absolute top-195 left-232 h-19 w-186',
       results:
-        'classic-results pointer-events-auto box-border flex h-268 w-428 flex-col items-stretch border-2 border-game-metal-lit bg-game-bg-backdrop-deep pl-[5%] text-game-fg-inverse [border-style:ridge] [&_h2]:mr-[5%] [&_h2]:mb-25 [&_h2]:text-center [&_h2]:font-game-body [&_h2]:text-[25px] [&_h2]:font-bold [&_h2]:text-game-fg-accent [&_table]:w-full [&_table]:border-collapse [&_table]:font-game-results-row [&_table]:text-[12px] [&_tr]:grid [&_tr]:grid-cols-[130px_repeat(4,60px)] [&_:is(td,th)]:py-1 [&_:is(td,th)]:text-left [&_:is(td,th)]:wrap-anywhere [&_thead_th]:font-game-body [&_thead_th]:text-[14px] [&_thead_th]:whitespace-nowrap [&_thead_th]:pr-3 [&_thead_th]:font-bold [&_tbody_th]:max-w-130 [&_tbody_th]:font-normal',
+        'classic-results pointer-events-auto h-270 w-430 bg-game-bg-scrim text-game-fg-inverse [&_h2]:mb-24 [&_h2]:leading-[24px] [&_h2]:text-center [&_h2]:font-game-body [&_h2]:text-[21px] [&_h2]:font-bold [&_h2]:text-game-fg-accent [&_table]:w-full [&_table]:border-collapse [&_table]:typo-results-row [&_tr]:grid [&_tr]:grid-cols-[130px_repeat(3,60px)_1fr] [&_:is(td,th)]:p-0 [&_:is(td,th)]:text-left [&_:is(td,th)]:wrap-anywhere [&_tr>:first-child]:pl-21 [&_thead_th]:font-game-body [&_thead_th]:text-[12px] [&_thead_th]:leading-[14px] [&_thead_th]:whitespace-nowrap [&_thead_th]:font-bold [&_tbody_th]:font-normal',
       row: 'classic-row pointer-events-auto aria-pressed:text-game-fg-interactive-hover aria-pressed:shadow-[inset_0_0_0_2px_currentColor]',
       sandboxField: 'classic-sandbox-field grid gap-2',
       sandboxPanel:
