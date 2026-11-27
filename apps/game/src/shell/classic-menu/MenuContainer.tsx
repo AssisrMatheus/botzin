@@ -55,6 +55,7 @@ import {
 } from '../../classic-network/player-profile.ts';
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { Game } from '../Game.tsx';
+import { useInputMode } from '../input/input-mode.ts';
 import { createMotd, MotdContext } from '../motd.ts';
 import { menuFit, menuFitMode } from '../touch/menu-fit.ts';
 import { useTouchOnly } from '../touch/touch-only.ts';
@@ -107,6 +108,12 @@ const RotateHint = lazy(() => import('@botzin/ui/touch'), {
   export: 'RotateHint'
 });
 
+// spec: docs/specs/ui/gamepad.md#outside-the-match
+/** The menu's pad navigation (focus ring, press feedback, on-screen keyboard), fetched the first time a pad is used. */
+const PadMenu = lazy(() => import('../pad-menu/PadMenuContainer.tsx'), {
+  export: 'PadMenuContainer'
+});
+
 /** Checks whether an action edits host-owned room settings in the lobby. */
 const isRoomSettingAction = (key: Action) =>
   key >= MenuAction.LobbySelectMission && key <= MenuAction.LobbyToggleWind;
@@ -150,6 +157,16 @@ export function MenuContainer(props: {
   let restoring = false;
   // spec: docs/specs/ui/classic-menu.md#touch-only-small-screens
   const touchOnly = useTouchOnly();
+  // spec: docs/specs/ui/gamepad.md#outside-the-match
+  const input = useInputMode(touchOnly);
+  /** Becomes true the first time a pad is used on this page; the pad navigation chunk loads then and stays. */
+  const [padUsed, setPadUsed] = createSignal(false);
+  createEffect(
+    () => input.mode() === 'gamepad',
+    (on) => {
+      if (on) setPadUsed(true);
+    }
+  );
   const [stageSize, setStageSize] = createSignal({
     cssHeight: 600,
     cssWidth: 800
@@ -178,6 +195,7 @@ export function MenuContainer(props: {
     tab: () => state().optionsTab
   });
   let stage: HTMLElement | undefined;
+  let frame: HTMLElement | undefined;
   let bus: GameBus | null = null;
   let returnTimer: ReturnType<typeof setTimeout> | undefined;
   let deferred: (() => void) | undefined;
@@ -1166,6 +1184,9 @@ export function MenuContainer(props: {
         >
           <div
             class={menuPart({ part: 'menuFrame' })}
+            ref={(el) => {
+              frame = el;
+            }}
             style={{
               left: `${String(box().left)}px`,
               top: `${String(box().top)}px`,
@@ -1212,7 +1233,9 @@ export function MenuContainer(props: {
                 {renderFile('InfoGui.gui')}
               </Show>
               <Show when={state().overlay}>
+                {/* An overlay is a pad focus scope: the screen behind it is out of the pad's reach. */}
                 <div
+                  data-pad-scope=""
                   class={menuPart({
                     class:
                       state().overlay === MenuOverlay.EndGame || escapeScrim()
@@ -1235,7 +1258,7 @@ export function MenuContainer(props: {
                 {(activeBus) => <SandboxPanel bus={activeBus()} />}
               </Show>
               <Show when={dialog().endsWith('.gui')}>
-                <div class={menuPart({ part: 'dialog' })}>
+                <div class={menuPart({ part: 'dialog' })} data-pad-scope="">
                   {renderFile(dialog())}
                 </div>
               </Show>
@@ -1325,6 +1348,33 @@ export function MenuContainer(props: {
                 setBenchmarkResult(undefined);
               }}
             />
+          )}
+        </Show>
+        {/* spec: docs/specs/ui/gamepad.md#outside-the-match */}
+        <Show when={padUsed() && stage && frame ? { frame, stage } : undefined}>
+          {(parts) => (
+            <Loading fallback={null}>
+              <PadMenu
+                active={() => !match() || matchMenuOpen()}
+                frame={parts().frame}
+                input={input}
+                revision={() =>
+                  [
+                    state().screen,
+                    state().overlay,
+                    dialog(),
+                    message() ? 1 : 0,
+                    benchmarkResult() ? 1 : 0,
+                    match() ? 1 : 0
+                  ].join()
+                }
+                screen={() =>
+                  String(state().screen) + (match() ? '/match' : '')
+                }
+                stage={parts().stage}
+                zoom={() => box().scale}
+              />
+            </Loading>
           )}
         </Show>
       </ClassicMatchContext>

@@ -60,3 +60,41 @@ test('the original theme resumes after a match and nested button content emits o
     load.mockRestore();
   }
 });
+
+// spec: docs/specs/ui/gamepad.md#focus-ring-and-press-feedback
+test('a pad focus move plays the hover cue; a keyboard or mouse focus stays silent', () => {
+  const voices: string[] = [];
+  const media = HTMLMediaElement.prototype;
+  const play = spyOn(media, 'play').mockImplementation(function (
+    this: HTMLMediaElement
+  ) {
+    voices.push(new URL(this.src).pathname.split('/').pop() ?? '');
+    return Promise.resolve();
+  });
+  const pause = spyOn(media, 'pause').mockImplementation(() => undefined);
+  const load = spyOn(media, 'load').mockImplementation(() => undefined);
+  const stage = document.createElement('div');
+  const button = document.createElement('button');
+  stage.append(button);
+  document.body.append(stage);
+  const previous = devicePreferences();
+  writePreferences({ master: 50, music: 0, muted: false, sim: 80 });
+  const audio = mountMenuAudio(stage, false);
+  try {
+    document.documentElement.setAttribute('data-input-mode', 'pointer');
+    button.focus();
+    button.blur();
+    expect(voices).toEqual([]);
+    document.documentElement.setAttribute('data-input-mode', 'gamepad');
+    button.focus();
+    expect(voices).toEqual(['buttonOver.wav']);
+  } finally {
+    audio.dispose();
+    stage.remove();
+    document.documentElement.removeAttribute('data-input-mode');
+    writePreferences(previous);
+    play.mockRestore();
+    pause.mockRestore();
+    load.mockRestore();
+  }
+});

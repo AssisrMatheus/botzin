@@ -103,14 +103,17 @@ FIRE releases it.
 
 ## HUD taps
 
-| Box                                | Tap                           | Other                                                       |
-| ---------------------------------- | ----------------------------- | ----------------------------------------------------------- |
-| Score / TeamBalance, the open list | `togglePlayerList` (`F2`)     |                                                             |
-| Aim readout                        | `toggleTrajectory` (`t`)      |                                                             |
-| Chat log                           | `openChat('all')` (`u`)       | Long press 500 ms: `openChat('team')` (`y`)                 |
-| Weapon tray                        | Equip the nearest filled slot | Swipe 24 px: next / previous; long press: `nextBot` (`Tab`) |
+| Box                                | Tap                           | Other                                                                 |
+| ---------------------------------- | ----------------------------- | --------------------------------------------------------------------- |
+| Score / TeamBalance, the open list | `togglePlayerList` (`F2`)     |                                                                       |
+| Aim readout                        | `toggleTrajectory` (`t`)      |                                                                       |
+| Chat log                           | `openChat('all')` (`u`)       | Long press 500 ms: `openChat('team')` (`y`); vertical drag scrolls it |
+| Weapon tray                        | Equip the nearest filled slot | Swipe 24 px: next / previous; long press: `nextBot` (`Tab`)           |
 
-`openChat(scope)` is exported by `match-hud/ChatContainer.tsx`; the `u` and `y` keys call it too. On a touch-only
+`openChat(scope)` is exported by `match-hud/ChatContainer.tsx`; the `u` and `y` keys call it too. The chat log takes its
+own fingers above the layer (`pointer-events: auto`, `touch-action: pan-y`, `overflow-y: auto` under
+`html[data-touch-only]`, `match-touch.css`), so the browser scrolls it natively by a vertical drag; the layer listens on
+the stage for a tap (under the slop, not cancelled by a scroll) and a long press on it. On a touch-only
 device the player list starts closed (OPEN 2), so Z-MOVE has its full height on a phone. The chat line rises above the
 on-screen keyboard: the layer writes `--touch-keyboard` on the stage from `visualViewport`.
 
@@ -123,7 +126,8 @@ player's match (not a spectator, not a benchmark frame), placed after the canvas
 only. Signals change when the turn starts or ends, the stage resizes, the list toggles, or a finger lands on the stick;
 a move calls the controls and, for the stick, schedules one frame that writes the knob's transform through preallocated
 Typed OM values (a `transform` string where the browser has no Typed OM, Firefox). MENU calls the menu's
-`ClassicMatchContext.escape()`; on a match page without the menu it sends the Escape key's press and release.
+`ClassicMatchContext.escape()`; on a match page without the menu it sends the Escape key's press and release. In
+gamepad mode the layer hides and lets go of every finger ([`gamepad.md#input-mode`](gamepad.md#input-mode)).
 
 ## Art and motion
 
@@ -167,8 +171,6 @@ Group `touch` (`shell/touch/touch-levers.ts`, debug builds only, bound by `Game.
 
 ## Not done in v1
 
-- Chat log native scroll by touch (design section 3 row 13, NICE): the layer takes every finger, so the log does not
-  scroll by drag; PgUp and PgDn are keyboard-only.
 - The e2e `--mode touch` harness and the allocation profile (design section 9 items 8 and 9).
 
 ## Covers

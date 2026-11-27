@@ -1,0 +1,55 @@
+/* spec: docs/specs/ui/gamepad.md#focus-ring-and-press-feedback
+   The menus' gamepad look. Every rule sits under `html[data-input-mode='gamepad']`, which only a pad press sets, and the
+   file loads only with the pad navigation chunk, so the desktop look does not change; any key or mouse input removes the
+   attribute and with it every rule here. */
+
+/* No stale hover: a resting mouse leaves no blue caption or hover art under the pad's focus, and the cursor hides. The
+   window-level mouse move still returns the mode to pointer. */
+html[data-input-mode='gamepad'] .classic-menu-stage {
+  cursor: none;
+}
+
+html[data-input-mode='gamepad'] .classic-menu-stage * {
+  pointer-events: none;
+}
+
+/* The ring replaces the keyboard's focus hairline, so a control never shows two marks. */
+html[data-input-mode='gamepad'] :focus-visible {
+  outline: none;
+}
+
+/* The focused control takes the Classic hover look the original shows under the mouse: the blue caption of
+   `b01_h.png` on a silver button, the hover art of a channel card. */
+html[data-input-mode='gamepad']
+  [data-slot='button'][data-pad-focus]:not(:disabled, [data-disabled]) {
+  color: var(--game-pad-focus-caption);
+}
+
+html[data-input-mode='gamepad']
+  .classic-channel[data-pad-focus]
+  .classic-channel-art {
+  background-image: var(--channel-hover);
+}
+
+/* Press feedback: the control shrinks while the pad button is held (at least 100 ms), as the ring does. */
+html[data-input-mode='gamepad'] [data-pad-focus],
+html[data-input-mode='gamepad'] [data-pad-pressed] {
+  transition: scale var(--game-pad-duration-press) var(--game-pad-ease);
+}
+
+html[data-input-mode='gamepad'] [data-pad-pressed] {
+  scale: var(--game-pad-press-scale);
+}
+
+html[data-input-mode='gamepad']
+  .classic-channel[data-pad-pressed]
+  .classic-channel-art {
+  background-image: var(--channel-down);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-input-mode='gamepad'] [data-pad-focus],
+  html[data-input-mode='gamepad'] [data-pad-pressed] {
+    transition: none;
+  }
+}

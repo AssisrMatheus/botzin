@@ -6,9 +6,11 @@ import { flush, screen } from '@botzin/ui-testing/render';
 import { settleTweens } from '@botzin/ui-testing/time';
 import { describe, expect, test } from 'bun:test';
 
+import type { InputMode } from '../input/input-mode.ts';
 import type { TouchControls } from './touch-port.ts';
 
 import { ClassicMatchContext } from '../classic-menu/match-context.ts';
+import { chat } from '../hud/chat-store.ts';
 import {
   busInMatch,
   matchAt,
@@ -83,6 +85,18 @@ const touch = (
  * @returns the bus, the layer and the recorded calls
  */
 const mount = (escape: () => void = () => undefined) => {
+  const modeListeners: ((next: InputMode, previous: InputMode) => void)[] = [];
+  const inputMode = {
+    /**
+     * Keeps a mode listener.
+     * @param listener the listener
+     * @returns the function that stops it
+     */
+    onChange: (listener: (next: InputMode, previous: InputMode) => void) => {
+      modeListeners.push(listener);
+      return () => undefined;
+    }
+  };
   const bus = busInMatch();
   const port = createTouchPort();
   const { calls, controls } = recordingControls();
@@ -96,9 +110,13 @@ const mount = (escape: () => void = () => undefined) => {
   };
   const view = renderHud(() => (
     <div data-stage="">
+      <div data-hud-element="ChatWindow">
+        <div role="log" />
+      </div>
       <ClassicMatchContext value={owner}>
         <TouchLayerContainer
           bus={bus}
+          inputMode={inputMode}
           port={port}
           tuning={createTouchTuning()}
         />
@@ -115,7 +133,14 @@ const mount = (escape: () => void = () => undefined) => {
   flush();
   const layer = view.container.querySelector<HTMLElement>('[data-touch-layer]');
   if (layer === null) throw new Error('no layer');
-  return { bus, calls, layer, stage, view };
+  /**
+   * Switches the input mode as the page's input mode would.
+   * @param next the new mode
+   */
+  const switchMode = (next: InputMode) => {
+    for (const listener of modeListeners) listener(next, 'touch');
+  };
+  return { bus, calls, layer, stage, switchMode, view };
 };
 
 describe('TouchLayerContainer', () => {
@@ -169,6 +194,41 @@ describe('TouchLayerContainer', () => {
     expect(calls.at(-1)).toBe('togglePlayerList()');
     expect(calls).toContain('fire(true)');
     expect(calls).toContain('fire(false)');
+    settleTweens();
+  });
+
+  // spec: docs/specs/ui/gamepad.md#input-mode
+  test('the pad being used releases every finger the layer holds, at once', () => {
+    const { calls, layer, switchMode } = mount();
+    touch(layer, 'pointerdown', 1, 150, 160);
+    touch(layer, 'pointermove', 1, 230, 160);
+    calls.length = 0;
+    switchMode('gamepad');
+    expect(calls).toContain('reset()');
+    expect(calls).toContain('axes(0,0)');
+    calls.length = 0;
+    switchMode('pointer');
+    expect(calls).toEqual([]);
+    settleTweens();
+  });
+
+  // spec: docs/specs/ui/touch.md#hud-taps
+  test('a tap on the chat log opens the line; a drag past the slop (a scroll) does not', () => {
+    const { stage } = mount();
+    const log = stage.querySelector('[role="log"]');
+    if (log === null) throw new Error('no log');
+    chat.close();
+    touch(log, 'pointerdown', 7, 40, 300);
+    touch(log, 'pointermove', 7, 40, 330);
+    touch(log, 'pointerup', 7, 40, 330);
+    expect(chat.getState().open).toBeNull();
+    touch(log, 'pointerdown', 8, 40, 300);
+    touch(log, 'pointercancel', 8, 40, 300);
+    expect(chat.getState().open).toBeNull();
+    touch(log, 'pointerdown', 9, 40, 300);
+    touch(log, 'pointerup', 9, 42, 301);
+    expect(chat.getState().open).toEqual({ team: false });
+    chat.close();
     settleTweens();
   });
 });

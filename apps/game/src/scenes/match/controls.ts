@@ -6,6 +6,7 @@
 // sim (INV-STRUCTURE-005, INV-NET-008).
 import { getHotkeyManager } from '@tanstack/hotkeys';
 
+import type { PadControls } from '../../shell/input/pad-port.ts';
 import type { TouchControls } from '../../shell/touch/touch-port.ts';
 import type { ClientInput } from './sim/tick-inputs.ts';
 
@@ -101,6 +102,15 @@ export const gestureSlotBase = 234;
  */
 const TOUCH_ZOOM = [1, 2, 5, 10, 20] as const;
 
+/** The trigger's holder bits: the mouse button, the touch layer's FIRE and the pad's RT. */
+const MOUSE_TRIGGER = 1;
+const TOUCH_TRIGGER = 2;
+const PAD_TRIGGER = 4;
+
+/** The free-look latch of each device entry set. */
+const TOUCH_LATCH = 0;
+const PAD_LATCH = 1;
+
 /**
  * A stick axis on the 1/16 lattice of `Move::clamp`, rounded to the nearest step and clamped to -1..1.
  * @param value the axis
@@ -168,11 +178,17 @@ export const createControls = ({
   let mounted = 0;
   let sampledMount = 0;
   let pendingEquip: null | number = null;
-  // The touch layer's analog stick (x right, y forward), already on the 1/16 lattice; added to the keys in `sample`.
+  // The touch layer's and the pad's analog sticks (x right, y forward), each already on the 1/16 lattice; both are
+  // added to the keys in `sample`.
   // spec: docs/specs/ui/touch.md#the-controls-seam
+  // spec: docs/specs/ui/gamepad.md#the-pad-seam
   const touchAxes = new Float64Array(2);
-  // Whether free look is held by two fingers (the touch latch of `toggleFreeLook`), so a reset releases only that.
-  let touchFreeLook = false;
+  const padAxes = new Float64Array(2);
+  // Who holds the trigger, one bit per device (mouse, touch, pad): the count moves only when the first holder presses
+  // or the last one releases, so two devices on one trigger never desync its parity.
+  let fireHolders = 0;
+  // Whether free look is held by a device's latch (touch: two fingers; pad: LT), so its reset releases only that.
+  const freeLatch = new Uint8Array(2);
 
   /** Plays gesture `n` (1 to 10): `commandToServer('playGr', n)` (`game.cs:1175`); other numbers are ignored. */
   const gesture = (n: number) => {
@@ -292,10 +308,22 @@ export const createControls = ({
     }
   };
 
+  /**
+   * Holds or releases the trigger for one device. The count changes only when the trigger as a whole changes (the
+   * first holder presses, the last one releases), so it stays odd exactly while some device holds it.
+   * @param holder the device's bit
+   * @param down held
+   */
+  const holdTrigger = (holder: number, down: boolean) => {
+    const before = fireHolders !== 0;
+    fireHolders = down ? fireHolders | holder : fireHolders & ~holder;
+    if (before !== (fireHolders !== 0)) fireCount += 1;
+  };
+
   /** Mouse buttons: 0 trigger, 1 first person, 2 blimp (`default.bind.cs:587-589`). */
   const button = (index: number, down: boolean) => {
     if (index === 0) {
-      fireCount += 1;
+      holdTrigger(MOUSE_TRIGGER, down);
     } else if (index === 1) {
       firstPerson = down;
     } else if (index === 2) {
@@ -338,8 +366,12 @@ export const createControls = ({
 
   /** Builds the next move like `getNextMove` and clears the accumulators it clears. */
   const sample = (): ControlSample => {
-    sampled.axes[0] = quantiseAxis(right - left + (touchAxes[0] ?? 0));
-    sampled.axes[1] = quantiseAxis(forward - backward + (touchAxes[1] ?? 0));
+    sampled.axes[0] = quantiseAxis(
+      right - left + (touchAxes[0] ?? 0) + (padAxes[0] ?? 0)
+    );
+    sampled.axes[1] = quantiseAxis(
+      forward - backward + (touchAxes[1] ?? 0) + (padAxes[1] ?? 0)
+    );
     sampled.axes[2] = 0;
     sampled.yaw = quantiseAngle(cell[0] ?? 0);
     sampled.pitch = quantiseAngle(cell[1] ?? 0);
@@ -370,14 +402,24 @@ export const createControls = ({
     return shown;
   };
 
-  /** Clears what the touch layer holds: the stick, the free-look latch and the touch zoom's camera latches. */
-  const releaseTouch = () => {
-    touchAxes[0] = 0;
-    touchAxes[1] = 0;
-    if (touchFreeLook) {
-      touchFreeLook = false;
+  /**
+   * Clears a device's stick and free-look latch.
+   * @param axes the device's stick
+   * @param latch the device's free-look latch index
+   */
+  const releaseDevice = (axes: Float64Array, latch: number) => {
+    axes[0] = 0;
+    axes[1] = 0;
+    if (freeLatch[latch] === 1) {
+      freeLatch[latch] = 0;
       freeLook = false;
     }
+  };
+
+  /** Clears what the touch layer and the pad hold: their sticks and free-look latches (not the trigger). */
+  const releaseDevices = () => {
+    releaseDevice(touchAxes, TOUCH_LATCH);
+    releaseDevice(padAxes, PAD_LATCH);
   };
 
   /**
@@ -396,12 +438,20 @@ export const createControls = ({
   };
 
   /**
-   * The device-neutral entries of the touch layer (design section 8). Unlike `key`, `button` and `mouseMove` they gate
-   * themselves on the `global` hotkey scope, as the DOM handlers of `attach` do, so nothing moves the bot while a dialog
-   * or the Escape menu owns the input; `reset` and the scope subscription clear what they hold.
+   * The device-neutral entries of one device (touch design section 8, gamepad design section 3). Unlike `key`, `button`
+   * and `mouseMove` they gate themselves on the `global` hotkey scope, as the DOM handlers of `attach` do, so nothing
+   * moves the bot while a dialog or the Escape menu owns the input; `reset` and the scope subscription clear what they
+   * hold.
+   * @param axes the device's own stick, added to the keys in `sample`
+   * @param holder the device's trigger bit
+   * @param latch the device's free-look latch index
+   * @returns the entries
    */
-  // spec: docs/specs/ui/touch.md#the-controls-seam
-  const touch: TouchControls = {
+  const deviceEntries = (
+    axes: Float64Array,
+    holder: number,
+    latch: number
+  ): TouchControls => ({
     /**
      * The stick: `x` right, `y` forward, each rounded to the 1/16 lattice here (the packing truncates, so -0.03 would
      * otherwise become -1/16 while +0.03 becomes 0).
@@ -410,8 +460,8 @@ export const createControls = ({
      */
     axes: (x: number, y: number) => {
       if (!scopeActive()) return;
-      touchAxes[0] = roundAxis(x);
-      touchAxes[1] = roundAxis(y);
+      axes[0] = roundAxis(x);
+      axes[1] = roundAxis(y);
     },
     /**
      * Cycles the tray like the wheel (`changeWeapon`).
@@ -429,13 +479,13 @@ export const createControls = ({
         equip(slot);
     },
     /**
-     * Holds or releases the trigger. Only a change of state counts, so a second press never toggles the count's parity
-     * (the trigger is held while the count is odd).
+     * Holds or releases the trigger. Only a change of the trigger as a whole counts, so a second press never toggles
+     * the count's parity (the trigger is held while the count is odd).
      * @param down held
      */
     fire: (down: boolean) => {
-      if (!scopeActive() || down === ((fireCount & 1) === 1)) return;
-      fireCount += 1;
+      if (!scopeActive()) return;
+      holdTrigger(holder, down);
     },
     /**
      * Holds or releases free look (`toggleFreeLook`, `z`).
@@ -443,7 +493,7 @@ export const createControls = ({
      */
     freeLook: (on: boolean) => {
       if (!scopeActive() && on) return;
-      touchFreeLook = on;
+      freeLatch[latch] = on ? 1 : 0;
       freeLook = on;
     },
     /** One jump: a press and a release in one move, like a tapped space bar. */
@@ -462,10 +512,10 @@ export const createControls = ({
     nextBot: () => {
       if (scopeActive()) pendingEquip = tabPlayersSlot;
     },
-    /** Releases everything the touch layer holds, the trigger included (a charge then fires, as a lost mouse button). */
+    /** Releases everything the device holds, the trigger included (a charge then fires, as a lost mouse button). */
     reset: () => {
-      releaseTouch();
-      if ((fireCount & 1) === 1) fireCount += 1;
+      releaseDevice(axes, latch);
+      holdTrigger(holder, false);
       blimp = false;
       firstPerson = false;
     },
@@ -498,6 +548,25 @@ export const createControls = ({
       blimp = rung === 0;
       firstPerson = rung >= 2;
       if (rung >= 2) cell[2] = prefs.defaultFov / (TOUCH_ZOOM[rung - 2] ?? 1);
+    }
+  });
+
+  // spec: docs/specs/ui/touch.md#the-controls-seam
+  const touch = deviceEntries(touchAxes, TOUCH_TRIGGER, TOUCH_LATCH);
+
+  // spec: docs/specs/ui/gamepad.md#the-pad-seam
+  const pad: PadControls = {
+    ...deviceEntries(padAxes, PAD_TRIGGER, PAD_LATCH),
+    /** `Y`: third person, or first person at the default FOV (the `e` hold as a toggle). */
+    toggleFirstPerson: () => {
+      if (!scopeActive()) return;
+      if (firstPerson) {
+        firstPerson = false;
+        return;
+      }
+      blimp = false;
+      firstPerson = true;
+      cell[2] = prefs.defaultFov;
     }
   };
 
@@ -598,11 +667,12 @@ export const createControls = ({
       prevJumpCount = jumpCount;
       fireCount = 0;
       prevFireCount = 0;
+      fireHolders = 0;
       blimp = false;
       firstPerson = false;
       cell[0] = 0;
       cell[1] = 0;
-      releaseTouch();
+      releaseDevices();
     };
     const scope = manager.scopes.subscribe(() => {
       if (!manager.isScopeActive('global')) reset();
@@ -690,6 +760,7 @@ export const createControls = ({
     gesture,
     key,
     mouseMove,
+    pad,
     sample,
     /** Supplies the actual horizontal FOV while the camera zoom interpolates. */
     setCameraFov: (degrees: number) => {

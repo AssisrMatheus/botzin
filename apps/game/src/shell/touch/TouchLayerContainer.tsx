@@ -21,6 +21,7 @@ import {
 } from 'solid-js';
 
 import type { GameBus } from '../game-bus.ts';
+import type { InputModeState } from '../input/input-mode.ts';
 import type { TouchTuning } from './touch-levers.ts';
 import type { TouchPort } from './touch-port.ts';
 
@@ -65,18 +66,21 @@ const placeOf = (layout: Float32Array, zone: ZoneId) => {
  * The touch layer.
  * @param props the bus, the port to the controls and the mount's tuning
  * @param props.bus the shell's bus
+ * @param props.inputMode the page's input mode: in gamepad mode the layer hides and lets go of every finger
  * @param props.port the link to the attached controls
  * @param props.tuning the thresholds and sizes the levers write
  * @returns the layer
  */
 export function TouchLayerContainer(props: {
   readonly bus: GameBus;
+  readonly inputMode?: Pick<InputModeState, 'onChange'>;
   readonly port: TouchPort;
   readonly tuning: TouchTuning;
 }) {
   const bus = untrack(() => props.bus);
   const port = untrack(() => props.port);
   const tuning = untrack(() => props.tuning);
+  const inputMode = untrack(() => props.inputMode);
   const owner = useContext(ClassicMatchContext);
   const ownTurn = createBusSignal(bus, (state) => {
     const { match } = state;
@@ -382,7 +386,83 @@ export function TouchLayerContainer(props: {
     };
     closeList();
     const stopPort = port.subscribe(closeList);
+    // spec: docs/specs/ui/gamepad.md#input-mode
+    // The pad was used: the layer hides (CSS under `html[data-input-mode='gamepad']`) and lets go of every finger. The
+    // listener runs inside the mode switch, before the pad's own actions of that poll, and the touch reset releases
+    // only the touch layer's hold on the trigger, so it never releases a trigger the pad just pressed.
+    // spec: docs/specs/ui/touch.md#hud-taps
+    // The chat log scrolls natively under a vertical drag (`touch-action: pan-y`, `match-touch.css`), so it takes its
+    // own fingers above the layer; a tap on it still opens the chat line and a long press the team line. The browser
+    // cancels the pointer once it starts a scroll, which ends the tap.
+    const chatPress = new Float64Array([Number.NaN, 0, 0]);
+    let chatPressId = -1;
+    let chatHold: ReturnType<typeof setTimeout> | undefined;
+    /** Ends the press on the chat log. */
+    const endChatPress = () => {
+      chatPressId = -1;
+      clearTimeout(chatHold);
+    };
+    /**
+     * A finger on the chat log.
+     * @param event the pointer event
+     */
+    const onLogDown = (event: PointerEvent) => {
+      if (
+        event.pointerType === 'mouse' ||
+        !(event.target instanceof Element) ||
+        event.target.closest("[data-hud-element='ChatWindow'] [role='log']") ===
+          null
+      )
+        return;
+      chatPressId = event.pointerId;
+      chatPress[1] = event.clientX;
+      chatPress[2] = event.clientY;
+      clearTimeout(chatHold);
+      chatHold = setTimeout(() => {
+        if (chatPressId === -1) return;
+        endChatPress();
+        openChat('team');
+      }, tuning.recognizer.longPressMs);
+    };
+    /**
+     * A finger on the chat log moved: past the slop it is a scroll, not a tap.
+     * @param event the pointer event
+     */
+    const onLogMove = (event: PointerEvent) => {
+      if (event.pointerId !== chatPressId) return;
+      if (
+        Math.hypot(
+          event.clientX - (chatPress[1] ?? 0),
+          event.clientY - (chatPress[2] ?? 0)
+        ) > tuning.recognizer.slop
+      )
+        endChatPress();
+    };
+    /**
+     * A finger on the chat log lifted: a tap opens the chat line.
+     * @param event the pointer event
+     */
+    const onLogUp = (event: PointerEvent) => {
+      if (event.pointerId !== chatPressId) return;
+      endChatPress();
+      if (event.type === 'pointerup') openChat('all');
+    };
+    stageElement.addEventListener('pointerdown', onLogDown);
+    stageElement.addEventListener('pointermove', onLogMove, { passive: true });
+    stageElement.addEventListener('pointerup', onLogUp);
+    stageElement.addEventListener('pointercancel', onLogUp);
+    const stopMode = inputMode?.onChange((next) => {
+      if (next !== 'gamepad') return;
+      recognizer.reset();
+      port.current()?.reset();
+    });
     return () => {
+      stopMode?.();
+      endChatPress();
+      stageElement.removeEventListener('pointerdown', onLogDown);
+      stageElement.removeEventListener('pointermove', onLogMove);
+      stageElement.removeEventListener('pointerup', onLogUp);
+      stageElement.removeEventListener('pointercancel', onLogUp);
       viewport?.removeEventListener('resize', keyboard);
       stageElement.style.removeProperty('--touch-keyboard');
       stopPort();

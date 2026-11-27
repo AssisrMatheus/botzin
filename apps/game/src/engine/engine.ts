@@ -9,6 +9,7 @@ import { createLogger } from '@botzin/log/logger';
 
 import type { SpectatorRole } from '../classic-network/match-peer.ts';
 import type { GameBus } from '../shell/game-bus.ts';
+import type { PadPort } from '../shell/input/pad-port.ts';
 import type { TouchPort } from '../shell/touch/touch-port.ts';
 import type {
   AnySceneDefinition,
@@ -126,6 +127,8 @@ export type EngineContext = {
   readonly gpu: GpuContentCache;
   readonly ktx: EngineKtx;
   readonly loop: Loop;
+  /** The pad's link to the attached controls (`shell/input/pad-port.ts`), when the page has one. */
+  readonly pad?: PadPort;
   /** What a scene may ask of the page: the page injects it, nothing below reads or writes the URL itself. */
   readonly page: EnginePage;
   readonly renderer: WebGPURenderer;
@@ -183,6 +186,8 @@ export type EngineOptions = {
   readonly loadDefinition: (
     name: string
   ) => Promise<AnySceneDefinition<EngineContext> | Error>;
+  /** The pad's link to the attached controls; the match sets it while its player bindings are attached. */
+  readonly pad?: PadPort;
   /** The page's capabilities (`pages/_page.ts` `createPage` on a real page, a fake in a test). */
   readonly page: EnginePage;
   readonly spectators?: SpectatorRole;
@@ -302,6 +307,7 @@ export const createEngine = async (
   const context: EngineContext = {
     ...(options.spectators ? { spectators: options.spectators } : {}),
     ...(options.touch ? { touch: options.touch } : {}),
+    ...(options.pad ? { pad: options.pad } : {}),
     audio,
     bus,
     canvas,

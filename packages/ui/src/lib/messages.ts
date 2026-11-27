@@ -20,6 +20,12 @@ export type UiMessageInputs = {
   readonly MsgGameMsgAll: Record<string, never>;
   readonly MsgGameMsgTeam: Record<string, never>;
   readonly MsgPlayerListMsg: Record<string, never>;
+  readonly pad_osk_delete: Record<string, never>;
+  readonly pad_osk_done: Record<string, never>;
+  readonly pad_osk_label: Record<string, never>;
+  readonly pad_osk_shift: Record<string, never>;
+  readonly pad_osk_space: Record<string, never>;
+  readonly pad_osk_symbols: Record<string, never>;
   readonly port_aria_aim: Record<string, never>;
   readonly port_aria_broadcast: Record<string, never>;
   readonly port_aria_chat_log: Record<string, never>;
@@ -139,6 +145,12 @@ export const UI_MESSAGE_PLACEHOLDERS: {
   MsgGameMsgAll: [],
   MsgGameMsgTeam: [],
   MsgPlayerListMsg: [],
+  pad_osk_delete: [],
+  pad_osk_done: [],
+  pad_osk_label: [],
+  pad_osk_shift: [],
+  pad_osk_space: [],
+  pad_osk_symbols: [],
   port_aria_aim: [],
   port_aria_broadcast: [],
   port_aria_chat_log: [],

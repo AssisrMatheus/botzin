@@ -61,7 +61,8 @@ const SYNTHETIC_COMPONENTS = [
   'power-bar',
   'inventory',
   'inventory-slot',
-  'touch'
+  'touch',
+  'pad'
 ] as const;
 
 const KEBAB = /^--game-[a-z0-9]+(-[a-z0-9]+)*$/;

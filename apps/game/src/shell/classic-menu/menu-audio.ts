@@ -62,12 +62,28 @@ export function mountMenuAudio(stage: HTMLElement, menuVisible: boolean) {
     button.currentTime = 0;
     play(button);
   };
+  // spec: docs/specs/ui/gamepad.md#focus-ring-and-press-feedback
+  /** A pad's focus move plays the hover cue the mouse gets on the original; keyboard Tab focus stays silent. */
+  const focusCue = (event: FocusEvent) => {
+    if (document.documentElement.getAttribute('data-input-mode') !== 'gamepad')
+      return;
+    const control = buttonAt(event.target);
+    if (
+      !control ||
+      control.matches(':disabled, [aria-disabled="true"]') ||
+      button.volume === 0
+    )
+      return;
+    button.currentTime = 0;
+    play(button);
+  };
   mix();
   startMusic();
   for (const name of ['keydown', 'pointerdown', 'pointerup', 'click'])
     window.addEventListener(name, startMusic, capture);
   stage.addEventListener('pointerover', cue, capture);
   stage.addEventListener('click', cue, capture);
+  stage.addEventListener('focusin', focusCue, capture);
   const unsubscribe = watchPreferences(() => {
     const previous = preferences;
     preferences = devicePreferences();

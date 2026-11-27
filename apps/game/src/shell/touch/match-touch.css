@@ -13,6 +13,13 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Gamepad mode (docs/specs/ui/gamepad.md#input-mode): the layer stays mounted but hides and takes no finger; a touch
+   on the screen switches back to touch mode through the window's own listener. The rotate hint still shows. */
+html[data-input-mode='gamepad'] .match-touch:not([data-rotate]) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* A phone held upright: the rotate hint covers the stage, the HUD included. */
 .match-touch[data-rotate] {
   z-index: var(--game-touch-z-cover);
@@ -21,4 +28,15 @@
 /* The chat line rises above the on-screen keyboard (design section 3 row 14): the layer writes `--touch-keyboard`. */
 html[data-touch-only] .stage [data-hud-element='ChatInput'] {
   translate: 0 calc(-1 * var(--touch-keyboard, 0px));
+}
+
+/* The chat log scrolls by a vertical drag (docs/specs/ui/touch.md#hud-taps): it takes its own
+   fingers above the layer, the browser pans it natively, and a tap on it still opens the chat line (the layer listens
+   on the stage). The newest line stays at the bottom: the list is a reversed column. */
+html[data-touch-only] .stage [data-hud-element='ChatWindow'] [role='log'] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  scrollbar-width: none;
+  touch-action: pan-y;
 }

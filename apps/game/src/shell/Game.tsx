@@ -4,6 +4,7 @@ import type { LeverCommands } from '@botzin/levers/registry';
 // creates the bus once per mount, owns the canvas element, starts the viewport tracker and the engine, and
 // tears all of it down on unmount. The canvas is a sibling of the HUD, never its child.
 import { createLogger } from '@botzin/log/logger';
+import { getHotkeyManager } from '@tanstack/hotkeys';
 import { lazy, Loading, onSettled, Show, untrack, useContext } from 'solid-js';
 
 import type { Observer } from '../classic-network/match-peer.ts';
@@ -26,12 +27,32 @@ import { DeviceGamma } from './classic-menu/DeviceGamma.tsx';
 import { ClassicMatchContext } from './classic-menu/match-context.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
+import { botHudShown } from './hud/classic-text.ts';
+import { createInputMode, InputModeContext } from './input/input-mode.ts';
+import { createPadPort } from './input/pad-port.ts';
+import { openChat } from './match-hud/ChatContainer.tsx';
 import { createTouchTuning } from './touch/touch-levers.ts';
 import { createTouchOnly, TouchOnlyContext } from './touch/touch-only.ts';
 import { createTouchPort } from './touch/touch-port.ts';
 import { trackViewport } from './viewport.ts';
 
 const log = createLogger().scope('game');
+
+/**
+ * The Escape menu toggle: the menu's own (`ClassicMatchContext.escape`); a match page without the menu gets the Escape
+ * key's press and release, as a keyboard would send them.
+ * @param owner the menu's match owner, or null
+ */
+const escapeMenu = (owner: null | { readonly escape: () => void }) => {
+  if (owner !== null) {
+    owner.escape();
+    return;
+  }
+  for (const type of ['keydown', 'keyup'])
+    window.dispatchEvent(
+      new KeyboardEvent(type, { bubbles: true, code: 'Escape', key: 'Escape' })
+    );
+};
 
 // spec: docs/specs/ui/touch.md#the-touch-layer
 /** The in-match touch layer: its chunk (and its CSS) loads only on a touch-only device. */
@@ -96,6 +117,11 @@ export const Game = (props: {
     useContext(TouchOnlyContext) ??
     createTouchOnly(untrack(() => props.url?.touch));
   const touchOnly = touchState.touchOnly;
+  // spec: docs/specs/ui/gamepad.md#input-mode
+  // The page's input mode and pad reader (`InputModeContext`), or this mount's own when the page provides none; the
+  // pad's link to the match's controls, one per mount.
+  const inputMode = useContext(InputModeContext) ?? createInputMode(touchOnly);
+  const padPort = createPadPort();
   let stage: HTMLElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
 
@@ -262,6 +288,7 @@ export const Game = (props: {
                   }
                 : {}),
             loadDefinition: loadSceneDefinition,
+            pad: padPort,
             page,
             touch: touchPort,
             trackTimestamp: url.debug
@@ -387,10 +414,15 @@ export const Game = (props: {
             ).bindTouchLevers(levers.levers.bind, touchTuning, (override) => {
               touchState.setOverride(override);
             });
+            // spec: docs/specs/ui/gamepad.md#levers
+            const stopPadLevers = (
+              await import('./input/gamepad-levers.ts')
+            ).bindGamepadLevers(levers.levers.bind, inputMode.pad.tuning);
             const stopOtherLevers = stopLevers;
-            /** Unbinds the touch group, then disposes the registry. */
+            /** Unbinds the touch and gamepad groups, then disposes the registry. */
             stopLevers = () => {
               stopTouchLevers();
+              stopPadLevers();
               stopOtherLevers?.();
             };
             await levers.ready();
@@ -420,6 +452,60 @@ export const Game = (props: {
       if (DEBUG_BUILD) {
         delete window.botzin;
       }
+    };
+  });
+
+  // spec: docs/specs/ui/gamepad.md#in-match-mapping
+  // A player's match maps the pad (not a spectator or a benchmark frame). The mapping is a lazy chunk loaded when a pad
+  // first connects, so a desktop without a pad never fetches it.
+  onSettled(() => {
+    if (props.url?.match == null || props.observer || props.benchmark)
+      return undefined;
+    let alive = true;
+    let loading = false;
+    let detach: (() => void) | undefined;
+    /** Loads the mapping once and attaches it. */
+    const attach = () => {
+      if (loading) return;
+      loading = true;
+      void import('./input/pad-match.ts').then((module) => {
+        if (!alive) return;
+        detach = module.attachPadMatch(inputMode.pad, {
+          /** Toggles the Escape menu. */
+          escape: () => {
+            escapeMenu(owner);
+          },
+          openChat,
+          /** Whether this client's turn is active. */
+          ownTurn: () => {
+            const state = bus.getState();
+            const { match } = state;
+            return (
+              match !== null &&
+              match.phase === 'active' &&
+              botHudShown(
+                match.phase,
+                match.turnClient,
+                state.net?.client ?? null
+              )
+            );
+          },
+          port: padPort,
+          rumble: inputMode.pad.rumble,
+          /** Whether the global scope is active. */
+          scopeActive: () => getHotkeyManager().isScopeActive('global'),
+          tuning: inputMode.pad.tuning
+        });
+      });
+    };
+    const stopConnection = inputMode.pad.onConnection((connected) => {
+      if (connected) attach();
+    });
+    if (inputMode.pad.connected()) attach();
+    return () => {
+      alive = false;
+      stopConnection();
+      detach?.();
     };
   });
 
@@ -454,7 +540,12 @@ export const Game = (props: {
       {/* spec: docs/specs/ui/touch.md#the-touch-layer */}
       <Show when={touchLayer()}>
         <Loading fallback={null}>
-          <TouchLayer bus={bus} port={touchPort} tuning={touchTuning} />
+          <TouchLayer
+            bus={bus}
+            inputMode={inputMode}
+            port={touchPort}
+            tuning={touchTuning}
+          />
         </Loading>
       </Show>
       <DeviceGamma canvas={() => canvas} />

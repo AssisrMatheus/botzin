@@ -1,5 +1,6 @@
 import type { JSX } from '@solidjs/web';
 
+import { MenuAction } from '@botzin/classic-menu/classic-menu-wasm';
 // spec: docs/specs/ui/classic-menu.md#control-layout
 import { ArrowButton } from '@botzin/ui/arrow-button';
 import { Button } from '@botzin/ui/button';
@@ -15,6 +16,7 @@ import {
 import { createMemo } from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { menuAction } from './commands.ts';
 import { buttonLabels } from './labels.ts';
 import {
   type MenuControl,
@@ -99,6 +101,37 @@ const percentAt = (event: PointerEvent, bar: HTMLElement) => {
     : 0;
 };
 
+// spec: docs/specs/ui/gamepad.md#outside-the-match
+/** The controls a pad focuses first on their screen: the room list, the room's Ready, the new room's name. */
+const padInitial = new Set(['GameLobbyReady', 'ServerList', 'txtgamename']);
+
+/** Whether a pad focuses this control first: a named one, or Create on a room list with no room yet. */
+const isPadInitial = (c: MenuControl) =>
+  padInitial.has(c.name) ||
+  c.fields.command === 'Canvas.pushDialog(CreateGameDlg);';
+
+/** Commands that close a dialog without an action the menu maps to Back. */
+const padCloseCommands = [
+  'Canvas.popDialog(BuddyListDlg)',
+  'Canvas.popDialog(FindContactsDlg)',
+  'Canvas.popDialog(InGameDlg)',
+  'Canvas.popDialog(KickPlayerDlg)'
+];
+
+/**
+ * Whether a pad's B clicks this control: the screen's own Back (the original binds no Escape in menus) or a dialog's
+ * close.
+ * @param c the control
+ * @returns the `data-pad-back` attribute, or undefined
+ */
+const padBack = (c: MenuControl) => {
+  const command = c.fields.command ?? '';
+  return menuAction(command)?.[0] === MenuAction.Back ||
+    padCloseCommands.some((close) => command.startsWith(close))
+    ? ''
+    : undefined;
+};
+
 /** A progress control needs a finite DOM value even when its binding has no number. */
 const progressValue = (text: string) => {
   const value = Number(text);
@@ -134,15 +167,17 @@ export function MenuControls(props: {
         isToggle ? (props.bindings.checked(c) ? 'true' : 'false') : undefined;
       if (card)
         return (
-          <ChannelButton
-            label={caption}
-            level={m.menu_level()}
-            art={art}
-            disabled={!props.bindings.active(c)}
-            onClick={() => {
-              props.bindings.activate(c);
-            }}
-          />
+          <div class="contents" data-pad-initial="">
+            <ChannelButton
+              label={caption}
+              level={m.menu_level()}
+              art={art}
+              disabled={!props.bindings.active(c)}
+              onClick={() => {
+                props.bindings.activate(c);
+              }}
+            />
+          </div>
         );
       const direction = arrowOf(image);
       if (direction !== undefined)
@@ -152,6 +187,7 @@ export function MenuControls(props: {
             aria-pressed={ariaPressed()}
             class="pointer-events-auto size-full"
             data-menu-art={image}
+            data-pad-back={padBack(c)}
             direction={direction}
             disabled={!props.bindings.active(c)}
             onClick={() => {
@@ -164,6 +200,8 @@ export function MenuControls(props: {
         <Button
           aria-label={caption}
           data-menu-art={image}
+          data-pad-back={padBack(c)}
+          data-pad-tab={c.fields.buttonType === 'RadioButton' ? '' : undefined}
           aria-pressed={ariaPressed()}
           class={menuPart({
             class: icon
@@ -351,5 +389,14 @@ export function MenuControls(props: {
     }
     return props.bindings.content(c);
   };
-  return <MenuLayer controls={shown()} renderControl={render} />;
+  /** Wraps the controls a pad focuses first in a layout-free `data-pad-initial` stamp. */
+  const renderStamped = (c: MenuControl) =>
+    isPadInitial(c) ? (
+      <div class="contents" data-pad-initial="">
+        {render(c)}
+      </div>
+    ) : (
+      render(c)
+    );
+  return <MenuLayer controls={shown()} renderControl={renderStamped} />;
 }

@@ -183,6 +183,10 @@
       "import": "./src/motion/index.ts",
       "types": "./src/motion/index.ts"
     },
+    "./pad": {
+      "import": "./src/pad/index.ts",
+      "types": "./src/pad/index.ts"
+    },
     "./panel": {
       "import": "./src/panel/index.ts",
       "types": "./src/panel/index.ts"

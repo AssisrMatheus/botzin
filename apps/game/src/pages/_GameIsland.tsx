@@ -19,6 +19,10 @@ import { MenuContainer } from '../shell/classic-menu/MenuContainer.tsx';
 import { loadMenu, type MenuData } from '../shell/classic-menu/model.ts';
 import { Game } from '../shell/Game.tsx';
 import {
+  createInputMode,
+  InputModeContext
+} from '../shell/input/input-mode.ts';
+import {
   loadCustomHotkeys,
   shortcutStore
 } from '../shell/shortcuts/bindings.ts';
@@ -85,6 +89,9 @@ function MatchEntry(props: {
   // spec: docs/specs/ui/touch.md#touch-only-detection
   // The page's one touch-only state: the menu and every match it mounts read it (`?touch=1|0` overrides the device).
   const touch = createTouchOnly(untrack(() => props.params.touch));
+  // spec: docs/specs/ui/gamepad.md#input-mode
+  // The page's one input mode (pointer, touch or gamepad) and pad reader, shared by the menu and every match.
+  const inputMode = createInputMode(touch.touchOnly);
   let retryLoad: (() => void) | undefined;
   onSettled(() => {
     const params = props.params;
@@ -218,57 +225,61 @@ function MatchEntry(props: {
   });
   return (
     <TouchOnlyContext value={touch}>
-      <Show
-        when={watch()}
-        fallback={
-          <Show
-            when={menu()}
-            fallback={
-              <Show
-                when={duplicateSession()}
-                fallback={
-                  <Show
-                    when={error()}
-                    fallback={
-                      <Show when={game()} fallback={<Game url={undefined} />}>
-                        {(url) => <Game benchmark={benchmark()} url={url()} />}
-                      </Show>
-                    }
-                  >
-                    {(text) => (
-                      <p role="alert">
-                        {m.menu_unavailable()} {text()}
-                      </p>
-                    )}
-                  </Show>
-                }
-              >
-                <div data-duplicate-session="" role="alert">
-                  <p>{m.menu_duplicate_session()}</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      retryLoad?.();
-                    }}
-                  >
-                    {m.menu_retry()}
-                  </button>
-                </div>
-              </Show>
-            }
-          >
-            {(ready) => (
-              <MenuContainer
-                data={ready().data}
-                navigation={ready().navigation}
-                notice={ready().notice}
-              />
-            )}
-          </Show>
-        }
-      >
-        {(link) => <Spectator link={link()} />}
-      </Show>
+      <InputModeContext value={inputMode}>
+        <Show
+          when={watch()}
+          fallback={
+            <Show
+              when={menu()}
+              fallback={
+                <Show
+                  when={duplicateSession()}
+                  fallback={
+                    <Show
+                      when={error()}
+                      fallback={
+                        <Show when={game()} fallback={<Game url={undefined} />}>
+                          {(url) => (
+                            <Game benchmark={benchmark()} url={url()} />
+                          )}
+                        </Show>
+                      }
+                    >
+                      {(text) => (
+                        <p role="alert">
+                          {m.menu_unavailable()} {text()}
+                        </p>
+                      )}
+                    </Show>
+                  }
+                >
+                  <div data-duplicate-session="" role="alert">
+                    <p>{m.menu_duplicate_session()}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        retryLoad?.();
+                      }}
+                    >
+                      {m.menu_retry()}
+                    </button>
+                  </div>
+                </Show>
+              }
+            >
+              {(ready) => (
+                <MenuContainer
+                  data={ready().data}
+                  navigation={ready().navigation}
+                  notice={ready().notice}
+                />
+              )}
+            </Show>
+          }
+        >
+          {(link) => <Spectator link={link()} />}
+        </Show>
+      </InputModeContext>
     </TouchOnlyContext>
   );
 }

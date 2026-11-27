@@ -185,5 +185,20 @@
     --game-touch-duration-fade-in: var(--game-duration-fade-in);
     --game-touch-duration-fade-out: var(--game-duration-fade-out);
     --game-touch-ease: var(--game-ease-out);
+
+    /* Pad: the menus' gamepad focus ring (the Classic hover blue of `b01_h.png` with a light inner edge, square, no
+       glow), the press feedback and the on-screen keyboard (docs/specs/ui/gamepad.md#focus-ring-and-press-feedback) */
+    --game-pad-focus-ink: var(--game-color-fg-interactive-hover);
+    --game-pad-focus-edge: var(--game-color-fg-inverse);
+    --game-pad-focus-width: calc(2 * var(--game-border-width-hairline));
+    --game-pad-focus-edge-width: var(--game-border-width-hairline);
+    --game-pad-focus-caption: var(--game-color-fg-interactive-hover);
+    --game-pad-z-ring: var(--game-z-popup);
+    --game-pad-press-scale: var(--game-scale-press);
+    --game-pad-press-ink: var(--game-color-fg-inverse);
+    --game-pad-duration-press: var(--game-duration-press);
+    --game-pad-ease: var(--game-ease-out);
+    --game-pad-keyboard-echo-bg: var(--game-color-display-face);
+    --game-pad-keyboard-echo-shadow: var(--game-shadow-display);
   }
 }

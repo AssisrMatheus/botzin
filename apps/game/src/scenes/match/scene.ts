@@ -1024,8 +1024,11 @@ export const composeMatch = async (
         const detach = controls.attach(window, canvas);
         // spec: docs/specs/ui/touch.md#the-controls-seam
         context.touch?.set(controls.touch);
+        // spec: docs/specs/ui/gamepad.md#the-pad-seam
+        context.pad?.set(controls.pad);
         return () => {
           context.touch?.set(null);
+          context.pad?.set(null);
           detach();
         };
       }

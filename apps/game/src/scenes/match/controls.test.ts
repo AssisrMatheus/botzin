@@ -483,3 +483,127 @@ describe('touch seam (design section 9, check 1)', () => {
     expect(controls.view().trajectoryMode).toBe(1);
   });
 });
+
+// spec: docs/specs/ui/gamepad.md#the-pad-seam
+describe('pad seam (gamepad design section 7, check 4)', () => {
+  test('pad.axes(0.5, 0) samples 0.5; with keyboard D it clamps to 1; it adds to the touch stick', () => {
+    const controls = createControls();
+    controls.pad.axes(0.5, 0);
+    expect(controls.sample().axes).toEqual([0.5, 0, 0]);
+    controls.key('KeyD', true);
+    expect(controls.sample().axes[0]).toBe(1);
+    controls.key('KeyD', false);
+    controls.touch.axes(-0.25, 0);
+    expect(controls.sample().axes[0]).toBe(0.25);
+  });
+
+  test('with the global scope inactive every pad entry leaves the sample at rest (mutation 7)', () => {
+    const controls = createControls({ trayCount: 3 });
+    withScopeInactive(() => {
+      controls.pad.axes(1, 1);
+      controls.pad.look(100, 100);
+      controls.pad.fire(true);
+      controls.pad.jump();
+      controls.pad.cycle(1);
+      controls.pad.nextBot();
+      controls.pad.zoom(1);
+      controls.pad.freeLook(true);
+      controls.pad.toggleFirstPerson();
+      controls.pad.togglePlayerList();
+      controls.pad.toggleTrajectory();
+    });
+    expect(controls.sample()).toEqual({
+      axes: [0, 0, 0],
+      equipSlot: null,
+      fire: false,
+      firstPerson: false,
+      freeLook: false,
+      jump: false,
+      pitch: 0,
+      yaw: 0
+    });
+    expect(controls.view()).toMatchObject({
+      blimp: false,
+      firstPerson: false,
+      freeLook: false,
+      playerList: true,
+      trajectoryMode: 0
+    });
+  });
+
+  test('scope loss zeroes the pad stick and its free-look latch (mutation 8)', () => {
+    const target = new EventTarget();
+    Object.assign(globalThis, {
+      document: {
+        /** Does nothing: no pointer lock in the test. */
+        exitPointerLock: () => undefined,
+        pointerLockElement: null
+      }
+    });
+    const controls = createControls();
+    const detach = controls.attach(target as unknown as Window);
+    controls.pad.axes(1, -1);
+    controls.pad.freeLook(true);
+    withScopeInactive(() => {
+      expect(controls.sample().axes).toEqual([0, 0, 0]);
+      expect(controls.view().freeLook).toBe(false);
+    });
+    expect(controls.sample().axes).toEqual([0, 0, 0]);
+    detach();
+  });
+
+  test('pad.reset zeroes the stick and releases only the pad trigger', () => {
+    const controls = createControls();
+    controls.pad.axes(1, 0);
+    controls.pad.fire(true);
+    expect(controls.sample().fire).toBe(true);
+    controls.pad.reset();
+    const after = controls.sample();
+    expect(after.axes).toEqual([0, 0, 0]);
+    expect(after.fire).toBe(false);
+    // The touch layer resetting (the mode switched to gamepad) never releases the trigger the pad holds.
+    controls.pad.fire(true);
+    controls.touch.reset();
+    expect(controls.sample().fire).toBe(true);
+    expect(controls.sample().fire).toBe(true);
+  });
+
+  test('toggleFirstPerson twice returns to third person', () => {
+    const controls = createControls();
+    controls.pad.zoom(1);
+    controls.pad.zoom(1);
+    expect(controls.view().fov).toBe(45);
+    controls.pad.toggleFirstPerson();
+    expect(controls.view().firstPerson).toBe(false);
+    controls.pad.toggleFirstPerson();
+    expect(controls.view()).toMatchObject({
+      blimp: false,
+      firstPerson: true,
+      fov: 90
+    });
+    controls.pad.toggleFirstPerson();
+    expect(controls.view().firstPerson).toBe(false);
+  });
+
+  test('pad, touch FIRE and the mouse share one trigger without a parity desync', () => {
+    const controls = createControls();
+    controls.pad.fire(true);
+    expect(controls.sample().fire).toBe(true);
+    // The mouse presses and releases while the pad holds: the trigger stays held throughout.
+    controls.button(0, true);
+    expect(controls.sample().fire).toBe(true);
+    controls.button(0, false);
+    expect(controls.sample().fire).toBe(true);
+    controls.touch.fire(true);
+    controls.pad.fire(false);
+    expect(controls.sample().fire).toBe(true);
+    controls.touch.fire(false);
+    expect(controls.sample().fire).toBe(false);
+    expect(controls.sample().fire).toBe(false);
+    // Each device alone still holds and releases.
+    controls.button(0, true);
+    expect(controls.sample().fire).toBe(true);
+    controls.button(0, false);
+    expect(controls.sample().fire).toBe(false);
+  });
+});
