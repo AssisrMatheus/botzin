@@ -55,6 +55,10 @@ import { ClassicOptions } from './ClassicOptions.tsx';
 import { menuAction } from './commands.ts';
 import { creditsScroll } from './credits.ts';
 import { actionStatusMessage, menuErrorMessage } from './feedback.ts';
+import {
+  type BenchmarkResult,
+  BenchmarkResultsOverlay
+} from './GraphicsBenchmark.tsx';
 import { InventoryPane } from './InventoryPane.tsx';
 import { bindLocalAvatar } from './local-avatar.ts';
 import { ClassicMatchContext } from './match-context.ts';
@@ -120,6 +124,7 @@ export function MenuContainer(props: {
   const [message, setMessage] = createSignal(untrack(() => props.notice) ?? '');
   const [match, setMatch] = createSignal<null | PageParams>(null);
   const [results, setResults] = createSignal<readonly ScoreRow[]>([]);
+  const [benchmarkResult, setBenchmarkResult] = createSignal<BenchmarkResult>();
   const [restoredResult, setRestoredResult] = createSignal(false);
   const history = roundHistory();
   let round: null | string = null;
@@ -1034,6 +1039,7 @@ export function MenuContainer(props: {
         artRoot={data.artRoot}
         bindings={bindings}
         layouts={data.layouts}
+        onResults={setBenchmarkResult}
         readLevers={optionLeverGroups}
         writeLever={setOptionLever}
         tab={state().optionsTab}
@@ -1200,6 +1206,16 @@ export function MenuContainer(props: {
             </Show>
           </div>
         </GameRoot>
+        <Show when={benchmarkResult()}>
+          {(result) => (
+            <BenchmarkResultsOverlay
+              result={result()}
+              onBack={() => {
+                setBenchmarkResult(undefined);
+              }}
+            />
+          )}
+        </Show>
       </ClassicMatchContext>
     </MotdContext>
   );

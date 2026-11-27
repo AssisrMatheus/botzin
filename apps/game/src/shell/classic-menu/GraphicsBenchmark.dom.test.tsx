@@ -1,12 +1,13 @@
 // spec: docs/specs/ui/classic-menu.md#options-access
 import { flush, render, screen, setupUser } from '@botzin/ui-testing/render';
 import { expect, test } from 'bun:test';
-import { createSignal } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
 import { ClassicOptions } from './ClassicOptions.tsx';
 import {
   type BenchmarkResult,
+  BenchmarkResultsOverlay,
   type GraphicsBenchmarkRunner
 } from './GraphicsBenchmark.tsx';
 import { type MenuLayouts } from './layout.ts';
@@ -91,7 +92,7 @@ test('shows the benchmark launch button only in expanded Video, mounts an inert 
   let receivedFrame: HTMLIFrameElement | undefined;
   let receivedSignal: AbortSignal | undefined;
   let reportProgress: ((map: string, trial: number) => void) | undefined;
-  let leverReads = 0;
+  const [result, setResult] = createSignal<BenchmarkResult>();
   let returned = false;
 
   /** Captures the mounted iframe and abort signal for assertions. */
@@ -103,24 +104,36 @@ test('shows the benchmark launch button only in expanded Video, mounts an inert 
   };
 
   const view = render(() => (
-    <ClassicOptions
-      artRoot="/menu"
-      bindings={{
-        ...bindings,
-        /** Records the original Options Back command. */
-        activate(control) {
-          returned = control.fields.command === 'closeOptionsMenu();';
-        }
-      }}
-      layouts={layouts}
-      tab={tab()}
-      readLevers={(selected) => {
-        leverReads += 1;
-        return videoLevers(selected);
-      }}
-      writeLever={() => true}
-      runBenchmark={runner}
-    />
+    <>
+      <Show when={!result()}>
+        <ClassicOptions
+          artRoot="/menu"
+          onResults={setResult}
+          bindings={{
+            ...bindings,
+            /** Records the original Options Back command. */
+            activate(control) {
+              returned = control.fields.command === 'closeOptionsMenu();';
+            }
+          }}
+          layouts={layouts}
+          tab={tab()}
+          readLevers={videoLevers}
+          writeLever={() => true}
+          runBenchmark={runner}
+        />
+      </Show>
+      <Show when={result()}>
+        {(value) => (
+          <BenchmarkResultsOverlay
+            result={value()}
+            onBack={() => {
+              setResult(undefined);
+            }}
+          />
+        )}
+      </Show>
+    </>
   ));
 
   try {
@@ -150,14 +163,17 @@ test('shows the benchmark launch button only in expanded Video, mounts an inert 
     // Status notice tells user not to minimize, may switch tabs/apps, sampling pauses while hidden.
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent('Preparing benchmark…');
-    expect(status).toHaveTextContent('Do not minimize this window');
-    expect(status).toHaveTextContent('Sampling pauses automatically');
+    const running = screen.getByRole('dialog');
+    expect(running).toHaveTextContent('Do not minimize this window');
+    const clock = screen.getByRole('timer', { name: 'Elapsed' });
+    expect(clock).toHaveTextContent('0:00');
+    expect(status.contains(clock)).toBe(false);
+    expect(running).toHaveTextContent('Sampling pauses automatically');
 
     reportProgress?.('world_1', 2);
     flush();
     expect(status).toHaveTextContent('Testing Brave River · Trial 2');
 
-    const readsBeforeResults = leverReads;
     run.resolve({
       maps: [
         {
@@ -185,7 +201,8 @@ test('shows the benchmark launch button only in expanded Video, mounts an inert 
     await Promise.resolve();
     flush();
 
-    expect(leverReads).toBeGreaterThan(readsBeforeResults);
+    expect(returned).toBe(true);
+    expect(receivedFrame?.isConnected).toBe(false);
     const dialog = screen.getByRole('dialog', { name: 'Benchmark results' });
     expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveTextContent('Brave River');
@@ -220,7 +237,6 @@ test('shows the benchmark launch button only in expanded Video, mounts an inert 
     await user.click(back);
     expect(returned).toBe(true);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(view.getByRole('button', { name: 'Run benchmark' })).toBeEnabled();
   } finally {
     view.unmount();
   }
@@ -250,6 +266,7 @@ test('shows a reachable error dialog on failure, exits back to menu, and aborts 
       readLevers={videoLevers}
       writeLever={() => true}
       runBenchmark={runner}
+      onResults={() => undefined}
     />
   ));
 
@@ -282,24 +299,38 @@ test('localizes benchmark controls, status, results and picked settings in Brazi
   void setLocale('pt-BR', { reload: false });
   const user = setupUser();
   const run = deferredResult();
+  const [result, setResult] = createSignal<BenchmarkResult>();
 
   const view = render(() => (
-    <ClassicOptions
-      artRoot="/menu"
-      bindings={bindings}
-      layouts={layouts}
-      tab={0}
-      readLevers={videoLevers}
-      writeLever={() => true}
-      runBenchmark={() => run.promise}
-    />
+    <>
+      <ClassicOptions
+        artRoot="/menu"
+        bindings={bindings}
+        layouts={layouts}
+        tab={0}
+        readLevers={videoLevers}
+        writeLever={() => true}
+        runBenchmark={() => run.promise}
+        onResults={setResult}
+      />
+      <Show when={result()}>
+        {(value) => (
+          <BenchmarkResultsOverlay
+            result={value()}
+            onBack={() => {
+              setResult(undefined);
+            }}
+          />
+        )}
+      </Show>
+    </>
   ));
 
   try {
     await user.click(view.getByRole('button', { name: 'Mais configurações' }));
     await user.click(view.getByRole('button', { name: 'Executar benchmark' }));
 
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(screen.getByRole('dialog')).toHaveTextContent(
       'Não minimize esta janela'
     );
 
@@ -333,6 +364,9 @@ test('localizes benchmark controls, status, results and picked settings in Brazi
     expect(
       screen.getByRole('button', { name: 'Voltar ao menu' })
     ).toBeInTheDocument();
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
   } finally {
     view.unmount();
     void setLocale('en', { reload: false });

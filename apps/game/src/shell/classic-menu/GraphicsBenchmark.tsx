@@ -2,9 +2,20 @@
 import type { SettingValue } from '@botzin/graphics-presets/settings';
 
 import { Button } from '@botzin/ui/button';
+import { Display } from '@botzin/ui/display';
+import { Panel } from '@botzin/ui/panel';
 import { GameRoot } from '@botzin/ui/root';
 import { Portal } from '@solidjs/web';
-import { createEffect, createMemo, For, Match, Show, Switch } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch
+} from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { getLocale } from '../../../__generated__/paraglide/runtime.js';
@@ -35,8 +46,7 @@ export type BenchmarkState =
       readonly trial: number;
     }
   | { readonly message: string; readonly phase: 'error' }
-  | { readonly phase: 'idle' }
-  | { readonly phase: 'results'; readonly result: BenchmarkResult };
+  | { readonly phase: 'idle' };
 
 /** Runner signature shared with `run-graphics-benchmark.ts` and test doubles. */
 export type GraphicsBenchmarkRunner = (
@@ -85,6 +95,85 @@ export const benchmarkSettingValueLabel = (value: SettingValue) => {
     ? (QUALITY_LABELS[value]?.() ?? value)
     : value;
 };
+
+/** Formats elapsed wall-clock milliseconds as m:ss. */
+const formatElapsed = (ms: number) => {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(total / 60))}:${String(total % 60).padStart(2, '0')}`;
+};
+
+/** Centered Classic dialog over the visible match: progress, spinner, elapsed time and notice. */
+function RunningDialog(props: {
+  readonly map: string | undefined;
+  readonly trial: number;
+}) {
+  const [elapsed, setElapsed] = createSignal('0:00');
+
+  // Wall clock from the moment the run view mounts; the timer ends with it.
+  onSettled(() => {
+    const start = performance.now();
+    const id = setInterval(() => {
+      setElapsed(formatElapsed(performance.now() - start));
+    }, 1000);
+    return () => {
+      clearInterval(id);
+    };
+  });
+
+  return (
+    <div class="pointer-events-none fixed inset-0 grid place-items-center p-16">
+      <Panel
+        role="dialog"
+        aria-labelledby="benchmark-running-heading"
+        aria-describedby="benchmark-running-notice"
+        class="pointer-events-auto flex max-h-full w-[min(94vw,680px)] flex-col gap-12 overflow-auto border-2 border-game-frame-line p-12 shadow-game-display"
+      >
+        <Display
+          face="deep"
+          class="flex flex-col items-center gap-14 px-20 py-24 text-center sm:py-32"
+        >
+          <h1
+            id="benchmark-running-heading"
+            class="m-0 font-game-menu-value text-[clamp(18px,3.2vw,26px)] font-normal tracking-[0.6px] text-game-fg-inverse uppercase"
+          >
+            {m.menu_benchmark_running_title()}
+          </h1>
+          <span
+            aria-hidden="true"
+            class="block size-32 rounded-full border-4 border-game-display-rim border-t-game-fg-accent motion-safe:animate-spin motion-reduce:animate-none"
+          />
+          <p
+            role="status"
+            class="m-0 text-[clamp(15px,2.6vw,18px)] font-bold text-game-fg-accent"
+          >
+            {props.map
+              ? m.menu_benchmark_progress({
+                  map: benchmarkMapLabel(props.map),
+                  trial: String(props.trial)
+                })
+              : m.menu_benchmark_preparing()}
+          </p>
+          <p class="m-0 text-[12px] tabular-nums text-game-fg-display-dim">
+            {m.menu_benchmark_elapsed_label()}{' '}
+            <time
+              role="timer"
+              aria-label={m.menu_benchmark_elapsed_label()}
+              class="font-bold text-game-fg-inverse"
+            >
+              {elapsed()}
+            </time>
+          </p>
+          <p
+            id="benchmark-running-notice"
+            class="m-0 max-w-480 text-[14px] leading-[1.45] font-normal text-game-fg-inverse"
+          >
+            {m.menu_benchmark_notice()}
+          </p>
+        </Display>
+      </Panel>
+    </div>
+  );
+}
 
 /** Converts raw frame times in milliseconds into downsampled FPS graph coordinates. */
 const buildFpsGraph = (
@@ -156,7 +245,155 @@ const buildFpsGraph = (
   };
 };
 
-/** Full-viewport overlay hosting the inert benchmark match iframe, results and error views. */
+/** Presents the completed run over the restored menu and keeps focus inside until dismissal. */
+export function BenchmarkResultsOverlay(props: {
+  readonly onBack: () => void;
+  readonly result: BenchmarkResult;
+}) {
+  let dialog: HTMLDialogElement | undefined;
+  onSettled(() => {
+    if (dialog?.showModal) {
+      const modal = dialog;
+      modal.showModal();
+      return () => {
+        modal.close();
+      };
+    }
+    dialog?.setAttribute('open', '');
+    return undefined;
+  });
+  return (
+    <Portal>
+      <GameRoot>
+        <dialog
+          ref={(element) => {
+            dialog = element;
+          }}
+          aria-labelledby="benchmark-results-heading"
+          onCancel={(event) => {
+            event.preventDefault();
+            props.onBack();
+          }}
+          class="fixed inset-0 m-auto max-h-none w-[min(1120px,94vw)] max-w-none overflow-visible border-0 bg-transparent p-0 font-game-heading backdrop:bg-game-bg-scrim"
+        >
+          <HotkeysProvider exclusive scope="graphics-benchmark">
+            <Panel class="flex max-h-[92dvh] flex-col gap-10 overflow-hidden border border-game-frame-line p-10 shadow-game-display sm:p-16">
+              <header class="flex shrink-0 flex-wrap items-center justify-between gap-12 px-8 py-6">
+                <div>
+                  <h1
+                    id="benchmark-results-heading"
+                    class="m-0 font-game-menu-value text-[24px] font-normal text-game-fg-default uppercase sm:text-[30px]"
+                  >
+                    {m.menu_benchmark_results_title()}
+                  </h1>
+                  <p class="mt-6 mb-0 text-[14px] font-normal text-game-fg-default">
+                    {m.menu_benchmark_applied()}
+                  </p>
+                </div>
+                <Button onClick={props.onBack}>
+                  {m.menu_benchmark_back()}
+                </Button>
+              </header>
+
+              <Display
+                face="lobby"
+                class="min-h-0 overflow-y-auto overscroll-contain p-16 sm:p-24"
+              >
+                <div class="grid items-start gap-16 sm:gap-20 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                  <section aria-labelledby="benchmark-maps-heading">
+                    <h2
+                      id="benchmark-maps-heading"
+                      class="mt-0 mb-10 font-game-menu-value text-[18px] font-normal text-game-fg-display uppercase"
+                    >
+                      {m.menu_benchmark_maps_heading()}
+                    </h2>
+                    <div class="grid gap-16">
+                      <For
+                        each={props.result.maps}
+                        keyed={(entry) => entry.map}
+                      >
+                        {(entry) => (
+                          <article class="border-2 border-game-display-rim bg-game-display-face-deep/35 p-14 [border-style:inset] sm:p-16">
+                            <div class="mb-12 flex flex-wrap items-baseline justify-between gap-8">
+                              <h3 class="m-0 text-[17px] font-bold text-game-fg-display">
+                                {benchmarkMapLabel(entry().map)}
+                              </h3>
+                              <dl class="m-0 flex flex-wrap gap-x-16 gap-y-4 text-[14px] tabular-nums">
+                                <div class="flex gap-4">
+                                  <dt class="text-game-fg-display-dim">
+                                    {m.menu_benchmark_avg()}
+                                  </dt>
+                                  <dd class="m-0 font-bold text-game-fg-display">
+                                    {m.menu_benchmark_fps_unit({
+                                      value: formatFps(entry().fps)
+                                    })}
+                                  </dd>
+                                </div>
+                                <div class="flex gap-4">
+                                  <dt class="text-game-fg-display-dim">
+                                    {m.menu_benchmark_low1()}
+                                  </dt>
+                                  <dd class="m-0 font-bold text-game-fg-display">
+                                    {m.menu_benchmark_fps_unit({
+                                      value: formatFps(entry().low1)
+                                    })}
+                                  </dd>
+                                </div>
+                                <div class="flex gap-4">
+                                  <dt class="text-game-fg-display-dim">
+                                    {m.menu_benchmark_low01()}
+                                  </dt>
+                                  <dd class="m-0 font-bold text-game-fg-display">
+                                    {m.menu_benchmark_fps_unit({
+                                      value: formatFps(entry().low01)
+                                    })}
+                                  </dd>
+                                </div>
+                              </dl>
+                            </div>
+                            <FpsGraph entry={entry()} />
+                          </article>
+                        )}
+                      </For>
+                    </div>
+                  </section>
+
+                  <section aria-labelledby="benchmark-settings-heading">
+                    <h2
+                      id="benchmark-settings-heading"
+                      class="mt-0 mb-10 font-game-menu-value text-[18px] font-normal text-game-fg-display uppercase"
+                    >
+                      {m.menu_benchmark_settings_heading()}
+                    </h2>
+                    <dl class="m-0 grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-x-20 gap-y-8 border-2 border-game-display-rim bg-game-display-face-deep/35 p-14 text-[14px] [border-style:inset] sm:p-16 lg:grid-cols-1">
+                      <For
+                        each={Object.entries(props.result.settings)}
+                        keyed={([id]) => id}
+                      >
+                        {(entry) => (
+                          <div class="flex items-baseline justify-between gap-12 border-b border-game-display-rim/30 pb-4">
+                            <dt class="text-game-fg-display-dim">
+                              {graphicsSettingLabel(entry()[0])}
+                            </dt>
+                            <dd class="m-0 font-bold text-game-fg-display tabular-nums">
+                              {benchmarkSettingValueLabel(entry()[1])}
+                            </dd>
+                          </div>
+                        )}
+                      </For>
+                    </dl>
+                  </section>
+                </div>
+              </Display>
+            </Panel>
+          </HotkeysProvider>
+        </dialog>
+      </GameRoot>
+    </Portal>
+  );
+}
+
+/** Full-viewport overlay hosting the inert benchmark match iframe and error view. */
 export function GraphicsBenchmarkOverlay(props: {
   readonly onBack: () => void;
   readonly onFrameRef: (frame: HTMLIFrameElement) => void;
@@ -167,7 +404,7 @@ export function GraphicsBenchmarkOverlay(props: {
   createEffect(
     () => props.state.phase,
     (phase) => {
-      if (phase === 'results' || phase === 'error') {
+      if (phase === 'error') {
         backButton?.focus();
       }
     }
@@ -189,152 +426,17 @@ export function GraphicsBenchmarkOverlay(props: {
                   tabindex={-1}
                   title={m.menu_benchmark_frame()}
                 />
-                <div
-                  role="status"
-                  aria-live="polite"
-                  class="pointer-events-none fixed inset-x-16 top-16 mx-auto max-w-560 border-2 border-game-display-rim bg-game-display-face-deep/92 px-16 py-12 text-center shadow-game-display [border-style:ridge]"
-                >
-                  <p class="m-0 font-game-menu-value text-[14px] font-bold tracking-[0.6px] text-game-fg-inverse uppercase">
-                    {m.menu_benchmark_running_title()}
-                  </p>
-                  <p class="mt-6 mb-0 text-[13px] font-bold text-game-fg-accent">
-                    {props.state.phase === 'running' && props.state.map
-                      ? m.menu_benchmark_progress({
-                          map: benchmarkMapLabel(props.state.map),
-                          trial: String(props.state.trial)
-                        })
-                      : m.menu_benchmark_preparing()}
-                  </p>
-                  <p class="mt-6 mb-0 text-[11px] leading-[1.35] font-normal text-game-fg-inverse">
-                    {m.menu_benchmark_notice()}
-                  </p>
-                </div>
+                <RunningDialog
+                  map={
+                    props.state.phase === 'running'
+                      ? props.state.map
+                      : undefined
+                  }
+                  trial={
+                    props.state.phase === 'running' ? props.state.trial : 0
+                  }
+                />
               </div>
-            </Match>
-            <Match
-              when={
-                props.state.phase === 'results' ? props.state.result : undefined
-              }
-            >
-              {(result) => (
-                <HotkeysProvider exclusive scope="graphics-benchmark">
-                  <div
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="benchmark-results-heading"
-                    class="flex size-full flex-col overflow-auto p-24"
-                  >
-                    <div class="mx-auto flex w-full max-w-720 flex-col gap-16 border-2 border-game-display-rim bg-linear-[105deg,var(--game-color-display-face),var(--game-color-display-face-lobby)] p-20 shadow-game-display [border-style:ridge]">
-                      <header class="flex flex-wrap items-center justify-between gap-12 border-b border-game-display-rim pb-12">
-                        <div>
-                          <h1
-                            id="benchmark-results-heading"
-                            class="m-0 font-game-menu-value text-[20px] font-normal text-game-fg-display uppercase"
-                          >
-                            {m.menu_benchmark_results_title()}
-                          </h1>
-                          <p class="mt-4 mb-0 text-[12px] font-normal text-game-fg-display-dim">
-                            {m.menu_benchmark_applied()}
-                          </p>
-                        </div>
-                        <Button
-                          ref={(element) => {
-                            backButton = element;
-                          }}
-                          size="sm"
-                          onClick={props.onBack}
-                        >
-                          {m.menu_benchmark_back()}
-                        </Button>
-                      </header>
-
-                      <section aria-labelledby="benchmark-maps-heading">
-                        <h2
-                          id="benchmark-maps-heading"
-                          class="mt-0 mb-10 font-game-menu-value text-[14px] font-normal text-game-fg-display uppercase"
-                        >
-                          {m.menu_benchmark_maps_heading()}
-                        </h2>
-                        <div class="grid gap-12">
-                          <For
-                            each={result().maps}
-                            keyed={(entry) => entry.map}
-                          >
-                            {(entry) => (
-                              <article class="border border-game-display-rim bg-game-display-face-deep/25 p-12 [border-style:inset]">
-                                <div class="mb-8 flex flex-wrap items-baseline justify-between gap-8">
-                                  <h3 class="m-0 text-[14px] font-bold text-game-fg-display">
-                                    {benchmarkMapLabel(entry().map)}
-                                  </h3>
-                                  <dl class="m-0 flex flex-wrap gap-16 text-[12px] tabular-nums">
-                                    <div class="flex gap-4">
-                                      <dt class="text-game-fg-display-dim">
-                                        {m.menu_benchmark_avg()}
-                                      </dt>
-                                      <dd class="m-0 font-bold text-game-fg-display">
-                                        {m.menu_benchmark_fps_unit({
-                                          value: formatFps(entry().fps)
-                                        })}
-                                      </dd>
-                                    </div>
-                                    <div class="flex gap-4">
-                                      <dt class="text-game-fg-display-dim">
-                                        {m.menu_benchmark_low1()}
-                                      </dt>
-                                      <dd class="m-0 font-bold text-game-fg-display">
-                                        {m.menu_benchmark_fps_unit({
-                                          value: formatFps(entry().low1)
-                                        })}
-                                      </dd>
-                                    </div>
-                                    <div class="flex gap-4">
-                                      <dt class="text-game-fg-display-dim">
-                                        {m.menu_benchmark_low01()}
-                                      </dt>
-                                      <dd class="m-0 font-bold text-game-fg-display">
-                                        {m.menu_benchmark_fps_unit({
-                                          value: formatFps(entry().low01)
-                                        })}
-                                      </dd>
-                                    </div>
-                                  </dl>
-                                </div>
-                                <FpsGraph entry={entry()} />
-                              </article>
-                            )}
-                          </For>
-                        </div>
-                      </section>
-
-                      <section aria-labelledby="benchmark-settings-heading">
-                        <h2
-                          id="benchmark-settings-heading"
-                          class="mt-0 mb-10 font-game-menu-value text-[14px] font-normal text-game-fg-display uppercase"
-                        >
-                          {m.menu_benchmark_settings_heading()}
-                        </h2>
-                        <dl class="m-0 grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-x-16 gap-y-6 border border-game-display-rim bg-game-display-face-deep/20 p-12 text-[12px] [border-style:inset]">
-                          <For
-                            each={Object.entries(result().settings)}
-                            keyed={([id]) => id}
-                          >
-                            {(entry) => (
-                              <div class="flex items-baseline justify-between gap-8 border-b border-game-display-rim/30 pb-3">
-                                <dt class="text-game-fg-display-dim">
-                                  {graphicsSettingLabel(entry()[0])}
-                                </dt>
-                                <dd class="m-0 font-bold text-game-fg-display tabular-nums">
-                                  {benchmarkSettingValueLabel(entry()[1])}
-                                </dd>
-                              </div>
-                            )}
-                          </For>
-                        </dl>
-                      </section>
-                    </div>
-                  </div>
-                </HotkeysProvider>
-              )}
             </Match>
             <Match
               when={
@@ -413,7 +515,7 @@ function FpsGraph(props: { readonly entry: BenchmarkMapResult }) {
           <svg
             role="img"
             aria-label={ariaLabel()}
-            class="block h-auto w-full rounded-[2px] border border-game-display-rim bg-game-bg-backdrop-deep"
+            class="block h-auto min-h-140 w-full rounded-[2px] border-2 border-game-display-rim bg-game-bg-backdrop-deep [border-style:inset]"
             viewBox={`0 0 ${String(CHART_WIDTH)} ${String(CHART_HEIGHT)}`}
           >
             <title>{ariaLabel()}</title>
@@ -433,8 +535,8 @@ function FpsGraph(props: { readonly entry: BenchmarkMapResult }) {
                     x={CHART_PAD_LEFT - 6}
                     y={tick().y + 3}
                     text-anchor="end"
-                    fill="var(--game-color-fg-display-dim)"
-                    font-size="10"
+                    fill="var(--game-color-fg-inverse)"
+                    font-size="12"
                   >
                     {tick().label}
                   </text>
@@ -469,7 +571,7 @@ function FpsGraph(props: { readonly entry: BenchmarkMapResult }) {
               points={data().linePoints}
               stroke="var(--game-color-fg-accent)"
               stroke-linejoin="round"
-              stroke-width="1.75"
+              stroke-width="2.25"
             />
           </svg>
         </figure>

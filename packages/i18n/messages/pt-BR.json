@@ -79,6 +79,7 @@
   "menu_benchmark_avg": "FPS médio",
   "menu_benchmark_back": "Voltar ao menu",
   "menu_benchmark_chart_label": "Gráfico de taxa de quadros de {map}: média de {fps} FPS, 1% mínimo de {low1} FPS, 0,1% mínimo de {low01} FPS em {samples} quadros",
+  "menu_benchmark_elapsed_label": "Tempo decorrido",
   "menu_benchmark_error_title": "Falha no benchmark",
   "menu_benchmark_error_unknown": "Não foi possível concluir o benchmark gráfico.",
   "menu_benchmark_fps_unit": "{value} FPS",

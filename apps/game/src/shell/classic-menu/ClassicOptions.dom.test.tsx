@@ -69,6 +69,7 @@ test('switches between original controls and grouped levers, and refreshes all f
   };
   const view = render(() => (
     <ClassicOptions
+      onResults={() => undefined}
       artRoot="/menu"
       bindings={bindings}
       layouts={layouts}
@@ -185,6 +186,7 @@ test('names the settings view in Brazilian Portuguese', async () => {
   const user = setupUser();
   const view = render(() => (
     <ClassicOptions
+      onResults={() => undefined}
       artRoot="/menu"
       bindings={bindings}
       layouts={layouts}

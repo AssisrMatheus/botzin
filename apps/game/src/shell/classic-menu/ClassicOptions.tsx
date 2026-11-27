@@ -9,6 +9,7 @@ import type { OptionLeverControl, optionLeverGroups } from './option-levers.ts';
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
 import {
+  type BenchmarkResult,
   type BenchmarkState,
   GraphicsBenchmarkOverlay,
   type GraphicsBenchmarkRunner
@@ -26,6 +27,7 @@ export function ClassicOptions(props: {
   readonly artRoot: Parameters<typeof MenuControls>[0]['artRoot'];
   readonly bindings: Parameters<typeof MenuControls>[0]['bindings'];
   readonly layouts: Parameters<typeof MenuControls>[0]['layouts'];
+  readonly onResults: (result: BenchmarkResult) => void;
   readonly readLevers: typeof optionLeverGroups;
   readonly runBenchmark?: GraphicsBenchmarkRunner;
   readonly tab: number;
@@ -121,8 +123,8 @@ export function ClassicOptions(props: {
         );
         if (!alive || controller.signal.aborted) return;
         benchmarkAbort = undefined;
-        setRevision((previous) => previous + 1);
-        setBenchmark({ phase: 'results', result });
+        exitBenchmark();
+        props.onResults(result);
       } catch (error: unknown) {
         if (!alive || controller.signal.aborted) return;
         benchmarkAbort = undefined;

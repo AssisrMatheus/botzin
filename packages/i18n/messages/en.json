@@ -79,6 +79,7 @@
   "menu_benchmark_avg": "Avg FPS",
   "menu_benchmark_back": "Back to menu",
   "menu_benchmark_chart_label": "{map} frame rate graph: average {fps} FPS, 1% low {low1} FPS, 0.1% low {low01} FPS across {samples} frames",
+  "menu_benchmark_elapsed_label": "Elapsed",
   "menu_benchmark_error_title": "Benchmark failed",
   "menu_benchmark_error_unknown": "Could not complete the graphics benchmark.",
   "menu_benchmark_fps_unit": "{value} FPS",
