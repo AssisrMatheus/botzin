@@ -5,6 +5,7 @@
 // representative visible render frames, then posts `{ type: 'benchmark-sample', id, frames }` (or `{ type: 'benchmark-error',
 // id, message }`). Hidden-tab frames are never sampled. Repeated trials are supported cleanly.
 import { applyToAll } from '@botzin/graphics-presets/resolve-settings';
+import { settingById } from '@botzin/graphics-presets/settings';
 
 import { playerGraphicsSettings } from '../../engine/player-graphics.ts';
 
@@ -186,13 +187,16 @@ const parseTrialMessage = (
     };
   }
 
-  for (const key of Object.keys(data.settings)) {
+  const settings: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data.settings)) {
+    if (settingById(key)?.disabled) continue;
     if (!playerGraphicsSettings.some((setting) => setting.id === key))
       return { id, message: 'unknown setting ' + key };
+    settings[key] = value;
   }
   return {
     id,
-    settings: data.settings,
+    settings,
     type: 'benchmark-trial',
     verification: data.verification === true
   };

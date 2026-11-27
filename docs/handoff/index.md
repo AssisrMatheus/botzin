@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Benchmark depth of field](2026-11-27-benchmark-depth.md) covers legacy trial settings.
+
 [Live spectators](2026-11-27-live-spectators.md) covers match invitations and spectator controls.
 
 [In-match overlays](2026-11-27-match-overlays.md) covers Escape, F1 and held modifiers.

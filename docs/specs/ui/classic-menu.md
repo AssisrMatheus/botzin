@@ -131,6 +131,8 @@ Opening the menu with `?debug` in a development or debug build additionally expo
 
 ## Graphics benchmark
 
+Trials ignore disabled graphics settings in incoming profiles. Depth of field stays off throughout calibration.
+
 The Classic settings button beside Run benchmark applies the Classic preset to every Video control and saves those values for the current player.
 
 Video’s More settings view launches a local benchmark from a user gesture. Keep the browser window open and unminimized. Players can switch tabs or applications. A hidden document suspends frame sampling until visible again. While the benchmark runs, the menu consumes game input and requests the browser’s native close or reload confirmation.

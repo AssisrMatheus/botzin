@@ -162,12 +162,17 @@ describe('createBenchmarkBridge', () => {
     // Trial 1
     fake.send({
       id: 1,
-      settings: { bloomIntensity: 0.6, shadowQuality: 'high' },
+      settings: {
+        bloomIntensity: 0.6,
+        depthEffects: 'ultra',
+        shadowQuality: 'high'
+      },
       type: 'benchmark-trial'
     });
     await flush();
 
     expect(events).toEqual(['apply', 'bake', 'reset', 'leadIn:5', 'warmUp']);
+    expect(applied[0]?.depthEffects).toBe('classic');
     expect(applied[0]?.shadowQuality).toBe('high');
     expect(applied[0]?.bloomIntensity).toBe(0.6);
     expect(bridge.frameStepMs()).toBe(BENCHMARK_FRAME_STEP_MS);
