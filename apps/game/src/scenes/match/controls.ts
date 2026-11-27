@@ -480,6 +480,14 @@ export const createControls = ({
       const down = event.type === 'mousedown';
       if (down) {
         if (buttons.has(mouse.button)) return;
+        if (
+          pointer &&
+          document.pointerLockElement !== pointer &&
+          typeof pointer.requestPointerLock === 'function'
+        ) {
+          void Promise.resolve(pointer.requestPointerLock()).catch(() => 0);
+          if (mouse.button === 0) return;
+        }
         buttons.add(mouse.button);
       } else if (!buttons.delete(mouse.button)) {
         return;
@@ -494,24 +502,11 @@ export const createControls = ({
       if (!manager.isScopeActive('global')) return;
       wheel((event as WheelEvent).deltaY);
     };
-    /** A click on the pointer element takes the lock (a user gesture); the click still counts as a button press. */
-    const onLock = () => {
-      if (
-        manager.isScopeActive('global') &&
-        pointer !== undefined &&
-        document.pointerLockElement !== pointer &&
-        typeof pointer.requestPointerLock === 'function'
-      ) {
-        // A refusal (no gesture, a headless browser) is not an error: the mouse then works unlocked as before.
-        void Promise.resolve(pointer.requestPointerLock()).catch(() => 0);
-      }
-    };
     /** The right button holds first person without opening the browser menu. */
     const onContextMenu = (event: Event) => {
       event.preventDefault();
     };
     pointer?.addEventListener('contextmenu', onContextMenu);
-    pointer?.addEventListener('mousedown', onLock);
     target.addEventListener('keydown', onEscape);
     target.addEventListener('blur', reset);
     target.addEventListener('keyup', onRelease, true);
@@ -522,7 +517,6 @@ export const createControls = ({
 
     return () => {
       pointer?.removeEventListener('contextmenu', onContextMenu);
-      pointer?.removeEventListener('mousedown', onLock);
       target.removeEventListener('keydown', completeKey, true);
       target.removeEventListener('keyup', completeKey, true);
       target.removeEventListener('keydown', onEscape);

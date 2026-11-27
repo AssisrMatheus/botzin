@@ -214,24 +214,13 @@ describe('T-151: look routing, zoom and pointer lock', () => {
     ]);
   });
 
-  test('a click on the pointer element requests the lock; Escape releases it', () => {
+  test('the capture click is consumed and the next locked press fires', () => {
     const calls: string[] = [];
-    const listeners = new Map<string, () => void>();
-    const pointer = {
-      /** Records the listener. */
-      addEventListener: (name: string, listener: () => void) => {
-        listeners.set(name, listener);
-      },
-      /** Forgets the listener. */
-      removeEventListener: (name: string) => {
-        listeners.delete(name);
-      },
+    const target = Object.assign(new EventTarget(), {
       /** Records the lock request. */
-      requestPointerLock: () => {
-        calls.push('lock');
-      }
-    } as unknown as HTMLElement;
-    const target = new EventTarget();
+      requestPointerLock: () => calls.push('lock')
+    });
+    const pointer = target as unknown as HTMLElement;
     const documentStub = {
       /** Records the release. */
       exitPointerLock: () => {
@@ -242,16 +231,19 @@ describe('T-151: look routing, zoom and pointer lock', () => {
     Object.assign(globalThis, { document: documentStub });
     const controls = createControls();
     const detach = controls.attach(target as unknown as Window, pointer);
-    listeners.get('mousedown')?.();
+    target.dispatchEvent(Object.assign(new Event('mousedown'), { button: 0 }));
     expect(calls).toEqual(['lock']);
-    // While the lock is held, Escape exits it.
+    expect(controls.sample().fire).toBe(false);
     documentStub.pointerLockElement = pointer;
+    target.dispatchEvent(Object.assign(new Event('mouseup'), { button: 0 }));
+    expect(controls.sample().fire).toBe(false);
+    target.dispatchEvent(Object.assign(new Event('mousedown'), { button: 0 }));
+    expect(controls.sample().fire).toBe(true);
     target.dispatchEvent(
       Object.assign(new Event('keydown'), { code: 'Escape', repeat: false })
     );
     expect(calls).toEqual(['lock', 'exit']);
     detach();
-    expect(listeners.size).toBe(0);
   });
 });
 
