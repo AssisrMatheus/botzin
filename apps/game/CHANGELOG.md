@@ -1,5 +1,15 @@
 # @botzin/game
 
+## 2026.11.27-18.22.3
+
+### Patch Changes
+
+- ad7f4f3: Draw the Classic match loading bar with the same meter design as the shot power bar.
+- 235f8eb: Keep the camera and gameplay controls idle while using the in-game menu or its dialogs.
+- Publish main commit `f3efda25fc6b06bda95e13c09d0ffffc87bdfb38`.
+- 91dd26c: Player names above the health bar stay crisp at fractional screen scales instead of looking blurry.
+- f3efda2: Show the wind speed and KM/H unit beneath the compass in released matches.
+
 ## 2026.11.27-17.35.26
 
 ### Patch Changes

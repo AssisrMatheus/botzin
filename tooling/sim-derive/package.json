@@ -13,5 +13,5 @@
     "typecheck": "rust-gate typecheck"
   },
   "type": "module",
-  "version": "2026.11.27-17.35.26"
+  "version": "2026.11.27-18.22.3"
 }
