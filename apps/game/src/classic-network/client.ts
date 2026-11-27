@@ -112,6 +112,7 @@ const passwordProof = async (id: string, password: string) => {
 };
 /** Opens the authenticated round secret and builds this seat’s local match URL. */
 // INV-NET-003
+// spec: docs/specs/networking/classic-directory.md#match-handoff-and-return
 const matchUrlOf = async (
   href: string,
   versions: ClassicVersions,
@@ -123,6 +124,7 @@ const matchUrlOf = async (
   );
   const host = state.players[0];
   if (!host || !state.launch || slot < 0) throw new Error('Missing match seat');
+  const solo = state.players.length === 1;
   const other = state.players[1 - slot];
   const secret = state.keyEnvelope
     ? await openRound(
@@ -137,11 +139,13 @@ const matchUrlOf = async (
   if (!secret) throw new Error('Missing round key');
   const url = new URL(href);
   const requestedRelay = url.searchParams.get('relay');
-  const relay = state.managedRelay
-    ? '/classic-relay'
-    : requestedRelay === '/classic-relay'
-      ? null
-      : requestedRelay;
+  const relay = solo
+    ? null
+    : state.managedRelay
+      ? '/classic-relay'
+      : requestedRelay === '/classic-relay'
+        ? null
+        : requestedRelay;
   const settings = state.settings;
   const mode = roomModeOf(state.mode);
   url.search = new URLSearchParams({
@@ -170,14 +174,14 @@ const matchUrlOf = async (
     seed: String(Number.parseInt(state.launch.slice(0, 8), 16)),
     seed2: String(Number.parseInt(state.launch.slice(8, 16), 16)),
     sim: versions.sim,
-    slot: String(slot),
+    ...(solo ? {} : { slot: String(slot) }),
     turn: String(settings.turnSeconds),
     // Pass `type=sandbox` strictly from the authenticated directory snapshot's immutable room mode.
     ...(mode === 'sandbox' ? { type: 'sandbox' } : {}),
     wind: settings.wind ? '1' : '0'
   }).toString();
   if (relay) url.searchParams.set('relay', relay);
-  url.hash = formatRoomFragment({ roomId: state.launch, secret });
+  url.hash = solo ? '' : formatRoomFragment({ roomId: state.launch, secret });
   return url.href;
 };
 /** Derives a privacy-preserving hex session digest from a browser profile UUID for single-room enforcement. */

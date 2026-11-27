@@ -81,7 +81,7 @@ returns `queued` until the next simulation tick. Read `sandbox.state().status` o
 result. Forcing a turn clears a previous loop. **Resume rotation** lets the current player finish their turn
 before the usual rotation continues.
 
-A production client can join a sandbox room and use its Escape menu controls. Local sandboxes require a development
+A production client can start or join a sandbox room (solo or multiplayer) and use its Escape menu controls. Direct local sandboxes (`?match&type=sandbox` without a sandbox room) require a development
 or debug build. Demo and validation scenes always use ordinary match rules. The simulation checks the type fixed at
 session creation before accepting a debug command. Ranked validation rejects sandbox setups, and a sandbox records no
 replay (INV-NET-006). Scene disposal releases the controls and the bus binding, and a match restart starts with the
@@ -207,13 +207,8 @@ fragment, plus the knobs and switches of `debug`:
 | `interiorHazeOnly`    | `interiorhazeonly`              | interiors black under the haze (a readout)                  |
 | `skyCloudPreview`     | `levers=` (`skyClouds.preview`) | cloud layers to load before the lever registry installs     |
 
-A classic room's match URL adds `&roster=&turn=&wind=&slot=`. `roster` is the admitted seats’ kits in connection order,
-each `{ botDef, items, team, name }`, where `name` is the guest's room nickname (`classic-network/client.ts`). The
-setup document passes it as each client's `name`; the sim plays that client under it in place of the offline
-`Player` connect argument, and the uniqueness rule still applies (`start_match_named`, `packages/sim/src/setup.rs`).
-The roster supplies a name for every seat or uses the offline defaults for every seat. A name must be trimmed, 1 to 32 characters long and free of control
-characters (`isRoster`, `sim/match-setup.ts`); any other roster is refused. A direct `?match` has no roster and keeps
-`Player`, `Player.1`.
+A classic room's match URL adds `&roster=&turn=&wind=` (plus `&slot=` and the `#r=<room>&s=<secret>` fragment for multiplayer rooms). `roster` is the admitted seats’ kits in connection order, each `{ botDef, items, team, name }`, where `name` is the guest's room nickname (`classic-network/client.ts`). A lone classic room owner launches a local one-client match with a one-seat `roster` and no room fragment or `slot`; networked rooms still require at least two seats. The setup document passes each entry's `name` as its client's `name`; the sim plays that client under it in place of the offline `Player` connect argument, and the uniqueness rule still applies (`start_match_named`, `packages/sim/src/setup.rs`).
+The roster supplies a name for every seat or uses the offline defaults for every seat. A name must be trimmed, 1 to 32 characters long and free of control characters (`isRoster`, `sim/match-setup.ts`); any other roster is refused. A direct `?match` has no roster and keeps `Player`, `Player.1`.
 
 `matchParamsFromUrl` (`pages/_page-params.ts`) is the one function that reads that form, with each lobby choice's own
 reading rule (`sim/bot-count.ts`, `difficulty.ts`, `items.ts`, `map-param.ts`). The Islands URL accepts lowercase `islands` and uses the canonical `Islands` mission stem in the match setup. The sim is the one `?sim=` names, else

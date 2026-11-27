@@ -131,6 +131,36 @@ async function checkOptions(
   await page.run(['click', 'button[data-menu-art="options/b05"]']);
   await click(page, portuguese ? 'Voltar' : 'Back');
 }
+/** Creates a named Classic room through the English guest menu. */
+async function createRoom(
+  host: Browser,
+  root: string,
+  roomName: string,
+  locked: boolean
+) {
+  await host.run(['open', new URL('en/', root).href]);
+  await host.run(['set', 'viewport', '800', '600']);
+  await until(host, "!!document.querySelector('.classic-menu-frame')");
+  await click(host, 'NOVICE');
+  await click(host, 'Create');
+  await host.run([
+    'find',
+    'role',
+    'textbox',
+    'fill',
+    roomName,
+    '--name',
+    'Name',
+    '--exact'
+  ]);
+  if (locked) {
+    await host.run(['click', 'button[data-menu-art="common/popup/b03"]']);
+    await host.run(['fill', 'input[type=password]', 'invite-test']);
+  }
+  await host.run(['click', '.classic-dialog button[aria-label="Create"]']);
+  await until(host, '!!document.querySelector("[data-share-lobby]")');
+}
+
 /** Exercises discovery, room settings, readiness, encrypted simulation, Esc, results and replay. */
 async function cycle(
   root: string,
@@ -708,27 +738,7 @@ async function shareLink(root: string, locked: boolean) {
   const pages = [host, visitor];
   const roomName = 'Share ' + crypto.randomUUID().slice(0, 8);
   try {
-    await host.run(['open', new URL('en/', root).href]);
-    await host.run(['set', 'viewport', '800', '600']);
-    await until(host, "!!document.querySelector('.classic-menu-frame')");
-    await click(host, 'NOVICE');
-    await click(host, 'Create');
-    await host.run([
-      'find',
-      'role',
-      'textbox',
-      'fill',
-      roomName,
-      '--name',
-      'Name',
-      '--exact'
-    ]);
-    if (locked) {
-      await host.run(['click', 'button[data-menu-art="common/popup/b03"]']);
-      await host.run(['fill', 'input[type=password]', 'invite-test']);
-    }
-    await host.run(['click', '.classic-dialog button[aria-label="Create"]']);
-    await until(host, '!!document.querySelector("[data-share-lobby]")');
+    await createRoom(host, root, roomName, locked);
     await host.evaluate(
       `Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
@@ -783,12 +793,79 @@ async function shareLink(root: string, locked: boolean) {
   }
 }
 
+/** Starts a playable round with one human and returns to the same room. */
+// spec: docs/specs/ui/classic-menu.md#match-return
+async function soloRound(root: string) {
+  const host = createBrowser({ realDisplay: true });
+  const roomName = 'Solo ' + crypto.randomUUID().slice(0, 8);
+  try {
+    await createRoom(host, root, roomName, false);
+    const wind = '[role=checkbox][aria-label=Wind]';
+    await until(
+      host,
+      "document.querySelector('[data-share-lobby]')?.disabled===false"
+    );
+    await host.evaluate(`(() => {
+      const share = document.querySelector('[data-share-lobby]');
+      const observer = new MutationObserver(() => { share.dataset.blinked = 'true'; });
+      observer.observe(share, {attributes: true, attributeFilter: ['disabled']});
+      window.__finishRoomEdit = () => {
+        observer.disconnect();
+        return share.isConnected && !share.disabled && !share.dataset.blinked;
+      };
+    })()`);
+    await host.run(['click', wind]);
+    await until(
+      host,
+      "document.querySelector('[aria-label=Wind]')?.getAttribute('aria-checked')==='false'"
+    );
+    verify(
+      (await host.evaluate<boolean>('window.__finishRoomEdit()')) === true,
+      'Share stayed enabled and mounted during the wind change'
+    );
+    await click(host, 'Ready');
+    await until(
+      host,
+      "document.querySelector('button[aria-label=Start]')?.disabled===false"
+    );
+    await click(host, 'Start');
+    verify(true, 'The lone host pressed Start');
+    const clock =
+      "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)";
+    await until(host, clock + '>0');
+    const seconds = await host.evaluate<number>(clock);
+    await until(host, clock + '>0 && ' + clock + '<' + String(seconds));
+    await host.run(['press', 'Escape']);
+    await click(host, 'Exit level');
+    await click(host, 'Yes');
+    await until(
+      host,
+      "document.querySelectorAll('.classic-results tbody tr').length===1"
+    );
+    await until(
+      host,
+      "document.querySelector('[data-menu-value=GameLobbyServerName]')?.textContent.trim()===" +
+        JSON.stringify(roomName)
+    );
+    verify(true, 'One guest played a round and returned to the same room');
+  } catch (error) {
+    console.error(
+      await host.evaluate<string>('document.body.innerText.slice(-1800)')
+    );
+    throw error;
+  } finally {
+    await host.run(['close']);
+  }
+}
+
 if (import.meta.main) {
   await enterHarness('classic-menu', 600);
   const output = resolve(process.argv[3] ?? '../../work/classic-menu-cycle');
   await mkdir(output, { recursive: true });
   try {
-    if (process.argv.includes('--share')) {
+    if (process.argv.includes('--solo')) {
+      await soloRound(process.argv[2] ?? 'http://127.0.0.1:4321/');
+    } else if (process.argv.includes('--share')) {
       const root = process.argv[2] ?? 'http://127.0.0.1:4321/';
       await shareLink(root, false);
       await shareLink(root, true);

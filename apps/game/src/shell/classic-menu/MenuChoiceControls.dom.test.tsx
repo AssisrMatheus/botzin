@@ -1,6 +1,7 @@
 // spec: docs/specs/ui/classic-menu.md#control-layout
-import { render, setupUser } from '@botzin/ui-testing/render';
+import { flush, render, setupUser } from '@botzin/ui-testing/render';
 import { expect, test } from 'bun:test';
+import { createSignal } from 'solid-js';
 
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
 import { type MenuControl, type MenuLayouts } from './layout.ts';
@@ -181,4 +182,87 @@ test('step arrows and the dialog X keep their art, accessible names and actions 
     }
   }
   void setLocale('en', { reload: false });
+});
+
+test('toggle buttons update aria-pressed without remounting or losing focus', () => {
+  void setLocale('en', { reload: false });
+  const [pressed, setPressed] = createSignal(false);
+  const toggleLayout: MenuLayouts = {
+    'toggle.gui': [
+      {
+        fields: {
+          bitmap: './menu/lobby/b04',
+          buttonType: 'ToggleButton',
+          extent: '72 22',
+          position: '0 0'
+        },
+        line: 107,
+        name: 'GameLobbyReady',
+        parent: null,
+        type: 'GuiBitmapButtonCtrl'
+      },
+      {
+        fields: {
+          bitmap: './menu/options/inc',
+          buttonType: 'ToggleButton',
+          extent: '15 15',
+          position: '80 0'
+        },
+        line: 169,
+        name: 'ToggleArrow',
+        parent: null,
+        type: 'GuiBitmapButtonCtrl'
+      }
+    ]
+  };
+  const bindings: MenuBindings = {
+    /** Unused in this reactivity check. */
+    activate: () => undefined,
+    /** Both controls stay active across pressed toggles. */
+    active: () => true,
+    /** No text fields here. */
+    change: () => undefined,
+    /** Drives both toggle buttons from a reactive signal. */
+    checked: () => pressed(),
+    /** No shell contents. */
+    content: () => null,
+    /** Every fixture control shows. */
+    shown: () => true,
+    /** No dynamic text. */
+    text: () => ''
+  };
+  const view = render(() => (
+    <MenuControls
+      artRoot="/art"
+      bindings={bindings}
+      file="toggle.gui"
+      layouts={toggleLayout}
+    />
+  ));
+  try {
+    const ready = view.getByRole('button', { name: 'Ready' });
+    const arrow = view.getByRole('button', { name: 'Increase' });
+    ready.focus();
+    expect(document.activeElement).toBe(ready);
+    expect(ready).toHaveAttribute('aria-pressed', 'false');
+    expect(arrow).toHaveAttribute('aria-pressed', 'false');
+
+    setPressed(true);
+    flush();
+
+    expect(view.getByRole('button', { name: 'Ready' })).toBe(ready);
+    expect(view.getByRole('button', { name: 'Increase' })).toBe(arrow);
+    expect(document.activeElement).toBe(ready);
+    expect(ready).toHaveAttribute('aria-pressed', 'true');
+    expect(arrow).toHaveAttribute('aria-pressed', 'true');
+
+    setPressed(false);
+    flush();
+
+    expect(view.getByRole('button', { name: 'Ready' })).toBe(ready);
+    expect(document.activeElement).toBe(ready);
+    expect(ready).toHaveAttribute('aria-pressed', 'false');
+  } finally {
+    view.unmount();
+  }
 });

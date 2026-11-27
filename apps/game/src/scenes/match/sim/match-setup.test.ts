@@ -4,8 +4,11 @@ import { describe, expect, test } from 'bun:test';
 
 import content from '../../../../../../packages/game-schema/fixtures/content.mvp.json';
 import { createFrameReader } from './frame-reader.ts';
-import { hotSeatSetup, isRoster } from './match-setup.ts';
+import { createInputSource } from './input-source.ts';
+import { clientIdsOf, hotSeatSetup, isRoster } from './match-setup.ts';
+import { createFireScript } from './scripted-inputs.ts';
 import { loadSimWasm } from './sim-wasm.ts';
+import { createTickDriver } from './tick-driver.ts';
 
 /**
  * One kit of the MVP content, named or not.
@@ -64,6 +67,34 @@ describe('hotSeatSetup', () => {
   test('an unnamed roster and the direct match send no name (the sim keeps Player, Player.1)', () => {
     for (const clients of [clientsOf([kit(1), kit(2)]), clientsOf()])
       for (const client of clients) expect(client).not.toHaveProperty('name');
+  });
+
+  // spec: docs/specs/game/scenes/match.md#params
+  test('a one-seat classic room roster produces one client on its chosen team while one bot key still equips two hot-seat clients', () => {
+    const solo = [kit(2, 'SoloPilot')];
+    expect(isRoster(solo)).toBe(true);
+    expect(isRoster([kit(1)])).toBe(true);
+    expect(isRoster([kit(1, '')])).toBe(false);
+    expect(clientsOf(solo)).toEqual([
+      {
+        botDef: 'Bot01Shape',
+        id: 0,
+        isAdmin: true,
+        items: ['SingleCannon'],
+        name: 'SoloPilot',
+        team: 2
+      }
+    ]);
+    expect(
+      clientsOf(['Bot01Shape']).map(({ botDef, id, team }) => ({
+        botDef,
+        id,
+        team
+      }))
+    ).toEqual([
+      { botDef: 'Bot01Shape', id: 0, team: 1 },
+      { botDef: 'Bot01Shape', id: 1, team: 2 }
+    ]);
   });
 });
 
@@ -170,5 +201,86 @@ describe('the built simulation', () => {
 
   test('keeps the offline names for a direct match', async () => {
     expect((await namesInTheSim()).scores).toEqual(['Player', 'Player.1']);
+  });
+
+  // spec: docs/specs/game/scenes/match.md#params
+  test('a one-seat classic room roster is playable through active turn, shot and next turn without ending on zero opponents', async () => {
+    const solo = [kit(2, 'SoloPilot')];
+    expect(await namesInTheSim(solo, 2)).toEqual({
+      bots: ['SoloPilot (1)', 'SoloPilot (2)'],
+      scores: ['SoloPilot']
+    });
+
+    const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
+    if (module instanceof Error) throw module;
+    const setup = hotSeatSetup(
+      'world_1',
+      [2, 3],
+      1,
+      1,
+      undefined,
+      undefined,
+      15_000,
+      true,
+      solo
+    );
+    const session = module.createSession({
+      content: CONTENT,
+      setup: JSON.stringify(setup),
+      terrain: flatTerrain()
+    });
+    if (session instanceof Error) throw session;
+    try {
+      const phases: string[] = [];
+      const turns = new Set<number>();
+      let sawActiveClientZero = false;
+      const driver = createTickDriver({
+        inputs: createInputSource({
+          clientIds: clientIdsOf(setup),
+          script: createFireScript({ holdTicks: 10, shots: 1 })
+        }),
+        keys: contentKeys(content),
+        /** Tracks turn progression across the first shot into the solo owner's second turn. */
+        onTick: ({ snapshot }) => {
+          if (phases.at(-1) !== snapshot.hud.phase)
+            phases.push(snapshot.hud.phase);
+          if (snapshot.hud.turnNum > 0) turns.add(snapshot.hud.turnNum);
+          if (snapshot.hud.phase === 'active' && snapshot.hud.turnClient === 0)
+            sawActiveClientZero = true;
+        },
+        session
+      });
+
+      for (let frame = 0; frame < 2000 && phases.length < 8; frame += 1) {
+        const result = driver.advance(session.tickMs);
+        if (result instanceof Error) throw result;
+      }
+
+      const latest = driver.latest();
+      if (latest instanceof Error) throw latest;
+      expect(sawActiveClientZero).toBe(true);
+      expect(phases).toEqual([
+        'pending',
+        'starting',
+        'active',
+        'releasing',
+        'flying',
+        'ending',
+        'starting',
+        'active'
+      ]);
+      expect(turns.has(1)).toBe(true);
+      expect(turns.has(2)).toBe(true);
+      expect(latest.hud.phase).toBe('active');
+      expect(latest.hud.turnClient).toBe(0);
+      expect(latest.hud.clients).toHaveLength(1);
+      expect(latest.hud.clients[0]).toMatchObject({
+        id: 0,
+        name: 'SoloPilot',
+        team: 2
+      });
+    } finally {
+      session.free();
+    }
   });
 });

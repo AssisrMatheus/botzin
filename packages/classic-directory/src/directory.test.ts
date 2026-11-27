@@ -712,3 +712,209 @@ test('ten seats balance admissions and require equal ready teams before a host l
     value: { slot: 7 }
   });
 });
+
+// spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
+test('a lone ready room owner can start on either team and reopen the room while multiplayer equal-team rules hold', async () => {
+  const rooms: Rooms = [];
+  const versions = { assets: 'b', client: 'a', sim: 'c' };
+  const settings = {
+    bots: 1,
+    channel: 1,
+    map: 'world_1',
+    turnSeconds: 15,
+    wind: true
+  };
+  /** Sends one directory request against the shared in-memory shard. */
+  const call = async (fields: Record<string, unknown>) => {
+    const result = await directoryRequest(
+      new Request('https://test.invalid/classic-directory', {
+        body: encode({ versions, ...fields }),
+        headers: { 'content-type': 'application/msgpack' },
+        method: 'POST'
+      }),
+      (change) => Promise.resolve(change(rooms, []))
+    );
+    const body = decode(await result.arrayBuffer());
+    if (body instanceof Error) throw body;
+    return { status: result.status, value: body.value };
+  };
+  const hostKey = '04' + 'a'.repeat(128);
+  const guestKey = '04' + 'b'.repeat(128);
+  const host = { id: '5'.repeat(32), multi: true, token: '1'.repeat(64) };
+  const guest = { id: host.id, multi: true, token: '2'.repeat(64) };
+
+  const created = await call({
+    ...host,
+    mode: 'sandbox',
+    name: 'Solo Room',
+    nickname: 'Host',
+    op: 'create',
+    publicKey: hostKey,
+    settings,
+    verifier: ''
+  });
+  expect(created.status).toBe(200);
+  const firstChallenge = (created.value as { nextLaunch: string }).nextLaunch;
+  expect(firstChallenge).toMatch(/^[0-9a-f]{32}$/u);
+
+  // Switch host explicitly to team 2 (White) to prove solo start works on either team.
+  expect(
+    (
+      await call({
+        ...host,
+        op: 'profile',
+        profile: { botDef: 'Bot01Shape', items: ['SingleCannon'], team: 2 }
+      })
+    ).status
+  ).toBe(200);
+
+  // Lone owner cannot start while unready.
+  const envelope = 'c'.repeat(120);
+  expect(
+    await call({
+      ...host,
+      keyEnvelopes: [{ envelope, publicKey: hostKey }],
+      launch: firstChallenge,
+      op: 'start'
+    })
+  ).toEqual({ status: 400, value: 'All players must be ready' });
+
+  // Once ready, lone owner launches with one sealed envelope; room leaves listings and refuses joins.
+  expect(
+    (
+      await call({
+        ...host,
+        mode: 'sandbox',
+        op: 'ready',
+        ready: true,
+        settings
+      })
+    ).status
+  ).toBe(200);
+  const started = await call({
+    ...host,
+    keyEnvelopes: [{ envelope, publicKey: hostKey }],
+    launch: firstChallenge,
+    op: 'start'
+  });
+  expect(started).toMatchObject({
+    status: 200,
+    value: {
+      host: true,
+      keyEnvelope: envelope,
+      launch: firstChallenge,
+      mode: 'sandbox',
+      players: [{ nickname: 'Host', ready: true, team: 2 }],
+      slot: 0
+    }
+  });
+  expect((await call({ channel: 1, op: 'list' })).value).toEqual([]);
+  expect(
+    await call({
+      ...guest,
+      mode: 'sandbox',
+      nickname: 'Guest',
+      op: 'join',
+      publicKey: guestKey,
+      verifier: ''
+    })
+  ).toEqual({ status: 400, value: 'Admission refused' });
+
+  // Returning reopens the room with a fresh challenge, cleared ready vote, preserved team and mode.
+  const reopened = await call({
+    ...host,
+    launch: firstChallenge,
+    op: 'rematch'
+  });
+  expect(reopened).toMatchObject({
+    status: 200,
+    value: {
+      launch: null,
+      mode: 'sandbox',
+      players: [{ nickname: 'Host', ready: false, team: 2 }]
+    }
+  });
+  const secondChallenge = (reopened.value as { nextLaunch: string }).nextLaunch;
+  expect(secondChallenge).toMatch(/^[0-9a-f]{32}$/u);
+  expect(secondChallenge).not.toBe(firstChallenge);
+
+  // Once a second player joins, opposing-team and all-ready rules apply unchanged.
+  expect(
+    (
+      await call({
+        ...guest,
+        mode: 'sandbox',
+        nickname: 'Guest',
+        op: 'join',
+        publicKey: guestKey,
+        verifier: ''
+      })
+    ).status
+  ).toBe(200);
+  // Put guest on the same team as host (team 2) and ready both: start must fail with Choose opposing teams.
+  expect(
+    (
+      await call({
+        ...guest,
+        op: 'profile',
+        profile: { botDef: 'Bot01Shape', items: ['SingleCannon'], team: 2 }
+      })
+    ).status
+  ).toBe(200);
+  expect(
+    (
+      await call({
+        ...host,
+        mode: 'sandbox',
+        op: 'ready',
+        ready: true,
+        settings
+      })
+    ).status
+  ).toBe(200);
+  expect(
+    (
+      await call({
+        ...guest,
+        mode: 'sandbox',
+        op: 'ready',
+        ready: true,
+        settings
+      })
+    ).status
+  ).toBe(200);
+  expect(
+    await call({
+      ...host,
+      keyEnvelopes: [
+        { envelope, publicKey: hostKey },
+        { envelope: 'd'.repeat(120), publicKey: guestKey }
+      ],
+      launch: secondChallenge,
+      op: 'start'
+    })
+  ).toEqual({ status: 400, value: 'Choose opposing teams' });
+
+  // Legacy non-multi rooms keep their two-seat start requirement even when the host is ready.
+  const legacyHost = { id: '6'.repeat(32), token: '3'.repeat(64) };
+  expect(
+    (
+      await call({
+        ...legacyHost,
+        name: 'Legacy Solo',
+        nickname: 'OldHost',
+        op: 'create',
+        publicKey: '04' + 'e'.repeat(128),
+        settings,
+        verifier: ''
+      })
+    ).status
+  ).toBe(200);
+  expect(
+    (await call({ ...legacyHost, op: 'ready', ready: true, settings })).status
+  ).toBe(200);
+  expect(await call({ ...legacyHost, op: 'start' })).toEqual({
+    status: 400,
+    value: 'All players must be ready'
+  });
+});

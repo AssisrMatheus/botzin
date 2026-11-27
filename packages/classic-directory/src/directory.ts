@@ -561,15 +561,16 @@ const dispatch = (
       room.settings = settingsOf(fields.settings);
       for (const member of room.players) member.ready = false;
       break;
+    // spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
     case 'start':
       if (
         !host ||
         room.launch ||
-        room.players.length < 2 ||
+        room.players.length < (room.multi ? 1 : 2) ||
         room.players.some((member) => !member.ready)
       )
         throw new Error('All players must be ready');
-      if (teamCount(room, 1) !== teamCount(room, 2))
+      if (room.players.length > 1 && teamCount(room, 1) !== teamCount(room, 2))
         throw new Error('Choose opposing teams');
       launchRound(room, fields);
       break;

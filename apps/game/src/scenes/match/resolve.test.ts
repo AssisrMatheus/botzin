@@ -256,6 +256,70 @@ describe('resolveMatch: valid input', () => {
     }
   });
 
+  // spec: docs/specs/game/scenes/match.md#params
+  test('a solo classic room roster resolves to a local one-client setup and allows production sandbox rooms', async () => {
+    const soloRoster = [
+      {
+        botDef: 'Bot01Shape',
+        items: ['SingleCannon'],
+        name: 'SoloPilot',
+        team: 2
+      }
+    ];
+    const normal = await resolved(
+      withPart({ setup: { ...PARAMS.setup, roster: soloRoster } })
+    );
+    expect(normal.room).toEqual({ kind: 'local' });
+    expect(normal.transport).toBeUndefined();
+    expect(normal.setup.type).toBeUndefined();
+    expect(normal.setup.clients).toEqual([
+      {
+        botDef: 'Bot01Shape',
+        id: 0,
+        isAdmin: true,
+        items: ['SingleCannon'],
+        name: 'SoloPilot',
+        team: 2
+      }
+    ]);
+
+    expect(
+      await resolveMatch(
+        { ...contextOf(), sandboxEnabled: false },
+        withPart({
+          setup: { ...PARAMS.setup, roster: soloRoster },
+          type: 'sandbox'
+        })
+      )
+    ).toBeInstanceOf(MatchInputError);
+    const prodSandbox = await resolveMatch(
+      { ...contextOf(), sandboxEnabled: false },
+      withPart({
+        setup: { ...PARAMS.setup, roster: soloRoster },
+        soloRoomSandbox: true,
+        type: 'sandbox'
+      })
+    );
+    expect(prodSandbox).toMatchObject({
+      room: { kind: 'local' },
+      setup: {
+        clients: [{ id: 0, name: 'SoloPilot', team: 2 }],
+        type: 'sandbox'
+      },
+      transport: undefined
+    });
+
+    // A networked room still refuses a one-seat classic kit roster.
+    expect(
+      readMatchParams(
+        withPart({
+          room: { fragment: '', host: true, relay: null },
+          setup: { ...PARAMS.setup, roster: soloRoster }
+        })
+      )
+    ).toBeInstanceOf(MatchInputError);
+  });
+
   test('every lobby choice reaches the setup document', async () => {
     const data = await resolved(
       withPart({

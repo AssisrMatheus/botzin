@@ -354,3 +354,117 @@ test('an offline exit survives reload and its last inputs reach the remaining se
     btoa('G3' + String.fromCharCode(23, 99))
   );
 });
+
+// spec: docs/specs/networking/classic-directory.md#match-handoff-and-return
+describe('lone classic room owner solo start and return', () => {
+  test.each(['normal', 'sandbox'] as const)(
+    'launches a local one-seat match in %s mode without fragment, slot or relay and reopens on return',
+    async (mode) => {
+      const rooms: Rooms = [];
+      stubDirectoryFetch(rooms);
+      const storage = memoryStorage();
+      const host = createClassicNetwork({
+        href: 'https://botzin.test/en/?relay=/classic-relay&type=sandbox#stale',
+        storage,
+        versions: VERSIONS
+      });
+      const guest = createClassicNetwork({
+        href: 'https://botzin.test/br/',
+        storage: memoryStorage(),
+        versions: VERSIONS
+      });
+
+      const created = await host.create(
+        'Solo Arena',
+        '',
+        'SoloPilot',
+        { ...SETTINGS, bots: 2, turnSeconds: 21, wind: false },
+        { botDef: 'Bot01Shape', items: ['SingleCannon'], team: 2 },
+        mode
+      );
+      expect(created.mode).toBe(mode);
+      expect(created.phase).toBe('room');
+      expect(created.matchUrl).toBeNull();
+
+      await host.profile({
+        botDef: 'Bot01Shape',
+        items: ['SingleCannon'],
+        team: 2
+      });
+      await host.ready(true);
+      const launched = await host.start();
+      expect(launched.phase).toBe('playing');
+      expect(launched.mode).toBe(mode);
+      expect(launched.matchUrl).toBeTruthy();
+
+      const matchUrl = new URL(launched.matchUrl ?? '');
+      expect(matchUrl.hash).toBe('');
+      expect(matchUrl.searchParams.get('slot')).toBeNull();
+      expect(matchUrl.searchParams.get('relay')).toBeNull();
+      expect(matchUrl.searchParams.get('bots')).toBe('2');
+      expect(matchUrl.searchParams.get('turn')).toBe('21');
+      expect(matchUrl.searchParams.get('wind')).toBe('0');
+      expect(matchUrl.searchParams.get('type')).toBe(
+        mode === 'sandbox' ? 'sandbox' : null
+      );
+      expect(JSON.parse(matchUrl.searchParams.get('roster') ?? 'null')).toEqual(
+        [
+          {
+            botDef: 'Bot01Shape',
+            items: ['SingleCannon'],
+            name: 'SoloPilot',
+            team: 2
+          }
+        ]
+      );
+
+      const parsed = readPageParams(matchUrl);
+      expect(parsed.match?.room).toBeNull();
+      expect(parsed.match?.type).toBe(
+        mode === 'sandbox' ? 'sandbox' : undefined
+      );
+      expect(parsed.match?.setup.roster).toEqual([
+        {
+          botDef: 'Bot01Shape',
+          items: ['SingleCannon'],
+          name: 'SoloPilot',
+          team: 2
+        }
+      ]);
+
+      // Reloading while in the active solo round restores the same local solo URL.
+      const reloaded = await createClassicNetwork({
+        href: 'https://botzin.test/en/',
+        storage,
+        versions: VERSIONS
+      }).poll();
+      expect(reloaded?.phase).toBe('playing');
+      expect(reloaded?.matchUrl).toBe(launched.matchUrl);
+
+      // Returning reopens the room for a fresh solo round or multiplayer admission.
+      const returned = await host.rematch();
+      expect(returned.phase).toBe('room');
+      expect(returned.matchUrl).toBeNull();
+      expect(returned.mode).toBe(mode);
+      expect(returned.players).toMatchObject([
+        { nickname: 'SoloPilot', ready: false, team: 2 }
+      ]);
+
+      await host.ready(true);
+      const second = await host.start();
+      expect(second.matchUrl).toBeTruthy();
+      expect(second.matchUrl).not.toBe(launched.matchUrl);
+      expect(new URL(second.matchUrl ?? '').hash).toBe('');
+
+      // Return again, admit a guest, and verify multiplayer fragment/slot handoff is unchanged.
+      await host.rematch();
+      await guest.join(created.id, '', 'Guest', HOST_KIT, mode);
+      await host.ready(true);
+      await guest.ready(true);
+      const multi = await host.start();
+      const multiUrl = new URL(multi.matchUrl ?? '');
+      expect(multiUrl.hash).toMatch(/^#r=[0-9a-f]{32}&s=[0-9a-f]{64}$/u);
+      expect(multiUrl.searchParams.get('slot')).toBe('0');
+    }
+  );
+});

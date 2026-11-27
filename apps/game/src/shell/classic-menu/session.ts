@@ -18,7 +18,7 @@ export type MenuSession = ReturnType<typeof menuSession>;
 /** The room directory connection and its live membership, owned by a single menu mount. */
 export function menuSession(
   href: string,
-  onLaunch: (url: string) => void,
+  onLaunch: (url: string, room: RoomSnapshot) => void,
   onFailure: (error: unknown) => void,
   onLost: () => void,
   onRoom: (room: null | RoomSnapshot) => void
@@ -62,7 +62,7 @@ export function menuSession(
     setRoom(next);
     if (next?.matchUrl && launched !== next.matchUrl) {
       launched = next.matchUrl;
-      onLaunch(launched);
+      onLaunch(launched, next);
     }
   };
   // spec: docs/specs/networking/classic-directory.md#global-lobby-chat

@@ -40,6 +40,7 @@ import {
   readPendingExit,
   requestPendingExit,
   type RoomListing,
+  type RoomSettings,
   type RoomSnapshot
 } from '../../classic-network/client.ts';
 import {
@@ -83,6 +84,18 @@ import { SandboxPanel } from './SandboxPanel.tsx';
 import { ServerList } from './ServerCard.tsx';
 import { menuSession } from './session.ts';
 import { controlShown } from './visible.ts';
+
+/** Checks whether an action edits host-owned room settings in the lobby. */
+const isRoomSettingAction = (key: Action) =>
+  key >= MenuAction.LobbySelectMission && key <= MenuAction.LobbyToggleWind;
+
+/** Checks whether two room settings snapshots agree on every field. */
+const sameRoomSettings = (a: RoomSettings, b: RoomSettings) =>
+  a.bots === b.bots &&
+  a.channel === b.channel &&
+  a.map === b.map &&
+  a.turnSeconds === b.turnSeconds &&
+  a.wind === b.wind;
 
 /** Owns the Rust menu handle, the room connection and the mounted match for one tab. */
 export function MenuContainer(props: {
@@ -131,12 +144,30 @@ export function MenuContainer(props: {
   let returnTimer: ReturnType<typeof setTimeout> | undefined;
   let deferred: (() => void) | undefined;
   let alive = true;
+  const [pendingSettings, setPendingSettings] =
+    createSignal<null | RoomSettings>(null);
+  let activeRoomId: null | string = null;
   let acknowledgedReady: boolean | undefined;
+  let stagedSettings: null | RoomSettings = null;
+  let queuedSettings: null | RoomSettings = null;
+  let settingsFlush: null | Promise<boolean> = null;
+  let settingsRevision = 0;
   let requestPending = false;
   onCleanup(() => {
     alive = false;
     clearTimeout(returnTimer);
   });
+  /** Updates both the synchronous staged copy and reactive signal for pending host settings. */
+  const stageSettings = (value: null | RoomSettings) => {
+    stagedSettings = value;
+    setPendingSettings(value);
+  };
+  /** Discards staged local host settings so the UI follows authoritative room state. */
+  const clearPendingSettings = () => {
+    ++settingsRevision;
+    queuedSettings = null;
+    stageSettings(null);
+  };
   /** Applies an original menu action and refreshes its typed view exactly once. */
   const apply = (action: Action, a = 0, b = 0) => {
     const status = controller.dispatch(action, a, b);
@@ -153,6 +184,15 @@ export function MenuContainer(props: {
   };
   /** Enforces host revocations on settings, roster and membership changes. */
   const acceptRoom = (room: null | RoomSnapshot) => {
+    if (
+      !room ||
+      !room.host ||
+      room.roundActive ||
+      room.phase !== 'room' ||
+      (activeRoomId !== null && room.id !== activeRoomId)
+    )
+      clearPendingSettings();
+    activeRoomId = room?.id ?? null;
     const local = controller.snapshot();
     if (
       room &&
@@ -181,7 +221,7 @@ export function MenuContainer(props: {
   };
   const session = menuSession(
     navigation.href,
-    (href) => {
+    (href, room) => {
       // The directory notifies this tab outside Solid's render cycle.
       if (!alive || untrack(match)) return;
       if (!apply(MenuAction.MatchLaunchConfirmed)) return;
@@ -190,7 +230,11 @@ export function MenuContainer(props: {
       exitRequested =
         !!launch && !!readPendingExit(window.localStorage, launch);
       round = url.match?.type === 'sandbox' ? null : launch;
-      setMatch(url);
+      setMatch(
+        room.mode === 'sandbox' && room.players.length === 1 && url.match
+          ? { ...url, match: { ...url.match, soloRoomSandbox: true } }
+          : url
+      );
       const saved = round && history.find(round);
       if (saved) {
         setRestoredResult(true);
@@ -204,6 +248,14 @@ export function MenuContainer(props: {
     },
     acceptRoom
   );
+  /** Projects staged host setting edits over the latest authoritative room snapshot. */
+  const displayedRoom = createMemo(() => {
+    const current = session.room();
+    const pending = pendingSettings();
+    return current && pending ? { ...current, settings: pending } : current;
+  });
+  const optionsTab = createMemo(() => state().optionsTab);
+  const shopTab = createMemo(() => state().avatar.shopTab);
   const [peerOffline, setPeerOffline] = createSignal(false);
   const welcome = m.menu_motd();
   const motd = createMotd(
@@ -213,13 +265,86 @@ export function MenuContainer(props: {
         : undefined,
     [welcome]
   );
+  /** Reads the latest queued settings across async boundaries. */
+  const nextQueuedSettings = () => queuedSettings;
+  /** Reads whether the menu mount is still active across async boundaries. */
+  const isMounted = () => alive;
+  /** Publishes staged host settings sequentially without disabling room controls, coalescing rapid edits. */
+  const flushRoomSettings = async (): Promise<boolean> => {
+    let ok = true;
+    try {
+      while (isMounted()) {
+        const target = nextQueuedSettings();
+        if (!target) break;
+        const sentRevision = settingsRevision;
+        queuedSettings = null;
+        const updated = await session.settings(target);
+        if (!isMounted()) return false;
+        if (settingsRevision === sentRevision && !nextQueuedSettings()) {
+          stageSettings(null);
+          if (
+            updated.host &&
+            !sameRoomSettings(
+              settingsOf(controller.snapshot(), data),
+              updated.settings
+            )
+          ) {
+            syncLobbySettings(controller, data, updated.settings);
+            setState(controller.snapshot());
+          }
+        }
+      }
+    } catch (error) {
+      ok = false;
+      if (isMounted()) {
+        clearPendingSettings();
+        const current = session.room();
+        if (current?.host) {
+          syncLobbySettings(controller, data, current.settings);
+          setState(controller.snapshot());
+        }
+        setMessage(menuErrorMessage(error, data));
+      }
+    } finally {
+      settingsFlush = null;
+    }
+    return ok;
+  };
+  /** Applies one host room-setting edit immediately and queues its directory sync. */
+  const updateRoomSetting = (key: Action, a = 0, b = 0) => {
+    if (requestPending) return;
+    const room = session.room();
+    if (!room?.host || room.roundActive) return;
+    const base = stagedSettings ?? room.settings;
+    if (!syncLobbySettings(controller, data, base)) {
+      setState(controller.snapshot());
+      setMessage(
+        menuErrorMessage(new Error('Room settings unavailable'), data)
+      );
+      return;
+    }
+    if (!apply(key, a, b)) return;
+    const next = settingsOf(controller.snapshot(), data);
+    ++settingsRevision;
+    stageSettings(next);
+    queuedSettings = next;
+    settingsFlush ??= flushRoomSettings();
+  };
   /** Serializes input while a room operation is awaiting acknowledgement. */
-  const request = async (op: () => Promise<unknown>) => {
+  const request = async (
+    op: () => Promise<unknown>,
+    options?: { readonly ignoreSettingsError?: boolean }
+  ) => {
     // Signal writes are staged, so the lock must also cover events in the same turn.
     if (requestPending) return;
     requestPending = true;
     setBusy(true);
     try {
+      const pending = settingsFlush;
+      if (pending) {
+        const ok = await pending;
+        if (!alive || (!ok && !options?.ignoreSettingsError)) return;
+      }
       await op();
     } catch (error) {
       if (alive) setMessage(menuErrorMessage(error, data));
@@ -275,7 +400,11 @@ export function MenuContainer(props: {
       });
       const stop = value.subscribe(() => {
         const game = value.getState();
-        if (game.net?.status === 'playing') restoring = false;
+        if (
+          game.net?.status === 'playing' ||
+          (!game.net && game.match !== null)
+        )
+          restoring = false;
         setPeerOffline(restoring || game.net?.status === 'reconnecting');
         // The rollback HUD can show a predicted final tick before all seats have confirmed it.
         if (!saved) {
@@ -516,6 +645,7 @@ export function MenuContainer(props: {
           const launch = new URLSearchParams(match()?.hash.slice(1)).get('r');
           if (!launch) {
             finish();
+            void session.rematch().catch(() => undefined);
             return;
           }
           exitRequested = true;
@@ -554,16 +684,6 @@ export function MenuContainer(props: {
       return;
     }
     if (key === MenuAction.LeaveLobby) await session.leave();
-    if (
-      room?.host &&
-      key >= MenuAction.LobbySelectMission &&
-      key <= MenuAction.LobbyToggleWind
-    ) {
-      if (!syncLobbySettings(controller, data, room.settings)) {
-        setState(controller.snapshot());
-        throw new Error('Room settings unavailable');
-      }
-    }
     if (!apply(key, a, b)) return;
     if (key === MenuAction.OpenServerList)
       session.channel(controller.snapshot().roomLevel);
@@ -593,12 +713,6 @@ export function MenuContainer(props: {
           apply(MenuAction.LobbyChangeTeam);
         throw error;
       }
-    if (
-      room?.host &&
-      key >= MenuAction.LobbySelectMission &&
-      key <= MenuAction.LobbyToggleWind
-    )
-      await session.settings(settingsOf(controller.snapshot(), data));
   };
   let audio: ReturnType<typeof mountMenuAudio> | undefined;
   createEffect(
@@ -627,7 +741,7 @@ export function MenuContainer(props: {
       await session.restore((room) => {
         if (invite && invite.id !== room.id)
           setMessage(m.menu_error_leave_room_first());
-        restoring = room.phase === 'playing';
+        restoring = room.phase === 'playing' && room.players.length > 1;
         apply(MenuAction.OpenServerList, room.settings.channel);
         session.channel(room.settings.channel);
         apply(
@@ -655,7 +769,18 @@ export function MenuContainer(props: {
         void untrack(sendGlobalChat);
         return;
       }
-      void request(() => untrack(() => activate(c)));
+      const action = menuAction(c.fields.command ?? '');
+      if (action && isRoomSettingAction(action[0])) {
+        untrack(() => {
+          updateRoomSetting(action[0], action[1], action[2]);
+        });
+        return;
+      }
+      const leaving = action?.[0] === MenuAction.LeaveLobby;
+      if (leaving) queuedSettings = null;
+      void request(() => untrack(() => activate(c)), {
+        ignoreSettingsError: leaving
+      });
     },
     /** Checks availability for the current player and screen. */
     active(c) {
@@ -693,14 +818,20 @@ export function MenuContainer(props: {
         return Boolean(listing && listing.count < (listing.capacity ?? 2));
       }
       if (c.name === 'txtgamepass') return locked() || dialog() === 'password';
-      if (c.name === 'GameLobbyStartButton')
+      // spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
+      if (c.name === 'GameLobbyStartButton') {
+        const room = session.room();
+        // Changing settings revokes every ready vote.
+        if (pendingSettings()) return false;
         return Boolean(
-          session.room()?.host &&
-          (session.room()?.players.length ?? 0) >= 2 &&
-          session.room()?.players.every((p) => p.ready) &&
-          session.room()?.players.filter((p) => p.team === 1).length ===
-            session.room()?.players.filter((p) => p.team === 2).length
+          room?.host &&
+          room.players.length >= 1 &&
+          room.players.every((p) => p.ready) &&
+          (room.players.length === 1 ||
+            room.players.filter((p) => p.team === 1).length ===
+              room.players.filter((p) => p.team === 2).length)
         );
+      }
       if (c.name === 'gameLobbyChangeTeam')
         return (
           !currentReady() &&
@@ -726,7 +857,7 @@ export function MenuContainer(props: {
       if (c.name === 'passlock') return locked();
       if (c.name === 'GameLobbyReady') return currentReady();
       if (c.name === 'GameLobbyWind')
-        return session.room()?.settings.wind ?? state().lobby.windEnabled;
+        return displayedRoom()?.settings.wind ?? state().lobby.windEnabled;
       if (c.name.startsWith('btnclass'))
         return Number(c.name.slice(8)) === state().avatar.shopTab + 1;
       return false;
@@ -752,7 +883,11 @@ export function MenuContainer(props: {
       }
       const content = auxiliary.content(c);
       if (content !== undefined) return content;
-      const visual = renderRoomVisual(c, { data, room: session.room, state });
+      const visual = renderRoomVisual(c, {
+        data,
+        room: displayedRoom,
+        state
+      });
       if (visual !== undefined) return visual;
       if (c.name === 'ServerList')
         return (
@@ -855,8 +990,7 @@ export function MenuContainer(props: {
       return null;
     },
     /** Checks the selected tab and the original parent visibility. */
-    shown: (c, tree) =>
-      controlShown(c, tree, state().optionsTab, state().avatar.shopTab),
+    shown: (c, tree) => controlShown(c, tree, optionsTab(), shopTab()),
     /** Resolves an edit buffer, preference or localized game value. */
     text: (c) =>
       fields()[c.name] ??
@@ -865,7 +999,7 @@ export function MenuContainer(props: {
         c,
         state(),
         data,
-        session.room(),
+        displayedRoom(),
         nick(),
         controller.profilePoints()
       )

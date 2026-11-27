@@ -77,6 +77,8 @@ export type MatchParams = BaseSceneParams & {
   /** The room to host or join, or null for a local hot-seat match. */
   readonly room: MatchRoomParams | null;
   readonly setup: MatchSetupParams;
+  /** Granted by the Classic directory handoff for a lone sandbox host. The URL parser never sets it. */
+  readonly soloRoomSandbox?: true;
   /** Explicit start mode for a local or shared sandbox. Absent on ordinary matches. */
   readonly type?: 'sandbox';
 };

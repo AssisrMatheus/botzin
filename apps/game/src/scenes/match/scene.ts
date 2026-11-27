@@ -1012,11 +1012,13 @@ export const composeMatch = async (
     world: matchWorld
   });
   // spec: docs/specs/game/scenes/match.md#sandbox-controls
-  // Only a sandbox match, local or in a room both peers started as one, routes operator commands: to the local session,
-  // or to the rollback session that shares them with the peer. The operator panel reaches the route over the bus with
-  // no `?debug` or Inspector; any other match has neither the route nor the binding.
+  // Only a sandbox match, local or in a room started as one (solo or multiplayer), routes operator commands: to the
+  // local session, or to the rollback session that shares them with peers. The operator panel reaches the route over
+  // the bus with no `?debug` or Inspector; any other match has neither the route nor the binding.
   const sandboxBus =
-    (room.kind !== 'local' || DEBUG_BUILD) &&
+    (room.kind !== 'local' ||
+      data.params.soloRoomSandbox === true ||
+      DEBUG_BUILD) &&
     setup.type === 'sandbox' &&
     demo === undefined
       ? await import('./sandbox-bus.ts')

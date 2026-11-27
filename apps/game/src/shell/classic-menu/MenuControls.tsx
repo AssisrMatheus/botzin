@@ -110,13 +110,12 @@ export function MenuControls(props: {
     if (c.type === 'GuiBitmapButtonCtrl') {
       const card = image.startsWith('main_menu/');
       const caption = label?.() ?? c.name;
-      const pressed =
+      const isToggle =
         c.fields.buttonType === 'ToggleButton' ||
-        c.fields.buttonType === 'RadioButton'
-          ? props.bindings.checked(c)
-            ? 'true'
-            : 'false'
-          : undefined;
+        c.fields.buttonType === 'RadioButton';
+      /** Reads toggle/radio state inside button props so room updates preserve control DOM identity. */
+      const ariaPressed = () =>
+        isToggle ? (props.bindings.checked(c) ? 'true' : 'false') : undefined;
       if (card)
         return (
           <ChannelButton
@@ -134,7 +133,7 @@ export function MenuControls(props: {
         return (
           <ArrowButton
             aria-label={caption}
-            aria-pressed={pressed}
+            aria-pressed={ariaPressed()}
             class="pointer-events-auto size-full"
             data-menu-art={image}
             direction={direction}
@@ -149,7 +148,7 @@ export function MenuControls(props: {
         <Button
           aria-label={caption}
           data-menu-art={image}
-          aria-pressed={pressed}
+          aria-pressed={ariaPressed()}
           class={menuPart({
             class: icon
               ? lobbyIcon

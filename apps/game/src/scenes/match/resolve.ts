@@ -318,7 +318,7 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
   if (roster !== undefined && !isRoster(roster) && !isBotRoster(roster))
     return new MatchInputError(
       'setup.roster',
-      'must list 2 to 10 valid classic kits or one to ten bot keys (even for multiple seats)'
+      'must list 1 to 10 valid classic kits or one to ten bot keys (even for multiple seats)'
     );
   if (
     turnTimeMs !== undefined &&
@@ -397,6 +397,16 @@ export const readMatchParams = (
       'team rooms require an assigned slot'
     );
   }
+  if (
+    room !== null &&
+    setup.roster?.length === 1 &&
+    typeof setup.roster[0] !== 'string'
+  ) {
+    return new MatchInputError(
+      'setup.roster',
+      'a networked room requires at least two seats'
+    );
+  }
 
   if (input.demo !== undefined && typeof input.demo !== 'string') {
     return new MatchInputError('demo', 'must name a recording slot');
@@ -417,6 +427,9 @@ export const readMatchParams = (
   }
 
   return {
+    ...(input.soloRoomSandbox === true
+      ? { soloRoomSandbox: true as const }
+      : {}),
     ...(input.type === 'sandbox' ? { type: 'sandbox' as const } : {}),
     debug,
     ...(input.demo === undefined ? {} : { demo: input.demo }),
@@ -500,9 +513,16 @@ export const resolveMatch = async (
     return room;
   }
 
+  const soloClassicRoom =
+    params.soloRoomSandbox === true &&
+    room.kind === 'local' &&
+    params.setup.roster?.length === 1 &&
+    typeof params.setup.roster[0] !== 'string';
+
   if (
     params.type === 'sandbox' &&
     room.kind === 'local' &&
+    !soloClassicRoom &&
     !context.sandboxEnabled
   ) {
     return new MatchInputError(

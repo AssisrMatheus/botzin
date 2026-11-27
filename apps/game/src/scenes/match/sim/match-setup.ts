@@ -35,27 +35,30 @@ export const isPlayerName = (name: unknown): name is string =>
 
 /**
  * A classic room's ordered kits, each named by its nickname or none named (the sim takes a name for every client
- * or for none).
+ * or for none). A lone classic room owner launches with a single seat; multiplayer rosters require both teams.
  * @param raw the value to check
  * @returns whether it is a roster
  */
+// spec: docs/specs/game/scenes/match.md#params
 export const isRoster = (raw: unknown): raw is readonly RosterEntry[] => {
   if (
     !Array.isArray(raw) ||
-    raw.length < 2 ||
+    raw.length < 1 ||
     raw.length > ROOM_CAPACITY ||
     !raw.every(isRoomProfile)
   )
     return false;
-  const firstTeam = raw.filter((entry) => entry.team === 1).length;
-  const secondTeam = raw.length - firstTeam;
-  if (
-    firstTeam === 0 ||
-    secondTeam === 0 ||
-    firstTeam > ROOM_TEAM_CAPACITY ||
-    secondTeam > ROOM_TEAM_CAPACITY
-  )
-    return false;
+  if (raw.length > 1) {
+    const firstTeam = raw.filter((entry) => entry.team === 1).length;
+    const secondTeam = raw.length - firstTeam;
+    if (
+      firstTeam === 0 ||
+      secondTeam === 0 ||
+      firstTeam > ROOM_TEAM_CAPACITY ||
+      secondTeam > ROOM_TEAM_CAPACITY
+    )
+      return false;
+  }
   const names = raw.map((entry: object) =>
     'name' in entry ? entry.name : undefined
   );
@@ -126,7 +129,11 @@ export const hotSeatSetup = (
   const firstBot =
     roster?.[0] ?? (missionType === 888 ? 'BotG201Shape' : 'Bot01Shape');
   const entries =
-    roster !== undefined && roster.length > 1 ? roster : [firstBot, firstBot];
+    roster !== undefined &&
+    (roster.length > 1 ||
+      (roster.length === 1 && typeof roster[0] !== 'string'))
+      ? roster
+      : [firstBot, firstBot];
 
   return {
     clients: entries.map((entry, id, seats) => ({

@@ -4,6 +4,8 @@
 
 ## Control layout
 
+A host sees room setting edits immediately. While the directory acknowledges an edit, unrelated controls keep their enabled state and keyboard focus. Further edits use the displayed values. Ready waits for the latest settings to be acknowledged, and a rejected update restores the directory values.
+
 The browser presents the original client's 800 × 600 menu frame. The Rust asset pack reads nested GUI declarations in source order. Each control keeps its enclosing control's index, source line, class, name and fields. Coordinates are relative to the enclosing control. Unnamed siblings are distinct controls. The shell maps original commands to explicit actions and renders localized text and interactive DOM elements on the shared UI layer. Only the menu frame scales. Match rendering has its own preset.
 
 Classic uses the match HUD's component architecture. Shared controls and surfaces live in `packages/ui` as pure Solid components. Interactive controls compose the installed ui-sdk Solid primitives. Tailwind utilities, cva recipes and design-system tokens supply their appearance. Each component has a mirrored Storybook story and a server-rendering case. The shell binds localized content, original control geometry, actions and session state. Classic menu components do not introduce standalone stylesheets.
@@ -43,9 +45,9 @@ Any seated player can use **Share** in the pre-match lobby. The clipboard link o
 
 ## Match return
 
-A match entered through the menu supplies its HUD bus to its menu owner. Escape opens the original in-game dialog on key release. A restored match shows the reconnect notice and accepts Escape while waiting for its first simulation frame. A confirmed Exit Level saves the request on the device. A recovering seat waits for its peers’ input history before publishing its final tick and showing results. The directory acknowledges the departure, and the remaining players continue while both teams have surviving bots. The results rows come from the match HUD and use the tab stops from `base/server/game.cs:1427–1436`. The original ten-second end delay returns the participants without another click. Direct match URLs continue to open the match shell independently.
+A match entered through the menu supplies its HUD bus to its menu owner. A lone room owner who is ready may start from the room's Start control on either team; the round runs locally without waiting for a peer, omits the reconnect notice on reload, and reopens the same room on Exit Level or round end with Ready cleared and room settings, mode and kit preserved. Escape opens the original in-game dialog on key release. A restored multiplayer match shows the reconnect notice and accepts Escape while waiting for its first simulation frame. A confirmed Exit Level saves the request on the device. A recovering seat waits for its peers’ input history before publishing its final tick and showing results. The directory acknowledges the departure, and the remaining players continue while both teams have surviving bots. The results rows come from the match HUD and use the tab stops from `base/server/game.cs:1427–1436`. The original ten-second end delay returns the participants without another click. Direct match URLs continue to open the match shell independently.
 
-In a shared sandbox, either player can open **Esc → Sandbox**. The controls use the match's roster and loaded content. Players can add or remove bots, grant weapons, drop supplies by a selected bot, choose the next player or repeat a turn. The normal room's Escape dialog omits these controls. Sandbox rounds are ineligible for ranked validation.
+In a sandbox room (solo or multiplayer), any seated player can open **Esc → Sandbox**. The controls use the match's roster and loaded content. Players can add or remove bots, grant weapons, drop supplies by a selected bot, choose the next player or repeat a turn. The normal room's Escape dialog omits these controls. Sandbox rounds are ineligible for ranked validation.
 
 ## Chat markup
 

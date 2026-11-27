@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-27_
 
+T-502 lets a lone Classic host start a round and keeps room controls steady during settings changes. [Solo rooms](handoff/2026-11-27-solo-room.md).
+
 T-501 adds shareable Classic lobby links for first-time guests. [Lobby sharing](handoff/2026-11-27-lobby-sharing.md).
 
 T-500 adds original music, button sounds and volume previews to the Classic menu. [Menu audio](handoff/2026-11-27-menu-audio.md).
