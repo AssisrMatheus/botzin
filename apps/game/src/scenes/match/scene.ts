@@ -1018,11 +1018,17 @@ export const composeMatch = async (
     cap: renderScaleCap,
     cells,
     controls: {
-      /** Attaches player bindings for the lifetime of this activation. */
-      attach: () =>
-        spectatorView
-          ? spectatorView.attach(window, canvas)
-          : controls.attach(window, canvas)
+      /** Attaches player bindings for the lifetime of this activation; the touch layer reaches them through the port. */
+      attach: () => {
+        if (spectatorView) return spectatorView.attach(window, canvas);
+        const detach = controls.attach(window, canvas);
+        // spec: docs/specs/ui/touch.md#the-controls-seam
+        context.touch?.set(controls.touch);
+        return () => {
+          context.touch?.set(null);
+          detach();
+        };
+      }
     },
     /** Tells the shell the renderer is ready. */
     dispatchReady: () => {

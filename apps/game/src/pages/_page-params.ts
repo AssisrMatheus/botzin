@@ -46,6 +46,23 @@ export type PageParams = {
   readonly match: MatchUrlParams | null;
   /** The whole query, for the versions boot check, a reload that must keep it and the lever registry's `?levers=`. */
   readonly search: string;
+  /**
+   * `?touch=1` forces the touch layer on, `?touch=0` forces it off; absent, the device decides
+   * (`shell/touch/touch-only.ts`, docs/specs/ui/touch.md#touch-only-detection).
+   */
+  readonly touch?: boolean;
+};
+
+/**
+ * The touch override of a query: `?touch=1` true, `?touch=0` false, anything else undefined.
+ * @param query the page's query
+ * @returns the override
+ */
+export const touchOverrideOf = (
+  query: URLSearchParams
+): boolean | undefined => {
+  const value = query.get('touch');
+  return value === '1' ? true : value === '0' ? false : undefined;
 };
 
 /** What `readPageParams` reads: `location`, or the same two strings in a test. */
@@ -205,8 +222,10 @@ export const matchParamsFromUrl = ({
 // spec: docs/specs/game/shell.md#the-page-url
 export const readPageParams = (url: PageUrl): PageParams => {
   const query = new URLSearchParams(url.search);
+  const touch = touchOverrideOf(query);
 
   return {
+    ...(touch === undefined ? {} : { touch }),
     debug: query.has('debug'),
     hash: url.hash,
     inspector: query.has('inspector'),

@@ -164,5 +164,26 @@
     --game-inventory-slot-tab-shadow-mounted: var(--game-shadow-tab-active);
     --game-inventory-slot-number-fg: var(--game-color-fg-inverse);
     --game-inventory-slot-ammo-fg: var(--game-color-fg-default);
+
+    /* Touch: the in-match touch controls of touch-only devices (Kenney lineLight art in currentColor), the rotate
+       hint (docs/specs/ui/touch.md#art-and-motion) */
+    --game-touch-ink: var(--game-color-fg-inverse);
+    --game-touch-halo: var(--game-text-shadow-halo-dark);
+    --game-touch-scrim: var(--game-color-bg-backdrop-deep);
+    --game-touch-z-cover: var(--game-z-popup);
+    --game-touch-opacity-idle: var(--game-opacity-idle);
+    --game-touch-opacity-active: var(--game-opacity-active);
+    --game-touch-press-scale: var(--game-scale-press);
+    --game-touch-stick-size: var(--game-size-finger-pad);
+    --game-touch-knob-size: var(--game-size-finger-knob);
+    --game-touch-fire-size: var(--game-size-finger-target);
+    --game-touch-menu-size: var(--game-size-finger-min);
+    --game-touch-gap: var(--game-space-finger-gap);
+    --game-touch-duration-press: var(--game-duration-press);
+    --game-touch-duration-in: var(--game-duration-enter);
+    --game-touch-duration-out: var(--game-duration-exit);
+    --game-touch-duration-fade-in: var(--game-duration-fade-in);
+    --game-touch-duration-fade-out: var(--game-duration-fade-out);
+    --game-touch-ease: var(--game-ease-out);
   }
 }

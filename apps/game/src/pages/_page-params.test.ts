@@ -345,3 +345,13 @@ test('a former playback URL opens the landing page', () => {
     readPageParams({ hash: '', search: '?demo=demo001' }).match
   ).toBeNull();
 });
+
+// spec: docs/specs/ui/touch.md#touch-only-detection
+test('?touch=1 forces the touch layer on, ?touch=0 off, anything else leaves it to the device', () => {
+  expect(readPageParams({ hash: '', search: '?touch=1' }).touch).toBe(true);
+  expect(readPageParams({ hash: '', search: '?match&touch=0' }).touch).toBe(
+    false
+  );
+  expect('touch' in readPageParams({ hash: '', search: '?touch' })).toBe(false);
+  expect('touch' in readPageParams({ hash: '', search: '' })).toBe(false);
+});

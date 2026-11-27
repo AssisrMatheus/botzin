@@ -9,6 +9,7 @@ import { createLogger } from '@botzin/log/logger';
 
 import type { SpectatorRole } from '../classic-network/match-peer.ts';
 import type { GameBus } from '../shell/game-bus.ts';
+import type { TouchPort } from '../shell/touch/touch-port.ts';
 import type {
   AnySceneDefinition,
   HistoryMode
@@ -129,6 +130,8 @@ export type EngineContext = {
   readonly page: EnginePage;
   readonly renderer: WebGPURenderer;
   readonly spectators?: SpectatorRole;
+  /** The touch layer's link to the attached controls (`shell/touch/touch-port.ts`), when the page has one. */
+  readonly touch?: TouchPort;
   readonly versions: Pick<Versions, 'assets' | 'client'>;
   /** The canvas size and the render-scale cap (`viewport.ts`): the engine sizes the renderer, scenes read and subscribe. */
   readonly viewport: EngineViewport;
@@ -183,6 +186,8 @@ export type EngineOptions = {
   /** The page's capabilities (`pages/_page.ts` `createPage` on a real page, a fake in a test). */
   readonly page: EnginePage;
   readonly spectators?: SpectatorRole;
+  /** The touch layer's link to the attached controls; the match sets it while its player bindings are attached. */
+  readonly touch?: TouchPort;
   /** Whether the renderer tracks GPU timestamps (the debug performance panel). */
   readonly trackTimestamp?: boolean;
   /** This build's client and assets versions. */
@@ -296,6 +301,7 @@ export const createEngine = async (
   const audio = (options.createAudio ?? createAudioContextSource)();
   const context: EngineContext = {
     ...(options.spectators ? { spectators: options.spectators } : {}),
+    ...(options.touch ? { touch: options.touch } : {}),
     audio,
     bus,
     canvas,

@@ -212,6 +212,10 @@
       "import": "./src/text-field/index.ts",
       "types": "./src/text-field/index.ts"
     },
+    "./touch": {
+      "import": "./src/touch/index.ts",
+      "types": "./src/touch/index.ts"
+    },
     "./trough": {
       "import": "./src/trough/index.ts",
       "types": "./src/trough/index.ts"

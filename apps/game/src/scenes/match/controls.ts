@@ -6,6 +6,7 @@
 // sim (INV-STRUCTURE-005, INV-NET-008).
 import { getHotkeyManager } from '@tanstack/hotkeys';
 
+import type { TouchControls } from '../../shell/touch/touch-port.ts';
 import type { ClientInput } from './sim/tick-inputs.ts';
 
 import { devicePreferences } from '../../engine/device-preferences.ts';
@@ -94,6 +95,28 @@ export const tabPlayersSlot = 255;
  */
 export const gestureSlotBase = 234;
 
+/**
+ * The first-person rungs of the touch zoom ladder as divisors of the default FOV: the `r` cycle's values (90, 45, 18, 9,
+ * 4.5 at the default 90; `toggleZoomFOV`, `default.bind.cs:310-325`).
+ */
+const TOUCH_ZOOM = [1, 2, 5, 10, 20] as const;
+
+/**
+ * A stick axis on the 1/16 lattice of `Move::clamp`, rounded to the nearest step and clamped to -1..1.
+ * @param value the axis
+ * @returns the rounded axis; NaN gives 0
+ */
+const roundAxis = (value: number) =>
+  Number.isFinite(value)
+    ? Math.round(Math.min(1, Math.max(-1, value)) * 16) / 16 + 0
+    : 0;
+
+/**
+ * Whether the match's hotkeys may act: no dialog, menu or chat field owns the input.
+ * @returns whether the `global` scope is active
+ */
+const scopeActive = () => getHotkeyManager().isScopeActive('global');
+
 /** The physical key code; synthetic events (remote automation) may leave it empty, so the key text stands in. */
 const codeOf = (event: KeyboardEvent) => {
   if (event.code) {
@@ -145,6 +168,11 @@ export const createControls = ({
   let mounted = 0;
   let sampledMount = 0;
   let pendingEquip: null | number = null;
+  // The touch layer's analog stick (x right, y forward), already on the 1/16 lattice; added to the keys in `sample`.
+  // spec: docs/specs/ui/touch.md#the-controls-seam
+  const touchAxes = new Float64Array(2);
+  // Whether free look is held by two fingers (the touch latch of `toggleFreeLook`), so a reset releases only that.
+  let touchFreeLook = false;
 
   /** Plays gesture `n` (1 to 10): `commandToServer('playGr', n)` (`game.cs:1175`); other numbers are ignored. */
   const gesture = (n: number) => {
@@ -310,8 +338,8 @@ export const createControls = ({
 
   /** Builds the next move like `getNextMove` and clears the accumulators it clears. */
   const sample = (): ControlSample => {
-    sampled.axes[0] = quantiseAxis(right - left);
-    sampled.axes[1] = quantiseAxis(forward - backward);
+    sampled.axes[0] = quantiseAxis(right - left + (touchAxes[0] ?? 0));
+    sampled.axes[1] = quantiseAxis(forward - backward + (touchAxes[1] ?? 0));
     sampled.axes[2] = 0;
     sampled.yaw = quantiseAngle(cell[0] ?? 0);
     sampled.pitch = quantiseAngle(cell[1] ?? 0);
@@ -340,6 +368,137 @@ export const createControls = ({
     shown.trajectoryMode = trajectoryMode;
 
     return shown;
+  };
+
+  /** Clears what the touch layer holds: the stick, the free-look latch and the touch zoom's camera latches. */
+  const releaseTouch = () => {
+    touchAxes[0] = 0;
+    touchAxes[1] = 0;
+    if (touchFreeLook) {
+      touchFreeLook = false;
+      freeLook = false;
+    }
+  };
+
+  /**
+   * The rung of the touch zoom ladder the camera is on: 0 blimp, 1 third person, 2.. first person at `TOUCH_ZOOM[n - 2]`
+   * of the default FOV.
+   * @returns the rung
+   */
+  const zoomRung = () => {
+    if (blimp) return 0;
+    if (!firstPerson) return 1;
+    const fov = cell[2] ?? 0;
+    const step = TOUCH_ZOOM.findIndex(
+      (divisor) => prefs.defaultFov / divisor === fov
+    );
+    return 2 + Math.max(0, step);
+  };
+
+  /**
+   * The device-neutral entries of the touch layer (design section 8). Unlike `key`, `button` and `mouseMove` they gate
+   * themselves on the `global` hotkey scope, as the DOM handlers of `attach` do, so nothing moves the bot while a dialog
+   * or the Escape menu owns the input; `reset` and the scope subscription clear what they hold.
+   */
+  // spec: docs/specs/ui/touch.md#the-controls-seam
+  const touch: TouchControls = {
+    /**
+     * The stick: `x` right, `y` forward, each rounded to the 1/16 lattice here (the packing truncates, so -0.03 would
+     * otherwise become -1/16 while +0.03 becomes 0).
+     * @param x right, -1 to 1
+     * @param y forward, -1 to 1
+     */
+    axes: (x: number, y: number) => {
+      if (!scopeActive()) return;
+      touchAxes[0] = roundAxis(x);
+      touchAxes[1] = roundAxis(y);
+    },
+    /**
+     * Cycles the tray like the wheel (`changeWeapon`).
+     * @param direction next (1) or previous (-1)
+     */
+    cycle: (direction: -1 | 1) => {
+      if (scopeActive()) changeWeapon(direction);
+    },
+    /**
+     * Equips a tray slot (`equipItem`, the digit bindings).
+     * @param slot 0 to 9
+     */
+    equip: (slot: number) => {
+      if (scopeActive() && Number.isInteger(slot) && slot >= 0 && slot <= 9)
+        equip(slot);
+    },
+    /**
+     * Holds or releases the trigger. Only a change of state counts, so a second press never toggles the count's parity
+     * (the trigger is held while the count is odd).
+     * @param down held
+     */
+    fire: (down: boolean) => {
+      if (!scopeActive() || down === ((fireCount & 1) === 1)) return;
+      fireCount += 1;
+    },
+    /**
+     * Holds or releases free look (`toggleFreeLook`, `z`).
+     * @param on held
+     */
+    freeLook: (on: boolean) => {
+      if (!scopeActive() && on) return;
+      touchFreeLook = on;
+      freeLook = on;
+    },
+    /** One jump: a press and a release in one move, like a tapped space bar. */
+    jump: () => {
+      if (scopeActive()) jumpCount += 2;
+    },
+    /**
+     * Turns and pitches by a drag already scaled to mouse pixels (`getMouseAdjustAmount`).
+     * @param dx right
+     * @param dy down
+     */
+    look: (dx: number, dy: number) => {
+      if (scopeActive()) mouseMove(dx, dy);
+    },
+    /** `tabPlayers` (`Tab`): hands the camera to the next bot. */
+    nextBot: () => {
+      if (scopeActive()) pendingEquip = tabPlayersSlot;
+    },
+    /** Releases everything the touch layer holds, the trigger included (a charge then fires, as a lost mouse button). */
+    reset: () => {
+      releaseTouch();
+      if ((fireCount & 1) === 1) fireCount += 1;
+      blimp = false;
+      firstPerson = false;
+    },
+    /**
+     * Sets the player list open or closed: a touch-only device starts it closed (design section 10, OPEN 2).
+     * @param open whether the list shows
+     */
+    setPlayerList: (open: boolean) => {
+      playerList = open;
+    },
+    /** `togglePlayerList` (`F2`), from a tap on the Score or TeamBalance bar or the open list. */
+    togglePlayerList: () => {
+      if (scopeActive()) key('F2', true);
+    },
+    /** `toggleTrajectoryHud` (`t`), from a tap on the aim readout. */
+    toggleTrajectory: () => {
+      if (scopeActive()) key('KeyT', true);
+    },
+    /**
+     * One rung of the zoom ladder: blimp, third person, first person at 90, 45, 18, 9 and 4.5. Toward the scope (1) or
+     * toward the map (-1); it stops at both ends. The camera latches stay until the next rung or a reset.
+     * @param direction toward the scope (1) or the map (-1)
+     */
+    zoom: (direction: -1 | 1) => {
+      if (!scopeActive()) return;
+      const rung = Math.min(
+        TOUCH_ZOOM.length + 1,
+        Math.max(0, zoomRung() + direction)
+      );
+      blimp = rung === 0;
+      firstPerson = rung >= 2;
+      if (rung >= 2) cell[2] = prefs.defaultFov / (TOUCH_ZOOM[rung - 2] ?? 1);
+    }
   };
 
   /**
@@ -443,6 +602,7 @@ export const createControls = ({
       firstPerson = false;
       cell[0] = 0;
       cell[1] = 0;
+      releaseTouch();
     };
     const scope = manager.scopes.subscribe(() => {
       if (!manager.isScopeActive('global')) reset();
@@ -535,6 +695,7 @@ export const createControls = ({
     setCameraFov: (degrees: number) => {
       cameraFov[0] = degrees;
     },
+    touch,
     view,
     wheel
   };

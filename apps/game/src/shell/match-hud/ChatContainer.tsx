@@ -42,6 +42,16 @@ const createChatLog = () => {
   return log;
 };
 
+/**
+ * Opens the message line: to everyone (`u`, `toggleMessageHud`) or to the team (`y`, `teamMessageHud`). The keys and the
+ * touch layer's taps on the chat log both call it (design section 3 row 12).
+ * @param scope `all` or `team`
+ */
+// spec: docs/specs/ui/touch.md#hud-taps
+export const openChat = (scope: 'all' | 'team') => {
+  chat.open(scope === 'team');
+};
+
 /** The colour entry of team chat (`'\x04%1: %2'`, `message.cs:51-65`): a spectator never reads those lines. */
 const TEAM_COLOUR = 3;
 
@@ -114,7 +124,7 @@ export const ChatContainer = (props: {
       useHotkey(
         'KeyU',
         () => {
-          chat.open(false);
+          openChat('all');
         },
         window
       ),
@@ -122,7 +132,7 @@ export const ChatContainer = (props: {
         ? useHotkey(
             'KeyY',
             () => {
-              chat.open(true);
+              openChat('team');
             },
             window
           )

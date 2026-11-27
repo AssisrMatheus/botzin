@@ -244,6 +244,12 @@ any site lands exactly where ADR 0023's scaled frame puts it, and fewer units at
 and keep their anchor sites. The mechanism is `zoom` on the layer, where ADR 0023's frame used `transform: scale`; the
 two draw the same at multiplier 1.
 
+`frameFitWidth(stageWidth, stageHeight, frame = classicFrame)` fits the frame to the stage's width instead: scale is
+stage width / 800, the box starts at the left edge, and a box taller than the stage starts at the top so the caller
+can pan it vertically. A box that fits the height is centred as `frameFit` centres it, so on a stage no wider than 4:3
+the two are equal. Only the out-of-match menu on a very small touch-only stage uses it
+([the menu's touch rules](classic-menu.md#touch-only-small-screens)).
+
 ### Output of the scale
 
 `scaleAttrs(scale, user)` gives the layer `data-ui-scale-layer`, and once the scale is known `data-ui-scaled`,

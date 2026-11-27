@@ -57,6 +57,38 @@ export const frameFit = (
 
 // spec: docs/specs/ui/behaviours.md#the-classic-frame
 /**
+ * The frame fitted to the stage's width, for a stage too short to show it whole at a readable size: scale is stage
+ * width over frame width, the box starts at the left edge, and a box taller than the stage starts at the top so the
+ * caller can pan it vertically. A box that fits the height is centred as `frameFit` centres it, so on a stage no wider
+ * than the frame's aspect this equals `frameFit`. A stage with no area gives `frameFit`'s empty box.
+ */
+export const frameFitWidth = (
+  stageWidth: number,
+  stageHeight: number,
+  frame: FrameSize = classicFrame
+): FrameFit => {
+  if (!(
+    stageWidth > 0 &&
+    stageHeight > 0 &&
+    frame.width > 0 &&
+    frame.height > 0
+  )) {
+    return frameFit(stageWidth, stageHeight, frame);
+  }
+
+  const height = (stageWidth * frame.height) / frame.width;
+
+  return {
+    height,
+    left: 0,
+    scale: stageWidth / frame.width,
+    top: Math.max(0, (stageHeight - height) / 2),
+    width: stageWidth
+  };
+};
+
+// spec: docs/specs/ui/behaviours.md#the-classic-frame
+/**
  * The layer's size in its own units when it fills a box at an effective scale: the box divided by the scale. With a
  * fitted base and multiplier 1 this is the authored frame exactly; a larger multiplier gives fewer units, so anchored
  * elements keep their authored size in units, grow on screen and stay at their anchor sites.

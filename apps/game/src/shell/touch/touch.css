@@ -1,0 +1,57 @@
+/* spec: docs/specs/ui/classic-menu.md#touch-only-small-screens
+   Native touch for touch-only devices (design `work/mobile-touch/design.md` sections 4 and 5). Every rule sits under
+   `html[data-touch-only]`, which only a touch-only device gets, and the file loads only there (a lazy chunk), so the
+   desktop look, input and behaviour do not change. */
+
+/* Taps act at once (no 300 ms delay, no double-tap zoom) and pinch is blocked: `pan-x pan-y` leaves `pinch-zoom` out.
+   No tap highlight, no iOS callout on long press, no text selection on controls. */
+html[data-touch-only] {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-touch-callout: none;
+  touch-action: pan-x pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Text stays selectable where the desktop selects it: fields and the text the menu marks selectable. */
+html[data-touch-only]
+  :is(input, textarea, [contenteditable='true'], .select-text, .select-all) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Lists, logs, notices and text areas scroll natively under the finger and keep the scroll to themselves. */
+html[data-touch-only]
+  :is(
+    .classic-list,
+    .classic-broadcast,
+    .classic-credits,
+    .classic-option-levers,
+    .classic-notice [class*='overflow-'],
+    [role='log'],
+    textarea
+  ) {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+/* The menu stage follows the dynamic viewport, so a browser bar never crops it. */
+html[data-touch-only] .classic-menu-stage[data-menu-fit] {
+  bottom: auto;
+  height: 100dvh;
+}
+
+/* A very small landscape stage: the frame fits the width and pans vertically. The on-screen keyboard
+   (`--touch-keyboard`, `keyboard.ts`) shortens the scroller so a focused field can be centred above it. */
+html[data-touch-only] .classic-menu-stage[data-menu-fit='width'] {
+  height: calc(100dvh - var(--touch-keyboard, 0px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Phones draw overlay scrollbars while panning; a classic gutter would take width from the fit and sit on the art. */
+  scrollbar-width: none;
+  touch-action: pan-y;
+}

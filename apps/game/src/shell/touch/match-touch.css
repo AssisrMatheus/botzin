@@ -1,0 +1,24 @@
+/*
+ * The in-match touch layer (docs/specs/ui/touch.md#the-touch-layer). Loaded with the layer's chunk, so a desktop page
+ * never has these rules. The layer covers the stage under the HUD and takes every finger itself: no browser pan, pinch,
+ * double-tap zoom, selection or callout.
+ */
+.match-touch {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A phone held upright: the rotate hint covers the stage, the HUD included. */
+.match-touch[data-rotate] {
+  z-index: var(--game-touch-z-cover);
+}
+
+/* The chat line rises above the on-screen keyboard (design section 3 row 14): the layer writes `--touch-keyboard`. */
+html[data-touch-only] .stage [data-hud-element='ChatInput'] {
+  translate: 0 calc(-1 * var(--touch-keyboard, 0px));
+}

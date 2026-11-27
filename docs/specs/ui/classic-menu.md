@@ -94,8 +94,30 @@ lobby's bottom blue transcript (`ServerLobbyChatList`), while nicknames and matc
 
 The recent news panel opens with a welcome in the player's language. It shares the bulletin with the match HUD and uses inline colour markup for the red game name.
 
+## Touch-only small screens
+
+A touch-only device (no mouse, trackpad or pen; `apps/game/src/shell/touch/touch-only.ts`) keeps the same menu art,
+control positions and flow. Desktop, every device with a fine pointer and every touch screen at least 480 px on its
+short side keep the contained 800 × 600 frame unchanged. Only a very small touch-only stage changes:
+
+- **Landscape, height under 480 px:** the frame scales to the stage's width (`frameFitWidth`,
+  [the Classic frame](behaviours.md#the-classic-frame)) and the stage scrolls vertically with native touch panning.
+  844 × 390 gives scale 1.055 and 243 px of pan. A notice or dialog that opens scrolls the frame's centre into view.
+- **Portrait, width under 480 px:** the contained frame stays under a rotate hint.
+- A match mounted from the menu sits outside that scroller.
+
+On every touch-only stage, taps act without delay and without double-tap zoom, page pinch is blocked, lists, logs and
+text areas scroll natively and keep their overscroll, controls show no iOS callout, tap highlight or text selection
+(fields and selectable text keep selection), the stage follows the dynamic viewport height, and a focused text field
+is scrolled to the centre of what the on-screen keyboard leaves visible (`--touch-keyboard` shortens the scroller).
+A 500 ms finger press on a control with a `title` shows that title in a tooltip until the finger lifts, and the held
+press does not activate the control. Every touch rule sits under `html[data-touch-only]`, and the menu loads its
+touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
+
 ## Covers
 
+- `apps/game/src/shell/touch/menu-fit.ts` chooses the menu frame's fit on touch-only small screens.
+- `apps/game/src/shell/touch/menu-touch.ts`, `keyboard.ts`, `long-press.ts` and `touch.css` give the menu native touch.
 - `apps/game/src/shell/classic-menu/menu-audio.ts` plays the original guest theme and control sounds.
 - `apps/game/src/shell/classic-menu/menu-audio.dom.test.tsx` checks playback, gain and button event routing.
 - `tooling/asset-pack/src/menu_layout.rs` extracts the control trees.

@@ -1,3 +1,4 @@
+import { getHotkeyManager } from '@tanstack/hotkeys';
 import { describe, expect, test } from 'bun:test';
 
 import {
@@ -300,5 +301,185 @@ describe('F2', () => {
     expect(controls.view().playerList).toBe(false);
     controls.key('F2', true);
     expect(controls.view().playerList).toBe(true);
+  });
+});
+
+/**
+ * Runs `body` with an exclusive scope active, so the `global` scope is not (a dialog or the Escape menu is open).
+ * @param body the code to run while the scope is inactive
+ */
+const withScopeInactive = (body: () => void) => {
+  const release = getHotkeyManager().activateScope('touch-test-dialog', {
+    exclusive: true
+  });
+  try {
+    body();
+  } finally {
+    release();
+  }
+};
+
+// spec: docs/specs/ui/touch.md#the-controls-seam
+describe('touch seam (design section 9, check 1)', () => {
+  test('the stick rounds to the 1/16 lattice before the truncating pack', () => {
+    const controls = createControls();
+    controls.touch.axes(0.5, 0);
+    expect(controls.sample().axes).toEqual([0.5, 0, 0]);
+    // Mutation 2: -0.03 must not become -1/16.
+    controls.touch.axes(-0.03, 0.03);
+    expect(controls.sample().axes).toEqual([0, 0, 0]);
+    controls.touch.axes(-0.5, 0.97);
+    expect(controls.sample().axes).toEqual([-0.5, 1, 0]);
+    controls.touch.axes(0.33, -0.33);
+    expect(controls.sample().axes).toEqual([0.3125, -0.3125, 0]);
+  });
+
+  test('keys and the stick add, then clamp to 1', () => {
+    const controls = createControls();
+    controls.key('KeyD', true);
+    controls.touch.axes(1, 0);
+    expect(controls.sample().axes[0]).toBe(1);
+    controls.touch.axes(-0.5, 0);
+    expect(controls.sample().axes[0]).toBe(0.5);
+  });
+
+  test('with the global scope inactive every touch entry leaves the sample at rest (mutation 4)', () => {
+    const controls = createControls({ trayCount: 3 });
+    withScopeInactive(() => {
+      controls.touch.axes(1, 1);
+      controls.touch.look(100, 100);
+      controls.touch.fire(true);
+      controls.touch.jump();
+      controls.touch.equip(2);
+      controls.touch.cycle(1);
+      controls.touch.nextBot();
+      controls.touch.zoom(1);
+      controls.touch.freeLook(true);
+      controls.touch.togglePlayerList();
+      controls.touch.toggleTrajectory();
+    });
+    expect(controls.sample()).toEqual({
+      axes: [0, 0, 0],
+      equipSlot: null,
+      fire: false,
+      firstPerson: false,
+      freeLook: false,
+      jump: false,
+      pitch: 0,
+      yaw: 0
+    });
+    expect(controls.view()).toMatchObject({
+      blimp: false,
+      firstPerson: false,
+      freeLook: false,
+      playerList: true,
+      trajectoryMode: 0
+    });
+  });
+
+  test('scope loss clears the stick and the zoom latch (mutation 5)', () => {
+    const target = new EventTarget();
+    Object.assign(globalThis, {
+      document: {
+        /** Does nothing: no pointer lock in the test. */
+        exitPointerLock: () => undefined,
+        pointerLockElement: null
+      }
+    });
+    const controls = createControls();
+    const detach = controls.attach(target as unknown as Window);
+    controls.touch.axes(1, 1);
+    controls.touch.zoom(1);
+    controls.touch.freeLook(true);
+    expect(controls.view().firstPerson).toBe(true);
+    withScopeInactive(() => {
+      expect(controls.sample().axes).toEqual([0, 0, 0]);
+      expect(controls.view().firstPerson).toBe(false);
+      expect(controls.view().freeLook).toBe(false);
+    });
+    detach();
+  });
+
+  test('fire(true) twice then fire(false) is exactly one held span (mutation 6)', () => {
+    const controls = createControls();
+    controls.touch.fire(true);
+    expect(controls.sample().fire).toBe(true);
+    controls.touch.fire(true);
+    expect(controls.sample().fire).toBe(true);
+    controls.touch.fire(false);
+    expect(controls.sample().fire).toBe(false);
+    controls.touch.fire(false);
+    expect(controls.sample().fire).toBe(false);
+    // A press and release between two samples still fires once, as a tapped mouse button does.
+    controls.touch.fire(true);
+    controls.touch.fire(false);
+    expect(controls.sample().fire).toBe(true);
+    expect(controls.sample().fire).toBe(false);
+  });
+
+  test('the zoom ladder visits blimp, third, 90, 45, 18, 9, 4.5 and stops at both ends', () => {
+    const controls = createControls();
+    /** The `rung` member. */
+    const rung = () => {
+      const view = controls.view();
+      return view.blimp ? 'blimp' : view.firstPerson ? view.fov : 'third';
+    };
+    const seen: (number | string)[] = [rung()];
+    for (let step = 0; step < 7; step += 1) {
+      controls.touch.zoom(1);
+      seen.push(rung());
+    }
+    expect(seen).toEqual(['third', 90, 45, 18, 9, 4.5, 4.5, 4.5]);
+    const back: (number | string)[] = [];
+    for (let step = 0; step < 8; step += 1) {
+      controls.touch.zoom(-1);
+      back.push(rung());
+    }
+    expect(back).toEqual([9, 18, 45, 90, 'third', 'blimp', 'blimp', 'blimp']);
+  });
+
+  test('jump is one tapped press; equip, cycle and nextBot send their slots once', () => {
+    const controls = createControls({ trayCount: 3 });
+    controls.touch.jump();
+    expect(controls.sample().jump).toBe(true);
+    expect(controls.sample().jump).toBe(false);
+    controls.touch.equip(2);
+    expect(controls.sample().equipSlot).toBe(2);
+    controls.touch.cycle(1);
+    expect(controls.sample().equipSlot).toBe(0);
+    controls.touch.cycle(-1);
+    expect(controls.sample().equipSlot).toBe(2);
+    controls.touch.equip(12);
+    expect(controls.sample().equipSlot).toBeNull();
+    controls.touch.nextBot();
+    expect(controls.sample().equipSlot).toBe(tabPlayersSlot);
+  });
+
+  test('look moves yaw and pitch like the mouse; reset releases the trigger and the camera latches', () => {
+    const controls = createControls();
+    controls.touch.look(100, -40);
+    const sample = controls.sample();
+    expect(sample.yaw).toBe(quantiseAngle(100 * 0.005));
+    expect(sample.pitch).toBe(quantiseAngle(-40 * 0.005));
+    controls.touch.fire(true);
+    controls.touch.zoom(-1);
+    controls.touch.axes(1, 0);
+    controls.touch.reset();
+    expect(controls.view().blimp).toBe(false);
+    const after = controls.sample();
+    expect(after.axes).toEqual([0, 0, 0]);
+    // Released after a press in the same move: a tap, so the charge fires (OPEN 3: the desktop behaviour).
+    expect(after.fire).toBe(true);
+    expect(controls.sample().fire).toBe(false);
+  });
+
+  test('the player list toggles from a tap and can start closed (OPEN 2)', () => {
+    const controls = createControls();
+    controls.touch.setPlayerList(false);
+    expect(controls.view().playerList).toBe(false);
+    controls.touch.togglePlayerList();
+    expect(controls.view().playerList).toBe(true);
+    controls.touch.toggleTrajectory();
+    expect(controls.view().trajectoryMode).toBe(1);
   });
 });

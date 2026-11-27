@@ -61,6 +61,11 @@ import { sliderRecipe } from './slider/slider.recipe.ts';
 import { slotRecipe } from './slot/slot.recipe.ts';
 import { textFieldRecipe } from './text-field/text-field.recipe.ts';
 import { textRecipe } from './text/text.recipe.ts';
+import {
+  rotateHintRecipe,
+  touchButtonRecipe,
+  touchStickRecipe
+} from './touch/touch.recipe.ts';
 import { troughRecipe } from './trough/trough.recipe.ts';
 
 /** Every block recipe, by name. */
@@ -99,6 +104,7 @@ const RECIPES = {
   panel: panelRecipe,
   powerBar: powerBarRecipe,
   root: rootRecipe,
+  rotateHint: rotateHintRecipe,
   roundTimer: roundTimerRecipe,
   score: scoreRecipe,
   selectArrow: selectArrowRecipe,
@@ -113,6 +119,8 @@ const RECIPES = {
   teamBalance: teamBalanceRecipe,
   text: textRecipe,
   textField: textFieldRecipe,
+  touchButton: touchButtonRecipe,
+  touchStick: touchStickRecipe,
   trough: troughRecipe
 } as const;
 
@@ -157,7 +165,7 @@ describe('recipes', () => {
       )
     );
     const files = [...new Bun.Glob('**/*.recipe.ts').scanSync(import.meta.dir)];
-    expect(files.length).toBe(42);
+    expect(files.length).toBe(43);
     for (const file of files) {
       const source = readFileSync(join(import.meta.dir, file), 'utf8');
       for (const token of tokensOf(source)) {

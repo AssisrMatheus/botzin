@@ -431,5 +431,10 @@
   "spectator_state_off": "off",
   "spectator_state_on": "on",
   "spectator_title": "Spectating",
-  "spectator_waiting": "Waiting for the live match…"
+  "spectator_waiting": "Waiting for the live match…",
+  "touch_aria_layer": "Touch controls",
+  "touch_fire_label": "Fire",
+  "touch_menu_label": "Menu",
+  "touch_rotate_body": "The match keeps running.",
+  "touch_rotate_title": "Rotate your device"
 }

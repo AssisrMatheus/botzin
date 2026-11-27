@@ -6,7 +6,7 @@ import {
   MenuScreen
 } from '@botzin/classic-menu/classic-menu-wasm';
 import { ROOM_TEAM_CAPACITY } from '@botzin/transport/classic-room';
-import { frameFit, watchStage } from '@botzin/ui-behaviours/scale';
+import { watchStage } from '@botzin/ui-behaviours/scale';
 import { Button } from '@botzin/ui/button';
 import {
   ChatMarkup,
@@ -16,6 +16,7 @@ import {
   menuPart,
   NicknameEditor
 } from '@botzin/ui/menu';
+import { MessagesContext } from '@botzin/ui/messages';
 import { GameRoot } from '@botzin/ui/root';
 import { TextField } from '@botzin/ui/text-field';
 import { getHotkeyManager } from '@tanstack/hotkeys';
@@ -24,6 +25,9 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  lazyModule,
+  Loading,
   onCleanup,
   onSettled,
   Show,
@@ -52,6 +56,8 @@ import {
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { Game } from '../Game.tsx';
 import { createMotd, MotdContext } from '../motd.ts';
+import { menuFit, menuFitMode } from '../touch/menu-fit.ts';
+import { useTouchOnly } from '../touch/touch-only.ts';
 import { createAuxiliary } from './auxiliary.tsx';
 import { ClassicOptions } from './ClassicOptions.tsx';
 import { menuAction } from './commands.ts';
@@ -90,6 +96,16 @@ import { SandboxPanel } from './SandboxPanel.tsx';
 import { ServerList } from './ServerCard.tsx';
 import { menuSession } from './session.ts';
 import { controlShown } from './visible.ts';
+
+// spec: docs/specs/ui/classic-menu.md#touch-only-small-screens
+/** The menu's touch chunk (keyboard, long-press titles, touch CSS), fetched only on a touch-only device. */
+const menuTouch = lazyModule(() => import('../touch/menu-touch.ts'));
+
+// spec: docs/specs/ui/classic-menu.md#touch-only-small-screens
+/** The rotate hint, fetched only when a touch-only phone is held upright. */
+const RotateHint = lazy(() => import('@botzin/ui/touch'), {
+  export: 'RotateHint'
+});
 
 /** Checks whether an action edits host-owned room settings in the lobby. */
 const isRoomSettingAction = (key: Action) =>
@@ -132,7 +148,18 @@ export function MenuContainer(props: {
   let round: null | string = null;
   let exitRequested = false;
   let restoring = false;
-  const [box, setBox] = createSignal(frameFit(800, 600));
+  // spec: docs/specs/ui/classic-menu.md#touch-only-small-screens
+  const touchOnly = useTouchOnly();
+  const [stageSize, setStageSize] = createSignal({
+    cssHeight: 600,
+    cssWidth: 800
+  });
+  const fitMode = createMemo(() =>
+    menuFitMode(stageSize().cssWidth, stageSize().cssHeight, touchOnly())
+  );
+  const box = createMemo(() =>
+    menuFit(stageSize().cssWidth, stageSize().cssHeight, touchOnly())
+  );
   const [nick, setNick] = createSignal(guestNickname(window, m.menu_guest()));
   const [draftNick, setDraftNick] = createSignal('');
   const [renameError, setRenameError] = createSignal('');
@@ -768,10 +795,28 @@ export function MenuContainer(props: {
       });
     });
     const stop = watchStage(stage, ({ cssHeight, cssWidth }) =>
-      setBox(frameFit(cssWidth, cssHeight))
+      setStageSize({ cssHeight, cssWidth })
     );
     return stop;
   });
+  // spec: docs/specs/ui/classic-menu.md#touch-only-small-screens
+  // The touch chunk lives while the device is touch-only; a desktop never fetches it.
+  createEffect(
+    () => touchOnly(),
+    (on) => {
+      const target = stage;
+      if (!on || !target) return undefined;
+      let live = true;
+      let stop: (() => void) | undefined;
+      void menuTouch().then(({ mountMenuTouch }) => {
+        if (live) stop = mountMenuTouch(target);
+      });
+      return () => {
+        live = false;
+        stop?.();
+      };
+    }
+  );
   /** The Rust snapshot and acknowledged directory values feed the original control names. */
   const bindings: MenuBindings = {
     /** Serializes a click against pending room requests. */
@@ -1063,6 +1108,17 @@ export function MenuContainer(props: {
       exclusive: true
     });
   });
+  // spec: docs/specs/ui/classic-menu.md#touch-only-small-screens
+  /** Whether a notice or dialog is open over a width-fitted frame that pans vertically. */
+  const pannedDialog = createMemo(
+    () =>
+      fitMode() === 'width' && Boolean(state().overlay || dialog() || message())
+  );
+  createEffect(pannedDialog, (open) => {
+    // The Classic dialogs sit at the frame's centre: pan it into view as one opens.
+    if (open && stage)
+      stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2;
+  });
   /** Resolves the live bus only while the sandbox room's escape dialog is open. */
   const sandboxBus = (): GameBus | undefined =>
     state().overlay === MenuOverlay.InGameEscape &&
@@ -1098,6 +1154,7 @@ export function MenuContainer(props: {
         <GameRoot
           class={menuPart({ part: 'menuStage' })}
           data-match-overlay={escapeScrim() ? '' : undefined}
+          data-menu-fit={touchOnly() ? fitMode() : undefined}
           style={{
             background: match() && !escapeScrim() ? 'transparent' : undefined,
             'pointer-events': match() && !matchMenuOpen() ? 'none' : 'auto',
@@ -1251,6 +1308,14 @@ export function MenuContainer(props: {
               </MenuNotice>
             </Show>
           </div>
+          {/* spec: docs/specs/ui/classic-menu.md#touch-only-small-screens */}
+          <Show when={fitMode() === 'rotate'}>
+            <Loading fallback={null}>
+              <MessagesContext value={m}>
+                <RotateHint body={match() ? undefined : ''} />
+              </MessagesContext>
+            </Loading>
+          </Show>
         </GameRoot>
         <Show when={benchmarkResult()}>
           {(result) => (

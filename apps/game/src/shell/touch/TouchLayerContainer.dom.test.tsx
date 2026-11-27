@@ -1,0 +1,174 @@
+// spec: docs/specs/ui/touch.md#the-touch-layer
+// Design section 9, checks 6 and 7 at the container: the layer mounts with the stick invisible at rest, FIRE shows only
+// on this client's own active turn (mutation 7), touch pointers drive the controls through the port, MENU calls the
+// match's Escape, and a touch-only device starts with the player list closed.
+import { flush, screen } from '@botzin/ui-testing/render';
+import { settleTweens } from '@botzin/ui-testing/time';
+import { describe, expect, test } from 'bun:test';
+
+import type { TouchControls } from './touch-port.ts';
+
+import { ClassicMatchContext } from '../classic-menu/match-context.ts';
+import {
+  busInMatch,
+  matchAt,
+  renderHud
+} from '../match-hud/hud-test-support.tsx';
+import { createTouchTuning } from './touch-levers.ts';
+import { createTouchPort } from './touch-port.ts';
+import { TouchLayerContainer } from './TouchLayerContainer.tsx';
+
+/**
+ * Controls that record every call.
+ * @returns the controls and the calls
+ */
+const recordingControls = () => {
+  const calls: string[] = [];
+  /**
+   * A recorder for one entry.
+   * @param name the entry
+   * @returns the recorder
+   */
+  const entry =
+    (name: string) =>
+    (...values: unknown[]) => {
+      calls.push(`${name}(${values.map(String).join(',')})`);
+    };
+  const controls: TouchControls = {
+    axes: entry('axes'),
+    cycle: entry('cycle'),
+    equip: entry('equip'),
+    fire: entry('fire'),
+    freeLook: entry('freeLook'),
+    jump: entry('jump'),
+    look: entry('look'),
+    nextBot: entry('nextBot'),
+    reset: entry('reset'),
+    setPlayerList: entry('setPlayerList'),
+    togglePlayerList: entry('togglePlayerList'),
+    toggleTrajectory: entry('toggleTrajectory'),
+    zoom: entry('zoom')
+  };
+  return { calls, controls };
+};
+
+/**
+ * Sends one touch pointer event to an element.
+ * @param target the element
+ * @param type the event type
+ * @param id the pointer id
+ * @param x the client x
+ * @param y the client y
+ */
+const touch = (
+  target: Element,
+  type: string,
+  id: number,
+  x: number,
+  y: number
+) => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.assign(event, {
+    clientX: x,
+    clientY: y,
+    pointerId: id,
+    pointerType: 'touch'
+  });
+  target.dispatchEvent(event);
+};
+
+/**
+ * Mounts the layer on an 844x390 stage, with the controls attached.
+ * @param escape what MENU calls
+ * @returns the bus, the layer and the recorded calls
+ */
+const mount = (escape: () => void = () => undefined) => {
+  const bus = busInMatch();
+  const port = createTouchPort();
+  const { calls, controls } = recordingControls();
+  port.set(controls);
+  const owner = {
+    /** Nothing to attach in the test. */
+    attach: () => () => undefined,
+    escape,
+    /** No scores in the test. */
+    scores: () => null
+  };
+  const view = renderHud(() => (
+    <div data-stage="">
+      <ClassicMatchContext value={owner}>
+        <TouchLayerContainer
+          bus={bus}
+          port={port}
+          tuning={createTouchTuning()}
+        />
+      </ClassicMatchContext>
+    </div>
+  ));
+  const stage = view.container.querySelector<HTMLElement>('[data-stage]');
+  if (stage === null) throw new Error('no stage');
+  /** The stage's 844x390 box. */
+  stage.getBoundingClientRect = () =>
+    ({ height: 390, left: 0, top: 0, width: 844 }) as DOMRect;
+  // The layer measures the stage again on a window resize (an orientation change), as a resize observer would.
+  window.dispatchEvent(new Event('resize'));
+  flush();
+  const layer = view.container.querySelector<HTMLElement>('[data-touch-layer]');
+  if (layer === null) throw new Error('no layer');
+  return { bus, calls, layer, stage, view };
+};
+
+describe('TouchLayerContainer', () => {
+  test('the layer mounts; the stick is invisible at rest; the list of a new controller closes', () => {
+    const { calls, layer } = mount();
+    const stick = layer.querySelector<HTMLElement>('[data-touch-stick]');
+    expect(stick?.className).toContain('opacity-0');
+    expect(stick?.style.opacity).toBe('');
+    expect(stick?.hasAttribute('data-shown')).toBe(false);
+    expect(calls).toContain('setPlayerList(false)');
+    expect(screen.getByRole('group', { name: 'Touch controls' })).toBe(layer);
+    settleTweens();
+  });
+
+  test('FIRE shows only on this client own active turn (mutation 7)', () => {
+    const { bus } = mount();
+    expect(screen.getByRole('button', { name: 'Fire' })).toBeDefined();
+    bus.dispatch({ match: matchAt({ phase: 'flying' }), type: 'match/update' });
+    flush();
+    expect(screen.queryByRole('button', { name: 'Fire' })).toBeNull();
+    bus.dispatch({
+      match: matchAt({ phase: 'starting' }),
+      type: 'match/update'
+    });
+    flush();
+    expect(screen.queryByRole('button', { name: 'Fire' })).toBeNull();
+    settleTweens();
+  });
+
+  test('MENU calls the match Escape', () => {
+    let escapes = 0;
+    mount(() => {
+      escapes += 1;
+    });
+    screen.getByRole('button', { name: 'Menu' }).click();
+    expect(escapes).toBe(1);
+    settleTweens();
+  });
+
+  test('touch pointers reach the controls: a stick, a held FIRE and a tap on the score bar', () => {
+    const { calls, layer } = mount();
+    calls.length = 0;
+    touch(layer, 'pointerdown', 1, 150, 160);
+    touch(layer, 'pointermove', 1, 230, 160);
+    touch(layer, 'pointerup', 1, 230, 160);
+    touch(layer, 'pointerdown', 2, 792, 184);
+    touch(layer, 'pointerup', 2, 792, 184);
+    touch(layer, 'pointerdown', 3, 250, 20);
+    touch(layer, 'pointerup', 3, 250, 20);
+    expect(calls).toContain('axes(1,0)');
+    expect(calls.at(-1)).toBe('togglePlayerList()');
+    expect(calls).toContain('fire(true)');
+    expect(calls).toContain('fire(false)');
+    settleTweens();
+  });
+});

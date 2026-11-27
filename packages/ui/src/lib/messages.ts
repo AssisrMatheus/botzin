@@ -114,6 +114,11 @@ export type UiMessageInputs = {
   readonly port_lobby_veto_active: Record<string, never>;
   readonly port_lobby_veto_empty: Record<string, never>;
   readonly port_lobby_veto_remaining: { readonly remaining: string };
+  readonly touch_aria_layer: Record<string, never>;
+  readonly touch_fire_label: Record<string, never>;
+  readonly touch_menu_label: Record<string, never>;
+  readonly touch_rotate_body: Record<string, never>;
+  readonly touch_rotate_title: Record<string, never>;
 };
 
 /** A message key this package shows. */
@@ -224,7 +229,12 @@ export const UI_MESSAGE_PLACEHOLDERS: {
   port_lobby_unranked: [],
   port_lobby_veto_active: [],
   port_lobby_veto_empty: [],
-  port_lobby_veto_remaining: ['remaining']
+  port_lobby_veto_remaining: ['remaining'],
+  touch_aria_layer: [],
+  touch_fire_label: [],
+  touch_menu_label: [],
+  touch_rotate_body: [],
+  touch_rotate_title: []
 };
 
 /** One compiled message: Paraglide's `m.<key>`, or a stand-in in a story or test. */

@@ -4,7 +4,7 @@ import type { LeverCommands } from '@botzin/levers/registry';
 // creates the bus once per mount, owns the canvas element, starts the viewport tracker and the engine, and
 // tears all of it down on unmount. The canvas is a sibling of the HUD, never its child.
 import { createLogger } from '@botzin/log/logger';
-import { onSettled, useContext } from 'solid-js';
+import { lazy, Loading, onSettled, Show, untrack, useContext } from 'solid-js';
 
 import type { Observer } from '../classic-network/match-peer.ts';
 import type { DecalCommands, DecalDebugSeam } from '../debug/decal-commands.ts';
@@ -26,9 +26,18 @@ import { DeviceGamma } from './classic-menu/DeviceGamma.tsx';
 import { ClassicMatchContext } from './classic-menu/match-context.ts';
 import { createGameBus } from './game-bus.ts';
 import { Hud } from './Hud.tsx';
+import { createTouchTuning } from './touch/touch-levers.ts';
+import { createTouchOnly, TouchOnlyContext } from './touch/touch-only.ts';
+import { createTouchPort } from './touch/touch-port.ts';
 import { trackViewport } from './viewport.ts';
 
 const log = createLogger().scope('game');
+
+// spec: docs/specs/ui/touch.md#the-touch-layer
+/** The in-match touch layer: its chunk (and its CSS) loads only on a touch-only device. */
+const TouchLayer = lazy(() => import('./touch/TouchLayerContainer.tsx'), {
+  export: 'TouchLayerContainer'
+});
 
 /** What `?debug` exposes on `window.botzin` for the browser test: the demo scene's seam, or the match's. */
 type DebugHandle = (
@@ -78,6 +87,15 @@ export const Game = (props: {
   const bus = createGameBus();
   const owner = useContext(ClassicMatchContext);
   onSettled(() => owner?.attach(bus));
+  // spec: docs/specs/ui/touch.md#the-controls-seam
+  // The touch layer's link to the match's controls, and its tuning: one each per mount. The touch-only state is the
+  // page's (`TouchOnlyContext`), or this mount's own from the URL override when the page provides none.
+  const touchPort = createTouchPort();
+  const touchTuning = createTouchTuning();
+  const touchState =
+    useContext(TouchOnlyContext) ??
+    createTouchOnly(untrack(() => props.url?.touch));
+  const touchOnly = touchState.touchOnly;
   let stage: HTMLElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
 
@@ -245,6 +263,7 @@ export const Game = (props: {
                 : {}),
             loadDefinition: loadSceneDefinition,
             page,
+            touch: touchPort,
             trackTimestamp: url.debug
           });
 
@@ -362,6 +381,18 @@ export const Game = (props: {
 
           // Mounts the panel and exposes the commands after the scene loads.
           if (levers !== undefined) {
+            // spec: docs/specs/ui/touch.md#levers
+            const stopTouchLevers = (
+              await import('./touch/touch-levers.ts')
+            ).bindTouchLevers(levers.levers.bind, touchTuning, (override) => {
+              touchState.setOverride(override);
+            });
+            const stopOtherLevers = stopLevers;
+            /** Unbinds the touch group, then disposes the registry. */
+            stopLevers = () => {
+              stopTouchLevers();
+              stopOtherLevers?.();
+            };
             await levers.ready();
 
             if (!unmounted()) {
@@ -392,6 +423,12 @@ export const Game = (props: {
     };
   });
 
+  /** The touch layer exists only on a touch-only device, for a player (not a spectator or a benchmark frame). */
+  const touchLayer = () =>
+    touchOnly() &&
+    props.url?.match != null &&
+    !props.observer &&
+    !props.benchmark;
   /** Only a mounted, interactive match can offer shell debug controls. */
   const showDebugControls = () =>
     props.url !== undefined &&
@@ -414,6 +451,12 @@ export const Game = (props: {
         }}
         role="img"
       />
+      {/* spec: docs/specs/ui/touch.md#the-touch-layer */}
+      <Show when={touchLayer()}>
+        <Loading fallback={null}>
+          <TouchLayer bus={bus} port={touchPort} tuning={touchTuning} />
+        </Loading>
+      </Show>
       <DeviceGamma canvas={() => canvas} />
       {/* A match the classic menu launched is an ordinary game: no Debug tab unless the page is a `?debug` session. */}
       <Hud

@@ -297,6 +297,17 @@
     --game-primitive-ease-linear: linear; /* creditsMenuGui.gui:136-138 linear mix; the charge adds a fixed step */
     --game-primitive-ease-step: steps(1, end); /* state swaps with no tween */
 
+    /* Touch controls, touch-only devices (docs/specs/ui/touch.md#art-and-motion): the port's own, not the original's,
+       which has no touch input. Timings and curve from the owner's motion rules (never ease-in, nothing above 300 ms). */
+    --game-primitive-duration-80: 80ms;
+    --game-primitive-duration-120: 120ms;
+    --game-primitive-duration-130: 130ms;
+    --game-primitive-duration-160: 160ms;
+    --game-primitive-ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    --game-primitive-opacity-35: 0.35;
+    --game-primitive-opacity-90: 0.9;
+    --game-primitive-scale-97: 0.97;
+
     /* Stacking steps (the original's draw order: docs/specs/ui/design-system.md#z-layers). */
     --game-primitive-layer-0: 0;
     --game-primitive-layer-1: 10;

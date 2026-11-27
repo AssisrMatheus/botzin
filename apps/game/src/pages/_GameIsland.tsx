@@ -1,4 +1,4 @@
-import { createSignal, onSettled, Show } from 'solid-js';
+import { createSignal, onSettled, Show, untrack } from 'solid-js';
 
 import type { PageParams } from './_page-params.ts';
 
@@ -23,6 +23,10 @@ import {
   shortcutStore
 } from '../shell/shortcuts/bindings.ts';
 import { Spectator } from '../shell/Spectator.tsx';
+import {
+  createTouchOnly,
+  TouchOnlyContext
+} from '../shell/touch/touch-only.ts';
 import { openMatchEntry } from './_match-navigation.ts';
 import {
   classicLanding,
@@ -78,6 +82,9 @@ function MatchEntry(props: {
   }>();
   const [duplicateSession, setDuplicateSession] = createSignal(false);
   const [error, setError] = createSignal('');
+  // spec: docs/specs/ui/touch.md#touch-only-detection
+  // The page's one touch-only state: the menu and every match it mounts read it (`?touch=1|0` overrides the device).
+  const touch = createTouchOnly(untrack(() => props.params.touch));
   let retryLoad: (() => void) | undefined;
   onSettled(() => {
     const params = props.params;
@@ -210,56 +217,58 @@ function MatchEntry(props: {
     };
   });
   return (
-    <Show
-      when={watch()}
-      fallback={
-        <Show
-          when={menu()}
-          fallback={
-            <Show
-              when={duplicateSession()}
-              fallback={
-                <Show
-                  when={error()}
-                  fallback={
-                    <Show when={game()} fallback={<Game url={undefined} />}>
-                      {(url) => <Game benchmark={benchmark()} url={url()} />}
-                    </Show>
-                  }
-                >
-                  {(text) => (
-                    <p role="alert">
-                      {m.menu_unavailable()} {text()}
-                    </p>
-                  )}
-                </Show>
-              }
-            >
-              <div data-duplicate-session="" role="alert">
-                <p>{m.menu_duplicate_session()}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    retryLoad?.();
-                  }}
-                >
-                  {m.menu_retry()}
-                </button>
-              </div>
-            </Show>
-          }
-        >
-          {(ready) => (
-            <MenuContainer
-              data={ready().data}
-              navigation={ready().navigation}
-              notice={ready().notice}
-            />
-          )}
-        </Show>
-      }
-    >
-      {(link) => <Spectator link={link()} />}
-    </Show>
+    <TouchOnlyContext value={touch}>
+      <Show
+        when={watch()}
+        fallback={
+          <Show
+            when={menu()}
+            fallback={
+              <Show
+                when={duplicateSession()}
+                fallback={
+                  <Show
+                    when={error()}
+                    fallback={
+                      <Show when={game()} fallback={<Game url={undefined} />}>
+                        {(url) => <Game benchmark={benchmark()} url={url()} />}
+                      </Show>
+                    }
+                  >
+                    {(text) => (
+                      <p role="alert">
+                        {m.menu_unavailable()} {text()}
+                      </p>
+                    )}
+                  </Show>
+                }
+              >
+                <div data-duplicate-session="" role="alert">
+                  <p>{m.menu_duplicate_session()}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      retryLoad?.();
+                    }}
+                  >
+                    {m.menu_retry()}
+                  </button>
+                </div>
+              </Show>
+            }
+          >
+            {(ready) => (
+              <MenuContainer
+                data={ready().data}
+                navigation={ready().navigation}
+                notice={ready().notice}
+              />
+            )}
+          </Show>
+        }
+      >
+        {(link) => <Spectator link={link()} />}
+      </Show>
+    </TouchOnlyContext>
   );
 }

@@ -709,6 +709,23 @@
     --game-ease-state: var(--game-primitive-ease-step);
     --game-ease-linear: var(--game-primitive-ease-linear);
 
+    /* Motion of the port's own touch controls (docs/specs/ui/touch.md#art-and-motion) */
+    --game-duration-press: var(--game-primitive-duration-80);
+    --game-duration-enter: var(--game-primitive-duration-120);
+    --game-duration-exit: var(--game-primitive-duration-100);
+    --game-duration-fade-in: var(--game-primitive-duration-160);
+    --game-duration-fade-out: var(--game-primitive-duration-130);
+    --game-ease-out: var(--game-primitive-ease-out-quad);
+    --game-opacity-idle: var(--game-primitive-opacity-35);
+    --game-opacity-active: var(--game-primitive-opacity-90);
+    --game-scale-press: var(--game-primitive-scale-97);
+    /* Finger sizes in CSS pixels: fingers do not scale with the Classic frame */
+    --game-size-finger-pad: calc(112 * var(--game-primitive-unit));
+    --game-size-finger-knob: calc(48 * var(--game-primitive-unit));
+    --game-size-finger-target: calc(72 * var(--game-primitive-unit));
+    --game-size-finger-min: calc(44 * var(--game-primitive-unit));
+    --game-space-finger-gap: calc(8 * var(--game-primitive-unit));
+
     /* Z-layers: the original's draw order (later controls and pushed dialogs draw on top) */
     --game-z-world: var(--game-primitive-layer-0);
     --game-z-hud-overlay: var(--game-primitive-layer-1);

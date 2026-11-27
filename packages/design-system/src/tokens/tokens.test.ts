@@ -16,6 +16,8 @@ const PRIMITIVE_CATEGORIES = [
   'leading',
   'tracking',
   'unit',
+  'opacity',
+  'scale',
   'radius',
   'rendering',
   'text-shadow',
@@ -41,6 +43,8 @@ const SEMANTIC_CATEGORIES = [
   'rendering',
   'duration',
   'ease',
+  'opacity',
+  'scale',
   'z'
 ] as const;
 
@@ -56,7 +60,8 @@ const SYNTHETIC_COMPONENTS = [
   'aim',
   'power-bar',
   'inventory',
-  'inventory-slot'
+  'inventory-slot',
+  'touch'
 ] as const;
 
 const KEBAB = /^--game-[a-z0-9]+(-[a-z0-9]+)*$/;

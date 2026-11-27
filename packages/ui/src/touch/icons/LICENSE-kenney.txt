@@ -1,0 +1,19 @@
+Onscreen Controls and Game Icons
+
+Created/distributed by Kenney (www.kenney.nl)
+
+License: (Creative Commons Zero, CC0)
+http://creativecommons.org/publicdomain/zero/1.0/
+
+This content is free to use in personal, educational and commercial projects.
+Support us by crediting Kenney or www.kenney.nl (this is not mandatory)
+
+Files in this folder and their sources (packs/2D assets/ of the Kenney download):
+- stick-base.svg: Onscreen Controls/Vector/controls_lineLight.svg, the plain ring (Sprites/lineLight/lineLight09.png)
+- stick-knob.svg: Onscreen Controls/Vector/controls_lineLight.svg, the ring with four dots (lineLight49.png)
+- fire.svg: Onscreen Controls/Vector/controls_lineLight.svg, the ring with a bullseye (lineLight46.png)
+- menu.svg: Onscreen Controls/Vector/controls_lineLight.svg, the three bars (lineLight31.png)
+- rotate.svg: Game Icons/Vector/vector_whiteIcons.svg, the symbols phone and return, side by side
+
+Each symbol's subpaths were cut out of the sheet, moved to the origin and filled with currentColor; nothing else was
+changed.

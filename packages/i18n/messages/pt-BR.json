@@ -431,5 +431,10 @@
   "spectator_state_off": "desligada",
   "spectator_state_on": "ligada",
   "spectator_title": "Espectador",
-  "spectator_waiting": "Aguardando a partida ao vivo…"
+  "spectator_waiting": "Aguardando a partida ao vivo…",
+  "touch_aria_layer": "Controles de toque",
+  "touch_fire_label": "Atirar",
+  "touch_menu_label": "Menu",
+  "touch_rotate_body": "A partida continua.",
+  "touch_rotate_title": "Gire o aparelho"
 }
