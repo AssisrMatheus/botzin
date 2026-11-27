@@ -1,8 +1,3 @@
-// Black-box checks of the directory shard's cold storage through ordinary directory calls: a room whose host stops
-// polling leaves the hot `room/` set for `reserved/<id>` with a `seat/<session>` index, is hidden from discovery, still
-// blocks its players from seating elsewhere, comes back hot for the same bearer, and is gone after an explicit leave.
-// The store is an in-memory Durable Object stand-in: values are structured clones, and a transaction commits only when
-// its work resolves. The clock is Bun's system time, moved between calls.
 // spec: docs/specs/networking/classic-directory.md
 import { decode, encode } from '@botzin/codec/msgpack';
 import {
@@ -18,8 +13,6 @@ import { ClassicDirectory } from './worker.ts';
 
 /** The fixed start of the fixture clock. */
 const T0 = new Date('2026-11-24T12:00:00Z').getTime();
-/** Longer than the directory's 90 s host-presence window. */
-const DORMANT_MS = 5 * 60_000;
 const VERSIONS = {
   assets: '2026-11-24-9.0.0',
   client: '2026-11-24-9.0.0',
@@ -37,18 +30,25 @@ const SETTINGS = {
 const createStore = () => {
   const data = new Map<string, unknown>();
   const reads: string[] = [];
+  let alarmTime: null | number = null;
   /** The transaction surface `ClassicDirectory` uses, over a private working copy. */
   const transaction = async <T>(
     work: (tx: {
       delete(key: string): Promise<boolean>;
       get<V>(key: string): Promise<undefined | V>;
-      list<V>(options: { prefix: string }): Promise<Map<string, V>>;
+      getAlarm(): Promise<null | number>;
+      list<V>(options: {
+        limit?: number;
+        prefix: string;
+      }): Promise<Map<string, V>>;
       put(key: string, value: unknown): Promise<void>;
+      setAlarm(time: number): Promise<void>;
     }) => Promise<T>
   ): Promise<T> => {
     const copy = new Map(
       [...data].map(([key, value]) => [key, structuredClone(value)])
     );
+    let scheduled = alarmTime;
     const result = await work({
       /** Removes a key from the working copy. */
       delete: (key) => Promise.resolve(copy.delete(key)),
@@ -57,13 +57,16 @@ const createStore = () => {
         reads.push(key);
         return Promise.resolve(structuredClone(copy.get(key)) as undefined | V);
       },
+      /** Reads the pending delivery time. */
+      getAlarm: () => Promise.resolve(scheduled),
       /** Reads clones of every value under a prefix, in key order. */
-      list: <V>({ prefix }: { prefix: string }) =>
+      list: <V>({ limit, prefix }: { limit?: number; prefix: string }) =>
         Promise.resolve(
           new Map(
             [...copy]
               .filter(([key]) => key.startsWith(prefix))
               .toSorted(([a], [b]) => a.localeCompare(b))
+              .slice(0, limit)
               .map(([key, value]) => [key, structuredClone(value) as V])
           )
         ),
@@ -71,22 +74,50 @@ const createStore = () => {
       put: (key, value) => {
         copy.set(key, structuredClone(value));
         return Promise.resolve();
+      },
+      /** Stages the next alarm in this transaction. */
+      setAlarm: (time) => {
+        scheduled = time;
+        return Promise.resolve();
       }
     });
+    alarmTime = scheduled;
     data.clear();
     for (const [key, value] of copy) data.set(key, value);
     return result;
   };
-  return { data, reads, transaction };
+  return {
+    /** Reads the committed alarm time. */
+    get alarmTime() {
+      return alarmTime;
+    },
+    data,
+    /** Delivers the scheduled alarm as the platform would. */
+    fire() {
+      expect(alarmTime).not.toBeNull();
+      expect(alarmTime).toBeLessThanOrEqual(Date.now());
+      alarmTime = null;
+    },
+    reads,
+    transaction
+  };
 };
 
 /** A fresh shard with a typed call helper. */
 const createShard = (store = createStore()) => {
+  let initialized: Promise<unknown>;
   const directory = new ClassicDirectory({
+    /** Holds requests until startup migration finishes. */
+    blockConcurrencyWhile: (work) => {
+      const started = work();
+      initialized = started;
+      return started;
+    },
     storage: { transaction: store.transaction }
   });
   /** Posts one MessagePack directory frame and decodes the reply. */
   const call = async (fields: Record<string, unknown>) => {
+    await initialized;
     const response = await directory.fetch(
       new Request('https://botzin.test/classic-directory', {
         body: encode({ versions: VERSIONS, ...fields }),
@@ -101,7 +132,17 @@ const createShard = (store = createStore()) => {
   /** The stored keys, sorted, for one prefix. */
   const keys = (prefix: string) =>
     [...store.data.keys()].filter((key) => key.startsWith(prefix)).toSorted();
-  return { call, keys, store };
+  return {
+    /** Runs the alarm handler without a directory request. */
+    async alarm() {
+      await initialized;
+      store.fire();
+      await directory.alarm();
+    },
+    call,
+    keys,
+    store
+  };
 };
 
 /** A browser identity: bearer, public key and session hash, each distinct per seed. */
@@ -152,167 +193,92 @@ test('a new player reads the last twenty global messages after the shard restart
   expect(history.value).toMatchObject(lines.slice(1));
 });
 
-describe('the directory shard keeps dormant rooms cold and reserved', () => {
+describe('room heartbeat expiry', () => {
   beforeEach(() => setSystemTime(new Date(T0)));
   afterEach(() => setSystemTime());
 
-  test('a host that stops polling is hidden, moved to cold storage and keeps its seat reserved', async () => {
+  test('a guest heartbeat keeps the absent host’s room alive until the last heartbeat expires', async () => {
     const shard = createShard();
-    const owner = player('a', 'Owner');
+    const host = player('a', 'Owner');
     const guest = player('b', 'Guest');
-    const other = player('c', 'Other');
-
-    expect((await create(shard, owner, roomId('1'), 'Owner room')).status).toBe(
-      200
-    );
-    expect(
-      (
-        await shard.call({
-          ...guest,
-          id: roomId('1'),
-          op: 'join',
-          verifier: ''
-        })
-      ).status
-    ).toBe(200);
-    expect(await listed(shard)).toEqual([roomId('1')]);
-    expect(shard.keys('room/')).toEqual(['room/' + roomId('1')]);
-
-    // The owner goes quiet; another browser's ordinary call is what moves the room to cold storage.
-    setSystemTime(new Date(T0 + DORMANT_MS));
-    expect((await create(shard, other, roomId('2'), 'Other room')).status).toBe(
-      200
-    );
-    expect(shard.keys('room/')).toEqual(['room/' + roomId('2')]);
-    expect(shard.keys('reserved/')).toEqual(['reserved/' + roomId('1')]);
-    expect(shard.keys('seat/')).toEqual([
-      'seat/' + owner.session,
-      'seat/' + guest.session
-    ]);
-    expect(shard.store.data.get('seat/' + owner.session)).toBe(roomId('1'));
-    expect(await listed(shard)).toEqual([roomId('2')]);
-
-    // Neither seated session may create or join another room while the reservation holds.
-    expect(await create(shard, owner, roomId('3'), 'Second room')).toEqual({
+    const id = roomId('1');
+    await create(shard, host, id, 'Room');
+    await shard.call({ ...guest, id, op: 'join', verifier: '' });
+    setSystemTime(new Date(T0 + 89_000));
+    expect((await shard.call({ ...guest, id, op: 'poll' })).status).toBe(200);
+    setSystemTime(new Date(T0 + 90_000));
+    await shard.alarm();
+    expect(await listed(shard)).toEqual([id]);
+    expect(shard.store.alarmTime).toBe(T0 + 179_000);
+    setSystemTime(new Date(T0 + 179_000));
+    await shard.alarm();
+    expect(shard.keys('')).toEqual([]);
+    expect(shard.store.alarmTime).toBeNull();
+    expect(await shard.call({ ...host, id, op: 'poll' })).toEqual({
       status: 400,
-      value: 'Leave current room first'
+      value: 'Room expired'
     });
-    expect(
-      await shard.call({ ...owner, id: roomId('2'), op: 'join', verifier: '' })
-    ).toEqual({
-      status: 400,
-      value: 'Leave current room first'
-    });
-    expect(
-      await shard.call({ ...guest, id: roomId('2'), op: 'join', verifier: '' })
-    ).toEqual({
-      status: 400,
-      value: 'Leave current room first'
-    });
-    expect(shard.keys('room/')).toEqual(['room/' + roomId('2')]);
-    expect(shard.keys('reserved/')).toEqual(['reserved/' + roomId('1')]);
-  });
-
-  test('the same bearer resumes the room hot, and an explicit leave releases every key', async () => {
-    const shard = createShard();
-    const owner = player('a', 'Owner');
-    const other = player('c', 'Other');
-
-    await create(shard, owner, roomId('1'), 'Owner room');
-    setSystemTime(new Date(T0 + DORMANT_MS));
-    await shard.call({ channel: 1, op: 'list' });
-    expect(shard.keys('reserved/')).toEqual(['reserved/' + roomId('1')]);
-
-    // Resume: a poll with the room id and the same bearer finds the cold room and makes it hot again.
-    const resumed = await shard.call({
-      id: roomId('1'),
-      op: 'poll',
-      session: owner.session,
-      token: owner.token
-    });
-    expect(resumed.status).toBe(200);
-    expect((resumed.value as { host: boolean; id: string }).id).toBe(
-      roomId('1')
-    );
-    expect((resumed.value as { host: boolean }).host).toBe(true);
-    expect(shard.keys('room/')).toEqual(['room/' + roomId('1')]);
-    expect(shard.keys('reserved/')).toEqual([]);
-    expect(shard.keys('seat/')).toEqual([]);
-    expect(await listed(shard)).toEqual([roomId('1')]);
-
-    // A different bearer cannot act on it.
-    expect(
-      await shard.call({ id: roomId('1'), op: 'poll', token: other.token })
-    ).toEqual({
-      status: 400,
-      value: 'Membership expired'
-    });
-
-    // Release: the host leaves, the room and its seats are gone, and the owner may host again.
-    expect(
-      await shard.call({
-        id: roomId('1'),
-        op: 'leave',
-        session: owner.session,
-        token: owner.token
-      })
-    ).toEqual({
-      status: 200,
-      value: null
-    });
-    expect(
-      [...shard.store.data.keys()].filter((key) => !key.startsWith('chat/'))
-    ).toEqual([]);
-    expect((await create(shard, owner, roomId('3'), 'Fresh room')).status).toBe(
+    expect((await create(shard, guest, roomId('2'), 'New room')).status).toBe(
       200
     );
   });
 
-  test('an explicit leave from a room that is still cold releases its reservation', async () => {
+  test('a late solo poll cannot revive a round even if alarm delivery is delayed', async () => {
     const shard = createShard();
-    const owner = player('a', 'Owner');
-    const guest = player('b', 'Guest');
-
-    await create(shard, owner, roomId('1'), 'Owner room');
-    await shard.call({ ...guest, id: roomId('1'), op: 'join', verifier: '' });
-    setSystemTime(new Date(T0 + DORMANT_MS));
-    await shard.call({ channel: 1, op: 'list' });
-    expect(shard.keys('seat/')).toEqual([
-      'seat/' + owner.session,
-      'seat/' + guest.session
-    ]);
-
-    // The guest leaves while the host is away: the room stays cold for the host, the guest's seat is freed.
+    const host = player('a', 'Owner');
+    const id = roomId('1');
+    await shard.call({
+      ...host,
+      id,
+      multi: true,
+      name: 'Solo',
+      op: 'create',
+      settings: SETTINGS,
+      verifier: ''
+    });
+    const ready = await shard.call({
+      ...host,
+      id,
+      op: 'ready',
+      ready: true,
+      settings: SETTINGS
+    });
+    const launch = (ready.value as { nextLaunch: string }).nextLaunch;
     expect(
       (
         await shard.call({
-          id: roomId('1'),
-          op: 'leave',
-          session: guest.session,
-          token: guest.token
+          ...host,
+          id,
+          keyEnvelopes: [
+            { envelope: 'a'.repeat(120), publicKey: host.publicKey }
+          ],
+          launch,
+          op: 'start'
         })
       ).status
     ).toBe(200);
-    expect(shard.keys('reserved/')).toEqual(['reserved/' + roomId('1')]);
-    expect(shard.keys('seat/')).toEqual(['seat/' + owner.session]);
-    expect((await create(shard, guest, roomId('2'), 'Guest room')).status).toBe(
-      200
-    );
+    setSystemTime(new Date(T0 + 90_000));
+    expect(await shard.call({ ...host, id, op: 'poll' })).toEqual({
+      status: 400,
+      value: 'Room expired'
+    });
+    await shard.alarm();
+    expect(shard.keys('')).toEqual([]);
+  });
 
-    // The host leaves from cold storage without resuming first: nothing of the room remains.
-    expect(
-      (
-        await shard.call({
-          id: roomId('1'),
-          op: 'leave',
-          session: owner.session,
-          token: owner.token
-        })
-      ).status
-    ).toBe(200);
-    expect(shard.keys('reserved/')).toEqual([]);
-    expect(shard.keys('seat/')).toEqual([]);
-    expect(shard.keys('room/')).toEqual(['room/' + roomId('2')]);
+  test('startup removes old reserved rooms, seats and departure records', async () => {
+    const store = createStore();
+    const host = player('a', 'Owner');
+    const id = roomId('1');
+    store.data.set('reserved/' + id, {
+      id,
+      players: [{ ...host, departureTick: 5, seen: T0 - 90_000 }]
+    });
+    store.data.set('seat/' + host.session, id);
+    store.data.set('departure/' + id + '/0', 'sealed');
+    const shard = createShard(store);
+    expect(await listed(shard)).toEqual([]);
+    expect(shard.keys('')).toEqual([]);
   });
 
   // Regression: a room is found only under the caller's release (`versions`), but the one-seat rule counted rooms of
@@ -331,10 +297,6 @@ describe('the directory shard keeps dormant rooms cold and reserved', () => {
 
     await create(shard, owner, roomId('1'), 'Old release room');
     await shard.call({ ...guest, id: roomId('1'), op: 'join', verifier: '' });
-    setSystemTime(new Date(T0 + DORMANT_MS));
-    await shard.call({ channel: 1, op: 'list' });
-    expect(shard.keys('reserved/')).toEqual(['reserved/' + roomId('1')]);
-
     // The new client cannot reach the old room…
     expect(
       await shard.call({
@@ -373,25 +335,15 @@ describe('the directory shard keeps dormant rooms cold and reserved', () => {
     ).toBe(200);
   });
 
-  test('a cold seat under the same release still refuses a second room, and the refusal writes nothing', async () => {
+  test('a live profile cannot occupy a second room', async () => {
     const shard = createShard();
     const owner = player('a', 'Owner');
-
     await create(shard, owner, roomId('1'), 'Owner room');
-    setSystemTime(new Date(T0 + DORMANT_MS));
     expect(await create(shard, owner, roomId('2'), 'Second room')).toEqual({
       status: 400,
       value: 'Leave current room first'
     });
-    // The refused transaction is rolled back, so even the move to cold storage it computed is not committed.
-    expect(shard.keys('room/')).toEqual(['room/' + roomId('1')]);
-    expect(shard.keys('reserved/')).toEqual([]);
-    await shard.call({ channel: 1, op: 'list' });
-    expect(await create(shard, owner, roomId('2'), 'Second room')).toEqual({
-      status: 400,
-      value: 'Leave current room first'
-    });
-    expect(shard.keys('reserved/')).toEqual(['reserved/' + roomId('1')]);
+    expect(await listed(shard)).toEqual([roomId('1')]);
   });
 });
 

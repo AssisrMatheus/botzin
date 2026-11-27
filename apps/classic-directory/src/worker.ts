@@ -4,7 +4,7 @@ import {
   type Channels,
   directoryRequest,
   type Room,
-  roomPresent
+  roomExpiresAt
 } from '@botzin/classic-directory/directory';
 import { createRelayHub } from '@botzin/classic-directory/relay';
 import {
@@ -29,11 +29,13 @@ type Namespace = {
 type Store = {
   delete(key: string): Promise<boolean>;
   get<T>(key: string): Promise<T | undefined>;
-  list<T>(options: { prefix: string }): Promise<Map<string, T>>;
+  getAlarm(): Promise<null | number>;
+  list<T>(options: { limit?: number; prefix: string }): Promise<Map<string, T>>;
   put(
     key: string,
     value: Channels[number] | Guest | Room | string
   ): Promise<void>;
+  setAlarm(time: number): Promise<void>;
 };
 
 /** Cloudflare Workers ResponseInit extension carrying the client half of a WebSocketPair. */
@@ -89,28 +91,71 @@ const upgradeWebSocket = (
 const departureKey = (room: Room, slot: number) =>
   'departure/' + room.id + '/' + String(slot);
 
+/** Schedules the first room deadline. An earlier wakeup will recheck refreshed heartbeats. */
+const scheduleExpiry = async (tx: Store, rooms: Room[]) => {
+  if (!rooms.length) return;
+  const next = Math.min(...rooms.map(roomExpiresAt));
+  const scheduled = await tx.getAlarm();
+  if (scheduled === null || scheduled > next) await tx.setAlarm(next);
+};
+
+/** Removes expired rooms and their separately stored departure records. */
+const sweepRooms = async (tx: Store, rooms: Map<string, Room>) => {
+  const live: Room[] = [];
+  const now = Date.now();
+  for (const [key, room] of rooms) {
+    if (roomExpiresAt(room) > now) live.push(room);
+    else {
+      await tx.delete(key);
+      for (const [slot, member] of room.players.entries())
+        if (member.departureTick !== undefined)
+          await tx.delete(departureKey(room, slot));
+    }
+  }
+  await scheduleExpiry(tx, live);
+};
+
 /** One bounded directory shared by all independent browsers on this origin. */
 export class ClassicDirectory {
   /** Binds the managed shard storage. */
   constructor(
     private readonly state: {
+      blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T>;
       storage: { transaction<T>(work: (tx: Store) => Promise<T>): Promise<T> };
     }
-  ) {}
+  ) {
+    void state.blockConcurrencyWhile(async () => {
+      // Previous releases kept dormant rooms and a per-profile seat index indefinitely.
+      let remaining: number;
+      do {
+        remaining = await state.storage.transaction(async (tx) => {
+          const old = await tx.list<Room>({ limit: 32, prefix: 'reserved/' });
+          for (const [key, room] of old) {
+            await tx.delete(key);
+            for (const player of room.players)
+              if (player.session && !player.detached)
+                await tx.delete('seat/' + player.session);
+            await tx.put('room/' + room.id, room);
+          }
+          await sweepRooms(tx, await tx.list<Room>({ prefix: 'room/' }));
+          return old.size;
+        });
+      } while (remaining === 32);
+    });
+  }
+
+  /** Expires rooms even when every browser has closed. */
+  alarm() {
+    return this.state.storage.transaction(async (tx) =>
+      sweepRooms(tx, await tx.list<Room>({ prefix: 'room/' }))
+    );
+  }
 
   /** Commits room membership and ready transitions together. */
   fetch(request: Request) {
     return directoryRequest(request, (change, scope) =>
       this.state.storage.transaction(async (tx) => {
         const stored = await tx.list<Room>({ prefix: 'room/' });
-        const reserved =
-          scope.session && (await tx.get<string>('seat/' + scope.session));
-        for (const id of new Set([reserved, scope.id])) {
-          if (!id || stored.has('room/' + id)) continue;
-          const key = 'reserved/' + id;
-          const room = await tx.get<Room>(key);
-          if (room) stored.set(key, room);
-        }
         const chats = await tx.list<Channels[number]>({ prefix: 'chat/' });
         const mail = await tx.list<Guest>({ prefix: 'guest/' });
         const guests = [...mail.values()];
@@ -126,14 +171,6 @@ export class ClassicDirectory {
             JSON.stringify(value)
           ])
         );
-        // Cold rooms are addressed by admission or profile without loading other offline games.
-        for (const [key, room] of stored) {
-          if (key.startsWith('reserved/')) {
-            for (const player of room.players)
-              if (player.session && !player.detached)
-                previous.set('seat/' + player.session, JSON.stringify(room.id));
-          }
-        }
         // The small roster metadata tracks blob keys without reading ciphertexts from unrelated games.
         const priorDepartures = new Set<string>();
         const loadedDepartures = new Map<string, string>();
@@ -143,7 +180,7 @@ export class ClassicDirectory {
             if (player.departureTick === undefined) continue;
             const key = departureKey(room, slot);
             priorDepartures.add(key);
-            if (room.id !== scope.id && room.id !== reserved) continue;
+            if (room.id !== scope.id) continue;
             const sealed = await tx.get<string>(key);
             if (sealed !== undefined) {
               player.departureSeal = sealed;
@@ -156,10 +193,9 @@ export class ClassicDirectory {
           string,
           Channels[number] | Guest | Room | string
         >();
-        const now = Date.now();
+        await scheduleExpiry(tx, rooms);
         const retainedDepartures = new Set<string>();
         for (const room of rooms) {
-          const active = !room.players.at(0)?.session || roomPresent(room, now);
           const players = [];
           for (const [
             slot,
@@ -172,15 +208,10 @@ export class ClassicDirectory {
             if (departureSeal && loadedDepartures.get(key) !== departureSeal)
               await tx.put(key, departureSeal);
           }
-          current.set((active ? 'room/' : 'reserved/') + room.id, {
+          current.set('room/' + room.id, {
             ...room,
             players
           });
-          if (!active) {
-            for (const player of room.players)
-              if (player.session && !player.detached)
-                current.set('seat/' + player.session, room.id);
-          }
         }
         for (const guest of guests) current.set('guest/' + guest.id, guest);
         for (const [index, lines] of channels.entries())

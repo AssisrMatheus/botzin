@@ -318,9 +318,19 @@ const appendLine = (lines: ChatLine[], nickname: string, text: unknown) => {
   lines.push({ id: crypto.randomUUID(), nickname, text: label(text, 240) });
   if (lines.length > 20) lines.shift();
 };
-/** A host's last heartbeat controls public discovery and the directory's hot storage set. */
-export const roomPresent = (room: Room, now: number) =>
-  (room.players.at(0)?.seen ?? 0) >= now - 90_000;
+/** Time a seated player can be silent before its heartbeat expires. */
+const HEARTBEAT_WINDOW_MS = 90_000;
+
+/** The room expires when its last attached player's heartbeat expires. */
+// spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
+export const roomExpiresAt = (room: Room) =>
+  room.players.reduce(
+    (expiry, player) =>
+      player.detached
+        ? expiry
+        : Math.max(expiry, player.seen + HEARTBEAT_WINDOW_MS),
+    0
+  );
 
 /** Runs one directory operation atomically against a bounded shard. */
 const dispatch = (
@@ -340,12 +350,13 @@ const dispatch = (
   for (let index = rooms.length - 1; index >= 0; index--) {
     const room = rooms[index];
     if (!room) continue;
-    const cutoff = now - (room.launch ? 8 * 60 * 60_000 : 90_000);
-    const host = room.players[0];
-    if (!host || (!host.session && host.seen < cutoff)) rooms.splice(index, 1);
+    if (roomExpiresAt(room) <= now) rooms.splice(index, 1);
     else if (!room.launch)
       room.players = room.players.filter(
-        (member) => member.session !== undefined || member.seen >= cutoff
+        (member, slot) =>
+          slot === 0 ||
+          member.session !== undefined ||
+          member.seen + HEARTBEAT_WINDOW_MS > now
       );
   }
   const global = fields.op === 'globalMessages' || fields.op === 'globalSay';
@@ -361,7 +372,6 @@ const dispatch = (
     return rooms
       .filter(
         (room) =>
-          roomPresent(room, now) &&
           room.versions === versions &&
           room.settings.channel === fields.channel &&
           !room.launch
@@ -378,10 +388,7 @@ const dispatch = (
       }));
   const id = hex(fields.id, 32);
   if (fields.op === 'create') {
-    if (
-      rooms.filter((room) => roomPresent(room, now)).length >= 48 ||
-      rooms.some((room) => room.id === id)
-    )
+    if (rooms.length >= 48 || rooms.some((room) => room.id === id))
       throw new Error('Room unavailable');
     const name = label(fields.name, 64);
     if (name.length < 2) return invalid();

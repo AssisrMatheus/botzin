@@ -366,6 +366,15 @@ test('lone room owner enables Start once ready, launches locally, and keeps mult
     expect(roster).toHaveLength(1);
     expect(roster[0]?.team).toBe(chosenTeam);
     expect(rooms[0]?.launch).toBeTruthy();
+
+    // A suspended tab wakes after the directory has expired its round.
+    const host = rooms[0]?.players[0];
+    if (!host) throw new Error('Missing host after solo launch');
+    host.seen = Date.now() - 90_000;
+    window.dispatchEvent(new Event('online'));
+    await ui.findByRole('button', { name: 'Create' });
+    expect(rooms).toHaveLength(0);
+    expect(launchedUrls).toHaveLength(1);
   } finally {
     ui.unmount();
   }

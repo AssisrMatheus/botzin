@@ -51,6 +51,8 @@ Any seated player can use **Share** in the pre-match lobby. The clipboard link o
 
 ## Match return
 
+If the directory reports that the room expired while the tab was disconnected, the client closes the match and returns to the channel listing.
+
 The public match address contains the client version and the directory round ID in `match`. The admitted player receives kit, teams, rules and seeds from the directory over HTTPS POST. Reload restores the assignment with the saved seat.
 
 A match entered through the menu supplies its HUD bus to its menu owner. A lone room owner who is ready may start from the room's Start control on either team; the round runs locally without waiting for a peer, omits the reconnect notice on reload, and reopens the same room on Exit Level or round end with Ready cleared and room settings, mode and kit preserved. Escape opens the original in-game dialog on key release. Opening a menu releases pointer lock and clears held and queued gameplay input. The menu owns keyboard, mouse buttons, mouse movement and scrolling through Options and confirmations until the last panel closes. A restored multiplayer match shows the reconnect notice and accepts Escape while waiting for its first simulation frame. A confirmed Exit Level saves the request on the device. A recovering seat waits for its peers’ input history before publishing its final tick and showing results. The directory acknowledges the departure, and the remaining players continue while both teams have surviving bots. The results rows come from the match HUD and use the tab stops from `base/server/game.cs:1427–1436`. The original ten-second end delay returns the participants without another click. Direct match URLs continue to open the match shell independently.

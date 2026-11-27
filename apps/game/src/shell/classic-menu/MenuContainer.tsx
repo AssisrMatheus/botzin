@@ -230,6 +230,17 @@ export function MenuContainer(props: {
     }
     if (untrack(match) && room?.phase === 'room') untrack(finish);
   };
+  /** Disposes a finished or expired round and restores the public menu URL. */
+  const clearMatch = () => {
+    clearTimeout(returnTimer);
+    setResults([]);
+    setRestoredResult(false);
+    round = null;
+    restoring = false;
+    setPeerOffline(false);
+    setMatch(null);
+    navigation.home();
+  };
   const session = menuSession(
     navigation.href,
     (href, room) => {
@@ -254,8 +265,12 @@ export function MenuContainer(props: {
     },
     (error) => setMessage(menuErrorMessage(error, data)),
     () => {
-      if (controller.snapshot().screen === MenuScreen.GameLobby)
-        apply(MenuAction.LeaveLobby);
+      const screen = controller.snapshot().screen;
+      if (screen === MenuScreen.InMatch) {
+        apply(MenuAction.MatchLeaveToServerList);
+        setDialog('');
+        clearMatch();
+      } else if (screen === MenuScreen.GameLobby) apply(MenuAction.LeaveLobby);
     },
     acceptRoom
   );
@@ -373,12 +388,7 @@ export function MenuContainer(props: {
       if (!(error instanceof TypeError) && navigator.onLine) throw error;
     }
     apply(MenuAction.MatchReturnToLobby);
-    setResults([]);
-    setRestoredResult(false);
-    round = null;
-    setPeerOffline(false);
-    setMatch(null);
-    navigation.home();
+    clearMatch();
   };
   /** A reload can present the saved scoreboard for this same launch before returning to its room. */
   const showResults = (rows: readonly ScoreRow[]) => {

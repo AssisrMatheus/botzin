@@ -96,6 +96,11 @@ export function menuSession(
           if (next) restore?.(next);
           accept(next);
         }
+      } else if (room()) {
+        // A failed member command can discover expiry before the next poll.
+        accept(null);
+        setDisconnected(false);
+        onLost();
       } else if (channel !== null) {
         if (!navigator.onLine) return;
         const found = await client.list(channel);
