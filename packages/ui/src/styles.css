@@ -32,3 +32,113 @@
     all: revert-layer;
   }
 }
+
+/* GuiGLScrollProfile (customProfiles.cs) uses botzinScroll.png: 15-unit steel buttons,
+ * a square bevel on the sliding thumb and a dark groove down the center of the track.
+ * spec: docs/specs/ui/classic-menu.md#options-access */
+@layer components {
+  @supports selector(::-webkit-scrollbar) {
+    [data-game-preset='classic'] *::-webkit-scrollbar {
+      width: 15px;
+      height: 15px;
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-track {
+      --classic-groove:
+        var(--game-color-metal-lit) 0 1px,
+        var(--game-color-button-edge-low) 1px 43%,
+        var(--game-color-fg-default) 43% 57%,
+        var(--game-color-button-edge-low) 57% calc(100% - 1px),
+        var(--game-color-close-face) 0;
+      background: linear-gradient(to right, var(--classic-groove));
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-track:horizontal {
+      background: linear-gradient(to bottom, var(--classic-groove));
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-thumb,
+    [data-game-preset='classic'] *::-webkit-scrollbar-button {
+      border: 2px outset var(--game-color-close-face);
+      border-radius: 0;
+      background-color: var(--game-color-close-face);
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-button {
+      display: block;
+      width: 15px;
+      height: 15px;
+      color: var(--game-color-fg-default);
+      background-position: center;
+      background-repeat: no-repeat;
+      background-size: 7px 4px;
+    }
+    [data-game-preset='classic']
+      *::-webkit-scrollbar-button:vertical:decrement {
+      background-image: conic-gradient(
+        from 135deg at 50% 0%,
+        currentColor 90deg,
+        transparent 0
+      );
+    }
+    [data-game-preset='classic']
+      *::-webkit-scrollbar-button:vertical:increment {
+      background-image: conic-gradient(
+        from 315deg at 50% 100%,
+        currentColor 90deg,
+        transparent 0
+      );
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-button:horizontal {
+      background-size: 4px 7px;
+    }
+    [data-game-preset='classic']
+      *::-webkit-scrollbar-button:horizontal:decrement {
+      background-image: conic-gradient(
+        from 45deg at 0% 50%,
+        currentColor 90deg,
+        transparent 0
+      );
+    }
+    [data-game-preset='classic']
+      *::-webkit-scrollbar-button:horizontal:increment {
+      background-image: conic-gradient(
+        from 225deg at 100% 50%,
+        currentColor 90deg,
+        transparent 0
+      );
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-button:active {
+      border-style: inset;
+      color: var(--game-color-fg-interactive-hover);
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-button:start:increment,
+    [data-game-preset='classic'] *::-webkit-scrollbar-button:end:decrement {
+      display: none;
+      width: 0;
+      height: 0;
+      border: 0;
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-corner {
+      background: var(--game-color-button-edge-low);
+    }
+    /* Keep the 62-unit news ticker readable at the original menu scale. */
+    [data-game-preset='classic'] .classic-broadcast::-webkit-scrollbar {
+      width: 6px;
+    }
+    [data-game-preset='classic'] .classic-broadcast::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
+      border: 0;
+    }
+    [data-game-preset='classic'] .classic-broadcast::-webkit-scrollbar-thumb {
+      border-width: 1px;
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    [data-game-preset='classic'] .classic-broadcast {
+      scrollbar-width: thin;
+    }
+    :where([data-game-preset='classic']) {
+      scrollbar-color: var(--game-color-close-face)
+        var(--game-color-button-edge-low);
+    }
+  }
+}

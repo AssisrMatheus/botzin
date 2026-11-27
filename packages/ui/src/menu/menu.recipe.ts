@@ -11,7 +11,7 @@ export const menuPart = cva({
     part: {
       backdrop: 'classic-backdrop pointer-events-none block size-full',
       broadcast:
-        'classic-broadcast pointer-events-auto h-62 w-305 overflow-y-scroll text-center font-game-heading text-[12px] leading-[1.2] font-bold [scrollbar-color:var(--game-color-metal-lit)_var(--game-color-bg-backdrop)]',
+        'classic-broadcast pointer-events-auto h-62 w-305 overflow-y-auto text-center font-game-heading text-[12px] leading-[1.2] font-bold',
       button:
         'classic-button pointer-events-auto size-full px-3 py-0 uppercase active:text-game-fg-interactive-hover aria-pressed:text-game-fg-interactive-hover aria-pressed:shadow-[inset_1px_1px_2px_currentColor]',
       channel:
@@ -48,7 +48,7 @@ export const menuPart = cva({
       optionGroup:
         'classic-option-group m-0 mb-10 min-w-0 border border-game-display-rim px-8 pt-5 pb-8 [border-style:inset] [&_legend]:px-5 [&_legend]:font-game-menu-value [&_legend]:text-[14px] [&_legend]:leading-[1.2] [&_legend]:font-normal [&_legend]:uppercase',
       optionLevers:
-        'classic-option-levers pointer-events-auto absolute inset-[273px_35px_39px_223px] box-border overflow-auto overscroll-contain bg-linear-[105deg,var(--game-color-display-face),var(--game-color-display-face-lobby)] p-10 font-game-heading text-[12px] leading-[1.2] font-bold text-game-fg-display [scrollbar-color:var(--game-color-metal-lit)_var(--game-color-display-face-tab)] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-game-fg-inverse',
+        'classic-option-levers pointer-events-auto absolute inset-[273px_37px_41px_227px] box-border overflow-auto overscroll-contain bg-linear-[to_top_right,var(--game-color-control-edge),var(--game-color-display-face-lobby)] p-10 font-game-heading text-[12px] leading-[1.2] font-bold text-game-fg-display focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-game-fg-inverse',
       optionSwitch:
         'classic-option-switch absolute top-195 left-232 h-19 w-186',
       results:

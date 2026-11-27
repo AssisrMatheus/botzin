@@ -21,7 +21,7 @@ export const inventoryListRecipe = cva({
       avatar:
         'classic-inventory--avatar grid grid-cols-[repeat(3,159px)] content-start gap-0 pl-1',
       lobby:
-        'classic-inventory--lobby flex w-194 flex-col items-start gap-0 overflow-y-scroll p-0 [scrollbar-color:var(--game-color-metal-lit)_var(--game-color-bg-backdrop)]',
+        'classic-inventory--lobby flex w-194 flex-col items-start gap-0 overflow-y-scroll p-0',
       shop: 'classic-inventory--shop grid grid-cols-[repeat(3,159px)] content-start gap-x-0 gap-y-1 pl-1'
     }
   }

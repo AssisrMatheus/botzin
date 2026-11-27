@@ -125,6 +125,8 @@ With the private development host running, execute `pnpm --filter @botzin/game t
 
 ## Options access
 
+Classic scroll areas retain native wheel, keyboard and thumb dragging. Their shared skin follows the 15-pixel buttons, beveled thumb and grooved track in `base/client/ui/botzinScroll.png`, named by `GuiGLScrollProfile` in `base/client/ui/customProfiles.cs`. The 62-pixel news panel uses a slim thumb with no end buttons and shows it only when the message overflows. The additional settings cover the baked-in labels within the blue face of the Options backdrop, leaving its shaded sides and lower rim visible.
+
 The five Options tabs reserve five pixels on either side of each caption. Selected dropdown text fits beside the arrow, and sliders reserve a separate column for the reading. Setting names can wrap in the label column. Editable fields keep native cursor movement and horizontal scrolling.
 
 Tabs with additional controls show a More settings button in the original Options bar. It opens a scrollable, keyboard-accessible view in the same blue display. The original controls are the default view. The same tabs and groups are available when Options opens before a match or from the in-game menu. Additional settings apply on edit and refresh the displayed values when the write completes.

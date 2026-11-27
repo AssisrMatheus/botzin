@@ -7,6 +7,7 @@ one before starting work.
 
 [Volume controls](2026-11-27-volume-controls.md) covers fresh profiles and direct bar input.
 [Automatic release selection](2026-11-27-automatic-release-selection.md) covers public game landings and room recovery.
+[Classic scrollbars](2026-11-27-classic-scrollbars.md) records the scroll profile and Options frame fix.
 
 [Trajectory preview](2026-11-27-trajectory-preview.md) covers the player HUD in released matches.
 [In-match Options](2026-11-27-match-options-ok.md) records the OK button behavior.
