@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.11.27-17.35.26
+
+### Patch Changes
+
+- 7042daa: Allow the graphics benchmark to finish when a trial includes a disabled depth-of-field setting.
+- Publish main commit `7042daaf2da4cb86823ec0d7bea21d80f96b6978`.
+
 ## 2026.11.27-17.25.26
 
 ### Minor Changes
