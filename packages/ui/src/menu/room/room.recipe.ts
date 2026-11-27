@@ -108,7 +108,7 @@ export const roomModeFlagRecipe = cva({
 
 /** Sandbox mode toggle row inside the lower-left bevel slot of `CreateGameDlg` (`GuiBotzin01TextProfile`: Tahoma Bold 11). */
 export const roomSandboxToggleRecipe = cva({
-  base: 'classic-sandbox-toggle pointer-events-auto absolute top-346 left-208 box-border inline-flex h-19 w-182 cursor-pointer items-center gap-6 px-6 font-game-heading text-[11px] leading-none font-bold text-game-fg-default uppercase select-none',
+  base: 'classic-sandbox-toggle pointer-events-auto absolute top-346 left-208 box-border inline-flex h-19 w-182 items-center gap-6 px-6 font-game-heading text-[11px] leading-none font-bold text-game-fg-default uppercase select-none',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });

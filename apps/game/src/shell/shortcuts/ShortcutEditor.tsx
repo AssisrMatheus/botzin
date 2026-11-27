@@ -123,8 +123,8 @@ export const ShortcutEditor = (props: ShortcutEditorProps) => {
             type="button"
             class={
               isHud()
-                ? 'cursor-pointer border border-game-frame-line/60 bg-game-bg-backdrop-deep/85 px-5 py-1 font-game-heading text-[10px] leading-none font-bold text-game-fg-inverse uppercase hover:border-game-fg-chat hover:text-game-fg-chat'
-                : 'cursor-pointer border-0 bg-game-button-face bg-(image:--game-gradient-button-face) px-5 py-1 font-game-heading text-[10px] leading-none font-bold text-game-fg-default uppercase shadow-game-bevel-raised hover:text-game-fg-interactive-hover'
+                ? 'border border-game-frame-line/60 bg-game-bg-backdrop-deep/85 px-5 py-1 font-game-heading text-[10px] leading-none font-bold text-game-fg-inverse uppercase hover:border-game-fg-chat hover:text-game-fg-chat'
+                : 'border-0 bg-game-button-face bg-(image:--game-gradient-button-face) px-5 py-1 font-game-heading text-[10px] leading-none font-bold text-game-fg-default uppercase shadow-game-bevel-raised hover:text-game-fg-interactive-hover'
             }
             onClick={resetAll}
           >
@@ -187,7 +187,7 @@ export const ShortcutEditor = (props: ShortcutEditorProps) => {
                     aria-label={commandLabel(command())}
                     aria-pressed={isEditing() ? 'true' : 'false'}
                     class={[
-                      'min-w-56 cursor-pointer px-5 py-2 text-center font-game-heading text-[11px] leading-none font-bold outline-none focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-fg-inverse',
+                      'min-w-56 px-5 py-2 text-center font-game-heading text-[11px] leading-none font-bold outline-none focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-fg-inverse',
                       isEditing()
                         ? isHud()
                           ? 'border border-game-fg-accent bg-game-display-face-deep text-game-fg-accent'
@@ -211,8 +211,8 @@ export const ShortcutEditor = (props: ShortcutEditorProps) => {
                       type="button"
                       class={
                         isHud()
-                          ? 'cursor-pointer border border-game-frame-line/45 bg-game-bg-backdrop-deep/75 px-4 py-2 font-game-heading text-[10px] leading-none font-bold text-game-fg-inverse hover:border-game-fg-chat hover:text-game-fg-chat'
-                          : 'cursor-pointer border-0 bg-game-button-face bg-(image:--game-gradient-button-face) px-4 py-2 font-game-heading text-[10px] leading-none font-bold text-game-fg-default shadow-game-bevel-raised hover:text-game-fg-interactive-hover'
+                          ? 'border border-game-frame-line/45 bg-game-bg-backdrop-deep/75 px-4 py-2 font-game-heading text-[10px] leading-none font-bold text-game-fg-inverse hover:border-game-fg-chat hover:text-game-fg-chat'
+                          : 'border-0 bg-game-button-face bg-(image:--game-gradient-button-face) px-4 py-2 font-game-heading text-[10px] leading-none font-bold text-game-fg-default shadow-game-bevel-raised hover:text-game-fg-interactive-hover'
                       }
                       onClick={() => {
                         shortcutStore.resetCustomHotkey(id());

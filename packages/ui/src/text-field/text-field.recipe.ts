@@ -31,7 +31,7 @@ export type TextFieldSize = (typeof TEXT_FIELD_SIZES)[number];
 
 /** The text field's classes. */
 export const textFieldRecipe = cva({
-  base: 'box-border block min-w-0 appearance-none rounded-none py-(--game-space-input-text-y) text-(--gui-text-field-fg) caret-(--gui-text-field-fg) [--gui-text-field-fg:var(--game-color-fg-default)] selection:bg-game-display-rim selection:text-game-fg-inverse placeholder:text-game-fg-display-dim outline-none focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-fg-inverse data-disabled:cursor-not-allowed data-disabled:text-game-fg-muted data-disabled:opacity-65 aria-invalid:border-game-team-1',
+  base: 'box-border block min-w-0 appearance-none rounded-none py-(--game-space-input-text-y) text-(--gui-text-field-fg) caret-(--gui-text-field-fg) [--gui-text-field-fg:var(--game-color-fg-default)] selection:bg-game-display-rim selection:text-game-fg-inverse placeholder:text-game-fg-display-dim outline-none focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-fg-inverse data-disabled:text-game-fg-muted data-disabled:opacity-65 aria-invalid:border-game-team-1',
   defaultVariants: {
     preset: 'classic',
     profile: 'body',

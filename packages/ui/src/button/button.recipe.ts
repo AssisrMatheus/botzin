@@ -8,7 +8,7 @@ import { baseVariants } from '../lib/variants.ts';
 
 /** The button's classes. */
 export const buttonRecipe = cva({
-  base: 'relative box-border inline-flex cursor-default select-none items-center justify-center whitespace-nowrap border-0 bg-game-button-face bg-(image:--game-gradient-button-face) px-4 text-game-fg-default shadow-game-bevel-raised typo-heading outline-none hover:text-game-fg-interactive-hover focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-display-rim data-disabled:text-game-fg-interactive-inactive data-pending:text-game-fg-interactive-inactive data-disabled:hover:text-game-fg-interactive-inactive',
+  base: 'relative box-border inline-flex select-none items-center justify-center whitespace-nowrap border-0 bg-game-button-face bg-(image:--game-gradient-button-face) px-4 text-game-fg-default shadow-game-bevel-raised typo-heading outline-none hover:text-game-fg-interactive-hover focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-display-rim data-disabled:text-game-fg-interactive-inactive data-pending:text-game-fg-interactive-inactive data-disabled:hover:text-game-fg-interactive-inactive',
   defaultVariants: { preset: 'classic', size: 'md', theme: 'original' },
   variants: {
     ...baseVariants,

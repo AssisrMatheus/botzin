@@ -105,7 +105,7 @@ export const ShortcutHelp = (props: ShortcutHelpProps) => {
           {(close) => (
             <button
               type="button"
-              class="cursor-pointer border-0 bg-transparent px-2 font-game-heading text-[11px] leading-none font-bold text-game-fg-chat hover:text-game-fg-inverse"
+              class="border-0 bg-transparent px-2 font-game-heading text-[11px] leading-none font-bold text-game-fg-chat hover:text-game-fg-inverse"
               onClick={() => {
                 close()();
               }}
@@ -139,7 +139,7 @@ export const ShortcutHelp = (props: ShortcutHelpProps) => {
           <footer class="flex justify-end border-t border-game-frame-line/30 px-6 py-4">
             <button
               type="button"
-              class="cursor-pointer border border-game-frame-line/60 bg-game-bg-backdrop-deep/85 px-6 py-2 font-game-heading text-[10px] leading-none font-bold text-game-fg-chat uppercase hover:border-game-fg-chat hover:text-game-fg-inverse"
+              class="border border-game-frame-line/60 bg-game-bg-backdrop-deep/85 px-6 py-2 font-game-heading text-[10px] leading-none font-bold text-game-fg-chat uppercase hover:border-game-fg-chat hover:text-game-fg-inverse"
               onClick={() => {
                 edit()();
               }}

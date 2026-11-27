@@ -11,7 +11,7 @@ export type CheckboxTone = 'lobby' | 'login' | 'options';
 
 /** The label row: box, then text. */
 export const checkboxRecipe = cva({
-  base: 'inline-flex cursor-default select-none items-center gap-[calc(2*var(--game-border-width-hairline))] text-game-fg-default typo-heading has-data-disabled:text-game-fg-interactive-inactive [--gui-check-corner:var(--game-color-control-corner)] [--gui-check-edge:var(--game-color-control-edge)] [--gui-check-face:var(--game-color-control-face)] [--gui-check-mark:var(--game-color-control-mark)] [--gui-check-ring-low:var(--game-color-control-ring)] [--gui-check-ring:var(--game-color-control-ring)]',
+  base: 'inline-flex select-none items-center gap-[calc(2*var(--game-border-width-hairline))] text-game-fg-default typo-heading has-data-disabled:text-game-fg-interactive-inactive [--gui-check-corner:var(--game-color-control-corner)] [--gui-check-edge:var(--game-color-control-edge)] [--gui-check-face:var(--game-color-control-face)] [--gui-check-mark:var(--game-color-control-mark)] [--gui-check-ring-low:var(--game-color-control-ring)] [--gui-check-ring:var(--game-color-control-ring)]',
   defaultVariants: { preset: 'classic', theme: 'original', tone: 'options' },
   variants: {
     ...baseVariants,
@@ -30,7 +30,7 @@ export const checkboxRecipe = cva({
 
 /** The control: a bare box, the focus ring on it. */
 export const checkboxControlRecipe = cva({
-  base: 'relative inline-block shrink-0 cursor-default border-0 bg-transparent p-0 outline-none focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-display-rim',
+  base: 'relative inline-block shrink-0 border-0 bg-transparent p-0 outline-none focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-display-rim',
   defaultVariants: { tone: 'options' },
   variants: {
     tone: {

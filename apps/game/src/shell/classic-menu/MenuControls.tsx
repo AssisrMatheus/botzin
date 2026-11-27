@@ -324,7 +324,7 @@ export function MenuControls(props: {
       };
       return (
         <div
-          class="pointer-events-auto size-full cursor-pointer touch-none"
+          class="pointer-events-auto size-full touch-none"
           data-menu-meter={c.name}
           onPointerDown={(event) => {
             event.currentTarget.setPointerCapture(event.pointerId);

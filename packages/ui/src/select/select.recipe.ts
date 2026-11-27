@@ -26,7 +26,7 @@ export const selectLabelRecipe = cva({
 
 /** The select trigger's classes: raised when closed, lowered when open (`GuiPopUpMenuCtrl::onRender`). */
 export const selectTriggerRecipe = cva({
-  base: 'group relative box-border inline-flex after:content-none w-full min-w-0 cursor-default select-none items-center justify-between gap-0 whitespace-nowrap rounded-none border-(length:--game-border-width-hairline) border-solid border-game-display-rim pl-2 pr-0 text-left typo-body text-game-fg-default outline-none hover:text-game-fg-interactive-hover focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-fg-inverse data-open:text-game-fg-interactive-hover data-open:[box-shadow:inset_var(--game-space-unit)_var(--game-space-unit)_0_var(--game-color-button-edge-low),inset_calc(-1*var(--game-space-unit))_calc(-1*var(--game-space-unit))_0_var(--game-color-button-face-top)] data-disabled:cursor-not-allowed data-disabled:text-game-fg-interactive-inactive data-disabled:hover:text-game-fg-interactive-inactive data-placeholder:text-game-fg-display-dim',
+  base: 'group relative box-border inline-flex after:content-none w-full min-w-0 select-none items-center justify-between gap-0 whitespace-nowrap rounded-none border-(length:--game-border-width-hairline) border-solid border-game-display-rim pl-2 pr-0 text-left typo-body text-game-fg-default outline-none hover:text-game-fg-interactive-hover focus-visible:outline-(length:--game-border-width-hairline) focus-visible:outline-solid focus-visible:outline-game-fg-inverse data-open:text-game-fg-interactive-hover data-open:[box-shadow:inset_var(--game-space-unit)_var(--game-space-unit)_0_var(--game-color-button-edge-low),inset_calc(-1*var(--game-space-unit))_calc(-1*var(--game-space-unit))_0_var(--game-color-button-face-top)] data-disabled:text-game-fg-interactive-inactive data-disabled:hover:text-game-fg-interactive-inactive data-placeholder:text-game-fg-display-dim',
   defaultVariants: {
     preset: 'classic',
     size: 'md',
@@ -71,7 +71,7 @@ export const selectContentRecipe = cva({
 
 /** One option item inside the popup list. */
 export const selectItemRecipe = cva({
-  base: 'relative flex cursor-default select-none items-center justify-between gap-2 rounded-none px-2 py-1 typo-body text-game-fg-default outline-none data-highlighted:bg-game-display-rim data-highlighted:text-game-fg-inverse data-selected:font-bold data-selected:text-game-fg-interactive-hover data-highlighted:data-selected:text-game-fg-inverse data-disabled:cursor-not-allowed data-disabled:text-game-fg-muted',
+  base: 'relative flex select-none items-center justify-between gap-2 rounded-none px-2 py-1 typo-body text-game-fg-default outline-none data-highlighted:bg-game-display-rim data-highlighted:text-game-fg-inverse data-selected:font-bold data-selected:text-game-fg-interactive-hover data-highlighted:data-selected:text-game-fg-inverse data-disabled:text-game-fg-muted',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });

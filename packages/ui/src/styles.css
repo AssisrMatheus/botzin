@@ -51,6 +51,19 @@
         var(--game-color-close-face) 0;
       background: linear-gradient(to right, var(--classic-groove));
     }
+    [data-game-preset='classic'] *::-webkit-scrollbar-track,
+    [data-game-preset='classic'] *::-webkit-scrollbar-button {
+      cursor: pointer;
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-thumb {
+      cursor: grab;
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-thumb:active {
+      cursor: grabbing;
+    }
+    [data-game-preset='classic'] *::-webkit-scrollbar-button:disabled {
+      cursor: not-allowed;
+    }
     [data-game-preset='classic'] *::-webkit-scrollbar-track:horizontal {
       background: linear-gradient(to bottom, var(--classic-groove));
     }
@@ -140,5 +153,103 @@
       scrollbar-color: var(--game-color-close-face)
         var(--game-color-button-edge-low);
     }
+  }
+}
+
+/* spec: docs/specs/ui/components.md#cursors */
+@layer components {
+  /* Activation: a pointer on anything that acts. */
+  [data-game-ui]
+    :where(
+      button,
+      input[type='button'],
+      input[type='submit'],
+      input[type='reset'],
+      input[type='checkbox'],
+      input[type='radio'],
+      select,
+      summary,
+      [role='button'],
+      [role='checkbox'],
+      [role='radio'],
+      [role='switch'],
+      [role='option'],
+      [role='menuitem'],
+      [data-slot='button'],
+      [data-slot='checkbox'],
+      [data-slot='switch'],
+      [data-slot='select-trigger'],
+      [data-slot='select-item'],
+      [data-slot='dialog-close'],
+      [data-slot='alert-dialog-close'],
+      [data-slot='slider-track'],
+      [data-slot='slider-control'],
+      [data-menu-meter]
+    ) {
+    cursor: pointer;
+  }
+
+  /* Editable text: the I-beam caret. */
+  [data-game-ui]
+    :where(
+      input:not([type]),
+      input[type='text'],
+      input[type='search'],
+      input[type='email'],
+      input[type='url'],
+      input[type='tel'],
+      input[type='password'],
+      input[type='number'],
+      textarea,
+      [role='textbox'],
+      [contenteditable='true']
+    ) {
+    cursor: text;
+  }
+  /* A read-only field keeps the arrow; a disabled one stays not-allowed (below). */
+  [data-game-ui]
+    :where(
+      input:not([type]),
+      input[type='text'],
+      input[type='search'],
+      input[type='email'],
+      input[type='url'],
+      input[type='tel'],
+      input[type='password'],
+      input[type='number'],
+      textarea,
+      [role='textbox']
+    )[readonly] {
+    cursor: default;
+  }
+
+  /* Draggable thumbs (ranges and sliders): an open hand, a closed hand while the thumb is held. */
+  [data-game-ui]
+    :where(
+      [data-slot='slider-thumb'],
+      [data-slot='slider-thumb-input'],
+      input[type='range']
+    ) {
+    cursor: grab;
+  }
+  [data-game-ui]
+    :where(
+      [data-slot='slider-thumb'][data-dragging],
+      [data-slot='slider-thumb']:active
+    ),
+  [data-game-ui] :where([data-slot='slider-thumb-input']:active),
+  [data-game-ui] :where(input[type='range']:active) {
+    cursor: grabbing;
+  }
+
+  /* A pending action waits. */
+  [data-game-ui] [data-pending] {
+    cursor: progress;
+  }
+
+  /* Disabled takes precedence over every state above, and its descendants inherit not-allowed. */
+  [data-game-ui] :is(:disabled, [data-disabled], [aria-disabled='true']),
+  [data-game-ui] :is(:disabled, [data-disabled], [aria-disabled='true']) * {
+    cursor: not-allowed;
   }
 }

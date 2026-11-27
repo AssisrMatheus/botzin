@@ -71,7 +71,7 @@ export const lobbySettingsDrawerParts = {
     'flex flex-col gap-4 rounded-lg border border-game-frame-line/25 bg-game-bg-scrim p-4',
   sectionTitle:
     'border-b border-game-frame-line/25 pb-2 text-game-fg-inverse typo-heading font-bold uppercase',
-  sliderControl: 'relative flex h-6 w-full cursor-pointer items-center',
+  sliderControl: 'relative flex h-6 w-full items-center',
   sliderIndicator:
     'absolute top-0 bottom-0 left-0 rounded-game-round bg-game-charge-low',
   sliderThumb: [
@@ -82,7 +82,7 @@ export const lobbySettingsDrawerParts = {
   sliderTrack: 'relative h-1.5 w-full rounded-game-round bg-game-frame-line/35',
   sliderValue: 'text-game-fg-chat typo-heading tabular-nums',
   switchRoot: [
-    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-game-round p-0.5',
+    'relative inline-flex h-6 w-11 shrink-0 items-center rounded-game-round p-0.5',
     'border border-game-frame-line bg-game-bg-scrim transition-colors duration-150 ease-pui-out-quint',
     'data-checked:border-game-charge-low data-checked:bg-game-display-face-deep',
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-game-charge-low',

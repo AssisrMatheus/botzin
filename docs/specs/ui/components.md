@@ -245,6 +245,23 @@ on a meter, its button height, its `light-dark()` colours). Tailwind's base styl
 top-level `ui-sdk` layer, which hides closed parts) still apply; pseudo-elements `web.css` styles keep their rules.
 Outside a game root, `web.css` is ui-sdk's default look as installed (ADR 0037, amended by ADR 0038).
 
+## Cursors
+
+Inside a game root (`[data-game-ui]`), the cursor follows the control's state; `packages/ui/src/styles.css` is the one
+source, and the recipes carry no `cursor-*` utility (a utility sits in the later `utilities` layer and would override
+every state). The states are web states (pointer, text, grab), not the original's cursor art.
+
+- **Acting controls** (buttons, dialog close buttons, checkboxes, radios, switches, selects and their items, slider
+  tracks, the volume meter, `role="button"`, `option`, `menuitem`): `pointer`.
+- **Editable text** (text, search, email, URL, telephone, password and number inputs, `textarea`,
+  `contenteditable`, `role="textbox"`): `text`; a read-only field keeps `default`.
+- **Draggable thumbs** (range inputs and the slider thumbs): `grab`, and `grabbing` while the thumb is held
+  (`data-dragging` or `:active`).
+- **Pending** (`data-pending`): `progress`.
+- **Disabled** (`:disabled`, `data-disabled`, `aria-disabled="true"`): `not-allowed`, and every descendant inherits it.
+  Disabled outranks the states above, including the descendant thumb or text of a disabled control.
+- **Scrollbars** use platform defaults except on the styled Classic scrollbar, where the track and arrows use a pointer and the thumb uses grab and grabbing.
+
 ## The app's global stylesheet
 
 `apps/game/src/styles/global.css`, imported by the game page before `shell.css`:
