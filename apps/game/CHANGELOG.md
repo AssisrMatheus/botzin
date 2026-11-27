@@ -1,5 +1,13 @@
 # @botzin/game
 
+## 2026.11.27-23.31.19
+
+### Patch Changes
+
+- Publish main commit `4d774628c2815ad0420b53b6f7ff0f503ea9c802`.
+- Updated dependencies
+  - @botzin/snapshot@2026.11.27-23.31.19
+
 ## 2026.11.27-22.24.20
 
 ### Minor Changes

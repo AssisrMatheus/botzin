@@ -1,5 +1,12 @@
 # @botzin/content-import
 
+## 2026.11.27-23.31.19
+
+### Patch Changes
+
+- Publish main commit `4d774628c2815ad0420b53b6f7ff0f503ea9c802`.
+- 4d77462: Repair drones now heal the amount the original script computes, 2 for G1 and 4 for G2, at the end of every turn. The original passed an unassigned global and healed nothing; the port fixes that bug by owner decision.
+
 ## 2026.11.27-19.56.45
 
 ### Minor Changes
