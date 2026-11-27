@@ -37,6 +37,23 @@ describe('MOTDArea', () => {
     expect(log.firstElementChild?.lastElementChild).toHaveTextContent('Two');
   });
 
+  test('renders inline colour tags so only the tagged brand name is styled', () => {
+    const welcome = 'Welcome to [color=#ff0000]Botzin!!![/color] on the web.';
+    const broadcast = '[color=#ff0000]Server text[/color]';
+    const view = renderGame(() => (
+      <MOTDArea lines={[welcome, broadcast]} welcome={welcome} />
+    ));
+    const log = screen.getByRole('log', { name: 'Server messages' });
+    expect(log).toHaveTextContent('Welcome to Botzin!!! on the web.');
+    expect(log).toHaveTextContent(broadcast);
+    const colored = view.container.querySelectorAll('.chat-color');
+    expect(colored).toHaveLength(1);
+    expect(colored[0]).toHaveTextContent('Botzin!!!');
+    expect(
+      (colored[0] as HTMLElement).style.getPropertyValue('--chat-color')
+    ).toBe('#ff0000');
+  });
+
   test('renders on the server without a DOM and mounts to the same markup', async () => {
     expect(
       await checkServerRendering(new URL('MOTDArea.cases.tsx', import.meta.url))

@@ -6,6 +6,7 @@ import { untrack, useContext } from 'solid-js';
 
 import type { GameBus } from '../game-bus.ts';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
 import { onBusEvent } from '../bus-signals.ts';
 import { createMotd, MotdContext } from '../motd.ts';
 
@@ -23,5 +24,5 @@ export const MotdContainer = (props: { readonly bus: GameBus }) => {
     motd.append(text);
   });
 
-  return <MOTDArea lines={motd.lines()} />;
+  return <MOTDArea lines={motd.lines()} welcome={m.menu_motd()} />;
 };

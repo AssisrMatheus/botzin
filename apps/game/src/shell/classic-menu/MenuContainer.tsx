@@ -9,6 +9,7 @@ import { ROOM_TEAM_CAPACITY } from '@botzin/transport/classic-room';
 import { frameFit, watchStage } from '@botzin/ui-behaviours/scale';
 import { Button } from '@botzin/ui/button';
 import {
+  ChatMarkup,
   ChatTranscript,
   CreditsList,
   MenuNotice,
@@ -202,8 +203,13 @@ export function MenuContainer(props: {
     acceptRoom
   );
   const [peerOffline, setPeerOffline] = createSignal(false);
-  const motd = createMotd(() =>
-    session.disconnected() || peerOffline() ? m.menu_reconnecting() : undefined
+  const welcome = m.menu_motd();
+  const motd = createMotd(
+    () =>
+      session.disconnected() || peerOffline()
+        ? m.menu_reconnecting()
+        : undefined,
+    [welcome]
   );
   /** Serializes input while a room operation is awaiting acknowledgement. */
   const request = async (op: () => Promise<unknown>) => {
@@ -733,7 +739,11 @@ export function MenuContainer(props: {
         return (
           <div class={menuPart({ part: 'broadcast' })}>
             <For each={motd.lines()} keyed={false}>
-              {(line) => <div>{line()}</div>}
+              {(line) => (
+                <div>
+                  {line() === welcome ? <ChatMarkup text={welcome} /> : line()}
+                </div>
+              )}
             </For>
           </div>
         );

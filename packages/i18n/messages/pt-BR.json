@@ -157,6 +157,7 @@
   "menu_level": "Nível",
   "menu_lock": "Senha",
   "menu_misc": "Outros",
+  "menu_motd": "Boas-vindas ao [color=#ff0000]Botzin!!![/color] na web, uma recriação do jogo que a gente tanto ama. Crie uma sala, convide seus amigos e divirta-se. Esta versão está em alfa. Abra Opções para experimentar os gráficos remasterizados.",
   "menu_name": "Nome",
   "menu_nickname": "Apelido",
   "menu_nickname_prompt": "Nome do jogador",

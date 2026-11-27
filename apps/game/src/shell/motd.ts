@@ -3,9 +3,12 @@ import { createContext, createSignal } from 'solid-js';
 
 import { pushBroadcast } from './match-hud/hud-rules.ts';
 
-/** One page's bulletin, initially blank until the game receives a broadcast. */
-export function createMotd(override?: () => string | undefined) {
-  const [lines, setLines] = createSignal<readonly string[]>([]);
+/** One page's bulletin, starting from optional initial lines until broadcasts arrive. */
+export function createMotd(
+  override?: () => string | undefined,
+  initial: readonly string[] = []
+) {
+  const [lines, setLines] = createSignal<readonly string[]>(initial);
   return {
     /** Retains the latest server lines in arrival order. */
     append: (text: string) =>

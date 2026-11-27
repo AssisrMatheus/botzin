@@ -3,6 +3,7 @@
 import { flush, screen } from '@botzin/ui-testing/render';
 import { describe, expect, test } from 'bun:test';
 
+import { m } from '../../../__generated__/paraglide/messages.js';
 import { createMotd, MotdContext } from '../motd.ts';
 import { busInMatch, renderHud } from './hud-test-support.tsx';
 import { MotdContainer } from './MotdContainer.tsx';
@@ -35,6 +36,22 @@ describe('MotdContainer', () => {
     flush();
     view.unmount();
     expect(motd.lines()).toEqual(['First', 'Second']);
+  });
+
+  test('initial lines seed the bulletin and localized menu_motd styles only Botzin!!! red', () => {
+    const en = m.menu_motd({}, { locale: 'en' });
+    const pt = m.menu_motd({}, { locale: 'pt-BR' });
+    for (const copy of [en, pt]) {
+      expect(copy).toContain('[color=#ff0000]Botzin!!![/color]');
+      expect(copy.match(/\[color=/gu)).toHaveLength(1);
+    }
+    let status: string | undefined;
+    const motd = createMotd(() => status, [en]);
+    expect(motd.lines()).toEqual([en]);
+    status = 'Reconnecting';
+    expect(motd.lines()).toEqual(['Reconnecting']);
+    status = undefined;
+    expect(motd.lines()).toEqual([en]);
   });
 
   test('empty offline; a broadcast event adds its line; unmounting stops listening', () => {

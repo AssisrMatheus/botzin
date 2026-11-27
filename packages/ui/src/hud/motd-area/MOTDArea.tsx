@@ -7,6 +7,7 @@ import type { PresetThemeProps } from '../../lib/variants.ts';
 import { Bar } from '../../bar/Bar.tsx';
 import { Display } from '../../display/Display.tsx';
 import { MessagesContext, resolveText } from '../../lib/messages.ts';
+import { ChatMarkup } from '../../menu/ChatMarkup.tsx';
 import { Text } from '../../text/Text.tsx';
 import { componentGeometry, placeIn } from '../geometry.ts';
 import {
@@ -20,6 +21,8 @@ export type MOTDAreaProps = Omit<ElementProps<'div'>, 'children' | 'style'> &
   PresetThemeProps & {
     /** The broadcast lines, oldest first (`infoInGameBroadCastList.addText`, `mase.cs:825-828`); the last ones show. */
     readonly lines: readonly string[];
+    /** The localized welcome line whose inline brand colour should render. */
+    readonly welcome?: string;
   };
 
 const GEOMETRY = componentGeometry('MOTDArea');
@@ -35,7 +38,7 @@ const LIST = placeIn(MOTD_LIST_RECT, [
  */
 export function MOTDArea(props: MOTDAreaProps) {
   const messages = useContext(MessagesContext);
-  const rest = omit(props, 'class', 'lines', 'preset', 'theme');
+  const rest = omit(props, 'class', 'lines', 'preset', 'theme', 'welcome');
   return (
     <div
       {...rest}
@@ -74,7 +77,11 @@ export function MOTDArea(props: MOTDAreaProps) {
           <For each={props.lines} keyed={false}>
             {(line) => (
               <Text as="p" class={motdAreaParts.line} role="motd">
-                {line()}
+                {line() === props.welcome ? (
+                  <ChatMarkup text={line()} />
+                ) : (
+                  line()
+                )}
               </Text>
             )}
           </For>

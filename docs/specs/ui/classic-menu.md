@@ -67,6 +67,8 @@ lobby's bottom blue transcript (`ServerLobbyChatList`), while nicknames and matc
 - Nothing is inserted as HTML: every string becomes a text node, and the colour reaches CSS only as a validated hex
   value in `--chat-color`.
 
+The recent news panel opens with a welcome in the player's language. It shares the bulletin with the match HUD and uses inline colour markup for the red game name.
+
 ## Covers
 
 - `apps/game/src/shell/classic-menu/menu-audio.ts` plays the original guest theme and control sounds.

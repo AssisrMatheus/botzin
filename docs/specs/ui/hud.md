@@ -80,7 +80,7 @@ there is none, which is why the original's start frames show an empty box.
 | `lines` | The broadcast lines, oldest first: from the top, and once they overflow the newest stays in view at the bottom |
 
 A polite `log` named by `port_aria_broadcast`. Container: `MotdContainer`, from `motd/broadcast` events (none sent yet),
-keeping the last 40 (`HYPOTHESIS`, the chat log's bound). The classic menu's recent news panel shares this page's broadcast lines. Both panels start empty.
+keeping the last 40 (`HYPOTHESIS`, the chat log's bound). The classic menu's recent news panel shares this page's broadcast lines and seeds them with the localized `menu_motd` message; direct offline match launches start empty. Both panels show the game name in red in the welcome message and keep server broadcasts as plain text.
 
 ### RoundTimer
 
