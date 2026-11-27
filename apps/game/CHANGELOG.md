@@ -1,5 +1,32 @@
 # @botzin/game
 
+## 2026.11.27-16.52.11
+
+### Patch Changes
+
+- 42ba501: Show the running graphics benchmark in a centered Classic dialog with a loading indicator and elapsed time. Review the graphs and applied settings in a larger dialog over the menu.
+- 6060a63: Add and remove free inventory items in one click. Classic prompts use the original message-box artwork, and Exit Game asks for confirmation only in the match.
+- 03fb936: Restore Classic video settings from the advanced Video menu.
+- 9f44016: Hide depth of field in graphics options and keep the scene sharp even when an older preset enables it.
+- 052ec12: Restore the Classic Escape menu and F1 reference in direct matches. Held modifiers show shortcuts in a compact HUD panel, and match loading uses the original frame.
+- 184c664: Keep deep water visible on macOS with Modern liquid quality set to Medium, High or Ultra.
+- bf4db8d: Open the latest game at `/en` or `/br`, or share a specific release with `?version=`. The home page shows a loading screen while it chooses your language. Older versions offer a main-menu link to the latest release.
+
+  Match links show the round ID. Your bot, inventory and room settings stay with the game session.
+
+- Publish main commit `184c664ce7a565490100341bd4a24d3599fbd96f`.
+- Updated dependencies [42ba501]
+- Updated dependencies [6060a63]
+- Updated dependencies [03fb936]
+- Updated dependencies [9f44016]
+- Updated dependencies [052ec12]
+- Updated dependencies [bf4db8d]
+- Updated dependencies
+  - @botzin/i18n@2026.11.27-16.52.11
+  - @botzin/ui@2026.11.27-16.52.11
+  - @botzin/graphics-presets@2026.11.27-16.52.11
+  - @botzin/ui-behaviours@2026.11.25-0.16.1
+
 ## 2026.11.27-16.17.52
 
 ### Minor Changes

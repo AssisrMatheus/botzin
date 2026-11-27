@@ -1,5 +1,12 @@
 # @botzin/ui
 
+## 2026.11.27-16.52.11
+
+### Patch Changes
+
+- 6060a63: Add and remove free inventory items in one click. Classic prompts use the original message-box artwork, and Exit Game asks for confirmation only in the match.
+- Publish main commit `184c664ce7a565490100341bd4a24d3599fbd96f`.
+
 ## 2026.11.27-15.51.13
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @botzin/classic-directory-worker
 
+## 2026.11.27-16.52.11
+
+### Patch Changes
+
+- bf4db8d: Open the latest game at `/en` or `/br`, or share a specific release with `?version=`. The home page shows a loading screen while it chooses your language. Older versions offer a main-menu link to the latest release.
+
+  Match links show the round ID. Your bot, inventory and room settings stay with the game session.
+
+- Publish main commit `184c664ce7a565490100341bd4a24d3599fbd96f`.
+
 ## 2026.11.27-16.17.52
 
 ### Patch Changes
