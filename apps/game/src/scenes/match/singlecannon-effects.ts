@@ -912,12 +912,11 @@ export const loadSingleCannonEffects = async ({
     encodedAdditive.value = exactOn || effectsParams.encodedAdditive ? 1 : 0;
     const ms = Math.max(0, Math.trunc(clock.deltaMs));
 
+    if (snapshot !== undefined) {
+      playerWater.update(snapshot.entities, snapshot, clock.deltaMs);
+    }
     if (ms === 0) {
       return;
-    }
-
-    if (snapshot !== undefined) {
-      playerWater.update(snapshot.entities, snapshot, ms);
     }
     director.advance(ms);
     flashes.frame(ms);
@@ -1523,6 +1522,12 @@ export const loadSingleCannonEffects = async ({
     ),
     explosionLightRadius:
       explosionLight.intensity > 0 ? explosionLight.distance : 0,
+    // Instance counts from the most recent upload, sampled only when the debug client asks.
+    particleDraws: Object.fromEntries(
+      [...layers]
+        .filter(([, layer]) => layer.mesh.visible && layer.count() > 0)
+        .map(([name, layer]) => [name, layer.count()])
+    ),
     projectileLightRadius:
       projectileLight.intensity > 0 ? projectileLight.distance : 0,
     projectileMaterials: projectileMaterialsOf(),

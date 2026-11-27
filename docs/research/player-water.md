@@ -34,9 +34,9 @@ stock**: velocity through the vtable `+0xe8`, `>= PlayerData+0xbf4` and `isMount
 
 ## In the port
 
-- `apps/game/src/render-kit/effects/player-water.ts`: the rules above for every bot of the snapshot, presentation only. The splash decision uses the tick's
+- `apps/game/src/scenes/match/player-water.ts`: the rules above for every bot of the snapshot, presentation only. The splash decision uses the tick's
   position and velocity (`getPosition()` and `getVelocity()` change once per tick; the velocity is the tick's displacement over 32 ms, `HYPOTHESIS`:
-  the snapshot has no velocity); every emission is at the position interpolated at the frame's alpha, for the frame's whole milliseconds
+  the snapshot has no velocity); bubbles run to the interpolated position, while the two wake streams run to the surface contact. The client frame clock carries fractional browser milliseconds across frames, matching the whole-millisecond `SimTime` supplied to `advanceTime` (stock `gameProcess.cc:101,193-196`)
   (INV-PLATFORM-007). A dead bot still makes them (the original's `advanceTime` runs for a dead player); a destroyed or parked one does not.
 - `datablocks.ts` gained `PlayerSplash`, five particles and five emitters (generated from `player.cs` by `work/t-184/gen.py`); `singlecannon-effects.ts`
   gives them layers (`LAYER_POOLS`) and starts a `PlayerSplash` through the same ring pool as a projectile's (`splash.ts` `spawn(point, data)`; the pool grew from 2 to 4).

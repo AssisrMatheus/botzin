@@ -8,8 +8,7 @@
 // (`+0x1d8`) set to 0). The field table that registers `splash`, `splashVelocity`, `splashAngle`, `splashFreqMod`,
 // `splashVelEpsilon`, `bubbleEmitTime` and `splashEmitter[3]` is at `bin:0x49f2a0..` (`PlayerData` offsets `0xbec`, `0xbf4`,
 // `0xbf8`, `0xbfc`, `0xc00`, `0xc04`, `0xc18`); the constructor defaults are `bin:0x4a8ad0` (stock `player.cc:218`).
-// `HYPOTHESIS`: `updateFroth` and `collidingWithWater` equal stock (Ghidra did not recognise them as functions; their
-// `PlayerData` offsets are the ones above).
+// `updateFroth` (bin:0x4ac3b0) and `collidingWithWater` (bin:0x4a8620) use the stock rates and contact segment.
 //
 // Presentation only (INV-STRUCTURE-005). The server side does nothing of this: the bot's position and velocity come from
 // the snapshot. Motion follows INV-PLATFORM-007: the splash decision uses the tick's position and velocity (the original's
@@ -110,6 +109,8 @@ type BotWater = {
   bubbleTime: number;
   readonly id: number;
   lastPosition: Vector;
+  /** Start of the next Classic wake segment after the bot loses surface contact. */
+  readonly lastWaterPosition: Vector;
   seeded: boolean;
   seen: boolean;
   slots: [number, number, number];
@@ -131,6 +132,7 @@ export const createPlayerWater = ({
   readonly water: WaterVolume;
 }) => {
   const steps = createFootstepTracker(footTriggers);
+  let fractionalMs = 0;
   const bots = new Map<number, BotWater>();
   /** The same states in insertion order (the order a `Map` walks), so a frame walks them by index, no iterator. */
   const botList: BotWater[] = [];
@@ -200,12 +202,19 @@ export const createPlayerWater = ({
     top[2] = current[2] + height;
 
     if (!water.surfaceCrossing(top, current, point)) {
+      state.lastWaterPosition[0] = state.lastPosition[0];
+      state.lastWaterPosition[1] = state.lastPosition[1];
+      state.lastWaterPosition[2] = state.lastPosition[2];
       state.seeded = false;
 
       return;
     }
 
     if (stepped) {
+      // A switch back to Classic resumes at the surface contact before any lateral foot offset.
+      state.lastWaterPosition[0] = point[0];
+      state.lastWaterPosition[1] = point[1];
+      state.lastWaterPosition[2] = point[2];
       // A surface-straddling footfall plants a small kick at its decal offset (DefaultShape, player.cs:632).
       // Seed the slot at the new foot before emitting so it never connects two steps across the stride.
       if (
@@ -238,7 +247,7 @@ export const createPlayerWater = ({
 
       // `mLastWaterPos = mLastPos` while out of the water: the emitter's stream starts where the bot was.
       if (!state.seeded) {
-        hooks.emit(name, slot, state.lastPosition, velocity, 0);
+        hooks.emit(name, slot, state.lastWaterPosition, velocity, 0);
       }
       hooks.emit(name, slot, point, velocity, rate);
     }
@@ -256,13 +265,18 @@ export const createPlayerWater = ({
   ) => {
     // WHY: `alpha` is read here from the snapshot, not passed as a number: a double passed to a call that is not inlined is boxed (T-328).
     const { alpha } = frame;
-    const ms = Math.max(0, Math.trunc(deltaMs));
-
-    if (ms === 0) {
+    if (deltaMs <= 0) {
       return;
     }
 
     const stepped = steppedSpray?.() === true;
+    // Torque advances its client objects by integer SimTime (gameProcess.cc:193). Recover elapsed whole
+    // milliseconds across Classic frames so a fractional refresh period never slows the wake or bubble clock.
+    const elapsed = stepped ? deltaMs : fractionalMs + deltaMs;
+    const ms = Math.trunc(elapsed);
+    fractionalMs = stepped ? 0 : elapsed - ms;
+    if (ms === 0) return;
+
     for (
       let knownAt = 0, knownCount = botList.length;
       knownAt < knownCount;
@@ -304,6 +318,7 @@ export const createPlayerWater = ({
           bubbleTime: PLAYER_WATER.initialBubbleTime,
           id: entity.id,
           lastPosition: [current[0], current[1], current[2]],
+          lastWaterPosition: [current[0], current[1], current[2]],
           seeded: false,
           seen: true,
           slots: [-1, -1, -1]
@@ -372,6 +387,7 @@ export const createPlayerWater = ({
   return {
     /** Forgets every bot (a match restart). */
     clear: () => {
+      fractionalMs = 0;
       steps.clear();
       bots.clear();
       botList.length = 0;

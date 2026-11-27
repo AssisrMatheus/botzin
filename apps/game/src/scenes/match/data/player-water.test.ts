@@ -11,20 +11,20 @@ import type { Vector } from '../explosion-director.ts';
 import type { SplashBlock } from './datablocks.ts';
 
 import { createWaterVolume } from '../../../render-kit/effects/water-volume.ts';
+import { readMapEnvironment } from '../../../render-kit/world/map-environment.ts';
 import { WORLD_1_WATER } from '../../../render-kit/world/world-environment.ts';
 import { createPlayerWater, PLAYER_WATER } from '../player-water.ts';
 import { playerHeights } from './bot-presentation.ts';
 import { EMITTERS, PARTICLES, SPLASHES } from './datablocks.ts';
 
 const ROOT = join(import.meta.dir, '../../../../../..');
-const heights = playerHeights(
-  JSON.parse(
-    readFileSync(
-      join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'),
-      'utf8'
-    )
+const content: unknown = JSON.parse(
+  readFileSync(
+    join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'),
+    'utf8'
   )
 );
+const heights = playerHeights(content);
 const SCRIPT = join(ROOT, 'work/scripts/decompiled/base/server/player.cs');
 const present = existsSync(SCRIPT);
 const text = present ? readFileSync(SCRIPT, 'utf8') : '';
@@ -167,7 +167,7 @@ type Emission = {
 };
 
 /** A world over recording hooks, and a bot builder. */
-const setup = (steppedSpray = false) => {
+const setup = (steppedSpray = false, volume = water) => {
   const emissions: Emission[] = [];
   const splashes: Vector[] = [];
   let slot = 0;
@@ -196,7 +196,7 @@ const setup = (steppedSpray = false) => {
     },
     /** Selects animated foot contact in this fixture. */
     steppedSpray: () => steppedSpray,
-    water
+    water: volume
   });
 
   return { emissions, rules, splashes };
@@ -437,4 +437,53 @@ test('Modern wading places a short kick at each wet footfall, once across repeat
   emissions.length = 0;
   frame(0);
   expect(emissions).toHaveLength(0);
+});
+
+// spec: docs/specs/game/engine/effects.md#kits-and-triggers
+test('Classic on Swamp carries the dry wake origin, emits continuously and starts one splash on re-entry', () => {
+  const environment = readMapEnvironment(content, 'swamp');
+  if (environment instanceof Error) throw environment;
+  const volume = createWaterVolume(environment.waters);
+  const { emissions, rules, splashes } = setup(false, volume);
+  // swamp.mis:1156, swamp_water surface. All positions use Torque coordinates.
+  const surface = volume.surfaceZ;
+  expect(surface).toBeCloseTo(40.3313, 4);
+  const dry: Vector = [0, -300, surface + 0.01];
+  const shore: Vector = [0.16, -300, surface + 0.01];
+  const wet: Vector = [0.32, -300, surface - 0.01];
+  const walking: Vector = [0.48, -300, wet[2]];
+  const above: Vector = [0.48, -300, surface + 0.2];
+  const below: Vector = [0.48, -300, surface - 0.2];
+  const frame = { alpha: 1 };
+  const dt = 16.75;
+  rules.update([bot(dry, dry)], frame, dt);
+  rules.update([bot(dry, shore)], frame, dt);
+  rules.update([bot(shore, wet)], frame, dt);
+  expect(emissions.find((e) => e.name === 'PlayerFoamEmitter')?.point).toEqual(
+    dry
+  );
+  emissions.length = 0;
+  rules.update([bot(wet, walking)], frame, dt);
+  // The fourth 16.75 ms frame advances the client clock 17 ms: trunc(5 × 300 × 0.017) per stream.
+  expect(emissions.map((e) => [e.name, e.ms, e.point[2]])).toEqual([
+    ['PlayerFoamDropletsEmitter', 25, surface],
+    ['PlayerFoamEmitter', 25, surface]
+  ]);
+  expect(splashes).toHaveLength(0);
+  rules.update([bot(walking, above)], frame, dt);
+  rules.update([bot(above, below)], frame, dt);
+  rules.update([bot(above, below)], frame, dt);
+  expect(splashes).toEqual([[below[0], below[1], surface]]);
+  expect(
+    emissions
+      .filter((e) => e.name === 'PlayerBubbleEmitter' && e.ms > 0)
+      .map((e) => e.ms)
+  ).toEqual([17, 17]);
+  // At frame 24 the full clock reads 402 ms. Truncating each frame would keep the bubbles alive at 384 ms.
+  const submerged = bot(below, below);
+  for (let index = 2; index < 23; index += 1)
+    rules.update([submerged], frame, dt);
+  emissions.length = 0;
+  rules.update([submerged], frame, dt);
+  expect(emissions.some((e) => e.name === 'PlayerBubbleEmitter')).toBe(false);
 });

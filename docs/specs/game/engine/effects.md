@@ -45,8 +45,11 @@ how an effect looks and moves once started; the scene decides when one starts.
 
 On a destroyed player the match resolves the explosion and optional debris shape from its loaded definition.
 Each rigid piece of a G2 debris shape has its own lifetime and bounce count. On its final bounce it settles flat
-and fades during its last second. Restart releases the pieces. Footsteps and water spray read triggers from
-the selected body animation, and water coverage uses the loaded player bounding-box height.
+and fades during its last second. Restart releases the pieces. Footsteps and Modern water spray read triggers from the selected body animation.
+Classic wading emits foam and droplets continuously where the player bounding box intersects the surface. Each stream
+uses the elapsed whole milliseconds of the client clock to compute its speed-dependent emission time. Fractional browser milliseconds carry into the next Classic frame.
+On a qualifying downward crossing, Classic starts the player splash rings, spray and mist at the crossing and emits
+bubbles for the first 0.4 seconds. [Original water rules](../../../research/player-water.md#the-bots-water-rules-stock-player).
 [Original effects](../../../research/death-effects.md).
 
 ## The trigger queue, drained once per frame
