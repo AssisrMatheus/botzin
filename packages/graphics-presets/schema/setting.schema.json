@@ -58,6 +58,7 @@
     },
     "cite": { "$ref": "#/definitions/cite" },
     "control": { "enum": ["dropdown", "slider", "toggle"] },
+    "disabled": { "type": "boolean" },
     "id": { "pattern": "^[a-z][A-Za-z0-9]*$", "type": "string" },
     "label": { "minLength": 1, "type": "string" },
     "levels": { "$ref": "#/definitions/levels" },

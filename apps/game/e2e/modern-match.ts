@@ -723,7 +723,7 @@ const runMotion = async (
     await applyUltra(browser);
     // Motion blur, depth of field and camera shake would blur or move the frame on their own: classic for this check.
     await browser.evaluate(
-      "(() => { const g = window.botzin.graphics; const l = g.list(); const c = (id) => l.find((s) => s.id === id).levels.classic; return g.setMany({ cameraShake: c('cameraShake'), depthEffects: c('depthEffects'), motionBlur: c('motionBlur') }); })()"
+      "(() => { const g = window.botzin.graphics; const l = g.list(); const c = (id) => l.find((s) => s.id === id).levels.classic; return g.setMany({ cameraShake: c('cameraShake'), motionBlur: c('motionBlur') }); })()"
     );
     await waitFor(browser, `(${BOT}) !== null`, 'the controlled bot');
 

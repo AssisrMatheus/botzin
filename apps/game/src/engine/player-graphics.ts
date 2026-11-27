@@ -36,7 +36,6 @@ export const playerGraphicsSections = {
   effects: [
     'bloomIntensity',
     'chromaticAberration',
-    'depthEffects',
     'lensDistortion',
     'motionBlur'
   ],

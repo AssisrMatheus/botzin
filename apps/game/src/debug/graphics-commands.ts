@@ -4,9 +4,9 @@
 // JSON-ready data; a refusal is `{ error }`, never a throw, so an eval always has a value to read.
 // spec: docs/modern-rendering/quality-tiers.md#levers
 import {
+  ACTIVE_SETTINGS,
   isBuilt,
   LEVELS,
-  SETTINGS,
   valueAtLevel
 } from '@botzin/graphics-presets/settings';
 
@@ -30,7 +30,7 @@ export const createGraphicsCommands = (settings: GraphicsSettings) => ({
       : (settings.get(id) ?? { error: `unknown setting ${id}` }),
   /** Every setting: its control, its levels' values, its range, its current value and whether that value is built. */
   list: () =>
-    SETTINGS.map((setting) => {
+    ACTIVE_SETTINGS.map((setting) => {
       const value = settings.get(setting.id) ?? 'classic';
 
       return {

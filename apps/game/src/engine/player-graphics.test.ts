@@ -12,6 +12,7 @@ import {
 test('ordinary settings survive a scene change and restricted settings cannot reach the renderer', () => {
   const updates: Record<string, unknown>[] = [];
   expect(setPlayerGraphics('targetFps', 60)).toBe(true);
+  expect(setPlayerGraphics('depthEffects', 'ultra')).toBe(false);
   expect(setPlayerGraphics('viewDistance', 'ultra')).toBe(false);
   expect(setPlayerGraphics('frame.view', 'depth')).toBe(false);
   expect(setPlayerGraphics('targetFps', Number.NaN)).toBe(false);

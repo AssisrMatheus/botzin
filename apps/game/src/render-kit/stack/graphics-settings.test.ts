@@ -187,7 +187,9 @@ describe('the graphics lever group and console commands', () => {
   test('one lever per setting, graphics.<setting>, each defaulting to its classic value', () => {
     expect(graphicsLevers.name).toBe('graphics');
     expect(graphicsLevers.levers.map((lever) => lever.path)).toEqual(
-      SETTINGS.map((setting) => `graphics.${setting.id}`)
+      SETTINGS.filter((setting) => setting.id !== 'depthEffects').map(
+        (setting) => `graphics.${setting.id}`
+      )
     );
     expect(graphicsLevers.defaults).toMatchObject({
       bloomIntensity: 0,
@@ -239,7 +241,9 @@ describe('the graphics lever group and console commands', () => {
     });
     expect(commands.applyToAll('classic')).toEqual([]);
     expect(commands.preset()).toEqual(classic);
-    expect(commands.list()).toHaveLength(SETTINGS.length);
+    expect(
+      commands.list().some((setting) => setting.id === 'depthEffects')
+    ).toBe(false);
     expect(commands.applyToAll('high')).not.toHaveProperty('error');
     // Every setting's `high` is built now (T-462, T-465): a rule's adaptation is what the report lists, here the
     // volumetric shadow map dropped with Shadow quality `classic` (`shafts-need-shadows`).
@@ -290,9 +294,9 @@ describe('the output and lens settings (T-457)', () => {
       })
     ).toEqual([]);
     expect(order.slice(0, 2)).toEqual(['features', 'frame']);
-    expect(order[2]).toContain('"kind":"bokeh"');
+    expect(order[2]).toContain('"dof":null');
     expect(cameraTaste).toEqual({ horizontalFov: 100, shakeScale: 0.5 });
-    expect(settings.lens().dof).toEqual({ kind: 'bokeh', scale: 0.5 });
+    expect(settings.lens().dof).toBeNull();
     expect(geometryDetail.scale).toBe(2);
 
     refuse = true;

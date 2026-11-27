@@ -47,18 +47,14 @@ describe('the output and lens setup of a mix', () => {
     ).toBe('identity');
   });
 
-  test('Depth effects levels: off at classic and low, gaussian at half, bokeh at half and full size', () => {
-    /** The depth of field a Depth effects level builds. */
-    const at = (level: string) =>
-      lensSetupOf(paramsOf({ ...applyToAll('classic'), depthEffects: level }))
-        .dof;
-
-    expect(at('classic')).toBeNull();
-    expect(at('low')).toBeNull();
-    expect(at('medium')).toEqual({ kind: 'gaussian', scale: 0.5 });
-    expect(at('high')).toEqual({ kind: 'bokeh', scale: 0.5 });
-    expect(at('ultra')).toEqual({ kind: 'bokeh', scale: 1 });
-  });
+  test.each(['classic', 'low', 'medium', 'high', 'ultra'])(
+    'depth effects at %s leave the lens unchanged',
+    (level) => {
+      expect(
+        lensSetupOf(paramsOf({ ...applyToAll('classic'), depthEffects: level }))
+      ).toEqual(CLASSIC_LENS);
+    }
+  );
 
   test('the taste settings reach their pieces', () => {
     const params = paramsOf({

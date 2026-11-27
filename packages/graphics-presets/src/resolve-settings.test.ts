@@ -38,6 +38,14 @@ describe('the settings resolver', () => {
     }
   });
 
+  test('an enabled depth preference round-trips without changing the rendered preset or its parameters', () => {
+    const base = resolved({});
+    const saved = resolved({ depthEffects: 'ultra' });
+    expect(saved.settings.depthEffects).toBe('ultra');
+    expect(saved.preset).toEqual(base.preset);
+    expect(saved.params).toEqual(base.params);
+  });
+
   test('any one setting off classic makes the preset Modern, and Classic fields it does not own stay', () => {
     const result = resolved({ bloomIntensity: 1 });
 

@@ -9,6 +9,7 @@
     "ultra": "docs/modern-rendering/lens-effects.md: r187 dof() bokeh, blurs and CoC blur at half; measured T-457 attempt 2 (RTX 3070, 2560x1440, lens feature scene, own passes, work/t-457/a2-lens2/): 0.67 ms (attempt 1, blurs at full: 2.46 + 0.6 ms)"
   },
   "control": "dropdown",
+  "disabled": true,
   "id": "depthEffects",
   "label": "Depth effects",
   "levels": {

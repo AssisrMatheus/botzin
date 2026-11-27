@@ -117,6 +117,7 @@ describe('the match binds its lever groups with the scene', () => {
 
     const paths = registry.commands.list().map((row) => row.path);
 
+    expect(paths.filter((path) => path.startsWith('lens.dof'))).toEqual([]);
     expect(MATCH_LEVER_GROUPS).toEqual([
       'camera',
       'effects',
@@ -148,7 +149,7 @@ describe('the match binds its lever groups with the scene', () => {
       'tone.curve',
       'look.sunGain',
       'grade.lut',
-      'lens.dofNearLimit',
+      'lens.motionSamples',
       'radar.show'
     ]) {
       expect(paths).toContain(path);

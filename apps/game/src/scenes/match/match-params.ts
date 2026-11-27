@@ -75,12 +75,6 @@ export const bindLensLevers = (binder: EngineLevers) =>
   binder.bind(lensLevers, {
     aberration: cell(lensParams, 'aberration'),
     distortion: cell(lensParams, 'distortion'),
-    dofBokehScale: cell(lensParams, 'dofBokehScale'),
-    dofFarRamp: cell(lensParams, 'dofFarRamp'),
-    dofFarShare: cell(lensParams, 'dofFarShare'),
-    dofNearLimit: cell(lensParams, 'dofNearLimit'),
-    dofNearRamp: cell(lensParams, 'dofNearRamp'),
-    dofRadius: cell(lensParams, 'dofRadius'),
     motionMaxLength: cell(lensParams, 'motionMaxLength'),
     motionSamples: cell(lensParams, 'motionSamples')
   });

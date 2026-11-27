@@ -51,6 +51,8 @@ output. So Shadow quality at `classic` keeps `NoToneMapping` whatever else is ch
 
 ## Depth of field (Depth effects)
 
+Depth of field is disabled at every quality level. The player menu and debug levers omit it. Saved mixes still load. The following describes the retained implementation.
+
 **The focus rule.** An artillery player reads their own bot and a target hundreds of metres away in the same look, so
 one focal plane on either would blur the other. The rule keeps the **whole playfield sharp** and blurs only what never
 matters for a shot: the **near foreground** between the camera and the active bot, and the **far horizon** past the

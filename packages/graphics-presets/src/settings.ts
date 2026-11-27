@@ -55,6 +55,8 @@ export type SettingDef = {
   readonly built: boolean | readonly Level[];
   readonly cite: Readonly<Record<Level, string>>;
   readonly control: 'dropdown' | 'slider' | 'toggle';
+  /** Keeps saved values readable while controls are hidden and only Classic parameters apply. */
+  readonly disabled?: boolean;
   readonly id: string;
   readonly label: string;
   readonly levels: Readonly<Record<Level, Params>>;
@@ -210,6 +212,9 @@ const loaded = load();
 
 /** Every setting, in display order. */
 export const SETTINGS: readonly SettingDef[] = loaded.settings;
+
+/** Settings available to graphics controls. */
+export const ACTIVE_SETTINGS = SETTINGS.filter((setting) => !setting.disabled);
 
 /** The setting that owns each parameter. */
 export const PARAM_OWNER: ReadonlyMap<string, string> = loaded.owner;

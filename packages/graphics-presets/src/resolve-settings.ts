@@ -143,9 +143,14 @@ export const resolveSettings = (
     if (value instanceof SettingsError) return value;
 
     settings[setting.id] = value;
-    allClassic &&= isClassicValue(setting, value);
+    const effective = setting.disabled
+      ? valueAtLevel(setting, 'classic')
+      : value;
+    allClassic &&= isClassicValue(setting, effective);
 
-    for (const [param, held] of Object.entries(expandSetting(setting, value))) {
+    for (const [param, held] of Object.entries(
+      expandSetting(setting, effective)
+    )) {
       params.set(param, held);
     }
 

@@ -6,8 +6,8 @@
 import type { GroupSpec, LeverSpec } from '@botzin/levers/schema';
 
 import {
+  ACTIVE_SETTINGS,
   LEVELS,
-  SETTINGS,
   valueAtLevel
 } from '@botzin/graphics-presets/settings';
 import { defineLevers } from '@botzin/levers/schema';
@@ -58,7 +58,7 @@ import {
 } from './features/volumetrics/volumetric-params.ts';
 
 /** One setting's lever declaration. */
-const leverOf = (setting: (typeof SETTINGS)[number]): LeverSpec => {
+const leverOf = (setting: (typeof ACTIVE_SETTINGS)[number]): LeverSpec => {
   const cite = `${setting.page}; packages/graphics-presets/presets/settings/${setting.id}.json`;
   const classic = valueAtLevel(setting, 'classic');
 
@@ -89,7 +89,7 @@ const leverOf = (setting: (typeof SETTINGS)[number]): LeverSpec => {
 export const graphicsLevers = defineLevers(
   'graphics',
   Object.fromEntries(
-    SETTINGS.map((setting) => [setting.id, leverOf(setting)])
+    ACTIVE_SETTINGS.map((setting) => [setting.id, leverOf(setting)])
   ) as GroupSpec,
   {
     scope: 'presentation',
@@ -291,7 +291,7 @@ export const bindGraphicsLevers = (
   const unbindGraphics = binder.bind(
     graphicsLevers,
     Object.fromEntries(
-      SETTINGS.map((setting) => [
+      ACTIVE_SETTINGS.map((setting) => [
         setting.id,
         {
           /** The setting's current value. */
