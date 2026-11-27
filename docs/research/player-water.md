@@ -17,7 +17,7 @@ The datablock fields are `DefaultShape`'s (`player.cs:637-648`; every `BotNNShap
 | Rule                 | What                                                                                                                                                                                                                                                                                                                                                                                      | Stock            |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | `updateSplash`       | speed >= `splashVelocity`, not mounted, position moved since the last frame, `pointInWater(pos)` and not `pointInWater(mLastPos)`, direction dot (0, 0, -1) >= `splashAngle / 360`, the water ray `mLastPos -> pos` hits: `createSplash` there and `mBubbleEmitterTime = 0`                                                                                                               | `player.cc:4082` |
-| `createSplash`       | an `ImpactWater` sound by speed (`>= 20` hard, `>= 10` medium, else easy), then a `Splash` of `PlayerSplash` at the surface point (rings, plus emitters `PlayerSplashEmitter` and `PlayerSplashMistEmitter`)                                                                                                                                                                              | `player.cc:4235` |
+| `createSplash`       | an `ImpactWater` sound by speed (`>= 20` hard, `>= 10` medium, else easy), then a `Splash` of `PlayerSplash` at the surface point (rings only for this locally created object)                                                                                                                                                                                                            | `player.cc:4235` |
 | `updateFroth`        | `mBubbleEmitterTime += dt`; while `< bubbleEmitTime` the bubble emitter emits `mLastPos -> render position` for `dt` ms; when the box straddles the surface (`collidingWithWater`: the ray head -> feet meets the water) droplets and foam emit `mLastWaterPos -> contact` for `trunc(speed * splashFreqMod * dt)` ms (speed 0 under `splashVelEpsilon`); else `mLastWaterPos = mLastPos` | `player.cc:4115` |
 | `collidingWithWater` | ray from `pos + (0, 0, box height)` down to `pos` against `WaterObjectType`; a water block of a water liquid type                                                                                                                                                                                                                                                                         | `player.cc:4219` |
 | `updateWaterSounds`  | fully covered and alive: `MoveBubbles` loops while speed > 1, `WaterBreath` loops; else both stop                                                                                                                                                                                                                                                                                         | `player.cc:4150` |
@@ -39,12 +39,12 @@ byte offsets `0x754`, `0x758`, and `0x75c`, followed by the bubble timer at `0x7
 pointer is at `0x8e4`; the previous position and previous water contact are vectors at `0x8e8` and `0x8f4`.
 These addresses follow the loads and stores in `bin:0x4ac3b0`.
 
-The entry fan and walking droplets use different particles. `PlayerSplashParticle` has no texture field
+The authored entry fan and walking droplets use different particles. `PlayerSplashParticle` has no texture field
 (`script:base/server/player.cs:428-444`). `PlayerFoamDropletsParticle` names `splash` (`:396-413`).
 In the original executable, `ParticleEmitter::renderObject` (`bin:0x509a40`) walks the live particle list
 at emitter byte offset `0x270`. Each record points to its particle datablock at `+0x34`. For a static
 texture the renderer loads the handle at datablock offset `0x190`, then binds texture zero when that handle
-is absent (`bin:0x509d3d` and the following texture bind). Both emitters draw velocity-oriented quads
+is absent (`bin:0x509d3d` and the following texture bind). When instantiated, both emitters draw velocity-oriented quads
 (`bin:0x507dc0`) with source-alpha additive blending. The walking droplets sample the original 16 × 16
 `splash.png`. Its converted WebP decodes to the same RGBA bytes.
 
@@ -69,6 +69,16 @@ round-trips each datablock twice. `ParticleData::packData` (`bin:0x506d90`) and
 `SimDataBlockEvent::process` (`bin:0x48b9f0`) serializes the received block back into the
 existing local object. This explains why copying the authored colors, sizes and gravity directly
 into the renderer produced different values.
+
+**Which emitters run on landing.** `Player::createSplash` (`bin:0x4a8730`) creates a local Splash. Its constructor
+(`bin:0x511900`) inherits the Ghostable flag from GameBase and leaves IsGhost clear. `Splash::onAdd`
+tests bit 1 at object byte offset `0x40` (`bin:0x511aad..0x511ad1`) and skips the three emitter slots
+at `0x270..0x278` when that bit is clear. The authored spray and mist datablocks resolve successfully,
+but this object only produces rings. The player's own emitters for droplets, foam and bubbles run separately.
+In the original standing jump on Swamp the player's feet rose from 40.019 to 41.64 before crossing
+the 40.3313 surface again. The live bubble list peaked at 357. The entry frames show soft blue-white
+particles around the player (`work/classic-water-original/swamp-l2/frames/f047.png` and `f048.png`).
+An earlier port drew an additional solid white fan by starting the two unused splash emitter slots.
 
 ## In the port
 

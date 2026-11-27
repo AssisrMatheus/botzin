@@ -596,8 +596,11 @@ export const loadSingleCannonEffects = async ({
   const splashes = createSplashes({
     block: SPLASH,
     hooks: {
-      /** Emit the short Modern entry fan once, in the same slots and cones as the original streams. */
+      /** The locally created player Splash skips the client-ghost emitter branch at bin:0x511ad1. */
       begin: (name, point) => {
+        if (!modernParticles() && PLAYER_SPLASH.emitters.includes(name)) {
+          return -1;
+        }
         const layer = layerOf(name);
         const slot = layer?.begin() ?? -1;
         if (sprayOn && layer !== undefined) {

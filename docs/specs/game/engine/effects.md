@@ -48,8 +48,8 @@ Each rigid piece of a G2 debris shape has its own lifetime and bounce count. On 
 and fades during its last second. Restart releases the pieces. Footsteps and Modern water spray read triggers from the selected body animation.
 Classic wading emits foam and droplets continuously where the player bounding box intersects the surface. Each stream
 uses the elapsed whole milliseconds of the client clock to compute its speed-dependent emission time. Fractional browser milliseconds carry into the next Classic frame.
-On a qualifying downward crossing, Classic starts the player splash rings, spray and mist at the crossing and emits
-bubbles for the first 0.4 seconds. The five player water particle datablocks use the original local client's
+On a qualifying downward crossing, Classic starts the player splash rings at the crossing and emits bubbles for the first 0.4 seconds.
+The locally created splash has its client ghost bit clear, so its spray and mist emitter slots stay empty. The five player water particle datablocks use the original local client's
 packed and unpacked colors, sizes, key times, motion coefficients and lifetimes. [Original water rules](../../../research/player-water.md#the-bots-water-rules-stock-player).
 [Original effects](../../../research/death-effects.md).
 

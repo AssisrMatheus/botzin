@@ -5,6 +5,7 @@ import { waitFor } from './audio.ts';
 /** One drawn frame of the controlled player on Swamp. */
 type WaterFrame = {
   readonly entry: boolean;
+  readonly fan: boolean;
   readonly wake: boolean;
   readonly y: number;
   readonly z: number;
@@ -61,7 +62,8 @@ export const swampPlayerWaterChecks = async (browser: Browser, url: string) => {
         const layers = fx.particleDraws;
         batch.push({y: bot.curr.position[1], z: bot.curr.position[2],
           wake: layers.PlayerFoamEmitter > 0 && layers.PlayerFoamDropletsEmitter > 0,
-          entry: fx.splashes > 0 && layers.PlayerSplashEmitter > 0 && layers.PlayerSplashMistEmitter > 0 && layers.PlayerBubbleEmitter > 0});
+          entry: fx.splashes > 0 && layers.PlayerBubbleEmitter > 0,
+          fan: layers.PlayerSplashEmitter > 0 || layers.PlayerSplashMistEmitter > 0});
         if (step === 79) key('KeyW', false);
       }
       return batch;
@@ -85,11 +87,12 @@ export const swampPlayerWaterChecks = async (browser: Browser, url: string) => {
     },
     {
       detail: JSON.stringify({ airborne, frame: frames[landing], landing }),
-      name: 'jumping bot re-enters Swamp with Classic splash, spray, mist and bubbles',
+      name: 'jumping bot re-enters Swamp with Classic rings and bubbles, with the separate spray and mist slots empty',
       ok:
         landing > airborne &&
         airborne >= 0 &&
-        frames.slice(landing, landing + 2).some((f) => f.entry)
+        frames.slice(landing, landing + 2).some((f) => f.entry) &&
+        frames.every((f) => !f.fan)
     }
   ];
 };
