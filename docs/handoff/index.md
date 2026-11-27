@@ -5,6 +5,7 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Touch and gamepad](2026-11-27-touch-and-gamepad.md) covers phone, tablet and pad controls.
 [Original drones](2026-11-27-original-drones.md) covers drone equipment, motion, fade and the suite baselines.
 [Classic menu gauges](2026-11-27-classic-menu-gauges.md) records the cargo and avatar gauge profiles.
 [Relay transport changelog](2026-11-27-relay-changelog.md) records the repair to the dependency update link.
