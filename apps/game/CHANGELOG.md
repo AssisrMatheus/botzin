@@ -1,5 +1,17 @@
 # @botzin/game
 
+## 2026.11.27-15.51.13
+
+### Patch Changes
+
+- c759b35: Classic dialogs close with the original X button, and the Add Friend X now sits inside its panel instead of far to the right.
+- Publish main commit `c759b35227d150223b60c842cc38b487e443b388`.
+- 48b6a5c: Prepare offline play in the background and show Play solo when the download finishes. The main menu no longer shows an installation or download banner.
+- Updated dependencies [c759b35]
+- Updated dependencies
+  - @botzin/design-system@2026.11.27-15.51.13
+  - @botzin/ui@2026.11.27-15.51.13
+
 ## 2026.11.27-15.35.25
 
 ### Minor Changes
