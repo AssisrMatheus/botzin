@@ -1,5 +1,20 @@
 # @botzin/game
 
+## 2026.11.27-19.56.45
+
+### Minor Changes
+
+- aff4a0d: Draw each bot's equipped repair and shield drones in matches. The snapshot carries a per-bot `droneMask` from the owner's loadout, and the drones follow the bot with the original's eased motion and play their `ambient` or `active` loop.
+
+### Patch Changes
+
+- Publish main commit `aff4a0d9cf2a1be90801510c69bb972838548bde`.
+- Updated dependencies [aff4a0d](https://github.com/AssisrMatheus/botzin/commit/aff4a0d9cf2a1be90801510c69bb972838548bde)
+  - @botzin/snapshot@2026.11.27-19.56.45
+  - @botzin/relay-transport@2026.11.27-19.56.45
+  - @botzin/ui@2026.11.27-19.56.45
+  - @botzin/ui-behaviours@2026.11.25-0.16.1
+
 ## 2026.11.27-19.40.22
 
 ### Patch Changes

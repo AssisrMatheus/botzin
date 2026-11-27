@@ -1,5 +1,11 @@
 # @botzin/ui-testing
 
+## 2026.11.27-19.56.45
+
+### Patch Changes
+
+- Publish main commit `aff4a0d9cf2a1be90801510c69bb972838548bde`.
+
 ## 2026.11.27-19.33.34
 
 ### Patch Changes
