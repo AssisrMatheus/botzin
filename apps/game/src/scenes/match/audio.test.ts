@@ -1217,6 +1217,17 @@ describe('fresh device volumes', () => {
         positional: false,
         volume: 1
       });
+      const savedLobbyGain = soundOf(
+        {
+          channel: 'music',
+          cite: 'test',
+          isLooping: false,
+          positional: false,
+          volume: 1
+        },
+        readPlayerSettings()
+      );
+      expect(savedLobbyGain.volume).toBeCloseTo(0.0625, 10);
       // Master 0.25 times the channel's 25% of its own range (music 0.6 in the original, sim 1).
       expect(music.volume).toBeCloseTo(0.25 * 0.6 * (25 / 60), 10);
       expect(sim.volume).toBeCloseTo(0.25 * 1 * 0.25, 10);
