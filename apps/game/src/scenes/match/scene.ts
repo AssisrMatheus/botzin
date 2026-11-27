@@ -48,6 +48,10 @@ import { saveScreenshot } from '../../shell/shortcuts/global-commands.ts';
 import { createActivation } from './activation.ts';
 import { createBotAnimator } from './animation-driver.ts';
 import { createMatchAudio } from './audio.ts';
+import {
+  createBenchmarkBridge,
+  postBenchmarkError
+} from './benchmark-bridge.ts';
 import { createMatchRig } from './camera-rig.ts';
 import { createControls } from './controls.ts';
 import { playerHeights } from './data/bot-presentation.ts';
@@ -79,6 +83,7 @@ import { planMatchAssets } from './plan-assets.ts';
 import { holdRenderScaleCap } from './render-scale-cap.ts';
 import { planMatchTransport, resolveMatch } from './resolve.ts';
 import { createShapeLoaders } from './shape-loaders.ts';
+import { createBenchmarkScript } from './sim/benchmark-script.ts';
 import { createInputSource } from './sim/input-source.ts';
 import { clientIdsOf, isBotRoster } from './sim/match-setup.ts';
 import { createFireScript } from './sim/scripted-inputs.ts';
@@ -292,6 +297,7 @@ export const composeMatch = async (
           );
         })
       : undefined;
+  const benchmark = data.benchmark === true;
   const { map } = data.params;
   const { seed } = data.params.setup;
   const { aim, idle, lagMs, shots } = data.params.debug;
@@ -322,7 +328,13 @@ export const composeMatch = async (
     inspector,
     uniformTracker
   };
-  const fail = modules.createFailBoot(owned);
+  const failBoot = modules.createFailBoot(owned);
+  /** Releases boot resources and notifies a benchmark parent when boot fails. */
+  const fail = (error: Error) => {
+    if (benchmark) postBenchmarkError(error.message);
+
+    return failBoot(error);
+  };
 
   const manifest = await modules.devManifest();
 
@@ -463,16 +475,18 @@ export const composeMatch = async (
         clientIds: modules.clientIdsOf(setup),
         controls,
         look: matchRig.routeLook,
-        script: script
-          ? modules.createFireScript({
-              aim,
-              holdTicks: 10,
-              idleTurns: idle,
-              shots,
-              /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
-              trajectory
-            })
-          : undefined
+        script: benchmark
+          ? createBenchmarkScript({ trajectory })
+          : script
+            ? modules.createFireScript({
+                aim,
+                holdTicks: 10,
+                idleTurns: idle,
+                shots,
+                /** T-153: the aim reads the trajectory aid's path of the bot it charges. */
+                trajectory
+              })
+            : undefined
       }),
     keys,
     local: room.kind === 'local' && demo === undefined,
@@ -990,7 +1004,46 @@ export const composeMatch = async (
     rig: matchRig,
     subscribe: context.viewport.subscribe
   });
+  // Explicit `?benchmarkScene=1` local match iframe bridge: same-origin parent protocol, transient settings,
+  // baking + shader warm-up and deterministic visible-only combat frame sampling.
+  const benchmarkBridge = benchmark
+    ? createBenchmarkBridge({
+        /** Applies transient graphics settings without touching player storage. */
+        applySettings: (settings) => matchWorld.graphics.setMany(settings),
+        /** Finishes sky/lighting bakes for the newly applied trial settings and drains the GPU queue. */
+        bakeInitial: async (signal) => {
+          signal.throwIfAborted();
+          await pipeline.bakeInitial(signal);
+          signal.throwIfAborted();
+          await modules.gpuIdle(renderer);
+        },
+        /** Resets the local match back to tick 0 so every trial replays identical combat. */
+        resetMatch: () =>
+          simLoop.restart(() => {
+            ticks.clear();
+            for (const drops of matchWorld.precipitation) drops.resetLandings();
+          }),
+        /** Advances the simulation deterministically past the opening countdown into active combat. */
+        stepLeadIn: (count) => {
+          const stepMs = simLoop.session()?.tickMs ?? 32;
+
+          for (let index = 0; index < count; index += 1) {
+            simLoop.time.deltaMs = stepMs;
+            simLoop.advance();
+            driver.stepTime.seconds = stepMs / 1000;
+            driver.step();
+            cells.clock.deltaMs = stepMs;
+            cells.clock.seconds = (simLoop.fedMs()?.[0] ?? 0) / 1000;
+            matchEffects.advanceFrom(cells.clock, simLoop.latest());
+          }
+        },
+        /** Compiles pipelines for the newly applied trial settings. */
+        warmUp: (signal) => warmMatch(signal)
+      })
+    : undefined;
+
   const { draw, frame } = modules.createMatchFrame({
+    ...(benchmarkBridge === undefined ? {} : { benchmark: benchmarkBridge }),
     camera,
     cells,
     demoSpeed: demoSpeed?.speed,
@@ -1011,6 +1064,33 @@ export const composeMatch = async (
     sound,
     world: matchWorld
   });
+
+  /** Compiles the match's pipelines before its first visible frame (and before each benchmark trial). */
+  const warmMatch = (signal: AbortSignal) =>
+    modules.warmUpMatch(
+      {
+        draw,
+        driver,
+        effects,
+        hud,
+        /** The idle handler of this fake or option. */
+        idle: () => modules.gpuIdle(renderer),
+        /** The latest handler of this fake or option. */
+        latest: () => simLoop.latest(),
+        manualClock,
+        pipeline,
+        projectile: {
+          geometry: projectileGeometry,
+          material: projectileMaterial
+        },
+        scene,
+        sceneObjects,
+        statics,
+        /** The world emitters handler of this fake or option. */
+        worldEmitters: () => cells.worldEmitters
+      },
+      signal
+    );
   // spec: docs/specs/game/scenes/match.md#sandbox-controls
   // Only a sandbox match, local or in a room started as one (solo or multiplayer), routes operator commands: to the
   // local session, or to the rollback session that shares them with peers. The operator panel reaches the route over
@@ -1149,6 +1229,7 @@ export const composeMatch = async (
       /** Publishes sandbox controls only while this match owns the scene. */
       activate: () => {
         activation.activate();
+        benchmarkBridge?.activate();
         if (sandboxBus !== undefined && sandboxRoute !== undefined) {
           unbindSandbox = sandboxBus.bindSandboxBus({
             bus,
@@ -1188,37 +1269,14 @@ export const composeMatch = async (
       },
       /** Removes the sandbox binding and controls before the Inspector and session are disposed. */
       dispose: () => {
+        benchmarkBridge?.dispose();
         unbindSandbox?.();
         releaseSandbox?.();
         dispose();
       },
       frame,
       /** Compiles the match's pipelines before its first visible frame. */
-      warmUp: (signal) =>
-        modules.warmUpMatch(
-          {
-            draw,
-            driver,
-            effects,
-            hud,
-            /** The idle handler of this fake or option. */
-            idle: () => modules.gpuIdle(renderer),
-            /** The latest handler of this fake or option. */
-            latest: () => simLoop.latest(),
-            manualClock,
-            pipeline,
-            projectile: {
-              geometry: projectileGeometry,
-              material: projectileMaterial
-            },
-            scene,
-            sceneObjects,
-            statics,
-            /** The world emitters handler of this fake or option. */
-            worldEmitters: () => cells.worldEmitters
-          },
-          signal
-        )
+      warmUp: warmMatch
     }
   };
 };
@@ -1291,9 +1349,12 @@ export const matchSceneOf = (
 
     // spec: docs/modern-rendering/dynamic-resolution.md#frame-cap-as-built-t-456
     // Limit fps at Target fps (T-456) caps the engine loop while this scene lives; Classic leaves it uncapped.
+    // A benchmark scene applies transient settings per trial and never attaches to saved player graphics.
     if (body.graphicsSettings !== undefined) {
-      if (body.bakeInitial !== undefined)
-        context.disposer.add(attachPlayerGraphics(body.graphicsSettings));
+      if (body.bakeInitial !== undefined && data.benchmark !== true)
+        context.disposer.add(
+          attachPlayerGraphics(body.graphicsSettings, context.loop)
+        );
       context.disposer.add(
         body.graphicsSettings.attachFrameCap(context.loop.setFrameCap)
       );
@@ -1318,6 +1379,11 @@ export const matchSceneOf = (
         await context.debug?.levers?.applyInitial?.();
         await body.bakeInitial();
       } catch (error) {
+        if (data.benchmark === true) {
+          postBenchmarkError(
+            error instanceof Error ? error.message : String(error)
+          );
+        }
         scene.dispose();
         throw error;
       }

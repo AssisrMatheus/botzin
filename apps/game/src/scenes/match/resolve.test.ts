@@ -883,4 +883,31 @@ describe('resolveMatch: malformed input', () => {
       )
     ).toBeInstanceOf(Error);
   });
+
+  test('explicit ?benchmarkScene=1 on a local match enables benchmark mode with two teams and multiple weapons', async () => {
+    const data = await resolveMatch(
+      {
+        ...contextOf(),
+        page: { search: '?match&map=world_1&benchmarkScene=1' }
+      },
+      PARAMS
+    );
+
+    if (data instanceof Error) throw data;
+
+    expect(data.benchmark).toBe(true);
+    expect(data.setup.clients).toHaveLength(2);
+    expect(data.setup.clients[0]?.team).toBe(1);
+    expect(data.setup.clients[1]?.team).toBe(2);
+    expect(data.setup.settings.playersPerClient).toBe(2);
+    expect(data.setup.clients[0]?.items.length).toBeGreaterThan(1);
+
+    const ordinary = await resolveMatch(
+      { ...contextOf(), page: { search: '?match&map=world_1' } },
+      PARAMS
+    );
+
+    if (ordinary instanceof Error) throw ordinary;
+    expect(ordinary.benchmark).toBeUndefined();
+  });
 });

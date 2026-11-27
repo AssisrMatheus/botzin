@@ -66,7 +66,10 @@ declare global {
 }
 
 /** Mounts the canvas and the HUD and runs the engine between mount and unmount. */
-export const Game = (props: { readonly url: PageParams | undefined }) => {
+export const Game = (props: {
+  readonly benchmark?: boolean;
+  readonly url: PageParams | undefined;
+}) => {
   // The component runs once per mount, so this is the bus of this mount.
   const bus = createGameBus();
   const owner = useContext(ClassicMatchContext);
@@ -92,6 +95,17 @@ export const Game = (props: { readonly url: PageParams | undefined }) => {
     // The Astro page supplies the parsed URL; this capability handles later navigation.
     const page = createPage(window);
     const stopTracking = trackViewport(stageElement, bus);
+    // Surface a boot or device failure immediately to the benchmark menu that owns this local frame.
+    const stopBenchmarkErrors = props.benchmark
+      ? bus.subscribe(() => {
+          const { message, status } = bus.getState();
+          if (status === 'error' || status === 'unsupported')
+            window.parent.postMessage(
+              { message, type: 'benchmark-error' },
+              location.origin
+            );
+        })
+      : undefined;
     let disposed = false;
     let stopEngine: (() => void) | undefined;
     let stopLevers: (() => void) | undefined;
@@ -344,6 +358,7 @@ export const Game = (props: { readonly url: PageParams | undefined }) => {
 
     return () => {
       disposed = true;
+      stopBenchmarkErrors?.();
       stopTracking();
       stopLevers?.();
       stopEngine?.();
@@ -354,6 +369,11 @@ export const Game = (props: { readonly url: PageParams | undefined }) => {
     };
   });
 
+  /** Only a mounted, interactive match can offer shell debug controls. */
+  const showDebugControls = () =>
+    props.url !== undefined &&
+    !props.benchmark &&
+    (owner === null || (DEBUG_BUILD && props.url.debug));
   return (
     <main
       class="stage"
@@ -371,12 +391,7 @@ export const Game = (props: { readonly url: PageParams | undefined }) => {
       />
       <DeviceGamma canvas={() => canvas} />
       {/* A match the classic menu launched is an ordinary game: no Debug tab unless the page is a `?debug` session. */}
-      <Hud
-        bus={bus}
-        debugControls={
-          owner === null || (DEBUG_BUILD && props.url?.debug === true)
-        }
-      />
+      <Hud bus={bus} debugControls={showDebugControls()} />
     </main>
   );
 };

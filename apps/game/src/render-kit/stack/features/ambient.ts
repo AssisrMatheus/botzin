@@ -1310,6 +1310,7 @@ export const createAmbient = (context: AmbientContext) => {
       const mask = lightingChanged();
 
       if (mask !== 0) scheduler.runNow(mask);
+      scheduler.flushNow();
     },
     /**
      * Draws the screen-space bounce for this frame, when built: at the top level, before the pipeline renders and

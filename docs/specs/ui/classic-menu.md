@@ -92,6 +92,8 @@ The recent news panel opens with a welcome in the player's language. It shares t
 - `apps/game/src/shell/classic-menu/` binds the control trees to Rust, guest discovery, global and room chat, the match and the score table.
 - `apps/game/e2e/classic-menu.ts` exercises two localized sessions.
 - `apps/game/e2e/local-player-profile.ts` exercises saved identity, inventory and settings across tab lifetimes.
+- `apps/game/src/engine/graphics-benchmark.ts` selects and verifies the settings on both maps.
+- `apps/game/src/scenes/match/benchmark-bridge.ts` warms and measures the visible match.
 - `apps/game/src/engine/player-graphics.ts` validates and applies the production settings allowlist.
 - `apps/game/src/debug/option-bindings.ts` resolves pre-match debug choices against live scene bindings.
 
@@ -120,6 +122,12 @@ Open **More settings** in Video or Miscellaneous to switch between the original 
 The [settings table](../../modern-rendering/quality-tiers.md#the-settings) defines the control type. Slider bounds and increments come from the setting definition. Dragging or using arrow keys previews the reading and commits the setting on release. The slider component also accepts a pair of bounds when a caller defines an interval. Each current production graphics setting takes a single value.
 
 Opening the menu with `?debug` in a development or debug build additionally exposes the editable scene levers. Pre-match edits last for the tab session. The matching scene bindings apply them after creation. The production player setting allowlist excludes unrestricted camera movement, view distance, radar, targeting, visibility overrides, simulation commands, readbacks and instrumentation. Debug console access remains build-gated.
+
+## Graphics benchmark
+
+Video’s More settings view launches a local benchmark from a user gesture. Keep the browser window open and unminimized. Players can switch tabs or applications. A hidden document suspends frame sampling until visible again. While the benchmark runs, the menu consumes game input and requests the browser’s native close or reload confirmation.
+
+A full-window match frame shows the teams firing on Brave River and Swamp, with trial progress over the live game. Both maps use the current client and assets. It leaves the parent menu in possession of the player profile. The benchmark tries the reviewed Video settings on the running renderer, waits for warm-up and baking, and targets a frame budget of roughly 14.3 ms. Effect trials run at a fixed render scale with the frame cap off. The benchmark tests dynamic resolution and frame limiting after choosing effects to keep adaptive scaling from hiding their cost. Each map contributes 1,000 final frame intervals at the chosen settings. Only a completed run applies and saves its final settings together. The result lists the settings and shows each map’s frame-rate trace, average FPS, 1% low and 0.1% low. Back to menu ends the results view. An interrupted or failed run releases the input and navigation guards.
 
 ## Local player profiles
 

@@ -76,6 +76,11 @@ const parameterName = (name: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/** Names a player setting consistently in the options list and the benchmark results. */
+export function graphicsSettingLabel(id: string, fallback = parameterName(id)) {
+  return Object.hasOwn(labels, id) ? (labels[id]?.() ?? fallback) : fallback;
+}
+
 /** Lists validated player settings and, where available, the active scene's debug controls. */
 export function optionLeverGroups(tab: number): OptionGroup[] {
   const groups: OptionGroup[] = [];
@@ -92,7 +97,7 @@ export function optionLeverGroups(tab: number): OptionGroup[] {
             : setting.control === 'slider'
               ? 'number'
               : 'enum',
-        label: labels[setting.id]?.() ?? setting.label,
+        label: graphicsSettingLabel(setting.id, setting.label),
         value: playerGraphicsValue(
           setting,
           setting.id === 'bloomIntensity' &&

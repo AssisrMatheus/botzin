@@ -27,6 +27,11 @@ import { MAX_FRAME_MS } from './sim/sim-loop.ts';
 
 /** What a frame is made of. */
 export type FrameDeps = Readonly<{
+  /** Optional benchmark sampling hook (`?benchmarkScene=1`): supplies deterministic step ms and observes rendered frames. */
+  benchmark?: Readonly<{
+    readonly frameStepMs: () => number | undefined;
+    readonly onFrameRendered: () => void;
+  }>;
   camera: PerspectiveCamera;
   cells: MatchCells;
   /** The playback-only time multiplier. */
@@ -224,7 +229,9 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
       MAX_FRAME_MS
     );
     const demoSpeed = deps.demoSpeed?.();
-    const elapsed = demoSpeed === undefined ? delta : delta * demoSpeed;
+    const benchmarkStep = deps.benchmark?.frameStepMs();
+    const elapsed =
+      benchmarkStep ?? (demoSpeed === undefined ? delta : delta * demoSpeed);
     const milliseconds = (info.time[FRAME_ELAPSED_S] ?? 0) * 1000;
 
     // Advance the lens before sampling the next Move, so mouse sensitivity follows the rendered FOV.
@@ -232,14 +239,19 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
     // The animation clock (`animationSeconds`, `water-clock.ts`) written inline as two stores: a call with double arguments
     // boxes each one and its result (T-400). Only the manual clock reads the fed time, from the driver's cell: `stats()`
     // builds an object.
-    if (manualClock || demoSpeed !== undefined) {
+    if (manualClock || demoSpeed !== undefined || benchmarkStep !== undefined) {
       cells.clock.seconds = (simLoop.fedMs()?.[0] ?? 0) / 1000;
     } else {
       cells.clock.seconds = milliseconds / 1000;
     }
 
     profile?.simStart();
-    if (!manualClock && !cells.paused && demoSpeed !== 0) {
+    if (
+      !manualClock &&
+      !cells.paused &&
+      demoSpeed !== 0 &&
+      benchmarkStep !== 0
+    ) {
       // A rollback match runs on its own timer (`pump`), not on the draw rate.
       if (deps.local) {
         simLoop.time.deltaMs = elapsed;
@@ -263,6 +275,7 @@ export const createMatchFrame = (deps: FrameDeps): MatchFrame => {
 
       draw(drawn);
       profile?.renderEnd(submitStart);
+      deps.benchmark?.onFrameRendered();
     }
   };
 

@@ -397,6 +397,8 @@ The settings screen starts at Low with Shadows on and Post-processing off. A mat
 uses its existing startup preset. Subsequent matches apply the saved choices before their first frame. An explicit debug
 preset takes precedence in a debug build.
 
+Video’s [graphics benchmark](../specs/ui/classic-menu.md#graphics-benchmark) measures individual controls on two local maps and saves its verified choices to the current profile. It starts on player request.
+
 ## Choosing the first settings (deferred)
 
 Decided by the task that adds the player's settings (ADR 0050 Decision 7). The proposal stands: phones and software

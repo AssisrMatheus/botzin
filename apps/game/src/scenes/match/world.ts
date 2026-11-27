@@ -827,7 +827,9 @@ export const createMatchWorld = async (
   });
   const snowWind = snow.length > 0 ? createSnowWind() : undefined;
   // spec: docs/modern-rendering/quality-tiers.md#player-preferences
-  const playerSettings = readSavedPlayerSettings();
+  // A benchmark scene starts from a clean transient baseline and never reads or mutates saved player settings.
+  const playerSettings =
+    data.benchmark === true ? undefined : readSavedPlayerSettings();
   if (
     playerSettings !== undefined &&
     !(debugBuild && debugParams.preset !== null)

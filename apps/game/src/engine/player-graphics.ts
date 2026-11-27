@@ -8,6 +8,8 @@ import {
   valueAtLevel
 } from '@botzin/graphics-presets/settings';
 
+import type { Loop } from './loop.ts';
+
 import {
   readPlayerValue,
   writePlayerValue
@@ -91,13 +93,36 @@ function read(): Values {
 
 let saved: undefined | Values;
 let live: PlayerGraphicsTarget | undefined;
+let activeLoop: Pick<Loop, 'isRunning' | 'start' | 'stop'> | undefined;
+/** Validates and commits the finished benchmark as one renderer and profile update. */
+// spec: docs/specs/ui/classic-menu.md#graphics-benchmark
+export function applyBenchmarkGraphics(values: Readonly<Values>) {
+  const patch: Values = {};
+  for (const [id, raw] of Object.entries(values)) {
+    const value = checked(id, raw);
+    if (value === undefined) return false;
+    patch[id] = value;
+  }
+  if (live?.setMany(patch) instanceof Error) return false;
+  saved = { ...(saved ?? read()), ...patch };
+  writePlayerValue('graphics', JSON.stringify(saved), storageKey);
+  return true;
+}
+
 /** Applies saved settings when a normal match attaches and releases the scene on teardown. */
-export function attachPlayerGraphics(settings: NonNullable<typeof live>) {
+export function attachPlayerGraphics(
+  settings: NonNullable<typeof live>,
+  loop?: typeof activeLoop
+) {
   const values = (saved ??= read());
   if (Object.keys(values).length) settings.setMany(values);
   live = settings;
+  activeLoop = loop;
   return () => {
-    if (live === settings) live = undefined;
+    if (live === settings) {
+      live = undefined;
+      activeLoop = undefined;
+    }
   };
 }
 
@@ -126,4 +151,14 @@ export function setPlayerGraphics(id: string, raw: unknown) {
   saved = { ...(saved ?? read()), [id]: value };
   writePlayerValue('graphics', JSON.stringify(saved), storageKey);
   return true;
+}
+
+/** Pauses the covered match renderer so that only the visible benchmark consumes GPU frame time. */
+export function suspendPlayerRendering() {
+  const loop = activeLoop;
+  if (!loop?.isRunning()) return undefined;
+  loop.stop();
+  return () => {
+    if (activeLoop === loop) loop.start();
+  };
 }

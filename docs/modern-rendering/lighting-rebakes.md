@@ -105,7 +105,7 @@ copies are written directly.
 
 Match creation waits for the initial sky tables and cloud cube projection, then the ambient BVH and requested
 sky-visibility chunks. It applies the initial lighting changes and waits for the GPU queue before shader warm-up.
-Later lighting changes use the frame scheduler.
+Later lighting changes use the frame scheduler. Before a benchmark trial, the loading bake also finishes queued lighting work and commits its final blend. Shader warm-up and GPU completion precede the first timed frame.
 
 ## The scheduler
 

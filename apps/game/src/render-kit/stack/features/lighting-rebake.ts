@@ -436,6 +436,32 @@ export const createRebakeScheduler = ({
         state = 'debouncing';
       }
     },
+    /**
+     * Completes any pending or in-flight debounced/chunked rebake immediately with no blend and returns to `idle`.
+     * Used when awaiting initial bakes after a transient graphics settings change (benchmark trials).
+     */
+    flushNow: () => {
+      const mask = pending | activeMask;
+
+      pending = 0;
+      activeMask = 0;
+      active.length = 0;
+      state = 'idle';
+      if (mask === 0) return;
+
+      for (const slot of slots) {
+        if ((slot.inputs & mask) === 0) continue;
+        slot.entry.stage();
+        const chunks = slot.entry.chunks();
+
+        for (let index = 0; index < chunks; index += 1) {
+          slot.entry.runChunk(index);
+          counters.chunksRun += 1;
+        }
+        slot.entry.beginBlend();
+        slot.entry.blend(1);
+      }
+    },
     /** One frame: starts a debounced bake, runs chunks, or advances the blend by the frame's own time. */
     frame: () => {
       const at = now();

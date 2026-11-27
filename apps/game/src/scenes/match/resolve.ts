@@ -25,6 +25,13 @@ import {
 import { loadDemo } from './demo/recording.ts';
 import { chooseRoom } from './net/room.ts';
 import { planTransport } from './net/select-transport.ts';
+import {
+  BENCHMARK_BOTS_PER_PLAYER,
+  BENCHMARK_ITEMS,
+  BENCHMARK_SEED,
+  BENCHMARK_TURN_TIME_MS,
+  isBenchmarkScene
+} from './sim/benchmark-script.ts';
 import { DIFFICULTIES, missionTypeOf } from './sim/difficulty.ts';
 import { hotSeatSetup, isBotRoster, isRoster } from './sim/match-setup.ts';
 import { loadScenario } from './sim/scenario-load.ts';
@@ -33,6 +40,8 @@ import { loadScenario } from './sim/scenario-load.ts';
 export type MatchCapabilities = {
   /** Fetches a text file under the transition's signal (the dev scenario); rejects on a failed response. */
   readonly fetchText: (url: string, signal: AbortSignal) => Promise<string>;
+  /** The page's query string, read once at mount (used to detect explicit `?benchmarkScene=1`). */
+  readonly page?: { readonly search: string };
   /**
    * Decides the transport from the page's configuration, the relay the params name (null: the build's choice) and
    * whether the page joins a room or made it, or returns the error that makes the configuration unusable. Deciding
@@ -46,6 +55,8 @@ export type MatchCapabilities = {
 /** The match as `resolve` hands it to `planAssets` and `create`. */
 // spec: docs/specs/game/scenes/match.md#resolve
 export type MatchData = {
+  /** Explicit `?benchmarkScene=1` local benchmark match: deterministic two-team combat and parent sampling bridge. */
+  readonly benchmark?: boolean;
   /** The saved browser frames for a playback scene. */
   readonly demo?: Demo;
   readonly params: MatchParams;
@@ -552,23 +563,41 @@ export const resolveMatch = async (
     return scenario;
   }
 
+  const benchmark =
+    room.kind === 'local' &&
+    demo === undefined &&
+    params.type !== 'sandbox' &&
+    isBenchmarkScene(context.page?.search);
+
   return {
+    ...(benchmark ? { benchmark: true } : {}),
     ...(demo === undefined ? {} : { demo }),
     params,
     room,
     setup: {
       ...(params.type === 'sandbox' ? { type: 'sandbox' as const } : {}),
-      ...hotSeatSetup(
-        params.map,
-        params.setup.seed,
-        params.setup.botsPerPlayer,
-        missionTypeOf(params.setup.difficulty),
-        scenario,
-        params.setup.items,
-        params.setup.turnTimeMs,
-        params.setup.windEnabled,
-        params.setup.roster
-      )
+      ...(benchmark
+        ? hotSeatSetup(
+            params.map,
+            BENCHMARK_SEED,
+            BENCHMARK_BOTS_PER_PLAYER,
+            missionTypeOf('novice'),
+            scenario,
+            BENCHMARK_ITEMS,
+            BENCHMARK_TURN_TIME_MS,
+            true
+          )
+        : hotSeatSetup(
+            params.map,
+            params.setup.seed,
+            params.setup.botsPerPlayer,
+            missionTypeOf(params.setup.difficulty),
+            scenario,
+            params.setup.items,
+            params.setup.turnTimeMs,
+            params.setup.windEnabled,
+            params.setup.roster
+          ))
     },
     transport
   };

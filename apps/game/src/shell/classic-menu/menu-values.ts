@@ -157,13 +157,20 @@ const menuLocale = (data: MenuData) =>
   data.artRoot.endsWith('/br') ? 'br' : 'en';
 
 /** Resolves a mission's localized display name from the original language tables. */
-export const missionName = (data: MenuData, stem: string) => {
+export const missionName = (data: MenuData, stem: string) =>
+  localizedMissionName(stem, menuLocale(data));
+
+/** Reads an original mission label for a screen with its own locale context. */
+export function localizedMissionName(
+  stem: string,
+  locale: keyof LocalizedMission
+) {
   const key = stem.toLowerCase();
   const entry = Object.hasOwn(MISSION_TEXT, key)
     ? MISSION_TEXT[key]
     : undefined;
-  return entry ? entry[menuLocale(data)].name : stem;
-};
+  return entry ? entry[locale].name : stem;
+}
 
 /** Resolves a mission's localized tooltip description from the original language tables. */
 export const missionDescription = (data: MenuData, stem: string) => {

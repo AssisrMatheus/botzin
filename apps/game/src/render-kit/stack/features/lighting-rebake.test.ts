@@ -172,6 +172,17 @@ describe('rebake scheduler (lighting-rebakes.md oracle 1)', () => {
     expect(calls).toContain('static-sun-shadow:shown');
     expect(scheduler.state()).toBe('idle');
   });
+  test('flushNow completes a pending debounced rebake immediately and returns to idle', () => {
+    const { calls, scheduler } = setup({}, 4);
+
+    scheduler.event(LightingInput.Sun);
+    expect(scheduler.state()).toBe('debouncing');
+    scheduler.flushNow();
+    expect(scheduler.state()).toBe('idle');
+    expect(calls).toContain('static-sun-shadow:chunk3');
+    expect(calls).toContain('static-sun-shadow:shown');
+    expect(calls).toContain('sky-ambient:shown');
+  });
 });
 
 describe('LIGHTING_DEPENDENTS (lighting-rebakes.md oracle 2)', () => {

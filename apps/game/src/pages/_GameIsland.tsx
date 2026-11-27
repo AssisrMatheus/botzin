@@ -23,6 +23,7 @@ import { type PageParams, readPageParams } from './_page-params.ts';
 /** Preserves direct match and debug URLs; a normal visit enters the original guest menu. */
 export function GameIsland() {
   const [game, setGame] = createSignal<PageParams>();
+  const [benchmark, setBenchmark] = createSignal(false);
   const [menu, setMenu] = createSignal<{
     data: MenuData;
     navigation: MenuNavigation;
@@ -33,6 +34,16 @@ export function GameIsland() {
   let retryLoad: (() => void) | undefined;
   onSettled(() => {
     const params = readPageParams(window.location);
+    // A local profiling frame borrows the page's release without acquiring the player's seat.
+    if (
+      params.match?.room === null &&
+      window.frameElement?.localName === 'iframe' &&
+      new URLSearchParams(params.search).get('benchmarkScene') === '1'
+    ) {
+      setBenchmark(true);
+      setGame(params);
+      return;
+    }
     let alive = true;
     let retryOnNetwork = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -147,7 +158,7 @@ export function GameIsland() {
               when={error()}
               fallback={
                 <Show when={game()} fallback={<Game url={undefined} />}>
-                  {(url) => <Game url={url()} />}
+                  {(url) => <Game benchmark={benchmark()} url={url()} />}
                 </Show>
               }
             >

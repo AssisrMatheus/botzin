@@ -2,16 +2,24 @@
 import { Button } from '@botzin/ui/button';
 import { menuPart, SettingsGroups } from '@botzin/ui/menu';
 import { FitLabel } from '@botzin/ui/text';
-import { createMemo, createSignal, Show } from 'solid-js';
+import { createMemo, createSignal, flush, onCleanup, Show } from 'solid-js';
 
 import type { OptionLeverControl, optionLeverGroups } from './option-levers.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
+import {
+  type BenchmarkState,
+  GraphicsBenchmarkOverlay,
+  type GraphicsBenchmarkRunner
+} from './GraphicsBenchmark.tsx';
+import { placeMenuControls } from './layout.ts';
 import { MenuControls } from './MenuControls.tsx';
+import { runGraphicsBenchmark } from './run-graphics-benchmark.ts';
 import { SettingField } from './SettingField.tsx';
 
 type LeverValue = OptionLeverControl['value'];
+const VIDEO_TAB = 0;
 
 /** Adds the configured groups to the same Options screen used by the menu and match overlay. */
 export function ClassicOptions(props: {
@@ -19,6 +27,7 @@ export function ClassicOptions(props: {
   readonly bindings: Parameters<typeof MenuControls>[0]['bindings'];
   readonly layouts: Parameters<typeof MenuControls>[0]['layouts'];
   readonly readLevers: typeof optionLeverGroups;
+  readonly runBenchmark?: GraphicsBenchmarkRunner;
   readonly tab: number;
   readonly writeLever: (
     id: string,
@@ -28,6 +37,21 @@ export function ClassicOptions(props: {
   const [showLevers, setShowLevers] = createSignal(false);
   const [revision, setRevision] = createSignal(0);
   const [rejectedTab, setRejectedTab] = createSignal<number>();
+  const [benchmark, setBenchmark] = createSignal<BenchmarkState>({
+    phase: 'idle'
+  });
+  let benchmarkFrame: HTMLIFrameElement | undefined;
+  let benchmarkAbort: AbortController | undefined;
+  let alive = true;
+  /** Reads the mounted benchmark iframe after flushing the overlay into the DOM. */
+  const readBenchmarkFrame = () => benchmarkFrame;
+  onCleanup(() => {
+    alive = false;
+    benchmarkAbort?.abort(
+      new DOMException('Benchmark cancelled', 'AbortError')
+    );
+    benchmarkAbort = undefined;
+  });
   const groups = createMemo(() => {
     revision();
     return props
@@ -66,6 +90,63 @@ export function ClassicOptions(props: {
   const write = (id: string, value: LeverValue) => {
     void apply(id, value);
   };
+  /** Mounts the isolated benchmark frame and starts the run directly from the user's click. */
+  const startBenchmark = () => {
+    if (benchmark().phase !== 'idle') return;
+    const controller = new AbortController();
+    benchmarkAbort = controller;
+    benchmarkFrame = undefined;
+    setBenchmark({ phase: 'running', trial: 0 });
+    flush();
+    const frame = readBenchmarkFrame();
+    if (!frame) {
+      benchmarkAbort = undefined;
+      setBenchmark({
+        message: m.menu_benchmark_error_unknown(),
+        phase: 'error'
+      });
+      return;
+    }
+    const runner = props.runBenchmark ?? runGraphicsBenchmark;
+    /** Executes the benchmark and transitions to results or error when still mounted. */
+    const execute = async () => {
+      try {
+        const result = await runner(
+          frame,
+          (map, trial) => {
+            if (!alive || controller.signal.aborted) return;
+            setBenchmark({ map, phase: 'running', trial });
+          },
+          controller.signal
+        );
+        if (!alive || controller.signal.aborted) return;
+        benchmarkAbort = undefined;
+        setRevision((previous) => previous + 1);
+        setBenchmark({ phase: 'results', result });
+      } catch (error: unknown) {
+        if (!alive || controller.signal.aborted) return;
+        benchmarkAbort = undefined;
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : m.menu_benchmark_error_unknown();
+        setBenchmark({ message, phase: 'error' });
+      }
+    };
+    void execute();
+  };
+  /** Returns through the same Back action as the original Options screen. */
+  const exitBenchmark = () => {
+    benchmarkAbort?.abort(
+      new DOMException('Benchmark cancelled', 'AbortError')
+    );
+    benchmarkAbort = undefined;
+    setBenchmark({ phase: 'idle' });
+    const back = placeMenuControls(props.layouts, 'optionsMenuGui.gui').find(
+      (control) => control.fields.command === 'closeOptionsMenu();'
+    );
+    if (back) props.bindings.activate(back);
+  };
   return (
     <>
       <MenuControls
@@ -102,7 +183,25 @@ export function ClassicOptions(props: {
             />
           </Show>
         </HotkeysProvider>
+        <Show when={props.tab === VIDEO_TAB}>
+          <div class="pointer-events-auto absolute top-569 left-223 h-19 w-186">
+            <Button
+              class={menuPart({ part: 'button' })}
+              disabled={benchmark().phase !== 'idle'}
+              onClick={startBenchmark}
+            >
+              <FitLabel text={m.menu_benchmark_launch()} />
+            </Button>
+          </div>
+        </Show>
       </Show>
+      <GraphicsBenchmarkOverlay
+        state={benchmark()}
+        onFrameRef={(frame) => {
+          benchmarkFrame = frame;
+        }}
+        onBack={exitBenchmark}
+      />
     </>
   );
 }
