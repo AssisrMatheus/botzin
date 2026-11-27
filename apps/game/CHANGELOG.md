@@ -1,5 +1,23 @@
 # @botzin/game
 
+## 2026.11.27-15.35.25
+
+### Minor Changes
+
+- c3c1f40: Share a lobby link with a friend. First-time players can open it to join as a guest, and locked lobbies still ask for their password.
+
+### Patch Changes
+
+- f6a9cbf: Welcome players in English and Brazilian Portuguese with a note about the alpha, playing with friends, and the remastered graphics in Options.
+- 63b70c0: Show the original Botzin icon in the browser tab on the game and recordings pages.
+- Publish main commit `c3c1f40bcf87989611df67a1f06527b1b449a523`.
+- Updated dependencies [f6a9cbf]
+- Updated dependencies
+- Updated dependencies [c3c1f40]
+  - @botzin/i18n@2026.11.27-15.35.25
+  - @botzin/ui@2026.11.27-15.35.25
+  - @botzin/ui-behaviours@2026.11.25-0.16.1
+
 ## 2026.11.27-15.22.57
 
 ### Patch Changes
