@@ -1,7 +1,12 @@
 // The master volume is a factor of every sound's gain. The table's own master is 1, so a test with it alone cannot see a
 // dropped factor: this one stands in a master of 0.5 for the table.
 // spec: docs/specs/game/engine/audio.md#engine
-import { afterAll, describe, expect, mock, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
+
+import {
+  devicePreferences,
+  writePreferences
+} from '../../engine/device-preferences.ts';
 
 const real = { ...(await import('./data/audio-table.ts')) };
 
@@ -12,7 +17,14 @@ void mock.module('./data/audio-table.ts', () => ({
 
 const { soundOf } = await import('./audio.ts');
 
+/** The original's mix, so the device's 25% fresh start does not scale the table's gains. */
+const startingPreferences = devicePreferences();
+beforeAll(() => {
+  writePreferences({ master: 100, music: 60, sim: 100 });
+});
+
 afterAll(() => {
+  writePreferences(startingPreferences);
   void mock.module('./data/audio-table.ts', () => real);
 });
 
