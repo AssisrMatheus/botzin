@@ -193,6 +193,8 @@ export const createPreviewRenderer = async (
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    resize.disconnect();
+    window.removeEventListener('resize', sizePreview);
     lifetime.removeEventListener('abort', dispose);
     for (const [type, listener] of dragListeners)
       canvas.removeEventListener(type, listener as EventListener);
@@ -201,6 +203,29 @@ export const createPreviewRenderer = async (
     if (decodes === 0) ktx.dispose();
     void renderer.dispose();
   };
+
+  /** Matches the backing buffer to the transformed menu control in device pixels. */
+  const sizePreview = () => {
+    const bounds = canvas.getBoundingClientRect();
+    const width = Math.max(
+      1,
+      Math.round(bounds.width * window.devicePixelRatio)
+    );
+    const height = Math.max(
+      1,
+      Math.round(bounds.height * window.devicePixelRatio)
+    );
+    if (canvas.width !== width || canvas.height !== height)
+      renderer.setDrawingBufferSize(width, height, 1);
+    if (camera.aspect !== width / height) {
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    }
+  };
+
+  const resize = new ResizeObserver(sizePreview);
+  resize.observe(canvas);
+  window.addEventListener('resize', sizePreview);
 
   /** Presents the animated actor, revealing the canvas after its first successful draw. */
   const draw = (now: number) => {
@@ -276,10 +301,7 @@ export const createPreviewRenderer = async (
       prepareModel(owned);
       elapsed[0] = 0;
       pose.apply(elapsed);
-      const width = Math.max(1, canvas.clientWidth);
-      const height = Math.max(1, canvas.clientHeight);
-      renderer.setSize(width, height, false);
-      camera.aspect = width / height;
+      sizePreview();
       orbit.reset();
       orbitOffset.set(0, 0, 1);
       frame = frameModel(camera, owned, orbitOffset);
