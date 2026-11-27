@@ -2,6 +2,7 @@
 // spec: docs/specs/game/i18n.md#the-redirect-rule
 // `/`: no game here, only the way to one. `_root-redirect.ts` sends the visitor to a `/[lang]/` page in the browser;
 // the links are for a browser without JavaScript and name each language in its own words.
+import Favicon from './_Favicon.astro';
 import { m } from '../../__generated__/paraglide/messages.js';
 import { LOCALE_ROUTES } from './_locale.ts';
 import { OFFLINE_BUILD } from '../pwa/browser.ts';
@@ -20,7 +21,7 @@ const choices = LOCALE_ROUTES.map(({ locale, segment }) => ({
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="data:," />
+    <Favicon />
     {
       // spec: docs/specs/release/offline.md#installing
       OFFLINE_BUILD && (
