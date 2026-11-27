@@ -5,6 +5,8 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Volume controls](2026-11-27-volume-controls.md) covers fresh profiles and direct bar input.
+
 [Trajectory preview](2026-11-27-trajectory-preview.md) covers the player HUD in released matches.
 [In-match Options](2026-11-27-match-options-ok.md) records the OK button behavior.
 
