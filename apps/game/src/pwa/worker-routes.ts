@@ -84,7 +84,11 @@ export const routeRequest = (
       return file ? { file, kind: 'entry' } : { kind: 'network' };
     }
     const file = index.pages.get(url.pathname) ?? index.files.get(url.pathname);
-    return file === undefined ? { kind: 'network' } : { file, kind: 'page' };
+    if (file === undefined) return { kind: 'network' };
+    const datedLocale =
+      url.pathname.startsWith('/client/' + index.client + '/') &&
+      /\/(en|br)(?:\/index\.html|\/)?$/u.test(url.pathname);
+    return { file, kind: datedLocale ? 'entry' : 'page' };
   }
   const file = index.files.get(url.pathname);
   if (file === undefined || url.search !== '') return { kind: 'network' };

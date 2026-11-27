@@ -503,6 +503,8 @@ Gates: `pnpm --filter @botzin/mutate lint|typecheck|test`. The logic and its tes
 
 ### release
 
+The local release server routes browser visits to dated game pages through the public locale entry so room recovery and stable selection also work with older bookmarks.
+
 `pnpm --filter @botzin/release run version:workspaces` consumes pending Changesets, stamps affected workspaces with the UTC package version and updates their changelogs, aligns Cargo members with their adjacent package manifests, and refreshes both lockfiles. A package bump records the UTC release identifier in `release.json`. Empty notes are consumed without changing that identifier. `pnpm --filter @botzin/release run preview:workspaces` lists the affected packages. Use `pnpm --filter @botzin/release start preview-workspaces [--since <git ref>]` to list affected packages before the deployment workflow assigns its timestamp.
 
 `pnpm --filter @botzin/release start <sim|client|channel|check|serve> [options]`

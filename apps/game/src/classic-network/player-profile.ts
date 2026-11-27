@@ -65,19 +65,25 @@ export const spectatorNickname = (tab: StorageTab, fallback: string) => {
   );
 };
 
+/** Reads this player's saved room without acquiring the profile or changing tab ownership. */
+export const storedRoomAdmission = (tab: StorageTab) => {
+  const id = readPlayerKey(tab, 'localStorage', PRIMARY_SLOT_KEY);
+  const admission = id
+    ? readPlayerKey(tab, 'localStorage', 'botzin.player.v1.' + id + '.room')
+    : null;
+  const legacy = existingMembershipKey(tab);
+  return (
+    admission ?? (legacy ? readPlayerKey(tab, 'sessionStorage', legacy) : null)
+  );
+};
+
 /** Checks a copied match link before leasing the profile, so watching cannot displace another game. */
 export const hasRoundSeat = async (
   tab: StorageTab,
   round: string,
   currentLaunch?: (id: string, token: string) => Promise<unknown>
 ) => {
-  const id = readPlayerKey(tab, 'localStorage', PRIMARY_SLOT_KEY);
-  const admission = id
-    ? readPlayerKey(tab, 'localStorage', 'botzin.player.v1.' + id + '.room')
-    : null;
-  const legacy = existingMembershipKey(tab);
-  const raw =
-    admission ?? (legacy ? readPlayerKey(tab, 'sessionStorage', legacy) : null);
+  const raw = storedRoomAdmission(tab);
   try {
     const seat: unknown = JSON.parse(raw ?? 'null');
     if (

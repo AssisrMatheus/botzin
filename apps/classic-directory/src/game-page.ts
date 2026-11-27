@@ -7,6 +7,33 @@ export const gamePage = async (
   assets: { fetch(request: Request): Promise<Response> }
 ) => {
   const url = new URL(request.url);
+  // Old bookmarks may still name the immutable HTML directly. A browser navigation enters the public route.
+  const archive = /^\/client\/([^/]+)\/(en|br)(?:\/index\.html|\/)?$/u.exec(
+    url.pathname
+  );
+  const archivedVersion = archive?.[1];
+  const archivedLocale = archive?.[2];
+  if (archivedVersion && archivedLocale && RELEASE.test(archivedVersion)) {
+    if (
+      request.method === 'GET' &&
+      request.headers.get('sec-fetch-mode') === 'navigate'
+    ) {
+      url.pathname = '/' + archivedLocale;
+      url.searchParams.set('version', archivedVersion);
+      return new Response(null, {
+        headers: {
+          'Cache-Control': 'no-store',
+          Location: url.href,
+          Vary: 'Sec-Fetch-Mode'
+        },
+        status: 302
+      });
+    }
+    const asset = await assets.fetch(request);
+    const response = new Response(asset.body, asset);
+    response.headers.append('Vary', 'Sec-Fetch-Mode');
+    return response;
+  }
   const locale = /^\/(en|br)\/?$/u.exec(url.pathname)?.[1];
   if (!locale || !['GET', 'HEAD'].includes(request.method))
     return assets.fetch(request);
@@ -56,8 +83,12 @@ export const gamePage = async (
       new Request(new URL(`/client/${stable}/${locale}/migration/`, url))
     );
     if (fragment.ok) {
-      const [html, link] = await Promise.all([page.text(), fragment.text()]);
-      body = html.replace('</body>', () => link + '</body>');
+      const [html, landing] = await Promise.all([page.text(), fragment.text()]);
+      // Run the stable rule before the archived client can consume a room invitation.
+      body =
+        landing.trimStart().startsWith('<script') && html.includes('<head>')
+          ? html.replace('<head>', () => '<head>' + landing)
+          : html.replace('</body>', () => landing + '</body>');
       headers.delete('content-encoding');
       headers.delete('content-length');
     }

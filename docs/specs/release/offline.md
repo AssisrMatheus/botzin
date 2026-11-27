@@ -117,7 +117,7 @@ The worker answers same-origin `GET`s without a byte range (`worker-routes.ts`):
 | `<site root>offline.json`                               | The worker's own release manifest                                                                                       |
 | Anything else, other methods, ranges, a query on a file | The network, as without a worker                                                                                        |
 
-The site root checks the network for the latest release and falls back to its installed page offline. Public locale URLs can use the cached page when their version matches the installed client.
+The site root and dated game landing pages check the network for the latest release and fall back to their installed page offline. Public locale URLs can use the cached page when their version matches the installed client.
 
 Serving a navigation from the cache keeps a page and every file it loads in one release.
 

@@ -26,14 +26,14 @@ const index = indexRelease(manifest, '/offline.json');
 const route = (url: string, mode = 'cors', method = 'GET', ranged = false) =>
   routeRequest(index, { method, mode, ranged, url: ORIGIN + url }, ORIGIN);
 
-test('a navigation to a release page is the cached page, whatever its query', () => {
+test('public and dated game landings check the network and retain their offline fallback', () => {
   expect(route('/', 'navigate')).toMatchObject({
     file: { url: '/client/c/index.html' },
     kind: 'entry'
   });
   expect(route('/client/c/en/?match&map=world_1', 'navigate')).toMatchObject({
     file: { url: '/client/c/en/index.html' },
-    kind: 'page'
+    kind: 'entry'
   });
   expect(route('/en?version=c', 'navigate')).toMatchObject({
     file: { url: '/client/c/en/index.html' },

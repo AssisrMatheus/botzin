@@ -14,7 +14,7 @@ const assets = {
         ? Response.json({ client: latest })
         : new Response(
             path.endsWith('/migration/')
-              ? '<a>Migrate</a>'
+              ? '<script src="stable-landing.js"></script>'
               : '<body>' + path + '</body>'
           )
     );
@@ -40,13 +40,31 @@ test.each(['br', 'en'])(
       assets
     );
     expect(await pinned.text()).toBe(
-      '<body>/client/' + older + '/' + locale + '/<a>Migrate</a></body>'
+      '<body>/client/' +
+        older +
+        '/' +
+        locale +
+        '/<script src="stable-landing.js"></script></body>'
     );
     expect(pinned.headers.get('cache-control')).toBe('no-store');
     const current = await gamePage(new Request(target), assets);
-    expect(await current.text()).not.toContain('Migrate');
+    expect(await current.text()).not.toContain('stable-landing.js');
     expect(
       (await gamePage(new Request(bare + '?version=../assets'), assets)).status
     ).toBe(404);
   }
 );
+
+test('an archived locale bookmark enters the public route with its original pin and query', async () => {
+  const path = origin + '/client/2026-11-24-15.13.30/br/';
+  const navigation = await gamePage(
+    new Request(path + '?match=round', {
+      headers: { 'sec-fetch-mode': 'navigate' }
+    }),
+    assets
+  );
+  expect(navigation.headers.get('location')).toBe(
+    origin + '/br?match=round&version=2026-11-24-15.13.30'
+  );
+  expect((await gamePage(new Request(path), assets)).status).toBe(200);
+});

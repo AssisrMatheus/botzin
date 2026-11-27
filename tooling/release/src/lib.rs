@@ -633,7 +633,7 @@ fn stable_client(root: &Path) -> Option<String> {
     let version = string(&channel, "client").ok()?;
     release_id(version).then(|| version.to_owned())
 }
-/// Adds the stable client's menu link to a public page while preserving the archived file.
+/// Adds the stable client's landing script to a public page while preserving the archived file.
 #[cfg(not(target_arch = "wasm32"))]
 fn public_page(root: &Path, version: &str, locale: &str) -> Result<Vec<u8>, String> {
     let page = read_under(root, &format!("client/{version}/{locale}/index.html"))?;
@@ -647,13 +647,78 @@ fn public_page(root: &Path, version: &str, locale: &str) -> Result<Vec<u8>, Stri
         return Ok(page);
     };
     let mut html = String::from_utf8(page).map_err(|e| e.to_string())?;
-    if let Some(end) = html.rfind("</body>") {
-        html.insert_str(
-            end,
-            std::str::from_utf8(&fragment).map_err(|e| e.to_string())?,
-        );
+    let landing = std::str::from_utf8(&fragment).map_err(|e| e.to_string())?;
+    let head = html
+        .find("<head>")
+        .filter(|_| landing.trim_start().starts_with("<script"));
+    if let Some(offset) = head
+        .map(|start| start + "<head>".len())
+        .or_else(|| html.rfind("</body>"))
+    {
+        html.insert_str(offset, landing);
     }
     Ok(html.into_bytes())
+}
+/// Recognizes dated game documents whose browser navigation uses the public locale route.
+#[cfg(not(target_arch = "wasm32"))]
+fn archived_game(path: &str) -> Option<(&str, &str)> {
+    let mut parts = path
+        .strip_prefix("/client/")?
+        .trim_end_matches('/')
+        .split('/');
+    let version = parts.next()?;
+    let locale = parts.next()?;
+    (release_id(version)
+        && matches!(locale, "en" | "br")
+        && matches!(parts.next(), None | Some("index.html"))
+        && parts.next().is_none())
+    .then_some((version, locale))
+}
+/// Selects the public pin for an archived browser navigation, preserving its other query parameters.
+#[cfg(not(target_arch = "wasm32"))]
+fn archive_redirect(
+    archive: Option<(&str, &str)>,
+    method: &str,
+    request: &str,
+    query: &str,
+) -> Option<String> {
+    if let Some((version, locale)) = archive
+        && method == "GET"
+        && request.lines().any(|line| {
+            line.split_once(':').is_some_and(|(name, value)| {
+                name.eq_ignore_ascii_case("sec-fetch-mode")
+                    && value.trim().eq_ignore_ascii_case("navigate")
+            })
+        })
+    {
+        let mut target = format!("/{locale}?version={version}");
+        for pair in query
+            .split('&')
+            .filter(|pair| !pair.is_empty() && !pair.starts_with("version="))
+        {
+            target.push('&');
+            target.push_str(pair);
+        }
+        return Some(target);
+    }
+    None
+}
+/// MIME type served for each release file extension.
+#[cfg(not(target_arch = "wasm32"))]
+fn content_type(path: &str) -> &'static str {
+    match Path::new(path).extension().and_then(|s| s.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json",
+        Some("wasm") => "application/wasm",
+        Some("ogg") => "audio/ogg",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        Some("glb") => "model/gltf-binary",
+        Some("ktx2") => "image/ktx2",
+        _ => "application/octet-stream",
+    }
 }
 /// Responds to one local HTTP request: GET, or HEAD (GET's headers, no body); any other method gets 404.
 #[cfg(not(target_arch = "wasm32"))]
@@ -683,6 +748,11 @@ fn respond(root: &Path, stream: &mut std::net::TcpStream) -> Result<(), String> 
     // spec: docs/specs/release/versions.md#opening-the-game-during-a-match
     let url = url.split('#').next().unwrap_or_default();
     let (url, query) = url.split_once('?').unwrap_or((url, ""));
+    // Browser bookmarks of the immutable HTML enter the public route, where the stable landing rule runs.
+    let archive = archived_game(url);
+    if let Some(target) = archive_redirect(archive, method, request, query) {
+        return write!(stream, "HTTP/1.1 302 Found\r\nLocation: {target}\r\nVary: Sec-Fetch-Mode\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|e| e.to_string());
+    }
     let mut localized = None;
     let mut path = url.trim_start_matches('/').to_owned();
     if path.is_empty() {
@@ -721,34 +791,28 @@ fn respond(root: &Path, stream: &mut std::net::TcpStream) -> Result<(), String> 
         |_| ("404 Not Found", b"not found".to_vec()),
         |body| ("200 OK", body),
     );
-    let mime = match Path::new(&path).extension().and_then(|s| s.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js" | "mjs") => "text/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("json") => "application/json",
-        Some("wasm") => "application/wasm",
-        Some("ogg") => "audio/ogg",
-        Some("png") => "image/png",
-        Some("webp") => "image/webp",
-        Some("glb") => "model/gltf-binary",
-        Some("ktx2") => "image/ktx2",
-        _ => "application/octet-stream",
-    };
+    let mime = content_type(&path);
     let policy = if status == "200 OK" {
         cache(url)
     } else {
         "no-cache"
     };
+    let vary = if archive.is_some() {
+        "Vary: Sec-Fetch-Mode\r\n"
+    } else {
+        ""
+    };
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\n{vary}Content-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\n\r\n",
         body.len(),
         policy
     );
     // HEAD answers with GET's headers, `Content-Length` included, and no body.
-    let mut sent = body.as_slice();
-    if method == "HEAD" {
-        sent = &[];
-    }
+    let sent = if method == "HEAD" {
+        &[]
+    } else {
+        body.as_slice()
+    };
     stream
         .write_all(header.as_bytes())
         .and_then(|()| stream.write_all(sent))

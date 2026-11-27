@@ -458,3 +458,16 @@ fn run_dispatches_each_command() -> Result<(), String> {
         "<title>2026-11-17-22.6.0</title>",
     )
 }
+
+/// Old browser bookmarks enter the public route with their pin; raw assets keep their immutable response.
+#[test]
+fn archive_navigation_keeps_the_pin_and_other_query_fields() {
+    let archive = archived_game("/client/2026-11-17-22.6.0/br/index.html");
+    let navigate = "Sec-Fetch-Mode: navigate";
+    assert_eq!(
+        archive_redirect(archive, "GET", navigate, "match=one&version=old").as_deref(),
+        Some("/br?version=2026-11-17-22.6.0&match=one")
+    );
+    assert!(archive_redirect(archive, "GET", "", "").is_none());
+    assert!(archived_game("/client/2026-11-17-22.6.0/br/migration/").is_none());
+}

@@ -17,6 +17,7 @@ import { clearPendingExit } from '../scenes/match/net/pending-exit.ts';
 import { isPlayerName } from '../scenes/match/sim/match-setup.ts';
 import { checkRoomKit, matchCapabilities } from './capabilities.ts';
 import { type Departure, openDeparture, sealDeparture } from './departure.ts';
+import { type Membership, parseMembership } from './membership.ts';
 import { activePlayerProfileId, profileRoomStorage } from './player-profile.ts';
 import { legacyRoundKey, openRound, sealRound } from './round-key.ts';
 import { membershipKey } from './tab.ts';
@@ -41,20 +42,6 @@ export type RoomSnapshot = Omit<
   })[];
 };
 type AdmissionStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>;
-/** Browser-local admission and private ECDH key, scoped to this tab's directory membership. */
-type Membership = {
-  cached?: RoomSnapshot;
-  client?: string;
-  id: string;
-  launch: null | string;
-  privateKey: JsonWebKey;
-  publicKey: string;
-  returning?: string;
-  returnSealed?: string;
-  returnTick?: number;
-  token: string;
-};
-
 /** Reads a saved seat, including pre-profile admissions. A damaged entry cannot trap the next document at startup. */
 export function savedRoom(
   storage: AdmissionStorage = profileRoomStorage(),
@@ -63,25 +50,9 @@ export function savedRoom(
     : membershipKey(window)
 ): Membership | null {
   const saved = storage.getItem(key);
-  if (!saved) return null;
-  try {
-    const entry = JSON.parse(saved) as null | Partial<Membership>;
-    if (
-      entry &&
-      typeof entry.id === 'string' &&
-      typeof entry.token === 'string' &&
-      typeof entry.publicKey === 'string' &&
-      entry.privateKey?.kty === 'EC'
-    ) {
-      if (entry.cached && !Number.isInteger(entry.cached.slot))
-        entry.cached.slot = entry.cached.host ? 0 : 1;
-      return entry as Membership;
-    }
-  } catch {
-    // A partial legacy write has no usable admission.
-  }
-  storage.removeItem(key);
-  return null;
+  const member = parseMembership(saved);
+  if (saved && !member) storage.removeItem(key);
+  return member;
 }
 
 /** Fresh cryptographic bytes encoded for directory fields. */

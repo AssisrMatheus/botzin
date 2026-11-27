@@ -1,43 +1,12 @@
 ---
-import { m } from '../../../__generated__/paraglide/messages.js';
-import { SITE_ROOT } from '../../pwa/browser.ts';
 import { LOCALE_ROUTES } from '../_locale.ts';
 
 // spec: docs/specs/game/i18n.md#routes
-// The host includes this fragment from the stable release on an older public game page.
+// The host inserts the stable release's landing rule into older public documents.
 export const partial = true;
-/** Generates a migration link in each public locale. */
+/** Emits the same boot script for each public locale. */
 export const getStaticPaths = () =>
-  LOCALE_ROUTES.map(({ locale, segment }) => ({
-    params: { locale: segment },
-    props: { locale }
-  }));
+  LOCALE_ROUTES.map(({ segment }) => ({ params: { locale: segment } }));
 ---
 
-<a class="release-migration" href={SITE_ROOT + Astro.params.locale}>
-  {m.menu_migrate_latest({}, { locale: Astro.props.locale })}
-</a>
-<style is:inline>
-  .release-migration {
-    display: none;
-  }
-  /* VersionText belongs to mainMenuGui.gui and is present in archived clients. */
-  body:has([data-menu-value='VersionText']):not(
-      :has(.classic-dialog, [role='dialog'])
-    )
-    .release-migration {
-    display: block;
-    position: fixed;
-    z-index: 10;
-    inset-block-end: 1rem;
-    inset-inline-start: 1rem;
-    padding: 0.55rem 0.9rem;
-    border: 1px solid currentColor;
-    border-radius: 0.25rem;
-    color: var(--game-fg-accent, white);
-    background: var(--game-bg-surface, #2f3444);
-    font:
-      600 0.9rem system-ui,
-      sans-serif;
-  }
-</style>
+<script src="../_redirect-archived-landing.ts"></script>
