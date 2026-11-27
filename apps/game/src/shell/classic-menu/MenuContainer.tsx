@@ -51,7 +51,6 @@ import { ClassicOptions } from './ClassicOptions.tsx';
 import { menuAction } from './commands.ts';
 import { creditsScroll } from './credits.ts';
 import { actionStatusMessage, menuErrorMessage } from './feedback.ts';
-import { GlobalChat } from './GlobalChat.tsx';
 import { InventoryPane } from './InventoryPane.tsx';
 import { bindLocalAvatar } from './local-avatar.ts';
 import { ClassicMatchContext } from './match-context.ts';
@@ -378,6 +377,26 @@ export function MenuContainer(props: {
       setDialog('password');
     } else await join(id);
   };
+  let sendingGlobalChat = false;
+  const [chatFailed, setChatFailed] = createSignal(false);
+  /** A delayed chat acknowledgement leaves navigation and newly typed drafts alone. */
+  const sendGlobalChat = async () => {
+    const draft = fields().ServerLobbyChatEdit;
+    if (sendingGlobalChat || !draft?.trim()) return;
+    sendingGlobalChat = true;
+    try {
+      await session.globalSay(nick(), draft.trim());
+      if (alive) {
+        if (fields().ServerLobbyChatEdit === draft)
+          setField('ServerLobbyChatEdit', '');
+        setChatFailed(false);
+      }
+    } catch {
+      if (alive) setChatFailed(true);
+    } finally {
+      sendingGlobalChat = false;
+    }
+  };
   /** Dispatches input from named and unnamed original controls. */
   const activate = async (c: MenuControl) => {
     if (c.name === 'PlayerNick') {
@@ -390,20 +409,11 @@ export function MenuContainer(props: {
     const command = c.fields.command ?? '';
     const action = menuAction(command);
     const room = session.room();
-    const channelSend =
-      command === 'ServerLobbyChatEdit.sendMsg();' ||
-      c.name === 'ServerLobbyChatEdit';
-    if (
-      channelSend ||
-      command === 'gameLobbySendChat();' ||
-      c.name === 'GameLobbyChatEdit'
-    ) {
-      const key = channelSend ? 'ServerLobbyChatEdit' : 'GameLobbyChatEdit';
-      const text = fields()[key]?.trim();
+    if (command === 'gameLobbySendChat();' || c.name === 'GameLobbyChatEdit') {
+      const text = fields().GameLobbyChatEdit?.trim();
       if (text) {
-        if (channelSend) await session.channelSay(nick(), text);
-        else await session.say(text);
-        setField(key, '');
+        await session.say(text);
+        setField('GameLobbyChatEdit', '');
       }
       return;
     }
@@ -587,6 +597,13 @@ export function MenuContainer(props: {
   const bindings: MenuBindings = {
     /** Serializes a click against pending room requests. */
     activate(c) {
+      if (
+        c.name === 'ServerLobbyChatEdit' ||
+        c.fields.command === 'ServerLobbyChatEdit.sendMsg();'
+      ) {
+        void untrack(sendGlobalChat);
+        return;
+      }
       void request(() => untrack(() => activate(c)));
     },
     /** Checks availability for the current player and screen. */
@@ -709,21 +726,26 @@ export function MenuContainer(props: {
         );
       if (c.name === 'ServerLobbyChatList' || c.name === 'GameLobbyChatList') {
         return (
-          <ChatTranscript
-            introduction={
-              c.name === 'GameLobbyChatList'
-                ? m.Server_Welcome({ name: nick() })
-                : undefined
-            }
-            lines={
-              c.name === 'ServerLobbyChatList'
-                ? session.channelChat()
-                : (session.room()?.messages ?? [])
-            }
-            // spec: docs/specs/ui/classic-menu.md#chat-markup
-            // Room chat renders inline Markdown; the channel lobby's transcript stays plain text.
-            markup={c.name === 'GameLobbyChatList'}
-          />
+          <>
+            <Show when={c.name === 'ServerLobbyChatList' && chatFailed()}>
+              <div role="status">{m.menu_global_chat_error()}</div>
+            </Show>
+            <ChatTranscript
+              introduction={
+                c.name === 'GameLobbyChatList'
+                  ? m.Server_Welcome({ name: nick() })
+                  : undefined
+              }
+              lines={
+                c.name === 'ServerLobbyChatList'
+                  ? session.globalChat()
+                  : (session.room()?.messages ?? [])
+              }
+              // spec: docs/specs/ui/classic-menu.md#chat-markup
+              // Both global lobby chat (`ServerLobbyChatList`) and room chat (`GameLobbyChatList`) render inline Markdown.
+              markup
+            />
+          </>
         );
       }
       // spec: docs/specs/ui/classic-menu.md#credits
@@ -866,19 +888,6 @@ export function MenuContainer(props: {
             <Show when={!match()}>{renderFile(screenFile())}</Show>
             <Show when={!match() && state().screen === MenuScreen.GameLobby}>
               <RoomModeFlag mode={session.room()?.mode} />
-            </Show>
-            <Show
-              when={
-                !match() &&
-                !state().overlay &&
-                (state().screen === MenuScreen.MainMenu ||
-                  state().screen === MenuScreen.ServerList)
-              }
-            >
-              <GlobalChat
-                read={session.globalMessages}
-                send={(text) => session.globalSay(nick(), text)}
-              />
             </Show>
             {/* spec: docs/specs/release/offline.md#readiness */}
             <Show

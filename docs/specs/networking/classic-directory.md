@@ -10,9 +10,14 @@ A guest joins by listing ID, nickname and optional password. Password admission 
 
 ## Global lobby chat
 
-Global chat is available from the main menu and each channel browser. All channels share the same twenty-line
-history. Opening its panel fetches the transcript, and an open panel refreshes every 1.5 seconds while online.
-Closing the panel ends polling. The channel transcript, room transcript and in-match chat keep their own audiences.
+Global lobby chat reuses the Classic channel lobby's existing bottom blue transcript (`ServerLobbyChatList`), input
+(`ServerLobbyChatEdit`) and Send button (`ServerLobbyChatEdit.sendMsg();`), with no floating overlay over the menus.
+All four channels share the same retained twenty-line history persisted under `chat/4` in the directory shard. On login
+(menu mount), the client prefetches retained global chat history automatically in the background and refreshes it every
+1.5 seconds while in a channel browser when online. Background global chat fetches never block or alert login,
+navigation, offline solo play or replays, whether the browser is offline or the directory is unreachable while the
+browser reports online. Room chat (`GameLobbyChatList` / `GameLobbyChatEdit`) and in-match chat keep their own
+audiences.
 
 ## Match handoff and return
 

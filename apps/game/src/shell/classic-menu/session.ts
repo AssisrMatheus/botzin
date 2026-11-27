@@ -36,7 +36,7 @@ export function menuSession(
         'dev'
     }
   });
-  const [channelChat, setChannelChat] = createSignal<readonly ChatLine[]>([]);
+  const [globalChat, setGlobalChat] = createSignal<readonly ChatLine[]>([]);
   const [rooms, setRooms] = createSignal<readonly RoomListing[]>([]);
   const [room, setRoom] = createSignal<null | RoomSnapshot>(null);
   const [selected, setSelected] = createSignal<null | string>(null);
@@ -48,6 +48,11 @@ export function menuSession(
   let epoch = 0;
   let channel: null | number = null;
   let busy = false;
+  let globalBusy = false;
+  let globalRevision = 0;
+  /** Give an unreachable chat service a bounded window before retrying on a later refresh. */
+  const chatSignal = () =>
+    AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]);
   let launched: null | string = null;
 
   /** Applies an ordered directory response. Match credentials are consumed only by this page. */
@@ -58,6 +63,22 @@ export function menuSession(
     if (next?.matchUrl && launched !== next.matchUrl) {
       launched = next.matchUrl;
       onLaunch(launched);
+    }
+  };
+  // spec: docs/specs/networking/classic-directory.md#global-lobby-chat
+  /** Loads retained global lobby chat without blocking login, navigation, offline play or room discovery. */
+  const refreshGlobalChat = async () => {
+    if (globalBusy || lifetime.signal.aborted || !navigator.onLine) return;
+    globalBusy = true;
+    const current = globalRevision;
+    try {
+      const history = await client.globalMessages(chatSignal());
+      lifetime.signal.throwIfAborted();
+      if (current === globalRevision) setGlobalChat(history);
+    } catch {
+      // Outages (browser offline or unreachable directory) never block or alert the menu.
+    } finally {
+      globalBusy = false;
     }
   };
   /** Refreshes the active channel or room without letting a late reply return to an old screen. */
@@ -76,24 +97,18 @@ export function menuSession(
           accept(next);
         }
       } else if (channel !== null) {
-        const [found, chat] = await Promise.all([
-          client.list(channel),
-          client.channelMessages(channel)
-        ]);
+        if (!navigator.onLine) return;
+        const found = await client.list(channel);
         if (expected === epoch) {
           setRooms(found);
-          setChannelChat(chat);
           if (!found.some((entry) => entry.id === selected()))
             setSelected(null);
         }
       }
     } catch (error) {
       if (expected === epoch) {
-        if (
-          client.hasSeat() &&
-          (error instanceof TypeError || !navigator.onLine)
-        ) {
-          setDisconnected(true);
+        if (error instanceof TypeError || !navigator.onLine) {
+          setDisconnected(client.hasSeat());
           return;
         }
         if (
@@ -111,6 +126,7 @@ export function menuSession(
       busy = false;
     }
   };
+  void refreshGlobalChat();
   window.addEventListener('offline', () => setDisconnected(client.hasSeat()), {
     signal: lifetime.signal
   });
@@ -118,11 +134,13 @@ export function menuSession(
     'online',
     () => {
       void refresh();
+      void refreshGlobalChat();
     },
     { signal: lifetime.signal }
   );
   const timer = window.setInterval(() => {
     void refresh();
+    if (channel !== null && !client.hasSeat()) void refreshGlobalChat();
   }, 1500);
   onCleanup(() => {
     // Invalidate any directory read that is still in flight.
@@ -148,12 +166,7 @@ export function menuSession(
       setRooms([]);
       setSelected(null);
       void refresh();
-    },
-    channelChat,
-    /** Adds a line of chat to the selected channel. */
-    channelSay: async (nick: string, text: string) => {
-      if (channel !== null)
-        setChannelChat(await client.channelSay(channel, nick, text));
+      if (value !== null) void refreshGlobalChat();
     },
     /** Creates an original-style named room. */
     create: (
@@ -165,8 +178,15 @@ export function menuSession(
       mode: RoomMode = 'normal'
     ) => update(client.create(name, pass, nick, settings, profile, mode)),
     disconnected,
-    globalMessages: client.globalMessages,
-    globalSay: client.globalSay,
+    globalChat,
+    /** Adds a line of chat to the shared global lobby transcript without letting an older poll overwrite it. */
+    globalSay: async (nick: string, text: string) => {
+      ++globalRevision;
+      const lines = await client.globalSay(nick, text, chatSignal());
+      ++globalRevision;
+      if (!lifetime.signal.aborted) setGlobalChat(lines);
+      return lines;
+    },
     /** Joins the highlighted room. */
     join: (
       id: string,

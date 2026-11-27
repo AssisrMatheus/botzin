@@ -235,13 +235,18 @@ export const createClassicNetwork = ({
   };
   let member = savedRoom(storage, key);
   /** Sends only public key material and directory credentials over HTTPS. */
-  const request = async (op: string, fields: Record<string, unknown> = {}) => {
+  const request = async (
+    op: string,
+    fields: Record<string, unknown> = {},
+    signal?: AbortSignal
+  ) => {
     const res = await fetch(url, {
       body: encode({ ...fields, op, versions }),
       cache: 'no-store',
       headers: { 'content-type': 'application/msgpack' },
       method: 'POST',
-      redirect: 'error'
+      redirect: 'error',
+      ...(signal ? { signal } : {})
     });
     if (res.status >= 500) throw new TypeError('Directory unavailable');
     const data = decode(await res.arrayBuffer());
@@ -411,10 +416,11 @@ export const createClassicNetwork = ({
         })
       ),
     /** Reads the public lobby transcript shared by all four channels. */
-    globalMessages: async () => (await request('globalMessages')) as ChatLine[],
+    globalMessages: async (signal?: AbortSignal) =>
+      (await request('globalMessages', {}, signal)) as ChatLine[],
     /** Adds a public message to the shared lobby transcript. */
-    globalSay: async (nickname: string, text: string) =>
-      (await request('globalSay', { nickname, text })) as ChatLine[],
+    globalSay: async (nickname: string, text: string, signal?: AbortSignal) =>
+      (await request('globalSay', { nickname, text }, signal)) as ChatLine[],
     /** Reports whether this profile can resume a directory seat. */
     hasSeat: () => member !== null,
     /** Requests admission to a room in the list. */
