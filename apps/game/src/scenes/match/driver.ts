@@ -1025,8 +1025,14 @@ export const createMatchDriver = <Bot extends DriverBot>(
             : true);
 
       object.view.setVisible(shown);
-      // The bot's drones follow its interpolated transform, and are drawn with it (`drones.ts`).
-      object.drones?.update(entity.droneMask ?? 0, shown, transformCells);
+      // The bot's drones follow its interpolated transform, and are drawn with it and its fade (`drones.ts`,
+      // `bin:0x4a7d46`: the drone's override fade is the player's `mFadeVal`, as the body's at `bin:0x4a7ba9`).
+      object.drones?.update(
+        entity.droneMask ?? 0,
+        shown,
+        transformCells,
+        entity.opacity
+      );
 
       // Modern local lights (T-463): a visible field item submits its `PulsingLight` (stock `Item::registerLights`,
       // faded by its opacity as `mFadeVal`); nothing while the Classic lights are on.

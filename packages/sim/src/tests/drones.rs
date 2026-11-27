@@ -3,11 +3,13 @@
 //! the repair drones.
 
 use botzin_game_schema::content::{DroneEffect, DroneKind};
+use botzin_game_schema::snapshot::GameEvent;
 use botzin_game_schema::state::{DamageKind, Life};
 
 use super::harness::{Sim, config, content, setups};
 use crate::access::{bot, bot_mut, client, client_mut};
-use crate::damage::apply_damage;
+use crate::damage::{apply_damage, apply_damage_double};
+use crate::damage_model::{Armour, armour_step};
 use crate::error::SimError;
 use crate::field_items::{activate_repair_drones, repair_bots};
 use crate::setup::start_match;
@@ -234,4 +236,103 @@ fn a_positive_repair_amount_reaches_the_living_players_of_its_client() {
     bot_mut(&mut sim.state, ours).unwrap().life = Life::Dead;
     sim.act(|state, ctx| activate_repair_drones(state, ctx));
     assert_eq!(bot(&sim.state, ours).unwrap().repair_reserve, 0.0);
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// `Armor::Damage` runs `DoubleDamage` (`script:base/server/player.cs:1245-1246`) before the shield
+/// (`:1256-1266`): a doubled 10 is 20, so the shield leaves 18 (`ShieldDrone`) or 16 (`ShieldDroneG2`); a shield taken
+/// off before the doubling would leave 16 or 12.
+fn the_shield_comes_after_double_damage() {
+    let mut sim = Sim::new(&[1, 2], [5, 6]);
+    let target = first_bot(&sim, 1);
+
+    for (items, expected) in [(&["ShieldDrone"][..], 18.0), (&["ShieldDroneG2"][..], 16.0)] {
+        loadout(&mut sim, 1, items);
+        bot_mut(&mut sim.state, target).unwrap().damage = 0.0;
+        sim.act(|state, ctx| {
+            apply_damage_double(
+                state,
+                ctx,
+                0,
+                target,
+                Some(0),
+                true,
+                10.0,
+                "Test",
+                DamageKind::Direct,
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            bot(&sim.state, target).unwrap().damage,
+            expected,
+            "{items:?}"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// A shield that takes the whole hit (`%damage` clamped to 0, `script:base/server/player.cs:1258-1260`) still reaches
+/// `applyDamage`, which adds only an amount above 0 (`bin:0x4c2ec0`), so the bot keeps its health, shows no damage
+/// number (`Armor::onDamage` runs only for a change, `:1294`) and no sound or effect marks the absorbed hit: the drones
+/// have none of their own (`docs/research/match-rules.md#drone-effects-sounds-and-sequences`).
+fn a_shield_that_absorbs_the_whole_hit_changes_and_shows_nothing() {
+    let mut sim = Sim::new(&[1, 2], [5, 6]);
+    let target = first_bot(&sim, 1);
+
+    loadout(&mut sim, 1, &["ShieldDroneG2"]);
+    bot_mut(&mut sim.state, target).unwrap().damage = 20.0;
+    sim.act(|state, ctx| {
+        apply_damage(
+            state,
+            ctx,
+            0,
+            target,
+            Some(0),
+            4.0,
+            "Test",
+            DamageKind::Direct,
+        )
+        .unwrap();
+    });
+    sim.act(|state, ctx| {
+        crate::combat_feedback::flush(bot_mut(state, target).unwrap(), ctx, 600);
+    });
+
+    let found = bot(&sim.state, target).unwrap();
+
+    assert_eq!(found.damage, 20.0);
+    assert_eq!(found.life, Life::Alive);
+    assert!(found.damage_display.is_none());
+    let shown = sim.game(|event| match event {
+        GameEvent::CombatFeedback {
+            feedback, amount, ..
+        } => Some((*feedback, *amount)),
+        _ => None,
+    });
+
+    assert_eq!(shown.len(), 0, "{shown:?}");
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// A decoy takes a fixed 100 after the shield: `if (%obj.decoySource) %damage = 100` follows the shield branches
+/// (`script:base/server/player.cs:1256-1270`).
+fn a_decoy_takes_its_hundred_whatever_its_shield() {
+    let hit = |shield, decoy| {
+        armour_step(
+            10.0,
+            false,
+            Armour {
+                shield,
+                decoy,
+                ..Armour::NEUTRAL
+            },
+        )
+    };
+
+    assert_eq!(hit(4.0, true), Some(100.0));
+    assert_eq!(hit(4.0, false), Some(6.0));
 }

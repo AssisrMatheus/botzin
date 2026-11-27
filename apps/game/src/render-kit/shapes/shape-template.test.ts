@@ -11,7 +11,8 @@ import {
   MeshBasicMaterial,
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
-  PerspectiveCamera
+  PerspectiveCamera,
+  VectorKeyframeTrack
 } from 'three/webgpu';
 
 import type { SceneLighting } from '../stack/scene-lighting.ts';
@@ -21,6 +22,7 @@ import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
 import {
   drawAlways,
   loadBotModel,
+  loadDroneModel,
   loadItemModel,
   loadWeaponModel
 } from './shape-template.ts';
@@ -373,5 +375,44 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     expect(disposals).toEqual([]);
     cache.flush();
     expect(disposals.toSorted()).toEqual([0, 1, 2]);
+  });
+  // bin:0x4a89bf..0x4a8a24: a drone's thread plays `ambient`, else `active` (the second generation's shapes have only `active`).
+  test('a drone loops `ambient`, else `active`, and nothing without either', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    /** A drone source whose only sequence is `name`, moving its one mesh. */
+    const droneOf = (name: string) => () => {
+      const source = sourceOf([]);
+      const mesh = source.scene.children[0];
+      if (mesh === undefined) throw new Error('no mesh');
+      mesh.name = 'drone';
+      const clip = new AnimationClip(name, 1, [
+        new VectorKeyframeTrack('drone.position', [0, 1], [0, 0, 0, 1, 1, 1])
+      ]);
+
+      return Promise.resolve({
+        ...source,
+        /** The drone's one sequence. */
+        clip: (wanted: string) => (wanted === name ? clip : undefined)
+      });
+    };
+    /** Whether a drone made from a source with only `name` loops a thread. */
+    const loops = async (name: string) => {
+      const template = await loadDroneModel(
+        `/${name}.glb`,
+        KTX,
+        lightingOf('match'),
+        cache,
+        droneOf(name)
+      );
+      const drone = template.create();
+      const looping = drone.sampler !== undefined || drone.mixer !== undefined;
+      template.dispose();
+
+      return looping;
+    };
+
+    expect(await loops('ambient')).toBe(true);
+    expect(await loops('active')).toBe(true);
+    expect(await loops('fire')).toBe(false);
   });
 });

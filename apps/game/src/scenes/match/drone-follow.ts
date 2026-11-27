@@ -5,7 +5,8 @@
 // What the original does for one slot, every frame, with `dt` in seconds:
 //   1. target = the player's render transform times the slot's `droneOffset` (`0x4b0bd9..0x4b0c2b`, `MatrixF::mulP`);
 //   2. a slot whose position is still at the origin (every component squared at most 0.0001) takes the target and the
-//      player's orientation at once (`0x4b0c30..0x4b0c82`);
+//      player's orientation at once (`0x4b0c30..0x4b0c82`); a ghost's slot is never at the origin there, because
+//      `Player::unpackUpdate` puts it at the player's own position first (`snapTo`, `0x4ab852..0x4ab88d`);
 //   3. delta = target - position; when its length is over 0.1 the position moves by `delta * (2 * dt)` and the desired
 //      orientation faces the horizontal delta (`0x4b0c86..0x4b0d81`, delta.z set to 0); otherwise the position stays and the
 //      desired orientation is the player's (`0x4b0d9d`);
@@ -60,6 +61,25 @@ export class DroneFollow {
   yaw = 0;
   /** Torque z. */
   z = 0;
+
+  /**
+   * Puts the drone at the bot's own position, with the bot's heading, offset not applied. `Player::unpackUpdate`
+   * does this to every slot with a shape whenever the server sets the player's position without a warp (the flag
+   * read at `bin:0x4ab979` is clear, or the player is not yet properly added, `bin:0x4ab9a3..0x4ab9ac`): the first
+   * update of a new ghost, and `setTransform` / `setPosition` (`bin:0x4ab777..0x4ab88d`, `bin:0x4ab852` the slot loop:
+   * position at `+0x93c`, orientation `QuatF::set(mObjToWorld)` at `+0x948`). The follow step then eases the drone out
+   * to its offset (`step`), so a drone deploys from its bot instead of appearing at its mount.
+   * @param x the bot's Torque x
+   * @param y the bot's Torque y
+   * @param z the bot's Torque z
+   * @param yaw the bot's heading
+   */
+  snapTo(x: number, y: number, z: number, yaw: number) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.yaw = yaw;
+  }
 
   /**
    * Moves the drone one frame toward its target.

@@ -10,6 +10,7 @@ import type { ClipSampler } from '../../render-kit/animation/clip-sampler.ts';
 import type { ShapeView } from '../../render-kit/shapes/shape-view.ts';
 import type { DroneMount } from './data/drone-mounts.ts';
 
+import { createActorFade } from '../../render-kit/shapes/node-materials.ts';
 import {
   TRANSFORM_STRIDE,
   TRANSFORM_X,
@@ -106,6 +107,8 @@ type Slot = {
   readonly bit: number;
   readonly cells: Float64Array;
   drone: DroneInstance | undefined;
+  /** The drone's own opacity while the bot is fading; `undefined` at full opacity. */
+  fade: ReturnType<typeof createActorFade> | undefined;
   readonly follow: DroneFollow;
   readonly mount: DroneMount;
   readonly target: Float64Array;
@@ -131,6 +134,8 @@ export class BotDrones {
   private readonly bot = new Float64Array(TRANSFORM_STRIDE);
   private readonly deps: Pick<DroneDeps, 'place' | 'release'>;
   private readonly models: DroneModels;
+  /** Whether `bot` holds a pose yet (the first `update` has none to compare with). */
+  private placed = false;
   private readonly slots: Slot[];
 
   private visible = true;
@@ -152,6 +157,7 @@ export class BotDrones {
       bit: 1 << mount.slot,
       cells: new Float64Array(TRANSFORM_STRIDE),
       drone: undefined,
+      fade: undefined,
       follow: new DroneFollow(),
       mount,
       target: new Float64Array(3),
@@ -201,16 +207,73 @@ export class BotDrones {
   }
 
   /**
-   * Records the bot's pose for the next `advance`, and makes or frees drones to match the mask. A slot that was off starts
-   * again at the origin, so it takes its target at once when it comes back (`bin:0x4b0c30`).
+   * Records the bot's pose for the next `advance`, and makes or frees drones to match the mask. A drone made now starts at
+   * the bot's own position and eases out to its offset (`DroneFollow.snapTo`, `bin:0x4ab852..0x4ab88d`: the ghost's first
+   * update puts every slot there). The same snap follows a position set while the bot is fully faded out: the
+   * `setPosition` of the teleport guns and the `setTransform` of the decoy producer run at `mFadeVal` 0
+   * (`script:base/server/weapons/teleportgun.cs:145`, `decoyproducer.cs:279`), the engine sets the player's position without
+   * a warp (stock `Player::setTransform`, `player.cc:3004`; `HYPOTHESIS` that Botzin's keeps `NoWarpMask`), so the
+   * drone starts again from the bot instead of sweeping across the map.
    * @param mask the snapshot's `droneMask`
    * @param visible whether the bot is drawn
    * @param cells the bot's transform (`TRANSFORM_*` slots, Torque axes)
+   * @param opacity the bot's fade (`mFadeVal`, the snapshot's `opacity`)
    */
-  update(mask: number, visible: boolean, cells: Float64Array) {
-    this.bot.set(cells.subarray(0, TRANSFORM_STRIDE));
+  update(mask: number, visible: boolean, cells: Float64Array, opacity = 1) {
+    const moved =
+      this.placed &&
+      (cells[TRANSFORM_X] !== this.bot[TRANSFORM_X] ||
+        cells[TRANSFORM_Y] !== this.bot[TRANSFORM_Y] ||
+        cells[TRANSFORM_Z] !== this.bot[TRANSFORM_Z]);
+
+    // Copied cell by cell: a `subarray` view would allocate every frame for every bot with drones.
+    for (let cell = 0; cell < TRANSFORM_STRIDE; cell += 1) {
+      this.bot[cell] = cells[cell] ?? 0;
+    }
+    this.placed = true;
     this.visible = visible;
     this.sync(mask);
+
+    if (moved && opacity <= 0) {
+      this.snapDrones();
+    }
+
+    this.fadeTo(opacity);
+  }
+
+  /**
+   * Draws every drone with the bot's fade. The original sets the draw's override fade to the player's `mFadeVal`
+   * (`ds:0x906498`) before the body and again before each drone shape instance (`bin:0x4a7ba9`, `bin:0x4a7d46`), so a
+   * drone fades in and out with its bot; the bot's fade is stock `ShapeBase` fade, the cloak is not applied to drones.
+   */
+  private fadeTo(opacity: number) {
+    for (const slot of this.slots) {
+      if (slot.drone === undefined) {
+        continue;
+      }
+
+      if (opacity < 1) {
+        slot.fade ??= createActorFade();
+        slot.fade.update(slot.drone.holder, opacity);
+      } else if (slot.fade !== undefined) {
+        slot.fade.dispose();
+        slot.fade = undefined;
+      }
+    }
+  }
+
+  /** Puts every drone of the bot at the bot's own position and heading (`DroneFollow.snapTo`). */
+  private snapDrones() {
+    for (const slot of this.slots) {
+      if (slot.drone !== undefined) {
+        slot.follow.snapTo(
+          this.bot[TRANSFORM_X] ?? 0,
+          this.bot[TRANSFORM_Y] ?? 0,
+          this.bot[TRANSFORM_Z] ?? 0,
+          this.bot[TRANSFORM_YAW] ?? 0
+        );
+      }
+    }
   }
 
   /** Makes the drones of the mask's slots whose shape is loaded and frees the others. */
@@ -219,6 +282,8 @@ export class BotDrones {
       const wanted = (mask & slot.bit) !== 0;
 
       if (!wanted && slot.drone !== undefined) {
+        slot.fade?.dispose();
+        slot.fade = undefined;
         this.deps.release(slot.drone.holder);
         slot.drone = undefined;
       }
@@ -233,7 +298,13 @@ export class BotDrones {
 
         if (template !== undefined) {
           slot.drone = template.create();
-          // Hidden until `advance` has put it at its first target, so it is never drawn at the origin.
+          slot.follow.snapTo(
+            this.bot[TRANSFORM_X] ?? 0,
+            this.bot[TRANSFORM_Y] ?? 0,
+            this.bot[TRANSFORM_Z] ?? 0,
+            this.bot[TRANSFORM_YAW] ?? 0
+          );
+          // Hidden until `advance` has placed it, so it is never drawn at the origin.
           slot.drone.view.setVisible(false);
           this.deps.place(slot.drone.holder);
         }

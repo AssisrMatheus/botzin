@@ -50,6 +50,18 @@ describe('DroneFollow', () => {
     expect([follow.x, follow.y, follow.z, follow.yaw]).toEqual([5, -3, 7, 1.2]);
   });
 
+  test('snapTo puts the drone at the bot, and the next step eases it toward the offset target', () => {
+    const follow = new DroneFollow();
+
+    follow.snapTo(10, 20, 30, 0.5);
+    expect([follow.x, follow.y, follow.z, follow.yaw]).toEqual([
+      10, 20, 30, 0.5
+    ]);
+    follow.step(11, 20, 32, 0.5, 0.5);
+    // delta (1, 0, 2) times 2 * 0.5.
+    expect([follow.x, follow.y, follow.z]).toEqual([11, 20, 32]);
+  });
+
   test('a drone with every component within 0.01 of the origin still snaps', () => {
     const follow = new DroneFollow();
 

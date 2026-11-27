@@ -325,9 +325,91 @@ offset from 1 to 1.8 on each side (`base/server/player.cs:737–740,830–831,86
 
 The native client initializes a shape instance for each enabled slot and plays its `ambient` sequence, falling back
 to `active` (`bin:0x4a8930–0x4a8a24`). The animation thread advances by elapsed seconds (`bin:0x4a5a30–0x4a5a46`).
-The first update places the companion at the bot's transformed offset. Beyond 0.1 world units it moves by the
-remaining displacement times twice the frame delta and turns toward the horizontal displacement. Within that
-distance it holds its position and turns toward the bot's heading (`bin:0x4b0bd9–0x4b0dc8`).
+`enableDrone` zeroes the slot's position and flags the slot (`bin:0x4a8944–0x4a895e`), but the follow step's
+"still at the origin, take the target at once" branch (`bin:0x4b0c30–0x4b0c82`) is not what a ghost runs first: the
+ghost's first `Player::unpackUpdate` sets the player's position without a warp and puts every slot that has a shape
+at the player's own position (not its offset) with the player's orientation (`bin:0x4ab852–0x4ab88d`, see "Drone
+deployment"). From there, beyond 0.1 world units the drone moves by the remaining displacement times twice the
+frame delta and turns toward the horizontal displacement. Within that distance it holds its position and turns
+toward the bot's heading (`bin:0x4b0bd9–0x4b0dc8`). So a drone deploys from its bot to its mount over about a
+second instead of appearing at the mount.
+
+Drone fade and visibility (analysed from `work/unpacked/botzin.patch.exe`, disassembly in `work/drone-fade/dis.txt`):
+
+- The drones are drawn inside the Player's own render function (`bin:0x4a77b0`, reached through the vtable thunk `0x40a961`;
+  the stock `ShapeBase::renderObject` counterpart), after the body, in a loop over four 0x28-byte slot records at
+  `this+0x948` (`bin:0x4a7c6a–0x4a7dbe`; a slot with a null shape instance at `+0x958` is skipped, `bin:0x4a7c75`).
+- Before the body the function stores the player's field `+0x720` into the global `ds:0x906498` (`bin:0x4a7ba9`) and resets it
+  to 1.0 after (`bin:0x4a7c0c`). That is stock `TSMesh::setOverrideFade(mFadeVal)` (`shapeBase.cc:2285` in
+  `vendor/Torque-Marble-Blast-Gold`). Each drone does the same: `fld [esi+0x720]; fstp ds:0x906498` before its draw
+  (`bin:0x4a7d46–0x4a7d4e`) and `fld1; fstp ds:0x906498` after (`bin:0x4a7daa–0x4a7dac`). So **a drone is drawn with the
+  owner's `mFadeVal`**: it fades in on spawn and out on a fade-out with its bot (the field `+0x720` is the one the body
+  uses; naming it `mFadeVal` follows the stock code, `HYPOTHESIS` only for the field name).
+- The cloak is not applied to drones. The body path tests the cloak level `+0x714` and sets the cloak colour and the shape
+  instance's `+0xd4`/`+0xd8` fields (`bin:0x4a7aca–0x4a7ad9`, `0x4a7c14–0x4a7c22`); the drone loop touches neither, and the
+  drone shape instance never receives the cloak texture. `HYPOTHESIS`: what `ds:0x9bd360` (cleared at `bin:0x4a79b7`, set at
+  `bin:0x4a7c52`) does to the drone draw. No shipped bot cloaks, so the port draws drones with fade only.
+- Death: stock `ShapeBase::prepRenderImage` (`bin:0x4ca840`) returns before submitting any image when the damage state
+  `+0x6f4` is 2 (Destroyed) and the datablock's `renderWhenDestroyed` (`+0x309`, registered at `bin:0x4c0a48`) is 0
+  (`bin:0x4ca880–0x4ca8a2`; `script:base/server/player.cs:753 renderWhenDestroyed = 0`). The drones live in the image's
+  render function, so they vanish with the body at `Destroyed` and stay while it is `Disabled` (dead body still drawn);
+  there is no separate death fade for drones. The port's `shown` flag already follows this.
+- The render function also returns before the body and the drones when the player has no shape instance (`+0x65c`), when a
+  visibility byte on the stack is 0 (the control player in first person, `bin:0x4a7871–0x4a78a0`) or when the frustum test
+  `0x40dc60` fails (`bin:0x4a78ad–0x4a78cc`; the jump goes to `0x4a7dc4`, past the drone loop).
+- Thread names confirmed: the instance creator (`bin:0x4a89a8–0x4a8a24`) looks up `ambient` (`0x7274fc`), falls back to
+  `active` (`0x7274f4`), and starts the thread at time 0 only if found; both strings read back from the binary.
+
+Port: `BotDrones.update(mask, visible, cells, opacity)` gives each drone the bot's `entity.opacity` through the same
+`createActorFade` the bot body uses (`apps/game/src/scenes/match/driver.ts`), dropping it at full opacity and when a slot is
+released (`drones.test.ts`, `driver.drones.test.ts`).
+
+### Drone deployment
+
+`Player::unpackUpdate` (`bin:0x4ab1b0..0x4abc10`, `HYPOTHESIS` for the name: its bit-stream reads and the stock layout agree) starts with four flags, one per slot: set calls `enableDrone`
+(`bin:0x4ab593 call 0x406c3f`, thunk to `0x4a8930`), clear frees the slot (`bin:0x4ab54f call 0x40cf45`, thunk to `0x4a2f00`: clears the slot's flag byte and deletes its shape instance). Its position
+block then reads a warp flag (`bin:0x4ab979`). Only when that flag is set and the player is properly added
+(`bin:0x4ab9a3–0x4ab9ac`) does the warp path run, and it ends with `jmp 0x4ab892` (`bin:0x4abc0a`), skipping the slot
+loop. Every other case is stock's "set the player to the server position" branch: `delta.warpTicks = 0`,
+`setPosition(pos, rot)` (`bin:0x4ab82d call 0x40d436`, arguments `&pos` and `&rot`), then the slot loop
+(`bin:0x4ab852–0x4ab88d`): for each slot with a shape (`[slot+0x1c] != 0`, the instance at `+0x958`), position
+`+0x93c..+0x944` = `pos` and orientation `+0x948` = `QuatF::set(mObjToWorld)` (`esi+0x9c`, the matrix just set). That is
+the first update of every new ghost (initial updates set every mask bit, so the warp flag is clear) and every later
+server `setTransform`, which stock `Player::setTransform` sends with `NoWarpMask`
+(`vendor/tge14/$HWNDPARENT/engine/game/player.cc:3004`, `HYPOTHESIS` that Botzin's `Player::setTransform` keeps it; the unpack
+side is verified, the pack side is not). The scripts that set a bot's position are the teleport guns
+(`script:base/server/weapons/teleportgun.cs:145 "%obj.Player.schedule(\"500\", setPosition, %newPos)"`, `guidedteleport.cs:108`;
+`setPosition` is a Botzin `SceneObject` console method, `bin:0x5fdac0`, that copies `mObjToWorld` (`+0x9c`), replaces the
+translation and calls the virtual `setTransform` (`vtable+0x74`, `bin:0x5fb6e0`)) and the decoy producer
+(`script:base/server/weapons/decoyproducer.cs:269 "%decoy.setTransform(%decoyMat)"`, `:279 "%obj.schedule(\"500\", setTransform, %playerMat)"`).
+Each runs 500 ms after `startFade`, when the bot is at `mFadeVal` 0.
+
+Port: `DroneFollow.snapTo` and `BotDrones` (`drones.ts`): a drone made for a slot starts at the bot's position; a pose
+change of the bot while its opacity is 0 snaps every drone to the bot again (the teleport and decoy swap, the only
+position sets a match makes). The renderer has no per-entity "set without warp" flag, so the fade stands in for it
+(`HYPOTHESIS`: nothing else moves a fully faded bot; a respawned bot is a new ghost and its drones are new). Tests:
+`drones.test.ts` ("deploys from the bot position", "a position set while the bot is faded out").
+
+### Drone effects, sounds and sequences
+
+An audit of everything a drone does besides its two rules, for a port that must not miss one:
+
+| Aspect                         | What the original has                                                                                                                                                                                                                                                                                                                                                                                                               | Evidence                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Sounds                         | None. No `AudioProfile`, `serverPlay3D` or `playAudio` call in any script mentions a drone, shield or repair; no sound file is named for one (`find originals -iname "*drone*" -o -iname "*shield*" -o -iname "*repair*"` lists only the four `.dts` and four `.png`); the unpack, `enableDrone`, thread-advance, follow and render code (`bin:0x4ab1b0`, `0x4a8930`, `0x4a59d0`, `0x4b0b30`, `0x4a77b0`) calls no audio function   | `script:base/server/game.cs:241–268`, `player.cs:1256–1266`; the functions above |
+| Particles, explosions, flashes | None. No emitter, `Explosion` datablock or `setDamageFlash` is tied to a drone or to the shield: an absorbed hit reaches `applyDamage(0)`, which adds only an amount above 0 (`bin:0x4c2ec0`), so `Armor::onDamage` never runs (`script:base/server/player.cs:1294 "if (%delta > 0.0)"`)                                                                                                                                            | same                                                                             |
+| Shape sequences                | One each: the G1 shapes have only a cyclic `ambient` (5.33 s, 80 keys), the G2 shapes only a cyclic `active` (1 s, 30 keys); no triggers, no visibility sequences, no IFL (`work/converted/data/shapes/weapons/drones*/*.glb`, DTS converter extras). The binary starts `ambient`, else `active`, once at creation and only advances it (`bin:0x4a89bf–0x4a8a24`, `0x4a59d0`); no repair or shield event plays another sequence     | converted GLB `animations`                                                       |
+| Level of detail                | The drone loop selects no detail from distance: between the matrix, fade and fog set-up and the draw it only animates and renders the instance (`bin:0x4a7d54–0x4a7da8`; the body's own detail selection is outside the loop), so the drone keeps the instance's construction-time detail level (`HYPOTHESIS`: stock `TSShapeInstance` starts at detail 0), and the G1 shape's single detail of size 64 is never culled by distance | `bin:0x4a7c75–0x4a7dbe`                                                          |
+| Scale                          | The draw applies the player's `mObjScale` (`bin:0x4a7d21–0x4a7d40`); no Botzin bot is scaled                                                                                                                                                                                                                                                                                                                                        | `bin:0x4a7d21`                                                                   |
+| HUD text, score                | Repair drones show a health number only through a real health change (`Armor::onDamage`'s delayed display, ported in `combat_feedback.rs`); shield drones show none; neither touches score                                                                                                                                                                                                                                          | `script:base/server/player.cs:1294–1330`                                         |
+| Repair amount                  | `activateRepairDrones` passes the never-assigned `$Game::RepairDroneAmount`, so it repairs 0: the string occurs once in the whole binary, in the embedded script text, and in no other script, `.dso` or the OpenMASE emulator; `applyRepair` ignores an amount not above 0 (`bin:0x4c2e60`: `amount > 0`, then `reserve += amount`, then reserve capped at the damage, field `+0x6e0`)                                             | `script:base/server/game.cs:263`; `bin:0x4c2e60`                                 |
+| Timing and order               | At the end of `nextTurn`, after the turn timers are scheduled (`script:base/server/game.cs:239`); the reserve then drains at the bot's `repairRate` per tick (`ShapeBase::processTick`); health-pack repair uses the same reserve                                                                                                                                                                                                   | `field_items.rs::repair_bots`                                                    |
+| Shield                         | `x2` double damage, `x STMod`, `/ HTMod`, then `-2` (G1) or `-4` (G2) with a floor of 0, then a decoy's fixed 100; G1 wins when both are equipped                                                                                                                                                                                                                                                                                   | `script:base/server/player.cs:1245–1270`; `tests/drones.rs`                      |
+| Generation                     | A drone of another generation than the room's is dropped from the client's items when the room has a generation (`script:base/server/clientConnection.cs:116`); the drone's shape comes from the bot's datablock, not from the drone's generation                                                                                                                                                                                   | `script:base/server/player.cs:737–740`, `830–831`, `860–861`                     |
+| Item attributes                | The shop rows carry ST, HT of 0, 2 or 4 (`registerItem` arguments 6–9), but `calculateAttribs` sums only the selected bot's attributes (`script:base/server/clientConnection.cs:190–195`), so a drone adds nothing to a match                                                                                                                                                                                                       | `script:base/main.cs:665–669`                                                    |
+
+`Armor::Damage` and the decoy and double-damage rules are in "Equipping and displaying drones" above and
+`tests/drones.rs`.
 
 The end-of-turn drop table selects Booby Trap (20%), Double Damage (20%), or Health Pack (60%)
 (`base/server/game.cs:1547–1562`). A living bot can recover 25 from the health pack (`base/server/item.cs:292–311`).

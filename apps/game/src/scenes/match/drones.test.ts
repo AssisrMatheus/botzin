@@ -1,6 +1,6 @@
 // A bot's drones in the scene (`drones.ts`): which slots are drawn, when, where they float, and what is freed with them.
 import { describe, expect, test } from 'bun:test';
-import { Group } from 'three/webgpu';
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial } from 'three/webgpu';
 
 import type { DroneMount } from './data/drone-mounts.ts';
 import type { DroneInstance, DroneTemplate } from './drones.ts';
@@ -24,6 +24,9 @@ const templateOf = (made: DroneInstance[], clock: number[]): DroneTemplate => ({
   /** Fake. */
   create: () => {
     const holder = new Group();
+
+    holder.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial()));
+
     const instance: DroneInstance = {
       holder,
       mixer: undefined,
@@ -110,7 +113,7 @@ describe('BotDrones', () => {
     expect(rig.present).toBe(1);
   });
 
-  test('a drone starts hidden and floats at the bot transform times its offset on its first frame', async () => {
+  test('a drone starts hidden and deploys from the bot position toward its offset (`bin:0x4ab852`, `bin:0x4b0b30`)', async () => {
     const { finish, made, rig } = rigOf([REPAIR]);
 
     rig.update(1, true, BOT);
@@ -120,8 +123,105 @@ describe('BotDrones', () => {
 
     rig.advance(1 / 60);
     expect(made[0]?.holder.visible).toBe(true);
-    // Torque (11, 20, 32) is the scene's (11, 32, -20).
-    expect(made[0]?.holder.position.toArray()).toEqual([11, 32, -20]);
+    // The ghost's first update put the slot at the bot's own Torque (10, 20, 30); the first step moves it by
+    // delta (1, 0, 2) times 2 * dt, and the scene's axes are (x, z, -y).
+    const [x, y, z] = made[0]?.holder.position.toArray() ?? [];
+
+    expect(x).toBeCloseTo(10 + 1 / 30, 12);
+    expect(y).toBeCloseTo(30 + 2 / 30, 12);
+    expect(z).toBeCloseTo(-20, 12);
+  });
+
+  test('it settles at the offset after a second or two of frames', async () => {
+    const { finish, made, rig } = rigOf([REPAIR]);
+
+    rig.update(1, true, BOT);
+    await finish();
+    rig.update(1, true, BOT);
+
+    for (let frame = 0; frame < 600; frame += 1) {
+      rig.advance(1 / 60);
+    }
+
+    const [x, y, z] = made[0]?.holder.position.toArray() ?? [];
+
+    expect(
+      Math.hypot((x ?? 0) - 11, (y ?? 0) - 32, (z ?? 0) + 20)
+    ).toBeLessThan(0.1);
+  });
+
+  test('a position set while the bot is faded out (teleport, decoy swap) puts the drone back at the bot', async () => {
+    const { finish, made, rig } = rigOf([REPAIR]);
+
+    rig.update(1, true, BOT);
+    await finish();
+    rig.update(1, true, BOT);
+
+    for (let frame = 0; frame < 600; frame += 1) {
+      rig.advance(1 / 60);
+    }
+
+    // The bot is visible and moves: the drone follows, it is not reset.
+    rig.update(1, true, Float64Array.of(40, 20, 30, 0), 1);
+    rig.advance(1 / 60);
+    expect(made[0]?.holder.position.x).toBeLessThan(15);
+
+    // At `mFadeVal` 0 the position is set: the drone starts again at the bot, then eases out.
+    rig.update(1, false, Float64Array.of(40, 20, 30, 0), 0);
+    rig.update(1, false, Float64Array.of(90, 70, 50, 0), 0);
+    rig.advance(1 / 60);
+    expect(made[0]?.holder.position.x).toBeCloseTo(90 + 1 / 30, 12);
+    expect(made[0]?.holder.position.y).toBeCloseTo(50 + 2 / 30, 12);
+    expect(made[0]?.holder.position.z).toBeCloseTo(-70, 12);
+  });
+
+  test('a bot that does not move while faded out keeps its drone where it is', async () => {
+    const { finish, made, rig } = rigOf([REPAIR]);
+
+    rig.update(1, true, BOT);
+    await finish();
+    rig.update(1, true, BOT);
+    rig.advance(1 / 60);
+    rig.update(1, false, BOT, 0);
+    rig.advance(1 / 60);
+    expect(made[0]?.holder.position.x).toBeGreaterThan(10.05);
+  });
+
+  test('a drone fades with its bot (`mFadeVal`, `bin:0x4a7d46`) and gets its shared materials back at full opacity', async () => {
+    const { finish, made, rig } = rigOf([REPAIR]);
+    /** The drone's mesh. */
+    const mesh = () => made[0]?.holder.children[0] as Mesh;
+
+    rig.update(1, true, BOT);
+    await finish();
+    rig.update(1, true, BOT);
+
+    const shared = mesh().material as MeshBasicMaterial;
+
+    rig.update(1, true, BOT, 0.4);
+    expect(mesh().material).not.toBe(shared);
+    expect((mesh().material as MeshBasicMaterial).opacity).toBeCloseTo(0.4);
+    expect(shared.opacity).toBe(1);
+
+    rig.update(1, true, BOT, 0.8);
+    expect((mesh().material as MeshBasicMaterial).opacity).toBeCloseTo(0.8);
+
+    rig.update(1, true, BOT, 1);
+    expect(mesh().material).toBe(shared);
+  });
+
+  test('a drone switched off while fading is released and starts opaque when it comes back', async () => {
+    const { finish, made, rig } = rigOf([REPAIR]);
+
+    rig.update(1, true, BOT, 0.5);
+    await finish();
+    rig.update(1, true, BOT, 0.5);
+    rig.update(0, true, BOT, 0.5);
+    rig.update(1, true, BOT, 1);
+
+    const mesh = made[1]?.holder.children[0] as Mesh;
+
+    expect((mesh.material as MeshBasicMaterial).opacity).toBe(1);
   });
 
   test('it then lags behind a moving bot instead of riding it', async () => {
@@ -136,11 +236,11 @@ describe('BotDrones', () => {
 
     const x = made[0]?.holder.position.x ?? 0;
 
-    expect(x).toBeGreaterThan(11);
+    expect(x).toBeGreaterThan(10.3);
     expect(x).toBeLessThan(21);
   });
 
-  test('clearing a bit frees that drone only, and setting it again snaps to the target', async () => {
+  test('clearing a bit frees that drone only, and setting it again deploys from the bot', async () => {
     const { finish, made, placed, released, rig } = rigOf();
 
     rig.update(3, true, BOT);
@@ -159,7 +259,7 @@ describe('BotDrones', () => {
     rig.update(3, true, Float64Array.of(50, 50, 50, 0));
     expect(placed).toHaveLength(3);
     rig.advance(1 / 60);
-    expect(made[2]?.holder.position.x).toBe(51);
+    expect(made[2]?.holder.position.x).toBeCloseTo(50 + 1 / 30, 12);
   });
 
   test('the drone is drawn when the bot is and hidden with it', async () => {

@@ -3,7 +3,7 @@ import type { EntityView, RenderSnapshot } from '@botzin/snapshot/types';
 // The drones in the match driver (`driver.ts`, `drones.ts`): a bot with a `droneMask` gets a holder of its own in the scene
 // per enabled slot that follows its interpolated transform each `step`, and everything leaves with the bot or the match.
 import { describe, expect, test } from 'bun:test';
-import { Group, Mesh } from 'three/webgpu';
+import { Group, Mesh, MeshBasicMaterial } from 'three/webgpu';
 
 import type { DroneTemplate } from './drones.ts';
 
@@ -27,7 +27,8 @@ const MOUNTS = [
 const botOf = (
   id: number,
   droneMask: number | undefined,
-  life: EntityView['life'] = 'alive'
+  life: EntityView['life'] = 'alive',
+  opacity = 1
 ): EntityView => ({
   bodyBlend: 1,
   bodyPosition: 0,
@@ -45,7 +46,7 @@ const botOf = (
   maxHealth: 100,
   mountedWeapon: null,
   name: 'Bot',
-  opacity: 1,
+  opacity,
   prev: { pitch: 0, position: [10, 20, 30], yaw: 0 },
   team: 1
 });
@@ -128,7 +129,7 @@ const setup = (withLoader = true) => {
                     create: () => {
                       const holder = new Group();
 
-                      holder.add(new Mesh());
+                      holder.add(new Mesh(undefined, new MeshBasicMaterial()));
 
                       return {
                         holder,
@@ -228,11 +229,15 @@ describe('drones in the driver', () => {
     const drones = droneHolders(scene, driver);
 
     expect(drones).toHaveLength(2);
-    // Torque (11, 20, 32) and (9, 20, 32) are the scene's (x, z, -y).
-    expect(drones.map((holder) => holder.position.toArray())).toEqual([
-      [11, 32, -20],
-      [9, 32, -20]
-    ]);
+    // Each slot starts at the bot's own Torque (10, 20, 30) (`bin:0x4ab852`) and has eased by delta times 2 * dt
+    // toward (11, 20, 32) and (9, 20, 32); the scene's axes are (x, z, -y).
+    const [first, second] = drones.map((holder) => holder.position.toArray());
+
+    expect(first?.[0]).toBeCloseTo(10 + 1 / 30, 9);
+    expect(first?.[1]).toBeCloseTo(30 + 2 / 30, 9);
+    expect(first?.[2]).toBeCloseTo(-20, 9);
+    expect(second?.[0]).toBeCloseTo(10 - 1 / 30, 9);
+    expect(second?.[1]).toBeCloseTo(30 + 2 / 30, 9);
   });
 
   test('a drone is lit and fogged as the bot is, and plays its thread on the step clock', async () => {
@@ -308,5 +313,26 @@ describe('drones in the driver', () => {
     driver.place(snapshotOf(4, [botOf(1, 1, 'dead')]));
     driver.step();
     expect(droneHolders(scene, driver)[0]?.visible).toBe(true);
+  });
+
+  test('a drone fades with its bot, and a bot that has faded out hides it (`mFadeVal`, `bin:0x4a7d46`)', async () => {
+    const { driver, load, scene } = setup();
+
+    driver.place(snapshotOf(1, [botOf(1, 1)]));
+    await load();
+    driver.place(snapshotOf(2, [botOf(1, 1, 'alive', 0.25)]));
+    driver.step();
+
+    const holder = droneHolders(scene, driver)[0];
+    /** The drone mesh's opacity. */
+    const opacityOf = () =>
+      ((holder?.children[0] as Mesh).material as MeshBasicMaterial).opacity;
+
+    expect(opacityOf()).toBeCloseTo(0.25);
+    driver.place(snapshotOf(3, [botOf(1, 1, 'alive', 1)]));
+    expect(opacityOf()).toBe(1);
+    driver.place(snapshotOf(4, [botOf(1, 1, 'alive', 0)]));
+    driver.step();
+    expect(holder?.visible).toBe(false);
   });
 });
