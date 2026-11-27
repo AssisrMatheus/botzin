@@ -4,7 +4,7 @@
 //! the previous and the latest tick's poses so the renderer can draw `lerp(prev, curr, alpha)`, the turn HUD
 //! (`HudView`), and the events the ticks produced since the last snapshot.
 
-use botzin_game_schema::content::ContentPack;
+use botzin_game_schema::content::{ContentPack, DroneKind};
 use botzin_game_schema::snapshot::{
     CameraView, ClientScoreView, EntityKind, EntityView, EventView, GameEvent, HudView, Pose,
     RenderSnapshot,
@@ -110,6 +110,20 @@ fn sequence_index(content: &ContentPack, bot: &BotState, sequence: Option<u16>) 
     })
 }
 
+/// The drones a bot shows, one bit per slot (bit 0 repair, bit 1 shield): `addPlayer` and `createDecoy` enable each
+/// companion the owner's loadout holds, independently (`script:base/server/game.cs:569-579`, `692-702`).
+fn drone_mask(content: &ContentPack, items: &[String]) -> u8 {
+    items
+        .iter()
+        .filter_map(|id| content.drones.get(id))
+        .fold(0, |mask, drone| {
+            mask | match drone.effect.kind() {
+                DroneKind::Repair => 1,
+                DroneKind::Shield => 2,
+            }
+        })
+}
+
 /// The entities of the latest state, each with its previous pose.
 fn entities(view: &View<'_>) -> Vec<EntityView> {
     let now_ms = view.curr.tick.saturating_mul(view.content.ruleset.tick_ms);
@@ -120,7 +134,8 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             continue;
         }
         let before = bot(view.prev, current.id).unwrap_or(current);
-        let team = client(view.curr, current.client_id).map(|owner| owner.team);
+        let owner = client(view.curr, current.client_id);
+        let drone_mask = owner.map_or(0, |owner| drone_mask(view.content, &owner.items));
         let (remaining, max) = health(view.content, current);
         let body = crate::action::body_view(&current.action_playback);
 
@@ -133,7 +148,8 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             corrected: false,
             life: current.life,
             opacity: opacity(view.content, current, now_ms),
-            team,
+            drone_mask,
+            team: owner.map(|owner| owner.team),
             mounted_weapon: current.mounted_weapon.clone(),
             image_state: current.mounted_weapon.as_ref().map(|_| current.image.state),
             health: remaining,
@@ -161,6 +177,7 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             corrected: false,
             life: Life::Alive,
             opacity: 1.0,
+            drone_mask: 0,
             team: None,
             mounted_weapon: None,
             image_state: None,
@@ -196,6 +213,7 @@ fn entities(view: &View<'_>) -> Vec<EntityView> {
             corrected: false,
             life: Life::Alive,
             opacity: crate::field_items::item_opacity(current, now_ms),
+            drone_mask: 0,
             team: None,
             mounted_weapon: None,
             image_state: None,
@@ -237,6 +255,7 @@ fn append_walls(view: &View<'_>, out: &mut Vec<EntityView>) {
             corrected: false,
             life: Life::Alive,
             opacity: 1.0,
+            drone_mask: 0,
             team: None,
             mounted_weapon: None,
             image_state: None,

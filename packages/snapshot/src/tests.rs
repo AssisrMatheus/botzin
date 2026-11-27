@@ -103,6 +103,7 @@ fn layout_is_pinned() {
         100.0,
         "maxHealth"
     );
+    assert_eq!(bot[74], 3, "repair and shield drone slots");
     // v5: the bot's body action thread: sequence 2, position 0.25, time scale 1, blend 0.5.
     assert_eq!(u16::from_le_bytes([bot[72], bot[73]]), 2, "bodySequence");
     assert_eq!(f32::from_le_bytes(bot[76..80].try_into().unwrap()), 0.25);

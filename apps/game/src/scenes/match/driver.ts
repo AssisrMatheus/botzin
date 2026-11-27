@@ -22,7 +22,9 @@ import type { ShapeHeader } from '../../render-kit/shapes/static-detail.ts';
 import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
 import type { DevPose } from '../../renderer/dev-pose.ts';
 import type { createBotAnimator } from './animation-driver.ts';
+import type { DroneMount } from './data/drone-mounts.ts';
 import type { InFlightPeaks } from './data/in-flight-data.ts';
+import type { DroneTemplate } from './drones.ts';
 import type { PlateInput } from './hud/nameplate.ts';
 import type { ShapeBounds } from './world/projected-shadow.ts';
 
@@ -53,6 +55,7 @@ import {
   projectileShapeOf,
   weaponImageOf
 } from './data/image-animation-table.ts';
+import { BotDrones, createDroneModels } from './drones.ts';
 import { plateFields, plateFieldsInto } from './hud/nameplate-rules.ts';
 
 /** The field items' light (`emissive-decisions.json`, the three `item-light` rows agree), read once (T-463). */
@@ -125,6 +128,8 @@ export type MatchDriverDeps<Bot extends DriverBot> = Readonly<{
   deployedShapes?: ReadonlyMap<string, string>;
   /** A development build: the plate-name override applies. */
   dev: boolean;
+  /** A bot definition's drone mounts (`content.bots[<Bot>].droneMounts`); absent or empty draws no drones. */
+  droneMounts?: (defId: string) => readonly DroneMount[];
   /** SingleCannon's effects: the projectile shape, or `undefined` without them. */
   effects: undefined | { acquireProjectile(): ProjectileShape | undefined };
   /** The weapon whose projectile the effects draw (`EFFECT_WEAPON`). */
@@ -195,6 +200,8 @@ export type ShadowSlot = { release(): void };
 
 /** The shapes the driver loads: the field item, each projectile and each weapon, from the url it asks for. */
 export type ShapeLoaders = {
+  /** A drone's shape (`weapons/drones[_g2]/<name>.ktx2.glb`); without it no bot draws drones. */
+  drone?(url: string): Promise<DroneTemplate>;
   item(url: string): Promise<ItemModel>;
   projectile?(url: string): Promise<ProjectileModel>;
   weapon(url: string): Promise<WeaponModel>;
@@ -218,6 +225,8 @@ type ProjectileView = PooledView & { ball: Mesh | undefined };
 export class EntityObject {
   /** A bot's animator. */
   animator: EntityAnimator | undefined;
+  /** A bot's drones, its enabled slots following it (`drones.ts`); `undefined` for a bot with no mounts. */
+  drones: BotDrones | undefined = undefined;
   /** Per-instance materials during a scripted player fade. */
   fade: ReturnType<typeof createActorFade> | undefined;
   /** A pooled view's handle in `pool` (a projectile or an item), given back when the entity is dropped. */
@@ -277,6 +286,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     bots,
     debugLabels,
     dev,
+    droneMounts,
     effects,
     effectWeapon,
     labels,
@@ -495,6 +505,22 @@ export const createMatchDriver = <Bot extends DriverBot>(
     holder.removeFromParent();
   };
 
+  /** The drone shapes, loaded on first use; none without a drone loader. */
+  const droneModels =
+    loaders.drone === undefined
+      ? undefined
+      : createDroneModels(
+          (url) =>
+            loaders.drone?.(url) ?? Promise.reject(new Error('no drone loader'))
+        );
+
+  /** Puts a drone's holder in the match as a bot's is: in the scene, lit, and fogged by its own origin. */
+  const placeDrone = (holder: Group) => {
+    markFogOrigin(holder);
+    scene.add(holder);
+    lighting.register(holder, { cast: true, receive: true });
+  };
+
   /** Returns a projectile's or item's view to its pool (a bot's holder comes from the bot model and has none). */
   const givePooledViewBack = ({ handle, pool }: EntityObject) => {
     if (handle !== undefined) {
@@ -657,10 +683,21 @@ export const createMatchDriver = <Bot extends DriverBot>(
       );
     }
 
-    return new EntityObject(holder, bot.view, {
+    const object = new EntityObject(holder, bot.view, {
       animator: bots.animate(bot, entity.defId),
       shadow
     });
+    const mounts =
+      droneModels === undefined ? [] : (droneMounts?.(entity.defId) ?? []);
+
+    if (droneModels !== undefined && mounts.length > 0) {
+      object.drones = new BotDrones(mounts, droneModels, {
+        place: placeDrone,
+        release: releaseHolder
+      });
+    }
+
+    return object;
   };
 
   /** Starts the load of a projectile shape: the answer lands in `projectileModels` (a failed load leaves `null`). */
@@ -886,6 +923,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
       object.shadow?.release();
       object.fade?.dispose();
       object.shape?.release();
+      object.drones?.dispose();
       releaseHolder(object.holder);
       givePooledViewBack(object);
       labels.remove(`bot-${String(id)}`);
@@ -977,15 +1015,18 @@ export const createMatchDriver = <Bot extends DriverBot>(
 
       // A field item is drawn once its fade-in has begun (`startFade`, T-145); the fade itself is not drawn.
       // A bot is drawn until `Destroyed` (`renderWhenDestroyed = 0`, `player.cs:753`); a dead one keeps its body action.
-      object.view.setVisible(
+      const shown =
         (entity.life === 'alive' ||
           (entity.kind === 'bot' && entity.life === 'dead')) &&
-          (entity.kind === 'bot'
-            ? botsVisible && entity.opacity > 0
-            : entity.kind === 'item'
-              ? entity.opacity > 0
-              : true)
-      );
+        (entity.kind === 'bot'
+          ? botsVisible && entity.opacity > 0
+          : entity.kind === 'item'
+            ? entity.opacity > 0
+            : true);
+
+      object.view.setVisible(shown);
+      // The bot's drones follow its interpolated transform, and are drawn with it (`drones.ts`).
+      object.drones?.update(entity.droneMask ?? 0, shown, transformCells);
 
       // Modern local lights (T-463): a visible field item submits its `PulsingLight` (stock `Item::registerLights`,
       // faded by its opacity as `mFadeVal`); nothing while the Classic lights are on.
@@ -1068,12 +1109,14 @@ export const createMatchDriver = <Bot extends DriverBot>(
   /** Advances one entity's animator, projectile clips and mixer by the step cell's seconds. */
   const stepEntity = ({
     animator,
+    drones,
     itemSampler,
     itemTime,
     mixer,
     projectileInstance
   }: EntityObject) => {
     animator?.updateFrom(stepTime);
+    drones?.advance(stepTime.seconds);
     projectileInstance?.advance(stepTime.seconds);
     mixer?.update(stepTime.seconds);
     if (itemSampler !== undefined && itemTime !== undefined) {
@@ -1088,6 +1131,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
       object.shadow?.release();
       object.fade?.dispose();
       object.shape?.release();
+      object.drones?.dispose();
       releaseHolder(object.holder);
       givePooledViewBack(object);
     }
@@ -1122,6 +1166,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
   const dispose = () => {
     clear();
     disposed = true;
+    droneModels?.dispose();
     projectilePool.dispose();
     shapePool.dispose();
     itemPool.dispose();

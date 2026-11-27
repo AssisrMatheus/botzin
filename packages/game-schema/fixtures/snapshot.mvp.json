@@ -19,6 +19,7 @@
         "yaw": 2.27,
         "pitch": 0.6
       },
+      "droneMask": 3,
       "corrected": false,
       "life": "alive",
       "opacity": 1,
@@ -47,6 +48,7 @@
         "yaw": -0.9,
         "pitch": 0.4
       },
+      "droneMask": 0,
       "corrected": false,
       "life": "alive",
       "opacity": 1,
@@ -75,6 +77,7 @@
         "yaw": -2.43,
         "pitch": 0.32
       },
+      "droneMask": 0,
       "corrected": true,
       "life": "alive",
       "opacity": 1,

@@ -41,7 +41,8 @@
 //! |     64 | `u32`     | **v4** `nameOffset`: byte offset of the entity's name inside the name pool |
 //! |     68 | `u32`     | **v4** `nameLength`: its length in bytes (0: no name, a projectile) |
 //! |     72 | `u16`     | **v5** `bodySequence`: the shape sequence of the bot's action thread, [`NO_SEQUENCE`] for none |
-//! |     74 | `u16`     | reserved, 0 |
+//! |     74 | `u8`      | drone mask (bit 0 repair, bit 1 shield); older frames write 0 |
+//! |     75 | `u8`      | reserved, 0 |
 //! |     76 | `f32`     | **v5** `bodyPosition`: the thread's position, 0 to 1 |
 //! |     80 | `f32`     | **v5** `bodyTimeScale`: the thread's signed time scale |
 //! |     84 | `f32`     | **v5** `bodyBlend`: transition progress, 1 when none runs |

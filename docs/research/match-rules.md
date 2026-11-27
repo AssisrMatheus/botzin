@@ -311,6 +311,29 @@ and the clone takes a fixed 100 damage (`script:base/server/player.cs:1270 "%dam
 `useCataclism` is `"0"` in the only two places that set it (`script:base/missionList.cs:41 "useCataclism = \"0\";"`), and
 `updateCataclism` returns at once for 0 (`script:base/server/game.cs:282 "if ($Game::Mission.useCataclism == 0.0)"`).
 
+### Equipping and displaying drones
+
+The shop registers four zero-payload drones. G1 repair and shield cost 48,000 credits each (IDs 15 and 16).
+G2 repair and shield cost 96,000 each (IDs 40 and 41). The port's free shop grants them through the same Drones tab.
+In the original lobby, selecting an owned item toggles its enabled flag until the player readies. By default the bot
+and item generations must match. Both kinds can be enabled together and neither consumes a weapon slot
+(`base/main.cs:665–669`, `base/server/gamelobby.cs:224–247,270–301`).
+
+Each new bot and decoy enables slot 0 for repair and slot 1 for shield (`base/server/game.cs:569–579,692–702`).
+The bot datablock supplies the shape and offset. G2 overrides the shape paths, and BotG202 widens the horizontal
+offset from 1 to 1.8 on each side (`base/server/player.cs:737–740,830–831,860–861`).
+
+The native client initializes a shape instance for each enabled slot and plays its `ambient` sequence, falling back
+to `active` (`bin:0x4a8930–0x4a8a24`). The animation thread advances by elapsed seconds (`bin:0x4a5a30–0x4a5a46`).
+The first update places the companion at the bot's transformed offset. Beyond 0.1 world units it moves by the
+remaining displacement times twice the frame delta and turns toward the horizontal displacement. Within that
+distance it holds its position and turns toward the bot's heading (`bin:0x4b0bd9–0x4b0dc8`).
+
+The end-of-turn drop table selects Booby Trap (20%), Double Damage (20%), or Health Pack (60%)
+(`base/server/game.cs:1547–1562`). A living bot can recover 25 from the health pack (`base/server/item.cs:292–311`).
+Drone ownership comes from the loadout. Shield reduction also applies to double-damage hits, after the attack and
+health modifiers (`base/server/player.cs:1245–1266`).
+
 ### Hash
 
 `GOLDEN_HASH_10000` changed from `0x9458_8ea4_9e97_6bc6` to `0x9fda_a816_110a_a2fe`. Reasons: `MatchState.items`, `RngState.items` and

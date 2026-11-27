@@ -49,7 +49,7 @@ const flatTerrain = () => {
 };
 
 /** Two sessions of the same setup in one module: the simulation is deterministic, so they stay equal. */
-const twins = async () => {
+const twins = async (setup = SETUP) => {
   const module = await loadSimWasm(await Bun.file(WASM).arrayBuffer());
 
   if (module instanceof Error) {
@@ -60,7 +60,7 @@ const twins = async () => {
   const open = () => {
     const session = module.createSession({
       content: CONTENT,
-      setup: JSON.stringify(SETUP),
+      setup: JSON.stringify(setup),
       terrain: flatTerrain()
     });
 
@@ -87,6 +87,37 @@ const ok = (value: Error | RenderSnapshot) => {
 const released = () => false;
 
 describe('the frame reader (T-165)', () => {
+  test('each bot displays its owner’s enabled drone slots in the WASM frame', async () => {
+    const setup = {
+      ...SETUP,
+      clients: SETUP.clients.map((client) => ({
+        ...client,
+        items:
+          client.team === 1
+            ? ['SingleCannon', 'RepairDrone', 'ShieldDrone']
+            : ['ShieldDrone']
+      }))
+    };
+    const [reference, framed] = await twins(setup);
+    const keys = contentKeys(content);
+    try {
+      const frame = ok(framed.frame(0, createFrameReader(keys).read));
+      const bytes = reference.snapshot(0);
+      if (bytes instanceof Error) throw bytes;
+      expect(frame.entities).toEqual(
+        ok(createSnapshotReader(keys).read(bytes)).entities
+      );
+      const bots = frame.entities.filter((entity) => entity.kind === 'bot');
+      expect(bots.some((bot) => bot.team === 1)).toBe(true);
+      expect(bots.some((bot) => bot.team === 2)).toBe(true);
+      for (const bot of bots)
+        expect(bot.droneMask).toBe(bot.team === 1 ? 3 : 2);
+    } finally {
+      reference.free();
+      framed.free();
+    }
+  });
+
   test('reads the same snapshot as the v5 reader, tick by tick, through turns, shots and explosions', async () => {
     const [reference, framed] = await twins();
     const keys = contentKeys(content);

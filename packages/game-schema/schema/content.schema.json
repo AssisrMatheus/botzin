@@ -422,6 +422,13 @@
           "description": "Optional `PlayerData` debris shape path (`base/server/player.cs`).",
           "type": ["string", "null"]
         },
+        "droneMounts": {
+          "description": "Where each drone slot floats: the effective `droneShapeName[slot]` and `droneOffset[slot]` of the bot's\n`PlayerData` after inheritance (`script:base/server/player.cs:737-740`, `830-831`, `860-861`). Absent in older\npacks.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DroneMount"
+          }
+        },
         "explosion": {
           "description": "Effective `PlayerData` explosion datablock, absent in older packs.",
           "type": ["string", "null"]
@@ -592,6 +599,35 @@
           "required": ["kind", "reduction"]
         }
       ]
+    },
+    "DroneMount": {
+      "description": "One drone slot of a bot: the shape the engine floats beside the bot and where.\n\nThe spawn and decoy scripts enable slot 0 for repair and slot 1 for shield (game.cs:569–579, 692–702).",
+      "type": "object",
+      "properties": {
+        "offset": {
+          "description": "`droneOffset[slot]`: position relative to the bot, in the original's axes.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "shape": {
+          "description": "The original shape path as the script writes it (`~/data/shapes/weapons/drones/repairdrone.dts`).",
+          "type": "string"
+        },
+        "slot": {
+          "description": "The index of `droneShapeName[slot]` and `droneOffset[slot]`.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["slot", "shape", "offset"]
     },
     "Engineering": {
       "description": "Original engineering callback families (base/server/weapons).",

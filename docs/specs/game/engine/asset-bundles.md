@@ -102,6 +102,11 @@ one bundle itself, the match's bundles are T-402's; [apps public assets folder](
   build check that an index points at what it claims.
 - `roles` name files by what they are for, so scene code asks for "the sky textures of this map", never for a path it
   built itself.
+- A bot bundle (`bots/<slug>`) names its drone shapes by slot: role `drone_<n>` holds the one file of the bot's effective
+  `droneShapeName["n"]` (slot 0 the repair drone, slot 1 the shield drone, `script:base/server/player.cs:737-740`,
+  `830-831`), and `bots.<id>.droneMounts[n]` in the content pack carries that slot's `droneOffset["n"]` (`1 0 2` and
+  `-1 0 2`, `1.8 0 2` and `-1.8 0 2` for `BotG202Shape`, which overrides what `DefaultShape` gives). `asset-pack` fails
+  a bundle whose slot has no or several files.
 
 ## Addressing
 

@@ -342,7 +342,8 @@ export const loadItemModel = async (
   ktx: KTX2Loader,
   lighting: SceneLighting,
   cache: GpuContentCache,
-  load: ShapeLoad = loadShapeSource
+  load: ShapeLoad = loadShapeSource,
+  threads: readonly string[] = ['ambient']
 ) => {
   const shape = await leaseShape(cache, url, ktx, lighting, load);
 
@@ -351,7 +352,10 @@ export const loadItemModel = async (
     const holder = new Group();
     const pivot = new Group();
     const model = clone(shape.scene);
-    const ambient = shape.clip('ambient');
+    const ambient = threads.reduce<AnimationClip | undefined>(
+      (found, name) => found ?? shape.clip(name),
+      undefined
+    );
 
     drawAlways(model);
     pivot.rotation.y = Math.PI;
@@ -391,10 +395,26 @@ export const loadItemModel = async (
   return { create, dispose: shape.dispose, meshCount: shape.meshCount };
 };
 
+/**
+ * Loads a bot's drone shape (`weapons/drones[_g2]/<repair|shield>drone.ktx2.glb`): a template cloned per drone, stood as a
+ * field item is (the same half turn from the converter's axes to the scene's). The first generation's shapes loop their
+ * `ambient` sequence and the second's their `active` one (`bin:0x4a89bf..0x4a8a24` tries `ambient`, then `active`).
+ */
+export const loadDroneModel = (
+  url: string,
+  ktx: KTX2Loader,
+  lighting: SceneLighting,
+  cache: GpuContentCache,
+  load: ShapeLoad = loadShapeSource
+) => loadItemModel(url, ktx, lighting, cache, load, ['ambient', 'active']);
+
 /** A bot made by {@link loadBotModel}. */
 export type BotInstance = ReturnType<
   Awaited<ReturnType<typeof loadBotModel>>['create']
 >;
+
+/** A drone made by {@link loadDroneModel}. */
+export type DroneModel = Awaited<ReturnType<typeof loadDroneModel>>;
 
 /** A weapon shape loaded by {@link loadWeaponModel}. */
 export type WeaponModel = Awaited<ReturnType<typeof loadWeaponModel>>;

@@ -42,6 +42,8 @@ export type EntityView = {
   readonly corrected: boolean;
   readonly curr: Pose;
   readonly defId: string;
+  /** Enabled companion shapes, bit 0 repair and bit 1 shield. Older snapshots omit the mask. */
+  readonly droneMask?: number;
   /** Schema v3: a bot's remaining health (`maxDamage - damage`); 0 for a projectile. */
   readonly health: number;
   readonly id: number;

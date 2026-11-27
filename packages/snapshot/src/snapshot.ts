@@ -336,6 +336,7 @@ export const readSnapshot = (
       corrected: (view.getUint8(at + 6) & FLAG_CORRECTED) !== 0,
       curr: pose(at + 36),
       defId,
+      droneMask: view.getUint8(at + 74),
       health: view.getFloat32(at + 56, true),
       id: view.getUint32(at, true),
       imageState,

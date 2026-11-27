@@ -278,6 +278,14 @@
           "description": "Content key: a bot key for bots, a weapon key for projectiles, a field-item key for items.",
           "type": "string"
         },
+        "droneMask": {
+          "description": "Enabled companion shapes, bit 0 repair and bit 1 shield (game.cs:569–579, 692–702).",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
         "health": {
           "description": "Schema v3: the bot's remaining health, `maxDamage - damage` clamped to `0..=maxHealth` (the original's\n`getDamageLevel` counts damage up to `maxDamage`); `0` for projectiles.",
           "type": "number",

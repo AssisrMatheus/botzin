@@ -340,8 +340,27 @@ pub struct BotDef {
     pub debris_shape: Option<String>,
     /// Shape directory of the bot's model.
     pub shape_path: String,
+    /// Where each drone slot floats: the effective `droneShapeName[slot]` and `droneOffset[slot]` of the bot's
+    /// `PlayerData` after inheritance (`script:base/server/player.cs:737-740`, `830-831`, `860-861`). Absent in older
+    /// packs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drone_mounts: Vec<DroneMount>,
     /// `PlayerData` movement values. Their use is engine code (`HYPOTHESIS` until a player-physics task).
     pub armor: ArmorDef,
+}
+
+/// One drone slot of a bot: the shape the engine floats beside the bot and where.
+///
+/// The spawn and decoy scripts enable slot 0 for repair and slot 1 for shield (game.cs:569–579, 692–702).
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DroneMount {
+    /// The index of `droneShapeName[slot]` and `droneOffset[slot]`.
+    pub slot: u8,
+    /// The original shape path as the script writes it (`~/data/shapes/weapons/drones/repairdrone.dts`).
+    pub shape: String,
+    /// `droneOffset[slot]`: position relative to the bot, in the original's axes.
+    pub offset: Vec3,
 }
 
 /// `PlayerData` values the movement and impact rules read.

@@ -40,6 +40,18 @@
         "iq": 100,
         "st": 100
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 17,
@@ -3395,6 +3407,18 @@
         "iq": 110,
         "st": 110
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 18,
@@ -6447,6 +6471,18 @@
         "iq": 80,
         "st": 120
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 19,
@@ -9293,6 +9329,18 @@
         "iq": 110,
         "st": 100
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 20,
@@ -12125,6 +12173,18 @@
         "iq": 110,
         "st": 100
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 21,
@@ -14727,6 +14787,18 @@
         "iq": 100,
         "st": 100
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 44,
@@ -17914,6 +17986,18 @@
         "iq": 110,
         "st": 100
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 23,
@@ -21199,6 +21283,18 @@
         "iq": 110,
         "st": 110
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 22,
@@ -24696,6 +24792,18 @@
         "iq": 120,
         "st": 80
       },
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG1Explosion",
       "generation": 1,
       "itemId": 24,
@@ -28185,6 +28293,18 @@
         "st": 115
       },
       "debrisShape": "~/data/shapes/player/botg2_01/debris.dts",
+      "droneMounts": [
+        {
+          "offset": [1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones_g2/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1, 0, 2],
+          "shape": "~/data/shapes/weapons/drones_g2/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG2Explosion",
       "generation": 2,
       "itemId": 42,
@@ -30681,6 +30801,18 @@
         "st": 115
       },
       "debrisShape": "~/data/shapes/player/botg2_02/debris.dts",
+      "droneMounts": [
+        {
+          "offset": [1.8, 0, 2],
+          "shape": "~/data/shapes/weapons/drones_g2/repairdrone.dts",
+          "slot": 0
+        },
+        {
+          "offset": [-1.8, 0, 2],
+          "shape": "~/data/shapes/weapons/drones_g2/shielddrone.dts",
+          "slot": 1
+        }
+      ],
       "explosion": "BotG2Explosion",
       "generation": 2,
       "itemId": 43,

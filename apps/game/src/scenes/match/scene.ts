@@ -60,6 +60,7 @@ import {
 import { createMatchRig } from './camera-rig.ts';
 import { createControls } from './controls.ts';
 import { playerHeights } from './data/bot-presentation.ts';
+import { droneMountsOf } from './data/drone-mounts.ts';
 import {
   controlledProjectileKeys,
   deployedShapeUrls,
@@ -608,6 +609,8 @@ export const composeMatch = async (
     debugLabels,
     deployedShapes: deployedShapeUrls(content),
     dev: import.meta.env.DEV,
+    /** Each bot's drone slots and offsets from the content (`droneMounts`, `player.cs:737-740`). */
+    droneMounts: (defId) => droneMountsOf(content, defId),
     effects,
     effectWeapon: EFFECT_WEAPON,
     labels: hud.labels,

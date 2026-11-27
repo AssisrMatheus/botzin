@@ -104,10 +104,7 @@ pub fn drones(imp: &mut Importer<'_>) -> Result<Vec<(String, DroneDef)>, ImportE
         .into_iter()
         .filter(|row| row.arg(1).is_ok_and(|kind| kind == "$ItemType::Drone"))
         .collect();
-    let repairs: Vec<String> = chain(imp.function(GAME, REPAIR_FUNCTION)?)
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
+    let repairs = chain(imp.function(GAME, REPAIR_FUNCTION)?);
     let shields = chain(imp.function(PLAYER, SHIELD_FUNCTION)?);
     let mut found = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -116,24 +113,33 @@ pub fn drones(imp: &mut Importer<'_>) -> Result<Vec<(String, DroneDef)>, ImportE
         let item_id = row_number(imp, row, 0, &format!("{base}/itemId"))?;
         let payload = row_number(imp, row, 4, &format!("{base}/payload"))?;
         let generation = row_number(imp, row, 18, &format!("{base}/generation"))?;
-        let (precedence, effect) = if let Some(index) =
-            repairs.iter().position(|name| *name == class)
+        let (precedence, effect, path, line) = if let Some((index, (_, test))) = repairs
+            .iter()
+            .enumerate()
+            .find(|(_, (name, _))| *name == class)
         {
             let amount = repair_amount(imp, &format!("{base}/effect/amount"))?;
-            (index, DroneEffect::Repair { amount })
+            (index, DroneEffect::Repair { amount }, GAME, test.line())
         } else if let Some(index) = shields.iter().position(|(name, _)| *name == class) {
             let test = shields
                 .get(index)
                 .map(|(_, cursor)| *cursor)
                 .ok_or_else(|| ImportError::Inconsistent(format!("{class}: shield test")))?;
             let reduction = shield_reduction(imp, &format!("{base}/effect/reduction"), test)?;
-            (index, DroneEffect::Shield { reduction })
+            (
+                index,
+                DroneEffect::Shield { reduction },
+                PLAYER,
+                test.line(),
+            )
         } else {
             return Err(ImportError::Inconsistent(format!(
                 "drone {class} is registered in {MAIN} but neither {REPAIR_FUNCTION} ({GAME}) nor \
                      {SHIELD_FUNCTION} ({PLAYER}) tests it"
             )));
         };
+        imp.record_line(&format!("{base}/precedence"), path, line);
+        imp.record_line(&format!("{base}/effect/kind"), path, line);
         found.push((
             class,
             DroneDef {

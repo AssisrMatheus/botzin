@@ -53,6 +53,9 @@ pub struct EntityView {
     pub curr: Pose,
     /// A rollback moved this entity this frame; the renderer smooths the jump.
     pub corrected: bool,
+    /// Enabled companion shapes, bit 0 repair and bit 1 shield (game.cs:569–579, 692–702).
+    #[serde(default)]
+    pub drone_mask: u8,
     /// Damage state (bots); `alive` for projectiles.
     pub life: Life,
     /// Opacity, `0..=1` (respawn fade).

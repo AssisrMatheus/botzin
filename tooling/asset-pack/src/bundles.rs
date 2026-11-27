@@ -295,6 +295,56 @@ fn bot_shape_role(scripts: &Scripts, class: &str, asset: &Asset) -> Option<&'sta
         })
 }
 
+/// The drone slots a bot's effective `PlayerData` names, with each slot's shape path
+/// (`droneShapeName["n"]`, `script:base/server/player.cs:737-740`, `830-831`).
+fn bot_drone_slots(scripts: &Scripts, class: &str) -> Vec<(u8, String)> {
+    (0..=u8::MAX)
+        .map_while(|slot| {
+            let key = format!("droneShapeName[\"{slot}\"]");
+            scripts
+                .bot_property(class, &key)
+                .map(|(block, prop)| (slot, crate::paths::expand(&prop.value, &block.file)))
+        })
+        .collect()
+}
+
+/// The role (`drone_<slot>`) a shape plays when the bot's `droneShapeName[slot]` names it.
+fn bot_drone_roles(scripts: &Scripts, class: &str, asset: &Asset) -> Vec<String> {
+    if asset.kind != Kind::Shape {
+        return Vec::new();
+    }
+    bot_drone_slots(scripts, class)
+        .into_iter()
+        .filter(|(_, shape)| shape.eq_ignore_ascii_case(&asset.install_path))
+        .map(|(slot, _)| format!("drone_{slot}"))
+        .collect()
+}
+
+/// Verify each drone slot of a bot resolves to exactly one shape in its bundle, so the renderer asks for a role and
+/// composes no path.
+fn check_drone_roles(
+    scripts: &Scripts,
+    class: &str,
+    bundle: Option<&Bundle>,
+    name: &str,
+) -> Result<(), String> {
+    for (slot, shape) in bot_drone_slots(scripts, class) {
+        let role = format!("drone_{slot}");
+        let found = bundle.map_or(0, |b| {
+            b.files
+                .values()
+                .filter(|roles| roles.contains(&role))
+                .count()
+        });
+        if found != 1 {
+            return Err(format!(
+                "{name} requires exactly one {role} model for {shape}, found {found}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Verify both required models are present before publishing any registered bot.
 fn check_bot_roles(bundle: Option<&Bundle>, name: &str) -> Result<(), String> {
     for role in ["player", "preview"] {
@@ -366,6 +416,9 @@ fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
                     if let Some(role) = bot_shape_role(&scripts, bot, &asset) {
                         add(&mut bundles, bundle, &path, role);
                     }
+                    for drone_role in bot_drone_roles(&scripts, bot, &asset) {
+                        add(&mut bundles, bundle, &path, &drone_role);
+                    }
                     bundle
                 }
             };
@@ -375,8 +428,9 @@ fn plan(root: &Path) -> Result<BTreeMap<String, Bundle>, String> {
             add(&mut bundles, "effects/common", &path, purpose);
         }
     }
-    for name in bots.values() {
+    for (class, name) in &bots {
         check_bot_roles(bundles.get(name), name)?;
+        check_drone_roles(&scripts, class, bundles.get(name), name)?;
     }
     for image in HUD_IMAGES {
         add(
@@ -1146,6 +1200,23 @@ mod tests {
                 "data/sound/player/gr5.ogg"
             }));
             assert_eq!(files("debris").len(), usize::from(g2));
+            // The content pack's drone mounts and the bundle's drone roles name the same shapes, each slot once.
+            let mounts = bot["droneMounts"].as_array().unwrap();
+            assert_eq!(mounts.len(), 2, "{slug}: repair and shield slots");
+            for mount in mounts {
+                let shape = mount["shape"]
+                    .as_str()
+                    .unwrap()
+                    .replace("~/", "")
+                    .replace(".dts", ".ktx2.glb");
+                let role = format!("drone_{}", mount["slot"]);
+                let found: Vec<&str> = bundle
+                    .files
+                    .iter()
+                    .filter_map(|(file, roles)| roles.contains(&role).then_some(file.as_str()))
+                    .collect();
+                assert_eq!(found, [shape.as_str()], "{slug}");
+            }
         }
     }
 

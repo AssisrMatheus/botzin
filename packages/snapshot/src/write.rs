@@ -102,7 +102,8 @@ fn put_entity(
         Some(_) => return Err(WriteError::Limit("body sequence")),
     };
     out.extend_from_slice(&body.to_le_bytes());
-    out.extend_from_slice(&0_u16.to_le_bytes());
+    out.push(entity.drone_mask);
+    out.push(0);
     put_f32(out, entity.body_position);
     put_f32(out, entity.body_time_scale);
     put_f32(out, entity.body_blend);

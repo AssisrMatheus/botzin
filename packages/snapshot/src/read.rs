@@ -121,6 +121,7 @@ fn entity(
         def_id,
         prev: bytes.pose(start + 16)?,
         curr: bytes.pose(start + 36)?,
+        drone_mask: bytes.u8(start + 74)?,
         corrected: flags & FLAG_CORRECTED != 0,
         life,
         opacity: bytes.f32(start + 12)?,

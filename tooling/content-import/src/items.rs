@@ -7,8 +7,11 @@
 
 use botzin_game_schema::common::Attributes;
 use botzin_game_schema::content::{
-    AmmoDef, ArmorDef, BotDef, Engineering, ImageDef, ProjectileDef, ProjectileKind, WeaponDef,
+    AmmoDef, ArmorDef, BotDef, DroneMount, Engineering, ImageDef, ProjectileDef, ProjectileKind,
+    WeaponDef,
 };
+
+use std::collections::BTreeSet;
 
 use crate::Importer;
 use crate::block::{Block, Datablocks, inherited, parse};
@@ -274,7 +277,9 @@ pub fn bot(imp: &mut Importer<'_>, class: &str) -> Result<BotDef, ImportError> {
     if let Some(shape) = &debris {
         imp.record(&format!("{base}/debrisShape"), shape);
     }
+    let drone_mounts = drone_mounts(imp, &base, &chain)?;
     Ok(BotDef {
+        drone_mounts,
         explosion: Some(explosion.value),
         debris_shape: debris.map(|shape| shape.value),
         rig: Some(
@@ -298,6 +303,45 @@ pub fn bot(imp: &mut Importer<'_>, class: &str) -> Result<BotDef, ImportError> {
         shape_path: shape_dir.value,
         armor,
     })
+}
+
+/// Every drone slot a bot's `PlayerData` ends up with: `droneShapeName[n]` with its `droneOffset[n]`, each taken from the
+/// nearest datablock of the inheritance chain that sets it (`script:base/server/player.cs:737-740`, `830-831`,
+/// `860-861`).
+fn drone_mounts(
+    imp: &mut Importer<'_>,
+    base: &str,
+    chain: &[&Block],
+) -> Result<Vec<DroneMount>, ImportError> {
+    let mut slots = BTreeSet::new();
+    for block in chain {
+        for field in &block.fields {
+            if let Some(slot) = field
+                .key
+                .strip_prefix("droneShapeName[\"")
+                .and_then(|rest| rest.strip_suffix("\"]"))
+                .and_then(|slot| slot.parse::<u8>().ok())
+            {
+                let _ = slots.insert(slot);
+            }
+        }
+    }
+    let mut mounts = Vec::new();
+    for slot in slots {
+        let shape_key = format!("droneShapeName[\"{slot}\"]");
+        let offset_key = format!("droneOffset[\"{slot}\"]");
+        let shape = inherited(chain, &shape_key)?.text(&shape_key)?;
+        let offset = inherited(chain, &offset_key)?.numbers(&offset_key, 3)?;
+        imp.record(&format!("{base}/droneMounts/{slot}/slot"), &shape);
+        imp.record(&format!("{base}/droneMounts/{slot}/shape"), &shape);
+        imp.record(&format!("{base}/droneMounts/{slot}/offset"), &offset);
+        mounts.push(DroneMount {
+            slot,
+            shape: shape.value,
+            offset: vec3(&offset)?,
+        });
+    }
+    Ok(mounts)
 }
 
 /// Three numbers as the schema's vector.

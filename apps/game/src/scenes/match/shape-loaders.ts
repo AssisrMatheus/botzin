@@ -8,6 +8,7 @@ import type { SceneLighting } from '../../render-kit/stack/scene-lighting.ts';
 import type { ShapeLoaders } from './driver.ts';
 
 import {
+  loadDroneModel,
   loadItemModel,
   loadProjectileModel,
   loadWeaponModel
@@ -27,12 +28,14 @@ export type ShapeLoaderInputs = Readonly<{
 
 /** The template loaders: the real ones by default, fakes in a test. */
 export type ShapeLoaderParts = Readonly<{
+  loadDroneModel?: typeof loadDroneModel;
   loadItemModel: typeof loadItemModel;
   loadProjectileModel?: typeof loadProjectileModel;
   loadWeaponModel: typeof loadWeaponModel;
 }>;
 
 const REAL_PARTS: ShapeLoaderParts = {
+  loadDroneModel,
   loadItemModel,
   loadProjectileModel,
   loadWeaponModel
@@ -44,6 +47,9 @@ export const createShapeLoaders = (
   { geometryDetail, gpu, ktx, lighting }: ShapeLoaderInputs,
   parts: ShapeLoaderParts = REAL_PARTS
 ): ShapeLoaders => ({
+  /** Leases a drone's shape. */
+  drone: (url) =>
+    (parts.loadDroneModel ?? loadDroneModel)(url, ktx, lighting, gpu),
   /** Leases the field item's shape. */
   item: (url) => parts.loadItemModel(url, ktx, lighting, gpu),
   /** Leases a projectile's shape. */

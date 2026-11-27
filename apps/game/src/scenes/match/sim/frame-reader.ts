@@ -284,6 +284,7 @@ export const createFrameReader = (keys: ContentKeys) => {
     const cached = entities.get(id);
     const name = textAt(nameStart, nameEnd, entityNames.get(id));
     const sequenceCode = view.getUint16(at + 72, true);
+    const droneMask = view.getUint8(at + 74);
     const bodySequence = sequenceCode === NO_SEQUENCE ? null : sequenceCode;
     const teamCode = view.getUint8(at + 7);
     const team = teamCode === 0 ? null : teamCode;
@@ -306,6 +307,7 @@ export const createFrameReader = (keys: ContentKeys) => {
         corrected,
         curr: { pitch: 0, position: [0, 0, 0], yaw: 0 },
         defId,
+        droneMask,
         health,
         id,
         imageState,
@@ -336,6 +338,7 @@ export const createFrameReader = (keys: ContentKeys) => {
 
     if (
       record.name !== name.text ||
+      record.droneMask !== droneMask ||
       record.kind !== kind ||
       record.life !== life ||
       record.defId !== defId ||
@@ -353,6 +356,7 @@ export const createFrameReader = (keys: ContentKeys) => {
     ) {
       changed = true;
       record.name = name.text;
+      record.droneMask = droneMask;
       record.kind = kind;
       record.life = life;
       record.defId = defId;
