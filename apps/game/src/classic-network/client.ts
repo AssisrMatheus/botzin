@@ -142,13 +142,11 @@ const matchUrlOf = async (
     await prepareAdmission(window, state.launch, secret);
   const url = new URL(href);
   const requestedRelay = url.searchParams.get('relay');
-  const relay = solo
-    ? null
-    : state.managedRelay
-      ? '/classic-relay'
-      : requestedRelay === '/classic-relay'
-        ? null
-        : requestedRelay;
+  const relay = state.managedRelay
+    ? '/classic-relay'
+    : requestedRelay === '/classic-relay'
+      ? null
+      : requestedRelay;
   const settings = state.settings;
   const mode = roomModeOf(state.mode);
   url.search = new URLSearchParams({
@@ -446,7 +444,8 @@ export const createClassicNetwork = ({
       ordered(() =>
         enter('create', randomHex(16), password, nickname, {
           managedRelay:
-            new URL(href).searchParams.get('relay') === '/classic-relay',
+            (new URL(href).searchParams.get('relay') ??
+              import.meta.env.PUBLIC_BOTZIN_CLASSIC_RELAY) === '/classic-relay',
           mode,
           multi: true,
           name,

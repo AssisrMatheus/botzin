@@ -18,6 +18,8 @@ one before starting work.
 
 [Benchmark depth of field](2026-11-27-benchmark-depth.md) covers legacy trial settings.
 
+[Private-browser spectators](2026-11-27-private-spectators.md) covers the hosted room relay and restricted-browser test.
+
 [Live spectators](2026-11-27-live-spectators.md) covers match invitations and spectator controls.
 
 [In-match overlays](2026-11-27-match-overlays.md) covers Escape, F1 and held modifiers.

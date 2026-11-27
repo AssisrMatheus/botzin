@@ -26,6 +26,7 @@ jobs:
       contents: write
     env:
       CARGO_BUILD_JOBS: 4
+      PUBLIC_BOTZIN_CLASSIC_RELAY: /classic-relay
       PUBLIC_BOTZIN_STUN_URLS: stun:stun.cloudflare.com:3478
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

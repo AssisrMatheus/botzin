@@ -39,7 +39,7 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
     let disposed = false;
     let stop: (() => void) | undefined;
     const timeout = setTimeout(() => {
-      if (!launched) setStatus(m.spectator_disconnected());
+      setStatus(m.spectator_disconnected());
     }, 30_000);
     void Promise.all([
       import('../classic-network/match-connection.ts'),
@@ -77,6 +77,8 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
             setGame(undefined);
             setStatus(m.spectator_disconnected());
           },
+          /** Reports a refused connection before any player has been verified. */
+          onFailure: () => setStatus(m.spectator_disconnected()),
           /** Delivers each player's regular rollback packets to the local simulation. */
           onFrame: (bytes, slot) => {
             if (synced && apply && !apply.frame(bytes, slot ?? 255)) {

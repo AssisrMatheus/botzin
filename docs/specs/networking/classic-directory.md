@@ -34,6 +34,8 @@ Directory membership and the private key persist in the browser profile across r
 
 Sharing a live match URL invites another browser into the same version-gated transport. The fragment contains the round's Ed25519 verification key. It serves as the transport secret. Admitted players derive their signing key from the private round credential and prove admission by signing a fresh challenge bound to both peer IDs. A returning player recovers their private admission. Other visitors join as spectators before the page leases a player profile.
 
+The host selects the room transport at creation. The Cloudflare build defaults Classic rooms to the managed relay. A solo host also publishes on the selected transport. Invitations carry the relay in the fragment so fresh browsers can join without local settings.
+
 Spectators run the match locally from its setup, the ordinary reconnect handover and the players' rollback packets and departures. They own no bots, cast no votes, and have no match controls. They can read and send All chat. Team messages are addressed exclusively to seated teammates. A local host supplies its recorded inputs in the same handover and rollback formats.
 
 Spectators press C to switch between the match camera and a free camera. T toggles their local trajectory preview, which starts enabled at every difficulty. These preferences affect only the spectator's renderer.

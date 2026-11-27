@@ -2,6 +2,7 @@
 // Two independent users enter through their locale's ordinary page. Pass the URL of the dev host as argv[2].
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { type Browser, createBrowser } from './browser.ts';
 import { enterHarness } from './harness-lifecycle.ts';
@@ -155,6 +156,18 @@ async function createRoom(
   await until(host, '!!document.querySelector("[data-share-lobby]")');
 }
 
+/** Exercises the relay with a fresh spectator whose browser refuses WebRTC connections. */
+const spectatorBrowser = (managedRelay: boolean) =>
+  createBrowser({
+    launchArgs: managedRelay
+      ? [
+          '--init-script',
+          fileURLToPath(new URL('./restricted-webrtc.js', import.meta.url))
+        ]
+      : [],
+    realDisplay: true
+  });
+
 /** Exercises discovery, room settings, readiness, encrypted simulation, Esc, results and replay. */
 async function cycle(
   root: string,
@@ -165,7 +178,7 @@ async function cycle(
   const host = createBrowser({ realDisplay: true });
   const guest = createBrowser({ realDisplay: true });
   const pages = [host, guest];
-  const viewer = createBrowser({ realDisplay: true });
+  const viewer = spectatorBrowser(relay);
   const roomName = 'Classic ' + crypto.randomUUID().slice(0, 8);
   /** Wait predicate for a localized and enabled control. */
   const button = (name: string) =>
@@ -789,9 +802,9 @@ async function shareLink(root: string, locked: boolean) {
 
 /** Starts a playable round with one human and returns to the same room. */
 // spec: docs/specs/ui/classic-menu.md#match-return
-async function soloRound(root: string) {
+async function soloRound(root: string, managedRelay: boolean) {
   const host = createBrowser({ realDisplay: true });
-  const viewer = createBrowser({ realDisplay: true });
+  const viewer = spectatorBrowser(managedRelay);
   const roomName = 'Solo ' + crypto.randomUUID().slice(0, 8);
   try {
     await createRoom(host, root, roomName, false);
@@ -826,8 +839,15 @@ async function soloRound(root: string) {
     await click(host, 'Start');
     await until(
       host,
-      "/^[0-9a-f]{32}$/.test(new URLSearchParams(location.search).get('match')) && /^#watch=[a-f0-9]{64}$/.test(location.hash) && [...new URLSearchParams(location.search).keys()].every(k => k === 'version' || k === 'match')"
+      "/^[0-9a-f]{32}$/.test(new URLSearchParams(location.search).get('match')) && /^#watch=[a-f0-9]{64}(?:&relay=%2Fclassic-relay)?$/.test(location.hash) && [...new URLSearchParams(location.search).keys()].every(k => k === 'version' || k === 'match')"
     );
+    if (managedRelay)
+      verify(
+        (await host.evaluate<string>(
+          "new URLSearchParams(location.hash.slice(1)).get('relay')"
+        )) === '/classic-relay',
+        'The hosted solo invitation selects the encrypted relay'
+      );
     verify(true, 'The solo round address shares a watch-only fragment');
     const clock =
       "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)";
@@ -1011,7 +1031,10 @@ if (import.meta.main) {
   await mkdir(output, { recursive: true });
   try {
     if (process.argv.includes('--solo')) {
-      await soloRound(process.argv[2] ?? 'http://127.0.0.1:4321/');
+      await soloRound(
+        process.argv[2] ?? 'http://127.0.0.1:4321/',
+        process.argv.includes('--relay')
+      );
     } else if (process.argv.includes('--share')) {
       const root = process.argv[2] ?? 'http://127.0.0.1:4321/';
       await shareLink(root, false);

@@ -67,6 +67,33 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+// spec: docs/specs/networking/classic-directory.md#live-spectators
+test.each([
+  ['', true],
+  ['?relay=', false]
+] as const)(
+  'a hosted Classic room with query "%s" records its transport at creation',
+  async (search, expected) => {
+    const rooms: Rooms = [];
+    stubDirectoryFetch(rooms);
+    const previous = process.env.PUBLIC_BOTZIN_CLASSIC_RELAY;
+    process.env.PUBLIC_BOTZIN_CLASSIC_RELAY = '/classic-relay';
+    try {
+      const host = createClassicNetwork({
+        href: 'https://botzin.test/br/' + search,
+        storage: memoryStorage(),
+        versions: VERSIONS
+      });
+      await host.create('Spectators', '', 'Host', SETTINGS, HOST_KIT);
+      expect(rooms[0]?.managedRelay === true).toBe(expected);
+    } finally {
+      if (previous === undefined)
+        delete process.env.PUBLIC_BOTZIN_CLASSIC_RELAY;
+      else process.env.PUBLIC_BOTZIN_CLASSIC_RELAY = previous;
+    }
+  }
+);
+
 // spec: docs/specs/networking/classic-directory.md#match-handoff-and-return
 describe('classic network sandbox room lifecycle and match URL construction', () => {
   test('sandbox rooms pass type=sandbox on both peers across start and rematch', async () => {
@@ -358,7 +385,7 @@ test('an offline exit survives reload and its last inputs reach the remaining se
 // spec: docs/specs/networking/classic-directory.md#match-handoff-and-return
 describe('lone classic room owner solo start and return', () => {
   test.each(['normal', 'sandbox'] as const)(
-    'launches a local one-seat match in %s mode without fragment, slot or relay and reopens on return',
+    'launches a local one-seat match in %s mode without a player fragment or slot and reopens on return',
     async (mode) => {
       const rooms: Rooms = [];
       stubDirectoryFetch(rooms);
@@ -400,7 +427,7 @@ describe('lone classic room owner solo start and return', () => {
       const matchUrl = new URL(launched.matchUrl ?? '');
       expect(matchUrl.hash).toBe('');
       expect(matchUrl.searchParams.get('slot')).toBeNull();
-      expect(matchUrl.searchParams.get('relay')).toBeNull();
+      expect(matchUrl.searchParams.get('relay')).toBe('/classic-relay');
       expect(matchUrl.searchParams.get('bots')).toBe('2');
       expect(matchUrl.searchParams.get('turn')).toBe('21');
       expect(matchUrl.searchParams.get('wind')).toBe('0');
