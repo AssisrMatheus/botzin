@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.11.27-20.2.58
+
+### Patch Changes
+
+- 9cb071a: Restore the original bitmap digits for floating damage and healing numbers in published matches.
+- Publish main commit `9cb071a7a21654a657ba4dc257944868fc3edc21`.
+
 ## 2026.11.27-19.56.45
 
 ### Minor Changes
