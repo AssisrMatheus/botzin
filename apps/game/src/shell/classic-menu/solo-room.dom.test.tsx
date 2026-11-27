@@ -124,6 +124,7 @@ const LAYOUTS: MenuLayouts = {
   ],
   'InfoGui.gui': [],
   'ingameDlg.gui': [
+    button('./menu/common/popup/b08', 'inGameQuit();'),
     button('./menu/common/popup/b09', 'escapeFromGame();'),
     button('./menu/common/popup/b06', 'Canvas.popDialog(InGameDlg);')
   ],
@@ -433,6 +434,12 @@ test('lone sandbox room owner launches with type=sandbox, exits back to an open 
       name: 'Exit level'
     });
     expect(reloaded.getByRole('button', { name: 'Sandbox' })).toBeTruthy();
+    await user.click(reloaded.getByRole('button', { name: 'Exit game' }));
+    const quit = await reloaded.findByRole('alertdialog', {
+      name: 'Do you really want to leave the game?'
+    });
+    expect(quit).toBeTruthy();
+    await user.click(reloaded.getByRole('button', { name: 'No' }));
     await user.click(exitLevel);
     await user.click(await reloaded.findByRole('button', { name: 'Yes' }));
     await reloaded.findByRole('dialog', { name: 'Results' });

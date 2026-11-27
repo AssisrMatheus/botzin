@@ -110,8 +110,6 @@
   "menu_cancel": "Cancelar",
   "menu_chat": "Conversa",
   "menu_close": "Fechar",
-  "menu_confirm_buy": "Adicionar este item ao inventário?",
-  "menu_confirm_delete": "Remover este item do inventário?",
   "menu_create": "Criar",
   "menu_credits": "Créditos",
   "menu_debug_group": "Depuração · {name}",

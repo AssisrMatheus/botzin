@@ -35,7 +35,8 @@ export const menuPart = cva({
       menuStage:
         'classic-menu-stage fixed inset-0 overflow-hidden bg-game-bg-backdrop',
       meter: 'classic-meter block size-full border border-game-display-rim',
-      notice: 'classic-notice absolute inset-x-1/4 top-[42%] p-16',
+      notice:
+        'classic-notice relative box-border h-178 w-400 overflow-hidden rounded-game-panel bg-game-metal bg-cover bg-center text-game-fg-default shadow-game-bevel-raised',
       offline:
         'classic-offline pointer-events-auto absolute top-172 left-24 box-border flex h-34 w-752 items-center gap-8 border-2 border-game-display-rim bg-game-display-face px-8 font-game-heading text-[12px] leading-none font-bold text-game-fg-display [border-style:ridge] [&_button]:w-auto [&_button]:shrink-0 [&_button]:px-8',
       offlineMeter:

@@ -110,8 +110,6 @@
   "menu_cancel": "Cancel",
   "menu_chat": "Chat",
   "menu_close": "Close",
-  "menu_confirm_buy": "Add this item to your inventory?",
-  "menu_confirm_delete": "Remove this item from your inventory?",
   "menu_create": "Create",
   "menu_credits": "Credits",
   "menu_debug_group": "Debug · {name}",

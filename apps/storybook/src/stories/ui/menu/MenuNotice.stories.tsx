@@ -4,6 +4,7 @@ import { MenuNotice, type MenuNoticeProps } from '@botzin/ui/menu';
 import preview from '#storybook/preview';
 const meta = preview.meta({
   args: {
+    closeLabel: 'Close',
     label: 'Leave room?',
     /** Leaves the example mounted after confirmation. */
     onAccept: () => undefined,

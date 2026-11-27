@@ -98,7 +98,6 @@ async function checkProfiles(url: string) {
     await click('Avatar');
     await page.run(['click', '.classic-shop-tile[data-item-id="3"]']);
     await click('Buy');
-    await click('Yes');
     await page.run([
       'wait',
       '--fn',

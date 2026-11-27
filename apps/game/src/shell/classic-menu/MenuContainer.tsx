@@ -639,7 +639,7 @@ export function MenuContainer(props: {
       setDialog('');
       return;
     }
-    if (command === 'escapeFromGame();' || command === 'inGameQuit();') {
+    if (command === 'escapeFromGame();') {
       confirm(m.MsgEndMissionMsg(), () => {
         untrack(() => {
           const launch = new URLSearchParams(match()?.hash.slice(1)).get('r');
@@ -656,25 +656,18 @@ export function MenuContainer(props: {
       });
       return;
     }
-    if (command === 'quit();') {
-      confirm(m.menu_exit_game(), () => {
+    if (command === 'inGameQuit();') {
+      confirm(m.MsgInGameQuitMsg(), () => {
         window.close();
       });
       return;
     }
-    if (!action) return;
-    const [key, a, b] = action;
-    if (key === MenuAction.ShopBuyItem || key === MenuAction.ShopSellItem) {
-      confirm(
-        key === MenuAction.ShopBuyItem
-          ? m.menu_confirm_buy()
-          : m.menu_confirm_delete(),
-        () => {
-          apply(key);
-        }
-      );
+    if (command === 'quit();') {
+      window.close();
       return;
     }
+    if (!action) return;
+    const [key, a, b] = action;
     if (key === MenuAction.LobbyStartMission) {
       await session.start();
       return;
@@ -1078,85 +1071,89 @@ export function MenuContainer(props: {
               transform: `scale(${String(box().scale)})`
             }}
           >
-            <Show when={!match()}>{renderFile(screenFile())}</Show>
-            <Show when={!match() && state().screen === MenuScreen.GameLobby}>
-              <RoomModeFlag mode={session.room()?.mode} />
-              <Show when={!state().overlay && !dialog() && session.room()}>
-                {(room) => (
-                  <Button
-                    class="absolute top-470 right-20"
-                    data-share-lobby=""
-                    disabled={busy()}
-                    onClick={() => {
-                      void request(() => shareLobby(room()));
-                    }}
-                    size="sm"
-                  >
-                    {m.menu_share()}
-                  </Button>
-                )}
+            <div inert={Boolean(message()) || dialog() === 'password'}>
+              <Show when={!match()}>{renderFile(screenFile())}</Show>
+              <Show when={!match() && state().screen === MenuScreen.GameLobby}>
+                <RoomModeFlag mode={session.room()?.mode} />
+                <Show when={!state().overlay && !dialog() && session.room()}>
+                  {(room) => (
+                    <Button
+                      class="absolute top-470 right-20"
+                      data-share-lobby=""
+                      disabled={busy()}
+                      onClick={() => {
+                        void request(() => shareLobby(room()));
+                      }}
+                      size="sm"
+                    >
+                      {m.menu_share()}
+                    </Button>
+                  )}
+                </Show>
               </Show>
-            </Show>
-            {/* spec: docs/specs/release/offline.md#readiness */}
-            <Show
-              when={
-                !match() &&
-                state().screen === MenuScreen.MainMenu &&
-                !state().overlay
-              }
-            >
-              <OfflineContainer
-                botDef={() => profile(0).botDef}
-                href={navigation.href}
-                launch={(url) => {
-                  window.location.assign(url);
+              {/* spec: docs/specs/release/offline.md#readiness */}
+              <Show
+                when={
+                  !match() &&
+                  state().screen === MenuScreen.MainMenu &&
+                  !state().overlay
+                }
+              >
+                <OfflineContainer
+                  botDef={() => profile(0).botDef}
+                  href={navigation.href}
+                  launch={(url) => {
+                    window.location.assign(url);
+                  }}
+                />
+              </Show>
+              <Show when={!match() && state().topBar.visible}>
+                {renderFile('InfoGui.gui')}
+              </Show>
+              <Show when={state().overlay}>
+                <div class={menuPart({ part: 'dialog' })}>
+                  {renderFile(overlayFile())}
+                  <Show when={state().overlay === MenuOverlay.CreateGame}>
+                    <CreateRoomSandboxToggle
+                      checked={sandbox()}
+                      disabled={busy()}
+                      onChange={setSandbox}
+                    />
+                  </Show>
+                </div>
+              </Show>
+              <Show when={sandboxBus()}>
+                {(activeBus) => <SandboxPanel bus={activeBus()} />}
+              </Show>
+              <Show when={dialog().endsWith('.gui')}>
+                <div class={menuPart({ part: 'dialog' })}>
+                  {renderFile(dialog())}
+                </div>
+              </Show>
+              <NicknameEditor
+                open={dialog() === 'nickname'}
+                title={m.menu_edit_nickname()}
+                label={m.menu_nickname()}
+                save={m.menu_save()}
+                cancel={m.menu_cancel()}
+                busy={busy()}
+                error={renameError()}
+                value={draftNick()}
+                valid={Boolean(normalizedGuestNickname(draftNick()))}
+                onChange={(value) => {
+                  setDraftNick(value);
+                  setRenameError('');
+                }}
+                onCancel={() => setDialog('')}
+                onSave={() => {
+                  void request(saveNickname);
                 }}
               />
-            </Show>
-            <Show when={!match() && state().topBar.visible}>
-              {renderFile('InfoGui.gui')}
-            </Show>
-            <Show when={state().overlay}>
-              <div class={menuPart({ part: 'dialog' })}>
-                {renderFile(overlayFile())}
-                <Show when={state().overlay === MenuOverlay.CreateGame}>
-                  <CreateRoomSandboxToggle
-                    checked={sandbox()}
-                    disabled={busy()}
-                    onChange={setSandbox}
-                  />
-                </Show>
-              </div>
-            </Show>
-            <Show when={sandboxBus()}>
-              {(activeBus) => <SandboxPanel bus={activeBus()} />}
-            </Show>
-            <Show when={dialog().endsWith('.gui')}>
-              <div class={menuPart({ part: 'dialog' })}>
-                {renderFile(dialog())}
-              </div>
-            </Show>
-            <NicknameEditor
-              open={dialog() === 'nickname'}
-              title={m.menu_edit_nickname()}
-              label={m.menu_nickname()}
-              save={m.menu_save()}
-              cancel={m.menu_cancel()}
-              busy={busy()}
-              error={renameError()}
-              value={draftNick()}
-              valid={Boolean(normalizedGuestNickname(draftNick()))}
-              onChange={(value) => {
-                setDraftNick(value);
-                setRenameError('');
-              }}
-              onCancel={() => setDialog('')}
-              onSave={() => {
-                void request(saveNickname);
-              }}
-            />
-            <Show when={dialog() === 'password'}>
+            </div>
+            <Show when={dialog() === 'password' && !message()}>
               <MenuNotice
+                artRoot={data.artRoot}
+                closeLabel={m.menu_close()}
                 label={m.menu_lock()}
                 primary={m.menu_play()}
                 secondary={m.menu_cancel()}
@@ -1185,6 +1182,8 @@ export function MenuContainer(props: {
             </Show>
             <Show when={message()}>
               <MenuNotice
+                artRoot={data.artRoot}
+                closeLabel={m.menu_close()}
                 label={message()}
                 role="alertdialog"
                 primary={dialog() === 'confirm' ? m.menu_yes() : m.menu_ok()}

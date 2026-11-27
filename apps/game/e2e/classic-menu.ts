@@ -201,7 +201,6 @@ async function cycle(
     const missile = 'button[data-item-id="3"]';
     await host.run(['click', missile]);
     await click(host, 'Buy');
-    await click(host, 'Yes');
     await until(
       host,
       'document.querySelectorAll(' + JSON.stringify(missile) + ').length===2'
@@ -210,7 +209,6 @@ async function cycle(
     await host.run(['screenshot', join(output, 'shop-en.png')]);
     await host.run(['click', '.classic-inventory--avatar ' + missile]);
     await click(host, 'Delete');
-    await click(host, 'Yes');
     await until(
       host,
       'document.querySelectorAll(' + JSON.stringify(missile) + ').length===1'
