@@ -154,6 +154,3 @@ export const localeHomeUrl = () => {
     ? archivedHomeUrl()
     : `${url.pathname}?version=${encodeURIComponent(version)}`;
 };
-
-/** The recordings list for the currently selected language. */
-export const recordingsUrl = () => `${archivedHomeUrl()}recordings/`;

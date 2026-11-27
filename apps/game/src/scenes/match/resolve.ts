@@ -13,7 +13,6 @@ import type {
   MatchRoomParams,
   MatchSetupParams
 } from '../params.ts';
-import type { Demo } from './demo/recording.ts';
 import type { RoomChoice } from './net/room.ts';
 import type { MatchSetup } from './sim/match-setup.ts';
 
@@ -22,7 +21,6 @@ import {
   VersionMismatchError,
   type Versions
 } from '../../engine/versions/versions.ts';
-import { loadDemo } from './demo/recording.ts';
 import { chooseRoom } from './net/room.ts';
 import { planTransport } from './net/select-transport.ts';
 import {
@@ -57,8 +55,6 @@ export type MatchCapabilities = {
 export type MatchData = {
   /** Explicit `?benchmarkScene=1` local benchmark match: deterministic two-team combat and parent sampling bridge. */
   readonly benchmark?: boolean;
-  /** The saved browser frames for a playback scene. */
-  readonly demo?: Demo;
   readonly params: MatchParams;
   /** The room the params ask for: local, a fresh room to host, or a room to join. */
   readonly room: RoomChoice;
@@ -419,21 +415,14 @@ export const readMatchParams = (
     );
   }
 
-  if (input.demo !== undefined && typeof input.demo !== 'string') {
-    return new MatchInputError('demo', 'must name a recording slot');
-  }
-
   if (input.type !== undefined && input.type !== 'sandbox') {
     return new MatchInputError('type', 'must be absent or sandbox');
   }
   // spec: docs/specs/game/scenes/match.md#sandbox-controls
-  if (
-    input.type === 'sandbox' &&
-    (input.demo !== undefined || debug.devScene !== undefined)
-  ) {
+  if (input.type === 'sandbox' && debug.devScene !== undefined) {
     return new MatchInputError(
       'type',
-      'sandbox requires a match without a demo or validation scene'
+      'sandbox requires a match without a validation scene'
     );
   }
 
@@ -443,7 +432,6 @@ export const readMatchParams = (
       : {}),
     ...(input.type === 'sandbox' ? { type: 'sandbox' as const } : {}),
     debug,
-    ...(input.demo === undefined ? {} : { demo: input.demo }),
     map: input.map,
     room,
     setup,
@@ -465,39 +453,9 @@ export const resolveMatch = async (
   context: ResolveContext<MatchCapabilities>,
   input: unknown
 ): Promise<Error | MatchData> => {
-  const requested = readMatchParams(input);
-
-  if (requested instanceof Error) {
-    return requested;
-  }
-
-  const demo =
-    requested.demo === undefined ? undefined : await loadDemo(requested.demo);
-
-  if (demo instanceof Error) return demo;
-
-  const params =
-    demo === undefined
-      ? requested
-      : readMatchParams({
-          ...requested,
-          map: demo.settings.map,
-          room: null,
-          setup: demo.settings.setup,
-          versions: demo.settings.versions
-        });
+  const params = readMatchParams(input);
 
   if (params instanceof Error) return params;
-
-  if (
-    demo !== undefined &&
-    (params.versions.client !== context.versions.client ||
-      params.versions.assets !== context.versions.assets)
-  ) {
-    return new Error(
-      'This recording needs a different client or assets version.'
-    );
-  }
 
   // spec: docs/specs/game/engine/scene-management.md#versions-on-every-transition
   if (
@@ -565,13 +523,11 @@ export const resolveMatch = async (
 
   const benchmark =
     room.kind === 'local' &&
-    demo === undefined &&
     params.type !== 'sandbox' &&
     isBenchmarkScene(context.page?.search);
 
   return {
     ...(benchmark ? { benchmark: true } : {}),
-    ...(demo === undefined ? {} : { demo }),
     params,
     room,
     setup: {

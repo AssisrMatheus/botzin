@@ -7,7 +7,6 @@ import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import { SnapshotError } from '@botzin/snapshot/snapshot';
 
-import type { CaptureFrame } from '../demo/recording.ts';
 import type { NetSession } from '../sim/sim-wasm.ts';
 import type { InputSource, TickReport } from '../sim/tick-driver.ts';
 
@@ -19,7 +18,6 @@ const MESSAGE_REJECTED = 11;
 
 /** Creates the driver over a rollback session. `now` is a monotonic clock in milliseconds; `send` moves bytes out. */
 export const createNetDriver = ({
-  capture,
   inputs,
   keys,
   now,
@@ -28,7 +26,6 @@ export const createNetDriver = ({
   send,
   session
 }: {
-  readonly capture?: CaptureFrame | undefined;
   readonly inputs: InputSource;
   readonly keys: ContentKeys;
   readonly now: () => number;
@@ -50,22 +47,8 @@ export const createNetDriver = ({
   let ticksRun = 0;
   let stalledFrames = 0;
 
-  /** Reads and optionally keeps the tick's complete frame before WASM reuses its memory. */
-  const readTickFrame = (
-    memory: ArrayBufferLike,
-    pointer: number,
-    length: number
-  ) => {
-    const snapshot = reader.read(memory, pointer, length);
-
-    if (!(snapshot instanceof Error))
-      capture?.(memory, pointer, length, snapshot.simMs);
-
-    return snapshot;
-  };
-
   /** Reads the latest tick's frame (T-165). */
-  const readSnapshot = (alpha: number) => session.frame(alpha, readTickFrame);
+  const readSnapshot = (alpha: number) => session.frame(alpha, reader.read);
 
   /** The events of `snapshot` that no earlier snapshot reported (a shared empty list when there are none). */
   const freshEvents = (snapshot: RenderSnapshot) => {

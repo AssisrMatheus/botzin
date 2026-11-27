@@ -10,7 +10,6 @@ import { createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
 import type { MenuControl } from './layout.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
-import { deleteDemo, listDemos } from '../../engine/demo-storage.ts';
 import {
   devicePreferences,
   watchPreferences,
@@ -30,7 +29,7 @@ export type AuxiliaryOptions = {
   tab: () => number;
 };
 const channels = ['master', 'music', 'sim'] as const;
-const panels = ['videobtn', 'Audiobtn', 'Teclasbtn', 'Miscbtn', 'Recsbtn'];
+const panels = ['videobtn', 'Audiobtn', 'Teclasbtn', 'Miscbtn'];
 const resolutions = [50, 75, 100];
 /** Matches original declarations without executing the embedded script. */
 const hardware = (command: string) =>
@@ -43,7 +42,6 @@ export function createAuxiliary(options: AuxiliaryOptions) {
   const [resolution, setResolution] = createSignal(
     devicePreferences().resolution
   );
-  const [jpeg, setJpeg] = createSignal(devicePreferences().jpeg);
   const [fullscreen, setFullscreen] = createSignal(
     Boolean(document.fullscreenElement)
   );
@@ -54,8 +52,6 @@ export function createAuxiliary(options: AuxiliaryOptions) {
   onCleanup(() => {
     document.removeEventListener('fullscreenchange', syncFullscreen);
   });
-  const [demos, setDemos] = createSignal<readonly string[]>([]);
-  const [demo, setDemo] = createSignal('');
   const [book, setBook] = createSignal<BuddyView>({
     contacts: [],
     found: [],
@@ -112,18 +108,6 @@ export function createAuxiliary(options: AuxiliaryOptions) {
       window.clearInterval(timer);
     };
   });
-  /** Refreshes the actual IndexedDB catalog whenever the recordings tab opens. */
-  const recordings = async () => {
-    const names = await listDemos();
-    if (!isDisposed()) {
-      setDemos(names);
-      if (!names.includes(demo())) setDemo(names[0] ?? '');
-    }
-  };
-  /** Browser navigation uses only a local slot identifier, dropping room credentials. */
-  const play = () => {
-    if (demo()) window.location.assign('?demo=' + encodeURIComponent(demo()));
-  };
   /** Invite the highlighted guest. */
   const add = async () => {
     if (!result()) return;
@@ -153,19 +137,8 @@ export function createAuxiliary(options: AuxiliaryOptions) {
   /** Invokes a button command or an edit field's Enter action. */
   async function activate(c: MenuControl) {
     const command = c.fields.command ?? c.fields.altCommand ?? '';
-    if (command === 'drawOptions(4);') {
-      try {
-        await recordings();
-      } catch {
-        setDemos([]);
-        setDemo('');
-        options.report(m.port_demo_error());
-      }
-      return false;
-    }
     if (command.startsWith('openOptionsMenu(')) {
       setResolution(prefs().resolution);
-      setJpeg(prefs().jpeg);
       syncFullscreen();
       return false;
     }
@@ -175,17 +148,13 @@ export function createAuxiliary(options: AuxiliaryOptions) {
       return false;
     }
     if (hardware(command)) return true;
-    const video = /^OptionVideoChange\(\$\w+, ([13]), ([01])\);$/u.exec(
-      command
-    );
+    const video = /^OptionVideoChange\(\$\w+, 1, ([01])\);$/u.exec(command);
     if (video) {
-      if (video[1] === '3') setJpeg(!jpeg());
-      else
-        setResolution(
-          resolutions[
-            (resolutions.indexOf(resolution()) + (video[2] === '1' ? 1 : 2)) % 3
-          ] ?? 100
-        );
+      setResolution(
+        resolutions[
+          (resolutions.indexOf(resolution()) + (video[1] === '1' ? 1 : 2)) % 3
+        ] ?? 100
+      );
       return true;
     }
     if (c.name === 'tickv') {
@@ -200,11 +169,11 @@ export function createAuxiliary(options: AuxiliaryOptions) {
         } catch {
           syncFullscreen();
           options.report(m.menu_error());
-          writePreferences({ jpeg: jpeg(), resolution: resolution() });
+          writePreferences({ resolution: resolution() });
           return true;
         }
       }
-      writePreferences({ jpeg: jpeg(), resolution: resolution() });
+      writePreferences({ resolution: resolution() });
       options.onGraphicsApplied?.();
       return true;
     }
@@ -237,17 +206,6 @@ export function createAuxiliary(options: AuxiliaryOptions) {
             step[3] === '1'
           )
         });
-      return true;
-    }
-    if (command === 'StartSelectedDemo();') {
-      play();
-      return true;
-    }
-    if (command === 'DeleteSelectedDemo();') {
-      if (demo() && window.confirm(m.menu_delete_named({ name: demo() }))) {
-        await deleteDemo(demo());
-        await recordings();
-      }
       return true;
     }
     if (command === 'FindContactsDlg.findBuddy();') {
@@ -295,8 +253,6 @@ export function createAuxiliary(options: AuxiliaryOptions) {
             Math.round((n * window.devicePixelRatio * resolution()) / 100)
           )
           .join(' × ');
-      case 'ScreenShotType':
-        return jpeg() ? 'JPEG' : 'PNG';
       case 'smouse':
         return String(prefs().sensitivity);
       default:
@@ -313,8 +269,6 @@ export function createAuxiliary(options: AuxiliaryOptions) {
         result() && !book().contacts.some((p) => p.id === result())
       );
     if (cmd === 'BuddyList.removeBuddy();') return Boolean(contact());
-    if (cmd === 'StartSelectedDemo();' || cmd === 'DeleteSelectedDemo();')
-      return Boolean(demo());
     return undefined;
   }
   /** Uses the shared shortcut profile and the backing store of each source list. */
@@ -325,27 +279,6 @@ export function createAuxiliary(options: AuxiliaryOptions) {
           <HotkeysProvider scope="keyboard-dialog" exclusive>
             <ShortcutEditor />
           </HotkeysProvider>
-        </div>
-      );
-    if (c.name === 'RecordingsDlgList')
-      return (
-        <div
-          class={menuPart({ part: 'list' })}
-          style={{ height: '230px', width: '257px' }}
-        >
-          <Show when={!demos().length}>{m.port_demo_empty()}</Show>
-          <For each={demos()} keyed={false}>
-            {(name) => (
-              <Button
-                class={menuPart({ part: 'row' })}
-                aria-pressed={demo() === name() ? 'true' : 'false'}
-                onClick={() => setDemo(name())}
-                onDblClick={play}
-              >
-                {name()}
-              </Button>
-            )}
-          </For>
         </div>
       );
     if (c.name !== 'FoundList' && c.name !== 'BuddyList') return undefined;

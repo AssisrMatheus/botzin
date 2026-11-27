@@ -134,7 +134,6 @@ describe('resolveMatch: valid input', () => {
       )
     ).toBeInstanceOf(MatchInputError);
     for (const part of [
-      { demo: 'replay' },
       { debug: { ...PARAMS.debug, devScene: { kind: 'sink' } } }
     ]) {
       expect(

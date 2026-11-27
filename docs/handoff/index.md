@@ -9,6 +9,7 @@ one before starting work.
 [In-match Options](2026-11-27-match-options-ok.md) records the OK button behavior.
 
 [Swamp tree placement](2026-11-27-swamp-tree-placement.md) records the original terrain clearance.
+[Player capture removal](2026-11-27-player-captures.md) covers the retired match and menu controls.
 
 [Classic loading meter](2026-11-27-loading-meter.md) covers the scene-loading indicator.
 

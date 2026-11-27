@@ -93,18 +93,13 @@ async function checkOptions(
     await page.run(['set', 'viewport', width, height]);
     await until(
       page,
-      `(() => {
-      const tab = document.querySelector('button[data-menu-art="options/b05"]');
-      const caption = tab?.querySelector('[data-fit-label] > span');
-      if (!caption || !caption.textContent || document.fonts.status !== 'loaded') return false;
-      const range = document.createRange();
-      range.selectNodeContents(caption);
-      const text = range.getBoundingClientRect();
-      const button = tab.getBoundingClientRect();
-      const inset = 4 * button.width / tab.offsetWidth;
-      return Number(getComputedStyle(caption).scale) < 1 && text.width > 0 &&
-        text.left >= button.left + inset && text.right <= button.right - inset;
-    })()`
+      `!!document.querySelector('[data-menu-value="ScreenResolution"]')`
+    );
+    verify(
+      (await page.evaluate<boolean>(
+        `!document.querySelector('button[data-menu-art="options/b05"], [data-menu-value="ScreenShotType"]')`
+      )) === true,
+      'Options omits the recordings tab and screenshot format'
     );
   }
   await page.run(['click', '.classic-option-switch button']);
@@ -128,7 +123,6 @@ async function checkOptions(
     'screenshot',
     join(output, portuguese ? 'settings-br.png' : 'settings-en.png')
   ]);
-  await page.run(['click', 'button[data-menu-art="options/b05"]']);
   await click(page, portuguese ? 'Voltar' : 'Back');
 }
 /** Creates a named Classic room through the English guest menu. */
@@ -194,10 +188,7 @@ async function cycle(
       checkOptions(host, false, output),
       checkOptions(guest, true, output)
     ]);
-    verify(
-      true,
-      'Recordings captions and Options fields fit both localized layouts'
-    );
+    verify(true, 'Options fields fit both localized layouts');
     await click(host, 'Avatar');
     const missile = 'button[data-item-id="3"]';
     await host.run(['click', missile]);

@@ -340,9 +340,8 @@ describe('readPageParams', () => {
 });
 
 // spec: docs/specs/game/scenes/match.md#recording-and-demo-playback
-test('a saved demo URL boots the match scene without requiring ?match', () => {
+test('a former playback URL opens the landing page', () => {
   expect(
-    readPageParams({ hash: '', search: '?demo=demo001' }).match?.demo
-  ).toBe('demo001');
-  expect(readPageParams({ hash: '', search: '' }).match).toBeNull();
+    readPageParams({ hash: '', search: '?demo=demo001' }).match
+  ).toBeNull();
 });

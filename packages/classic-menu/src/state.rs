@@ -225,7 +225,7 @@ pub struct MenuState {
     pub overlay: MenuOverlay,
     /// Selected room level (`1`, `2`, `3`, or `888`).
     pub room_level: RoomLevel,
-    /// Active options tab (`0..=4`: Video, Audio, Keys, Misc, Recs).
+    /// Active options tab (`0..=3`: Video, Audio, Keys, Misc).
     pub options_tab: u32,
     /// Active avatar shop category tab (`0..=4`: Weapons, Bots, Items, Engineering, Drones).
     pub shop_tab: u32,
@@ -1084,7 +1084,7 @@ impl MenuState {
         }
     }
 
-    /// Selects an options tab (`drawOptions(0..=4)`, `optionsMenuGui.cs:1-36`).
+    /// Selects an options tab (`drawOptions(0..=3)`, `optionsMenuGui.cs:1-36`).
     fn options_select_tab(&mut self, raw_tab: i32) -> ActionStatus {
         let on_options = self.screen == MenuScreen::Options
             || (self.screen == MenuScreen::InMatch && self.overlay == MenuOverlay::InGameOptions);
@@ -1094,7 +1094,7 @@ impl MenuState {
         let Ok(tab) = u32::try_from(raw_tab) else {
             return ActionStatus::InvalidArg;
         };
-        if tab > 4 {
+        if tab > 3 {
             return ActionStatus::InvalidArg;
         }
         self.options_tab = tab;

@@ -28,7 +28,7 @@ const control = (name: string, command = ''): MenuControl => ({
   width: 10
 });
 
-test('original controls update the device profile through WASM, stage screenshot format until Apply and expose keyboard editing', async () => {
+test('original controls update the device profile through WASM, expose keyboard editing', async () => {
   const module = await loadClassicMenuWasm(
     readFileSync(
       new URL(
@@ -39,7 +39,7 @@ test('original controls update the device profile through WASM, stage screenshot
   );
   if (!('ok' in module)) throw module;
   let aux!: ReturnType<typeof createAuxiliary>;
-  let appliedJpeg = false;
+  let appliedResolution = 0;
   const view = render(() => {
     aux = createAuxiliary({
       /** The search fields start empty. */
@@ -49,7 +49,7 @@ test('original controls update the device profile through WASM, stage screenshot
       nick: () => 'Guest 1',
       /** Observe the saved preference when the match dialog closes. */
       onGraphicsApplied: () => {
-        appliedJpeg = devicePreferences().jpeg;
+        appliedResolution = devicePreferences().resolution;
       },
       /** The test needs no notification dialog. */
       report: () => undefined,
@@ -65,12 +65,10 @@ test('original controls update the device profile through WASM, stage screenshot
     expect(aux.text(control('ivolume'))).toBe('50');
     await aux.activate(control('', 'OptMiscSetMouse(0);'));
     expect(devicePreferences().sensitivity).toBe(90);
-    await aux.activate(control('', 'OptionVideoChange($sshot_type, 3, 1);'));
-    flush();
-    expect(aux.text(control('ScreenShotType'))).toBe('JPEG');
-    expect(devicePreferences().jpeg).toBe(false);
+    await aux.activate(control('', 'OptionVideoChange($resolution, 1, 1);'));
+    expect(devicePreferences().resolution).toBe(100);
     await aux.activate(control('', 'OptionsMenuGui.applyGraphics();'));
-    expect(appliedJpeg).toBe(true);
+    expect(appliedResolution).toBe(50);
     expect(
       aux.active(control('', 'OptionVideoChange($bit_depth, 2, 0);'))
     ).toBe(false);

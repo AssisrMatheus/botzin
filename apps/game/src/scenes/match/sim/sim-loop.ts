@@ -6,7 +6,6 @@ import type { ContentKeys } from '@botzin/snapshot/snapshot';
 import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import type { RayCast, Vec3 } from '../camera-rig.ts';
-import type { CaptureFrame } from '../demo/recording.ts';
 import type {
   NetSession,
   SimDocuments,
@@ -40,11 +39,9 @@ export type SimDriver = Pick<
 
 /** What {@link createSimLoop} is made from. */
 export type SimLoopOptions = {
-  /** Captures a live tick frame when a recording is running. */
-  readonly capture?: CaptureFrame | undefined;
   /** Builds the driver; the tests stand in a recording one. */
   readonly createDriver?: typeof createDriver;
-  /** Builds a recorded frame source in place of the live tick driver. */
+  /** Builds a spectator frame source in place of the live tick driver. */
   readonly createPlayback?: ((session: SimSession) => SimDriver) | undefined;
   /** The documents every start of the match is made from. */
   readonly files: Omit<SimDocuments, 'setup'>;
@@ -89,7 +86,6 @@ type Caster = Pick<
 // spec: docs/specs/game/scenes/match.md#the-sim-loop
 /** Creates the loop. Nothing runs until `start`. */
 export const createSimLoop = ({
-  capture,
   createDriver = createTickDriver,
   createPlayback,
   files,
@@ -149,7 +145,6 @@ export const createSimLoop = ({
     driver =
       createPlayback?.(created) ??
       createDriver({
-        capture,
         inputs: inputs((buffer) => session?.trajectory(buffer) ?? 0),
         keys,
         onTick,

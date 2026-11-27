@@ -223,7 +223,7 @@ pub enum MenuAction {
     AvatarToggleEquip = 34,
     /// Adjust XP bonus attribute (`arg0`: `StatKind`, `arg1`: `0` dec / `1` inc).
     AvatarChangeAttr = 35,
-    /// Select options tab `0..=4` (`arg0`: tab index).
+    /// Select options tab `0..=3` (`arg0`: tab index).
     OptionsSelectTab = 36,
     /// Directory/server-confirmed launch from `GameLobby` -> `InMatch` for any ready guest or host.
     MatchLaunchConfirmed = 37,

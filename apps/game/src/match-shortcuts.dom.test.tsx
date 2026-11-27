@@ -1,10 +1,8 @@
 // Exercises the physical keyboard through the match's mounted HUD and device listener.
 import { flush, render } from '@botzin/ui-testing/render';
-import { getHotkeyManager } from '@tanstack/hotkeys';
-import { expect, mock, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 
 import { createControls, tabPlayersSlot } from './scenes/match/controls.ts';
-import { attachDemoKeys, createDemoSpeed } from './scenes/match/demo/keys.ts';
 import { busInMatch } from './shell/match-hud/hud-test-support.tsx';
 import { MatchHud } from './shell/match-hud/MatchHud.tsx';
 import {
@@ -96,82 +94,6 @@ test('recording in the sheet rejects a conflicting binding and saves a new chord
 });
 
 // spec: docs/specs/ui/hud.md#keyboard-shortcuts
-test('the sheet edits demo bindings and exclusive playback keeps Escape out of the match menu', () => {
-  const view = render(() => <MatchHud bus={busInMatch()} />);
-  const detachControls = createControls().attach(window);
-  const stop = mock(() => undefined);
-  const detachRecording = attachDemoKeys(window, {
-    record: { start: mock(() => undefined), stop }
-  });
-  const speed = createDemoSpeed();
-  const exit = mock(() => undefined);
-  let detachPlayback: (() => void) | undefined;
-
-  try {
-    const registrations = getHotkeyManager().registrations.state;
-    expect(
-      [...registrations.values()].filter(
-        ({ options }) => options.appHotkeyId === 'demoStart'
-      )
-    ).toHaveLength(1);
-    expect(
-      [...registrations.values()].filter(
-        ({ options }) => options.appHotkeyId === 'demoExit'
-      )
-    ).toHaveLength(0);
-
-    press('F1', 'F1');
-    press('F1', 'F1', 'keyup');
-    view.getByRole('button', { name: 'Edit keys' }).click();
-    flush();
-    expect(
-      view.container.querySelector('button[aria-label="Start recording"]')
-    ).toBeTruthy();
-    const pause = view.container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Pause or resume playback"]'
-    );
-    expect(pause).toBeTruthy();
-    pause?.click();
-    press('p', 'KeyP');
-    press('p', 'KeyP', 'keyup');
-    press('Enter', 'Enter');
-    press('Enter', 'Enter', 'keyup');
-    expect(loadCustomHotkeys().demoPause).toBe('P');
-    press('F1', 'F1');
-    press('F1', 'F1', 'keyup');
-    expect(view.container.querySelector('dialog')).toBeNull();
-
-    detachPlayback = attachDemoKeys(window, { playback: { exit, speed } });
-    press('F4', 'F4');
-    press('F4', 'F4', 'keyup');
-    press('F1', 'F1');
-    press('F1', 'F1', 'keyup');
-    expect(stop).toHaveBeenCalledTimes(0);
-    expect(view.container.querySelector('dialog')).toBeNull();
-    press('p', 'KeyP');
-    expect(speed.speed()).toBe(1);
-    press('p', 'KeyP', 'keyup');
-    expect(speed.speed()).toBe(0);
-    press('Escape', 'Escape');
-    expect(exit).toHaveBeenCalledTimes(0);
-    press('Escape', 'Escape', 'keyup');
-    expect(exit).toHaveBeenCalledTimes(1);
-    expect(view.container.querySelector('dialog')).toBeNull();
-
-    detachPlayback();
-    detachPlayback = undefined;
-    press('Escape', 'Escape');
-    press('Escape', 'Escape', 'keyup');
-    expect(view.container.querySelector('dialog[open]')).toBeTruthy();
-  } finally {
-    detachPlayback?.();
-    detachRecording();
-    detachControls();
-    shortcutStore.resetCustomHotkey('demoPause');
-    view.unmount();
-  }
-});
-
 test('the right mouse button holds first person and the middle button holds the map camera', () => {
   const canvas = document.createElement('canvas');
   document.body.append(canvas);

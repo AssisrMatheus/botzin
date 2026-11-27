@@ -51,7 +51,6 @@ export const buttonLabels: Readonly<Record<string, () => string>> = {
   'options/b02': m.menu_audio,
   'options/b03': m.menu_keys,
   'options/b04': m.menu_misc,
-  'options/b05': m.menu_recordings,
   'options/b06': m.menu_back,
   'options/b07': m.menu_ok,
   'options/b09': m.menu_play,

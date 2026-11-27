@@ -210,6 +210,32 @@ export function MenuControls(props: {
           }}
         />
       );
+    // Both localized backdrops include painted slots for the retired capture controls.
+    if (image === 'options/bg_video' || image === 'options/bg_options') {
+      const video = image === 'options/bg_video';
+      return (
+        <>
+          <img
+            alt=""
+            class={menuPart({ part: 'backdrop' })}
+            draggable="false"
+            src={`${art}.png`}
+          />
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute"
+            style={{
+              'background-image': `url("${art}.png")`,
+              'background-position': video ? '-229px -243px' : '-80px -36px',
+              height: video ? '26px' : '20px',
+              left: video ? '229px' : '696px',
+              top: video ? '152px' : '36px',
+              width: video ? '390px' : '70px'
+            }}
+          />
+        </>
+      );
+    }
     if (image.includes('/bg_'))
       return (
         <img

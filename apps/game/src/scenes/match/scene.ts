@@ -36,7 +36,6 @@ import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
 import { attachPlayerGraphics } from '../../engine/player-graphics.ts';
-import { localeHomeUrl, recordingsUrl } from '../../pages/_locale.ts';
 import { botBlowUps } from '../../render-kit/effects/blow-up.ts';
 import { createDecals } from '../../render-kit/effects/decals.ts';
 import { createFootprints } from '../../render-kit/effects/footprints.ts';
@@ -51,7 +50,6 @@ import { cameraParams } from '../../renderer/camera-params.ts';
 import { bindRenderer } from '../../renderer/renderer-binding.ts';
 import { chatMessage } from '../../shell/hud/chat-rules.ts';
 import { chat } from '../../shell/hud/chat-store.ts';
-import { saveScreenshot } from '../../shell/shortcuts/global-commands.ts';
 import { createActivation } from './activation.ts';
 import { createBotAnimator } from './animation-driver.ts';
 import { createMatchAudio } from './audio.ts';
@@ -68,9 +66,6 @@ import {
   inFlightPeaks
 } from './data/in-flight-data.ts';
 import { readWorldEmitters } from './data/world-emitter-data.ts';
-import { attachDemoKeys, createDemoSpeed } from './demo/keys.ts';
-import { createDemoDriver } from './demo/playback.ts';
-import { createDemoRecorder, saveDemo } from './demo/recording.ts';
 import { createMatchDriver } from './driver.ts';
 import {
   createMatchEffects,
@@ -279,7 +274,7 @@ export const composeMatch = async (
   const preset = resolve({ base: 'classic' }, {});
   if (preset instanceof Error) return preset;
 
-  const { demo, room, setup, transport: transportPlan } = data;
+  const { room, setup, transport: transportPlan } = data;
   const observer =
     context.spectators?.role === 'spectator'
       ? context.spectators.observer
@@ -289,27 +284,6 @@ export const composeMatch = async (
     assignedSlot !== undefined &&
     (setup.clients.length > 2 || isBotRoster(data.params.setup.roster))
       ? { count: setup.clients.length, slot: assignedSlot }
-      : undefined;
-  const demoSpeed = demo === undefined ? undefined : createDemoSpeed();
-  /** Leaves playback for the locale’s landing page. */
-  const exitDemo = () => {
-    page.replace(localeHomeUrl());
-  };
-  const recorder =
-    demo === undefined
-      ? createDemoRecorder((recorded) => {
-          void saveDemo(recorded).then(
-            (name) => {
-              chat.push(m.port_demo_saved({ name, path: recordingsUrl() }));
-            },
-            (error: unknown) => {
-              log.warn('recording could not be saved', {
-                error: String(error)
-              });
-              chat.push(m.port_demo_save_error());
-            }
-          );
-        })
       : undefined;
   const benchmark = data.benchmark === true;
   const { map } = data.params;
@@ -489,19 +463,9 @@ export const composeMatch = async (
   let gate: ReturnType<typeof createPlayerGate> | undefined;
   let publishTick: (() => void) | undefined;
   const simLoop = modules.createSimLoop({
-    capture: recorder?.capture,
     createPlayback: observer
       ? (session) => createSpectatorDriver(session, keys, ticks.onTick)
-      : demo === undefined
-        ? undefined
-        : (session) =>
-            createDemoDriver({
-              complete: exitDemo,
-              frames: demo.frames,
-              keys,
-              onTick: ticks.onTick,
-              tickMs: session.tickMs
-            }),
+      : undefined,
     files: { content: contentText, shapes: shapeBlob, terrain: terrainFile },
     /** Builds the input source of each start over the match's controls, look and script. */
     inputs: (trajectory) =>
@@ -523,7 +487,7 @@ export const composeMatch = async (
             : undefined
       }),
     keys,
-    local: !observer && room.kind === 'local' && demo === undefined,
+    local: !observer && room.kind === 'local',
     /** Shows the failure and clears the device's record. */
     onFail: (error) => {
       log.error('simulation stopped', { message: error.message });
@@ -684,7 +648,7 @@ export const composeMatch = async (
     controls,
     holderOf: driver.holderOf,
     /** The client of this peer in a networked match. */
-    localClient: () => demo?.settings.localClient ?? matchNet.localClient(),
+    localClient: () => matchNet.localClient(),
     maxFrameMs: MAX_FRAME_MS,
     params: cameraParams,
     // The dev camera's parser exists in debug builds only (T-393).
@@ -754,7 +718,6 @@ export const composeMatch = async (
     /** Builds the rollback driver of the opponent that joined. */
     createDriver: ({ clientId, send, session }) =>
       modules.createNetDriver({
-        capture: recorder?.capture,
         inputs: modules.createInputSource({
           clientIds: [clientId],
           controls,
@@ -820,17 +783,14 @@ export const composeMatch = async (
     bus,
     /** The original's keyboard and mouse bindings. */
     controls,
-    local: room.kind === 'local' && demo?.settings.localClient == null,
+    local: room.kind === 'local',
     /** Supplies local client to the match layer. */
-    localClient: () => demo?.settings.localClient ?? matchNet.localClient(),
+    localClient: () => matchNet.localClient(),
     /** Supplies send reliable to the match layer. */
     sendReliable: (bytes, slot) =>
       matchNet.link()?.sendReliable(bytes, slot) ?? false,
     /** The running session, for the aid's path. */
-    session: () =>
-      demo === undefined
-        ? (simLoop.session() ?? matchNet.session())
-        : undefined,
+    session: () => simLoop.session() ?? matchNet.session(),
     /** Supplies since last received ms to the match layer. */
     sinceLastReceivedMs: () => matchNet.link()?.sinceLastReceivedMs() ?? null,
     /** The session's terrain and static ray cast. */
@@ -1055,55 +1015,11 @@ export const composeMatch = async (
     cap: renderScaleCap,
     cells,
     controls: {
-      /** Attaches game or playback bindings for the lifetime of this activation. */
-      attach: () => {
-        if (spectatorView) return spectatorView.attach(window, canvas);
-        if (demoSpeed !== undefined) {
-          return attachDemoKeys(window, {
-            playback: { exit: exitDemo, speed: demoSpeed }
-          });
-        }
-
-        const detach = controls.attach(window, canvas, () => {
-          void saveScreenshot(
-            canvas.width,
-            canvas.height,
-            matchWorld.stack.readFrame
-          ).catch((error: unknown) => {
-            log.warn('screenshot could not be saved', {
-              message: String(error)
-            });
-          });
-        });
-        const detachDemo = attachDemoKeys(window, {
-          record: {
-            /** Starts a new demo after the connection is ready. */
-            start: () => {
-              if (
-                simLoop.session() === undefined &&
-                matchNet.session() === undefined
-              )
-                return;
-
-              recorder?.start({
-                localClient: matchNet.localClient(),
-                map,
-                setup: data.params.setup,
-                versions: data.params.versions
-              });
-              chat.push(m.port_demo_started());
-            },
-            /** Saves the active recording. */
-            stop: () => recorder?.stop()
-          }
-        });
-
-        return () => {
-          detachDemo();
-          detach();
-          recorder?.stop();
-        };
-      }
+      /** Attaches player bindings for the lifetime of this activation. */
+      attach: () =>
+        spectatorView
+          ? spectatorView.attach(window, canvas)
+          : controls.attach(window, canvas)
     },
     /** Tells the shell the renderer is ready. */
     dispatchReady: () => {
@@ -1120,7 +1036,6 @@ export const composeMatch = async (
     reset: () => {
       // A match over the network has no restart: the other peer would not follow (`simLoop.reset` does nothing).
       simLoop.reset(() => {
-        recorder?.stop();
         ticks.clear();
         for (const drops of matchWorld.precipitation) drops.resetLandings();
         matchWorld.plantLeak(scene);
@@ -1171,7 +1086,6 @@ export const composeMatch = async (
     ...(benchmarkBridge === undefined ? {} : { benchmark: benchmarkBridge }),
     camera,
     cells,
-    demoSpeed: demoSpeed?.speed,
     driver,
     effects,
     hud,
@@ -1225,8 +1139,7 @@ export const composeMatch = async (
       data.params.soloRoomSandbox === true ||
       DEBUG_BUILD) &&
     !observer &&
-    setup.type === 'sandbox' &&
-    demo === undefined
+    setup.type === 'sandbox'
       ? await import('./sandbox-bus.ts')
       : undefined;
   const sandboxRoute = sandboxBus?.createSandboxRoute({

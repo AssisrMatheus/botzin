@@ -11,9 +11,7 @@ import type { ClientInput } from './sim/tick-inputs.ts';
 import { devicePreferences } from '../../engine/device-preferences.ts';
 import {
   appHotkeys,
-  type CommandId,
-  DEMO_PLAYBACK_SCOPE,
-  DEMO_RECORDING_SCOPE
+  type CommandId
 } from '../../shell/shortcuts/app-hotkeys.ts';
 import { useHotkey } from '../../shell/shortcuts/bindings.ts';
 import { toggleFullscreen } from '../../shell/shortcuts/global-commands.ts';
@@ -351,8 +349,7 @@ export const createControls = ({
    */
   const attach = (
     target: HTMLElement | Window = window,
-    pointer?: HTMLElement,
-    screenshot?: () => void
+    pointer?: HTMLElement
   ) => {
     /**
      * Legacy automation sends a code alone to the window. Deliver that edge from the focused
@@ -392,10 +389,7 @@ export const createControls = ({
     const manager = getHotkeyManager();
     const stops: (() => void)[] = [];
     for (const id of Object.keys(appHotkeys) as CommandId[]) {
-      const { scope } = appHotkeys[id];
       if (
-        scope === DEMO_PLAYBACK_SCOPE ||
-        scope === DEMO_RECORDING_SCOPE ||
         [
           'Escape',
           'F1',
@@ -414,8 +408,6 @@ export const createControls = ({
           (event) => {
             if (id === 'fullscreen') {
               toggleFullscreen();
-            } else if (id === 'screenshot') {
-              screenshot?.();
             } else if (id.startsWith('gesture')) {
               gesture(Number(id.slice(7)) || 10);
             } else if (!held.has(codeOf(event))) {

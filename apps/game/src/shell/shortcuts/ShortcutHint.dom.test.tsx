@@ -20,7 +20,7 @@ const press = (key: string, code: string, type = 'keydown') => {
 };
 
 test('ShortcutHint stays hidden until a modifier is held and renders active modifier commands', () => {
-  const detach = useHotkey('screenshot', () => undefined, window);
+  const detach = useHotkey('gesture1', () => undefined, window);
   const view = render(() => <ShortcutHint />);
   try {
     expect(
@@ -30,7 +30,7 @@ test('ShortcutHint stays hidden until a modifier is held and renders active modi
     press('Control', 'ControlLeft', 'keydown');
     const hint = view.container.querySelector('[data-testid="shortcut-hint"]');
     expect(hint).toBeTruthy();
-    expect(hint?.textContent).toContain('Screenshot');
+    expect(hint?.textContent).toContain('Gesture');
     expect(hint?.querySelector('kbd')).toBeTruthy();
 
     press('Control', 'ControlLeft', 'keyup');

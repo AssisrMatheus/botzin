@@ -42,7 +42,7 @@ export type PageParams = {
   readonly invitation?: null | WatchLink;
   /** `?clock=manual`: the page steps time itself (the demo scene reads it; the match has it in its params). */
   readonly manualClock: boolean;
-  /** The match params for `?match` or a saved `?demo`, else null for the landing scene. */
+  /** The match params for `?match`, else null for the landing scene. */
   readonly match: MatchUrlParams | null;
   /** The whole query, for the versions boot check, a reload that must keep it and the lever registry's `?levers=`. */
   readonly search: string;
@@ -180,7 +180,6 @@ export const matchParamsFromUrl = ({
       : {}),
     ...(query.get('type') === 'sandbox' ? { type: 'sandbox' as const } : {}),
     debug: debugOf(query),
-    ...(query.has('demo') ? { demo: query.get('demo') ?? '' } : {}),
     map: parseMapId(query.get('map')),
     room: roomOf(query, hash),
     setup: {
@@ -212,8 +211,7 @@ export const readPageParams = (url: PageUrl): PageParams => {
     hash: url.hash,
     inspector: query.has('inspector'),
     manualClock: query.get('clock') === 'manual',
-    match:
-      query.has('match') || query.has('demo') ? matchParamsFromUrl(url) : null,
+    match: query.has('match') ? matchParamsFromUrl(url) : null,
     search: url.search
   };
 };

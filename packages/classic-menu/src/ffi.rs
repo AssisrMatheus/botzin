@@ -148,7 +148,7 @@ state_getter!(
     |s| s.top_bar_mask()
 );
 state_getter!(
-    /// Returns the active Options tab (`0..=4`).
+    /// Returns the active Options tab (`0..=3`).
     botzin_classic_menu_options_tab,
     |s| s.options_tab
 );

@@ -6,7 +6,6 @@ import {
 /** Device preferences in percent. The defaults are base/client/defaults.cs and the browser's native resolution. */
 export const defaultPreferences = {
   gamma: 50,
-  jpeg: false,
   master: 100,
   music: 60,
   muted: false,
@@ -44,7 +43,6 @@ function read(): Preferences {
       )
         base[field] = value;
     }
-    base.jpeg = 'jpeg' in data && data.jpeg === true;
     base.muted = 'muted' in data && data.muted === true;
   } catch {
     /* Storage can be unavailable for this tab. */

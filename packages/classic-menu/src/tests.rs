@@ -514,6 +514,11 @@ parity_test!(
             ActionStatus::Ok
         );
         assert_eq!(state.overlay, MenuOverlay::InGameOptions);
+        assert_eq!(
+            state.dispatch(MenuAction::OptionsSelectTab, 4, 0),
+            ActionStatus::InvalidArg
+        );
+        assert_eq!(state.options_tab, 0);
         assert_eq!(state.top_bar_mask() & top_bar::AVATAR, 0);
         assert_eq!(state.dispatch(MenuAction::Back, 0, 0), ActionStatus::Ok);
         assert_eq!(state.screen, MenuScreen::InMatch);
