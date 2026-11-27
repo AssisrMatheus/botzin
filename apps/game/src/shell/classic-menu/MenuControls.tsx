@@ -303,11 +303,21 @@ export function MenuControls(props: {
         </span>
       );
     if (c.type === 'GuiProgressCtrl') {
+      // customProfiles.cs maps these controls to bulkprogress.png and avatarprogress.png.
+      const pattern =
+        c.fields.profile === 'GuiGLBulkProgressProfile'
+          ? 'cargo'
+          : c.fields.profile === 'GuiGLAvatarProgressProfile'
+            ? 'avatar'
+            : 'meter';
       const gauge = (
         <Gauge
           aria-label={c.name || m.menu_setting()}
-          class={menuPart({ part: 'meter' })}
-          pattern="meter"
+          class={menuPart({
+            class: pattern === 'meter' ? undefined : 'border-0',
+            part: 'meter'
+          })}
+          pattern={pattern}
           max={100}
           value={progressValue(props.bindings.text(c))}
         >

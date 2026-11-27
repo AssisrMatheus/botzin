@@ -100,7 +100,7 @@ describe('Gauge', () => {
   });
 
   test('each pattern reaches the track and the paint', () => {
-    for (const pattern of ['meter', 'stripes'] as const) {
+    for (const pattern of ['avatar', 'cargo', 'meter', 'stripes'] as const) {
       const { fill, track, view } = renderGauge({ pattern });
       expect(track.className).toBe(gaugeTrackRecipe({ pattern }));
       expect(fill.firstElementChild?.className).toBe(

@@ -136,6 +136,20 @@
     --game-primitive-color-lime-edge-5: #799147; /* column 13: left, ring 1 */
     --game-primitive-color-lime-edge-6: #4c6714; /* column 32: right, ring 1 */
 
+    /* bulkprogress.png row 7, columns 0, 40, 80 and 120. */
+    --game-primitive-color-cargo-green: #a2c150;
+    --game-primitive-color-cargo-yellow: #e2c85e;
+    --game-primitive-color-cargo-orange: #da834e;
+    --game-primitive-color-cargo-red: #dd1e1e;
+    /* The empty slots in bg_lobby.png (49,195) and bg_avatar.png (594,316). */
+    --game-primitive-color-cargo-slot: #246eb5;
+    --game-primitive-color-cargo-gap: #2a83d5;
+    --game-primitive-color-stat-slot: #2575bf;
+    --game-primitive-color-stat-gap: #2b88df;
+    /* avatarprogress.png alternates dark and bright blue from column zero. */
+    --game-primitive-color-stat-ink: #002137;
+    --game-primitive-color-stat-light: #0089e3;
+
     /* Text and gauge colours (profiles and pixels). */
     --game-primitive-color-lime-1: #c8ff00; /* profiles:222 GuiGLHudWindText "200 255 0" */
     --game-primitive-color-lime-2: #b5ff02; /* profiles:153 GuiGLTextProfile, :465 MountedName "181 255 2" */

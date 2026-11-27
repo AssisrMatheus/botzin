@@ -37,7 +37,7 @@ block, `sideEffects: ["*.css"]`.
 | `./slot`       | `src/slot/`             | `Slot`, a tray field, idle or mounted                                   |
 | `./divider`    | `src/divider/`          | `Divider` on ui-sdk Separator                                           |
 | `./slider`     | `src/slider/`           | `ClassicSlider`, a bounded value or interval on ui-sdk Slider           |
-| `./gauge`      | `src/gauge/`            | `Gauge`, `GaugeTrack`, `GaugeFill` on ui-sdk Meter (stripes, meter)     |
+| `./gauge`      | `src/gauge/`            | `Gauge`, `GaugeTrack`, `GaugeFill` on ui-sdk Meter (four patterns)      |
 | `./button`     | `src/button/`           | `Button` on ui-sdk Button                                               |
 | `./text`       | `src/text/`             | `Text`, live text in a typography role                                  |
 | `./icon`       | `src/icon/`             | `AtlasIcon`, one icon of a context atlas                                |

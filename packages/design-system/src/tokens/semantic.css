@@ -207,6 +207,43 @@
       transparent calc(4 * var(--game-primitive-unit))
         calc(6 * var(--game-primitive-unit))
     );
+    /* The 158-unit cargo strip has twenty 6-unit cells with a 2-unit gutter.
+       Each run of five cells shares its colour (bulkprogress.png). */
+    --game-gradient-cargo: linear-gradient(
+      to right,
+      var(--game-primitive-color-cargo-green) 0 25%,
+      var(--game-primitive-color-cargo-yellow) 25% 50%,
+      var(--game-primitive-color-cargo-orange) 50% 75%,
+      var(--game-primitive-color-cargo-red) 75% 100%
+    );
+    --game-pattern-cargo-track: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-cargo-slot) 0
+        calc(6 * var(--game-primitive-unit)),
+      var(--game-primitive-color-cargo-gap) calc(6 * var(--game-primitive-unit))
+        calc(8 * var(--game-primitive-unit))
+    );
+    --game-mask-cargo-cells: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-black) 0 calc(6 * var(--game-primitive-unit)),
+      transparent calc(6 * var(--game-primitive-unit))
+        calc(8 * var(--game-primitive-unit))
+    );
+    --game-pattern-avatar-track: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-stat-slot) 0
+        calc(1 * var(--game-primitive-unit)),
+      var(--game-primitive-color-stat-gap) calc(1 * var(--game-primitive-unit))
+        calc(2 * var(--game-primitive-unit))
+    );
+    --game-pattern-avatar-fill: repeating-linear-gradient(
+      to right,
+      var(--game-primitive-color-stat-ink) 0
+        calc(1 * var(--game-primitive-unit)),
+      var(--game-primitive-color-stat-light)
+        calc(1 * var(--game-primitive-unit))
+        calc(2 * var(--game-primitive-unit))
+    );
     /* Meter face: 2 px dark, 1 px light columns (bottom.png 120..143, row 30) */
     --game-pattern-meter-face: repeating-linear-gradient(
       to right,

@@ -252,8 +252,12 @@ describe('shared surfaces', () => {
     expect(gaugeFillPaintRecipe({ pattern: 'meter' })).toContain(
       '[mask-image:var(--game-mask-meter-stripes)]'
     );
-    expect(gaugeFillRecipe()).toContain('--gui-gauge-fraction');
-    expect(gaugeFillPaintRecipe()).toContain('--gui-gauge-fraction');
+    expect(gaugeFillRecipe()).toContain(
+      'translate-x-[calc((var(--gui-gauge-fraction)_-_1)_*_100%)]'
+    );
+    expect(gaugeFillPaintRecipe({ pattern: 'cargo' })).toContain(
+      'translate-x-[calc((1_-_var(--gui-gauge-fraction))_*_100%)]'
+    );
   });
 
   test('gauge fraction: clamped, empty for an empty range', () => {

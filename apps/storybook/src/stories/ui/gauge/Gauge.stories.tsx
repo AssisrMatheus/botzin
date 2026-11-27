@@ -14,7 +14,10 @@ const meta = preview.meta({
     value: 50
   },
   argTypes: {
-    pattern: { control: 'inline-radio', options: ['stripes', 'meter'] },
+    pattern: {
+      control: 'inline-radio',
+      options: ['stripes', 'meter', 'cargo', 'avatar']
+    },
     value: { control: { max: 100, min: 0, step: 1, type: 'range' } }
   },
   component: Gauge,
@@ -40,6 +43,26 @@ export const Meter = meta.story({
     class: 'h-40 w-326',
     pattern: 'meter',
     value: 70
+  }
+});
+
+/** One item in a ten-unit hold lights the first two green cells. */
+export const Cargo = meta.story({
+  args: {
+    'aria-label': 'Cargo',
+    class: 'h-14 w-158',
+    pattern: 'cargo',
+    value: 10
+  }
+});
+
+/** The four avatar attributes share this narrow blue gauge. */
+export const Avatar = meta.story({
+  args: {
+    'aria-label': 'Avatar stat',
+    class: 'h-11 w-99',
+    pattern: 'avatar',
+    value: 50
   }
 });
 

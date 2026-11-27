@@ -13,15 +13,21 @@ import { type MenuControl, type MenuLayouts } from './layout.ts';
 import { type MenuBindings, MenuControls } from './MenuControls.tsx';
 
 /** A progress control declared like the original options menu's bars. */
-const bar = (name: string, top: number) => ({
-  fields: { extent: '302 16', position: '429 ' + String(top) },
+const bar = (name: string, top: number, profile = 'GuiGLProgressProfile') => ({
+  fields: { extent: '302 16', position: '429 ' + String(top), profile },
   line: top,
   name,
   parent: null,
   type: 'GuiProgressCtrl'
 });
 const layouts: MenuLayouts = {
-  'bars.gui': [bar('mvolume', 129), bar('ivolume', 158), bar('smouse', 71)]
+  'bars.gui': [
+    bar('mvolume', 129),
+    bar('ivolume', 158),
+    bar('smouse', 71),
+    bar('GameLobbyCargoProgress', 353, 'GuiGLBulkProgressProfile'),
+    bar('HTValProgress', 474, 'GuiGLAvatarProgressProfile')
+  ]
 };
 
 test('fresh device preferences start every volume at 25%', () => {
@@ -81,6 +87,19 @@ test('clicking any position on a volume bar sets that percentage and other meter
     expect(view.container.querySelector('[data-menu-meter="smouse"]')).toBe(
       null
     );
+    for (const [name, fill] of [
+      ['GameLobbyCargoProgress', '--game-mask-cargo-cells'],
+      ['HTValProgress', '--game-pattern-avatar-fill'],
+      ['mvolume', '--game-mask-meter-stripes']
+    ] as const) {
+      const meter = view.container.querySelector(
+        `[role="meter"][aria-label="${name}"]`
+      );
+      expect(meter?.getAttribute('aria-valuenow')).toBe('25');
+      expect(meter?.querySelector('span[aria-hidden]')?.className).toContain(
+        fill
+      );
+    }
     if (!master) return;
     /** A 200 px bar starting at x 100. */
     master.getBoundingClientRect = () => ({ left: 100, width: 200 }) as DOMRect;

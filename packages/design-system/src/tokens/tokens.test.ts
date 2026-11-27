@@ -268,6 +268,25 @@ describe('colour scales', () => {
   });
 });
 
+// spec: docs/specs/ui/design-system.md#shared-surfaces
+test('cargo paint repeats six solid pixels and two clear pixels across four fixed colour bands', () => {
+  expect(resolve('--game-pattern-cargo-track', tokens)).toMatchObject({
+    ok: true,
+    value:
+      'repeating-linear-gradient( to right, #246eb5 0 calc(6 * 1px), #2a83d5 calc(6 * 1px) calc(8 * 1px) )'
+  });
+  expect(resolve('--game-mask-cargo-cells', tokens)).toMatchObject({
+    ok: true,
+    value:
+      'repeating-linear-gradient( to right, #000000 0 calc(6 * 1px), transparent calc(6 * 1px) calc(8 * 1px) )'
+  });
+  expect(resolve('--game-gradient-cargo', tokens)).toMatchObject({
+    ok: true,
+    value:
+      'linear-gradient( to right, #a2c150 0 25%, #e2c85e 25% 50%, #da834e 50% 75%, #dd1e1e 75% 100% )'
+  });
+});
+
 describe('team colours', () => {
   test('team 1 defaults to the original red and team 2 to white', () => {
     expect(resolve('--game-color-team-1', tokens)).toMatchObject({

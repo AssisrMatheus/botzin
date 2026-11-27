@@ -25,6 +25,8 @@ export const gaugeTrackRecipe = cva({
   variants: {
     ...baseVariants,
     pattern: {
+      avatar: 'bg-(image:--game-pattern-avatar-track)',
+      cargo: 'bg-(image:--game-pattern-cargo-track)',
       meter:
         'bg-game-display-face-meter [background-image:var(--game-pattern-meter-ticks),var(--game-pattern-meter-ticks),var(--game-pattern-meter-face)] [background-position:0_0,left_0_bottom_0,0_0] [background-repeat:repeat-x,repeat-x,repeat] [background-size:auto_calc(2*var(--game-space-unit)),auto_calc(2*var(--game-space-unit)),auto]',
       stripes:
@@ -50,6 +52,9 @@ export const gaugeFillPaintRecipe = cva({
   variants: {
     ...baseVariants,
     pattern: {
+      avatar: 'bg-(image:--game-pattern-avatar-fill)',
+      cargo:
+        'bg-(image:--game-gradient-cargo) [mask-image:var(--game-mask-cargo-cells)]',
       meter:
         'bg-(image:--game-gradient-charge) [mask-image:var(--game-mask-meter-stripes)]',
       stripes:
@@ -58,8 +63,8 @@ export const gaugeFillPaintRecipe = cva({
   }
 });
 
-/** A gauge's look: the team balance stripes or the power meter. */
-export type GaugePattern = 'meter' | 'stripes';
+/** A gauge's look: the menu profile or HUD instrument that supplies its paint. */
+export type GaugePattern = 'avatar' | 'cargo' | 'meter' | 'stripes';
 
 /**
  * The covered fraction of a gauge, clamped to [0, 1]; an empty or inverted range reads as empty.

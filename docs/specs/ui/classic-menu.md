@@ -4,6 +4,11 @@
 
 ## Control layout
 
+The progress control's profile selects its gauge. The lobby cargo gauge uses the four colour bands of
+`bulkprogress.png` across twenty square-ended segments. Avatar attribute gauges use the blue columns of
+`avatarprogress.png`. Both fill the original borderless control rectangle (`customProfiles.cs`,
+`gameLobbyGui.gui` and `avatarMenuGui.gui`).
+
 The shared Options menu exposes Video, Audio, Keys and Misc in the lobby and during a match.
 
 A host sees room setting edits immediately. While the directory acknowledges an edit, unrelated controls keep their enabled state and keyboard focus. Further edits use the displayed values. Ready waits for the latest settings to be acknowledged, and a rejected update restores the directory values.

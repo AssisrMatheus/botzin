@@ -60,7 +60,7 @@ export type GaugeProps = Omit<ComponentProps<typeof Meter>, 'class'> &
   PresetThemeProps & {
     /** Extra classes; a utility here wins over the recipe's for the same property. */
     readonly class?: ClassValue;
-    /** `stripes` (team balance, default) or `meter` (power meter). */
+    /** Team balance stripes (default), power meter, cargo cells or avatar stat bars. */
     readonly pattern?: GaugePattern;
   };
 
@@ -83,7 +83,7 @@ export function Gauge(props: GaugeProps) {
   const rest = omit(props, 'class', 'pattern', 'preset', 'theme');
   const state: GaugeState = {
     fraction,
-    /** The look, `stripes` unless the caller picked `meter`. */
+    /** The visual pattern selected by the caller. */
     pattern: () => props.pattern ?? 'stripes',
     /**
      * A reading as a fraction of the track.
