@@ -1,5 +1,13 @@
 # @botzin/classic-directory-worker
 
+## 2026.11.27-16.17.52
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies [01d2ccf]
+  - @botzin/classic-directory@2026.11.27-16.17.52
+
 ## 2026.11.27-15.22.57
 
 ### Patch Changes

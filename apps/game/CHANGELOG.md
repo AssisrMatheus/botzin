@@ -1,5 +1,21 @@
 # @botzin/game
 
+## 2026.11.27-16.17.52
+
+### Minor Changes
+
+- 96cb08a: Run the graphics benchmark from advanced Video options to tune this player's rendering settings for about 70 FPS. Compare frame rates and lows across two maps before returning to the menu.
+- 01d2ccf: Start a Classic match as the only player in the room. Room controls stay steady while you change match settings.
+
+### Patch Changes
+
+- Publish main commit `96cb08a5d1b980062cae5838f507b8a0d7ab4f31`.
+- Updated dependencies [96cb08a]
+- Updated dependencies
+  - @botzin/i18n@2026.11.27-16.17.52
+  - @botzin/ui@2026.11.27-15.51.13
+  - @botzin/ui-behaviours@2026.11.25-0.16.1
+
 ## 2026.11.27-15.51.13
 
 ### Patch Changes

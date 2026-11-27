@@ -75,5 +75,5 @@
     "./src/preload-server.ts"
   ],
   "type": "module",
-  "version": "2026.11.27-15.35.25"
+  "version": "2026.11.27-16.17.52"
 }
