@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.11.27-22.2.15
+
+### Patch Changes
+
+- 60fde34: Fade each drone with its bot, deploy it from the bot's position out to its mount, and snap it back when the bot is moved while faded out (teleport, decoy swap), as the original does.
+- Publish main commit `63c9c1a4f9f7573bd6911d42c7a7de2cbd17834f`.
+
 ## 2026.11.27-20.2.58
 
 ### Patch Changes
