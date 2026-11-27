@@ -233,11 +233,13 @@ export const nameBatchGeometry = (
     const tint = [red / 255, green / 255, blue / 255] as const;
     const w = row.right - row.left;
     const h = row.bottom - row.top;
+    // Keep the shadow and the sheet's one-pixel transparent margin above the bar, even for deep descenders.
+    const nameBaseline = Math.min(baseline, -SHADOW - row.bottom / scale);
     for (const shade of [0, 1]) {
       const shift = shade === 0 ? SHADOW : 0;
       // The colour copy sits one authored pixel above and left of the centred shadow (bin:0x4e5660).
       const left = row.left / scale - SHADOW + shift;
-      const top = baseline + row.top / scale + shift;
+      const top = nameBaseline + row.top / scale + shift;
       pushQuad(
         buffers,
         row.slot,

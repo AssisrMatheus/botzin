@@ -543,6 +543,7 @@ loads the metrics for the name baseline and nominal size.
   By owner decision, player names use regular-weight Arial/sans-serif rasterised at the overlay's physical pixel size.
   The browser shapes each complete name, including fallback characters. The overlay draws the resulting coverage
   one texel per output pixel, first as a black shadow and then in the team colour, above the same projected point.
+  Names with deep descenders move up just enough to keep a pixel of clearance between the shadow and the life bar.
   The life bar snaps its 32×4 authored rectangle to output pixels and draws equal integer borders inward
   from opposite edges. The stepped fill follows the original health calculation. A roster or scale change refreshes the name sheet. Camera motion and opacity changes reuse it.
 - **Parts.** `createHud` takes its GPU- and dev-server-bound parts as a second argument (`HudParts`), the real ones by

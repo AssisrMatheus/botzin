@@ -4,9 +4,9 @@ import { expect, test } from 'bun:test';
 import { nameBatchGeometry } from './nameplate.ts';
 
 test('one quad per shaped name and shadow maps each sheet pixel to one display pixel', () => {
-  const row = { bottom: 4, left: -26, right: 27, slot: 1, top: -14, y: 12 };
+  const row = { bottom: 10, left: -26, right: 27, slot: 1, top: -14, y: 12 };
   const scale = 1.75;
-  const geometry = nameBatchGeometry([row], 64, 32, scale, -4, [
+  const geometry = nameBatchGeometry([row], 64, 64, scale, -4, [
     undefined,
     { team: 1 }
   ]);
@@ -23,7 +23,8 @@ test('one quad per shaped name and shadow maps each sheet pixel to one display p
     (uv.getX(6) - uv.getX(4)) * 64
   );
   expect((offset.getY(5) - offset.getY(4)) * scale).toBeCloseTo(
-    (uv.getY(4) - uv.getY(5)) * 32
+    (uv.getY(4) - uv.getY(5)) * 64
   );
+  expect(offset.getY(1)).toBeCloseTo(0); // The padded shadow ends at the bar's top edge.
   geometry.dispose();
 });
