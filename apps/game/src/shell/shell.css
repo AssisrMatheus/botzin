@@ -127,7 +127,7 @@ body {
   aspect-ratio: 4 / 1;
 }
 
-.match-status span {
+.match-status > span {
   position: absolute;
   inset: 14% 7% 22% 2%;
   align-content: center;
@@ -135,18 +135,17 @@ body {
   overflow-wrap: anywhere;
 }
 
-.match-status[data-loading] span {
+.match-status[data-loading] > span {
   inset: 2% 6% 77% 9%;
   text-align: left;
 }
 
-.match-status progress {
+.match-loading-meter {
   position: absolute;
   left: 2.5%;
   top: 32%;
   width: 89.75%;
   height: 27%;
-  accent-color: var(--game-color-display-face-bright, #138ada);
 }
 
 .hud > .notice {

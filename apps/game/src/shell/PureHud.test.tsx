@@ -16,15 +16,17 @@ const noop = () => undefined;
 /**
  * The HUD's markup for one page status, outside a match.
  * @param status the page's status
+ * @param loading the reported loading fraction, when known
  * @returns the markup
  */
-const renderStatus = (status: GameStatus) =>
+const renderStatus = (status: GameStatus, loading?: number) =>
   renderToString(() => (
     <PureHud
       backend={null}
       device=""
       labels={false}
       laps={0}
+      loading={loading ?? null}
       match={null}
       message="detail"
       net={null}
@@ -69,6 +71,26 @@ describe('the status overlays', () => {
       expect(html).not.toContain(english);
     }
   );
+
+  test.each([0, 0.5, 1])(
+    'loading exposes the reported fraction %s',
+    (value) => {
+      void setLocale('pt-BR', { reload: false });
+      const html = renderStatus('loading', value);
+      expect(html).toContain('role="progressbar"');
+      expect(html).toContain(`aria-valuenow="${String(value)}"`);
+      expect(html).toContain(`aria-label="${m.port_status_loading()}"`);
+      expect(html).toContain('--game-mask-meter-stripes');
+    }
+  );
+
+  test('loading without a reported fraction exposes indeterminate progress', () => {
+    const bar = /<div[^>]*role="progressbar"[^>]*>/u.exec(
+      renderStatus('loading')
+    );
+    expect(bar).not.toBeNull();
+    expect(bar?.[0]).not.toContain('aria-valuenow');
+  });
 
   test('an error overlay appends the error detail to the message', () => {
     const message = m.port_status_error({}, { locale: 'en' });

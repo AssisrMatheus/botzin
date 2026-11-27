@@ -1,6 +1,7 @@
 // spec: docs/specs/game/shell.md#layers
 // Presentational HUD: props in, markup and intent callbacks out. It never touches the bus, so the markup can be
 // rendered from a literal props object. All lengths come from `--unit` (rem) so `zoom` scales them as a whole.
+import { Gauge, GaugeFill, GaugeTrack } from '@botzin/ui/gauge';
 import {
   createMemo,
   createSignal,
@@ -428,7 +429,7 @@ export const PureHud = (props: PureHudProps) => {
       <Show when={overlay()}>
         {(shown) => (
           <div class="overlay" data-testid="hud-overlay" role={shown().role}>
-            <p
+            <div
               class="match-status"
               data-loading={shown().role === 'status' ? '' : undefined}
               style={{
@@ -440,14 +441,31 @@ export const PureHud = (props: PureHudProps) => {
                   ? `${shown().text()} ${props.message}`
                   : shown().text()}
               </span>
-              <Show when={props.status === 'loading' && props.loading != null}>
-                <progress
-                  max={1}
-                  value={props.loading ?? 0}
+              <Show when={props.status === 'loading'}>
+                <div
                   aria-label={m.port_status_loading()}
-                />
+                  aria-valuemax={1}
+                  aria-valuemin={0}
+                  aria-valuenow={props.loading ?? undefined}
+                  class="match-loading-meter"
+                  data-game-ui=""
+                  role="progressbar"
+                >
+                  <Gauge
+                    aria-hidden="true"
+                    class="h-full w-full"
+                    max={1}
+                    min={0}
+                    pattern="meter"
+                    value={props.loading ?? 0}
+                  >
+                    <GaugeTrack>
+                      <GaugeFill />
+                    </GaugeTrack>
+                  </Gauge>
+                </div>
               </Show>
-            </p>
+            </div>
           </div>
         )}
       </Show>
