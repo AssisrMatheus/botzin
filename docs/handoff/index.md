@@ -6,6 +6,7 @@ One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next,
 one before starting work.
 
 [Trajectory preview](2026-11-27-trajectory-preview.md) covers the player HUD in released matches.
+[In-match Options](2026-11-27-match-options-ok.md) records the OK button behavior.
 
 [Swamp tree placement](2026-11-27-swamp-tree-placement.md) records the original terrain clearance.
 

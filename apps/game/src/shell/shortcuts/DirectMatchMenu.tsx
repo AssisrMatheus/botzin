@@ -43,6 +43,7 @@ export function DirectMatchMenu(props: {
     module: data.module,
     /** Resolves the local player name for contacts. */
     nick: () => guestNickname(window, m.menu_guest()),
+    onGraphicsApplied: props.close,
     report: setMessage,
     tab
   });
@@ -105,7 +106,8 @@ export function DirectMatchMenu(props: {
   /** Either direct-match departure returns to this release's menu when the browser keeps the tab open. */
   const leave = () => {
     if (departure() === 'quit') window.close();
-    if (!window.closed) window.location.assign(gameLink(window.location.href).href);
+    if (!window.closed)
+      window.location.assign(gameLink(window.location.href).href);
   };
   return (
     <>

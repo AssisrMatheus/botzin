@@ -25,6 +25,7 @@ export type AuxiliaryOptions = {
   field: (name: string) => string;
   module: Pick<ClassicMenuWasm, 'stepOption'>;
   nick: () => string;
+  onGraphicsApplied?: () => void;
   report: (message: string) => void;
   tab: () => number;
 };
@@ -199,9 +200,12 @@ export function createAuxiliary(options: AuxiliaryOptions) {
         } catch {
           syncFullscreen();
           options.report(m.menu_error());
+          writePreferences({ jpeg: jpeg(), resolution: resolution() });
+          return true;
         }
       }
       writePreferences({ jpeg: jpeg(), resolution: resolution() });
+      options.onGraphicsApplied?.();
       return true;
     }
     if (command.startsWith('OptionAudioChange(')) {

@@ -142,6 +142,10 @@ export function MenuContainer(props: {
     module: data.module,
     /** Returns the nickname used by this tab. */
     nick,
+    /** Close the in-match Options overlay after applying video preferences. */
+    onGraphicsApplied: () => {
+      if (state().overlay === MenuOverlay.InGameOptions) apply(MenuAction.Back);
+    },
     report: setMessage,
     /** Selects the options pane in the WASM snapshot. */
     tab: () => state().optionsTab

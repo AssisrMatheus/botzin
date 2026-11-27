@@ -39,6 +39,7 @@ test('original controls update the device profile through WASM, stage screenshot
   );
   if (!('ok' in module)) throw module;
   let aux!: ReturnType<typeof createAuxiliary>;
+  let appliedJpeg = false;
   const view = render(() => {
     aux = createAuxiliary({
       /** The search fields start empty. */
@@ -46,6 +47,10 @@ test('original controls update the device profile through WASM, stage screenshot
       module,
       /** Identify this test guest. */
       nick: () => 'Guest 1',
+      /** Observe the saved preference when the match dialog closes. */
+      onGraphicsApplied: () => {
+        appliedJpeg = devicePreferences().jpeg;
+      },
       /** The test needs no notification dialog. */
       report: () => undefined,
       /** Select the keyboard panel. */
@@ -65,7 +70,7 @@ test('original controls update the device profile through WASM, stage screenshot
     expect(aux.text(control('ScreenShotType'))).toBe('JPEG');
     expect(devicePreferences().jpeg).toBe(false);
     await aux.activate(control('', 'OptionsMenuGui.applyGraphics();'));
-    expect(devicePreferences().jpeg).toBe(true);
+    expect(appliedJpeg).toBe(true);
     expect(
       aux.active(control('', 'OptionVideoChange($bit_depth, 2, 0);'))
     ).toBe(false);
