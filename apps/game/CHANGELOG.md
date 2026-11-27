@@ -1,5 +1,14 @@
 # @botzin/game
 
+## 2026.11.27-18.53.47
+
+### Patch Changes
+
+- b462d1e: Close in-match Options after applying video settings.
+- Publish main commit `b462d1e5fbf1baa0b345baa253cfab44f0790496`.
+- f4e05ea: Use the first fire press after pointer lock is lost to capture the cursor. The next press fires.
+- ad98de6: Restore the T-key trajectory preview for players in released matches.
+
 ## 2026.11.27-18.36.33
 
 ### Patch Changes
