@@ -91,6 +91,8 @@ jobs:
       - name: Build the reviewed release and retain immutable versions
         if: steps.archives.outputs.reuse != 'true'
         run: |
+          rustup toolchain install --no-self-update
+          cargo metadata --locked --no-deps --format-version 1 > /dev/null
           mkdir -p work
           cp -R originals/game/base work/assets
           tar --zstd -xf originals/release/browser-inputs.tar.zst
