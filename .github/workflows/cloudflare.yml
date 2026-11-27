@@ -3,7 +3,6 @@ name: Publish Botzin
 on:
   push:
     branches: [main]
-    paths: ['release.json']
   workflow_dispatch:
 
 permissions:
@@ -32,20 +31,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Resolve the latest reviewed release on main
-        id: source
-        run: |
-          sha=$(git log --first-parent -1 --format=%H -- release.json)
-          test -n "$sha" || { echo 'Merge the first release PR before deploying.' >&2; exit 1; }
-          version=$(jq -er '.version | select(test("^[0-9]+-[0-9]+-[0-9]+-[0-9]+[.][0-9]+[.][0-9]+$"))' release.json)
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "BOTZIN_VERSION=$version" >> "$GITHUB_ENV"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.source.outputs.sha }}
           lfs: true
+          fetch-depth: 0
           persist-credentials: false
       - name: Materialize release inputs from the fetched LFS objects
         run: git lfs checkout originals/'**'
@@ -54,6 +41,41 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
+      - name: Stamp the latest main commit for publication
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          marker=$(git log --first-parent -1 --format=%H -- release.json)
+          sha=$(git rev-parse HEAD)
+          if [[ "$sha" != "$marker" ]]; then
+            rustup toolchain install --no-self-update
+            # Include direct pushes without a contributor changeset. Changesets combines
+            # these patch entries with authored notes and propagates dependency bumps.
+            {
+              echo '---'
+              for manifest in apps/*/package.json packages/*/package.json tooling/*/package.json; do
+                if [[ "$manifest" == apps/game/package.json ]] || ! git diff --quiet "$marker" HEAD -- "${manifest%/*}"; then
+                  jq -r '"\""+.name+"\": patch"' "$manifest"
+                fi
+              done
+              echo '---'
+              echo
+              echo "Publish main commit \`$sha\`."
+            } > ".changeset/push-$sha.md"
+            pnpm --filter @botzin/release run version:workspaces
+            git diff --quiet -- release.json && { echo 'Release stamp missing' >&2; exit 1; }
+            git add -u
+            git add -- ':(glob)**/CHANGELOG.md'
+            export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+            sha=$(git commit-tree "$(git write-tree)" -p HEAD -m "chore(release): stamp $(jq -r .version release.json)")
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$sha:refs/heads/main"
+            git checkout --detach "$sha"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "BOTZIN_VERSION=$(jq -er .version release.json)" >> "$GITHUB_ENV"
       - name: Restore the archived release or its predecessor
         id: archives
         env:
@@ -88,7 +110,7 @@ jobs:
             mkdir "$RUNNER_TEMP/previous"
             tar --zstd -xf "$RUNNER_TEMP/site.tar.zst" -C "$RUNNER_TEMP/previous"
           fi
-      - name: Build the reviewed release and retain immutable versions
+      - name: Build the stamped release and retain immutable versions
         if: steps.archives.outputs.reuse != 'true'
         run: |
           rustup toolchain install --no-self-update

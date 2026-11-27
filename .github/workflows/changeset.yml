@@ -20,30 +20,23 @@ permissions:
 
 jobs:
   preview:
-    if: github.head_ref != 'changeset-release/main' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check for this PR's release note
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          notes=$(git diff --name-only --diff-filter=AM "$BASE...$PR_HEAD" -- '.changeset/*.md' ':!.changeset/README.md')
-          if [[ -z "$notes" ]]; then
-            echo "::error::Run pnpm exec changeset, or pnpm exec changeset --empty for a change that ships nothing."
-            exit 1
-          fi
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
-      - name: Show this PR's package versions
+      - name: Preview authored changesets
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          if git diff --quiet "$BASE...HEAD" -- '.changeset/*.md'; then
+            echo "The main push will assign package versions automatically." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           pnpm --silent --filter @botzin/release run preview:workspaces --since "$BASE" >> "$GITHUB_STEP_SUMMARY"
