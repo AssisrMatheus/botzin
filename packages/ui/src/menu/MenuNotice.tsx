@@ -16,7 +16,8 @@ export type MenuNoticeProps = {
   readonly onAccept: () => void;
   readonly onCancel?: () => void;
   readonly primary: string;
-  readonly role?: 'alertdialog' | 'dialog';
+  /** A native modal owner supplies dialog semantics and keyboard dismissal when this is presentation. */
+  readonly role?: 'alertdialog' | 'dialog' | 'presentation';
   readonly secondary?: string;
 };
 
@@ -29,6 +30,7 @@ export function MenuNotice(props: MenuNoticeProps) {
   };
   let frame!: HTMLDivElement;
   onSettled(() => {
+    if (props.role === 'presentation') return;
     const previous = document.activeElement;
     frame.querySelector<HTMLElement>('input, [data-notice-primary]')?.focus();
     return () => {
@@ -40,13 +42,14 @@ export function MenuNotice(props: MenuNoticeProps) {
     <div
       ref={frame}
       role={props.role ?? 'dialog'}
-      aria-label={props.label}
-      aria-modal="true"
+      aria-label={props.role === 'presentation' ? undefined : props.label}
+      aria-modal={props.role === 'presentation' ? undefined : 'true'}
       class={menuPart({
         class: 'pointer-events-auto z-10 grid place-items-center',
         part: 'dialog'
       })}
       onKeyDown={(event) => {
+        if (props.role === 'presentation') return;
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();

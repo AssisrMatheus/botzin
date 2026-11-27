@@ -169,7 +169,7 @@ export const MatchHud = (props: {
                     </Anchored>
                   </Show>
                   <Anchored name="MOTDArea">
-                    <MotdContainer bus={bus} />
+                    <MotdContainer bus={bus} scale={box()?.scale ?? 1} />
                   </Anchored>
                   <Show when={inMatch()}>
                     <Anchored name="RoundTimer">

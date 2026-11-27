@@ -1,5 +1,5 @@
 // spec: docs/specs/ui/hud.md#motdarea
-import { For, omit, useContext } from 'solid-js';
+import { For, omit, Show, useContext } from 'solid-js';
 
 import type { ElementProps } from '../../lib/props.ts';
 import type { PresetThemeProps } from '../../lib/variants.ts';
@@ -21,6 +21,8 @@ export type MOTDAreaProps = Omit<ElementProps<'div'>, 'children' | 'style'> &
   PresetThemeProps & {
     /** The broadcast lines, oldest first (`infoInGameBroadCastList.addText`, `mase.cs:825-828`); the last ones show. */
     readonly lines: readonly string[];
+    /** Opens the full bulletin while a match is active. */
+    readonly onOpen?: ((trigger: HTMLButtonElement) => void) | undefined;
     /** The localized welcome line whose inline brand colour should render. */
     readonly welcome?: string;
   };
@@ -38,7 +40,15 @@ const LIST = placeIn(MOTD_LIST_RECT, [
  */
 export function MOTDArea(props: MOTDAreaProps) {
   const messages = useContext(MessagesContext);
-  const rest = omit(props, 'class', 'lines', 'preset', 'theme', 'welcome');
+  const rest = omit(
+    props,
+    'class',
+    'lines',
+    'onOpen',
+    'preset',
+    'theme',
+    'welcome'
+  );
   return (
     <div
       {...rest}
@@ -87,6 +97,15 @@ export function MOTDArea(props: MOTDAreaProps) {
           </For>
         </div>
       </div>
+      <Show when={props.onOpen}>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={resolveText(messages, 'port_aria_broadcast', {})}
+          class="pointer-events-auto absolute inset-0 cursor-pointer bg-transparent focus-visible:outline-offset-[-2px]"
+          onClick={(event) => props.onOpen?.(event.currentTarget)}
+        />
+      </Show>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // spec: docs/specs/ui/hud.md#motdarea
 // The MOTD container on a real bus: each `motd/broadcast` event adds its line; the listener ends with the element.
-import { flush, screen } from '@botzin/ui-testing/render';
+import { flush, screen, setupUser } from '@botzin/ui-testing/render';
 import { describe, expect, test } from 'bun:test';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
@@ -65,5 +65,95 @@ describe('MotdContainer', () => {
     view.unmount();
     bus.emit({ text: 'after', type: 'motd/broadcast' });
     expect(log).not.toHaveTextContent('after');
+  });
+});
+
+describe('MotdContainer server messages dialog', () => {
+  const WELCOME = 'Welcome to [color=#ff0000]Botzin!!![/color] on the web.';
+  const SAFE = '[the site](https://example.org/path)';
+  const UNSAFE = '[bad](javascript:alert(1))';
+
+  test('the Server messages button opens a dialog with the full bulletin, safe links and welcome markup', async () => {
+    const motd = createMotd();
+    motd.append(WELCOME);
+    motd.append(`Read ${SAFE} and ${UNSAFE}`);
+    const bus = busInMatch();
+    renderHud(() => (
+      <MotdContext value={motd}>
+        <MotdContainer bus={bus} />
+      </MotdContext>
+    ));
+    expect(
+      screen.queryByRole('dialog', { name: 'Server messages' })
+    ).toBeNull();
+
+    const user = setupUser();
+    await user.click(screen.getByRole('button', { name: 'Server messages' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Server messages' });
+    expect(dialog).toHaveTextContent(
+      'Read the site and [bad](javascript:alert(1))'
+    );
+    const brand = Array.from(dialog.querySelectorAll('span')).find(
+      (span) => span.textContent === 'Botzin!!!'
+    );
+    expect(brand).toBeDefined();
+    expect(dialog).not.toHaveTextContent('[color=');
+    const link = dialog.querySelector('a');
+    expect(link).toHaveAttribute('href', 'https://example.org/path');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+    expect(dialog.querySelectorAll('a')).toHaveLength(1);
+  });
+
+  test('lines broadcast while the dialog is open appear in it', async () => {
+    const motd = createMotd();
+    const bus = busInMatch();
+    renderHud(() => (
+      <MotdContext value={motd}>
+        <MotdContainer bus={bus} />
+      </MotdContext>
+    ));
+    const user = setupUser();
+    await user.click(screen.getByRole('button', { name: 'Server messages' }));
+    expect(
+      screen.getByRole('dialog', { name: 'Server messages' })
+    ).not.toHaveTextContent('Live line');
+
+    bus.emit({ text: 'Live line', type: 'motd/broadcast' });
+    flush();
+
+    expect(
+      screen.getByRole('dialog', { name: 'Server messages' })
+    ).toHaveTextContent('Live line');
+    expect(motd.lines()).toEqual(['Live line']);
+  });
+
+  test('closing the dialog keeps the match and the bulletin listening', async () => {
+    const motd = createMotd();
+    const bus = busInMatch();
+    const view = renderHud(() => (
+      <MotdContext value={motd}>
+        <MotdContainer bus={bus} />
+      </MotdContext>
+    ));
+    const user = setupUser();
+    await user.click(screen.getByRole('button', { name: 'Server messages' }));
+    await user.keyboard('{Escape}');
+
+    expect(
+      screen.queryByRole('dialog', { name: 'Server messages' })
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Server messages' })
+    ).toBeInTheDocument();
+
+    bus.emit({ text: 'After close', type: 'motd/broadcast' });
+    flush();
+
+    expect(
+      screen.getByRole('log', { name: 'Server messages' })
+    ).toHaveTextContent('After close');
+    expect(motd.lines()).toEqual(['After close']);
+    view.unmount();
   });
 });

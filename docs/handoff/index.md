@@ -7,6 +7,7 @@ one before starting work.
 
 [Volume controls](2026-11-27-volume-controls.md) covers fresh profiles and direct bar input.
 [Automatic release selection](2026-11-27-automatic-release-selection.md) covers public game landings and room recovery.
+[Match MOTD reader](2026-11-27-match-motd-reader.md) covers the in-match bulletin dialog.
 [Classic scrollbars](2026-11-27-classic-scrollbars.md) records the scroll profile and Options frame fix.
 
 [Classic widescreen HUD](2026-11-27-classic-widescreen.md) covers match layout and menu margins.

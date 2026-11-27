@@ -80,7 +80,7 @@ there is none, which is why the original's start frames show an empty box.
 | `lines` | The broadcast lines, oldest first: from the top, and once they overflow the newest stays in view at the bottom |
 
 A polite `log` named by `port_aria_broadcast`. Container: `MotdContainer`, from `motd/broadcast` events (none sent yet),
-keeping the last 40 (`HYPOTHESIS`, the chat log's bound). The classic menu's recent news panel shares this page's broadcast lines and seeds them with the localized `menu_motd` message; direct offline match launches start empty. Both panels show the game name in red in the welcome message and keep server broadcasts as plain text.
+keeping the last 40 (`HYPOTHESIS`, the chat log's bound). The classic menu's recent news panel shares this page's broadcast lines and seeds them with the localized `menu_motd` message; direct offline match launches start empty. Both panels show the game name in red in the welcome message and keep server broadcasts as plain text. During a match, activating the HUD panel opens the full bulletin in the Classic single-button message box. Its scrollable text can be selected and copied, and its [chat markup](classic-menu.md#chat-markup) opens web links in a new tab. New broadcasts appear while it is open. The match continues behind the dialog, which owns input until the player dismisses it with OK, the close button or Escape.
 
 ### RoundTimer
 
