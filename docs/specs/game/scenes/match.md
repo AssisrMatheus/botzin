@@ -497,6 +497,7 @@ loads the metrics for the name baseline and nominal size.
   publishes nothing.
 - **Combat feedback (T-343).** Fresh, confirmed `combatFeedback` events supply a fixed world position and either a
   damage or heal number or a pickup description. The HUD lays each message out on arrival into a pooled glyph batch.
+  Released matches load the original Pixel EX damage and Pixel EX Green heal faces from their pinned game files.
   The batch shares the nameplate overlay after the resolve and evaluates projection, screen-space rise and opacity in
   TSL from the camera and frame clock. The match's terrain and static ray supplies anchor visibility on a camera or
   message change. Timing, text and profile evidence is in [World-space combat feedback](../../../research/damage-counters.md).

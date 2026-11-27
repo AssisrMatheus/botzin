@@ -39,7 +39,7 @@ const drawing = (width: number, height: number) => {
   return { context, image };
 };
 
-/** Reads a local-only original glyph sheet without changing its colour space or alpha. */
+/** Reads an original glyph sheet without changing its colour space or alpha. */
 const bitmap = async (file: string) => {
   const bytes = await fetchDevBytes(`/gui-font/${file}`);
 
@@ -130,13 +130,11 @@ const fallback = (colour: string, height: number, items: boolean): Sheet => {
 // spec: docs/research/damage-counters.md#profiles-and-motion
 export const loadCombatFeedbackAtlas =
   async (): Promise<CombatFeedbackAtlas> => {
-    const [damage, heal, item] = import.meta.env.DEV
-      ? await Promise.all([
-          numberSheet('Pixel_EX_20'),
-          numberSheet('Pixel_EX_Green_20'),
-          itemSheet()
-        ])
-      : [];
+    const [damage, heal, item] = await Promise.all([
+      numberSheet('Pixel_EX_20').catch(() => undefined),
+      numberSheet('Pixel_EX_Green_20').catch(() => undefined),
+      import.meta.env.DEV ? itemSheet() : undefined
+    ]);
     const damageFace = damage ?? fallback('white', 20, false);
     const healFace = heal ?? fallback('#66ff66', 20, false);
     const itemFace = item ?? fallback('white', 28, true);
