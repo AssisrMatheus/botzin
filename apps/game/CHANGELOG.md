@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.11.27-18.36.33
+
+### Patch Changes
+
+- Publish main commit `d3b3a9f12a1792f8482b248d4bc8e130b5e47418`.
+- 818aeae: Player names use regular-weight lettering at display resolution. Life bars have sharp, even borders at fractional UI scales.
+
 ## 2026.11.27-18.22.3
 
 ### Patch Changes
