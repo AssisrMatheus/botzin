@@ -18,6 +18,7 @@ import {
 import { GameRoot } from '@botzin/ui/root';
 import { TextField } from '@botzin/ui/text-field';
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -56,6 +57,7 @@ import { InventoryPane } from './InventoryPane.tsx';
 import { bindLocalAvatar } from './local-avatar.ts';
 import { ClassicMatchContext } from './match-context.ts';
 import { MatchResults } from './MatchResults.tsx';
+import { mountMenuAudio } from './menu-audio.ts';
 import {
   menuValue,
   overlays,
@@ -562,6 +564,17 @@ export function MenuContainer(props: {
     )
       await session.settings(settingsOf(controller.snapshot(), data));
   };
+  let audio: ReturnType<typeof mountMenuAudio> | undefined;
+  createEffect(
+    () => match() === null,
+    (active) => audio?.setMenu(active)
+  );
+  onSettled(() => {
+    if (stage && typeof Audio !== 'undefined') {
+      audio = mountMenuAudio(stage, untrack(match) === null);
+    }
+    return () => audio?.dispose();
+  });
   onSettled(() => {
     if (!stage) return undefined;
     void request(async () => {

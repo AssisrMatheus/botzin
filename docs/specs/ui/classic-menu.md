@@ -18,6 +18,12 @@ The private local input is the original client GUI directory. Run `pnpm --filter
 
 `CreateGameDlg` includes a localized Sandbox mode toggle (`Sandbox mode` / `Modo sandbox`, unchecked by default on each open) in its lower-left bevel slot. Rooms created in Sandbox mode display a localized visual badge on their channel listing card (`ServerCard`) and in the pre-match lobby header (`GameLobbyGui`) for both host and guest across rounds. Normal rooms omit the badge.
 
+## Menu audio
+
+The guest menu streams the original `bgm/theme.ogg` on the music channel. It retries playback on user activation when browser autoplay is blocked. Navigation between screens preserves the loop. Entering a match releases the soundtrack to the match, and returning to the menu restarts the theme. The original selects the alternate G2 theme only after a MASE promotional login (`base/main.cs:4`, `base/mase.cs:465`, `base/client/ui/mainMenuGui.gui:117–120`).
+
+Enabled buttons use the original `buttonOver.wav` on pointer entry and activation. The original profile assigns it to hover and leaves button-down empty (`base/client/ui/defaultProfiles.cs:33–34`). Activation reuses the recording for click, touch and keyboard feedback. The master and effects sliders set its gain. Changing a volume plays the original `testing.ogg` on that channel without overlapping another preview (`base/client/optionsMenuGui.cs:621–642`). Mute applies to all three sounds.
+
 ## Credits
 
 The Credits control opens the original localized list from `base/client/dynamicTexts.cs`. The English and Brazilian Portuguese lists include all 117 rows in authored order. The first scroll lasts 80 seconds. Subsequent passes take 50 seconds using the distance and reset from `base/client/ui/creditsMenuGui.gui`. Back returns to the opening menu.
@@ -63,6 +69,8 @@ match chat stay plain.
 
 ## Covers
 
+- `apps/game/src/shell/classic-menu/menu-audio.ts` plays the original guest theme and control sounds.
+- `apps/game/src/shell/classic-menu/menu-audio.dom.test.tsx` checks playback, gain and button event routing.
 - `tooling/asset-pack/src/menu_layout.rs` extracts the control trees.
 - `tooling/asset-pack/src/menu_text.rs` resolves the Help and Credits rows per locale.
 - `packages/ui/src/menu/CreditsList.tsx` draws, selects and scrolls the Credits list.

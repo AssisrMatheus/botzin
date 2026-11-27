@@ -1,0 +1,62 @@
+// spec: docs/specs/ui/classic-menu.md#menu-audio
+import { expect, spyOn, test } from 'bun:test';
+
+import {
+  devicePreferences,
+  writePreferences
+} from '../../engine/device-preferences.ts';
+import { mountMenuAudio } from './menu-audio.ts';
+
+test('the original theme resumes after a match and nested button content emits one hover and one activation', () => {
+  const voices: HTMLMediaElement[] = [];
+  const media = HTMLMediaElement.prototype;
+  const play = spyOn(media, 'play').mockImplementation(function (
+    this: HTMLMediaElement
+  ) {
+    voices.push(this);
+    return Promise.resolve();
+  });
+  const pause = spyOn(media, 'pause').mockImplementation(() => undefined);
+  const load = spyOn(media, 'load').mockImplementation(() => undefined);
+  const stage = document.createElement('div');
+  const button = document.createElement('button');
+  const caption = document.createElement('span');
+  stage.append(button);
+  button.append(caption);
+  const previous = devicePreferences();
+  writePreferences({ master: 50, music: 60, muted: false, sim: 80 });
+  const audio = mountMenuAudio(stage, false);
+  try {
+    expect(voices).toHaveLength(0);
+    audio.setMenu(true);
+    expect(voices[0]?.src).toEndWith('/sound/bgm/theme.ogg');
+    expect(voices[0]?.volume).toBe(0.3);
+    expect(voices[0]?.loop).toBe(true);
+    button.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    caption.dispatchEvent(
+      new MouseEvent('pointerover', { bubbles: true, relatedTarget: button })
+    );
+    caption.click();
+    button.disabled = true;
+    caption.click();
+    expect(
+      voices
+        .slice(1)
+        .map((voice) => new URL(voice.src).pathname.split('/').pop())
+    ).toEqual(['buttonOver.wav', 'buttonOver.wav']);
+    expect(voices[1]?.volume).toBe(0.4);
+    audio.setMenu(false);
+    expect(pause).toHaveBeenCalled();
+    writePreferences({ music: 20 });
+    expect(voices.at(-1)?.src).toEndWith('/sound/testing.ogg');
+    expect(voices.at(-1)?.volume).toBe(0.1);
+    writePreferences({ muted: true });
+    expect(voices[0]?.volume).toBe(0);
+  } finally {
+    audio.dispose();
+    writePreferences(previous);
+    play.mockRestore();
+    pause.mockRestore();
+    load.mockRestore();
+  }
+});
