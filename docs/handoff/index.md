@@ -7,6 +7,8 @@ one before starting work.
 
 [Trajectory preview](2026-11-27-trajectory-preview.md) covers the player HUD in released matches.
 
+[Swamp tree placement](2026-11-27-swamp-tree-placement.md) records the original terrain clearance.
+
 [Classic loading meter](2026-11-27-loading-meter.md) covers the scene-loading indicator.
 
 [World-space player names](2026-11-27-player-name-sharpness.md) records the GPU comparison at native and fractional scales.

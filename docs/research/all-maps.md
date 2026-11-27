@@ -275,6 +275,14 @@ Everything below was read from files; nothing was launched or edited. Line numbe
 
 **Sim needs:** nothing new. Terrain, statics and water are already supported. It needs a `sim-derive` blob for `swamp` plus the 4 statics shapes.
 
+#### Floating tree on Swamp
+
+The original mission places one tree visibly above the ground at **(73.9326, -335.777)**. Comparing the visible trunk base with the terrain at the centre of each of the 27 tree placements gives a gap of **0.662 game units** here. The next largest centre gap is 0.002 units, at (-58.0182, -237.458). The port’s derived Swamp content (`work/t-235/swamp-derived/content.json`) preserves the position, rotation and scale of the outlier. This identifies a likely match for the reported floating tree. The report has no camera coordinates to confirm the instance.
+
+- **Trunk.** The [mission placement](../../originals/scripts/decompiled/base/data/missions/swamp.mis#L951) gives origin Z 41.1308, identity rotation and vertical scale 1.15888. The eight bottom vertices of the visible trunk in `base/data/shapes/scene/tree.dts` have local Z 0.01257855 (first bottom Z at file offset `0x20c`, little-endian float). The base is level at world Z 41.14538.
+- **Terrain.** The mission gives the terrain origin as (-1024, -1024, 0) and grid spacing 8. In `base/data/missions/swamp.ter`, read vertex (i, j) as a little-endian 16-bit height at byte `1 + 2 * (i + 256 * j)` and divide by 32. The centre falls in cell (137, 86), at fractions (0.241575, 0.027875). The original height rule (`bin:0x6173a0`) interpolates the bottom-left, bottom-right and top-left heights (40.65625, 40, 40.125) to **40.48291**.
+- **Footprint and water.** The scaled trunk base spans less than 0.61 units from its centre on either horizontal axis. It crosses two terrain cells. The highest of their six corner heights (columns 137–138, rows 85–87) is 40.875, so the entire trunk clears the original terrain by at least **0.270 units**. The [water block](../../originals/scripts/decompiled/base/data/missions/swamp.mis#L1156) has zero wave magnitude and a surface at Z 40.3313, below the trunk by 0.814 units.
+
 ### 2. metalworld_2 (`metalworld_2.mis`, 599 lines)
 
 | Object                                          | Lines and fields                                                                                                                                                                                              | Datablock                                                 | Status                                                                                                                                                                                                              |
