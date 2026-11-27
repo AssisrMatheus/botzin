@@ -264,6 +264,7 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
           control={CONTROLS.windUnit}
           font="Pixel_Ex_New_10"
           justify="center"
+          testId="hud-wind-unit"
           text={SPEED_UNIT.name}
         />
         <Show when={props.match?.prints}>

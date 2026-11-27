@@ -8,6 +8,7 @@ one before starting work.
 [Classic loading meter](2026-11-27-loading-meter.md) covers the scene-loading indicator.
 
 [World-space player names](2026-11-27-player-name-sharpness.md) records the GPU comparison at native and fractional scales.
+[Wind speed in released matches](2026-11-27-wind-speed.md) covers the volcanic map check.
 
 [Benchmark depth of field](2026-11-27-benchmark-depth.md) covers legacy trial settings.
 

@@ -1,6 +1,6 @@
 // Text drawn from the original's bitmap fonts (`.gft`, converted by `tooling/gft-convert`), in the DOM: one masked
-// span per glyph, placed as `dglDrawText` does it (T-115, `shell/hud/gui-font-metrics.ts`). Dev only: the sheets come from
-// the dev server (INV-ORIGINALS-002), so a production build shows nothing visual and keeps the text for readers.
+// span per glyph, placed as `dglDrawText` does it (T-115, `shell/hud/gui-font-metrics.ts`).
+// spec: docs/specs/game/shell.md#the-match-hud
 import {
   type Accessor,
   createEffect,
@@ -28,7 +28,7 @@ type LoadedFont = {
 /** Fonts already requested, by file stem. */
 const FONTS = new Map<string, Promise<LoadedFont | undefined>>();
 
-/** Fetches `<name>.json` from the dev server's GUI font route and reads its sheet list. */
+/** Fetches `<name>.json` from the build's game files and reads its sheet list. */
 const loadFont = async (name: string) => {
   const response = await fetch(gameFileUrl(`gui-font/${name}.json`));
 
@@ -49,29 +49,27 @@ const loadFont = async (name: string) => {
 };
 
 /**
- * The font for a stem such as `Ozone_24`, as a signal: undefined until it loads (and always outside the dev server). A
+ * The font for a stem such as `Ozone_24`, as a signal: undefined until it loads. A
  * new stem starts its own request; a request that lands after the stem changed or the owner was disposed is dropped.
  */
 export const createGuiFont = (name: Accessor<string>) => {
   const [font, setFont] = createSignal<LoadedFont | undefined>();
 
-  if (import.meta.env.DEV) {
-    createEffect(name, (stem) => {
-      let cancelled = false;
-      const pending = FONTS.get(stem) ?? loadFont(stem).catch(() => undefined);
+  createEffect(name, (stem) => {
+    let cancelled = false;
+    const pending = FONTS.get(stem) ?? loadFont(stem).catch(() => undefined);
 
-      FONTS.set(stem, pending);
-      void pending.then((loaded) => {
-        if (!cancelled) {
-          setFont(loaded);
-        }
-      });
-
-      return () => {
-        cancelled = true;
-      };
+    FONTS.set(stem, pending);
+    void pending.then((loaded) => {
+      if (!cancelled) {
+        setFont(loaded);
+      }
     });
-  }
+
+    return () => {
+      cancelled = true;
+    };
+  });
 
   return font;
 };

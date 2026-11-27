@@ -102,7 +102,8 @@ holds one container per element, the Classic scale layer (`MatchHud.tsx`) and th
 `Hud.tsx` mounts it after the Classic overlays, so it draws over them as the original's bars draw over its prints. It
 mounts with the match and its containers with it; every listener ends with it. The overlays it does not cover stay in
 `shell/hud/` (`ClassicHud.tsx`, `PureClassicHud.tsx`): the lag icon and crosshair (original bitmaps from the dev route),
-the wind speed and unit (bitmap fonts), the centre and bottom prints, and the markers of the canvas radar and wind arrow.
+the wind speed and unit, the centre and bottom prints, and the markers of the canvas radar and wind arrow. The wind
+readout loads its bitmap font metrics and sheets from the game files of the pinned assets version in a release.
 The removed pieces (the bitmap bars, balance, charge, broadcast, clock, aim boxes, weapon name, tray, chat window and
 line, player list) took their styles (`.classic-slot`, `.chat-*`), their bitmaps (`top`, `bottom`, `powerbar`,
 `equilibrioprogress`, `hudfill`, `playerlistHudBorderArray`, the weapons' `_n` and `_d`, all off the dev route) and

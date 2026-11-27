@@ -7,7 +7,7 @@ const url = process.argv[2];
 if (!url) throw new Error('Pass the URL of a staged release.');
 const page = createBrowser({ realDisplay: true });
 const ready = '[data-offline-action=solo]:not(:disabled)';
-/** Verifies a downloaded solo match advances beyond startup. */
+/** Verifies a downloaded solo match advances and draws the wind speed and unit from its pinned fonts. */
 const launchSolo = async () => {
   await page.run(['click', ready]);
   await page.run([
@@ -16,6 +16,12 @@ const launchSolo = async () => {
     "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)>0",
     '--timeout',
     '75000'
+  ]);
+  await page.run(['wait', '[data-testid=hud-wind-speed] .gui-glyph']);
+  await page.run([
+    'wait',
+    '--fn',
+    "document.querySelectorAll('[data-testid=hud-wind-unit] .gui-glyph').length === 4"
   ]);
 };
 try {
