@@ -507,14 +507,14 @@ controls hold. The overlay modules are placed in `scenes/match/hud/` (`gui-font.
 `radar.ts`, `radar-params.ts`, `wind-arrow*.ts`, `trajectory-aid*.ts`, `world-labels.ts`, with their tests) until a second
 scene draws them. The GUI font's pure metrics and layout (`glyphOf`, `glyphLayout`, `parseGuiFontMetrics`) are
 `shell/hud/gui-font-metrics.ts`, because the DOM HUD reads them too and the shell never imports `scenes/`; `hud/gui-font.ts`
-imports them for the atlas.
+loads the metrics for the name baseline and nominal size.
 
 - **Build order and release.** `createHud` builds the labels, the font (a font that does not load is the returned error and
   releases the labels), the wind arrow and the radar (each optional: a missing one is logged and left out), then the
   nameplates over the match's height field. `loadAid` then loads the aid (dev builds only), puts its mesh in the scene and
   registers it, and `wire` builds the HUD wiring and the match HUD's feed. Every release is registered with one disposer
   (`engine/disposer.ts`) when its part is built, so `dispose` runs last created first: gestures, wiring, aid, plates, radar,
-  wind arrow, font, labels. `clear` (a restart) frees the labels and the plates, and empties the combat feedback pool.
+  wind arrow, labels. `clear` (a restart) frees the labels and the plates, and empties the combat feedback pool.
 - **The frame.** `updateAid` (the aid's levers and the `T` mode: mode 1 hides it) runs where the body's `aid?.update` ran;
   `update` places the labels, then the plates; `render` draws the plates at the drawing buffer's size, the wind arrow (the
   layer hides when there is no wind or no arrow), then the radar. `warm` draws each overlay once with its warm inputs;
@@ -540,8 +540,11 @@ imports them for the atlas.
   their corner of the box), and the radar's points grow by the zoom. The plates draw their glyphs and bar at
   `plateDrawScale` (the box scale times the zoom) while the projected point is still cut to the box's authored grid, so
   a plate grows about the same point. At multiplier 1 every value is the one the 4:3 box alone gives.
-  When magnified, the name blends adjacent glyph texels across a single device pixel. Native-size text uses the
-  original sheet's nearest sample, and smaller text uses bilinear filtering.
+  By owner decision, player names use regular-weight Arial/sans-serif rasterised at the overlay's physical pixel size.
+  The browser shapes each complete name, including fallback characters. The overlay draws the resulting coverage
+  one texel per output pixel, first as a black shadow and then in the team colour, above the same projected point.
+  The life bar snaps its 32×4 authored rectangle to output pixels and draws equal integer borders inward
+  from opposite edges. The stepped fill follows the original health calculation. A roster or scale change refreshes the name sheet. Camera motion and opacity changes reuse it.
 - **Parts.** `createHud` takes its GPU- and dev-server-bound parts as a second argument (`HudParts`), the real ones by
   default; `hud.test.ts` drives it with fakes that record their calls.
 

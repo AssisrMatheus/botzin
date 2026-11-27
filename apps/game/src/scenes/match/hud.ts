@@ -217,10 +217,6 @@ export const createHud = async (
     return font;
   }
 
-  scope.add(() => {
-    font.dispose();
-  });
-
   // The wind arrow (T-157): the original's 3D `windarrow.dts` drawn at the HUD's control rectangle. A missing converted
   // shape leaves the HUD without the arrow; it never stops the match.
   const windArrowShape = await parts.createWindArrow();

@@ -198,10 +198,7 @@ const partsOf = (events: Events, options: Options = {}) => {
       if (options.fontError !== undefined) return options.fontError;
       events.push('+font');
 
-      return {
-        /** Records the `dispose` call. */
-        dispose: () => events.push('-font')
-      };
+      return { metrics: {} };
     }
   };
 
@@ -395,7 +392,6 @@ describe('the build order and the release', () => {
       '-plates',
       '-radar',
       '-wind',
-      '-font',
       '-labels'
     ]);
   });
@@ -425,7 +421,7 @@ describe('the build order and the release', () => {
     expect(hud.windArrow).toBeUndefined();
     events.length = 0;
     hud.dispose();
-    expect(events).toEqual(['-plates', '-font', '-labels']);
+    expect(events).toEqual(['-plates', '-labels']);
   });
 
   test('a font that fails to load is the error, and what was built is released', async () => {
@@ -461,14 +457,7 @@ describe('the build order and the release', () => {
     await hud.loadAid();
     events.length = 0;
     hud.dispose();
-    expect(events).toEqual([
-      '-aid',
-      '-plates',
-      '-radar',
-      '-wind',
-      '-font',
-      '-labels'
-    ]);
+    expect(events).toEqual(['-aid', '-plates', '-radar', '-wind', '-labels']);
   });
 
   test('dispose is idempotent', async () => {

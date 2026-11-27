@@ -1,6 +1,6 @@
 // T-109: the nameplate rules of `GuiShapeNameHud::onRender` (`bin:0x4e61f0`, `bin:0x4e5ae0`, `bin:0x4e5410`), checked
 // against the values the original recorded in `work/t-028/run/stop-6.png` (docs/research/nameplate-hud.md).
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 
 import {
@@ -332,7 +332,6 @@ describe('the plates at the canvas HUD zoom (T-420)', () => {
   const syntheticFont = async () => {
     const { parseGuiFontMetrics } =
       await import('../../../shell/hud/gui-font-metrics.ts');
-    const { CanvasTexture } = await import('three/webgpu');
     const metrics = parseGuiFontMetrics(
       JSON.stringify({
         baseline: 11,
@@ -349,18 +348,7 @@ describe('the plates at the canvas HUD zoom (T-420)', () => {
 
     if (metrics instanceof Error) throw metrics;
 
-    const texture = new CanvasTexture();
-
-    return {
-      /** Releases the synthetic atlas. */
-      dispose: () => {
-        texture.dispose();
-      },
-      height: 32,
-      metrics,
-      texture,
-      width: 32
-    };
+    return { metrics };
   };
 
   /** A node of the TSL graph, as far as the walk reads it. */
@@ -448,11 +436,15 @@ describe('the plates at the canvas HUD zoom (T-420)', () => {
       plates.setZoom(zoom);
     }
 
+    const added = spyOn(Scene.prototype, 'add');
     plates.update(new PerspectiveCamera(), 1280, 720);
 
-    const bars = scene.children.find(
-      (child): child is InstanceType<typeof Mesh> => child instanceof Mesh
-    );
+    const bars = added.mock.calls
+      .flat()
+      .find(
+        (child): child is InstanceType<typeof Mesh> => child instanceof Mesh
+      );
+    added.mockRestore();
     const material = bars?.material as undefined | { vertexNode?: GraphNode };
 
     if (material?.vertexNode === undefined) {
@@ -465,7 +457,6 @@ describe('the plates at the canvas HUD zoom (T-420)', () => {
     };
 
     plates.dispose();
-    font.dispose();
 
     return result;
   };
