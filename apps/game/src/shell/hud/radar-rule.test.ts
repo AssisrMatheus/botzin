@@ -236,8 +236,8 @@ describe('the control rectangle (script:base/client/ui/playGui.gui:357-370)', ()
     expect(rect.top).toBe(66);
     expect(rect.left + rect.width).toBe(Math.floor(789 * 1.28));
     expect(rect.top + rect.height).toBe(Math.floor(180 * 1.28));
-    // A wide stage centres the box.
-    expect(radarRect(1600, 768).left).toBe(846 + 288);
+    // A wide stage keeps the authored right inset.
+    expect(radarRect(1600, 768).left).toBe(846 + 576);
   });
 
   test('the centre is the position plus half the extent, truncated', () => {

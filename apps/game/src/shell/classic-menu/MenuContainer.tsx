@@ -1048,6 +1048,9 @@ export function MenuContainer(props: {
   };
   const screenFile = createMemo(() => screens.at(state().screen) ?? '');
   const overlayFile = createMemo(() => overlays[state().overlay]);
+  /** Paint the room's Escape scrim across the stage while its controls stay in the fitted frame. */
+  const escapeScrim = () =>
+    Boolean(match() && state().overlay === MenuOverlay.InGameEscape);
   const matchMenuOpen = createMemo(() =>
     Boolean(
       match() && (state().overlay || dialog() || message() || benchmarkResult())
@@ -1094,8 +1097,9 @@ export function MenuContainer(props: {
         </Show>
         <GameRoot
           class={menuPart({ part: 'menuStage' })}
+          data-match-overlay={escapeScrim() ? '' : undefined}
           style={{
-            background: match() ? 'transparent' : undefined,
+            background: match() && !escapeScrim() ? 'transparent' : undefined,
             'pointer-events': match() && !matchMenuOpen() ? 'none' : 'auto',
             visibility: match() && !matchMenuOpen() ? 'hidden' : 'visible'
           }}
@@ -1154,7 +1158,7 @@ export function MenuContainer(props: {
                 <div
                   class={menuPart({
                     class:
-                      state().overlay === MenuOverlay.EndGame
+                      state().overlay === MenuOverlay.EndGame || escapeScrim()
                         ? 'bg-transparent'
                         : undefined,
                     part: 'dialog'

@@ -165,21 +165,23 @@ export const classicZoom = (
 
 // spec: docs/specs/game/shell.md#hud-scale
 /**
- * A control's rectangle in the stage at a zoom, kept at a corner of the box the way the DOM HUD's anchored elements are
+ * A control's rectangle in the stage at a zoom, kept at the corresponding stage edge the way the DOM HUD's anchored elements are
  * (`@botzin/ui-behaviours` anchoring, `shell/match-hud/hud-layout.ts`): its size times the zoom, and its own corner at the
  * box's corner plus the authored offset times the zoom. Every control kept at one corner scales about that corner, so the
  * canvas controls and the DOM elements anchored there keep their places relative to each other. `inside` is the control
- * relative to the box at zoom 1 (`relativeRect`); at zoom 1 the result is the box's corner plus `inside`, unchanged.
+ * relative to the box at zoom 1 (`relativeRect`).
  */
 export const zoomedRect = (
   inside: Rect,
   box: Rect,
+  stageWidth: number,
   site: CornerSite,
   zoom: number
 ) => {
   const right = site.endsWith('right');
   const bottom = site.startsWith('bottom');
   const grow = zoom - 1;
+  // Each horizontal anchor sits at the stage edge, one side margin beyond the fitted box.
   // The control's own corner and the box's, relative to the box; the offset between them scales by the zoom.
   const cornerX = right ? inside.left + inside.width : inside.left;
   const cornerY = bottom ? inside.top + inside.height : inside.top;
@@ -190,7 +192,7 @@ export const zoomedRect = (
 
   return {
     height,
-    left: box.left + (right ? x - width : x),
+    left: right ? stageWidth - box.width + x - width : x,
     top: box.top + (bottom ? y - height : y),
     width
   } satisfies Rect;
@@ -213,6 +215,7 @@ export const windArrowRect = (
   return zoomedRect(
     relativeRect(WIND_ARROW_RECT, box),
     box,
+    stageWidth,
     WIND_ARROW_SITE,
     zoom
   );

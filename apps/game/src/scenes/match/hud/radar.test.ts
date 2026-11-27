@@ -116,13 +116,13 @@ const drawn = async (zoom: number | undefined) => {
   return result;
 };
 
-/** Today's box (before T-420): the control inside the 4:3 box, rounded to device pixels at DPR 1. */
-const todayBox = () => {
+/** The radar at its authored inset from the right edge, rounded to device pixels at DPR 1. */
+const expectedBox = () => {
   const box = classicBox(STAGE.cssWidth, STAGE.cssHeight);
   const inside = relativeRect(RADAR_RECT, box);
 
   return [
-    Math.round(box.left + inside.left),
+    Math.round(STAGE.cssWidth - box.width + inside.left),
     Math.round(box.top + inside.top),
     inside.width,
     inside.height
@@ -130,13 +130,13 @@ const todayBox = () => {
 };
 
 describe('the radar at the canvas HUD zoom (T-420)', () => {
-  test("at zoom 1 the box, the base quad and the centre point are today's", async () => {
+  test('at zoom 1 the radar keeps its authored size and right inset', async () => {
     const one = await drawn(1);
     const unset = await drawn(undefined);
 
-    expect(one.box).toEqual(todayBox());
+    expect(one.box).toEqual(expectedBox());
     expect(unset).toEqual(one);
-    expect(one.baseScaleX).toBe(todayBox()[2] ?? Number.NaN);
+    expect(one.baseScaleX).toBe(expectedBox()[2] ?? Number.NaN);
     expect(one.pointSide).toBe(radarParams.botPointSize + 2);
   });
 
@@ -146,7 +146,7 @@ describe('the radar at the canvas HUD zoom (T-420)', () => {
     const box = classicBox(STAGE.cssWidth, STAGE.cssHeight);
     const [x1 = 0, y1 = 0, w1 = 0, h1 = 0] = one.box;
     const [x2 = 0, y2 = 0, w2 = 0, h2 = 0] = big.box;
-    const right = box.left + box.width;
+    const right = STAGE.cssWidth;
 
     // Rounded to whole device pixels: within one pixel of 1.25 times.
     expect(Math.abs(w2 - w1 * 1.25)).toBeLessThanOrEqual(1);

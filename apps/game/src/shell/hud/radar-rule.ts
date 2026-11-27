@@ -33,7 +33,13 @@ export const radarRect = (
 ) => {
   const box = classicBox(stageWidth, stageHeight);
 
-  return zoomedRect(relativeRect(RADAR_RECT, box), box, RADAR_SITE, zoom);
+  return zoomedRect(
+    relativeRect(RADAR_RECT, box),
+    box,
+    stageWidth,
+    RADAR_SITE,
+    zoom
+  );
 };
 
 /** Degrees per radian, the double at `bin:0x739f10`. */

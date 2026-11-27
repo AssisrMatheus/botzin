@@ -25,6 +25,7 @@ import {
   GUI_SIZE,
   type Justify,
   placeStyle,
+  px,
   type Rect,
   relativeRect,
   WIND_ARROW_RECT
@@ -234,39 +235,47 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
             </>
           )}
         </Show>
-        {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `scenes/match/hud/wind-arrow.ts`);
-          the element stays so the HUD and the tests know where it is and whether it shows. */}
-        <Show when={wind() > 0}>
-          <div
-            aria-label={m.port_aria_wind_direction()}
-            class="classic-wind"
-            data-testid="hud-wind-arrow"
-            style={placeStyle(at(CONTROLS.windArrow))}
-          />
-        </Show>
-        {/* The radar is drawn into the canvas at this rectangle (T-160, `scenes/match/hud/radar.ts`); the element marks where. */}
         <div
-          aria-label={m.port_aria_radar()}
-          class="classic-image"
-          data-testid="hud-radar"
-          style={placeStyle(at(RADAR_RECT))}
-        />
-        <ControlText
-          color="rgb(200 255 0)"
-          control={CONTROLS.windSpeed}
-          font="Pixel_Ex_New_19"
-          justify="center"
-          testId="hud-wind-speed"
-          text={windSpeedText(wind())}
-        />
-        <ControlText
-          color="rgb(200 255 0)"
-          control={CONTROLS.windUnit}
-          font="Pixel_Ex_New_10"
-          justify="center"
-          testId="hud-wind-unit"
-          text={SPEED_UNIT.name}
-        />
+          style={{
+            left: px(outer().scale > 0 ? outer().left / outer().scale : 0),
+            position: 'absolute',
+            top: 0
+          }}
+        >
+          {/* The arrow is a 3D shape the renderer draws into the canvas at this rectangle (T-157, `scenes/match/hud/wind-arrow.ts`);
+          the element stays so the HUD and the tests know where it is and whether it shows. */}
+          <Show when={wind() > 0}>
+            <div
+              aria-label={m.port_aria_wind_direction()}
+              class="classic-wind"
+              data-testid="hud-wind-arrow"
+              style={placeStyle(at(CONTROLS.windArrow))}
+            />
+          </Show>
+          {/* The radar is drawn into the canvas at this rectangle (T-160, `scenes/match/hud/radar.ts`); the element marks where. */}
+          <div
+            aria-label={m.port_aria_radar()}
+            class="classic-image"
+            data-testid="hud-radar"
+            style={placeStyle(at(RADAR_RECT))}
+          />
+          <ControlText
+            color="rgb(200 255 0)"
+            control={CONTROLS.windSpeed}
+            font="Pixel_Ex_New_19"
+            justify="center"
+            testId="hud-wind-speed"
+            text={windSpeedText(wind())}
+          />
+          <ControlText
+            color="rgb(200 255 0)"
+            control={CONTROLS.windUnit}
+            font="Pixel_Ex_New_10"
+            justify="center"
+            testId="hud-wind-unit"
+            text={SPEED_UNIT.name}
+          />
+        </div>
         <Show when={props.match?.prints}>
           {(prints) => (
             <CenterPrint

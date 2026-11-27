@@ -31,6 +31,8 @@ const STAGES: readonly (readonly [number, number])[] = [
   [1280, 720],
   [1366, 768],
   [1920, 1080],
+  [2520, 1080],
+  [3840, 1080],
   [900, 1200]
 ];
 
@@ -44,7 +46,7 @@ const today = (authored: Rect, width: number, height: number) => {
 
   return {
     height: inside.height,
-    left: box.left + inside.left,
+    left: width - box.width + inside.left,
     top: box.top + inside.top,
     width: inside.width
   };
@@ -86,7 +88,7 @@ const domRect = (
 
   return {
     height: authored.height * scale,
-    left: fit.left + placed.x * scale,
+    left: (right ? width - fit.width : 0) + placed.x * scale,
     top: fit.top + placed.y * scale,
     width: authored.width * scale
   };
@@ -166,11 +168,11 @@ describe('the radar and the wind compass', () => {
     }
   });
 
-  test('at multiplier 1.25 each is 1.25 times its size at 1 and keeps its corner of the box', () => {
+  test('at multiplier 1.25 each is 1.25 times its size at 1 and keeps its corner at the viewport edge', () => {
     for (const { rect, site } of CONTROLS) {
       for (const [width, height] of STAGES) {
         const box = classicBox(width, height);
-        const boxCorner = corner(box, site);
+        const boxCorner = corner({ ...box, left: 0, width }, site);
         const one = rect(width, height, classicZoom(width, height, 1));
         const big = rect(width, height, classicZoom(width, height, 1.25));
 

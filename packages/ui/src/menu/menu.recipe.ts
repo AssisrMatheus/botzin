@@ -33,7 +33,7 @@ export const menuPart = cva({
       menuFrame:
         'classic-menu-frame absolute h-600 w-800 origin-top-left overflow-hidden has-[.classic-lobby-mode]:[&_[data-menu-value=GameLobbyServerName]]:w-228',
       menuStage:
-        'classic-menu-stage fixed inset-0 overflow-hidden bg-game-bg-backdrop',
+        'classic-menu-stage fixed inset-0 overflow-hidden bg-game-rule data-match-overlay:bg-game-bg-scrim/35',
       meter: 'classic-meter block size-full border border-game-display-rim',
       notice:
         'classic-notice relative box-border h-178 w-400 overflow-hidden rounded-game-panel bg-game-metal bg-cover bg-center text-game-fg-default shadow-game-bevel-raised',

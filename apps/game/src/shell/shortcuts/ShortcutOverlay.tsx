@@ -88,11 +88,12 @@ function ShortcutDialog(props: {
       ref={dialog}
       aria-label={props.menu ? m.MsgGameHelpOptions() : m.MsgGameHelpTitle()}
       aria-modal="true"
+      data-match-menu={props.menu ? '' : undefined}
       onCancel={(event) => {
         event.preventDefault();
       }}
       style={{ zoom: 'calc(1 / var(--ui-scale, 1))' }}
-      class="pointer-events-auto fixed inset-0 m-auto h-dvh max-h-none w-dvw max-w-none overflow-hidden border-0 bg-transparent p-0 text-game-fg-default backdrop:bg-transparent"
+      class="pointer-events-auto fixed inset-0 m-auto h-dvh max-h-none w-dvw max-w-none overflow-hidden border-0 bg-transparent p-0 text-game-fg-default backdrop:bg-transparent data-match-menu:backdrop:bg-game-bg-scrim/35"
     >
       <div
         class="absolute top-1/2 left-1/2 h-600 w-800 origin-center"

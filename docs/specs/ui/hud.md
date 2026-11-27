@@ -320,6 +320,8 @@ its box in the 800x600 frame. At multiplier 1 the layer is the frame, so every e
 a larger multiplier keeps each element's size in units and its site. While the layer is up, Ctrl or Cmd with `+`, `-`,
 `0` and Ctrl with the wheel step the multiplier on the bus (`hud/step-scale`, ADR 0035 Decision 4, option B).
 
+For stages wider than 4:3, the bar controls and chat input keep their positions in the centered frame. The gray bar surfaces tile outward to both stage edges. The leaderboard and chat log keep their insets from the left edge, and the radar, wind compass, speed and unit keep theirs from the right. The Escape menu remains centered over a full-stage scrim. Classic menus outside a match use black margins around their fitted frame.
+
 ## Parity snapshots
 
 `apps/storybook/src/snapshots/hud-parity.ts` `HUD_PARITY`: per story, the reference crop of the original it poses

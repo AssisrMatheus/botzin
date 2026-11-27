@@ -64,7 +64,7 @@ describe('the Classic frame layout', () => {
     // 1280x720: the 960x720 box is centred (160 px margins), scale 1.2.
     expect(windArrowRect(1280, 720)).toEqual({
       height: 98,
-      left: 160 + 848,
+      left: 320 + 848,
       top: 466,
       width: 97
     });

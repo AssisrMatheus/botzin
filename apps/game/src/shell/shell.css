@@ -239,7 +239,6 @@ body {
 .classic-hud {
   position: fixed;
   z-index: 1;
-  overflow: hidden;
   pointer-events: none;
   image-rendering: pixelated;
 }
@@ -296,6 +295,19 @@ body {
   position: absolute;
   top: 0;
   left: 0;
+}
+
+/* The log and leaderboard keep their authored inset from the left side of the match. */
+.match-hud [data-hud-element='GameLeaderboard'],
+.match-hud [data-hud-element='ChatWindow'] {
+  translate: calc(-1 * var(--classic-side-extension)) 0;
+}
+
+@media (max-aspect-ratio: 4/3) {
+  .classic-hud,
+  .match-hud [data-anchor-layer] {
+    overflow: hidden;
+  }
 }
 
 .spectator-status {

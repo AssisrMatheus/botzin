@@ -39,6 +39,7 @@ import { MotdContainer } from './MotdContainer.tsx';
 import { PowerBarContainer } from './PowerBarContainer.tsx';
 import { RoundTimerContainer } from './RoundTimerContainer.tsx';
 import { ScoreContainer } from './ScoreContainer.tsx';
+import { SideFills } from './SideFills.tsx';
 import { SpectatorKeys } from './SpectatorKeys.tsx';
 import { TeamBalanceContainer } from './TeamBalanceContainer.tsx';
 
@@ -123,6 +124,9 @@ export const MatchHud = (props: {
 
     return {
       ...scale.attrs().style,
+      '--classic-side-extension': px(
+        fitted && effective ? fitted.left / effective : 0
+      ),
       ...(units === undefined
         ? {}
         : { height: px(units.height), width: px(units.width) })
@@ -150,12 +154,13 @@ export const MatchHud = (props: {
               {/* ADR 0044: the elements follow the page locale's bars; the bars' look follows `<html lang>`. */}
               <LocaleContext value={getLocale}>
                 <GameRoot
-                  class="h-full w-full overflow-hidden"
+                  class="h-full w-full"
                   data-anchor-layer=""
                   preset="classic"
                   theme="original"
                 >
                   <Show when={inMatch()}>
+                    <SideFills spectator={props.spectatorName !== undefined} />
                     <Anchored name="Score">
                       <ScoreContainer bus={bus} />
                     </Anchored>

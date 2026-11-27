@@ -129,13 +129,13 @@ describe('the wind compass at the canvas HUD zoom (T-420)', () => {
     return box;
   };
 
-  test("at zoom 1 the box is today's: the control inside the 4:3 box", async () => {
+  test('at zoom 1 the compass keeps its authored size and right inset', async () => {
     const { classicBox, relativeRect, WIND_ARROW_RECT } =
       await import('../../../shell/hud/classic-layout.ts');
     const fit = classicBox(PAGE.cssWidth, PAGE.cssHeight);
     const inside = relativeRect(WIND_ARROW_RECT, fit);
     const today = [
-      Math.round(fit.left + inside.left),
+      Math.round(PAGE.cssWidth - fit.width + inside.left),
       Math.round(fit.top + inside.top),
       inside.width,
       inside.height
@@ -148,7 +148,7 @@ describe('the wind compass at the canvas HUD zoom (T-420)', () => {
   test('at zoom 1.25 the box is 1.25 times its size and keeps the bottom-right corner', async () => {
     const { classicBox } = await import('../../../shell/hud/classic-layout.ts');
     const fit = classicBox(PAGE.cssWidth, PAGE.cssHeight);
-    const right = fit.left + fit.width;
+    const right = PAGE.cssWidth;
     const bottom = fit.top + fit.height;
     const [x1 = 0, y1 = 0, w1 = 0, h1 = 0] = await shownBox(1);
     const [x2 = 0, y2 = 0, w2 = 0, h2 = 0] = await shownBox(1.25);

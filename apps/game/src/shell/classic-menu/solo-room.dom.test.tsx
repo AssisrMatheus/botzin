@@ -450,6 +450,7 @@ test('lone sandbox room owner launches with type=sandbox, exits back to an open 
     await user.keyboard('{Escape}');
     const options = await reloaded.findByRole('button', { name: 'Options' });
     expect(manager.isScopeActive('global')).toBe(false);
+    expect(options.closest('[data-match-overlay]')).not.toBeNull();
     await user.click(options);
     const back = await reloaded.findByRole('button', { name: 'Back' });
     expect(manager.isScopeActive('global')).toBe(false);

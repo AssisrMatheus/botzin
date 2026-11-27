@@ -9,6 +9,8 @@ one before starting work.
 [Automatic release selection](2026-11-27-automatic-release-selection.md) covers public game landings and room recovery.
 [Classic scrollbars](2026-11-27-classic-scrollbars.md) records the scroll profile and Options frame fix.
 
+[Classic widescreen HUD](2026-11-27-classic-widescreen.md) covers match layout and menu margins.
+
 [Trajectory preview](2026-11-27-trajectory-preview.md) covers the player HUD in released matches.
 [In-match Options](2026-11-27-match-options-ok.md) records the OK button behavior.
 
