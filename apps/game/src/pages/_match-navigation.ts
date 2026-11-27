@@ -1,26 +1,50 @@
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
+import { DEFAULT_SIM } from '../engine/versions/build-versions.ts';
 import { readPageParams } from './_page-params.ts';
 import { gameLink } from './_release-query.ts';
+import {
+  playerAdmission,
+  prepareAdmission,
+  watchLink
+} from './_spectator-link.ts';
 
 /** The public address identifies the round. Its authenticated setup stays in the browser. */
 // spec: docs/specs/networking/classic-directory.md#match-handoff-and-return
-export const matchAddress = (setup: URL) => {
+export const matchAddress = (setup: URL, page: Window) => {
   const url = gameLink(setup.href);
   const assigned = setup.searchParams.get('match');
   const room = new URLSearchParams(setup.hash.slice(1)).get('r');
   const round =
     (assigned === '' ? null : assigned) ?? room ?? crypto.randomUUID();
   url.searchParams.set('match', round);
+  const admission = playerAdmission(page, round);
+  if (!admission) return url;
+  const fragment = new URLSearchParams({ watch: admission.key });
+  for (const name of ['sim', 'relay']) {
+    const value = setup.searchParams.get(name);
+    if (value && (name !== 'sim' || value !== DEFAULT_SIM))
+      fragment.set(name, value);
+  }
+  url.hash = fragment.toString();
   return url;
 };
 
 /** Keeps standalone setup in this tab's history entry, separate from its request URL. */
-const storeSetup = (
+const storeSetup = async (
   page: Window,
   setup: URL,
   method: 'pushState' | 'replaceState'
 ) => {
-  const address = matchAddress(setup);
+  const fragment = new URLSearchParams(setup.hash.slice(1));
+  const assigned = setup.searchParams.get('match');
+  const round =
+    (assigned === '' ? null : assigned) ??
+    fragment.get('r') ??
+    crypto.randomUUID();
+  setup.searchParams.set('match', round);
+  const secret = fragment.get('s');
+  await prepareAdmission(page, round, secret ?? undefined);
+  const address = matchAddress(setup, page);
   page.history[method](
     {
       matchId: address.searchParams.get('match'),
@@ -33,13 +57,16 @@ const storeSetup = (
 };
 
 /** Starts an offline or lobby-assigned game in a new history entry; reload can recover its private inputs. */
-export const launchStandaloneMatch = (page: Window, setupHref: string) => {
-  storeSetup(page, new URL(setupHref), 'pushState');
+export const launchStandaloneMatch = async (
+  page: Window,
+  setupHref: string
+) => {
+  await storeSetup(page, new URL(setupHref), 'pushState');
   page.location.reload();
 };
 
 /** Imports a legacy match link once. Debug fixtures and the internal benchmark frame use direct inputs. */
-export const openMatchEntry = (page: Window) => {
+export const openMatchEntry = async (page: Window) => {
   const setup = new URL(page.location.href);
   if (
     !DEBUG_BUILD &&
@@ -49,7 +76,7 @@ export const openMatchEntry = (page: Window) => {
       setup.searchParams.get('benchmarkScene') === '1'
     )
   ) {
-    storeSetup(page, setup, 'replaceState');
+    await storeSetup(page, setup, 'replaceState');
   }
   return readMatchEntry(page.location, page.history.state);
 };
@@ -79,6 +106,7 @@ export const readMatchEntry = (
   ) {
     return {
       ...readPageParams({ hash: entry.setupHash, search: entry.setupSearch }),
+      invitation: watchLink(page),
       search: page.search
     };
   }

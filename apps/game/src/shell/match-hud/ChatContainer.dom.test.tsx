@@ -5,6 +5,7 @@
 import { flush, screen, setupUser } from '@botzin/ui-testing/render';
 import { describe, expect, test } from 'bun:test';
 
+import { chatMessage } from '../hud/chat-rules.ts';
 import { chat } from '../hud/chat-store.ts';
 import { ChatContainer } from './ChatContainer.tsx';
 import { busInMatch, renderHud } from './hud-test-support.tsx';
@@ -42,5 +43,48 @@ describe('ChatContainer', () => {
     expect(chat.getState().lines).toHaveLength(0);
     await user.keyboard('u');
     expect(chat.getState().open).toBeNull();
+  });
+
+  test('a live spectator reads public chat only and speaks under their own name', async () => {
+    const bus = busInMatch();
+    const sent: { readonly team: boolean; readonly text: string }[] = [];
+    const stop = chat.onSend((message) => sent.push(message));
+    const gestures: number[] = [];
+    const stopGestures = chat.onGesture((gesture) => gestures.push(gesture));
+    const view = renderHud(() => (
+      <ChatContainer bus={bus} spectatorName="Watcher" />
+    ));
+    chat.push(chatMessage('Mate', 'secret plan', true));
+    chat.push(chatMessage('Rival', 'good game', false));
+    flush();
+    expect(view.container).toHaveTextContent('Rival: good game');
+    expect(view.container).not.toHaveTextContent('secret plan');
+    expect(view.container).not.toHaveTextContent('Welcome');
+    const user = setupUser();
+    await user.keyboard('y');
+    flush();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await user.keyboard('u');
+    flush();
+    expect(view.container).toHaveTextContent('ALL:');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Chat message' }),
+      '/1{Enter}'
+    );
+    flush();
+    expect(gestures).toEqual([]);
+    expect(sent).toEqual([]);
+    await user.keyboard('u');
+    flush();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Chat message' }),
+      'hello{Enter}'
+    );
+    flush();
+    expect(sent).toEqual([{ team: false, text: 'hello' }]);
+    expect(view.container).toHaveTextContent('Watcher: hello');
+    stop();
+    stopGestures();
+    view.unmount();
   });
 });

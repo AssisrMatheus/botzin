@@ -29,7 +29,8 @@ const SERVER_ERROR = 4;
 
 const MAX_MESSAGE_BYTES = 262_464;
 const MAX_PAYLOAD_BYTES = 262_208;
-const MAX_ROOM_MEMBERS = 10;
+/** Includes spectators in addition to the ten Classic player seats. */
+const MAX_ROOM_MEMBERS = 32;
 const MAX_ROOMS = 128;
 const PEER_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/u;
 

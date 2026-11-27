@@ -23,13 +23,13 @@ interface as with peer-to-peer. Frames the game sends are opaque bytes to the re
 
 ## Relay to client
 
-| Message    | Array                         | Meaning                                                                                                 |
-| ---------- | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| welcome    | `[0, [id...]]`                | The join succeeded; the peers already in the room. Always first.                                        |
-| peer-join  | `[1, id]`                     | A peer entered.                                                                                         |
-| peer-leave | `[2, id]`                     | A peer left (closed or dropped).                                                                        |
-| data       | `[3, from, channel, payload]` | A forwarded payload.                                                                                    |
-| error      | `[4, code]` then close        | `bad-join`, `auth` (the room's auth token differs: wrong secret), `room-full` (10 members), `id-taken`. |
+| Message    | Array                         | Meaning                                                                                                                          |
+| ---------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| welcome    | `[0, [id...]]`                | The join succeeded; the peers already in the room. Always first.                                                                 |
+| peer-join  | `[1, id]`                     | A peer entered.                                                                                                                  |
+| peer-leave | `[2, id]`                     | A peer left (closed or dropped).                                                                                                 |
+| data       | `[3, from, channel, payload]` | A forwarded payload.                                                                                                             |
+| error      | `[4, code]` then close        | `bad-join`, `auth` (the room's auth token differs: wrong secret), `room-full` (32 connections including spectators), `id-taken`. |
 
 The relay keeps rooms in memory, keyed by `roomKey`; the first joiner sets the room's `auth`, later joiners must match
 it (constant-time compare). An empty room is dropped. Per member the relay queues up to 1 024 messages: a full queue

@@ -2,8 +2,9 @@
 import { RoomLevel } from '@botzin/classic-menu/classic-menu-wasm';
 
 import { matchAddress } from './_match-navigation.ts';
-import { readPageParams } from './_page-params.ts';
+import { type PageParams, readPageParams } from './_page-params.ts';
 import { gameLink } from './_release-query.ts';
+import { watchLink } from './_spectator-link.ts';
 
 /** Returns the landing page remembered by a menu-launched history entry. */
 export const classicLanding = (entry: unknown): string | undefined =>
@@ -22,7 +23,10 @@ export const menuNavigation = (page: Window) => {
     candidate.origin === page.location.origin
       ? candidate
       : new URL(page.location.href);
-  if (landing.searchParams.get('match')) landing.searchParams.delete('match');
+  if (landing.searchParams.get('match')) {
+    landing.searchParams.delete('match');
+    landing.hash = '';
+  }
   const id = landing.searchParams.get('lobby');
   const channel = Object.values(RoomLevel).find(
     (level) => String(level) === landing.searchParams.get('channel')
@@ -40,7 +44,7 @@ export const menuNavigation = (page: Window) => {
     /** The public directory listing requested on entry. */
     invite: id === null ? null : { channel, id },
     /** Makes the fragment available to the usual match boot and returns its validated page inputs. */
-    play(href: string) {
+    play(href: string): PageParams {
       const target = new URL(href);
       if (target.origin !== landing.origin)
         throw new Error('Invalid match origin');
@@ -55,13 +59,17 @@ export const menuNavigation = (page: Window) => {
           ? (landing.searchParams.get('preset') ?? 'modern')
           : 'modern'
       );
-      const address = matchAddress(target);
+      const address = matchAddress(target, page);
       page.history.replaceState(
         { classicLanding: landing.href },
         '',
         address.href
       );
-      return { ...readPageParams(target), search: address.search };
+      return {
+        ...readPageParams(target),
+        invitation: watchLink(address),
+        search: address.search
+      };
     },
     // spec: docs/specs/ui/classic-menu.md#lobby-invites
     /** Builds an invite on this locale and release, omitting private match and browser settings. */

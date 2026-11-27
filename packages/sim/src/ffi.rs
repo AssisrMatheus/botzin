@@ -32,8 +32,9 @@ use serde::Deserialize;
 use crate::events::TickEventKind;
 use crate::flight::BallisticFlight;
 use crate::hash::state_hash;
-use crate::net::message::{decode_message, encode_message};
+use crate::net::message::{NetMessage, decode_message, encode_message};
 use crate::net::replay::{ReplayHeader, ReplayLimits};
+use crate::net::solo::SoloHistory;
 use crate::net::{Env, NetError, NetSession, StepOutcome};
 use crate::render::{View, event_view, render_snapshot_for_client};
 use crate::setup::{ClientSetup, MatchConfig, start_match_named};
@@ -209,6 +210,8 @@ struct Run {
     /// The decoded inputs of the block, reused every tick: its capacity is reserved at creation, and a step takes it
     /// out and puts it back.
     input_scratch: TickInputs,
+    /// What the run played, as the data a rollback match exchanges, for an observer ([`crate::net::solo`]).
+    history: SoloHistory,
 }
 
 /// Floats in the ray block: the segment `x0, y0, z0, x1, y1, z1`, then `t, nx, ny, nz` ([`botzin_sim_cast_ray_into`]).
@@ -366,6 +369,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         warn("match did not start", &error.to_string());
         SETUP_RULE
     })?;
+    let initial_state = state.clone();
     let mut run = Run {
         index: ContentIndex::from_pack(&pack),
         prev: state.clone(),
@@ -402,6 +406,7 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
             tick: 0,
             inputs: Vec::with_capacity(crate::input_block::MAX_CLIENTS),
         },
+        history: SoloHistory::new(&initial_state),
     };
 
     for event in events {
@@ -410,6 +415,23 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         }
     }
     Ok(run)
+}
+
+/// The `seat` of [`botzin_sim_spectator_receive`] that asks for the sender to be inferred from the frames' clients.
+pub const ANY_SEAT: u8 = u8::MAX;
+
+/// The clients whose inputs `message` carries, in order of first appearance.
+fn frame_owners(message: &NetMessage) -> Vec<u8> {
+    let mut owners: Vec<u8> = Vec::new();
+
+    for frame in &message.frames {
+        if let Some(input) = frame.inputs.first()
+            && !owners.contains(&input.client_id)
+        {
+            owners.push(input.client_id);
+        }
+    }
+    owners
 }
 
 /// Numbers a game event of `tick` and queues it for the next snapshot tail.
@@ -692,10 +714,14 @@ impl Run {
             &mut self.tick_buffers,
         ) {
             Ok(()) => {
-                if !self.debug_pending.is_empty() {
+                let commands = std::mem::take(&mut self.debug_pending);
+
+                self.history
+                    .record(self.next.tick, &inputs.inputs, &commands);
+                if !commands.is_empty() {
                     // T-183: debug commands run after the tick, on the state it made, and their events follow the tick's.
                     self.queue_tick_events();
-                    for command in std::mem::take(&mut self.debug_pending) {
+                    for command in commands {
                         self.debug_refusal.clear();
                         if let Err(error) = crate::tick::apply_debug_command(
                             &self.content,
@@ -819,7 +845,11 @@ impl Run {
                 alpha: clamp_alpha(alpha),
                 events,
             },
-            self.net.as_deref().map(NetSession::local),
+            // An observer has no seat: its views are a local match's, from nobody's seat.
+            self.net
+                .as_deref()
+                .filter(|net| !net.is_observer())
+                .map(NetSession::local),
         )
     }
 
@@ -1124,6 +1154,175 @@ impl Session {
             Err(error) => {
                 warn("resume hand-over refused", &error.to_string());
                 run.outgoing.clear();
+                NET_SETUP
+            }
+        }
+    }
+
+    /// Makes this local run an observer when it is not one yet, so it can take the data of a match the players play
+    /// ([`NetSession::new_observer`]); a run that already ticked, or that is a player's session, cannot be.
+    fn attach_observer(&mut self) -> Result<(), u32> {
+        let Some(run) = self.run.as_mut() else {
+            return Err(NO_SESSION);
+        };
+
+        match run.net.as_deref() {
+            Some(net) if net.is_observer() => return Ok(()),
+            Some(_) => return Err(WRONG_KIND),
+            None => {}
+        }
+        if run.state.tick != run.history.base_tick() {
+            return Err(NET_SETUP);
+        }
+        let observer = NetSession::new_observer(
+            &run.state,
+            run.content.ruleset.tick_ms,
+            run.session_type == SessionType::Sandbox,
+        )
+        .map_err(|error| {
+            warn("observer refused", &error.to_string());
+            NET_SETUP
+        })?;
+
+        run.net = Some(Box::new(observer));
+        Ok(())
+    }
+
+    /// Merges a hand-over (a player's `checkpoint`, or [`Self::spectator_export_resume`] of a local run) into an
+    /// observer run, then simulates every tick it makes final. 0, or an error code (11 malformed, 13 refused, 7 a failed
+    /// tick, 12 a run that is not an observer's).
+    // spec: docs/specs/networking/classic-directory.md
+    pub fn spectator_resume(&mut self, bytes: &[u8]) -> u32 {
+        if let Err(code) = self.attach_observer() {
+            return code;
+        }
+
+        self.with_net_env(|net, env| net.merge_resume(env, bytes).and_then(|()| net.observe(env)))
+    }
+
+    /// Hands an observer run the regular message player `seat` sent (the bytes of [`botzin_net_outgoing_to`], or of
+    /// [`Self::spectator_export_frames`] for a local run), then simulates every tick it makes final. `now_ms` is the
+    /// shell's monotonic clock. `seat` [`ANY_SEAT`] (255) infers the sender: each frame's own client owns it, so one
+    /// authenticated source may play several clients, and a message without frames is ignored. 0, or an error code (11
+    /// malformed, 13 an unknown seat, 7 a failed tick).
+    // spec: docs/specs/networking/classic-directory.md
+    pub fn spectator_receive(&mut self, seat: u8, now_ms: u32, bytes: &[u8]) -> u32 {
+        if let Err(code) = self.attach_observer() {
+            return code;
+        }
+        let Ok(message) = decode_message(bytes) else {
+            return NET_MESSAGE;
+        };
+
+        if seat != ANY_SEAT {
+            return self.with_net_env(|net, env| {
+                net.receive_from(env, seat, now_ms, &message)
+                    .and_then(|()| net.observe(env))
+            });
+        }
+        // The sender is the client the frames belong to: a source that plays several clients (hot-seat) or whose slot is
+        // not assigned sends them over one authenticated link. A message without frames (a heartbeat) carries nothing.
+        for (position, owner) in frame_owners(&message).into_iter().enumerate() {
+            let part = NetMessage {
+                frames: message
+                    .frames
+                    .iter()
+                    .filter(|frame| {
+                        frame
+                            .inputs
+                            .first()
+                            .is_some_and(|input| input.client_id == owner)
+                    })
+                    .cloned()
+                    .collect(),
+                hashes: if position == 0 {
+                    message.hashes.clone()
+                } else {
+                    Vec::new()
+                },
+                commands: if position == 0 {
+                    message.commands.clone()
+                } else {
+                    Vec::new()
+                },
+                ..message.clone()
+            };
+            let code = self.with_net_env(|net, env| {
+                net.receive_from(env, owner, now_ms, &part)
+                    .and_then(|()| net.observe(env))
+            });
+
+            if code != 0 {
+                return code;
+            }
+        }
+        0
+    }
+
+    /// Hands an observer run the departure bytes a seat that leaves on purpose sent ([`botzin_net_farewell`]), then
+    /// simulates every tick it makes final. 0, or an error code (11 malformed, 13 refused, 7 a failed tick).
+    // spec: docs/specs/networking/classic-directory.md
+    pub fn spectator_departure(&mut self, bytes: &[u8]) -> u32 {
+        if let Err(code) = self.attach_observer() {
+            return code;
+        }
+
+        self.with_net_env(|net, env| {
+            net.receive_departure(env, bytes)
+                .and_then(|_| net.observe(env))
+        })
+    }
+
+    /// Writes this run's hand-over into the outgoing buffer: a rollback session's own checkpoint, or a local run's
+    /// history as the same record (every tick confirmed). 0, or an error code.
+    // spec: docs/specs/networking/classic-directory.md
+    pub fn spectator_export_resume(&mut self) -> u32 {
+        let Some(run) = self.run.as_mut() else {
+            return NO_SESSION;
+        };
+
+        if run.net.is_some() {
+            return self.net_checkpoint();
+        }
+        match run
+            .history
+            .resume(&run.state, run.session_type == SessionType::Sandbox)
+        {
+            Ok(bytes) => {
+                run.outgoing = bytes;
+                0
+            }
+            Err(error) => {
+                warn("hand-over refused", &error.to_string());
+                run.outgoing.clear();
+                NET_SETUP
+            }
+        }
+    }
+
+    /// Writes into the outgoing buffer the regular message seat `seat` of a local run would have sent for the ticks after
+    /// `since` (at most 100); the buffer stays empty when nothing is newer. 0, or an error code (12 a rollback session,
+    /// whose players send their own messages, 13 an unknown seat).
+    // spec: docs/specs/networking/classic-directory.md
+    pub fn spectator_export_frames(&mut self, seat: u8, since: u32) -> u32 {
+        let Some(run) = self.run.as_mut() else {
+            return NO_SESSION;
+        };
+
+        if run.net.is_some() {
+            return WRONG_KIND;
+        }
+        run.outgoing.clear();
+        match run
+            .history
+            .frames(seat, since, run.session_type == SessionType::Sandbox)
+        {
+            Ok(bytes) => {
+                run.outgoing = bytes.unwrap_or_default();
+                0
+            }
+            Err(error) => {
+                warn("frames refused", &error.to_string());
                 NET_SETUP
             }
         }
@@ -2547,6 +2746,106 @@ pub unsafe extern "C" fn botzin_net_export_resume(handle: *mut c_void) -> u32 {
 pub unsafe extern "C" fn botzin_net_checkpoint(handle: *mut c_void) -> u32 {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(NO_SESSION, Session::net_checkpoint)
+}
+
+/// Merges a hand-over into an observer run (a local session that has not ticked; it becomes the observer) and simulates
+/// every tick that makes final; see [`Session::spectator_resume`]. Returns 0, or 9 no session, 11 malformed, 12 not an
+/// observer, 13 refused, 7 a failed tick.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`]; the pointer must address `len` readable bytes, or
+/// the length must be zero.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_spectator_resume(
+    handle: *mut c_void,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+
+    found.map_or(NO_SESSION, |active| active.spectator_resume(bytes))
+}
+
+/// Hands an observer run the regular message of player `seat` (255: infer it from the frames); see
+/// [`Session::spectator_receive`]. Returns 0, or 9 no
+/// session, 11 malformed, 12 not an observer, 13 an unknown seat, 7 a failed tick.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`]; the pointer must address `len` readable bytes, or
+/// the length must be zero.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_spectator_receive(
+    handle: *mut c_void,
+    seat: u8,
+    now_ms: u32,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+
+    found.map_or(NO_SESSION, |active| {
+        active.spectator_receive(seat, now_ms, bytes)
+    })
+}
+
+/// Hands an observer run the departure of a seat; see [`Session::spectator_departure`]. Returns 0, or 9 no session, 11
+/// malformed, 12 not an observer, 13 refused, 7 a failed tick.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`]; the pointer must address `len` readable bytes, or
+/// the length must be zero.
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_spectator_departure(
+    handle: *mut c_void,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let found = unsafe { session(handle) };
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+
+    found.map_or(NO_SESSION, |active| active.spectator_departure(bytes))
+}
+
+/// Prepares the run's hand-over (a rollback session's checkpoint, or a local run's history), read through
+/// [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`]. Returns 0, or 9 no session, 13 it does not encode.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_spectator_export_resume(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, Session::spectator_export_resume)
+}
+
+/// Prepares the regular message seat `seat` of a local run would send for the ticks after `since`, read through
+/// [`botzin_net_outgoing_ptr`] and [`botzin_net_outgoing_len`] (length 0: nothing is newer). Returns 0, or 9 no session,
+/// 12 a rollback session, 13 an unknown seat.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(unsafe_code, reason = "stable WASM boundary")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_spectator_export_frames(
+    handle: *mut c_void,
+    seat: u8,
+    since: u32,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |active| {
+        active.spectator_export_frames(seat, since)
+    })
 }
 
 /// Merges a hand-over or this peer's own checkpoint into the rollback session (see [`Session::net_resume`]).

@@ -56,6 +56,31 @@ describe('MatchHud', () => {
     view.unmount();
   });
 
+  test('a live spectator sees the scoreboard, timer, leaderboard and chat, with no player controls', () => {
+    const bus = createGameBus();
+    const view = render(() => (
+      <main>
+        <MatchHud bus={bus} spectatorName="Watcher" />
+      </main>
+    ));
+    bus.dispatch({ match: matchAt(), type: 'match/update' });
+    flush();
+    expect(
+      [
+        ...view.container.querySelectorAll<HTMLElement>('[data-hud-element]')
+      ].map((element) => element.dataset.hudElement)
+    ).toEqual([
+      'Score',
+      'TeamBalance',
+      'MOTDArea',
+      'RoundTimer',
+      'GameLeaderboard',
+      'ChatWindow',
+      'ChatInput'
+    ]);
+    view.unmount();
+  });
+
   test('Classic Escape and the bulletin are available before the first frame', async () => {
     const user = setupUser();
     const bus = createGameBus();

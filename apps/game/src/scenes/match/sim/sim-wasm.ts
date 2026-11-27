@@ -123,6 +123,13 @@ export class SimStepError extends Error {
   }
 }
 
+/**
+ * The `seat` of `observeMessage` that infers the sender from the frames: each frame's own client owns it. For a source
+ * that plays several clients over one authenticated link (hot-seat) and for a slot that is not assigned; a message
+ * without frames (a heartbeat) is then ignored.
+ */
+export const ANY_SEAT = 255;
+
 /** Narrows an export to a callable over numbers. */
 const isWasmFunction = (
   value: unknown
@@ -719,6 +726,109 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     };
   };
 
+  /** Copies the bytes the module left in its outgoing buffer after `reason` (0: written), or the failure. */
+  const takeBytes = (handle: number, reason: number) => {
+    if (reason !== 0) {
+      return new SimStepError('resume', reason);
+    }
+
+    const length = must('botzin_net_outgoing_len', handle);
+    const pointer = must('botzin_net_outgoing_ptr', handle);
+
+    return new Uint8Array(memory.buffer.slice(pointer, pointer + length));
+  };
+
+  /** Passes `bytes` to the export `name(handle, ...before, pointer, length)`; undefined, or the failure. */
+  const sendBytes = (
+    name: string,
+    what: 'receive' | 'resume',
+    handle: number,
+    before: readonly number[],
+    bytes: Uint8Array
+  ) => {
+    const buffer = put(bytes);
+
+    try {
+      const reason = must(
+        name,
+        handle,
+        ...before,
+        buffer.pointer,
+        buffer.length
+      );
+
+      return reason === 0 ? undefined : new SimStepError(what, reason);
+    } finally {
+      release(buffer);
+    }
+  };
+
+  // spec: docs/specs/networking/classic-directory.md
+  /**
+   * Following a match without a seat, with the data the players already exchange and nothing else. A local session of the
+   * same setup is the observer: it runs the same `MatchState` and tick function, with no extra client in the room. It
+   * takes the match's hand-over once (`observeResume`), then the regular messages of every player (`observeMessage`) and
+   * their departures (`observeDeparture`); the module simulates each tick as soon as every client's input for it is
+   * final, and its snapshots and frames read the observer's latest state like a player's. A local session that already
+   * stepped cannot observe, and an observer cannot step.
+   *
+   * A local session is also a source: `spectatorHandOver` and `spectatorFrames` write the same records a rollback
+   * session writes (`checkpoint` and the messages of `outgoing`), for the clients it plays, sandbox commands included.
+   */
+  const spectator = (handle: number) => {
+    /** The hand-over of this match (`botzin_sim_spectator_export_resume`): every tick played, as the players' own record. */
+    const spectatorHandOver = () =>
+      takeBytes(handle, must('botzin_sim_spectator_export_resume', handle));
+
+    /**
+     * The regular message seat `seat` would send for the ticks after `sinceTick`, at most 100 (`botzin_sim_spectator_export_frames`);
+     * undefined when nothing is newer. Hand it to `observeMessage` with the same seat, or with `ANY_SEAT`.
+     */
+    const spectatorFrames = (seat: number, sinceTick: number) => {
+      const bytes = takeBytes(
+        handle,
+        must(
+          'botzin_sim_spectator_export_frames',
+          handle,
+          seat,
+          sinceTick >>> 0
+        )
+      );
+
+      return bytes instanceof Error || bytes.length > 0 ? bytes : undefined;
+    };
+
+    /** Takes the match's hand-over (a player's `checkpoint`, or `spectatorHandOver`), then simulates what it makes final. */
+    const observeResume = (bytes: Uint8Array) =>
+      sendBytes('botzin_sim_spectator_resume', 'resume', handle, [], bytes);
+
+    /**
+     * Takes the regular message player `seat` sent (the bytes a rollback session's `outgoing` wrote, or `spectatorFrames`),
+     * `seat` `ANY_SEAT` inferring the sender from the frames, then simulates what it makes final. `nowMs` is a monotonic
+     * clock. A gap (messages the observer never got) stalls it; take a new hand-over to go on.
+     */
+    const observeMessage = (seat: number, bytes: Uint8Array, nowMs: number) =>
+      sendBytes(
+        'botzin_sim_spectator_receive',
+        'receive',
+        handle,
+        [seat, Math.trunc(nowMs) >>> 0],
+        bytes
+      );
+
+    /** Takes the departure bytes of a seat that left on purpose (a rollback session's `farewell`). */
+    const observeDeparture = (bytes: Uint8Array) =>
+      sendBytes('botzin_sim_spectator_departure', 'resume', handle, [], bytes);
+
+    return {
+      observeDeparture,
+      observeMessage,
+      observeResume,
+      spectatorFrames,
+      spectatorHandOver
+    };
+  };
+
   /** Starts a local match; the session it returns owns the module's handle until `free`. */
   const createSession = (documents: SimDocuments) => {
     const handle = open('botzin_sim_create', documents, []);
@@ -788,6 +898,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     return {
       ...common(handle),
       ...sandboxCommands(handle),
+      ...spectator(handle),
       step,
       stepEncoded
     };
@@ -1009,6 +1120,9 @@ export const loadSimWasm = async (bytes: BufferSource) => {
     const checkpoint = () =>
       takeOutgoing(must('botzin_net_checkpoint', handle));
 
+    /** The hand-over an observer takes (`observeResume` of a local session): the same record as `checkpoint`. */
+    const spectatorHandOver = () => checkpoint();
+
     /**
      * The hand-over for the peer of seat `peer` (the only other one when omitted), which joined again
      * (`botzin_net_export_resume_to`); it may re-simulate a tick, so the caller reads the latest snapshot again.
@@ -1111,6 +1225,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       ready,
       receive,
       receiveDeparture,
+      spectatorHandOver,
       stats,
       step,
       stepEncoded

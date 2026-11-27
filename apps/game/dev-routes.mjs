@@ -105,6 +105,7 @@ const HUD_IMAGE_URL =
 const PRINT_FONT_URL =
   /^\/gui-font\/((?:(?:Impact_Bold_Italic_80|Pixel_EX(?:_Green)?_20)\.fnf|(?:Impact_Bold_Italic_8000[0-8]|Pixel_EX(?:_Green)?_20000)\.png))$/;
 const PRINT_FONT_DIR = `${ROOT}work/assets/client/ui/cache`;
+const TRAJECTORY_IMAGES = ['reticle.png', 'reticleSpot.png'];
 const HUD_IMAGE_DIR = `${ROOT}work/converted/client/ui/hud`;
 const GUI_FONT_DIR = `${ROOT}work/converted/client/ui/cache`;
 const WEAPON_MODELS = `${ROOT}work/converted/data/shapes/weapons`;
@@ -307,7 +308,12 @@ export const resolveDevRoute = (pathname) => {
     (playerImage === undefined ? undefined : `${PLAYER_DIR}/${playerImage}`) ??
     (guiFont === undefined ? undefined : `${GUI_FONT_DIR}/${guiFont}`) ??
     (printFont === undefined ? undefined : `${PRINT_FONT_DIR}/${printFont}`) ??
-    (hudImage === undefined ? undefined : `${HUD_IMAGE_DIR}/${hudImage}`) ??
+    (hudImage === undefined
+      ? undefined
+      : TRAJECTORY_IMAGES.includes(hudImage) &&
+          !existsSync(`${HUD_IMAGE_DIR}/${hudImage}`)
+        ? `${ROOT}originals/game/base/client/ui/${hudImage}`
+        : `${HUD_IMAGE_DIR}/${hudImage}`) ??
     (menuImage === null
       ? undefined
       : `${ROOT}work/converted/client/ui/menu-art/${menuImage[1]}/${menuImage[2]}`) ??
@@ -455,7 +461,9 @@ const candidateRoutes = () => [
   ...[GUI_FONT_DIR, PRINT_FONT_DIR].flatMap((dir) =>
     walk(dir).map((path) => `/gui-font/${path}`)
   ),
-  ...walk(HUD_IMAGE_DIR).map((path) => `/hud/${path}`),
+  ...[...TRAJECTORY_IMAGES, ...walk(HUD_IMAGE_DIR)].map(
+    (path) => `/hud/${path}`
+  ),
   ...walk(`${ROOT}work/converted/client/ui/menu-art`).map(
     (path) => `/menu-art/${path}`
   ),

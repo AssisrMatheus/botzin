@@ -758,6 +758,8 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   let focus: null | number = null;
   /** The camera `?debug&camera=` or `match.camera()` froze (T-096), in Torque coordinates; `null` follows the match. */
   let devCamera: DevCamera | null = null;
+  /** A live spectator's free camera: places the camera itself while set. */
+  let freeCamera: (() => void) | null = null;
   let disposed = false;
 
   announced[0] = camera.fov;
@@ -966,6 +968,12 @@ export const createMatchRig = (deps: MatchRigDeps) => {
    * the active horizontal lens comes from `update`.
    */
   const frame = (snapshot: RenderSnapshot) => {
+    if (freeCamera !== null) {
+      freeCamera();
+
+      return;
+    }
+
     if (devCamera !== null) {
       applyDevCamera(camera, devCamera);
       announce();
@@ -1150,6 +1158,10 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     /** Points the camera at one entity until cleared with `null` (debug). */
     setFocus: (id: null | number) => {
       focus = id;
+    },
+    /** A live spectator's free camera: `place` positions the camera each frame; `null` gives the match camera back. */
+    setFreeCamera: (place: (() => void) | null) => {
+      freeCamera = place;
     },
     /** The head, orbit and third-person state, for the debug seam. */
     state,

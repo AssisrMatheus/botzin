@@ -3,10 +3,17 @@ import { createSignal, onSettled, Show } from 'solid-js';
 import type { PageParams } from './_page-params.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
-import { savedRoom } from '../classic-network/client.ts';
-import { acquirePlayerProfile } from '../classic-network/player-profile.ts';
+import { lookupLaunch, savedRoom } from '../classic-network/client.ts';
+import {
+  acquirePlayerProfile,
+  hasRoundSeat
+} from '../classic-network/player-profile.ts';
 import { loadDevicePreferences } from '../engine/device-preferences.ts';
 import { loadPlayerGraphics } from '../engine/player-graphics.ts';
+import {
+  BUILD_RELEASE,
+  DEFAULT_SIM
+} from '../engine/versions/build-versions.ts';
 import { isVersion } from '../engine/versions/dated-version.ts';
 import { MenuContainer } from '../shell/classic-menu/MenuContainer.tsx';
 import { loadMenu, type MenuData } from '../shell/classic-menu/model.ts';
@@ -15,15 +22,53 @@ import {
   loadCustomHotkeys,
   shortcutStore
 } from '../shell/shortcuts/bindings.ts';
+import { Spectator } from '../shell/Spectator.tsx';
 import { openMatchEntry } from './_match-navigation.ts';
 import {
   classicLanding,
   menuNavigation,
   type MenuNavigation
 } from './_menu-navigation.ts';
+import { watchLink, type WatchLink } from './_spectator-link.ts';
 
 /** Preserves direct match and debug URLs; a normal visit enters the original guest menu. */
 export function GameIsland() {
+  const [entry, setEntry] = createSignal<{
+    params: PageParams;
+    watch: null | WatchLink;
+  }>();
+  const [error, setError] = createSignal('');
+  onSettled(() => {
+    void openMatchEntry(window)
+      .then(async (params) => {
+        const link = watchLink(window.location);
+        const watching =
+          link &&
+          !params.match &&
+          !(await hasRoundSeat(window, link.round, (id, token) =>
+            lookupLaunch(id, token, {
+              assets: BUILD_RELEASE.assets,
+              client: BUILD_RELEASE.client,
+              sim: link.sim ?? DEFAULT_SIM
+            })
+          ));
+        setEntry({ params, watch: watching ? link : null });
+      })
+      .catch((reason: unknown) => setError(String(reason)));
+  });
+  return (
+    <Show when={entry()} fallback={error()}>
+      {(value) => <MatchEntry params={value().params} watch={value().watch} />}
+    </Show>
+  );
+}
+
+/** Starts the selected page once its private history entry has been recovered. */
+function MatchEntry(props: {
+  readonly params: PageParams;
+  readonly watch: null | WatchLink;
+}) {
+  const [watch, setWatch] = createSignal<WatchLink>();
   const [game, setGame] = createSignal<PageParams>();
   const [benchmark, setBenchmark] = createSignal(false);
   const [menu, setMenu] = createSignal<{
@@ -35,7 +80,14 @@ export function GameIsland() {
   const [error, setError] = createSignal('');
   let retryLoad: (() => void) | undefined;
   onSettled(() => {
-    const params = openMatchEntry(window);
+    const params = props.params;
+    const link = props.watch;
+    if (link) {
+      loadDevicePreferences();
+      loadPlayerGraphics();
+      setWatch(link);
+      return;
+    }
     // A local profiling frame borrows the page's release without acquiring the player's seat.
     if (
       params.match?.room === null &&
@@ -159,48 +211,55 @@ export function GameIsland() {
   });
   return (
     <Show
-      when={menu()}
+      when={watch()}
       fallback={
         <Show
-          when={duplicateSession()}
+          when={menu()}
           fallback={
             <Show
-              when={error()}
+              when={duplicateSession()}
               fallback={
-                <Show when={game()} fallback={<Game url={undefined} />}>
-                  {(url) => <Game benchmark={benchmark()} url={url()} />}
+                <Show
+                  when={error()}
+                  fallback={
+                    <Show when={game()} fallback={<Game url={undefined} />}>
+                      {(url) => <Game benchmark={benchmark()} url={url()} />}
+                    </Show>
+                  }
+                >
+                  {(text) => (
+                    <p role="alert">
+                      {m.menu_unavailable()} {text()}
+                    </p>
+                  )}
                 </Show>
               }
             >
-              {(text) => (
-                <p role="alert">
-                  {m.menu_unavailable()} {text()}
-                </p>
-              )}
+              <div data-duplicate-session="" role="alert">
+                <p>{m.menu_duplicate_session()}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    retryLoad?.();
+                  }}
+                >
+                  {m.menu_retry()}
+                </button>
+              </div>
             </Show>
           }
         >
-          <div data-duplicate-session="" role="alert">
-            <p>{m.menu_duplicate_session()}</p>
-            <button
-              type="button"
-              onClick={() => {
-                retryLoad?.();
-              }}
-            >
-              {m.menu_retry()}
-            </button>
-          </div>
+          {(ready) => (
+            <MenuContainer
+              data={ready().data}
+              navigation={ready().navigation}
+              notice={ready().notice}
+            />
+          )}
         </Show>
       }
     >
-      {(ready) => (
-        <MenuContainer
-          data={ready().data}
-          navigation={ready().navigation}
-          notice={ready().notice}
-        />
-      )}
+      {(link) => <Spectator link={link()} />}
     </Show>
   );
 }

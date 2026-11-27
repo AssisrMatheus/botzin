@@ -21,7 +21,7 @@ audiences.
 
 ## Match handoff and return
 
-Each participant registers a P-256 public key. For each round the directory gives the host a fresh round ID. At start the host generates a random 256-bit match secret. The host seals one copy for each admitted public key using P-256 ECDH, round-salted HKDF-SHA-256 and AES-GCM with a fresh IV. The directory checks the complete roster at launch and returns each participant their own envelope. Earlier two-player rounds keep their pairwise key derivation. The directory is trusted to associate public keys with room members. Each browser supplies that secret to its private match setup as a fragment (INV-NET-003), except a solo round launched by a lone room owner, which opens locally without a room fragment, seat slot or peer transport while keeping the directory's round lock, immutable play mode, settings, team, bot, loadout and nickname. The public URL identifies the round with `?match=<launch>` alongside the client version. Reload recovers the private setup from the authenticated directory. The agreed setup carries the ordered roster of client kits, turn time, wind, bot count, map, difficulty and seed; when the authenticated directory snapshot's immutable mode is `sandbox`, match URL construction appends `type=sandbox` (and omits it for `normal` rooms regardless of landing query parameters). For multiplayer rounds, the existing version gate and encrypted rollback transport take over for the match; P2P remains the default, and a configured relay forwards encrypted frames.
+Each participant registers a P-256 public key. For each round the directory gives the host a fresh round ID. At start the host generates a random 256-bit match secret. The host seals one copy for each admitted public key using P-256 ECDH, round-salted HKDF-SHA-256 and AES-GCM with a fresh IV. The directory checks the complete roster at launch and returns each participant their own envelope. Earlier two-player rounds keep their pairwise key derivation. The directory is trusted to associate public keys with room members. Each browser supplies that secret to its private match setup as a fragment (INV-NET-003), except a solo round launched by a lone room owner, which runs the host’s simulation locally and accepts spectators on the match transport while keeping the directory's round lock, immutable play mode, settings, team, bot, loadout and nickname. The public URL identifies the round with `?match=<launch>` alongside the client version. Reload recovers the private setup from the authenticated directory. The agreed setup carries the ordered roster of client kits, turn time, wind, bot count, map, difficulty and seed; when the authenticated directory snapshot's immutable mode is `sandbox`, match URL construction appends `type=sandbox` (and omits it for `normal` rooms regardless of landing query parameters). For multiplayer rounds, the existing version gate and encrypted rollback transport take over for the match; P2P remains the default, and a configured relay forwards encrypted frames.
 
 Before menu or match startup, the document leases the origin's primary player profile with an exclusive Web Lock.
 An installed window and a browser tab share this lease. Opening a new window transfers the lease. The previous document closes its game and displays a localized notice. The new document resumes the admitted room or round automatically. The primary profile keeps the existing first slot's UUID, nickname and buddy credential in local storage.
@@ -30,8 +30,22 @@ in the directory transaction. Leaving the room releases its seat.
 
 Directory membership and the private key persist in the browser profile across refresh and tab transfer. While disconnected the room or match displays a reconnect message in place of its bulletin. Completing the round returns players to their waiting room. An explicit departure in a larger match keeps the remaining seats in their original positions until the round finishes. A returning browser can replay a pending acknowledgement after a disconnection. The room keeps its identity, immutable play mode, host settings, roster and equipment. A fresh vote from each member starts a new round with a new secret.
 
+## Live spectators
+
+Sharing a live match URL invites another browser into the same version-gated transport. The fragment contains the round's Ed25519 verification key. It serves as the transport secret. Admitted players derive their signing key from the private round credential and prove admission by signing a fresh challenge bound to both peer IDs. A returning player recovers their private admission. Other visitors join as spectators before the page leases a player profile.
+
+Spectators run the match locally from its setup, the ordinary reconnect handover and the players' rollback packets and departures. They own no bots, cast no votes, and have no match controls. They can read and send All chat. Team messages are addressed exclusively to seated teammates. A local host supplies its recorded inputs in the same handover and rollback formats.
+
+Spectators press C to switch between the match camera and a free camera. T toggles their local trajectory preview, which starts enabled at every difficulty. These preferences affect only the spectator's renderer.
+
 ## Covers
 
+- `apps/game/src/scenes/match/net/peer-role.ts` admits player and spectator traffic on the match transport.
+- `apps/game/src/classic-network/round-proof.ts` derives the invitation and proof keys.
+- `apps/game/src/shell/Spectator.tsx` connects spectators to the live simulation.
+- `apps/game/src/scenes/match/spectator-view.ts` handles the spectator camera and trajectory settings.
+- `apps/game/src/pages/_spectator-link.ts` creates and reads match invitations.
+- `packages/sim/src/net/solo.rs` records a local host's inputs for late joiners.
 - `packages/classic-directory/src/` handles admission and room commands.
 - `apps/classic-directory/src/worker.ts` persists directory updates.
 - `packages/transport/src/classic-room.ts` defines the public wire fields.

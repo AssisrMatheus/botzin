@@ -92,3 +92,16 @@ test('relay hub rejects wrong auth token, duplicate peer id, and malformed joins
   hub.disconnect(host.socket);
   expect(hub.stats()).toEqual({ peers: 0, rooms: 0 });
 });
+
+// spec: docs/specs/networking/relay-protocol.md#transport-and-encoding
+test('a full ten-player roster still has room for spectators up to the transport limit', () => {
+  const hub = createRelayHub();
+  const room = new Uint8Array(32);
+  for (let index = 0; index <= 32; index++) {
+    const member = fakeRelaySocket();
+    const id = index.toString(16).padStart(32, '0');
+    hub.receive(member.socket, encode([0, 1, room, room, id]));
+    expect(member.closed()?.code).toBe(index === 32 ? 1008 : undefined);
+  }
+  expect(hub.stats().peers).toBe(32);
+});

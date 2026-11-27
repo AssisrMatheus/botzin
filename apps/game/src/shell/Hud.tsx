@@ -18,10 +18,15 @@ import { createLiveText } from './live-text.ts';
 import { MatchHud } from './match-hud/MatchHud.tsx';
 import { PureHud } from './PureHud.tsx';
 
-/** Mounts the HUD for one bus. `debugControls` false hides the match's `Debug` tab and its F9 key. */
+/**
+ * Mounts the HUD for one bus. `debugControls` false hides the match's `Debug` tab and its F9 key. `spectatorName`
+ * makes the HUD a live spectator's: the ordinary scoreboard, timer, leaderboard and public chat under that nickname, no
+ * player controls and no debug tab.
+ */
 export const Hud = (props: {
   readonly bus: GameBus;
   readonly debugControls?: boolean | undefined;
+  readonly spectatorName?: string | undefined;
 }) => {
   // The bus is created once per mount by `Game` and never replaced, so reading it once here is the whole story.
   const bus = untrack(() => props.bus);
@@ -79,7 +84,7 @@ export const Hud = (props: {
         terrain={terrain()}
       />
       <ClassicHud bus={bus} />
-      <MatchHud bus={bus} />
+      <MatchHud bus={bus} spectatorName={props.spectatorName} />
     </>
   );
 };

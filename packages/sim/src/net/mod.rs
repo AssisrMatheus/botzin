@@ -19,6 +19,7 @@ pub mod message;
 pub mod replay;
 pub mod resume;
 pub mod session;
+pub mod solo;
 
 pub use error::NetError;
 pub use session::{Env, NetSession, NetStats, Stall, StepOutcome};
@@ -29,6 +30,8 @@ mod replay_tests;
 mod resume_tests;
 #[cfg(test)]
 mod sandbox_tests;
+#[cfg(test)]
+mod spectator_tests;
 #[cfg(test)]
 mod team_tests;
 #[cfg(test)]

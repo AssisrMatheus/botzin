@@ -298,3 +298,17 @@ body {
   top: 0;
   left: 0;
 }
+
+.spectator-status {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 2;
+  padding: 0.375rem 0.625rem;
+  background: #101418;
+  color: white;
+}
+
+.spectator-status a {
+  color: inherit;
+}

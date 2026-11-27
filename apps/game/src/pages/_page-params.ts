@@ -15,6 +15,7 @@ import type {
   MatchParams,
   MatchRoomParams
 } from '../scenes/params.ts';
+import type { WatchLink } from './_spectator-link.ts';
 
 import { DEFAULT_SIM } from '../engine/versions/build-versions.ts';
 import { parseBotsPerPlayer } from '../scenes/match/sim/bot-count.ts';
@@ -37,6 +38,8 @@ export type PageParams = {
   readonly hash: string;
   /** `?inspector`: the three.js Inspector, for the lever panel too. */
   readonly inspector: boolean;
+  /** Observer peers can join a privately restored or assigned match. */
+  readonly invitation?: null | WatchLink;
   /** `?clock=manual`: the page steps time itself (the demo scene reads it; the match has it in its params). */
   readonly manualClock: boolean;
   /** The match params for `?match` or a saved `?demo`, else null for the landing scene. */

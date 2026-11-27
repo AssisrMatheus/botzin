@@ -1,9 +1,4 @@
-// The match scene's module: the one definition the registry loads. `resolve` and `planAssets` are the scene's own
-// (T-378); `create` composes the match from the scene's own modules on the engine's renderer (T-393 deleted the old
-// one-file body): the world, the HUD, the sim loop, the entity driver, the camera rig, the effects,
-// the net session, the sound, the frame and the activation. It decides no rule: positions, phases and health come out of
-// the WebAssembly simulation, and reach the HUD only through the bus (INV-STRUCTURE-005, INV-DATA-001). Dev only: it
-// loads the original terrain and the converted bot from `work/` (INV-ORIGINALS-002).
+import type { Transport } from '@botzin/transport/transport';
 
 import { resolve } from '@botzin/graphics-presets/preset';
 import { createLogger } from '@botzin/log/logger';
@@ -11,6 +6,12 @@ import { materialColor } from 'three/tsl';
 import { Mesh, MeshBasicNodeMaterial, SphereGeometry } from 'three/webgpu';
 
 import type { attachInspector } from '../../debug/dev-inspector.ts';
+// The match scene's module: the one definition the registry loads. `resolve` and `planAssets` are the scene's own
+// (T-378); `create` composes the match from the scene's own modules on the engine's renderer (T-393 deleted the old
+// one-file body): the world, the HUD, the sim loop, the entity driver, the camera rig, the effects,
+// the net session, the sound, the frame and the activation. It decides no rule: positions, phases and health come out of
+// the WebAssembly simulation, and reach the HUD only through the bus (INV-STRUCTURE-005, INV-DATA-001). Dev only: it
+// loads the original terrain and the converted bot from `work/` (INV-ORIGINALS-002).
 import type { EngineContext } from '../../engine/engine.ts';
 import type {
   Scene,
@@ -26,6 +27,11 @@ import type { MatchData } from './resolve.ts';
 import type { SingleCannonEffects } from './singlecannon-effects.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { enterMatchNetwork } from '../../classic-network/match-connection.ts';
+import {
+  roundSigner,
+  roundVerifier
+} from '../../classic-network/round-proof.ts';
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
@@ -43,6 +49,7 @@ import { selectMapLook } from '../../render-kit/stack/modern-look.ts';
 import { fluidRegion } from '../../render-kit/world/water-depth.ts';
 import { cameraParams } from '../../renderer/camera-params.ts';
 import { bindRenderer } from '../../renderer/renderer-binding.ts';
+import { chatMessage } from '../../shell/hud/chat-rules.ts';
 import { chat } from '../../shell/hud/chat-store.ts';
 import { saveScreenshot } from '../../shell/shortcuts/global-commands.ts';
 import { createActivation } from './activation.ts';
@@ -78,7 +85,9 @@ import { createIndexedDbCheckpoints } from './net/checkpoint-store.ts';
 import { createNetDriver } from './net/net-driver.ts';
 import { createNetLink } from './net/net-link.ts';
 import { createMatchNet } from './net/net-session.ts';
+import { createPlayerGate } from './net/peer-role.ts';
 import { gateIoOf } from './net/select-transport.ts';
+import { createSpectatorDriver } from './net/spectator-session.ts';
 import { planMatchAssets } from './plan-assets.ts';
 import { holdRenderScaleCap } from './render-scale-cap.ts';
 import { planMatchTransport, resolveMatch } from './resolve.ts';
@@ -91,6 +100,7 @@ import { loadSimFiles } from './sim/sim-files.ts';
 import { createSimLoop, MAX_FRAME_MS } from './sim/sim-loop.ts';
 import { loadSimWasm } from './sim/sim-wasm.ts';
 import { loadSingleCannonEffects } from './singlecannon-effects.ts';
+import { createSpectatorView } from './spectator-view.ts';
 import { createDispose, createFailBoot } from './teardown.ts';
 import { createTickFanout } from './tick-fanout.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
@@ -270,6 +280,10 @@ export const composeMatch = async (
   if (preset instanceof Error) return preset;
 
   const { demo, room, setup, transport: transportPlan } = data;
+  const observer =
+    context.spectators?.role === 'spectator'
+      ? context.spectators.observer
+      : undefined;
   const assignedSlot = data.params.room?.slot;
   const teamSeat =
     assignedSlot !== undefined &&
@@ -313,7 +327,8 @@ export const composeMatch = async (
       context,
       debugPerformance,
       debugParams.inspector,
-      setup.type === 'sandbox' &&
+      !observer &&
+        setup.type === 'sandbox' &&
         context.debug !== undefined &&
         debugParams.inspector
     );
@@ -412,9 +427,25 @@ export const composeMatch = async (
   // The HUD (`scenes/match/hud.ts`): the labels, the GUI font, the wind arrow, the radar and the nameplates (T-109, T-157,
   // T-160); the overlay layers are the output stage's, bottom first (T-374). The terrain the camera's line of sight can
   // hit is the plates' height field.
+  // A live spectator's free camera and trajectory preview (local view controls, `spectator-view.ts`).
+  const spectatorView = observer
+    ? createSpectatorView({
+        camera,
+        /** Mirrors the controls into the HUD's key list; the free camera places itself in front of the rig's pose. */
+        onChange: (spectator) => {
+          bus.dispatch({ spectator, type: 'spectator/view' });
+          matchRig.setFreeCamera(
+            spectator.freeCamera && spectatorView ? spectatorView.place : null
+          );
+        }
+      })
+    : undefined;
+  if (spectatorView)
+    bus.dispatch({ spectator: spectatorView.view(), type: 'spectator/view' });
   const hud = await modules.createHud({
     camera,
     chat,
+    ...(spectatorView ? { spectatorView: spectatorView.view } : {}),
     field:
       terrainData === undefined || placement === undefined
         ? undefined
@@ -455,10 +486,13 @@ export const composeMatch = async (
   });
   // The match: a session, its driver and the input source (`sim-loop.ts`). `restart` builds new ones. The closures name
   // `matchRig` and `ticks`, defined below: they are first called by the start, after both exist.
+  let gate: ReturnType<typeof createPlayerGate> | undefined;
+  let publishTick: (() => void) | undefined;
   const simLoop = modules.createSimLoop({
     capture: recorder?.capture,
-    createPlayback:
-      demo === undefined
+    createPlayback: observer
+      ? (session) => createSpectatorDriver(session, keys, ticks.onTick)
+      : demo === undefined
         ? undefined
         : (session) =>
             createDemoDriver({
@@ -489,7 +523,7 @@ export const composeMatch = async (
             : undefined
       }),
     keys,
-    local: room.kind === 'local' && demo === undefined,
+    local: !observer && room.kind === 'local' && demo === undefined,
     /** Shows the failure and clears the device's record. */
     onFail: (error) => {
       log.error('simulation stopped', { message: error.message });
@@ -519,6 +553,7 @@ export const composeMatch = async (
     /** Hands each tick to the fan-out. */
     onTick: (report) => {
       ticks.onTick(report);
+      publishTick?.();
     },
     setup,
     sim
@@ -699,8 +734,6 @@ export const composeMatch = async (
   }
 
   // The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's ceiling.
-  // Optional: the original's `reticle.png` comes from the dev server only (INV-ORIGINALS-002), so a production build or a
-  // checkout without the converted HUD images draws none.
   await hud.loadAid();
 
   // The net session (T-381): the rollback session and its driver exist once the opponent has joined; it owns the
@@ -898,6 +931,97 @@ export const composeMatch = async (
     return fail(started);
   }
 
+  if (observer) {
+    const session = simLoop.session();
+    if (!session) return fail(new MatchStartError('Missing observer session'));
+    disposer.add(
+      observer.bind({
+        /** Applies a confirmed player departure. */
+        departure: (bytes) => !session.observeDeparture(bytes),
+        /** Feeds this peer’s input frames into the observer simulation. */
+        frame: (bytes, slot) =>
+          !session.observeMessage(slot, bytes, performance.now()),
+        /** Catches up using a normal reconnect handover. */
+        resume: (bytes) => !session.observeResume(bytes),
+        tick: session.tick
+      })
+    );
+  }
+  const participant =
+    context.spectators?.role === 'player' ? context.spectators : undefined;
+  let admit: ((transport: Transport) => Transport) | undefined;
+  if (participant) {
+    const [signer, verifier] = await Promise.all([
+      roundSigner(participant.secret),
+      roundVerifier(participant.link.key)
+    ]);
+    const { setup: matchSetup, type, versions } = data.params;
+    const publicSetup = JSON.stringify({
+      map,
+      setup: matchSetup,
+      type,
+      versions
+    });
+    /** Admits peers to this transport connection. */
+    admit = (transport) => {
+      gate?.dispose();
+      gate = createPlayerGate({
+        setup: publicSetup,
+        signer,
+        transport,
+        verifier,
+        ...(assignedSlot === undefined ? {} : { slot: assignedSlot }),
+        /** Supplies the same input history a reconnecting client uses. */
+        handover: () => {
+          const bytes =
+            matchNet.session()?.checkpoint() ??
+            simLoop.session()?.spectatorHandOver();
+          return bytes instanceof Uint8Array ? bytes : undefined;
+        },
+        name:
+          setup.clients.find((client) => client.id === (assignedSlot ?? 0))
+            ?.name ?? m.MsgPlayerName(),
+        /** Only unscoped chat reaches a spectator. */
+        onObserverChat: (name, text) => {
+          chat.push(chatMessage(name, text, false));
+        }
+      });
+      return gate.transport;
+    };
+    disposer.add(() => gate?.dispose());
+    disposer.add(
+      chat.onSend((message) => {
+        if (!message.team) gate?.publicChat(message.text);
+      })
+    );
+    if (room.kind === 'local') {
+      try {
+        const net = admit(enterMatchNetwork(participant.link, page, false));
+        disposer.add(() => {
+          void net.close();
+        });
+        const clients = modules.clientIdsOf(setup);
+        /** Sends local player frames to any connected spectators. */
+        publishTick = () => {
+          if (!gate?.observers()) return;
+          const local = simLoop.session();
+          if (!local) return;
+          // Repeat recent inputs on the unreliable channel just as rollback peers do.
+          for (const slot of clients) {
+            const bytes = local.spectatorFrames(
+              slot,
+              Math.max(0, local.tick() - 4)
+            );
+            if (bytes instanceof Uint8Array && bytes.length)
+              gate.publish(bytes);
+          }
+        };
+      } catch (error) {
+        log.warn('match network unavailable', { message: String(error) });
+      }
+    }
+  }
+
   if (debugPerformance) {
     const requested = debugParams.camera;
     const refused =
@@ -933,6 +1057,7 @@ export const composeMatch = async (
     controls: {
       /** Attaches game or playback bindings for the lifetime of this activation. */
       attach: () => {
+        if (spectatorView) return spectatorView.attach(window, canvas);
         if (demoSpeed !== undefined) {
           return attachDemoKeys(window, {
             playback: { exit: exitDemo, speed: demoSpeed }
@@ -1099,6 +1224,7 @@ export const composeMatch = async (
     (room.kind !== 'local' ||
       data.params.soloRoomSandbox === true ||
       DEBUG_BUILD) &&
+    !observer &&
     setup.type === 'sandbox' &&
     demo === undefined
       ? await import('./sandbox-bus.ts')
@@ -1162,22 +1288,23 @@ export const composeMatch = async (
         if (event.type === 'match/player-departed') matchNet.depart(event);
       })
     );
-    matchNet.connect((handlers) =>
-      modules.createNetLink({
+    matchNet.connect((handlers) => {
+      const raw = transportPlan.connect({
+        io: gateIoOf(page),
+        roomId: participant?.link.round ?? room.roomId,
+        secret: participant?.link.key ?? room.secret,
+        versions: data.params.versions
+      });
+      return modules.createNetLink({
         ...handlers,
         ...(teamSeat === undefined
           ? { slot: assignedSlot }
           : { seat: teamSeat }),
         lagMs,
         onReliable: hud.receive,
-        transport: transportPlan.connect({
-          io: gateIoOf(page),
-          roomId: room.roomId,
-          secret: room.secret,
-          versions: data.params.versions
-        })
-      })
-    );
+        transport: admit?.(raw) ?? raw
+      });
+    });
   }
 
   const dispose = modules.createDispose({
@@ -1418,7 +1545,7 @@ export const matchSceneOf = (
       {
         ...context,
         planTransport: planMatchTransport,
-        sandboxEnabled: DEBUG_BUILD
+        sandboxEnabled: DEBUG_BUILD || context.spectators?.role === 'spectator'
       },
       input
     )

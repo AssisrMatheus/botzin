@@ -171,6 +171,7 @@ async function cycle(
   const host = createBrowser({ realDisplay: true });
   const guest = createBrowser({ realDisplay: true });
   const pages = [host, guest];
+  const viewer = createBrowser({ realDisplay: true });
   const roomName = 'Classic ' + crypto.randomUUID().slice(0, 8);
   /** Wait predicate for a localized and enabled control. */
   const button = (name: string) =>
@@ -483,6 +484,7 @@ async function cycle(
           "Number(document.querySelector('[data-testid=hud-net-confirmed]')?.textContent)";
         const tick = await guest.evaluate<number>(confirmed);
         if (tick === undefined) throw new Error('Missing confirmed match tick');
+        await watchRound(host, viewer);
         const roundId = await guest.evaluate<string>(
           "new URLSearchParams(location.search).get('match')"
         );
@@ -491,7 +493,8 @@ async function cycle(
           'new',
           '--label',
           'match',
-          new URL('br/', root).href
+          (await guest.evaluate<string>('location.href')) ??
+            new URL('br/', root).href
         ]);
         await until(guest, playing);
         await until(
@@ -611,7 +614,7 @@ async function cycle(
       );
       if (sandbox && round === 1) await sandboxOperators(host, guest);
       await click(host, 'Exit level');
-      await click(host, 'Yes');
+      await click(host, 'YES');
       /** Checks both participants have visible score rows and the original scroll area expanded. */
       const visibleResults = (label: string) => {
         const selector = '[role="dialog"][aria-label="' + label + '"]';
@@ -669,7 +672,9 @@ async function cycle(
       );
     throw error;
   } finally {
-    await Promise.allSettled(pages.map((page) => page.run(['close'])));
+    await Promise.allSettled(
+      [...pages, viewer].map((page) => page.run(['close']))
+    );
   }
 }
 
@@ -795,6 +800,7 @@ async function shareLink(root: string, locked: boolean) {
 // spec: docs/specs/ui/classic-menu.md#match-return
 async function soloRound(root: string) {
   const host = createBrowser({ realDisplay: true });
+  const viewer = createBrowser({ realDisplay: true });
   const roomName = 'Solo ' + crypto.randomUUID().slice(0, 8);
   try {
     await createRoom(host, root, roomName, false);
@@ -829,20 +835,18 @@ async function soloRound(root: string) {
     await click(host, 'Start');
     await until(
       host,
-      "/^[0-9a-f]{32}$/.test(new URLSearchParams(location.search).get('match')) && !location.hash && [...new URLSearchParams(location.search).keys()].every(k => k === 'version' || k === 'match')"
+      "/^[0-9a-f]{32}$/.test(new URLSearchParams(location.search).get('match')) && /^#watch=[a-f0-9]{64}$/.test(location.hash) && [...new URLSearchParams(location.search).keys()].every(k => k === 'version' || k === 'match')"
     );
-    verify(
-      true,
-      'The solo round address contains only its match ID and release'
-    );
+    verify(true, 'The solo round address shares a watch-only fragment');
     const clock =
       "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)";
     await until(host, clock + '>0');
     const seconds = await host.evaluate<number>(clock);
     await until(host, clock + '>0 && ' + clock + '<' + String(seconds));
+    await watchRound(host, viewer);
     await host.run(['press', 'Escape']);
     await click(host, 'Exit level');
-    await click(host, 'Yes');
+    await click(host, 'YES');
     await until(
       host,
       "document.querySelectorAll('.classic-results tbody tr').length===1"
@@ -852,6 +856,11 @@ async function soloRound(root: string) {
       "document.querySelector('[data-menu-value=GameLobbyServerName]')?.textContent.trim()===" +
         JSON.stringify(roomName)
     );
+    await until(
+      viewer,
+      "!document.querySelector('[data-spectator] canvas') && document.querySelector('[data-spectator] [role=status]')?.textContent.includes('unavailable')"
+    );
+    verify(true, 'The spectator disconnected when the player left the match');
     verify(true, 'One guest played a round and returned to the same room');
   } catch (error) {
     console.error(
@@ -859,8 +868,150 @@ async function soloRound(root: string) {
     );
     throw error;
   } finally {
-    await host.run(['close']);
+    await Promise.all([host.run(['close']), viewer.run(['close'])]);
   }
+}
+
+/** Rows of the match scoreboard as team, then name and score text with digits removed (scores advance). */
+const scoreboard =
+  "[...document.querySelectorAll('li[data-team]')].map(row => row.dataset.team + '|' + row.textContent.replace(/[0-9]/g, '')).sort()";
+/** The advancing turn clock, in seconds. */
+const turnClock =
+  "Number.parseFloat(document.querySelector('[data-clock]')?.textContent)";
+/** Whether one chat log shows the text. */
+const logHas = (text: string) =>
+  "[...document.querySelectorAll('[role=log]')].some(log => log.textContent.includes(" +
+  JSON.stringify(text) +
+  '))';
+
+/**
+ * Opens a player's public URL in an independent browser and verifies the spectator runs the real match view: a
+ * WebGPU game canvas whose scoreboard and clock advance with the player's, the same participants and no bots, no
+ * player controls, public chat both ways, team chat never shown, and no effect on the player's progress or seat.
+ */
+// spec: docs/specs/networking/classic-directory.md#live-spectators
+async function watchRound(player: Browser, viewer: Browser) {
+  const address = await player.evaluate<string>('location.href');
+  if (!address) throw new Error('Missing public match address');
+  const before = await player.evaluate<string[]>(scoreboard);
+  const seats = await player.evaluate<string[]>('Object.keys(localStorage)');
+  await viewer.run(['open', address]);
+  await until(
+    viewer,
+    "(() => { const c = document.querySelector('[data-spectator] canvas'); return !!c && c.width > 0 && c.getContext('webgpu') !== null; })()"
+  );
+  verify(
+    (await viewer.evaluate<boolean>(
+      "!document.querySelector('video') && !!document.querySelector('[data-spectator] canvas')"
+    )) === true,
+    'The visitor runs the WebGPU game canvas, not a video stream'
+  );
+  // Participants: the same rows (count, teams, names), which a bot or a seat for the visitor would change.
+  await until(
+    viewer,
+    'JSON.stringify(' +
+      scoreboard +
+      ') === ' +
+      JSON.stringify(JSON.stringify(before))
+  );
+  verify(
+    (before?.length ?? 0) > 0,
+    'The spectator scoreboard shows the same participants and count, with no bots or extra seat'
+  );
+  // Timing: both clocks advance and agree.
+  const first = await viewer.evaluate<number>(turnClock);
+  await until(viewer, turnClock + '>0 && ' + turnClock + '<' + String(first));
+  const [seen, played] = await Promise.all([
+    viewer.evaluate<number>(turnClock),
+    player.evaluate<number>(turnClock)
+  ]);
+  verify(
+    seen !== undefined && played !== undefined && Math.abs(seen - played) <= 3,
+    'The spectator clock advances within 3 s of the player clock'
+  );
+  // No player controls: no debug tab and no weapon, power or aim elements; keys do nothing to the match.
+  verify(
+    (await viewer.evaluate<boolean>(
+      "!document.querySelector('[data-testid=hud-debug-toggle]') && !['Inventory', 'PowerBar', 'AimDirection'].some(name => document.querySelector('[data-hud-element=' + name + ']'))"
+    )) === true,
+    'The spectator HUD has no weapon, power, aim or debug controls'
+  );
+  for (const key of ['Space', 'F9', 'w', 'y', 'Escape']) {
+    await viewer.run(['press', key]);
+  }
+  verify(
+    (await viewer.evaluate<boolean>(
+      "!document.querySelector('input[aria-label=\"Chat message\"]') && !document.querySelector('[data-testid=hud-debug-toggle]')"
+    )) === true,
+    'Player keys, F9 and the team chat key do nothing for the spectator'
+  );
+  // Spectator-only keys: the trajectory preview starts on, `T` toggles it, `C` toggles the free camera.
+  /** Page expression reading the on/off text of one spectator key row. */
+  const keyState = (label: string) =>
+    "[...document.querySelectorAll('[data-testid=hud-spectator-keys] li')].find(li => li.textContent.includes(" +
+    JSON.stringify(label) +
+    '))?.textContent.trim().split(": ")[1]';
+  /** Waits until the key row's state reads `value`. */
+  const keyIs = async (label: string, value: string) => {
+    await until(viewer, keyState(label) + '===' + JSON.stringify(value));
+  };
+  await keyIs('Trajectory preview', 'on');
+  await keyIs('Free camera', 'off');
+  await viewer.run(['press', 't']);
+  await keyIs('Trajectory preview', 'off');
+  await viewer.run(['press', 't']);
+  await keyIs('Trajectory preview', 'on');
+  await viewer.run(['press', 'c']);
+  await keyIs('Free camera', 'on');
+  await viewer.run(['press', 'c']);
+  await keyIs('Free camera', 'off');
+  verify(true, 'C toggles the free camera and T the default-on trajectory');
+  // Public chat both ways.
+  const run = crypto.randomUUID().slice(0, 6);
+  const input = 'input[aria-label="Chat message"]';
+  await player.run(['press', 'u']);
+  await exchangeChat(player, viewer, input, 'public-from-player ' + run);
+  await viewer.run(['press', 'u']);
+  await exchangeChat(viewer, player, input, 'public-from-viewer ' + run);
+  const speaker = await player.evaluate<string>(
+    "([...document.querySelectorAll('[role=log] *')].find(node => node.children.length === 0 && node.textContent.includes('public-from-viewer " +
+      run +
+      "'))?.textContent ?? '').split(':')[0]"
+  );
+  verify(
+    !!speaker && !(before ?? []).some((row) => row.includes(speaker)),
+    'The spectator speaks under its own nickname, not a participant name'
+  );
+  // Team chat is excluded: the player sees its own team line, the later public line arrives, the team line never does.
+  await player.run(['press', 'y']);
+  await player.run(['fill', input, 'team-only ' + run]);
+  await player.run(['press', 'Enter']);
+  await until(player, logHas('team-only ' + run));
+  await player.run(['press', 'u']);
+  await exchangeChat(player, viewer, input, 'after-team ' + run);
+  verify(
+    (await viewer.evaluate<boolean>(
+      '!(' + logHas('team-only ' + run) + ')'
+    )) === true,
+    'Team-only chat never reached the spectator'
+  );
+  // The player's progress and seat are untouched.
+  const after = await player.evaluate<string[]>(scoreboard);
+  const kept = await player.evaluate<string[]>('Object.keys(localStorage)');
+  verify(
+    JSON.stringify(after) === JSON.stringify(before) &&
+      JSON.stringify(kept) === JSON.stringify(seats) &&
+      (await viewer.evaluate<boolean>(
+        "!Object.keys(localStorage).some(key => key.endsWith('.room'))"
+      )) === true,
+    'The spectator added no participant or room seat'
+  );
+  const clock = await player.evaluate<number>(turnClock);
+  await until(
+    player,
+    turnClock + '>0 && ' + turnClock + '<' + String(clock ?? 0)
+  );
+  verify(true, 'The player match kept advancing while watched');
 }
 
 if (import.meta.main) {

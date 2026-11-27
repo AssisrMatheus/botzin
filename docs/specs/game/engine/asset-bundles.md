@@ -168,6 +168,8 @@ apps/<name>]...` (`tooling/asset-pack/src/push.rs`, after `atlas` and `bundle`) 
 
 ## Game files bundle
 
+The game files include the trajectory dots and endpoint textures so a live spectator can enable the full preview on a released client.
+
 Every file the dev server answers below `/__dev/` is also a file of one bundle, `game/files`, in each staged assets
 version (T-498). It is how a static release plays the match, the menu and the HUD before T-402 splits those files into
 bundles with roles.

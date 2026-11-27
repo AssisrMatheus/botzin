@@ -39,6 +39,7 @@ import { MotdContainer } from './MotdContainer.tsx';
 import { PowerBarContainer } from './PowerBarContainer.tsx';
 import { RoundTimerContainer } from './RoundTimerContainer.tsx';
 import { ScoreContainer } from './ScoreContainer.tsx';
+import { SpectatorKeys } from './SpectatorKeys.tsx';
 import { TeamBalanceContainer } from './TeamBalanceContainer.tsx';
 
 /**
@@ -58,11 +59,16 @@ const classicBase = (metrics: StageMetrics) =>
 
 /**
  * Mounts the Classic match HUD for one bus.
- * @param props the bus
+ * @param props the bus and, for a live spectator, their nickname
  * @param props.bus the shell's bus
+ * @param props.spectatorName a live spectator's nickname: the HUD then has no player controls (weapons, power, aim,
+ * shortcut overlay) and its chat is the public chat only
  * @returns the HUD's box, its scale layer and the elements, while a match runs
  */
-export const MatchHud = (props: { readonly bus: GameBus }) => {
+export const MatchHud = (props: {
+  readonly bus: GameBus;
+  readonly spectatorName?: string | undefined;
+}) => {
   const bus = untrack(() => props.bus);
   const owner = useContext(ClassicMatchContext);
   const inMatch = createBusSignal(bus, (state) => state.match !== null);
@@ -174,12 +180,20 @@ export const MatchHud = (props: { readonly bus: GameBus }) => {
                     customHotkeys={loadCustomHotkeys()}
                     onCustomHotkeysChange={saveCustomHotkeys}
                   >
-                    <ShortcutOverlay scale={box()?.scale ?? 1} />
+                    <Show when={props.spectatorName === undefined}>
+                      <ShortcutOverlay scale={box()?.scale ?? 1} />
+                    </Show>
                     <Show when={inMatch()}>
-                      <ChatContainer bus={bus} />
+                      <ChatContainer
+                        bus={bus}
+                        spectatorName={props.spectatorName}
+                      />
                     </Show>
                   </HotkeysProvider>
-                  <Show when={inMatch()}>
+                  <Show when={inMatch() && props.spectatorName !== undefined}>
+                    <SpectatorKeys bus={bus} />
+                  </Show>
+                  <Show when={inMatch() && props.spectatorName === undefined}>
                     <Anchored name="AimDirection">
                       <AimDirectionContainer bus={bus} />
                     </Anchored>

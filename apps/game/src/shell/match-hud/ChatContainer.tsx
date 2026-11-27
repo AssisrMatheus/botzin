@@ -20,6 +20,7 @@ import type { GameBus } from '../game-bus.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { createBusSignal } from '../bus-signals.ts';
+import { parseChatCommand } from '../hud/chat-commands.ts';
 import { chat } from '../hud/chat-store.ts';
 import { useHotkey } from '../shortcuts/bindings.ts';
 import { HotkeysProvider } from '../shortcuts/HotkeysProvider.tsx';
@@ -41,20 +42,38 @@ const createChatLog = () => {
   return log;
 };
 
+/** The colour entry of team chat (`'\x04%1: %2'`, `message.cs:51-65`): a spectator never reads those lines. */
+const TEAM_COLOUR = 3;
+
 /**
- * Feeds the chat log and the message line from the chat store, and opens the line on its keys.
- * @param props the bus
+ * Feeds the chat log and the message line from the chat store, and opens the line on its keys. For a live spectator
+ * (`spectatorName`) only the public chat shows, the line opens on `u` alone, speaks under that nickname, and neither
+ * team chat nor the `/N` gestures and commands exist.
+ * @param props the bus and, for a live spectator, their nickname
  * @param props.bus the shell's bus
+ * @param props.spectatorName a live spectator's nickname
  * @returns the log and the strip
  */
-export const ChatContainer = (props: { readonly bus: GameBus }) => {
+export const ChatContainer = (props: {
+  readonly bus: GameBus;
+  readonly spectatorName?: string | undefined;
+}) => {
   let container: HTMLDivElement | undefined;
   const bus = untrack(() => props.bus);
   const client = createBusSignal(bus, (state) => state.net?.client ?? 0);
   const log = createChatLog();
   const names = createBusSignal(bus, (state) => state.match?.clients ?? []);
+  const spectator = untrack(() => props.spectatorName);
+  const lines = createMemo(() =>
+    spectator === undefined
+      ? log().lines
+      : log().lines.filter(({ colour }) => colour !== TEAM_COLOUR)
+  );
   const localName = createMemo(
-    () => names().find(({ id }) => id === client())?.name ?? m.MsgPlayerName()
+    () =>
+      spectator ??
+      names().find(({ id }) => id === client())?.name ??
+      m.MsgPlayerName()
   );
   const channel = createMemo((): 'all' | 'team' | null => {
     const open = log().open;
@@ -66,13 +85,15 @@ export const ChatContainer = (props: { readonly bus: GameBus }) => {
     chat.clear();
   });
   onSettled(() => {
-    // The match's first lines, read once the element is up (a match runs): a store write, so not in the body.
-    chat.seed(
-      untrack(localName),
-      untrack(names)
-        .filter(({ id }) => id !== untrack(client))
-        .map(({ name }) => name)
-    );
+    // The match's first lines, read once the element is up (a match runs): a store write, so not in the body. A
+    // spectator joined no room and started nothing, so it has none.
+    if (spectator === undefined)
+      chat.seed(
+        untrack(localName),
+        untrack(names)
+          .filter(({ id }) => id !== untrack(client))
+          .map(({ name }) => name)
+      );
 
     /** Page by one viewport less one line (chatHud.cs:192-266). */
     const page = (direction: number) => {
@@ -97,13 +118,15 @@ export const ChatContainer = (props: { readonly bus: GameBus }) => {
         },
         window
       ),
-      useHotkey(
-        'KeyY',
-        () => {
-          chat.open(true);
-        },
-        window
-      ),
+      spectator === undefined
+        ? useHotkey(
+            'KeyY',
+            () => {
+              chat.open(true);
+            },
+            window
+          )
+        : () => undefined,
       useHotkey(
         'PageUp',
         () => {
@@ -132,7 +155,7 @@ export const ChatContainer = (props: { readonly bus: GameBus }) => {
             container = element;
           }}
         >
-          <ChatWindow data-testid="hud-chat" lines={log().lines} />
+          <ChatWindow data-testid="hud-chat" lines={lines()} />
         </div>
       </Anchored>
       <Anchored name="ChatInput">
@@ -144,7 +167,9 @@ export const ChatContainer = (props: { readonly bus: GameBus }) => {
         <ChatInput
           onClose={chat.close}
           onSend={(text) => {
-            chat.send(text, localName());
+            if (spectator !== undefined && parseChatCommand(text.trim())) {
+              chat.close();
+            } else chat.send(text, localName());
           }}
           open={channel()}
         />

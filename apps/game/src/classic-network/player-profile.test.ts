@@ -4,6 +4,7 @@ import { expect, test } from 'bun:test';
 import {
   activePlayerProfileId,
   guestNickname,
+  hasRoundSeat,
   leasePlayerProfile,
   normalizedGuestNickname,
   playerIdentityValue,
@@ -125,4 +126,38 @@ test('nickname validation trims while respecting both simulation and directory b
   for (const value of [' ', 'a'.repeat(33), 'abc\ndef', '😀'.repeat(17)]) {
     expect(normalizedGuestNickname(value)).toBeUndefined();
   }
+});
+
+// spec: docs/specs/networking/classic-directory.md#live-spectators
+test('a shared link resumes only its original seat, without transferring the lease to a spectator', async () => {
+  const localStorage = store();
+  const player = { localStorage, name: '', sessionStorage: store() };
+  const otherTab = { localStorage, name: '', sessionStorage: store() };
+  const lease = await leasePlayerProfile(player, claims());
+  const room = 'botzin.player.v1.' + lease.id + '.room';
+  localStorage.setItem(
+    room,
+    JSON.stringify({ launch: 'first', token: 'seat' })
+  );
+  expect(
+    await hasRoundSeat({ ...otherTab, localStorage: store() }, 'first')
+  ).toBe(false);
+  expect(otherTab.name).toBe('');
+  expect(await hasRoundSeat(otherTab, 'first')).toBe(true);
+  expect(await hasRoundSeat(otherTab, 'second')).toBe(false);
+  expect(activePlayerProfileId(otherTab)).toBeUndefined();
+  expect(activePlayerProfileId(player)).toBe(lease.id);
+  localStorage.setItem(
+    room,
+    JSON.stringify({ id: 'lobby', launch: null, token: 'seat' })
+  );
+  expect(
+    await hasRoundSeat(otherTab, 'second', () => Promise.resolve('second'))
+  ).toBe(true);
+  expect(
+    await hasRoundSeat(otherTab, 'elsewhere', () => Promise.resolve('second'))
+  ).toBe(false);
+  localStorage.setItem(room, '');
+  expect(await hasRoundSeat(otherTab, 'first')).toBe(false);
+  lease.release();
 });

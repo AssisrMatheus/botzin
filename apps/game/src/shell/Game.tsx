@@ -6,6 +6,7 @@ import type { LeverCommands } from '@botzin/levers/registry';
 import { createLogger } from '@botzin/log/logger';
 import { onSettled, useContext } from 'solid-js';
 
+import type { Observer } from '../classic-network/match-peer.ts';
 import type { DecalCommands, DecalDebugSeam } from '../debug/decal-commands.ts';
 import type { LiveRegistry } from '../debug/live-registry.ts';
 import type { SandboxCommands } from '../debug/sandbox-controls.ts';
@@ -19,6 +20,7 @@ import { m } from '../../__generated__/paraglide/messages.js';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { WebGpuUnavailableError } from '../engine/webgpu-error.ts';
 import { createPage } from '../pages/_page.ts';
+import { playerAdmission } from '../pages/_spectator-link.ts';
 import { loadSceneDefinition } from '../scenes/registry.ts';
 import { DeviceGamma } from './classic-menu/DeviceGamma.tsx';
 import { ClassicMatchContext } from './classic-menu/match-context.ts';
@@ -68,6 +70,7 @@ declare global {
 /** Mounts the canvas and the HUD and runs the engine between mount and unmount. */
 export const Game = (props: {
   readonly benchmark?: boolean;
+  readonly observer?: Observer;
   readonly url: PageParams | undefined;
 }) => {
   // The component runs once per mount, so this is the bus of this mount.
@@ -94,6 +97,8 @@ export const Game = (props: {
     // spec: docs/specs/game/shell.md#the-page-url
     // The Astro page supplies the parsed URL; this capability handles later navigation.
     const page = createPage(window);
+    const admission =
+      url.invitation && playerAdmission(window, url.invitation.round);
     const stopTracking = trackViewport(stageElement, bus);
     // Surface a boot or device failure immediately to the benchmark menu that owns this local frame.
     const stopBenchmarkErrors = props.benchmark
@@ -136,7 +141,8 @@ export const Game = (props: {
           baseUri: document.baseURI,
           hash: url.hash,
           replace: page.replace,
-          search: url.search
+          search: url.search,
+          spectator: !!props.observer
         });
 
         if (versions instanceof Error) {
@@ -220,6 +226,22 @@ export const Game = (props: {
                   }
                 }
               : {}),
+            ...(props.observer
+              ? {
+                  spectators: {
+                    observer: props.observer,
+                    role: 'spectator' as const
+                  }
+                }
+              : url.invitation && admission && !props.benchmark
+                ? {
+                    spectators: {
+                      link: url.invitation,
+                      role: 'player' as const,
+                      secret: admission.secret
+                    }
+                  }
+                : {}),
             loadDefinition: loadSceneDefinition,
             page,
             trackTimestamp: url.debug
@@ -372,6 +394,7 @@ export const Game = (props: {
   /** Only a mounted, interactive match can offer shell debug controls. */
   const showDebugControls = () =>
     props.url !== undefined &&
+    !props.observer &&
     !props.benchmark &&
     (owner === null || (DEBUG_BUILD && props.url.debug));
   return (
@@ -391,7 +414,11 @@ export const Game = (props: {
       />
       <DeviceGamma canvas={() => canvas} />
       {/* A match the classic menu launched is an ordinary game: no Debug tab unless the page is a `?debug` session. */}
-      <Hud bus={bus} debugControls={showDebugControls()} />
+      <Hud
+        bus={bus}
+        debugControls={showDebugControls()}
+        {...(props.observer ? { spectatorName: props.observer.name } : {})}
+      />
     </main>
   );
 };

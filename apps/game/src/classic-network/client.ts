@@ -12,6 +12,7 @@ import {
 } from '@botzin/transport/classic-room';
 import { formatRoomFragment } from '@botzin/transport/room-url';
 
+import { prepareAdmission } from '../pages/_spectator-link.ts';
 import { clearPendingExit } from '../scenes/match/net/pending-exit.ts';
 import { isPlayerName } from '../scenes/match/sim/match-setup.ts';
 import { checkRoomKit, matchCapabilities } from './capabilities.ts';
@@ -137,6 +138,8 @@ const matchUrlOf = async (
       ? await legacyRoundKey(own.privateKey, other.publicKey, state.launch)
       : undefined;
   if (!secret) throw new Error('Missing round key');
+  if (typeof window !== 'undefined')
+    await prepareAdmission(window, state.launch, secret);
   const url = new URL(href);
   const requestedRelay = url.searchParams.get('relay');
   const relay = solo
@@ -193,6 +196,69 @@ const sessionDigest = async (value: string) =>
       new TextEncoder().encode('botzin-classic-session-v1|' + value)
     )
   );
+/** Builds the same-origin MessagePack directory request used by the lobby and seat recovery. */
+const directoryRequest = (
+  href: string,
+  endpoint: string,
+  versions: ClassicVersions
+) => {
+  const url = new URL(endpoint, href);
+  if (
+    url.origin !== new URL(href).origin ||
+    !(
+      url.protocol === 'https:' ||
+      (url.protocol === 'http:' &&
+        ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname))
+    )
+  )
+    throw new Error('Directory requires a secure same-origin endpoint');
+
+  /** Sends only public key material and directory credentials over HTTPS. */
+  return async (
+    op: string,
+    fields: Record<string, unknown> = {},
+    signal?: AbortSignal
+  ) => {
+    const res = await fetch(url, {
+      body: encode({ ...fields, op, versions }),
+      cache: 'no-store',
+      headers: { 'content-type': 'application/msgpack' },
+      method: 'POST',
+      redirect: 'error',
+      ...(signal ? { signal } : {})
+    });
+    if (res.status >= 500) throw new TypeError('Directory unavailable');
+    const data = decode(await res.arrayBuffer());
+    if (data instanceof Error) throw new Error('Invalid directory response');
+    if (!res.ok)
+      throw new Error(
+        typeof data.value === 'string' ? data.value : 'Directory unavailable'
+      );
+    return data.value;
+  };
+};
+
+/** Checks an existing lobby bearer's round before a shared link transfers the player lease. */
+export const lookupLaunch = async (
+  id: string,
+  token: string,
+  versions: ClassicVersions
+) => {
+  const request = directoryRequest(
+    window.location.href,
+    '/classic-directory',
+    versions
+  );
+  const state: unknown = await request(
+    'poll',
+    { id, token },
+    AbortSignal.timeout(4000)
+  );
+  return state && typeof state === 'object' && 'launch' in state
+    ? state.launch
+    : null;
+};
+
 /** Creates the browser directory adapter. Its bearer and ECDH identity survive same-tab match navigation. */
 export const createClassicNetwork = ({
   endpoint = '/classic-directory',
@@ -207,16 +273,6 @@ export const createClassicNetwork = ({
   storage?: AdmissionStorage;
   versions: ClassicVersions;
 }) => {
-  const url = new URL(endpoint, href);
-  if (
-    url.origin !== new URL(href).origin ||
-    !(
-      url.protocol === 'https:' ||
-      (url.protocol === 'http:' &&
-        ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname))
-    )
-  )
-    throw new Error('Directory requires a secure same-origin endpoint');
   const key =
     typeof window === 'undefined'
       ? 'botzin.classic.membership.v1'
@@ -239,29 +295,7 @@ export const createClassicNetwork = ({
     return result;
   };
   let member = savedRoom(storage, key);
-  /** Sends only public key material and directory credentials over HTTPS. */
-  const request = async (
-    op: string,
-    fields: Record<string, unknown> = {},
-    signal?: AbortSignal
-  ) => {
-    const res = await fetch(url, {
-      body: encode({ ...fields, op, versions }),
-      cache: 'no-store',
-      headers: { 'content-type': 'application/msgpack' },
-      method: 'POST',
-      redirect: 'error',
-      ...(signal ? { signal } : {})
-    });
-    if (res.status >= 500) throw new TypeError('Directory unavailable');
-    const data = decode(await res.arrayBuffer());
-    if (data instanceof Error) throw new Error('Invalid directory response');
-    if (!res.ok)
-      throw new Error(
-        typeof data.value === 'string' ? data.value : 'Directory unavailable'
-      );
-    return data.value;
-  };
+  const request = directoryRequest(href, endpoint, versions);
   /** Maps a directory reply to the UI contract and computes the match URL at its recipient. */
   const present = async (
     value: unknown,

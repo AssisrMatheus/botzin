@@ -19,7 +19,7 @@ use crate::tests::tick_with_compat as tick_with;
 use crate::world::MissionAreaWorld;
 
 /// The MVP content fixture.
-const CONTENT: &str = include_str!("../../../game-schema/fixtures/content.mvp.json");
+pub(super) const CONTENT: &str = include_str!("../../../game-schema/fixtures/content.mvp.json");
 /// Milliseconds per tick of the content.
 pub(super) const TICK_MS: u32 = 32;
 /// The stub flight the shell uses.
@@ -1035,10 +1035,10 @@ fn advertised_targets_take_the_maximum() {
 }
 
 /// Two clients on opposite teams, `Bot01Shape` with `SingleCannon`.
-const SETUP: &str = r#"{"mapId":"world_1","seed":[1,2],"settings":{"turnTimeMs":15000,"playersPerClient":1,"windEnabled":true},"clients":[{"id":0,"team":1,"isAdmin":true,"botDef":"Bot01Shape","items":["SingleCannon"]},{"id":1,"team":2,"isAdmin":false,"botDef":"Bot01Shape","items":["SingleCannon"]}]}"#;
+pub(super) const SETUP: &str = r#"{"mapId":"world_1","seed":[1,2],"settings":{"turnTimeMs":15000,"playersPerClient":1,"windEnabled":true},"clients":[{"id":0,"team":1,"isAdmin":true,"botDef":"Bot01Shape","items":["SingleCannon"]},{"id":1,"team":2,"isAdmin":false,"botDef":"Bot01Shape","items":["SingleCannon"]}]}"#;
 
 /// A flat `.ter` v3 file: every height 0, one material.
-fn flat_terrain() -> Vec<u8> {
+pub(super) fn flat_terrain() -> Vec<u8> {
     let mut bytes = vec![3];
 
     bytes.extend(std::iter::repeat_n(0_u8, botzin_terrain::CELLS * 2));
@@ -1050,7 +1050,7 @@ fn flat_terrain() -> Vec<u8> {
 }
 
 /// The local player's neutral input as the shell would encode it for the next tick.
-fn encoded_sample(client: u8, tick: u32, fire: bool) -> Vec<u8> {
+pub(super) fn encoded_sample(client: u8, tick: u32, fire: bool) -> Vec<u8> {
     botzin_input_codec::encode_tick_inputs(&botzin_game_schema::input::TickInputs {
         tick,
         inputs: vec![ClientInput {

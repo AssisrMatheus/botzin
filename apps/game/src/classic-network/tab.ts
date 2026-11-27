@@ -1,7 +1,14 @@
-/** Browsers copy sessionStorage when opening a tab with an opener. A fresh browsing context gets its own window name. */
+/** Looks up the legacy admission key only for an existing player tab. */
+export const existingMembershipKey = (tab: Pick<Window, 'name'>) =>
+  /^botzin-room-[0-9a-f-]{36}$/u.test(tab.name)
+    ? 'botzin.classic.membership.v1.' + tab.name
+    : null;
+
+/** Browsers copy sessionStorage for tabs with an opener. Each player tab receives its own name. */
 export const membershipKey = (tab: Pick<Window, 'name'>) => {
-  if (!/^botzin-room-[0-9a-f-]{36}$/u.test(tab.name))
-    tab.name = 'botzin-room-' + crypto.randomUUID();
+  const current = existingMembershipKey(tab);
+  if (current) return current;
+  tab.name = 'botzin-room-' + crypto.randomUUID();
   return 'botzin.classic.membership.v1.' + tab.name;
 };
 

@@ -319,6 +319,9 @@ const fn neutral(client_id: u8) -> ClientInput {
     }
 }
 
+/// The `local` of an observer: no client of a room has it (a room has at most ten, with ids below it).
+const OBSERVER: u8 = u8::MAX;
+
 /// The largest room: the original's `$MaxPlayers = 10` (`script:base/main.cs:7`, the ceiling of
 /// `$pref::Server::MaxPlayers`, `main.cs:91`), two balanced teams of five.
 pub const MAX_ROOM_CLIENTS: usize = 10;
@@ -509,9 +512,19 @@ impl NetSession {
     /// [`NetError::Setup`] unless the state has two to [`MAX_ROOM_CLIENTS`] distinct clients and `local` is one of
     /// them.
     pub fn new(initial: &MatchState, local: u8, tick_ms: u32) -> Result<Self, NetError> {
+        Self::seated(initial, local, tick_ms, 2)
+    }
+
+    /// [`Self::new`] for a room of at least `least` clients.
+    fn seated(
+        initial: &MatchState,
+        local: u8,
+        tick_ms: u32,
+        least: usize,
+    ) -> Result<Self, NetError> {
         let mut order: Vec<_> = initial.clients.iter().map(|client| client.id).collect();
         order.sort_unstable();
-        if !(2..=MAX_ROOM_CLIENTS).contains(&order.len())
+        if !(least..=MAX_ROOM_CLIENTS).contains(&order.len())
             || !order.contains(&local)
             || order.windows(2).any(|pair| pair.first() == pair.last())
         {
@@ -602,6 +615,82 @@ impl NetSession {
 
         session.salt = SANDBOX_SALT;
         Ok(session)
+    }
+
+    /// An observer: a session with no seat, which follows a match the players play. Every client of the room is a
+    /// remote peer it learns the real inputs of, through the same data the players exchange: a hand-over
+    /// ([`Self::merge_resume`]), the players' regular messages ([`Self::receive_from`]) and their departures
+    /// ([`Self::receive_departure`]). It never predicts and never rolls back: [`Self::observe`] simulates a tick once
+    /// every client's input for it is final, so it runs the same `MatchState` and tick function as the players and
+    /// agrees with their confirmed hashes. A room of one client is allowed (a local match). Its `sandbox` kind must be
+    /// the match's.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Setup`] unless the state has one to [`MAX_ROOM_CLIENTS`] distinct clients.
+    pub fn new_observer(
+        initial: &MatchState,
+        tick_ms: u32,
+        sandbox: bool,
+    ) -> Result<Self, NetError> {
+        let first = initial
+            .clients
+            .iter()
+            .map(|client| client.id)
+            .min()
+            .ok_or(NetError::Setup("a room needs at least one client"))?;
+        let mut session = Self::seated(initial, first, tick_ms, 1)?;
+        let ahead = usize::try_from(MAX_AHEAD).unwrap_or(256);
+
+        // The seat the session was built around becomes one more remote peer, first in client order.
+        session.peers.insert(
+            0,
+            PeerStream {
+                id: first,
+                inputs: TickInputMap::with_capacity(ahead + 2),
+                contiguous: initial.tick,
+                ack: initial.tick,
+                presence: Presence::Here,
+                last_sent: None,
+                hashes: PendingHashes::new(),
+                seq: 0,
+                commands: Vec::new(),
+            },
+        );
+        session.local = OBSERVER;
+        if sandbox {
+            session.salt = SANDBOX_SALT;
+        }
+        Ok(session)
+    }
+
+    /// Whether this is an observer ([`Self::new_observer`]).
+    #[must_use]
+    pub const fn is_observer(&self) -> bool {
+        self.local == OBSERVER
+    }
+
+    /// Simulates every tick whose inputs are all final, from the current state on. An observer calls it after each
+    /// hand-over, message or departure it took; a tick whose inputs are not all known yet waits.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Setup`] for a session with a seat; [`NetError::Sim`] when a tick fails (drop the session).
+    // spec: docs/specs/networking/classic-directory.md
+    pub fn observe(&mut self, env: &Env<'_>) -> Result<(), NetError> {
+        if !self.is_observer() {
+            return Err(NetError::Setup(
+                "only an observer follows ticks it did not play",
+            ));
+        }
+        while self.confirmed == self.state.tick
+            && self.limit.is_none_or(|limit| self.state.tick < limit)
+            && self.remote_known(self.state.tick + 1)
+        {
+            self.simulate_known(env, self.state.tick + 1)?;
+        }
+
+        Ok(())
     }
 
     /// Whether this is a sandbox session.
@@ -775,7 +864,11 @@ impl NetSession {
         Resume {
             tick: confirmed,
             hash,
-            from: self.local,
+            from: if self.is_observer() {
+                self.order.first().copied().unwrap_or(0)
+            } else {
+                self.local
+            },
             runs: self.history.clone(),
             pending,
             gone: self.departures(),
@@ -961,7 +1054,9 @@ impl NetSession {
         }
         // Ticks simulated straight from the hand-over may have caught up with the stamps; the next stamp lands at
         // the tick after next plus the delay, so the ticks between are written as the held state (ADR 0010, a rise).
-        while self.stamped_through < self.state.tick + u32::from(self.applied_delay) {
+        while !self.is_observer()
+            && self.stamped_through < self.state.tick + u32::from(self.applied_delay)
+        {
             self.put_local(self.stamped_through + 1, filler(self.last_stamped));
         }
         self.reconcile(env)?;
@@ -1419,6 +1514,9 @@ impl NetSession {
         now_ms: u32,
         sample: ClientInput,
     ) -> Result<StepOutcome, NetError> {
+        if self.is_observer() {
+            return Err(NetError::Setup("an observer has no seat to step"));
+        }
         let next = self
             .state
             .tick

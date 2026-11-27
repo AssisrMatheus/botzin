@@ -59,6 +59,11 @@ export type HudDeps = Readonly<{
   layers: readonly [OverlayLayer, OverlayLayer, OverlayLayer];
   renderer: WebGPURenderer;
   scene: { readonly add: (object: Object3D) => unknown };
+  /**
+   * A live spectator's view: its preview shows the whole path whatever the room's ceiling, and `T` hides it. Absent for a
+   * player, whose aid follows the room and `$pref::TrajectoryMode`.
+   */
+  spectatorView?: () => { readonly trajectory: boolean };
   /** The viewport the tracker measured, read at each use. */
   viewport: () => Viewport;
   /** The map's `Sky.visibleDistance`. */
@@ -74,7 +79,7 @@ export type HudParts = Readonly<{
   createWindArrow: typeof createWindArrow;
   createWorldLabels: typeof createWorldLabels;
   /** The trajectory aid with its textures, or `undefined` when there is none (a production build, a missing image). */
-  loadAid: () => Promise<HudAid | undefined>;
+  loadAid: (spectating: boolean) => Promise<HudAid | undefined>;
   /** Loads the combat label fonts when this HUD draws combat feedback. */
   loadCombatFeedbackAtlas?: typeof loadCombatFeedbackAtlas;
   loadGuiFont: typeof loadGuiFont;
@@ -109,11 +114,10 @@ export type HudWire = Readonly<{
 
 /**
  * The trajectory aid (`GuiTrajectoryHud`, T-156): the dots along the turn client's predicted shot, up to the room's
- * ceiling. Optional: the original's `reticle.png` comes from the dev server only (INV-ORIGINALS-002), so a production
- * build or a checkout without the converted HUD images draws none.
+ * ceiling. Spectators also load these textures from the pinned release’s game files.
  */
-const loadAid = async () =>
-  import.meta.env.DEV
+const loadAid = async (spectating: boolean) =>
+  import.meta.env.DEV || spectating
     ? new TextureLoader()
         .loadAsync(gameFileUrl('hud/reticle.png'))
         .then(async (map) => {
@@ -354,7 +358,7 @@ export const createHud = async (
     labels,
     /** Loads the aid and puts its mesh in the scene. */
     loadAid: async () => {
-      aid = await parts.loadAid();
+      aid = await parts.loadAid(deps.spectatorView !== undefined);
 
       if (aid !== undefined) {
         const loaded = aid;
@@ -381,10 +385,12 @@ export const createHud = async (
         aid.upload(
           aidPath,
           dots,
-          effectiveCeiling(
-            report.snapshot.hud.maxTrajectory,
-            trajectoryAidParams.ceilingOverride
-          ),
+          deps.spectatorView === undefined
+            ? effectiveCeiling(
+                report.snapshot.hud.maxTrajectory,
+                trajectoryAidParams.ceilingOverride
+              )
+            : 1,
           aidEnd
         );
       }
@@ -449,7 +455,11 @@ export const createHud = async (
     /** `$pref::TrajectoryMode` 1 hides the aid (`script:base/client/default.bind.cs:353-356`). */
     updateAid: () => {
       if (aid !== undefined && wired !== undefined) {
-        aid.update(aidVisible(wired.controls.view().trajectoryMode));
+        aid.update(
+          deps.spectatorView === undefined
+            ? aidVisible(wired.controls.view().trajectoryMode)
+            : deps.spectatorView().trajectory
+        );
       }
     },
     /** Part of the HUD. */

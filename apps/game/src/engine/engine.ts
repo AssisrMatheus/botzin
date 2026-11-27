@@ -1,13 +1,13 @@
+import type { createRegistry } from '@botzin/levers/registry';
 // The engine's entry point (engine-and-scene.md): `createEngine`, the facade over what exists once per page (the one
 // WebGPU renderer, the KTX2 loader, the frame loop, the scene manager and the binding to the shell bus), and the
 // versions boot check that runs before the first scene. The shell reaches it by dynamic import only (file-layout.md,
 // "Import zones"), so three.js stays out of the first chunk.
-
-import type { createRegistry } from '@botzin/levers/registry';
 import type { WebGPURenderer } from 'three/webgpu';
 
 import { createLogger } from '@botzin/log/logger';
 
+import type { SpectatorRole } from '../classic-network/match-peer.ts';
 import type { GameBus } from '../shell/game-bus.ts';
 import type {
   AnySceneDefinition,
@@ -60,6 +60,7 @@ export const runBootCheck = async (page: {
   /** Replaces the page with the required client. */
   readonly replace: (url: string) => void;
   readonly search: string;
+  readonly spectator?: boolean;
 }): Promise<BootCheckError | PageDecision> => {
   const release = await checkRelease(BUILD_RELEASE, {
     assetsBase: ASSETS_BASE,
@@ -72,6 +73,9 @@ export const runBootCheck = async (page: {
   if (release !== undefined) {
     return release;
   }
+
+  // A watcher checks the release but never touches the active player's recovery record.
+  if (page.spectator) return { kind: 'continue' } as const;
 
   return bootVersions(BUILD_RELEASE, {
     clientBase: CLIENT_BASE,
@@ -124,6 +128,7 @@ export type EngineContext = {
   /** What a scene may ask of the page: the page injects it, nothing below reads or writes the URL itself. */
   readonly page: EnginePage;
   readonly renderer: WebGPURenderer;
+  readonly spectators?: SpectatorRole;
   readonly versions: Pick<Versions, 'assets' | 'client'>;
   /** The canvas size and the render-scale cap (`viewport.ts`): the engine sizes the renderer, scenes read and subscribe. */
   readonly viewport: EngineViewport;
@@ -177,6 +182,7 @@ export type EngineOptions = {
   ) => Promise<AnySceneDefinition<EngineContext> | Error>;
   /** The page's capabilities (`pages/_page.ts` `createPage` on a real page, a fake in a test). */
   readonly page: EnginePage;
+  readonly spectators?: SpectatorRole;
   /** Whether the renderer tracks GPU timestamps (the debug performance panel). */
   readonly trackTimestamp?: boolean;
   /** This build's client and assets versions. */
@@ -289,6 +295,7 @@ export const createEngine = async (
   const viewport = createViewport({ bus, renderer });
   const audio = (options.createAudio ?? createAudioContextSource)();
   const context: EngineContext = {
+    ...(options.spectators ? { spectators: options.spectators } : {}),
     audio,
     bus,
     canvas,

@@ -46,6 +46,10 @@ export type GameAction =
     }
   | { readonly message: string; readonly type: 'versions/notice' }
   | { readonly net: NetHud; readonly type: 'net/update' }
+  | {
+      readonly spectator: SpectatorHud;
+      readonly type: 'spectator/view';
+    }
   | { readonly status: 'loading'; readonly type: 'renderer/loading' }
   | { readonly type: 'hud/toggle-labels' }
   | { readonly type: 'hud/toggle-paused' }
@@ -108,6 +112,8 @@ export type GameState = {
     /** The user's multiplier on the fitted HUD scale. */
     readonly userScale: number;
   };
+  /** A live spectator's view controls as the HUD lists them; `null` for a player. */
+  readonly spectator: null | SpectatorHud;
   readonly status: GameStatus;
   readonly viewport: Viewport;
 };
@@ -248,6 +254,12 @@ export type NetHud = {
   readonly status: 'failed' | 'left' | 'playing' | 'reconnecting' | 'waiting';
 };
 
+/** The spectator's active view controls: the free camera and the trajectory preview. */
+export type SpectatorHud = {
+  readonly freeCamera: boolean;
+  readonly trajectory: boolean;
+};
+
 /** What the shell knows about the game area. `device*` are canvas backing pixels; `css*` are layout pixels. */
 export type Viewport = {
   readonly cssHeight: number;
@@ -267,6 +279,7 @@ export const INITIAL_STATE = {
   notice: '',
   sceneTerrain: false,
   settings: { labels: true, paused: false, userScale: 1 },
+  spectator: null,
   status: 'booting',
   viewport: {
     cssHeight: 0,
@@ -338,6 +351,11 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
         sceneTerrain: action.sceneTerrain,
         status: 'ready'
       };
+    case 'spectator/view':
+      return state.spectator?.freeCamera === action.spectator.freeCamera &&
+        state.spectator.trajectory === action.spectator.trajectory
+        ? state
+        : { ...state, spectator: { ...action.spectator } };
     case 'versions/notice':
       return { ...state, notice: action.message };
     case 'viewport/set':

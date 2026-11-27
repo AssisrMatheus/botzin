@@ -3,7 +3,11 @@ import {
   isPlayerName,
   MAX_PLAYER_NAME_CHARS
 } from '../scenes/match/sim/match-setup.ts';
-import { createRoomSessionStore, membershipKey } from './tab.ts';
+import {
+  createRoomSessionStore,
+  existingMembershipKey,
+  membershipKey
+} from './tab.ts';
 
 /** The local profile is leased exclusively for one active document per browser session. */
 export type Lease = { id: string; release: () => void };
@@ -48,6 +52,54 @@ export function acquirePlayerProfile(onMoved: () => void): Promise<string> {
   });
   return acquiring;
 }
+
+/** Uses the existing nickname for public chat without leasing or changing the player profile. */
+export const spectatorNickname = (tab: StorageTab, fallback: string) => {
+  const id = readPlayerKey(tab, 'localStorage', PRIMARY_SLOT_KEY);
+  const saved =
+    id &&
+    readPlayerKey(tab, 'localStorage', 'botzin.player.v1.' + id + '.nickname');
+  return (
+    normalizedGuestNickname(saved ?? '') ??
+    fallback + '-' + crypto.randomUUID().slice(-6)
+  );
+};
+
+/** Checks a copied match link before leasing the profile, so watching cannot displace another game. */
+export const hasRoundSeat = async (
+  tab: StorageTab,
+  round: string,
+  currentLaunch?: (id: string, token: string) => Promise<unknown>
+) => {
+  const id = readPlayerKey(tab, 'localStorage', PRIMARY_SLOT_KEY);
+  const admission = id
+    ? readPlayerKey(tab, 'localStorage', 'botzin.player.v1.' + id + '.room')
+    : null;
+  const legacy = existingMembershipKey(tab);
+  const raw =
+    admission ?? (legacy ? readPlayerKey(tab, 'sessionStorage', legacy) : null);
+  try {
+    const seat: unknown = JSON.parse(raw ?? 'null');
+    if (
+      !seat ||
+      typeof seat !== 'object' ||
+      !('token' in seat) ||
+      typeof seat.token !== 'string' ||
+      !('launch' in seat)
+    )
+      return false;
+    if (seat.launch === round) return true;
+    // A ready participant may have closed the lobby before it learned the launch ID.
+    return (
+      seat.launch === null &&
+      'id' in seat &&
+      typeof seat.id === 'string' &&
+      (await currentLaunch?.(seat.id, seat.token)) === round
+    );
+  } catch {
+    return false;
+  }
+};
 
 /** Returns the active player profile UUID for this tab once leased, or undefined before acquisition. */
 export function activePlayerProfileId(
