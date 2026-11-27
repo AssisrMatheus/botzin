@@ -655,7 +655,7 @@ derivative times the grid step `Δu = 2 / Q`), evaluated per vertex from `max( |
 
 **Depth fade** (the reference's, `cap-water`): each cascade's displacement times
 `tanh( 2 x depth x 2 pi / lambda_c )`, `lambda_c` the cascade's longest band wavelength (`L_c / 6`, the band edge),
-`depth` from the metric depth texture. Zero depth gives zero displacement (oracle 5). The reference adds a floor
+`depth` from the metric depth texture. The vertex shader caps the argument at 10, where the result already rounds to 1 in f32. This keeps the deep-water displacement finite on Metal. Zero depth gives zero displacement (oracle 5). The reference adds a floor
 `800 / lambda^2` whose purpose was not determined; it is left out until a capture shows the shoreline needs it.
 
 **The wave frame.** World `xz` is rotated by the wind angle `theta_w` into the spectrum's frame (spectra are built
@@ -671,7 +671,9 @@ const position: WaterHooks['position'] = ({ classic }) => {
   const offset = vec3(0).toVar();
   for (let c = 0; c < cascades; c += 1) {
     const d = textureLevel(displacementNow, p.div(lengths[c]), 0).depth(c).xyz;
-    const fade = tanh(depth.mul((2 * 2 * Math.PI) / bandWavelength[c]));
+    const fade = tanh(
+      min(depth.mul((2 * 2 * Math.PI) / bandWavelength[c]), 10)
+    );
     offset.addAssign(d.mul(fade).mul(gridWeight(c)));
   }
   const horizontal = rotate(offset.xz, windAngle);

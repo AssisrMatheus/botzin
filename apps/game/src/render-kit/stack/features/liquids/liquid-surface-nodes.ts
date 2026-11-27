@@ -207,7 +207,11 @@ export const createSurfaceHook = (
           for (let c = 0; c < (plan.fft?.heightCascades ?? 0); c += 1) {
             const length = cascades.lengths[c] ?? 1;
             // The band's longest wavelength, L / 6.
-            const fade = tanh(metres.mul((2 * 2 * Math.PI) / (length / 6)));
+            // tanh(10) already rounds to 1 in f32. Larger inputs can overflow Metal's fast tanh
+            // and make the vertex position NaN over deep water (world_1 reaches 55).
+            const fade = tanh(
+              min(metres.mul((2 * 2 * Math.PI) / (length / 6)), 10)
+            );
 
             height = height.add(
               texture(cascades.displacement, p.div(length))

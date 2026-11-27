@@ -41,3 +41,5 @@ Latest: [Public game URLs](2026-11-27-public-game-urls.md). Previously: [Classic
 [Pre-match lobby integration](2026-11-21-lobby-integration.md) covers the localized entry and match handoff.
 
 [Offline PWA](2026-11-24-offline-pwa.md) records the installable offline release, `tooling/pwa-stage` and the solo-offline check.
+
+[Modern water on Metal](2026-11-27-metal-water.md) covers the missing deep-water triangles.
