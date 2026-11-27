@@ -117,7 +117,10 @@ touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 ## Covers
 
 - `apps/game/src/shell/touch/menu-fit.ts` chooses the menu frame's fit on touch-only small screens.
-- `apps/game/src/shell/touch/menu-touch.ts`, `keyboard.ts`, `long-press.ts` and `touch.css` give the menu native touch.
+- `apps/game/src/shell/touch/menu-touch.ts` gives the menu native touch.
+- `apps/game/src/shell/touch/keyboard.ts` keeps a focused field above the on-screen keyboard.
+- `apps/game/src/shell/touch/long-press.ts` shows a control's hover tooltip on a long press.
+- `apps/game/src/shell/touch/touch.css` holds the menu's native touch rules.
 - `apps/game/src/shell/classic-menu/menu-audio.ts` plays the original guest theme and control sounds.
 - `apps/game/src/shell/classic-menu/menu-audio.dom.test.tsx` checks playback, gain and button event routing.
 - `tooling/asset-pack/src/menu_layout.rs` extracts the control trees.

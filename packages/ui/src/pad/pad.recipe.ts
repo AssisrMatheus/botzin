@@ -22,7 +22,7 @@ export const padFocusRingRecipe = cva({
  * panel over a modal scope that the pad navigation traps focus in.
  */
 export const padKeyboardRecipe = cva({
-  base: 'pointer-events-auto box-border flex w-400 flex-col gap-4 p-[6px_11px] shadow-game-bevel-raised select-none',
+  base: 'pointer-events-auto box-border flex w-400 flex-col gap-4 px-(--game-pad-keyboard-inset-x) py-(--game-pad-keyboard-inset-y) shadow-game-bevel-raised select-none',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
@@ -34,17 +34,17 @@ export const padKeyboardParts = {
   /** Done. */
   done: 'w-70 px-0 uppercase',
   /** The echo line: the field's value on a blue display, so the keyboard may cover the field. */
-  echo: 'flex h-20 items-center overflow-hidden px-6 font-game-body text-[13px] leading-none whitespace-pre text-game-fg-display [--gui-display-face:var(--game-pad-keyboard-echo-bg)] [--gui-display-shadow:var(--game-pad-keyboard-echo-shadow)]',
+  echo: 'flex h-20 items-center overflow-hidden px-6 font-game-body text-(length:--game-pad-keyboard-echo-size) leading-none whitespace-pre text-game-fg-display [--gui-display-face:var(--game-pad-keyboard-echo-bg)] [--gui-display-shadow:var(--game-pad-keyboard-echo-shadow)]',
   /** A key's icon. */
   icon: 'pointer-events-none h-11 w-auto',
   /** One character key (10 per row). */
-  key: 'w-36 px-0 normal-case',
+  key: 'w-(--game-pad-keyboard-key-width) px-0 normal-case',
   /** The 10 x 4 character grid. */
-  keys: 'grid grid-cols-[repeat(10,36px)] gap-x-[2px] gap-y-[2px]',
+  keys: 'grid grid-cols-[repeat(10,var(--game-pad-keyboard-key-width))] gap-(--game-pad-keyboard-key-gap)',
   /** The space bar takes the rest of the row. */
   space: 'min-w-0 flex-1 px-0',
   /** A special key (shift, symbols, delete). */
   special: 'w-56 px-0 normal-case',
   /** The row of special keys. */
-  specials: 'flex gap-[2px]'
+  specials: 'flex gap-(--game-pad-keyboard-key-gap)'
 } as const;

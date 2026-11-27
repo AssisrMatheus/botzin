@@ -16,6 +16,7 @@ import type { SimCommands, SimDebugSeam } from '../debug/sim-commands.ts';
 import type { GpuSeam } from '../engine/engine.ts';
 import type { PageParams } from '../pages/_page-params.ts';
 import type { Engine } from '../renderer/engine.ts';
+import type { TouchTuningSlot } from './touch/touch-tuning.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
@@ -31,7 +32,6 @@ import { botHudShown } from './hud/classic-text.ts';
 import { createInputMode, InputModeContext } from './input/input-mode.ts';
 import { createPadPort } from './input/pad-port.ts';
 import { openChat } from './match-hud/ChatContainer.tsx';
-import { createTouchTuning } from './touch/touch-levers.ts';
 import { createTouchOnly, TouchOnlyContext } from './touch/touch-only.ts';
 import { createTouchPort } from './touch/touch-port.ts';
 import { trackViewport } from './viewport.ts';
@@ -110,9 +110,10 @@ export const Game = (props: {
   onSettled(() => owner?.attach(bus));
   // spec: docs/specs/ui/touch.md#the-controls-seam
   // The touch layer's link to the match's controls, and its tuning: one each per mount. The touch-only state is the
-  // page's (`TouchOnlyContext`), or this mount's own from the URL override when the page provides none.
+  // page's (`TouchOnlyContext`), or this mount's own from the URL override when the page provides none. The tuning slot
+  // starts empty: the lazy touch layer or the debug touch levers fill it, so the desktop page loads no touch code.
   const touchPort = createTouchPort();
-  const touchTuning = createTouchTuning();
+  const touchTuning: TouchTuningSlot = { current: undefined };
   const touchState =
     useContext(TouchOnlyContext) ??
     createTouchOnly(untrack(() => props.url?.touch));

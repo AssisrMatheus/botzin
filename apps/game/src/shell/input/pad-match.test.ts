@@ -68,6 +68,10 @@ const setup = (options: { ownTurn?: boolean; scope?: boolean } = {}) => {
   let now = 0;
   return {
     calls: fake.calls,
+    /** One control edge in the current poll. */
+    edge: (control: number, edge: 'press' | 'release' | 'repeat') => {
+      mapping.edge(control, edge, state);
+    },
     host,
     mapping,
     state,
@@ -148,18 +152,18 @@ describe('pad in a match (gamepad design section 7, check 3)', () => {
 
   test('RT press and release hold and release the trigger; the release rumbles on the own turn only', () => {
     const pad = setup();
-    pad.mapping.edge(PAD.rt, 'press');
-    pad.mapping.edge(PAD.rt, 'release');
+    pad.edge(PAD.rt, 'press');
+    pad.edge(PAD.rt, 'release');
     expect(pad.calls).toEqual(['fire(true)', 'fire(false)']);
     expect(pad.host.rumbles).toEqual([80]);
     const other = setup({ ownTurn: false });
-    other.mapping.edge(PAD.rt, 'press');
-    other.mapping.edge(PAD.rt, 'release');
+    other.edge(PAD.rt, 'press');
+    other.edge(PAD.rt, 'release');
     expect(other.host.rumbles).toEqual([]);
     const off = setup();
     off.tuning.rumble = false;
-    off.mapping.edge(PAD.rt, 'press');
-    off.mapping.edge(PAD.rt, 'release');
+    off.edge(PAD.rt, 'press');
+    off.edge(PAD.rt, 'release');
     expect(off.host.rumbles).toEqual([]);
   });
 
@@ -176,9 +180,9 @@ describe('pad in a match (gamepad design section 7, check 3)', () => {
       PAD.up,
       PAD.down
     ]) {
-      pad.mapping.edge(control, 'press');
-      pad.mapping.edge(control, 'repeat');
-      pad.mapping.edge(control, 'release');
+      pad.edge(control, 'press');
+      pad.edge(control, 'repeat');
+      pad.edge(control, 'release');
     }
     expect(pad.calls).toEqual([
       'jump',
@@ -194,22 +198,51 @@ describe('pad in a match (gamepad design section 7, check 3)', () => {
   });
 
   test('LT holds free look; Start calls escape once, even out of scope; B and Home do nothing', () => {
-    const pad = setup({ scope: false });
-    pad.mapping.edge(PAD.lt, 'press');
-    pad.mapping.edge(PAD.lt, 'release');
-    pad.mapping.edge(PAD.start, 'press');
-    pad.mapping.edge(PAD.start, 'release');
-    pad.mapping.edge(PAD.b, 'press');
-    pad.mapping.edge(PAD.home, 'press');
+    const pad = setup();
+    pad.edge(PAD.lt, 'press');
+    pad.edge(PAD.lt, 'release');
+    pad.edge(PAD.b, 'press');
+    pad.edge(PAD.home, 'press');
     expect(pad.calls).toEqual(['freeLook(true)', 'freeLook(false)']);
-    expect(pad.host.escapes).toBe(1);
+    const out = setup({ scope: false });
+    out.edge(PAD.start, 'press');
+    out.edge(PAD.start, 'release');
+    expect(out.host.escapes).toBe(1);
+  });
+
+  // spec: docs/specs/ui/gamepad.md#in-match-mapping
+  test('out of scope no button reaches the match, and a button held across the close sends nothing on release', () => {
+    const pad = setup({ scope: false });
+    for (const control of [PAD.rt, PAD.lt, PAD.a, PAD.y])
+      pad.edge(control, 'press');
+    pad.host.scope = true;
+    // The next poll: only its clock moves.
+    pad.state.time[0] = 16;
+    for (const control of [PAD.rt, PAD.lt, PAD.a, PAD.y])
+      pad.edge(control, 'release');
+    expect(pad.calls).toEqual([]);
+    expect(pad.host.rumbles).toEqual([]);
+  });
+
+  // spec: docs/specs/ui/gamepad.md#in-match-mapping
+  test('the scope at the poll first edge decides every press of that poll', () => {
+    const pad = setup({ scope: false });
+    pad.state.time[0] = 16;
+    pad.edge(PAD.a, 'press');
+    // The menu acted on A in this poll and closed: LB pressed in the same poll still belongs to the menu.
+    pad.host.scope = true;
+    pad.edge(PAD.lb, 'press');
+    expect(pad.calls).toEqual([]);
+    pad.state.time[0] = 32;
+    pad.edge(PAD.rb, 'press');
+    expect(pad.calls).toEqual(['cycle(1)']);
   });
 
   test('R3 opens the chat only while the match owns the input', () => {
     const pad = setup();
-    pad.mapping.edge(PAD.r3, 'press');
+    pad.edge(PAD.r3, 'press');
     pad.host.scope = false;
-    pad.mapping.edge(PAD.r3, 'press');
+    pad.edge(PAD.r3, 'press');
     expect(pad.host.chats).toEqual(['all']);
   });
 

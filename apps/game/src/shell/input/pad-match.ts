@@ -5,11 +5,16 @@
 // mouse pixels), RT holds and releases the trigger, and the buttons map to the keyboard's one-shot bindings. Every entry
 // gates itself on the `global` hotkey scope in the controls; Start (the Escape menu) is the one control that is not
 // gated. B and Home are unmapped. Per poll this is arithmetic and at most one `look` and one `axes` call.
+// A button reaches the match only when the `global` scope was the match's at the poll's first edge and still is: the
+// mapping hears every edge before the menu's pad navigation (`onEdge` `first`), so A on the Escape menu's resume control
+// closes the menu without also jumping, and a button pressed while a menu, dialog or overlay was open sends nothing on
+// its release after the close.
 import type { PadControls, PadPort } from './pad-port.ts';
 
 import { createRepeat, REPEAT } from './pad-repeat.ts';
 import {
   PAD,
+  PAD_CONTROLS,
   type PadEdge,
   type PadState,
   type PadTuning
@@ -60,6 +65,10 @@ export const createPadMatch = (host: PadMatchHost) => {
   const full = new Float64Array([Number.NaN]);
   // The D-pad's fine-aim repeat: 0 left, 1 right.
   const fine = createRepeat(2);
+  // Per control: 1 while its press reached the match, so only that press's release does.
+  const armed = new Uint8Array(PAD_CONTROLS);
+  // [the poll's time, 1 when the `global` scope was active at that poll's first edge].
+  const poll = new Float64Array([Number.NaN, 0]);
 
   /**
    * The attached controls.
@@ -168,14 +177,23 @@ export const createPadMatch = (host: PadMatchHost) => {
    * One control edge.
    * @param control the control
    * @param edge the edge
+   * @param state the pad state (its poll time marks a new poll)
    */
-  const edge = (control: number, edge: PadEdge) => {
+  const edge = (control: number, edge: PadEdge, state: PadState) => {
     if (edge === 'repeat') return;
     const down = edge === 'press';
     if (control === PAD.start) {
       if (down) host.escape();
       return;
     }
+    const time = state.time[0] ?? 0;
+    if (time !== poll[0]) {
+      poll[0] = time;
+      poll[1] = host.scopeActive() ? 1 : 0;
+    }
+    if (down) armed[control] = poll[1] === 1 && host.scopeActive() ? 1 : 0;
+    if (armed[control] === 0) return;
+    if (!down) armed[control] = 0;
     const pad = controls();
     if (pad === null) return;
     if (control === PAD.rt) {
@@ -205,11 +223,15 @@ export const createPadMatch = (host: PadMatchHost) => {
   return {
     edge,
     frame,
-    /** Forgets what was sent (a new controller attached, the pad left): the next poll sends the stick again. */
+    /**
+     * Forgets what was sent and held (a new controller attached, the pad left): the next poll sends the stick again,
+     * and a button held now sends nothing on its release.
+     */
     reset: () => {
       sent[0] = Number.NaN;
       full[0] = Number.NaN;
       fine.clear();
+      armed.fill(0);
     }
   };
 };
@@ -230,7 +252,8 @@ export const attachPadMatch = (
       listener: (connected: boolean) => void
     ) => () => void;
     readonly onEdge: (
-      listener: (control: number, edge: PadEdge, state: PadState) => void
+      listener: (control: number, edge: PadEdge, state: PadState) => void,
+      options?: { readonly first?: boolean }
     ) => () => void;
     readonly onFrame: (listener: (state: PadState) => void) => () => void;
     readonly setInMatch: (on: boolean) => void;
@@ -239,7 +262,8 @@ export const attachPadMatch = (
 ) => {
   const mapping = createPadMatch(host);
   events.setInMatch(true);
-  const stopEdge = events.onEdge(mapping.edge);
+  // First: the mapping reads the scope before a menu's pad navigation acts on the same press.
+  const stopEdge = events.onEdge(mapping.edge, { first: true });
   const stopFrame = events.onFrame(mapping.frame);
   const stopConnection = events.onConnection((connected) => {
     if (connected) return;

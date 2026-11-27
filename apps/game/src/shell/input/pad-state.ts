@@ -2,7 +2,7 @@
 // The shared shape of one connected gamepad as the shell sees it, and the tuning every pad consumer reads. This module
 // is always loaded and holds no logic: the poller (`pad-poll.ts`, a lazy chunk) writes the state in place, the match
 // (`pad-match.ts`) and the menu's focus navigation read it. Control ids 0 to 16 are the W3C standard mapping's buttons
-// (https://w3c.github.io/gamepad/#remapping); 17 to 24 are the eight stick directions, held with hysteresis.
+// (the spec section above links the mapping); 17 to 24 are the eight stick directions, held with hysteresis.
 
 /** The control ids: standard buttons by position, then the stick directions. */
 export const PAD = {

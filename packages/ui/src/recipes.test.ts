@@ -46,6 +46,7 @@ import { lobbyProfileBannerRecipe } from './lobby/profile-banner/profile-banner.
 import { lobbySettingsDrawerRecipe } from './lobby/settings-drawer/settings-drawer.recipe.ts';
 import { chatMarkupPart } from './menu/chat-markup.recipe.ts';
 import { menuPart } from './menu/menu.recipe.ts';
+import { padFocusRingRecipe, padKeyboardRecipe } from './pad/pad.recipe.ts';
 import { panelRecipe } from './panel/panel.recipe.ts';
 import { rootRecipe } from './root/root.recipe.ts';
 import {
@@ -101,6 +102,8 @@ const RECIPES = {
   lobbySettingsDrawer: lobbySettingsDrawerRecipe,
   menu: menuPart,
   motdArea: motdAreaRecipe,
+  padFocusRing: padFocusRingRecipe,
+  padKeyboard: padKeyboardRecipe,
   panel: panelRecipe,
   powerBar: powerBarRecipe,
   root: rootRecipe,
@@ -165,7 +168,7 @@ describe('recipes', () => {
       )
     );
     const files = [...new Bun.Glob('**/*.recipe.ts').scanSync(import.meta.dir)];
-    expect(files.length).toBe(43);
+    expect(files.length).toBe(44);
     for (const file of files) {
       const source = readFileSync(join(import.meta.dir, file), 'utf8');
       for (const token of tokensOf(source)) {

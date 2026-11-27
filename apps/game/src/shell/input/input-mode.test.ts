@@ -8,8 +8,10 @@ import {
   INPUT_MODE_ATTRIBUTE,
   type InputEnvironment
 } from './input-mode.ts';
+import { attachPadMatch } from './pad-match.ts';
 import { createPadPoller } from './pad-poll.ts';
-import { PAD } from './pad-state.ts';
+import { createPadPort, type PadControls } from './pad-port.ts';
+import { createPadTuning, PAD } from './pad-state.ts';
 
 /** An event target whose listeners a test calls with plain objects (a real `Event` can never be trusted). */
 const createFakeTarget = () => {
@@ -261,6 +263,56 @@ describe('input mode', () => {
     expect(released).toEqual([PAD.rt]);
     expect(test.state.current()).toBe('touch');
     expect(test.state.pad.connected()).toBe(false);
+  });
+
+  // spec: docs/specs/ui/gamepad.md#in-match-mapping
+  test('A on the Escape menu resumes without jumping, though the menu listened first and closed in the same poll', async () => {
+    const test = setup();
+    const fake = createFakePad();
+    test.setPads([fake.pad]);
+    test.target.fire('gamepadconnected', {});
+    await loaded();
+    let scope = false;
+    // The menu's pad navigation, registered before the match (the pad was used in the menu first): A resumes.
+    test.state.pad.onEdge((control, edge) => {
+      if (control === PAD.a && edge === 'press') scope = true;
+    });
+    const calls: string[] = [];
+    const port = createPadPort();
+    port.set(
+      new Proxy({} as PadControls, {
+        /** Every entry records its name. */
+        get:
+          (_target, name) =>
+          (...values: unknown[]) => {
+            calls.push(String(name) + '(' + values.map(String).join(',') + ')');
+          }
+      })
+    );
+    const detach = attachPadMatch(test.state.pad, {
+      /** Toggles the menu. */
+      escape: () => undefined,
+      /** No chat in the test. */
+      openChat: () => undefined,
+      /** Not this client's turn. */
+      ownTurn: () => false,
+      port,
+      /** No rumble in the test. */
+      rumble: () => undefined,
+      /** Whether the match owns the input. */
+      scopeActive: () => scope,
+      tuning: createPadTuning()
+    });
+    fake.button(PAD.a, 1);
+    test.frame(16);
+    expect(scope).toBe(true);
+    expect(calls.filter((call) => call.startsWith('jump'))).toEqual([]);
+    fake.button(PAD.a, 0);
+    test.frame(32);
+    fake.button(PAD.a, 1);
+    test.frame(48);
+    expect(calls.filter((call) => call.startsWith('jump'))).toEqual(['jump()']);
+    detach();
   });
 
   test('dispose removes every listener and the attribute', () => {

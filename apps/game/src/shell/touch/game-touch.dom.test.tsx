@@ -3,7 +3,7 @@
 // `data-touch-only` on the root element (owner rule: desktop unchanged); `?touch=1` mounts the layer. The engine's boot
 // fails in the test DOM (no WebGPU) and becomes a status on the bus; the layer does not depend on it.
 import { render } from '@botzin/ui-testing/render';
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
 
 import { readPageParams } from '../../pages/_page-params.ts';
 import { Game } from '../Game.tsx';
@@ -58,6 +58,13 @@ const settle = async () => {
   for (let step = 0; step < 5; step += 1)
     await new Promise((done) => setTimeout(done, 0));
 };
+
+// The layer's chunk loads its own modules (the recogniser, the layout, the tuning), which the desktop page never loads.
+// Loaded once here, the lazy import resolves within `settle`'s few macrotasks, so an absence below means the layer was
+// never asked for, not that its chunk was still loading.
+beforeAll(async () => {
+  await import('./TouchLayerContainer.tsx');
+});
 
 afterEach(() => {
   globalThis.ResizeObserver = originalResizeObserver;

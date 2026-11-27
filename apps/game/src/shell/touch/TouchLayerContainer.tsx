@@ -2,8 +2,8 @@
 // The in-match touch layer of a touch-only device (design sections 3, 6 and 8): one absolutely placed root over the
 // stage, under the HUD, that takes every finger. The recogniser (`pointers.ts`) turns the fingers into the controls'
 // touch entries, reached through the port (`touch-port.ts`); this container owns the DOM side: the listeners (one set,
-// made once), the floating stick, FIRE and MENU from `@botzin/ui/touch`, the first-turn hint line, the rotate hint on a
-// phone held upright, and the HUD taps (player list, trajectory, chat, tray). Signals change only when the turn starts
+// made once), the floating stick, FIRE and MENU from `@botzin/ui/touch`, the rotate hint on a phone held upright, and
+// the HUD taps (player list, trajectory, chat, tray). Signals change only when the turn starts
 // or ends, the stage changes size, the list opens or closes, or a finger lands on the stick; a move writes no signal
 // and no DOM but the knob's transform, once per frame. `Game.tsx` loads this module only on a touch-only device.
 import { inventorySlotLeft } from '@botzin/ui/hud/inventory';
@@ -22,8 +22,8 @@ import {
 
 import type { GameBus } from '../game-bus.ts';
 import type { InputModeState } from '../input/input-mode.ts';
-import type { TouchTuning } from './touch-levers.ts';
 import type { TouchPort } from './touch-port.ts';
+import type { TouchTuningSlot } from './touch-tuning.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { createBusSignal } from '../bus-signals.ts';
@@ -40,6 +40,7 @@ import {
   ZONE,
   type ZoneId
 } from './touch-layout.ts';
+import { tuningOf } from './touch-tuning.ts';
 
 /** The slot pitch and width of the tray, in frame units (`inventory.recipe.ts`). */
 const SLOT_WIDTH = 34;
@@ -68,18 +69,18 @@ const placeOf = (layout: Float32Array, zone: ZoneId) => {
  * @param props.bus the shell's bus
  * @param props.inputMode the page's input mode: in gamepad mode the layer hides and lets go of every finger
  * @param props.port the link to the attached controls
- * @param props.tuning the thresholds and sizes the levers write
+ * @param props.tuning the mount's slot for the thresholds and sizes the levers write (filled here when still empty)
  * @returns the layer
  */
 export function TouchLayerContainer(props: {
   readonly bus: GameBus;
   readonly inputMode?: Pick<InputModeState, 'onChange'>;
   readonly port: TouchPort;
-  readonly tuning: TouchTuning;
+  readonly tuning: TouchTuningSlot;
 }) {
   const bus = untrack(() => props.bus);
   const port = untrack(() => props.port);
-  const tuning = untrack(() => props.tuning);
+  const tuning = tuningOf(untrack(() => props.tuning));
   const inputMode = untrack(() => props.inputMode);
   const owner = useContext(ClassicMatchContext);
   const ownTurn = createBusSignal(bus, (state) => {
@@ -476,6 +477,9 @@ export function TouchLayerContainer(props: {
       element.removeEventListener('pointercancel', onUp);
       element.removeEventListener('lostpointercapture', onUp);
       recognizer.reset();
+      // The layer went away mid-match (a mouse was paired): the controls drop the camera latches a pinch set (blimp,
+      // first person) along with the stick and the trigger, as the gamepad switch above does.
+      port.current()?.reset();
     };
   });
 

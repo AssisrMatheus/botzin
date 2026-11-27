@@ -16,8 +16,8 @@ import {
   matchAt,
   renderHud
 } from '../match-hud/hud-test-support.tsx';
-import { createTouchTuning } from './touch-levers.ts';
 import { createTouchPort } from './touch-port.ts';
+import { createTouchTuning } from './touch-tuning.ts';
 import { TouchLayerContainer } from './TouchLayerContainer.tsx';
 
 /**
@@ -81,10 +81,10 @@ const touch = (
 
 /**
  * Mounts the layer on an 844x390 stage, with the controls attached.
- * @param escape what MENU calls
+ * @param escape what MENU calls, or null for a match page without the menu (no `ClassicMatchContext`)
  * @returns the bus, the layer and the recorded calls
  */
-const mount = (escape: () => void = () => undefined) => {
+const mount = (escape: (() => void) | null = () => undefined) => {
   const modeListeners: ((next: InputMode, previous: InputMode) => void)[] = [];
   const inputMode = {
     /**
@@ -101,26 +101,40 @@ const mount = (escape: () => void = () => undefined) => {
   const port = createTouchPort();
   const { calls, controls } = recordingControls();
   port.set(controls);
-  const owner = {
-    /** Nothing to attach in the test. */
-    attach: () => () => undefined,
-    escape,
-    /** No scores in the test. */
-    scores: () => null
-  };
+  const owner =
+    escape === null
+      ? null
+      : {
+          /** Nothing to attach in the test. */
+          attach: () => () => undefined,
+          escape,
+          /** No scores in the test. */
+          scores: () => null
+        };
+  /**
+   * The layer, created where it is placed so it reads the context around it.
+   * @returns the layer
+   */
+  const Layer = () => (
+    <TouchLayerContainer
+      bus={bus}
+      inputMode={inputMode}
+      port={port}
+      tuning={{ current: createTouchTuning() }}
+    />
+  );
   const view = renderHud(() => (
     <div data-stage="">
       <div data-hud-element="ChatWindow">
         <div role="log" />
       </div>
-      <ClassicMatchContext value={owner}>
-        <TouchLayerContainer
-          bus={bus}
-          inputMode={inputMode}
-          port={port}
-          tuning={createTouchTuning()}
-        />
-      </ClassicMatchContext>
+      {owner === null ? (
+        <Layer />
+      ) : (
+        <ClassicMatchContext value={owner}>
+          <Layer />
+        </ClassicMatchContext>
+      )}
     </div>
   ));
   const stage = view.container.querySelector<HTMLElement>('[data-stage]');
@@ -177,6 +191,57 @@ describe('TouchLayerContainer', () => {
     });
     screen.getByRole('button', { name: 'Menu' }).click();
     expect(escapes).toBe(1);
+    settleTweens();
+  });
+
+  test('MENU on a match page without the menu sends the Escape key press and release (mutation X1)', () => {
+    mount(null);
+    const keys: string[] = [];
+    /**
+     * Records a key event.
+     * @param event the event
+     */
+    const record = (event: Event) => {
+      if (event instanceof KeyboardEvent)
+        keys.push(`${event.type}:${event.key}:${event.code}`);
+    };
+    window.addEventListener('keydown', record);
+    window.addEventListener('keyup', record);
+    try {
+      screen.getByRole('button', { name: 'Menu' }).click();
+    } finally {
+      window.removeEventListener('keydown', record);
+      window.removeEventListener('keyup', record);
+    }
+    expect(keys).toEqual(['keydown:Escape:Escape', 'keyup:Escape:Escape']);
+    settleTweens();
+  });
+
+  test('the turn ending releases a held FIRE and stick (mutation X3)', () => {
+    const { bus, calls, layer } = mount();
+    touch(layer, 'pointerdown', 1, 150, 160);
+    touch(layer, 'pointermove', 1, 230, 160);
+    touch(layer, 'pointerdown', 2, 792, 184);
+    expect(calls).toContain('fire(true)');
+    calls.length = 0;
+    bus.dispatch({ match: matchAt({ phase: 'flying' }), type: 'match/update' });
+    flush();
+    expect(calls).toContain('fire(false)');
+    expect(calls).toContain('axes(0,0)');
+    settleTweens();
+  });
+
+  // spec: docs/specs/ui/touch.md#the-touch-layer
+  test('unmounting mid-match releases the stick and FIRE and resets the controls (mutation X2, latches)', () => {
+    const { calls, layer, view } = mount();
+    touch(layer, 'pointerdown', 1, 150, 160);
+    touch(layer, 'pointermove', 1, 230, 160);
+    touch(layer, 'pointerdown', 2, 792, 184);
+    calls.length = 0;
+    view.unmount();
+    expect(calls).toContain('axes(0,0)');
+    expect(calls).toContain('fire(false)');
+    expect(calls.at(-1)).toBe('reset()');
     settleTweens();
   });
 

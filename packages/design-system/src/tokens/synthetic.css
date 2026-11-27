@@ -200,5 +200,10 @@
     --game-pad-ease: var(--game-ease-out);
     --game-pad-keyboard-echo-bg: var(--game-color-display-face);
     --game-pad-keyboard-echo-shadow: var(--game-shadow-display);
+    --game-pad-keyboard-echo-size: calc(13 * var(--game-space-unit));
+    --game-pad-keyboard-inset-y: calc(6 * var(--game-space-unit));
+    --game-pad-keyboard-inset-x: calc(11 * var(--game-space-unit));
+    --game-pad-keyboard-key-width: calc(36 * var(--game-space-unit));
+    --game-pad-keyboard-key-gap: calc(2 * var(--game-space-unit));
   }
 }

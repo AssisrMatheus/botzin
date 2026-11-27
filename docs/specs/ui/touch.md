@@ -164,6 +164,11 @@ Group `touch` (`shell/touch/touch-levers.ts`, debug builds only, bound by `Game.
 `deadZone`, `stickRadius`, `lookGain`, `idleOpacity`, `activeOpacity`, `fireSize`, `pinchStep`, `doubleTapMs`, and
 `force` (`device`, `on`, `off`).
 
+The levers and the layer share one tuning per mount (`TouchTuningSlot`, `shell/touch/touch-tuning.ts`). `Game.tsx`
+holds the slot empty and imports that module's types only; the lazy layer or the lever binding fills it with the source
+defaults (`tuningOf`), whichever loads first, so the desktop page loads none of the touch code (`pointers.ts`,
+`touch-layout.ts`, `touch-tuning.ts`, `touch-levers.ts`) and the layer's chunk carries no lever schema.
+
 ## Strings
 
 `touch_aria_layer`, `touch_fire_label`, `touch_menu_label`, `touch_rotate_title`,
@@ -180,6 +185,7 @@ Group `touch` (`shell/touch/touch-levers.ts`, debug builds only, bound by `Game.
 - `apps/game/src/shell/touch/touch-layout.ts`
 - `apps/game/src/shell/touch/pointers.ts`
 - `apps/game/src/shell/touch/touch-levers.ts`
+- `apps/game/src/shell/touch/touch-tuning.ts`
 - `apps/game/src/shell/touch/TouchLayerContainer.tsx`
 - `apps/game/src/shell/touch/match-touch.css`
 - `packages/ui/src/touch/`

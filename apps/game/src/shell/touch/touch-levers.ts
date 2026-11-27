@@ -2,14 +2,15 @@
 // The `touch` lever group (INV-LEVERS-001, INV-LEVERS-002, design section 8): the gesture thresholds, the stick's radius
 // and dead zone, the look gain, the buttons' opacities and FIRE's size, and `force`, which turns the touch layer on or
 // off on any device. The schema is data; the binding takes the page's lever binder, which only a debug session has
-// (`Game.tsx` binds it behind the same gate as every lever group). Every lever writes the mount's tuning object, which
-// the recogniser and the layer read on their next event, so a sweep needs no reload.
+// (`Game.tsx` loads and binds it behind the same gate as every lever group). Every lever writes the mount's tuning
+// object (`touch-tuning.ts`), which the recogniser and the layer read on their next event, so a sweep needs no reload.
 import { defineLevers } from '@botzin/levers/schema';
 
 import type { EngineLevers } from '../../engine/engine.ts';
 
-import { DEFAULT_RECOGNIZER, type RecognizerConfig } from './pointers.ts';
+import { DEFAULT_RECOGNIZER } from './pointers.ts';
 import { TOUCH_SIZES } from './touch-layout.ts';
+import { type TouchTuningSlot, tuningOf } from './touch-tuning.ts';
 
 /** The group: `[default, min, max, step]` per number. */
 export const touchLevers = defineLevers(
@@ -27,35 +28,6 @@ export const touchLevers = defineLevers(
   },
   { source: 'apps/game/src/shell/touch/touch-levers.ts' }
 );
-
-/** What the touch layer of one mount reads, and the levers write. */
-export type TouchTuning = {
-  /** The buttons' pressed opacity (`--game-touch-opacity-active`). */
-  activeOpacity: number;
-  /** FIRE's drawn size in px (its hit square keeps 16 px more). */
-  fireSize: number;
-  /** `touch.force`: the device decides, or the layer is forced on or off. */
-  force: 'device' | 'off' | 'on';
-  /** The buttons' resting opacity (`--game-touch-opacity-idle`). */
-  idleOpacity: number;
-  /** Called after a lever wrote a value; the layer sets it while mounted. */
-  onChange: (() => void) | undefined;
-  /** The recogniser's thresholds, read on every event. */
-  readonly recognizer: RecognizerConfig;
-};
-
-/**
- * Creates one mount's tuning at the source defaults.
- * @returns the tuning
- */
-export const createTouchTuning = (): TouchTuning => ({
-  activeOpacity: 0.9,
-  fireSize: TOUCH_SIZES.fire,
-  force: 'device',
-  idleOpacity: 0.35,
-  onChange: undefined,
-  recognizer: { ...DEFAULT_RECOGNIZER }
-});
 
 /**
  * A lever binding over one field of an object.
@@ -81,17 +53,18 @@ const field = <T>(
 });
 
 /**
- * Binds the group to a mount's tuning.
+ * Binds the group to a mount's tuning, filling the mount's slot when the layer has not yet.
  * @param bind the page's lever binder
- * @param tuning the mount's tuning
+ * @param slot the mount's tuning slot
  * @param force applies `touch.force` (`createTouchOnly`'s `setOverride`)
  * @returns the function that unbinds it
  */
 export const bindTouchLevers = (
   bind: EngineLevers['bind'],
-  tuning: TouchTuning,
+  slot: TouchTuningSlot,
   force: (override: boolean | undefined) => void
 ) => {
+  const tuning = tuningOf(slot);
   const config = tuning.recognizer;
   /** Tells the mounted layer a value changed. */
   const changed = () => tuning.onChange?.();

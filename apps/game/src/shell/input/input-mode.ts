@@ -94,9 +94,14 @@ export type PadEvents = {
   /**
    * Calls `listener` on every control edge: press, release and the held-direction repeat (D-pad and stick directions).
    * @param listener the listener
+   * @param options `first`: call it before every listener added without it (the match mapping, so it reads the hotkey
+   * scope before a menu acts on the same press)
    * @returns the function that stops it
    */
-  readonly onEdge: (listener: PadEdgeListener) => () => void;
+  readonly onEdge: (
+    listener: PadEdgeListener,
+    options?: { readonly first?: boolean }
+  ) => () => void;
   /**
    * Calls `listener` once per poll while a pad is connected, after the edges (continuous input: aim, scroll).
    * @param listener the listener
@@ -446,9 +451,12 @@ export const createInputMode = (
           );
         };
       },
-      /** Adds an edge listener. */
-      onEdge: (listener) => {
-        edgeListeners = added(edgeListeners, listener);
+      /** Adds an edge listener, at the front when it asks to be first. */
+      onEdge: (listener, options) => {
+        edgeListeners =
+          options?.first === true
+            ? [listener, ...edgeListeners]
+            : added(edgeListeners, listener);
         return () => {
           edgeListeners = edgeListeners.filter((item) => item !== listener);
         };

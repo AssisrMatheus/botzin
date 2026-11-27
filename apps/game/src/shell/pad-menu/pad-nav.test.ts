@@ -40,6 +40,16 @@ describe('pickFocus', () => {
     expect(pickFocus(rects, 5, B, NAV_DOWN)).toBe(D);
   });
 
+  test('alignment alone decides: a fully aligned control 5 px further wins over a nearer one barely overlapping', () => {
+    // Both overlap the origin on the cross axis (no ortho gap), so only `main` and `align` differ: P is 20 px below
+    // with 10% overlap (20 - 8 x 0.1 = 19.2), Q 25 px below fully aligned (25 - 8 x 1 = 17). Without the alignment
+    // term P would win (20 against 25).
+    const aligned = new Float32Array([
+      0, 0, 100, 20, 90, 40, 190, 60, 0, 45, 100, 65
+    ]);
+    expect(pickFocus(aligned, 3, 0, NAV_DOWN)).toBe(2);
+  });
+
   test('C up gives A; D right gives E; E right gives nothing (no wrap)', () => {
     expect(pickFocus(rects, 5, C, NAV_UP)).toBe(A);
     expect(pickFocus(rects, 5, D, NAV_RIGHT)).toBe(E);

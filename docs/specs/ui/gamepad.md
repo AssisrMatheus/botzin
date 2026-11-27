@@ -57,8 +57,9 @@ window's `pointerdown`; that first tap only wakes the layer.
 
 `input-mode.ts` exposes the pad's events as `pad` (`PadEvents`), available before the reader loads: `onEdge`,
 `onFrame`, `onConnection`, `connected`, `inMatch`, `rumble`, the shared `state` and the page's `tuning`.
-`pad-state.ts` holds the control ids (`PAD`: the W3C standard buttons 0 to 16 by position, then the eight stick
-directions 17 to 24), the `PadState` shape and the tuning defaults.
+`pad-state.ts` holds the control ids (`PAD`: the W3C standard buttons 0 to 16 by position, as in the
+[standard mapping](https://w3c.github.io/gamepad/#remapping), then the eight stick directions 17 to 24), the `PadState`
+shape and the tuning defaults.
 
 `pad-poll.ts`, a lazy chunk loaded on the first `gamepadconnected` (or at start when the browser already exposes a pad):
 
@@ -116,6 +117,12 @@ B and Home are unmapped in a match. Cancelling a charge is the sim's own rule: p
 again after the scope returns or a new controller attaches. A pad leaving releases what it held (a held RT then fires,
 as a lost mouse button does). Rumble uses `vibrationActuator.playEffect('dual-rumble')` only where it exists; the
 promise is not awaited.
+
+While a menu, dialog or overlay owns the input, no button reaches the match. The mapping hears every edge before the
+menu's pad navigation (`onEdge` with `first`) and takes the `global` scope at the poll's first edge: a press acts only
+when the scope was the match's then and still is, and a release acts only after a press that acted. So A on the Escape
+menu's resume control closes the menu without a jump, even when the menu's listener was added before the match's, and
+a button pressed while the menu was open sends nothing when it is released after the close.
 
 The pad's first press after it connects may be missed in a match: the mapping's chunk loads on that connect.
 
@@ -197,7 +204,8 @@ closes without submitting. Focus returns to the field. Strings: `pad_osk_label`,
 `pad_osk_space`, `pad_osk_delete`, `pad_osk_done` (accessible names; only Done is a visible caption).
 
 Tokens (`--game-pad-*`): `focus-ink`, `focus-edge`, `focus-width`, `focus-edge-width`, `focus-caption`, `z-ring`,
-`press-scale`, `press-ink`, `duration-press`, `ease`, `keyboard-echo-bg`, `keyboard-echo-shadow`.
+`press-scale`, `press-ink`, `duration-press`, `ease`, `keyboard-echo-bg`, `keyboard-echo-shadow`,
+`keyboard-echo-size`, `keyboard-inset-y`, `keyboard-inset-x`, `keyboard-key-width`, `keyboard-key-gap`.
 
 ## Levers
 
