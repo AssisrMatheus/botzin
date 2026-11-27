@@ -1,5 +1,12 @@
 # @botzin/release
 
+## 2026.11.27-19.33.34
+
+### Patch Changes
+
+- 8d2a85b: Opening an older game link outside a room now takes you to the latest stable release automatically. Match links and room recovery keep their required version.
+- Publish main commit `cc3b03619736766b22fbcc061f5aad805b3da4ba`.
+
 ## 2026.11.27-18.53.47
 
 No changes in this release.

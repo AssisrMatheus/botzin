@@ -1,5 +1,23 @@
 # @botzin/ui
 
+## 2026.11.27-19.33.34
+
+### Minor Changes
+
+- cc3b036: Show cargo in green, yellow, orange and red segments as items are added or removed. Avatar attributes use their original blue bars.
+- 9d352ba: Extend Classic match bars to the sides on widescreen displays and anchor the scoreboard, chat, radar and wind readout to the screen edges. Classic menus use black margins.
+- 5c97a44: Click the in-match bulletin to read and copy full server messages and open their links while the match continues.
+
+### Patch Changes
+
+- 4a6a1d1: Restore the translucent Classic end-of-match scoreboard and align its columns to the original game.
+- 1a2f63f: Restore the Classic scrollbar appearance and keep the Options display's inset shadow visible around additional settings.
+- 0f38553: Show the cursor that matches each control's state: a pointer on buttons, dropdowns and checkboxes, a text cursor in fields, an open and closed hand on sliders, and a not-allowed cursor on disabled controls.
+- Publish main commit `cc3b03619736766b22fbcc061f5aad805b3da4ba`.
+- Updated dependencies [cc3b036]
+- Updated dependencies
+  - @botzin/design-system@2026.11.27-19.33.34
+
 ## 2026.11.27-16.52.11
 
 ### Patch Changes

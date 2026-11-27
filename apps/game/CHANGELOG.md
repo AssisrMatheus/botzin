@@ -1,5 +1,38 @@
 # @botzin/game
 
+## 2026.11.27-19.33.34
+
+### Minor Changes
+
+- 9d352ba: Extend Classic match bars to the sides on widescreen displays and anchor the scoreboard, chat, radar and wind readout to the screen edges. Classic menus use black margins.
+- 5c97a44: Click the in-match bulletin to read and copy full server messages and open their links while the match continues.
+- cfd71dc: Start new players at 25% volume and let players click a volume bar in Settings to choose a percentage.
+
+### Patch Changes
+
+- 8d2a85b: Opening an older game link outside a room now takes you to the latest stable release automatically. Match links and room recovery keep their required version.
+- 9974a74: Classic rooms stay open while any player is connected and expire after everyone has been away for 90 seconds.
+- 4a6a1d1: Restore the translucent Classic end-of-match scoreboard and align its columns to the original game.
+- cc3b036: Show cargo in green, yellow, orange and red segments as items are added or removed. Avatar attributes use their original blue bars.
+- 0f38553: Show the cursor that matches each control's state: a pointer on buttons, dropdowns and checkboxes, a text cursor in fields, an open and closed hand on sliders, and a not-allowed cursor on disabled controls.
+- 2f1ce9d: Render menu model previews at the displayed canvas resolution, including on high-density screens.
+- ef4e3a5: Let private browsers spectate hosted Classic matches through the encrypted room relay.
+- Publish main commit `cc3b03619736766b22fbcc061f5aad805b3da4ba`.
+- 236063e: Remove match recordings, playback and screenshots from the game, including their menu options and keyboard shortcuts.
+- Updated dependencies [4a6a1d1]
+- Updated dependencies [1a2f63f]
+- Updated dependencies [cc3b036]
+- Updated dependencies [9d352ba]
+- Updated dependencies [0f38553]
+- Updated dependencies [5c97a44]
+- Updated dependencies
+- Updated dependencies [236063e]
+  - @botzin/ui@2026.11.27-19.33.34
+  - @botzin/design-system@2026.11.27-19.33.34
+  - @botzin/classic-menu@2026.11.27-19.33.34
+  - @botzin/i18n@2026.11.27-19.33.34
+  - @botzin/ui-behaviours@2026.11.25-0.16.1
+
 ## 2026.11.27-18.53.47
 
 ### Patch Changes
