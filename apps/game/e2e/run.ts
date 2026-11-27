@@ -87,6 +87,7 @@ import { poseChecks, poseProductionChecks } from './pose.ts';
 import { relayChecks } from './relay.ts';
 import { sandboxChecks } from './sandbox.ts';
 import { scenarioChecks } from './scenario.ts';
+import { swampPlayerWaterChecks } from './swamp-player-water.ts';
 import { phase, timingReport } from './timing.ts';
 
 const APP = fileURLToPath(new URL('../', import.meta.url));
@@ -114,6 +115,7 @@ const WASM_PACKAGES = [
 const DEV_ONLY = [
   'inspector',
   'effects',
+  'swamp-player-water',
   'difficulty',
   'scenario',
   'allocation',
@@ -987,6 +989,7 @@ const groups = (): Group[] => {
     ...dev('map-swamp', mapMatchChecks('swamp')),
     // T-150: SingleCannon's projectile, explosion, debris and pools.
     ...dev('effects', effectsChecks, { weight: 60 }),
+    ...dev('swamp-player-water', swampPlayerWaterChecks),
     // T-156: the three rooms' trajectory ceilings and the aid.
     ...dev(
       'difficulty',

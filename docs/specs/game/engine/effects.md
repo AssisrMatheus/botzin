@@ -52,6 +52,8 @@ On a qualifying downward crossing, Classic starts the player splash rings, spray
 bubbles for the first 0.4 seconds. [Original water rules](../../../research/player-water.md#the-bots-water-rules-stock-player).
 [Original effects](../../../research/death-effects.md).
 
+The `swamp-player-water` e2e mode walks a controlled bot through Swamp, presses jump, and samples visible particle instances at the descending crossing. The other bot stays on dry ground.
+
 ## The trigger queue, drained once per frame
 
 The **effect trigger queue** is a different thing from the reducer's effect queue ([state.md](state.md#effects)): it
@@ -99,6 +101,8 @@ Shake is an effect that writes an offset the camera rig adds after its own updat
 kit owns only its offset.
 
 ## Covers
+
+- `apps/game/e2e/swamp-player-water.ts` checks the Classic player emitters in a live Swamp match.
 
 - `apps/game/src/render-kit/effects/shape-debris.ts` splits the selected debris model into independently moving pieces (T-486).
 
