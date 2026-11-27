@@ -1,5 +1,12 @@
 # @botzin/relay
 
+## 2026.11.27-17.25.26
+
+### Patch Changes
+
+- d45a1cf: Friends who open a live match link can join as spectators, follow play locally, and use All chat. Spectators can switch to a free camera and toggle their own trajectory preview.
+- Publish main commit `d45a1cf34acfc4d6e03419242cfd4749fa852477`.
+
 ## 2026.11.25-2.18.43
 
 ### Minor Changes

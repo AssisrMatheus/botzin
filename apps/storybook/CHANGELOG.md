@@ -1,5 +1,15 @@
 # @botzin/storybook
 
+## 2026.11.27-17.25.26
+
+### Patch Changes
+
+- Updated dependencies [d45a1cf]
+- Updated dependencies
+  - @botzin/i18n@2026.11.27-17.25.26
+  - @botzin/ui@2026.11.27-16.52.11
+  - @botzin/ui-behaviours@2026.11.25-0.16.1
+
 ## 2026.11.27-16.52.11
 
 ### Patch Changes

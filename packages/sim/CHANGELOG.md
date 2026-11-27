@@ -1,5 +1,15 @@
 # @botzin/sim
 
+## 2026.11.27-17.25.26
+
+### Minor Changes
+
+- d45a1cf: Friends who open a live match link can join as spectators, follow play locally, and use All chat. Spectators can switch to a free camera and toggle their own trajectory preview.
+
+### Patch Changes
+
+- Publish main commit `d45a1cf34acfc4d6e03419242cfd4749fa852477`.
+
 ## 2026.11.27-16.52.11
 
 No changes in this release.
