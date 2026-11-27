@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.11.27-19.40.22
+
+### Patch Changes
+
+- 8874f95: Match the original Classic foam trail while wading and the rings and bubbles on water entry. Remove the extra white spray fan on landing.
+- Publish main commit `107f79ac49f6188913c0df2dd7cab6751821244a`.
+
 ## 2026.11.27-19.33.34
 
 ### Minor Changes
