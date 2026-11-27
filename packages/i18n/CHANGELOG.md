@@ -1,5 +1,13 @@
 # @botzin/i18n
 
+## 2026.11.27-22.24.20
+
+### Patch Changes
+
+- c343dda: Play with a gamepad: Xbox, PlayStation, Switch Pro and other Bluetooth pads. In a match the left stick walks, the right stick aims, holding the right trigger charges and releasing it fires, A jumps, the bumpers change weapons and Start opens the menu. In the menus the D-pad or stick moves a highlight between controls, A presses, B goes back, the bumpers switch tabs and an on-screen keyboard types names and chat. The game switches to gamepad mode only when you press a pad button, and back as soon as you use the keyboard, mouse or touch.
+- Publish main commit `89e0a483c00607696d11f32c77c8d0653a4843ac`.
+- fde2699: Play on phones and tablets. A stick appears under your left thumb to walk, dragging aims, a hold-to-charge button fires, a double tap jumps and a pinch zooms. Tap the weapon tray to pick a weapon, the score to open the player list and the chat log to talk. On small landscape phones the menus fill the screen width and scroll, and in portrait a hint asks you to rotate. Desktop controls do not change.
+
 ## 2026.11.27-19.33.34
 
 ### Patch Changes
