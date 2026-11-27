@@ -6,6 +6,7 @@ One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next,
 one before starting work.
 
 [Classic menu gauges](2026-11-27-classic-menu-gauges.md) records the cargo and avatar gauge profiles.
+[Relay transport changelog](2026-11-27-relay-changelog.md) records the repair to the dependency update link.
 [Control cursors](2026-11-27-control-cursors.md) records the web cursor states.
 [Volume controls](2026-11-27-volume-controls.md) covers fresh profiles and direct bar input.
 [Automatic release selection](2026-11-27-automatic-release-selection.md) covers public game landings and room recovery.

@@ -7,7 +7,7 @@
 - 8d2a85b: Opening an older game link outside a room now takes you to the latest stable release automatically. Match links and room recovery keep their required version.
 - 9974a74: Classic rooms stay open while any player is connected and expire after everyone has been away for 90 seconds.
 - Publish main commit `cc3b03619736766b22fbcc061f5aad805b3da4ba`.
-- Updated dependencies [9974a74]
+- Updated dependencies [9974a74](https://github.com/AssisrMatheus/botzin/commit/9974a74977c078a148f5aa9f8fd5b002ae6ed096)
 - Updated dependencies
   - @botzin/classic-directory@2026.11.27-19.33.34
 
@@ -15,7 +15,7 @@
 
 ### Patch Changes
 
-- Updated dependencies [d45a1cf]
+- Updated dependencies [d45a1cf](https://github.com/AssisrMatheus/botzin/commit/d45a1cf34acfc4d6e03419242cfd4749fa852477)
 - Updated dependencies
   - @botzin/classic-directory@2026.11.27-17.25.26
 
@@ -34,7 +34,7 @@
 ### Patch Changes
 
 - Updated dependencies
-- Updated dependencies [01d2ccf]
+- Updated dependencies [01d2ccf](https://github.com/AssisrMatheus/botzin/commit/01d2ccff41755d7ca71691d2e71ceec5c4cb1d5e)
   - @botzin/classic-directory@2026.11.27-16.17.52
 
 ## 2026.11.27-15.22.57
@@ -51,5 +51,5 @@
 
 ### Patch Changes
 
-- Updated dependencies [9e88353]
+- Updated dependencies [9e88353](https://github.com/AssisrMatheus/botzin/commit/9e88353d240e1475f884e9bc75f27fd40ca9920c)
   - @botzin/classic-directory@2026.11.25-2.18.43

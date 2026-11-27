@@ -14,7 +14,7 @@
 - 1a2f63f: Restore the Classic scrollbar appearance and keep the Options display's inset shadow visible around additional settings.
 - 0f38553: Show the cursor that matches each control's state: a pointer on buttons, dropdowns and checkboxes, a text cursor in fields, an open and closed hand on sliders, and a not-allowed cursor on disabled controls.
 - Publish main commit `cc3b03619736766b22fbcc061f5aad805b3da4ba`.
-- Updated dependencies [cc3b036]
+- Updated dependencies [cc3b036](https://github.com/AssisrMatheus/botzin/commit/cc3b03619736766b22fbcc061f5aad805b3da4ba)
 - Updated dependencies
   - @botzin/design-system@2026.11.27-19.33.34
 
@@ -31,7 +31,7 @@
 
 - c759b35: Classic dialogs close with the original X button, and the Add Friend X now sits inside its panel instead of far to the right.
 - Publish main commit `c759b35227d150223b60c842cc38b487e443b388`.
-- Updated dependencies [c759b35]
+- Updated dependencies [c759b35](https://github.com/AssisrMatheus/botzin/commit/c759b35227d150223b60c842cc38b487e443b388)
 - Updated dependencies
   - @botzin/design-system@2026.11.27-15.51.13
 

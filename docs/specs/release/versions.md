@@ -218,6 +218,8 @@ hashes (T-401). A source missing from that dev manifest keeps the URL fallback.
 
 Each affected pnpm workspace and its paired Cargo crate take the game release’s UTC timestamp. The package form is `year.month.day-hour.min.sec`, a SemVer-compatible spelling of the CDN ID. Release planning follows Changesets and propagates updates through local runtime consumers and Cargo build dependencies. The client and simulation packages receive the stamp on every nonempty release because both publish a dated artifact. The deployed client and sim packages always match the stable artifact IDs. Unaffected packages keep their existing versions. On a push to `main`, the production workflow supplements authored Changesets with patch entries for the game and workspaces changed since the previous release marker. It consumes the notes, aligns package manifests and lockfiles, and writes a release commit on `main` before publishing. Its `release.json` carries the increasing UTC release ID. A retry at the release commit reuses that ID and its archive when available. [Contributor workflow](../../../CONTRIBUTING.md)
 
+Dependency update entries link their seven-character commit label to the changeset commit when one is available.
+
 ### Static release staging
 
 `pnpm --filter @botzin/game run stage:release <dated-client> [--previous <site>] [--sim-version <dated>] [--assets-version <dated>] [--out <dir>] [--base-assets <dir>]`

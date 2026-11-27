@@ -26,14 +26,14 @@
 - ef4e3a5: Let private browsers spectate hosted Classic matches through the encrypted room relay.
 - Publish main commit `cc3b03619736766b22fbcc061f5aad805b3da4ba`.
 - 236063e: Remove match recordings, playback and screenshots from the game, including their menu options and keyboard shortcuts.
-- Updated dependencies [4a6a1d1]
-- Updated dependencies [1a2f63f]
-- Updated dependencies [cc3b036]
-- Updated dependencies [9d352ba]
-- Updated dependencies [0f38553]
-- Updated dependencies [5c97a44]
+- Updated dependencies [4a6a1d1](https://github.com/AssisrMatheus/botzin/commit/4a6a1d10575080ac604a957363669d6bf6ce5380)
+- Updated dependencies [1a2f63f](https://github.com/AssisrMatheus/botzin/commit/1a2f63f0aea86ee2ddbf2b73f05f38b6dd2df9aa)
+- Updated dependencies [cc3b036](https://github.com/AssisrMatheus/botzin/commit/cc3b03619736766b22fbcc061f5aad805b3da4ba)
+- Updated dependencies [9d352ba](https://github.com/AssisrMatheus/botzin/commit/9d352ba27314195e6bd94167a653e1ccfce33519)
+- Updated dependencies [0f38553](https://github.com/AssisrMatheus/botzin/commit/0f38553bfa545e2015eacf23c537b35650c947e8)
+- Updated dependencies [5c97a44](https://github.com/AssisrMatheus/botzin/commit/5c97a442618c44bad5d757aaf7023677647ce259)
 - Updated dependencies
-- Updated dependencies [236063e]
+- Updated dependencies [236063e](https://github.com/AssisrMatheus/botzin/commit/236063e41bcbaf4e2c81594a3d93691d57326bd9)
   - @botzin/ui@2026.11.27-19.33.34
   - @botzin/design-system@2026.11.27-19.33.34
   - @botzin/classic-menu@2026.11.27-19.33.34
@@ -82,7 +82,7 @@
 ### Patch Changes
 
 - Publish main commit `d45a1cf34acfc4d6e03419242cfd4749fa852477`.
-- Updated dependencies [d45a1cf]
+- Updated dependencies [d45a1cf](https://github.com/AssisrMatheus/botzin/commit/d45a1cf34acfc4d6e03419242cfd4749fa852477)
 - Updated dependencies
   - @botzin/i18n@2026.11.27-17.25.26
   - @botzin/ui@2026.11.27-16.52.11
@@ -103,12 +103,12 @@
   Match links show the round ID. Your bot, inventory and room settings stay with the game session.
 
 - Publish main commit `184c664ce7a565490100341bd4a24d3599fbd96f`.
-- Updated dependencies [42ba501]
-- Updated dependencies [6060a63]
-- Updated dependencies [03fb936]
-- Updated dependencies [9f44016]
-- Updated dependencies [052ec12]
-- Updated dependencies [bf4db8d]
+- Updated dependencies [42ba501](https://github.com/AssisrMatheus/botzin/commit/42ba501528ea162618c052eb6665fadca3c6f38a)
+- Updated dependencies [6060a63](https://github.com/AssisrMatheus/botzin/commit/6060a63621b8d6eaa2011d0c176ea39096f8a2d6)
+- Updated dependencies [03fb936](https://github.com/AssisrMatheus/botzin/commit/03fb9361e6ad6933da16e452b1a3e187271b1416)
+- Updated dependencies [9f44016](https://github.com/AssisrMatheus/botzin/commit/9f440165dff1c353d5b0ae8b558c1adcdf553804)
+- Updated dependencies [052ec12](https://github.com/AssisrMatheus/botzin/commit/052ec121ff8290a48e7154554e3b5a1a74462704)
+- Updated dependencies [bf4db8d](https://github.com/AssisrMatheus/botzin/commit/bf4db8da4dca76ae9d8f97f45ae4c3f91aee505c)
 - Updated dependencies
   - @botzin/i18n@2026.11.27-16.52.11
   - @botzin/ui@2026.11.27-16.52.11
@@ -125,7 +125,7 @@
 ### Patch Changes
 
 - Publish main commit `96cb08a5d1b980062cae5838f507b8a0d7ab4f31`.
-- Updated dependencies [96cb08a]
+- Updated dependencies [96cb08a](https://github.com/AssisrMatheus/botzin/commit/96cb08a5d1b980062cae5838f507b8a0d7ab4f31)
 - Updated dependencies
   - @botzin/i18n@2026.11.27-16.17.52
   - @botzin/ui@2026.11.27-15.51.13
@@ -138,7 +138,7 @@
 - c759b35: Classic dialogs close with the original X button, and the Add Friend X now sits inside its panel instead of far to the right.
 - Publish main commit `c759b35227d150223b60c842cc38b487e443b388`.
 - 48b6a5c: Prepare offline play in the background and show Play solo when the download finishes. The main menu no longer shows an installation or download banner.
-- Updated dependencies [c759b35]
+- Updated dependencies [c759b35](https://github.com/AssisrMatheus/botzin/commit/c759b35227d150223b60c842cc38b487e443b388)
 - Updated dependencies
   - @botzin/design-system@2026.11.27-15.51.13
   - @botzin/ui@2026.11.27-15.51.13
@@ -154,9 +154,9 @@
 - f6a9cbf: Welcome players in English and Brazilian Portuguese with a note about the alpha, playing with friends, and the remastered graphics in Options.
 - 63b70c0: Show the original Botzin icon in the browser tab on the game and recordings pages.
 - Publish main commit `c3c1f40bcf87989611df67a1f06527b1b449a523`.
-- Updated dependencies [f6a9cbf]
+- Updated dependencies [f6a9cbf](https://github.com/AssisrMatheus/botzin/commit/f6a9cbfb1b881bef11e72a1435dcf7aa3aa5a974)
 - Updated dependencies
-- Updated dependencies [c3c1f40]
+- Updated dependencies [c3c1f40](https://github.com/AssisrMatheus/botzin/commit/c3c1f40bcf87989611df67a1f06527b1b449a523)
   - @botzin/i18n@2026.11.27-15.35.25
   - @botzin/ui@2026.11.27-15.35.25
   - @botzin/ui-behaviours@2026.11.25-0.16.1
@@ -193,7 +193,7 @@
 ### Patch Changes
 
 - 9e88353: Stamp changed packages and their consumers with the game’s UTC release date in a release PR and retain immutable game assets across browser releases.
-- Updated dependencies [9e88353]
+- Updated dependencies [9e88353](https://github.com/AssisrMatheus/botzin/commit/9e88353d240e1475f884e9bc75f27fd40ca9920c)
   - @botzin/i18n@2026.11.25-2.18.43
   - @botzin/transport@2026.11.25-2.18.43
   - @botzin/ui@2026.11.25-2.18.43
