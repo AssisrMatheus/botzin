@@ -14,7 +14,7 @@ const meta = preview.meta({
   argTypes: {
     direction: {
       control: 'inline-radio',
-      options: ['left', 'right', 'up', 'down']
+      options: ['left', 'right', 'up', 'down', 'close']
     },
     disabled: { control: 'boolean' }
   },
@@ -40,6 +40,15 @@ export const Disabled = meta.story({ args: { disabled: true } });
 
 /** Stretched to a 15-pixel extent, as the room and Avatar screens place it (gameLobbyGui.gui:160). */
 export const Small = meta.story({ args: { class: 'size-[15px]' } });
+
+/** The original's close X (`menu/buddylist/b03_n.png`, 15 pixels square). */
+export const Close = meta.story({
+  args: {
+    'aria-label': 'Close',
+    class: 'size-[15px]',
+    direction: 'close' as const
+  }
+});
 
 /** Every direction, at rest and active. */
 export const Directions = meta.story({

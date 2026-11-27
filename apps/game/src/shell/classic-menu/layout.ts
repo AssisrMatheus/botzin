@@ -41,11 +41,19 @@ export function placeMenuControls(
         : compactBot && control.name === 'GameLobbyBotName'
           ? 127
           : x;
+    // findContactsDlg.gui:113 copies the 400-wide MessageBoxOkDlg.gui title bar into a 284-wide
+    // panel. Keep the message box's five-unit right inset when the declared X falls outside.
+    const strayClose =
+      file === 'findContactsDlg.gui' &&
+      control.fields.bitmap === './menu/buddylist/b03' &&
+      parent !== undefined &&
+      localX + width > parent.width;
     placed.push({
       ...control,
       height,
       id: `${file}:${String(control.line)}`,
-      left: (parent?.left ?? 0) + localX,
+      left:
+        (parent?.left ?? 0) + (strayClose ? parent.width - width - 5 : localX),
       top: (parent?.top ?? 0) + y,
       visible: parent?.visible !== false && control.fields.visible !== '0',
       width: compactBot && control.name === 'GameLobbyBotName' ? 65 : width

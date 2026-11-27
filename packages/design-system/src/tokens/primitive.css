@@ -22,6 +22,9 @@
 @layer game.primitive {
   :where(:root, [data-game-theme], [data-game-preset]) {
     /* Steel: brushed metal. */
+    --game-primitive-color-alloy-1: #cfd5e2; /* buddylist/b03_n.png 3,3: close face */
+    --game-primitive-color-alloy-2: #b9bfd5; /* buddylist/b03_h.png 1,4: active bevel highlight */
+    --game-primitive-color-alloy-3: #a1abc7; /* buddylist/b03_h.png 6,3: pressed close face */
     --game-primitive-color-steel-1: #e7e4ea; /* b01_n.png 0,0: button bevel highlight */
     --game-primitive-color-steel-2: #dedae1; /* b01_n.png 2,1: button face */
     --game-primitive-color-steel-3: #cccccc; /* playerlistHudBorderArray.png 0,1: leaderboard frame line */

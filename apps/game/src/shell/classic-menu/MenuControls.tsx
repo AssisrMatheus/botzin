@@ -73,13 +73,15 @@ const checkTone = (profile: string | undefined): CheckboxTone =>
       ? 'login'
       : 'options';
 
-/** The step arrow an original `options/dec` or `options/inc` bitmap draws. */
+/** The art an original `options/dec`, `options/inc` or `buddylist/b03` (close X) bitmap draws. */
 const arrowOf = (image: string) =>
-  image === 'options/dec'
-    ? ('left' as const)
-    : image === 'options/inc'
-      ? ('right' as const)
-      : undefined;
+  image === 'buddylist/b03'
+    ? ('close' as const)
+    : image === 'options/dec'
+      ? ('left' as const)
+      : image === 'options/inc'
+        ? ('right' as const)
+        : undefined;
 
 /** A progress control needs a finite DOM value even when its binding has no number. */
 const progressValue = (text: string) => {

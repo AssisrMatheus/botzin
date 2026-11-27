@@ -235,6 +235,8 @@ triangle. No bitmap is loaded. An inactive check box draws the unchecked frame (
 uses frame 2 when inactive; HYPOTHESIS that Botzin keeps the stock rule) while `aria-checked` keeps the value; an
 inactive arrow keeps its rest art (no `_i` file).
 
+The dialog close variant uses a dedicated 15-unit steel bevel. Its traced X is black at rest, blue while hovered or pressed, and gray when disabled (`menu/buddylist/b03_n.png`, `_h`, `_d` and `_i`). The face colours come from `color-close-face` and `color-close-face-active`.
+
 The other screens (login, lobby, options; frames `work/t-042/run2-login.png`, `run2-lobby.png`, 1024x768) add the
 panel, button and backdrop vocabulary: brushed-steel panels with 4-unit round corners and feet, azure displays with an
 indigo rim, a cyan input bar, silver buttons with a 1-unit bevel, and headings in a dotted LCD face with a grille mark.

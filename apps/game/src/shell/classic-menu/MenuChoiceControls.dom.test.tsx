@@ -65,6 +65,17 @@ const layouts: MenuLayouts = {
       name: '',
       parent: null,
       type: 'GuiBitmapButtonCtrl'
+    },
+    {
+      fields: {
+        bitmap: './menu/buddylist/b03',
+        extent: '15 15',
+        position: '380 5'
+      },
+      line: 108,
+      name: '',
+      parent: null,
+      type: 'GuiBitmapButtonCtrl'
     }
   ]
 };
@@ -132,10 +143,10 @@ test('original check boxes become Checkbox in their profile tone, keeping value,
   }
 });
 
-test('original dec and inc bitmaps become ArrowButton with direction, pressed and inactive states, in both locales', async () => {
-  for (const [locale, decrease, increase] of [
-    ['en', 'Decrease', 'Increase'],
-    ['pt-BR', 'Diminuir', 'Aumentar']
+test('step arrows and the dialog X keep their art, accessible names and actions in both locales', async () => {
+  for (const [locale, decrease, increase, closeLabel] of [
+    ['en', 'Decrease', 'Increase', 'Close'],
+    ['pt-BR', 'Diminuir', 'Aumentar', 'Fechar']
   ] as const) {
     void setLocale(locale, { reload: false });
     const activated: string[] = [];
@@ -160,7 +171,11 @@ test('original dec and inc bitmaps become ArrowButton with direction, pressed an
       expect(inc.querySelector('polygon')).not.toBeNull();
       await setupUser().click(dec);
       await setupUser().click(inc);
-      expect(activated).toEqual(['test.gui:169']);
+      const close = view.getByRole('button', { name: closeLabel });
+      expect(close.textContent).toBe('');
+      expect(close).toHaveAttribute('data-direction', 'close');
+      await setupUser().click(close);
+      expect(activated).toEqual(['test.gui:169', 'test.gui:108']);
     } finally {
       view.unmount();
     }

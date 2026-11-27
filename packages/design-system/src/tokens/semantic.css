@@ -113,6 +113,10 @@
     --game-color-control-corner-active: var(--game-primitive-color-black);
     --game-color-control-arrow-active: var(--game-primitive-color-black);
 
+    --game-color-close-face: var(--game-primitive-color-alloy-1);
+    --game-color-close-face-active: var(--game-primitive-color-alloy-3);
+    --game-color-close-light-active: var(--game-primitive-color-alloy-2);
+
     /* Foreground: text and glyphs */
     --game-color-fg-default: var(--game-primitive-color-black);
     --game-color-fg-inverse: var(--game-primitive-color-white);

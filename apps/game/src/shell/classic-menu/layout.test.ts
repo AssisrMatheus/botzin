@@ -69,3 +69,33 @@ test('both localized bot selectors clear the painted Avatar heading and leave th
     expect(label.left + label.width).toBeLessThanOrEqual(right.left);
   }
 });
+
+test('the Add Friend close X sits inside its panel, not at the original 380 5 past the 284-wide art', () => {
+  const file = 'findContactsDlg.gui';
+  const placed = placeMenuControls(
+    {
+      [file]: [
+        {
+          fields: { extent: '284 297', position: '258 151' },
+          line: 22,
+          name: '',
+          parent: null,
+          type: 'GuiChunkedBitmapCtrl'
+        },
+        {
+          fields: {
+            bitmap: './menu/buddylist/b03',
+            extent: '15 15',
+            position: '380 5'
+          },
+          line: 113,
+          name: '',
+          parent: 0,
+          type: 'GuiBitmapButtonCtrl'
+        }
+      ]
+    },
+    file
+  );
+  expect(placed[1]).toMatchObject({ left: 258 + 264, top: 156 });
+});

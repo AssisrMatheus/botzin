@@ -80,6 +80,9 @@
   --color-game-trough-shadow-1: var(--game-color-trough-shadow-1);
   --color-game-trough-shadow-2: var(--game-color-trough-shadow-2);
   --color-game-trough-shadow-3: var(--game-color-trough-shadow-3);
+  --color-game-close-light-active: var(--game-color-close-light-active);
+  --color-game-close-face: var(--game-color-close-face);
+  --color-game-close-face-active: var(--game-color-close-face-active);
   --color-game-control-face: var(--game-color-control-face);
   --color-game-control-ring: var(--game-color-control-ring);
   --color-game-control-edge: var(--game-color-control-edge);

@@ -163,4 +163,22 @@ describe('ArrowButton', () => {
       )
     ).toEqual(['disabled', 'left', 'pressed', 'right']);
   });
+
+  test('close draws the original 15 pixel X frame with no bitmap', () => {
+    renderGame(() => <ArrowButton aria-label="Close" direction="close" />);
+    const art = screen
+      .getByRole('button', { name: 'Close' })
+      .querySelector('svg');
+    expect(art?.getAttribute('viewBox')).toBe('0 0 15 15');
+    expect(art?.querySelector('rect')?.getAttribute('fill')).toBe(
+      'var(--game-color-close-face)'
+    );
+    expect(art?.querySelector('polygon')).toBeNull();
+    const mark = art?.querySelector('path:last-child');
+    expect(mark).toHaveClass(
+      'fill-(--game-color-control-mark)',
+      'group-[:enabled:is(:hover,:active)]/close:fill-(--game-color-fg-interactive-hover)',
+      'group-disabled/close:fill-(--game-color-fg-interactive-inactive)'
+    );
+  });
 });

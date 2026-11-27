@@ -10,6 +10,8 @@ Classic uses the match HUD's component architecture. Shared controls and surface
 
 A fixed button caption uses its original font size while it fits. Longer captions scale uniformly inside the available text area after padding and icons, including after a locale or viewport change.
 
+Classic dialog title bars show the 15 × 15 X from `menu/buddylist/b03`. Its accessible name uses the active language. In `findContactsDlg.gui`, the 284-unit Add Friend panel inherits the 400-unit message box’s x=380 placement. The port corrects that overflow by keeping the X five units inside the panel’s right edge, at local x=264 and y=5. The bottom Close action keeps its localized caption.
+
 The English and Brazilian Portuguese lobby backgrounds have different blue fields beside the painted AVATAR heading. The selector fits the active background, and a sandbox badge reserves space beside the room title. The HT, ST, IQ and DX numbers on guns have independent origins. In the room they start at x 79, 103, 127 and 151. In Avatar they start at x 75, 95, 118 and 137. The shop puts those same four readings in a right-aligned column ending at x 147, at y 10, 31, 53 and 74. These coordinates are relative to the item button. Inventory names and categories use Ozone, and their stat values use 04B_03, following `dynamicObjectsGui.gui` and the corresponding `customProfiles.cs` declarations.
 
 Avatar exposes all ten playable bots without a purchase. Clicking a bot row or either preview arrow changes the selection. Avatar and lobby previews loop the original idle clip on a black background. Dragging turns the camera around the bot; switching bots restores the front view.
