@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.11.27-15.22.57
+
+### Patch Changes
+
+- f76b632: Move Classic lobby global chat into the channel lobby's existing bottom blue transcript, input, and Send button instead of a floating overlay, automatically prefetch retained global chat history on login, and keep login, menu navigation, offline solo play, and replays unblocked when chat or the directory is unreachable.
+- Publish main commit `3aab7fb9fb354c7ffef50eb23d75a31562b4d95b`.
+
 ## 2026.11.27-15.14.58
 
 ### Minor Changes
