@@ -39,6 +39,7 @@ import { m } from '../../../__generated__/paraglide/messages.js';
 import {
   readPendingExit,
   requestPendingExit,
+  type RoomListing,
   type RoomSnapshot
 } from '../../classic-network/client.ts';
 import {
@@ -98,6 +99,7 @@ export function MenuContainer(props: {
   const saveProfile = bindLocalAvatar(controller);
   const [state, setState] = createSignal(controller.snapshot());
   const [fields, setFields] = createSignal<Record<string, string>>({});
+  const [passwordRoom, setPasswordRoom] = createSignal<RoomListing>();
   const [locked, setLocked] = createSignal(false);
   const [sandbox, setSandbox] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -361,15 +363,14 @@ export function MenuContainer(props: {
     }
   };
   /** Admits the guest before switching to the original lobby screen. */
-  const join = async (id = session.selected()) => {
-    if (!id || !apply(MenuAction.PrepareRoomKit)) return;
-    const listing = session.rooms().find((entry) => entry.id === id);
+  const join = async (listing: RoomListing, password: string) => {
+    if (!apply(MenuAction.PrepareRoomKit)) return;
     const room = await session.join(
-      id,
-      fields().txtgamepass ?? '',
+      listing.id,
+      password,
       nick(),
       profile(2),
-      listing?.mode
+      listing.mode
     );
     apply(MenuAction.JoinGame);
     const seat = room.players[room.slot];
@@ -378,12 +379,29 @@ export function MenuContainer(props: {
     setDialog('');
   };
   /** Uses the clicked room directly so a staged selection cannot open the previous room. */
-  const openRoom = async (id = session.selected()) => {
-    const listing = session.rooms().find((room) => room.id === id);
-    if (listing?.locked) {
+  const openRoom = async (listing?: RoomListing) => {
+    if (!listing) throw new Error('Room unavailable');
+    if (listing.locked) {
+      setPasswordRoom(listing);
       setField('txtgamepass', '');
       setDialog('password');
-    } else await join(id);
+    } else await join(listing, '');
+  };
+  /** Submits the password for the listing that opened the prompt. */
+  const submitPassword = async () => {
+    const listing = passwordRoom();
+    if (listing) await join(listing, fields().txtgamepass ?? '');
+  };
+  // spec: docs/specs/ui/classic-menu.md#lobby-invites
+  /** Copies the public invite during the button's clipboard activation. */
+  const shareLobby = async (room: RoomSnapshot) => {
+    const url = navigation.shareLobby(room.id, room.settings.channel);
+    try {
+      await navigator.clipboard.writeText(url);
+      if (alive) setMessage(m.menu_share_copied());
+    } catch {
+      if (alive) setMessage(m.menu_share_manual({ url }));
+    }
   };
   let sendingGlobalChat = false;
   const [chatFailed, setChatFailed] = createSignal(false);
@@ -447,7 +465,9 @@ export function MenuContainer(props: {
       return;
     }
     if (command === 'ServerListMenuGui.join();') {
-      await openRoom();
+      await openRoom(
+        session.rooms().find((entry) => entry.id === session.selected())
+      );
       return;
     }
     if (command === 'ServerListMenuGui.queryServers();') {
@@ -594,7 +614,19 @@ export function MenuContainer(props: {
   onSettled(() => {
     if (!stage) return undefined;
     void request(async () => {
+      const invite = navigation.invite;
+      if (invite) navigation.home();
+      if (invite && !session.hasSeat()) {
+        if (invite.channel === undefined || !/^[a-f0-9]{32}$/u.test(invite.id))
+          throw new Error('Room unavailable');
+        if (!apply(MenuAction.OpenServerList, invite.channel)) return;
+        const listing = await session.invitedRoom(invite.channel, invite.id);
+        if (alive) await openRoom(listing);
+        return;
+      }
       await session.restore((room) => {
+        if (invite && invite.id !== room.id)
+          setMessage(m.menu_error_leave_room_first());
         restoring = room.phase === 'playing';
         apply(MenuAction.OpenServerList, room.settings.channel);
         session.channel(room.settings.channel);
@@ -731,7 +763,11 @@ export function MenuContainer(props: {
             onSelect={session.setSelected}
             onJoin={(id) => {
               session.setSelected(id);
-              void request(() => untrack(() => openRoom(id)));
+              void request(() =>
+                untrack(() =>
+                  openRoom(session.rooms().find((entry) => entry.id === id))
+                )
+              );
             }}
           />
         );
@@ -853,7 +889,7 @@ export function MenuContainer(props: {
     const action = deferred;
     deferred = undefined;
     setMessage('');
-    setDialog('');
+    if (dialog() !== 'password') setDialog('');
     if (accepted) action?.();
   };
   const screenFile = createMemo(() => screens.at(state().screen) ?? '');
@@ -911,6 +947,21 @@ export function MenuContainer(props: {
             <Show when={!match()}>{renderFile(screenFile())}</Show>
             <Show when={!match() && state().screen === MenuScreen.GameLobby}>
               <RoomModeFlag mode={session.room()?.mode} />
+              <Show when={!state().overlay && !dialog() && session.room()}>
+                {(room) => (
+                  <Button
+                    class="absolute top-470 right-20"
+                    data-share-lobby=""
+                    disabled={busy()}
+                    onClick={() => {
+                      void request(() => shareLobby(room()));
+                    }}
+                    size="sm"
+                  >
+                    {m.menu_share()}
+                  </Button>
+                )}
+              </Show>
             </Show>
             {/* spec: docs/specs/release/offline.md#readiness */}
             <Show
@@ -976,7 +1027,7 @@ export function MenuContainer(props: {
                 primary={m.menu_play()}
                 secondary={m.menu_cancel()}
                 onAccept={() => {
-                  void request(join);
+                  void request(submitPassword);
                 }}
                 onCancel={() => setDialog('')}
               >
@@ -992,7 +1043,7 @@ export function MenuContainer(props: {
                     value={fields().txtgamepass ?? ''}
                     onValueChange={(next) => setField('txtgamepass', next)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') void request(join);
+                      if (e.key === 'Enter') void request(submitPassword);
                     }}
                   />
                 </label>
@@ -1011,7 +1062,7 @@ export function MenuContainer(props: {
                   closeNotice(false);
                 }}
               >
-                <p>{message()}</p>
+                <p class="wrap-anywhere select-text">{message()}</p>
               </MenuNotice>
             </Show>
           </div>

@@ -700,17 +700,105 @@ async function sandboxOperators(host: Browser, guest: Browser) {
   verify(true, 'The sandbox bot and confirmed ticks survived a guest reload');
 }
 
+// spec: docs/specs/ui/classic-menu.md#lobby-invites
+/** Checks a copied lobby URL from a browser profile that has never opened the game. */
+async function shareLink(root: string, locked: boolean) {
+  const host = createBrowser({ realDisplay: true });
+  const visitor = createBrowser({ realDisplay: true });
+  const pages = [host, visitor];
+  const roomName = 'Share ' + crypto.randomUUID().slice(0, 8);
+  try {
+    await host.run(['open', new URL('en/', root).href]);
+    await host.run(['set', 'viewport', '800', '600']);
+    await until(host, "!!document.querySelector('.classic-menu-frame')");
+    await click(host, 'NOVICE');
+    await click(host, 'Create');
+    await host.run([
+      'find',
+      'role',
+      'textbox',
+      'fill',
+      roomName,
+      '--name',
+      'Name',
+      '--exact'
+    ]);
+    if (locked) {
+      await host.run(['click', 'button[data-menu-art="common/popup/b03"]']);
+      await host.run(['fill', 'input[type=password]', 'invite-test']);
+    }
+    await host.run(['click', '.classic-dialog button[aria-label="Create"]']);
+    await until(host, '!!document.querySelector("[data-share-lobby]")');
+    await host.evaluate(
+      `Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { async writeText(text) { window.__shared = text; } }
+      }); true`
+    );
+    await host.run(['click', '[data-share-lobby]']);
+    await until(host, "String(window.__shared).startsWith('http')");
+    const link = await host.evaluate<string>('window.__shared');
+    if (!link) throw new Error('Missing lobby invite');
+    verify(
+      new URL(link).origin === new URL(root).origin,
+      'Share copied an absolute link to this app'
+    );
+    verify(!link.includes('invite-test'), 'Invite omitted the room password');
+    await visitor.run(['open', link]);
+    await visitor.run(['set', 'viewport', '800', '600']);
+    if (locked) {
+      await until(visitor, "!!document.querySelector('input[type=password]')");
+      verify(true, 'Locked invite requested its password');
+      await visitor.run(['fill', 'input[type=password]', 'invite-test']);
+      await visitor.run(['press', 'Enter']);
+    }
+    await until(
+      visitor,
+      "[...document.querySelectorAll('button')].some(b=>/^(Ready|Pronto)$/.test(b.getAttribute('aria-label') ?? '') && !b.disabled)"
+    );
+    await Promise.all(
+      pages.map((page) =>
+        until(
+          page,
+          "document.querySelectorAll('.classic-room-name').length===2"
+        )
+      )
+    );
+    verify(
+      true,
+      locked
+        ? 'A fresh guest joined the shared room with its password'
+        : 'A fresh guest joined the shared room directly'
+    );
+  } catch (error) {
+    for (const page of pages)
+      console.error(
+        await page.evaluate<string>(
+          'document.body?.innerText.slice(-1800) ?? location.href'
+        )
+      );
+    throw error;
+  } finally {
+    await Promise.allSettled(pages.map((page) => page.run(['close'])));
+  }
+}
+
 if (import.meta.main) {
   await enterHarness('classic-menu', 600);
   const output = resolve(process.argv[3] ?? '../../work/classic-menu-cycle');
   await mkdir(output, { recursive: true });
   try {
-    await cycle(
-      process.argv[2] ?? 'http://127.0.0.1:4321/',
-      output,
-      process.argv.includes('--sandbox'),
-      process.argv.includes('--relay')
-    );
+    if (process.argv.includes('--share')) {
+      const root = process.argv[2] ?? 'http://127.0.0.1:4321/';
+      await shareLink(root, false);
+      await shareLink(root, true);
+    } else
+      await cycle(
+        process.argv[2] ?? 'http://127.0.0.1:4321/',
+        output,
+        process.argv.includes('--sandbox'),
+        process.argv.includes('--relay')
+      );
     console.log('PASS classic-menu');
   } catch (error) {
     console.error(

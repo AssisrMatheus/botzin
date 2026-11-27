@@ -130,9 +130,14 @@ const navigation: MenuNavigation = {
   /** No-op home transition for DOM tests. */
   home: () => undefined,
   href: 'https://botzin.test/en/',
+  invite: null,
   /** Unused in menu-only tests. */
   play: () => {
     throw new Error('Unexpected match launch');
+  },
+  /** Unused in chat tests. */
+  shareLobby: () => {
+    throw new Error('Unexpected invite');
   }
 };
 

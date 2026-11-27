@@ -35,6 +35,10 @@ The Credits control opens the original localized list from `base/client/dynamicT
 - **Pointer and keys.** The row under the pointer is drawn in `GuiDefaultProfile`'s `fontColorHL` (32 100 100). A clicked row is selected, filled with `fillColorHL` (220 220 220) across the widest row plus 8. With the list focused, the arrow keys move the selection, as `GuiTextListCtrl` does. The original binds no Escape on this screen. Back is the screen's own button (`Canvas.setContent(mainMenuGui)`), and it can be reached with Tab and activated with Enter.
 - **Accessibility.** The list is a labelled listbox. Blank rows still take a click but are hidden from screen readers.
 
+## Lobby invites
+
+Any seated player can use **Share** in the pre-match lobby. The clipboard link opens the room's directory listing on the same client, simulation and channel. A fresh browser creates its usual guest profile and joins an open room directly. A locked room asks for its password. The link contains only public listing information. If clipboard access fails, the player can select and copy the displayed link. A browser already holding a seat resumes it and explains when the invite targets another room.
+
 ## Match return
 
 A match entered through the menu supplies its HUD bus to its menu owner. Escape opens the original in-game dialog on key release. A restored match shows the reconnect notice and accepts Escape while waiting for its first simulation frame. A confirmed Exit Level saves the request on the device. A recovering seat waits for its peers’ input history before publishing its final tick and showing results. The directory acknowledges the departure, and the remaining players continue while both teams have surviving bots. The results rows come from the match HUD and use the tab stops from `base/server/game.cs:1427–1436`. The original ten-second end delay returns the participants without another click. Direct match URLs continue to open the match shell independently.

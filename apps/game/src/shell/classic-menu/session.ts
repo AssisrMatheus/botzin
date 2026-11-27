@@ -158,13 +158,17 @@ export function menuSession(
     }
     return next;
   };
+  /** Invalidates list reads when changing channels. */
+  const selectChannel = (value: null | number) => {
+    epoch++;
+    channel = value;
+    setRooms([]);
+    setSelected(null);
+  };
   return {
     /** Selects a channel and fetches its room advertisements. */
     channel(value: null | number) {
-      epoch++;
-      channel = value;
-      setRooms([]);
-      setSelected(null);
+      selectChannel(value);
       void refresh();
       if (value !== null) void refreshGlobalChat();
     },
@@ -186,6 +190,13 @@ export function menuSession(
       ++globalRevision;
       if (!lifetime.signal.aborted) setGlobalChat(lines);
       return lines;
+    },
+    hasSeat: client.hasSeat,
+    // spec: docs/specs/ui/classic-menu.md#lobby-invites
+    /** Looks up the invite independently of background polling and propagates directory errors. */
+    async invitedRoom(value: number, id: string) {
+      selectChannel(value);
+      return (await client.list(value)).find((entry) => entry.id === id);
     },
     /** Joins the highlighted room. */
     join: (

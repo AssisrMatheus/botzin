@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-27_
 
+T-501 adds shareable Classic lobby links for first-time guests. [Lobby sharing](handoff/2026-11-27-lobby-sharing.md).
+
 T-500 adds original music, button sounds and volume previews to the Classic menu. [Menu audio](handoff/2026-11-27-menu-audio.md).
 
 T-499 delivered Classic matches for up to ten players. Eight browsers passed room and match takeover, offline recovery and departure while reloading. [Classic teams](handoff/2026-11-24-classic-teams.md).
@@ -41,7 +43,7 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 | ------- | ----- |
 | Open    | 92    |
 | Blocked | 0     |
-| Done    | 353   |
+| Done    | 356   |
 
 ## Queued
 

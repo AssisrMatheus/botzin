@@ -1,4 +1,6 @@
 // spec: docs/specs/ui/classic-menu.md#match-return
+import { RoomLevel } from '@botzin/classic-menu/classic-menu-wasm';
+
 import { readPageParams } from './_page-params.ts';
 
 /** Returns the landing page remembered by a menu-launched history entry. */
@@ -18,12 +20,22 @@ export const menuNavigation = (page: Window) => {
     candidate.origin === page.location.origin
       ? candidate
       : new URL(page.location.href);
+  const id = landing.searchParams.get('lobby');
+  const channel = Object.values(RoomLevel).find(
+    (level) => String(level) === landing.searchParams.get('channel')
+  );
+  if (id !== null) {
+    landing.searchParams.delete('lobby');
+    landing.searchParams.delete('channel');
+  }
   return {
     /** Restores the channel page, dropping the just-finished match credentials. */
     home() {
       page.history.replaceState(null, '', landing.href);
     },
     href: landing.href,
+    /** The public directory listing requested on entry. */
+    invite: id === null ? null : { channel, id },
     /** Makes the fragment available to the usual match boot and returns its validated page inputs. */
     play(href: string) {
       const target = new URL(href);
@@ -44,6 +56,16 @@ export const menuNavigation = (page: Window) => {
         target.href
       );
       return readPageParams(target);
+    },
+    // spec: docs/specs/ui/classic-menu.md#lobby-invites
+    /** Builds an invite on this locale and release, omitting private match and browser settings. */
+    shareLobby(roomId: string, roomChannel: number) {
+      const url = new URL(landing.pathname, landing.origin);
+      const sim = landing.searchParams.get('sim');
+      if (sim) url.searchParams.set('sim', sim);
+      url.searchParams.set('lobby', roomId);
+      url.searchParams.set('channel', String(roomChannel));
+      return url.href;
     }
   };
 };
