@@ -63,8 +63,6 @@ export const offlineClient = () => {
       /** Reloads the page. */
       reload: () => undefined,
       siteRoot: SITE_ROOT,
-      /** Whether the page runs as the installed app. */
-      standalone: () => false,
       window: {
         /** Ignores every listener. */
         addEventListener: () => undefined
@@ -90,10 +88,6 @@ export const offlineClient = () => {
     },
     serviceWorker: navigator.serviceWorker,
     siteRoot: SITE_ROOT,
-    /** Whether the page runs as the installed app. */
-    standalone: () =>
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.matchMedia('(display-mode: fullscreen)').matches,
     storage: navigator.storage,
     window
   });

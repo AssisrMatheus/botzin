@@ -20,8 +20,6 @@ const launchSolo = async () => {
 };
 try {
   await page.run(['open', url]);
-  await page.run(['wait', '[data-offline-action=download]']);
-  await page.run(['click', '[data-offline-action=download]']);
   await page.run([
     'wait',
     ready + ', [data-offline-action=retry]',
@@ -30,6 +28,12 @@ try {
   ]);
   if (!(await page.evaluate<boolean>(`!!document.querySelector('${ready}')`)))
     throw new Error('The download did not finish.');
+  if (
+    await page.evaluate<boolean>(
+      "!!document.querySelector('.classic-offline, [data-offline-action=install]')"
+    )
+  )
+    throw new Error('Offline preparation rendered a banner or install button.');
   await page.run(['tab', 'new', '--label', 'takeover', url]);
   await page.run(['wait', ready]);
   await page.run(['tab', 't1']);

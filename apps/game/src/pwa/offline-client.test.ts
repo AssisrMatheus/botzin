@@ -25,6 +25,7 @@ const FILES = {
 /** A page with a fake worker container, events and storage, over a site that serves `offline.json`. */
 const page = async (
   options: {
+    online?: boolean;
     quota?: number;
     /** What the worker does before it is ready (a first visit fills the shell then). */
     ready?: (io: OfflineIo, manifest: OfflineManifest) => Promise<unknown>;
@@ -78,7 +79,7 @@ const page = async (
     enabled: true,
     io,
     /** The fake's `online`. */
-    online: () => true,
+    online: () => options.online ?? true,
     /** The fake's `reload`. */
     reload: () => {
       reloaded += 1;
@@ -104,14 +105,9 @@ const page = async (
       startMessages: () => undefined
     },
     siteRoot: '/',
-    /** The fake's `standalone`. */
-    standalone: () => false,
     storage: {
       /** The fake's `estimate`. */
-      estimate: () =>
-        Promise.resolve({ quota: options.quota ?? 1e9, usage: 0 }),
-      /** The fake's `persist`. */
-      persist: () => Promise.resolve(true)
+      estimate: () => Promise.resolve({ quota: options.quota ?? 1e9, usage: 0 })
     },
     window: {
       addEventListener: ((type: string, listener: (event: Event) => void) => {
@@ -139,9 +135,7 @@ describe('createOfflineClient', () => {
       ...({} as OfflinePlatform),
       enabled: false,
       /** The fake's `online`. */
-      online: () => true,
-      /** The fake's `standalone`. */
-      standalone: () => false
+      online: () => true
     });
     await dev.start();
     expect(dev.state().phase).toBe('unsupported');
@@ -155,7 +149,7 @@ describe('createOfflineClient', () => {
     await client.start();
     expect(registered).toEqual([{ scope: '/', url: '/sw.js' }]);
     expect(client.state()).toMatchObject({
-      phase: 'shell',
+      phase: 'ready',
       release: {
         id: manifest.id,
         maps: ['world_1'],
@@ -172,7 +166,7 @@ describe('createOfflineClient', () => {
       ready: (io, manifest) => fillRelease(io, manifest, 'shell')
     });
     await client.start();
-    expect(client.state().phase).toBe('shell');
+    expect(client.state().phase).toBe('ready');
   });
 
   test('a site without the worker is unavailable', async () => {
@@ -185,13 +179,13 @@ describe('createOfflineClient', () => {
   });
 
   test('downloads the release with progress, then is ready', async () => {
-    const { client } = await page();
-    await client.start();
+    const { client, io, manifest } = await page();
+    await fillRelease(io, manifest, 'shell');
     const seen: number[] = [];
     client.subscribe((state) => {
       if (state.progress) seen.push(state.progress.doneBytes);
     });
-    await client.download();
+    await client.start();
     expect(client.state().phase).toBe('ready');
     expect(seen.at(-1)).toBe(13);
   });
@@ -199,33 +193,27 @@ describe('createOfflineClient', () => {
   test('refuses a download the storage quota cannot hold', async () => {
     const { client } = await page({ quota: 1000 });
     await client.start();
-    await client.download();
     expect(client.state().phase).toBe('failed');
     expect(client.state().error).toContain('needs 13');
   });
 
-  test('keeps the install prompt, shows it once, and downloads when the app is installed', async () => {
-    const { client, emit } = await page();
+  test('reconnecting completes a cached shell without a menu action', async () => {
+    const { client, emit, io, manifest } = await page({ online: false });
+    await fillRelease(io, manifest, 'shell');
     await client.start();
-    let prompted = 0;
-    const prompt = Object.assign(new Event('beforeinstallprompt'), {
-      /** The fake's `prompt`. */
-      prompt: () => {
-        prompted += 1;
-        return Promise.resolve();
-      }
+    expect(client.state().phase).toBe('shell');
+    const ready = Promise.withResolvers<boolean>();
+    client.subscribe((state) => {
+      if (state.phase === 'ready') ready.resolve(true);
     });
-    emit('beforeinstallprompt', prompt);
-    expect(client.state().installable).toBe(true);
-    await client.install();
-    await client.install();
-    expect(prompted).toBe(1);
-    emit('appinstalled', new Event('appinstalled'));
-    expect(client.state()).toMatchObject({
-      installable: false,
-      installed: true
-    });
-    await client.download();
+    emit('online', new Event('online'));
+    await ready.promise;
+  });
+
+  test('a fully cached release skips the download even when space is tight', async () => {
+    const { client, io, manifest } = await page({ quota: 1 });
+    await fillRelease(io, manifest, 'full');
+    await client.start();
     expect(client.state().phase).toBe('ready');
   });
 

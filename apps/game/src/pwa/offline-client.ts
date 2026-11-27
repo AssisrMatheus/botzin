@@ -1,6 +1,4 @@
-// The page side of offline play: registers the site's offline worker, keeps the browser's install prompt, reads what
-// the release's cache holds, downloads the whole release on request (one tab at a time, checked against the storage
-// quota), and applies a waiting update when the player asks. Its state is plain data the menu's container shows.
+// Registers the release worker and fills the offline cache in the background.
 
 import type {
   FillProgress,
@@ -53,10 +51,6 @@ export type OfflineRelease = {
 export type OfflineState = {
   /** Why the last download failed. */
   readonly error?: string;
-  /** The browser offered to install the app (a kept `beforeinstallprompt`). */
-  readonly installable: boolean;
-  /** The page runs as the installed app. */
-  readonly installed: boolean;
   readonly online: boolean;
   readonly phase: OfflinePhase;
   readonly progress?: FillProgress;
@@ -83,16 +77,9 @@ export type OfflinePlatform = {
   >;
   /** The URL path the site's root is served at (`/`): where `sw.js` and `offline.json` are. */
   readonly siteRoot: string;
-  readonly standalone: () => boolean;
-  readonly storage?: Pick<StorageManager, 'estimate' | 'persist'>;
-  /** The page's own events (`window`): install prompt, install, online and offline. */
+  readonly storage?: Pick<StorageManager, 'estimate'>;
+  /** The page's own events (`window`): online and offline. */
   readonly window: Pick<Window, 'addEventListener'>;
-};
-
-/** The browser's install prompt event (`beforeinstallprompt`, not in the DOM library). */
-type InstallPrompt = Event & {
-  readonly prompt: () => Promise<unknown>;
-  readonly userChoice?: Promise<{ readonly outcome: string }>;
 };
 
 /** The part of a service worker registration the client uses. */
@@ -116,17 +103,15 @@ const LOCK = 'botzin-offline-download';
 // spec: docs/specs/release/offline.md#the-page
 export const createOfflineClient = (platform: OfflinePlatform) => {
   let state: OfflineState = {
-    installable: false,
-    installed: platform.standalone(),
     online: platform.online(),
     phase: platform.enabled ? 'preparing' : 'unsupported',
     updateReady: false
   };
   const listeners = new Set<(next: OfflineState) => void>();
-  let prompt: InstallPrompt | undefined;
   let registration: Registration | undefined;
   let manifest: OfflineManifest | undefined;
   let started = false;
+  let workerReady = false;
   let downloading: Promise<void> | undefined;
 
   /** Replaces the state and tells every listener. */
@@ -174,19 +159,9 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
   const start = async () => {
     if (started || !platform.enabled) return;
     started = true;
-    platform.window.addEventListener('beforeinstallprompt', (event) => {
-      event.preventDefault();
-      prompt = event as InstallPrompt;
-      set({ installable: true });
-    });
-    platform.window.addEventListener('appinstalled', () => {
-      prompt = undefined;
-      set({ installable: false, installed: true });
-      // An installed app is for playing offline: fetch the rest of the release now.
-      void download();
-    });
     platform.window.addEventListener('online', () => {
       set({ online: true });
+      if (workerReady && state.phase !== 'ready') void download();
     });
     platform.window.addEventListener('offline', () => {
       set({ online: false });
@@ -232,7 +207,9 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
       await refresh();
       // On a first visit the worker is still filling the shell: read the cache again once a worker is active.
       await container.ready;
+      workerReady = true;
       await refresh();
+      if (state.online && state.phase !== 'ready') await download();
     } catch (error) {
       set({ error: String(error), phase: 'unavailable' });
     }
@@ -256,12 +233,15 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
     /** The download itself, run under the lock. */
     const run = async () => {
       const status = await releaseStatus(platform.io, current);
+      if (status.full) {
+        set({ phase: 'ready' });
+        return;
+      }
       const shortage = await checkQuota(status.totalBytes - status.cachedBytes);
       if (shortage !== undefined) {
         set({ error: shortage, phase: 'failed' });
         return;
       }
-      await platform.storage?.persist().catch(() => false);
       set({ error: undefined, phase: 'downloading' });
       const result = await fillRelease(platform.io, current, 'full', {
         /** Publishes the download's progress. */
@@ -290,15 +270,6 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
     return downloading;
   };
 
-  /** Shows the browser's install prompt, when it offered one. */
-  const install = async () => {
-    const current = prompt;
-    if (current === undefined) return;
-    prompt = undefined;
-    set({ installable: false });
-    await current.prompt();
-  };
-
   /** Lets the waiting release's worker take over; the page reloads into it when it does. */
   const applyUpdate = () => {
     registration?.waiting?.postMessage({ type: OFFLINE_MESSAGE.activate });
@@ -307,7 +278,6 @@ export const createOfflineClient = (platform: OfflinePlatform) => {
   return {
     applyUpdate,
     download,
-    install,
     /** The release's manifest once read. */
     manifest: () => manifest,
     refresh,

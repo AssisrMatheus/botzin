@@ -1,6 +1,6 @@
 # Offline play and installing
 
-> **Status:** Built (the worker, the caches, the page client, the menu strip, the build integration and
+> **Status:** Built (the worker, the caches, the page client, the solo controls, the build integration and
 > `tooling/pwa-stage`). Decision: owner, 2026-11-24 (INV-ORIGINALS-006: the playable game may be downloaded for offline
 > play). Rules: INV-RELEASE-002, INV-RELEASE-003 ([`invariants/release.md`](../../invariants/release.md)).
 
@@ -10,13 +10,13 @@ cached and when, how the cache stays one consistent release, and what the player
 
 ## The pieces
 
-| Piece                               | Where                                                             | Written by                       |
-| ----------------------------------- | ----------------------------------------------------------------- | -------------------------------- |
-| Offline worker body                 | `<client base>/<client>/pwa-sw.js`                                | the client's release build       |
-| Web app manifest and icons          | `<client base>/<client>/manifest.webmanifest`, `…/icons/*.png`    | the client's release build       |
-| Root worker                         | `<site root>sw.js`                                                | `tooling/pwa-stage`, after stage |
-| Offline manifest                    | `<site root>offline.json`                                         | `tooling/pwa-stage`, after stage |
-| Page client and the main-menu strip | `apps/game/src/pwa/`, `apps/game/src/shell/classic-menu/Offline*` | —                                |
+| Piece                         | Where                                                             | Written by                       |
+| ----------------------------- | ----------------------------------------------------------------- | -------------------------------- |
+| Offline worker body           | `<client base>/<client>/pwa-sw.js`                                | the client's release build       |
+| Web app manifest and icons    | `<client base>/<client>/manifest.webmanifest`, `…/icons/*.png`    | the client's release build       |
+| Root worker                   | `<site root>sw.js`                                                | `tooling/pwa-stage`, after stage |
+| Offline manifest              | `<site root>offline.json`                                         | `tooling/pwa-stage`, after stage |
+| Page client and solo controls | `apps/game/src/pwa/`, `apps/game/src/shell/classic-menu/Offline*` | —                                |
 
 A development build (`dev` versions) has none of them and never registers a worker: `dev` files change under the page,
 and only published versions never change (INV-RELEASE-003).
@@ -121,29 +121,17 @@ Serving a navigation from the cache keeps a page and every file it loads in one 
 
 ## The page
 
-`createOfflineClient` (`offline-client.ts`, one per page through `browser.ts`) registers `<site root>sw.js`, keeps the
-browser's install prompt, reads the release's manifest from the worker, and reads what the cache holds. It downloads the
-whole release on request, after checking that the storage quota leaves room and asking for persistent storage, under a
-Web Lock so two tabs never fill one cache. An installed app (`appinstalled`) starts the download by itself.
+`createOfflineClient` (`offline-client.ts`, one per page through `browser.ts`) registers `<site root>sw.js` and reads the release manifest.
+Once the shell is cached and the page is online, it fills the rest of the release in the background. The download checks
+the storage quota and holds a Web Lock so two tabs never fill one cache at the same time. A return to the network
+resumes an incomplete download. Background preparation uses ordinary browser storage so loading the menu does not request a persistent-storage permission. Evicted files are fetched again on the next online visit. The browser handles app installation.
 `PUBLIC_BOTZIN_SITE_ROOT` (default `/`) is the site root.
 
 ## Readiness
 
-| Phase         | Meaning                                                                    | Strip shows                        |
-| ------------- | -------------------------------------------------------------------------- | ---------------------------------- |
-| `unsupported` | A development build, or a browser without service workers or Cache Storage | nothing                            |
-| `unavailable` | The site serves no worker, or it could not be registered                   | nothing                            |
-| `preparing`   | The worker is installing the shell                                         | "Preparing offline play…"          |
-| `shell`       | The menu opens offline; the content is not downloaded                      | Download (size)                    |
-| `downloading` | The download runs                                                          | A progress bar in megabytes        |
-| `ready`       | Every file is cached and marked                                            | Play solo; "No connection" offline |
-| `failed`      | The download failed (quota, network, the release changed)                  | The reason, Try again              |
-
-A part counts as complete only when its marker is there and every one of its files is still in the cache, since a
-browser may evict entries. Install (when the browser offers it) and Update (when a newer release waits) come first.
-The strip (`OfflinePanel` in `@botzin/ui/menu`, fed by `OfflineContainer.tsx` through the pure `offline-view.ts`) sits
-on the main menu, above the channel cards, only while offline play can run, so a development page and the parity
-captures look as before.
+The menu shows no installation banner, preparation message or progress bar. A part counts as complete only when its
+marker and every file are still in the cache. Once the release is complete, Play solo appears if a map is available.
+A failed download can be retried online. A waiting worker offers Update so the player controls when the page reloads.
 
 ## Solo offline
 
@@ -168,7 +156,7 @@ cache too; today only the current release is cached.
 
 - `apps/game/src/pwa/` the offline manifest, the caches, the worker and its routes, the page client, the solo URL and
   the build integration with its icons
-- `apps/game/src/shell/classic-menu/OfflineContainer.tsx` the main menu's offline strip and its view
-- `apps/game/src/shell/classic-menu/offline-view.ts` what the strip shows for each state
-- `packages/ui/src/menu/OfflinePanel.tsx` the strip's component
+- `apps/game/src/shell/classic-menu/OfflineContainer.tsx` the main menu's solo, retry and update buttons
+- `apps/game/src/shell/classic-menu/offline-view.ts` the actions available in each state
+- `packages/ui/src/menu/OfflinePanel.tsx` the reusable offline panel in Storybook
 - `tooling/pwa-stage/` the offline manifest and root worker over a staged site
