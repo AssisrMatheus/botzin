@@ -540,6 +540,8 @@ imports them for the atlas.
   their corner of the box), and the radar's points grow by the zoom. The plates draw their glyphs and bar at
   `plateDrawScale` (the box scale times the zoom) while the projected point is still cut to the box's authored grid, so
   a plate grows about the same point. At multiplier 1 every value is the one the 4:3 box alone gives.
+  When magnified, the name blends adjacent glyph texels across a single device pixel. Native-size text uses the
+  original sheet's nearest sample, and smaller text uses bilinear filtering.
 - **Parts.** `createHud` takes its GPU- and dev-server-bound parts as a second argument (`HudParts`), the real ones by
   default; `hud.test.ts` drives it with fakes that record their calls.
 

@@ -13,6 +13,7 @@
 // that plate's rows of the atlas. `world-labels.ts` is the other layered overlay.
 import {
   attribute,
+  clamp,
   dot,
   float,
   floor,
@@ -26,6 +27,7 @@ import {
   uniformArray,
   uv,
   varying,
+  vec2,
   vec3,
   vec4
 } from 'three/tsl';
@@ -620,7 +622,20 @@ export const createNameplates = (
     side: DoubleSide,
     transparent: true
   });
-  const coverage = texture(font.texture, uv()).a.mul(opacity);
+  // Hold the glyph's coverage at each texel centre and blend across a one-device-pixel band at its edges.
+  // Below native size the range is zero, preserving the sheet's ordinary minification filter.
+  const sheetSize = vec2(font.width, font.height);
+  const sheetPixel = uv().mul(sheetSize);
+  const sheetTexel = floor(sheetPixel);
+  const sheetCentre = sheetPixel.sub(sheetTexel).sub(0.5);
+  const sheetScale = max(box.w, 1);
+  const sheetRange = float(0.5).sub(float(0.5).div(sheetScale));
+  const sheetFraction = sheetCentre
+    .sub(clamp(sheetCentre, sheetRange.negate(), sheetRange))
+    .mul(sheetScale)
+    .add(0.5);
+  const sharpUv = sheetTexel.add(sheetFraction).div(sheetSize);
+  const coverage = texture(font.texture, sharpUv).a.mul(opacity);
 
   glyphMaterial.vertexNode = vertexNode;
   glyphMaterial.fragmentNode = vec4(
