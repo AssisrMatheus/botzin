@@ -5,6 +5,8 @@
 // hard room lowers; a spectator has no turn to protect), so a hard room still shows the whole path.
 import type { PerspectiveCamera } from 'three/webgpu';
 
+import { getHotkeyManager } from '@tanstack/hotkeys';
+
 /** What a spectator's HUD shows of the view controls. */
 export type SpectatorView = {
   /** The free camera replaces the match camera. */
@@ -159,15 +161,17 @@ export const createSpectatorView = (deps: SpectatorViewDeps) => {
   return {
     /** Binds the keys and the mouse drag for the life of the match; returns the remover. */
     attach: (target: Window, canvas: HTMLElement) => {
+      const manager = getHotkeyManager();
       let dragging = false;
       /** Toggles on the press; holds the movement keys in free mode. */
       const down = (event: KeyboardEvent) => {
-        if (typing(event)) return;
-        if (event.code === SPECTATOR_KEYS.freeCamera && !event.repeat) {
+        if (event.repeat || !manager.isScopeActive('global') || typing(event))
+          return;
+        if (event.code === SPECTATOR_KEYS.freeCamera) {
           if (!view.freeCamera) enterFree();
           held.clear();
           set({ ...view, freeCamera: !view.freeCamera });
-        } else if (event.code === SPECTATOR_KEYS.trajectory && !event.repeat) {
+        } else if (event.code === SPECTATOR_KEYS.trajectory) {
           set({ ...view, trajectory: !view.trajectory });
         } else if (view.freeCamera) {
           held.add(event.code);
@@ -179,7 +183,7 @@ export const createSpectatorView = (deps: SpectatorViewDeps) => {
       };
       /** Starts a drag look in free mode. */
       const press = () => {
-        dragging = view.freeCamera;
+        dragging = view.freeCamera && manager.isScopeActive('global');
       };
       /** Ends the drag. */
       const release = () => {
@@ -190,22 +194,27 @@ export const createSpectatorView = (deps: SpectatorViewDeps) => {
         if (dragging && view.freeCamera)
           dragFreePose(pose, event.movementX, event.movementY);
       };
-      /** Drops held keys when the page loses focus, so none sticks. */
-      const blur = () => {
+      /** Drops held keys and drag look when a menu or another window takes input. */
+      const reset = () => {
         held.clear();
+        dragging = false;
       };
+      const scope = manager.scopes.subscribe(() => {
+        if (!manager.isScopeActive('global')) reset();
+      });
 
       target.addEventListener('keydown', down);
       target.addEventListener('keyup', up);
-      target.addEventListener('blur', blur);
+      target.addEventListener('blur', reset);
       canvas.addEventListener('mousedown', press);
       target.addEventListener('mouseup', release);
       target.addEventListener('mousemove', move);
 
       return () => {
+        scope.unsubscribe();
         target.removeEventListener('keydown', down);
         target.removeEventListener('keyup', up);
-        target.removeEventListener('blur', blur);
+        target.removeEventListener('blur', reset);
         canvas.removeEventListener('mousedown', press);
         target.removeEventListener('mouseup', release);
         target.removeEventListener('mousemove', move);

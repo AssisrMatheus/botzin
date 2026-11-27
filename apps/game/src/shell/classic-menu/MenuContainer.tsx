@@ -18,6 +18,7 @@ import {
 } from '@botzin/ui/menu';
 import { GameRoot } from '@botzin/ui/root';
 import { TextField } from '@botzin/ui/text-field';
+import { getHotkeyManager } from '@tanstack/hotkeys';
 import {
   createEffect,
   createMemo,
@@ -1027,6 +1028,18 @@ export function MenuContainer(props: {
   };
   const screenFile = createMemo(() => screens.at(state().screen) ?? '');
   const overlayFile = createMemo(() => overlays[state().overlay]);
+  const matchMenuOpen = createMemo(() =>
+    Boolean(
+      match() && (state().overlay || dialog() || message() || benchmarkResult())
+    )
+  );
+  createEffect(matchMenuOpen, (open) => {
+    if (!open) return undefined;
+    if (document.pointerLockElement) document.exitPointerLock();
+    return getHotkeyManager().activateScope('classic-match-menu', {
+      exclusive: true
+    });
+  });
   /** Resolves the live bus only while the sandbox room's escape dialog is open. */
   const sandboxBus = (): GameBus | undefined =>
     state().overlay === MenuOverlay.InGameEscape &&
@@ -1057,14 +1070,14 @@ export function MenuContainer(props: {
     <MotdContext value={motd}>
       <ClassicMatchContext value={owner}>
         <Show when={!restoredResult() && match()}>
-          {(url) => <Game url={url()} />}
+          {(url) => <Game inert={matchMenuOpen()} url={url()} />}
         </Show>
         <GameRoot
           class={menuPart({ part: 'menuStage' })}
           style={{
             background: match() ? 'transparent' : undefined,
-            'pointer-events': match() && !state().overlay ? 'none' : 'auto',
-            visibility: match() && !state().overlay ? 'hidden' : 'visible'
+            'pointer-events': match() && !matchMenuOpen() ? 'none' : 'auto',
+            visibility: match() && !matchMenuOpen() ? 'hidden' : 'visible'
           }}
           ref={(el) => {
             stage = el;
@@ -1110,7 +1123,7 @@ export function MenuContainer(props: {
                   botDef={() => profile(0).botDef}
                   href={navigation.href}
                   launch={(url) => {
-                    launchStandaloneMatch(window, url);
+                    void launchStandaloneMatch(window, url);
                   }}
                 />
               </Show>

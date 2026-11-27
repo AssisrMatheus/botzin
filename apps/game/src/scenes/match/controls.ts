@@ -145,6 +145,7 @@ export const createControls = ({
   // `PlayGui::onWake` pushes `PlayerListGui` (`playGui.cs:31`): the list starts open.
   let playerList = true;
   let mounted = 0;
+  let sampledMount = 0;
   let pendingEquip: null | number = null;
 
   /** Plays gesture `n` (1 to 10): `commandToServer('playGr', n)` (`game.cs:1175`); other numbers are ignored. */
@@ -324,6 +325,7 @@ export const createControls = ({
     sampled.fire = trigger(fireCount, prevFireCount);
     prevJumpCount = jumpCount;
     prevFireCount = fireCount;
+    sampledMount = mounted;
     sampled.equipSlot = pendingEquip;
     pendingEquip = null;
 
@@ -440,6 +442,8 @@ export const createControls = ({
       for (const action of held.values()) key(action, false);
       held.clear();
       buttons.clear();
+      mounted = sampledMount;
+      pendingEquip = null;
       prevJumpCount = jumpCount;
       fireCount = 0;
       prevFireCount = 0;

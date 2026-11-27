@@ -70,6 +70,7 @@ declare global {
 /** Mounts the canvas and the HUD and runs the engine between mount and unmount. */
 export const Game = (props: {
   readonly benchmark?: boolean;
+  readonly inert?: boolean;
   readonly observer?: Observer;
   readonly url: PageParams | undefined;
 }) => {
@@ -400,6 +401,7 @@ export const Game = (props: {
   return (
     <main
       class="stage"
+      inert={props.inert}
       ref={(element) => {
         stage = element;
       }}

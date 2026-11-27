@@ -228,3 +228,49 @@ test('unmatched mouse releases after a HUD click or scope reset keep fire releas
     canvas.remove();
   }
 });
+
+// spec: docs/specs/ui/hud.md#keyboard-shortcuts
+test('opening Escape discards queued actions and isolates mouse and keyboard until dismissal', () => {
+  const view = render(() => <MatchHud bus={busInMatch()} />);
+  const controls = createControls({ mouseSensitivity: 1, trayCount: 3 });
+  const detach = controls.attach(window);
+  /** Sends a relative mouse movement just as the window listener receives it. */
+  const move = () => {
+    const event = new MouseEvent('mousemove', { bubbles: true });
+    Object.defineProperties(event, {
+      movementX: { value: 25 },
+      movementY: { value: 12 }
+    });
+    document.body.dispatchEvent(event);
+  };
+  try {
+    press('w', 'KeyW');
+    expect(controls.sample().axes[1]).toBe(1);
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+    move();
+    press('Escape', 'Escape');
+    press('Escape', 'Escape', 'keyup');
+    expect(view.container.querySelector('dialog[open]')).toBeTruthy();
+    move();
+    window.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+    press('2', 'Digit2');
+    expect(controls.sample()).toMatchObject({
+      axes: [0, 0, 0],
+      equipSlot: null,
+      fire: false,
+      pitch: 0,
+      yaw: 0
+    });
+    // Loading and failed menu data both expose a close control.
+    view.getByRole('button', { name: 'Cancel' }).click();
+    flush();
+    move();
+    expect(controls.sample().yaw).not.toBe(0);
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }));
+    expect(controls.sample().equipSlot).toBe(1);
+  } finally {
+    detach();
+    view.unmount();
+  }
+});

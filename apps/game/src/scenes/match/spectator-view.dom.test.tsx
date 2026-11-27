@@ -1,6 +1,7 @@
 // spec: docs/specs/networking/classic-directory.md#live-spectators
 // The spectator's free camera and trajectory preview controls: the defaults, the toggles, typing left alone, and the
 // pose integration.
+import { getHotkeyManager } from '@tanstack/hotkeys';
 import { describe, expect, test } from 'bun:test';
 import { PerspectiveCamera } from 'three/webgpu';
 
@@ -68,6 +69,7 @@ describe('createSpectatorView', () => {
         time += ms;
       },
       camera,
+      canvas,
       changes,
       detach,
       view
@@ -92,6 +94,43 @@ describe('createSpectatorView', () => {
     detach();
     tap('KeyT');
     expect(view.view().trajectory).toBe(true);
+  });
+
+  test('a modal ends spectator movement and drag until fresh input', () => {
+    const { advance, camera, canvas, detach, view } = setup();
+    tap('KeyC');
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    canvas.dispatchEvent(new MouseEvent('mousedown'));
+    const close = getHotkeyManager().activateScope('chat-input', {
+      exclusive: true
+    });
+    try {
+      tap('KeyT');
+      tap('KeyC');
+      canvas.dispatchEvent(new MouseEvent('mousedown'));
+      expect(view.view()).toEqual({ freeCamera: true, trajectory: true });
+    } finally {
+      close();
+    }
+    try {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyW', repeat: true })
+      );
+      const event = new MouseEvent('mousemove');
+      Object.defineProperties(event, {
+        movementX: { value: 10 },
+        movementY: { value: 5 }
+      });
+      window.dispatchEvent(event);
+      advance(50);
+      view.place();
+      expect(camera.position.z).toBe(3);
+      expect(camera.rotation.y).toBe(0);
+      tap('KeyT');
+      expect(view.view().trajectory).toBe(false);
+    } finally {
+      detach();
+    }
   });
 
   test('the free camera starts at the match camera and moves with held keys; typing and modifiers are ignored', () => {

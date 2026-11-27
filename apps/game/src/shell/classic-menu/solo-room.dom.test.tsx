@@ -7,6 +7,7 @@ import {
 } from '@botzin/classic-directory/directory';
 import { loadClassicMenuWasm } from '@botzin/classic-menu/classic-menu-wasm';
 import { render, setupUser } from '@botzin/ui-testing/render';
+import { getHotkeyManager } from '@tanstack/hotkeys';
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
@@ -124,11 +125,13 @@ const LAYOUTS: MenuLayouts = {
   ],
   'InfoGui.gui': [],
   'ingameDlg.gui': [
+    button('./menu/common/popup/b07', 'openOptionsMenu(true);'),
     button('./menu/common/popup/b08', 'inGameQuit();'),
     button('./menu/common/popup/b09', 'escapeFromGame();'),
     button('./menu/common/popup/b06', 'Canvas.popDialog(InGameDlg);')
   ],
   'mainMenuGui.gui': [button('./menu/main_menu/b07', 'openServerList(1);')],
+  'optionsMenuGui.gui': [button('./menu/options/b06', 'closeOptionsMenu();')],
   'ServerListMenuGui.gui': [
     button('./menu/serverlist/b04', 'Canvas.pushDialog(CreateGameDlg);'),
     button('./menu/serverlist/b01', 'ServerListMenuGui.goBack();')
@@ -424,11 +427,20 @@ test('lone sandbox room owner launches with type=sandbox, exits back to an open 
   const reloaded = render(() => (
     <MenuContainer data={data} navigation={navigation} />
   ));
+  const manager = getHotkeyManager();
   try {
     await waitFor(() => launchedUrls.length === 2, 'reloaded solo restore');
     expect(launchedUrls[1]).toBe(launchedUrls[0]);
     expect(document.body.textContent).not.toContain('Reconnecting');
 
+    await user.keyboard('{Escape}');
+    const options = await reloaded.findByRole('button', { name: 'Options' });
+    expect(manager.isScopeActive('global')).toBe(false);
+    await user.click(options);
+    const back = await reloaded.findByRole('button', { name: 'Back' });
+    expect(manager.isScopeActive('global')).toBe(false);
+    await user.click(back);
+    expect(manager.isScopeActive('global')).toBe(true);
     await user.keyboard('{Escape}');
     const exitLevel = await reloaded.findByRole('button', {
       name: 'Exit level'
@@ -439,6 +451,7 @@ test('lone sandbox room owner launches with type=sandbox, exits back to an open 
       name: 'Do you really want to leave the game?'
     });
     expect(quit).toBeTruthy();
+    expect(manager.isScopeActive('global')).toBe(false);
     await user.click(reloaded.getByRole('button', { name: 'No' }));
     await user.click(exitLevel);
     await user.click(await reloaded.findByRole('button', { name: 'Yes' }));
