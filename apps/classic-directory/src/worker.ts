@@ -115,6 +115,10 @@ const sweepRooms = async (tx: Store, rooms: Map<string, Room>) => {
   await scheduleExpiry(tx, live);
 };
 
+// spec: docs/specs/networking/classic-directory.md#global-lobby-chat
+/** Marks the owner's one-time clearing of the global chat history (2026-11-28), so it runs once per shard. */
+const GLOBAL_CHAT_CLEARED = 'cleared/global-chat/2026-11-28';
+
 /** One bounded directory shared by all independent browsers on this origin. */
 export class ClassicDirectory {
   /** Binds the managed shard storage. */
@@ -125,6 +129,12 @@ export class ClassicDirectory {
     }
   ) {
     void state.blockConcurrencyWhile(async () => {
+      // The owner cleared the retained global chat once (2026-11-28); later messages are kept as usual.
+      await state.storage.transaction(async (tx) => {
+        if ((await tx.get<string>(GLOBAL_CHAT_CLEARED)) !== undefined) return;
+        await tx.delete('chat/4');
+        await tx.put(GLOBAL_CHAT_CLEARED, '1');
+      });
       // Previous releases kept dormant rooms and a per-profile seat index indefinitely.
       let remaining: number;
       do {

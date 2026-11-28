@@ -129,9 +129,16 @@ const createShard = (store = createStore()) => {
     if (body instanceof Error) throw body;
     return { status: response.status, value: body.value };
   };
-  /** The stored keys, sorted, for one prefix. */
+  /** The stored keys, sorted, for one prefix (migration markers only when asked for). */
   const keys = (prefix: string) =>
-    [...store.data.keys()].filter((key) => key.startsWith(prefix)).toSorted();
+    [...store.data.keys()]
+      .filter(
+        (key) =>
+          key.startsWith(prefix) &&
+          // The one-time migration markers are not room state.
+          (prefix.startsWith('cleared/') || !key.startsWith('cleared/'))
+      )
+      .toSorted();
   return {
     /** Runs the alarm handler without a directory request. */
     async alarm() {
@@ -191,6 +198,23 @@ test('a new player reads the last twenty global messages after the shard restart
   const history = await restarted.call({ op: 'globalMessages' });
   expect(history.status).toBe(200);
   expect(history.value).toMatchObject(lines.slice(1));
+});
+
+// spec: docs/specs/networking/classic-directory.md#global-lobby-chat
+test('the shard clears the global chat history once, then keeps new messages across restarts', async () => {
+  const writer = createShard();
+  await writer.call({ nickname: 'Ana', op: 'globalSay', text: 'old' });
+  // A shard from before the clearing: its history and no marker.
+  await writer.store.transaction(async (tx) => {
+    await tx.delete('cleared/global-chat/2026-11-28');
+  });
+  const cleared = createShard(writer.store);
+  expect((await cleared.call({ op: 'globalMessages' })).value).toEqual([]);
+  await cleared.call({ nickname: 'Ana', op: 'globalSay', text: 'new' });
+  const restarted = createShard(writer.store);
+  expect((await restarted.call({ op: 'globalMessages' })).value).toMatchObject([
+    { nickname: 'Ana', text: 'new' }
+  ]);
 });
 
 describe('room heartbeat expiry', () => {

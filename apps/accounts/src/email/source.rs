@@ -22,7 +22,8 @@ pub enum ConfiguredEmailAdapter {
     Cloudflare(crate::email::adapters::cloudflare::CloudflareEmailAdapter),
 }
 
-/// Picks the e-mail adapter from the `EMAIL_ADAPTER` var (`"log"`, else [`DisabledEmailAdapter`]).
+/// Picks a host-independent adapter from `EMAIL_ADAPTER` (`"log"`, else [`DisabledEmailAdapter`]); the Worker uses
+/// `select_email_adapter_from_env`, which also knows `"cloudflare"`.
 // spec: docs/specs/networking/accounts.md#e-mail-adapters
 #[must_use]
 pub fn select_email_adapter(adapter_var: Option<&str>) -> ConfiguredEmailAdapter {
