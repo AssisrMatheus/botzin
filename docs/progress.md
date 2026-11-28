@@ -4,7 +4,9 @@
 
 Update this file whenever a task changes state. Figures come from `tasks/`, never from estimates.
 
-_Last updated: 2026-11-27_
+_Last updated: 2026-11-28_
+
+T-503 warms every bot, weapon and effect of the match before it starts, so no shader compiles mid-play. [Warm-up stage](handoff/2026-11-28-warm-up-stage.md).
 
 T-502 lets a lone Classic host start a round and keeps room controls steady during settings changes. [Solo rooms](handoff/2026-11-27-solo-room.md).
 
