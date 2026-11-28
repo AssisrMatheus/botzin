@@ -1,5 +1,22 @@
 # @botzin/game
 
+## 2026.11.28-13.22.20
+
+### Minor Changes
+
+- d75480c: On phones and tablets, holding FIRE now aims down the sight, as holding E does on a keyboard. While it is held, a CANCEL button on the left drops the charge without shooting. While FIRE is held, the left side of the screen turns the camera instead of walking. Otherwise the move stick works as before. The game also switches to full screen at your first tap wherever the browser allows it (Android, iPad). On iPhone, add the site to the Home Screen to play full screen.
+
+### Patch Changes
+
+- ea64233: The team scores and the turn clock show their digits on iPhone and iPad again. iOS browsers drew each digit as a solid box (red and white in the score, black in the clock).
+- cd7ef26: The menu arrows and check boxes sit inside their frames on iPhone and iPad again. Safari had pushed them down, so the lobby's wind, botz, time and map arrows looked out of place.
+- Publish main commit `31a099317bc66a2c79bbe409533df4503431bc4e`.
+- Updated dependencies
+  - @botzin/design-system@2026.11.28-13.22.20
+  - @botzin/i18n@2026.11.28-13.22.20
+  - @botzin/ui@2026.11.28-13.22.20
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.11.28-1.0.7
 
 ### Patch Changes

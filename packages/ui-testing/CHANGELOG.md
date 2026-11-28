@@ -1,5 +1,12 @@
 # @botzin/ui-testing
 
+## 2026.11.28-13.22.20
+
+### Patch Changes
+
+- Updated dependencies
+  - @botzin/i18n@2026.11.28-13.22.20
+
 ## 2026.11.27-22.24.20
 
 ### Patch Changes
