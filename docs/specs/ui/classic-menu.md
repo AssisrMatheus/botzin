@@ -126,12 +126,12 @@ touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 - Forgot: the username only.
 - Reset: the username from the link, read-only, then the new password twice.
 
-The big display shows the status line (OFFLINE, a failure, `Conectando...`) above the message of the day, where the
+The big display shows the status line (a failure, or `Conectando...` while a request runs) above the message of the day, where the
 original showed its news (owner, 2026-11-28). The captcha slot holds the Turnstile widget, which shows only when
-Cloudflare asks for an interaction. The strip reads NEW ACCOUNT, LOGIN, GUEST in login mode and BACK, then CREATE, SEND or SAVE, then GUEST in the other modes. Enter submits LOGIN or CREATE while the form is valid and idle. The big display shows `status` centred in white bold (the original's `LoginGUIStatus` text, such as "OFFLINE"). No instruction text is drawn. `GuestIcon` is the dot-matrix guest glyph on the Share icon's grid. `NicknameEditor` takes an optional `account` action that fills the strip's free segment.
+Cloudflare asks for an interaction. The strip reads NEW ACCOUNT, LOGIN, GUEST in login mode and BACK, then CREATE, SEND or SAVE, then GUEST in the other modes. Enter submits LOGIN or CREATE while the form is valid and idle. The status line is white bold, like the original's `LoginGUIStatus` text. The labels, the remember-me caption and the forgot link use the art's black Ozone pixel face (8 px capitals, regular weight). No instruction text is drawn. `GuestIcon` is the dot-matrix guest glyph on the Share icon's grid. `NicknameEditor` takes an optional `account` action that fills the strip's free segment.
 
 The container (`apps/game/src/shell/classic-menu/LoginContainer.tsx`) draws the Portuguese v1.16 art in both
-languages (owner, 2026-11-28). It shows OFFLINE when the account service does not answer `GET health`, and LOGIN and
+languages (owner, 2026-11-28). When the account service does not answer `GET health`, the word OFFLINE is never drawn (owner, 2026-11-28): LOGIN and
 CREATE then stay disabled; GUEST always works. While a request runs the display reads the original's
 `Conectando...` status in the page's language. A failed attempt shows its reason in the display. The top bar marks a
 guest with `GuestIcon` beside the nickname. The nickname editor offers LOG IN to a guest outside a room and LOG OUT to
@@ -141,8 +141,8 @@ a logged-in player ([accounts](../networking/accounts.md)).
 
 - `packages/ui/src/menu/LoginScreen.tsx` draws the login and register form; `LoginScreen.test.tsx` checks it.
 - `packages/ui/src/menu/GuestIcon.tsx` draws the guest glyph; `GuestIcon.test.tsx` checks it.
-- `apps/game/src/shell/classic-menu/LoginContainer.tsx` holds the login screen's state and the OFFLINE status.
-- `apps/game/src/shell/classic-menu/login-screen.dom.test.tsx` checks the first screen, OFFLINE, guest play and a
+- `apps/game/src/shell/classic-menu/LoginContainer.tsx` holds the login screen's state.
+- `apps/game/src/shell/classic-menu/login-screen.dom.test.tsx` checks the first screen, the absent service, guest play and a
   refused login.
 - `apps/game/src/shell/touch/menu-fit.ts` chooses the menu frame's fit on touch-only small screens.
 - `apps/game/src/shell/touch/menu-touch.ts` gives the menu native touch.

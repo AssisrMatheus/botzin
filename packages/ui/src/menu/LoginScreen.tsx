@@ -6,7 +6,8 @@
 // (labels baked right-aligned to x 481 at y 405 and 426); the baked "LEMBRAR SENHA" is x 559..648, y 449..456; the
 // bottom silver strip is y 483..501 with 1 px dividers at x 393, 434, 516, 598, 680, 709, so three 81-wide slots sit
 // at x 435, 517 and 599 between the small end caps. Display-coloured boxes hide the baked labels and the localized
-// ones are drawn in the dotted heading face, so every locale reads like the Portuguese screen.
+// ones are drawn in the art's black Ozone pixel face (8 px caps, regular weight), so every locale reads like the
+// Portuguese screen.
 // Modes (owner, 2026-11-28, T-512): login, register (optional e-mail row in the big display), forgot (username only)
 // and reset (the username from the link, read-only, and the new password twice). The `captcha` slot holds the
 // Turnstile widget, which shows itself only when Cloudflare asks for an interaction.
@@ -72,7 +73,7 @@ export type LoginScreenProps = {
   /** Asks for the reset e-mail in forgot mode. */
   readonly onSend: () => void;
   readonly remember: boolean;
-  /** Text centred in the big display (the original's "OFFLINE"). */
+  /** One status line above the news (the original's `LoginGUIStatus`, such as `Conectando...`). */
   readonly status?: string;
   /** Whether the primary action (LOGIN, CREATE, SEND or SAVE) may run. */
   readonly valid: boolean;
@@ -219,7 +220,8 @@ export function LoginScreen(props: LoginScreenProps) {
             }}
             tone="login"
           >
-            <span class="block h-12 w-100">
+            {/* The art's baked LEMBRAR SENHA: black Ozone, 8 px caps, not bold (x 559..648, y 449..456). */}
+            <span class="block h-12 w-100 font-game-menu-value text-game-menu-value font-normal text-game-fg-default">
               <FitLabel align="left" text={props.labels.remember} />
             </span>
           </Checkbox>
@@ -292,7 +294,7 @@ function Row(props: {
     <>
       <label
         for={id}
-        class="absolute box-border flex h-17 justify-end bg-game-display-face-lobby pr-8"
+        class="absolute box-border flex h-16 justify-end bg-game-display-face-lobby pr-8"
         style={{
           left: `${String(props.inDisplay ? 408 : 438)}px`,
           top: `${String(props.top)}px`,

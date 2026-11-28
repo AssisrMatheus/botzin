@@ -96,9 +96,9 @@ test('reports edits, the switch to register and the guest button', async () => {
 
 test('shows the status and holds every control while busy', () => {
   const view = render(() => (
-    <LoginScreen {...sample} busy status="OFFLINE" valid={false} />
+    <LoginScreen {...sample} busy status="Conectando..." valid={false} />
   ));
-  expect(view.getByRole('status')).toHaveTextContent('OFFLINE');
+  expect(view.getByRole('status')).toHaveTextContent('Conectando...');
   expect(view.getByLabelText('Password')).toBeDisabled();
   for (const name of ['New account', 'Login', 'Guest'])
     expect(view.getByRole('button', { name })).toBeDisabled();

@@ -31,13 +31,13 @@ export const menuPart = cva({
       dialog: 'classic-dialog absolute inset-0 bg-game-bg-scrim/35',
       list: 'classic-list pointer-events-auto block size-full overflow-auto font-game-body text-[12px] leading-none',
       login:
-        'classic-login pointer-events-auto relative block h-600 w-800 overflow-hidden bg-cover font-game-heading text-[12px] leading-none font-bold text-game-fg-label uppercase',
+        'classic-login pointer-events-auto relative block h-600 w-800 overflow-hidden bg-cover font-game-menu-value text-game-menu-value leading-none font-normal text-game-fg-default uppercase',
       loginCaptcha:
         'classic-login-captcha absolute top-160 left-404 z-1 flex w-275 justify-center empty:hidden',
       loginDisplay:
         'classic-login-display absolute top-151 left-404 box-border flex h-185 w-275 flex-col gap-6 overflow-hidden px-10 py-8',
       loginLink:
-        'classic-login-link pointer-events-auto absolute top-356 right-130 cursor-pointer appearance-none border-0 bg-transparent p-0 font-game-heading text-[11px] leading-none font-bold text-white underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40',
+        'classic-login-link pointer-events-auto absolute top-356 right-130 cursor-pointer appearance-none border-0 bg-transparent p-0 font-game-menu-value text-game-menu-value leading-none font-normal text-game-fg-default uppercase underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40',
       loginNews:
         'classic-login-news min-h-0 flex-1 overflow-y-auto font-game-body text-[12px] leading-[1.35] font-bold text-white normal-case [overflow-wrap:anywhere] empty:hidden',
       loginStatus:

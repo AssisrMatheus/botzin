@@ -1,7 +1,7 @@
 // spec: docs/specs/ui/classic-menu.md#login-screen
 // The container of the optional login screen (owner exception 1, `docs/specs/game/classic-menu.md`): it holds the
-// form's state, asks the account session to log in, register, send a reset e-mail or set a new password, mounts the
-// Turnstile check, and shows the original's OFFLINE when the account service does not answer. The art is the
+// form's state, asks the account session to log in, register, send a reset e-mail or set a new password, and mounts
+// the Turnstile check. Without the account service the buttons stay disabled and the display keeps the news. The art is the
 // Portuguese v1.16 `bg_login.png` in every locale (owner, 2026-11-28, T-507, T-512).
 import type { JSX } from '@solidjs/web';
 
@@ -24,7 +24,7 @@ const failureText = (reason: AccountFailure) =>
     expired: m.account_reset_expired,
     invalid: m.account_invalid,
     invalid_email: m.account_invalid_email,
-    offline: m.account_offline,
+    offline: m.account_unknown,
     taken: m.account_taken,
     throttled: m.account_throttled,
     turnstile: m.account_turnstile,
@@ -222,7 +222,7 @@ export function LoginContainer(props: {
       status={
         busy()
           ? m.account_connecting()
-          : notice() || (online() === false ? m.account_offline() : '')
+          : notice()
       }
       valid={valid()}
       values={values()}

@@ -291,10 +291,12 @@ const fakeAccount = (user: string | undefined, online: boolean) => {
   return { account, calls };
 };
 
-test('the game opens on the login screen; without the service it reads OFFLINE and GUEST reaches the main menu, once per tab', async () => {
+test('the game opens on the login screen; without the service LOGIN stays disabled, no OFFLINE is drawn, and GUEST reaches the main menu, once per tab', async () => {
   const { ui, user } = await mount({ startOnLogin: true });
   try {
-    await ui.findByText('OFFLINE');
+    await ui.findByRole('button', { name: 'GUEST' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ui.queryByText(/offline/iu)).toBeNull();
     expect(ui.queryByRole('button', { name: /NOVICE/i })).toBeNull();
     expect(ui.getByRole('button', { name: 'LOGIN' })).toHaveProperty(
       'disabled',

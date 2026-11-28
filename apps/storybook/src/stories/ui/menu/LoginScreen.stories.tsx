@@ -107,8 +107,8 @@ export const Busy = meta.story({
   }
 });
 
-/** The server is unreachable: the display says OFFLINE. */
-export const Offline = meta.story({ args: { status: 'OFFLINE' } });
+/** A request is on its way: the status line sits above the news. */
+export const Status = meta.story({ args: { status: 'Conectando...' } });
 
 /** The reset request: the username only, BACK, SEND, GUEST. */
 export const Forgot = meta.story({ args: { mode: 'forgot' as const } });
