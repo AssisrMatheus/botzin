@@ -127,7 +127,8 @@ touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 - Reset: the username from the link, read-only, then the new password twice.
 
 The big display shows the status line (a failure, or `Conectando...` while a request runs) above the message of the day, where the
-original showed its news (owner, 2026-11-28). The captcha slot holds the Turnstile widget, which shows only when
+original showed its news (owner, 2026-11-28). In forgot and reset modes that space holds the mode's own short copy
+instead. The captcha slot holds the Turnstile widget, which shows only when
 Cloudflare asks for an interaction. The strip reads NEW ACCOUNT, LOGIN, GUEST in login mode and BACK, then CREATE, SEND or SAVE, then GUEST in the other modes. Enter submits LOGIN or CREATE while the form is valid and idle. The status line is white bold, like the original's `LoginGUIStatus` text. The labels, the remember-me caption and the forgot link use the art's black Ozone pixel face (8 px capitals, regular weight). No instruction text is drawn. `GuestIcon` is the dot-matrix guest glyph on the Share icon's grid. `NicknameEditor` takes an optional `account` action that fills the strip's free segment.
 
 The container (`apps/game/src/shell/classic-menu/LoginContainer.tsx`) draws the Portuguese v1.16 art in both

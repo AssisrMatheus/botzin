@@ -38,7 +38,8 @@ const failureText = (reason: AccountFailure) =>
  * @param props the account session, the art, the guest exit and an optional reset token
  * @param props.account the account session, absent when the account core failed to load
  * @param props.artUrl the login art
- * @param props.news the message of the day, shown in the big display like the original's news
+ * @param props.news the message of the day, shown in the big display like the original's news; the forgot and
+ *   reset modes show their own copy there instead (owner, 2026-11-28)
  * @param props.onGuest leaves the screen as a guest
  * @param props.resetToken the token of a reset link the page was opened with
  * @returns the screen
@@ -157,7 +158,15 @@ export function LoginContainer(props: {
         username: m.account_username()
       }}
       mode={mode()}
-      news={props.news}
+      news={
+        mode() === 'forgot' ? (
+          <p>{m.account_forgot_news()}</p>
+        ) : mode() === 'reset' ? (
+          <p>{m.account_reset_news({ username: values().username })}</p>
+        ) : (
+          props.news
+        )
+      }
       onBack={() => {
         switchMode('login');
       }}
