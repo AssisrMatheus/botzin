@@ -10,6 +10,11 @@ import type { TouchControls } from '../touch/touch-port.ts';
  * trigger bit and free-look latch, plus the first-person toggle of Y. Each gates itself on the `global` hotkey scope.
  */
 export type PadControls = TouchControls & {
+  /**
+   * Holds or releases precision, the look sensitivity's Precision share (B; port rule, owner 2026-11-28).
+   * @param down held
+   */
+  readonly precision: (down: boolean) => void;
   /** Third person, or first person at the default FOV. */
   readonly toggleFirstPerson: () => void;
 };

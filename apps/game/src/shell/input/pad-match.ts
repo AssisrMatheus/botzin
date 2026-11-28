@@ -4,7 +4,7 @@
 // right stick aims (dead zone, power curve, a boost after a held full deflection, sent every frame while deflected as
 // mouse pixels), RT holds and releases the trigger, and the buttons map to the keyboard's one-shot bindings. Every entry
 // gates itself on the `global` hotkey scope in the controls; Start (the Escape menu) is the one control that is not
-// gated. B and Home are unmapped. Per poll this is arithmetic and at most one `look` and one `axes` call.
+// gated. B holds precision (port rule, owner 2026-11-28); Home is unmapped. Per poll this is arithmetic and at most one `look` and one `axes` call.
 // A button reaches the match only when the `global` scope was the match's at the poll's first edge and still is: the
 // mapping hears every edge before the menu's pad navigation (`onEdge` `first`), so A on the Escape menu's resume control
 // closes the menu without also jumping, and a button pressed while a menu, dialog or overlay was open sends nothing on
@@ -205,6 +205,10 @@ export const createPadMatch = (host: PadMatchHost) => {
     }
     if (control === PAD.lt) {
       pad.freeLook(down);
+      return;
+    }
+    if (control === PAD.b) {
+      pad.precision(down);
       return;
     }
     if (!down) return;

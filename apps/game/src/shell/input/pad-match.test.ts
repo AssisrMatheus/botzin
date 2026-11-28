@@ -25,6 +25,7 @@ const createFakePad = () => {
     jump: record('jump'),
     look: record('look'),
     nextBot: record('nextBot'),
+    precision: record('precision'),
     reset: record('reset'),
     scope: record('scope'),
     setPlayerList: record('setPlayerList'),
@@ -198,13 +199,19 @@ describe('pad in a match (gamepad design section 7, check 3)', () => {
     ]);
   });
 
-  test('LT holds free look; Start calls escape once, even out of scope; B and Home do nothing', () => {
+  test('LT holds free look and B holds precision; Start calls escape once, even out of scope; Home does nothing', () => {
     const pad = setup();
     pad.edge(PAD.lt, 'press');
     pad.edge(PAD.lt, 'release');
     pad.edge(PAD.b, 'press');
+    pad.edge(PAD.b, 'release');
     pad.edge(PAD.home, 'press');
-    expect(pad.calls).toEqual(['freeLook(true)', 'freeLook(false)']);
+    expect(pad.calls).toEqual([
+      'freeLook(true)',
+      'freeLook(false)',
+      'precision(true)',
+      'precision(false)'
+    ]);
     const out = setup({ scope: false });
     out.edge(PAD.start, 'press');
     out.edge(PAD.start, 'release');

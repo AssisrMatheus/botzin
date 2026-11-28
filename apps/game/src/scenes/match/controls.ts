@@ -108,6 +108,16 @@ const MOUSE_TRIGGER = 1;
 const TOUCH_TRIGGER = 2;
 const PAD_TRIGGER = 4;
 
+/**
+ * The precision holders' bits (owner, 2026-11-28): the keyboard binding, the mouse's back and forward buttons and the
+ * pad's B. Precision is on while any bit is set, so one device letting go never releases another's hold.
+ * spec: docs/specs/game/scenes/match.md#precision
+ */
+const PRECISION_KEY = 1;
+const PRECISION_BACK = 2;
+const PRECISION_FORWARD = 4;
+const PRECISION_PAD = 8;
+
 /** The free-look latch of each device entry set. */
 const TOUCH_LATCH = 0;
 const PAD_LATCH = 1;
@@ -194,6 +204,8 @@ export const createControls = ({
   // latches it replaced, restored when it lets go.
   // spec: docs/specs/ui/touch.md#gestures
   const scopeLatch = new Uint8Array(3);
+  // Who holds precision, one bit per device binding (`PRECISION_*`).
+  let precisionHolders = 0;
 
   /** Plays gesture `n` (1 to 10): `commandToServer('playGr', n)` (`game.cs:1175`); other numbers are ignored. */
   const gesture = (n: number) => {
@@ -209,10 +221,15 @@ export const createControls = ({
   /**
    * `getMouseAdjustAmount`. `$cameraFov` is the FOV last given to `setFov`: the zoomed `CurrentFOV` while first person
    * is held, else the default (`setFirstPerson`, `default.bind.cs:253-264`; `toggleZoomFOV` only calls `setFov` in
-   * first person, `:310-325`).
+   * first person, `:310-325`). While precision is held the amount also takes the player's Precision share (port rule,
+   * owner 2026-11-28); `scaled` is false for the touch layer's look, which never takes it.
+   * spec: docs/specs/game/scenes/match.md#precision
    */
-  const mouseAmount = (value: number) =>
+  const mouseAmount = (value: number, scaled = true) =>
     value *
+    (scaled && precisionHolders !== 0
+      ? devicePreferences().precision / 100
+      : 1) *
     (((cameraFov[0] ?? 0) > 0
       ? (cameraFov[0] ?? 0)
       : firstPerson
@@ -286,6 +303,9 @@ export const createControls = ({
       case 'KeyZ':
         freeLook = down;
         return true;
+      case 'precision':
+        holdPrecision(PRECISION_KEY, down);
+        return true;
       case 'Space':
         jumpCount += 1;
         return true;
@@ -325,7 +345,19 @@ export const createControls = ({
     if (before !== (fireHolders !== 0)) fireCount += 1;
   };
 
-  /** Mouse buttons: 0 trigger, 1 first person, 2 blimp (`default.bind.cs:587-589`). */
+  /**
+   * Holds or releases precision for one device binding (owner, 2026-11-28).
+   * @param holder the binding's bit
+   * @param down held
+   */
+  const holdPrecision = (holder: number, down: boolean) => {
+    precisionHolders = down ? precisionHolders | holder : precisionHolders & ~holder;
+  };
+
+  /**
+   * Mouse buttons: 0 trigger, 1 first person, 2 blimp (`default.bind.cs:587-589`); 3 and 4, the back and forward side
+   * buttons, hold precision (port rule, owner 2026-11-28).
+   */
   const button = (index: number, down: boolean) => {
     if (index === 0) {
       holdTrigger(MOUSE_TRIGGER, down);
@@ -333,13 +365,22 @@ export const createControls = ({
       firstPerson = down;
     } else if (index === 2) {
       blimp = down;
+    } else if (index === 3) {
+      holdPrecision(PRECISION_BACK, down);
+    } else if (index === 4) {
+      holdPrecision(PRECISION_FORWARD, down);
     }
   };
 
-  /** Relative mouse motion (`yaw`, `pitch`: accumulate until the next move is built). */
-  const mouseMove = (dx: number, dy: number) => {
-    cell[0] = (cell[0] ?? 0) + mouseAmount(dx);
-    cell[1] = (cell[1] ?? 0) + mouseAmount(dy);
+  /**
+   * Relative mouse motion (`yaw`, `pitch`: accumulate until the next move is built).
+   * @param dx right
+   * @param dy down
+   * @param scaled whether the precision share applies; the touch layer passes false
+   */
+  const mouseMove = (dx: number, dy: number, scaled = true) => {
+    cell[0] = (cell[0] ?? 0) + mouseAmount(dx, scaled);
+    cell[1] = (cell[1] ?? 0) + mouseAmount(dy, scaled);
   };
 
   /** Wheel (`mouse zaxis` -> `changeWeapon`); the DOM sign is inverted (wheel up is negative `deltaY`). */
@@ -465,12 +506,14 @@ export const createControls = ({
    * @param axes the device's own stick, added to the keys in `sample`
    * @param holder the device's trigger bit
    * @param latch the device's free-look latch index
+   * @param touchLook whether this is the touch layer, whose look never takes the precision share
    * @returns the entries
    */
   const deviceEntries = (
     axes: Float64Array,
     holder: number,
-    latch: number
+    latch: number,
+    touchLook: boolean
   ): TouchControls => ({
     /**
      * The stick: `x` right, `y` forward, each rounded to the 1/16 lattice here (the packing truncates, so -0.03 would
@@ -526,7 +569,7 @@ export const createControls = ({
      * @param dy down
      */
     look: (dx: number, dy: number) => {
-      if (scopeActive()) mouseMove(dx, dy);
+      if (scopeActive()) mouseMove(dx, dy, !touchLook);
     },
     /** `tabPlayers` (`Tab`): hands the camera to the next bot. */
     nextBot: () => {
@@ -585,11 +628,24 @@ export const createControls = ({
   });
 
   // spec: docs/specs/ui/touch.md#the-controls-seam
-  const touch = deviceEntries(touchAxes, TOUCH_TRIGGER, TOUCH_LATCH);
+  const touch = deviceEntries(touchAxes, TOUCH_TRIGGER, TOUCH_LATCH, true);
 
   // spec: docs/specs/ui/gamepad.md#the-pad-seam
+  const padEntries = deviceEntries(padAxes, PAD_TRIGGER, PAD_LATCH, false);
   const pad: PadControls = {
-    ...deviceEntries(padAxes, PAD_TRIGGER, PAD_LATCH),
+    ...padEntries,
+    /**
+     * Holds or releases precision (B, owner 2026-11-28).
+     * @param down held
+     */
+    precision: (down: boolean) => {
+      if (!down || scopeActive()) holdPrecision(PRECISION_PAD, down);
+    },
+    /** Releases what the pad holds, its precision included. */
+    reset: () => {
+      padEntries.reset();
+      holdPrecision(PRECISION_PAD, false);
+    },
     /** `Y`: third person, or first person at the default FOV (the `e` hold as a toggle). */
     toggleFirstPerson: () => {
       if (!scopeActive()) return;
@@ -702,6 +758,7 @@ export const createControls = ({
       fireCount = 0;
       prevFireCount = 0;
       fireHolders = 0;
+      precisionHolders = 0;
       blimp = false;
       firstPerson = false;
       cell[0] = 0;
@@ -728,6 +785,10 @@ export const createControls = ({
     /** The mouse button handler. */
     const onButton = (event: Event) => {
       const mouse = event as MouseEvent;
+      // The back and forward side buttons hold precision, so the browser must not navigate on them.
+      if (mouse.button === 3 || mouse.button === 4) {
+        if (manager.isScopeActive('global')) event.preventDefault();
+      }
       if (
         !manager.isScopeActive('global') ||
         (pointer && mouse.target !== pointer && event.type === 'mousedown')
@@ -752,6 +813,15 @@ export const createControls = ({
       const torqueButton =
         mouse.button === 2 ? 1 : mouse.button === 1 ? 2 : mouse.button;
       button(torqueButton, down);
+    };
+    /** Firefox navigates on the side buttons' `auxclick`, which only its own cancel stops. */
+    const onAuxClick = (event: Event) => {
+      const mouse = event as MouseEvent;
+      if (
+        (mouse.button === 3 || mouse.button === 4) &&
+        manager.isScopeActive('global')
+      )
+        event.preventDefault();
     };
     const touchpad = createTouchpadWheel();
     /**
@@ -787,6 +857,7 @@ export const createControls = ({
     target.addEventListener('mousemove', onMove);
     target.addEventListener('mousedown', onButton);
     target.addEventListener('mouseup', onButton);
+    target.addEventListener('auxclick', onAuxClick);
     // Not passive: a touchpad's swipe and pinch refuse the page's scroll and zoom.
     target.addEventListener('wheel', onWheel, { passive: false });
 
@@ -803,6 +874,7 @@ export const createControls = ({
       target.removeEventListener('mousemove', onMove);
       target.removeEventListener('mousedown', onButton);
       target.removeEventListener('mouseup', onButton);
+      target.removeEventListener('auxclick', onAuxClick);
       target.removeEventListener('wheel', onWheel);
     };
   };

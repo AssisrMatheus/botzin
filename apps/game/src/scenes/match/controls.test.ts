@@ -1,6 +1,7 @@
 import { getHotkeyManager } from '@tanstack/hotkeys';
 import { describe, expect, test } from 'bun:test';
 
+import { writePreferences } from '../../engine/device-preferences.ts';
 import {
   createControls,
   gestureSlotBase,
@@ -624,5 +625,82 @@ describe('pad seam (gamepad design section 7, check 4)', () => {
     expect(controls.sample().fire).toBe(true);
     controls.button(0, false);
     expect(controls.sample().fire).toBe(false);
+  });
+});
+
+// spec: docs/specs/game/scenes/match.md#precision
+describe('precision (owner, 2026-11-28)', () => {
+  /** One 100 px move on both axes, as yaw and pitch. */
+  const look = (controls: ReturnType<typeof createControls>) => {
+    controls.mouseMove(100, 100);
+    const { pitch, yaw } = controls.sample();
+
+    return [yaw, pitch];
+  };
+  const full = [quantiseAngle(0.5), quantiseAngle(0.5)];
+  const half = [quantiseAngle(0.25), quantiseAngle(0.25)];
+
+  test('the key halves yaw and pitch at the default 50 and releases', () => {
+    writePreferences({ precision: 50, sensitivity: 100 });
+    const controls = createControls();
+    expect(look(controls)).toEqual(full);
+    controls.key('precision', true);
+    expect(look(controls)).toEqual(half);
+    controls.key('precision', false);
+    expect(look(controls)).toEqual(full);
+  });
+
+  test('the factor is the Precision setting', () => {
+    writePreferences({ precision: 20, sensitivity: 100 });
+    const controls = createControls();
+    controls.key('precision', true);
+    expect(look(controls)).toEqual([quantiseAngle(0.1), quantiseAngle(0.1)]);
+    writePreferences({ precision: 50 });
+  });
+
+  test('a mouse side button holds it, and one device never releases another', () => {
+    writePreferences({ precision: 50, sensitivity: 100 });
+    const controls = createControls();
+    controls.button(3, true);
+    controls.key('precision', true);
+    controls.button(3, false);
+    expect(look(controls)).toEqual(half);
+    controls.button(4, true);
+    controls.key('precision', false);
+    expect(look(controls)).toEqual(half);
+    controls.button(4, false);
+    expect(look(controls)).toEqual(full);
+  });
+
+  test('the pad holds it through its own bit and its right stick look is scaled', () => {
+    writePreferences({ precision: 50, sensitivity: 100 });
+    const controls = createControls();
+    controls.pad.precision(true);
+    controls.key('precision', true);
+    controls.key('precision', false);
+    controls.pad.look(100, 100);
+    expect(controls.sample().yaw).toBe(quantiseAngle(0.25));
+    controls.pad.reset();
+    expect(look(controls)).toEqual(full);
+  });
+
+  test('touch look stays unscaled while another device holds precision', () => {
+    writePreferences({ precision: 50, sensitivity: 100 });
+    const controls = createControls();
+    controls.key('precision', true);
+    controls.touch.look(100, 100);
+    expect(controls.sample().yaw).toBe(quantiseAngle(0.5));
+  });
+
+  test('a reset clears every holder', () => {
+    writePreferences({ precision: 50, sensitivity: 100 });
+    const target = new EventTarget();
+    const controls = createControls();
+    const detach = controls.attach(target as unknown as Window);
+    controls.key('precision', true);
+    controls.button(3, true);
+    target.dispatchEvent(new Event('blur'));
+    expect(look(controls)).toEqual(full);
+    detach();
   });
 });

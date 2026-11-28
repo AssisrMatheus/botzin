@@ -104,6 +104,7 @@ a spectator or a benchmark frame). While attached, `pad.inMatch()` is true.
 | D-pad up / down    | One zoom rung toward the scope / the map   | No repeat                                                                                                                              |
 | RT                 | Hold charges, release fires (`fire`)       | Trigger hysteresis 0.5 / 0.3; the release rumbles 80 ms on the own turn                                                                |
 | LT                 | Free look while held                       | Trigger hysteresis                                                                                                                     |
+| B                  | Precision while held                       | Scales the look by the Misc menu's Precision setting (default 50%), as the `C` key and the mouse side buttons do                       |
 | A                  | Jump                                       |                                                                                                                                        |
 | LB / RB            | Previous / next weapon                     |                                                                                                                                        |
 | X                  | Trajectory mode (`t`)                      |                                                                                                                                        |
@@ -113,7 +114,7 @@ a spectator or a benchmark frame). While attached, `pad.inMatch()` is true.
 | R3                 | Open the chat line (`u`)                   | Only while the `global` scope is active                                                                                                |
 | Start              | Escape menu (`ClassicMatchContext.escape`) | Not scope-gated; menu navigation leaves Start alone while `inMatch()`                                                                  |
 
-B and Home are unmapped in a match. Cancelling a charge is the sim's own rule: push the left stick. The stick is sent
+Home is unmapped in a match. Cancelling a charge is the sim's own rule: push the left stick. The stick is sent
 again after the scope returns or a new controller attaches. A pad leaving releases what it held (a held RT then fires,
 as a lost mouse button does). Rumble uses `vibrationActuator.playEffect('dual-rumble')` only where it exists; the
 promise is not awaited.

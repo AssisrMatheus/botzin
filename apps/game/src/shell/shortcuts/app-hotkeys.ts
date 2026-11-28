@@ -45,6 +45,10 @@ export const appHotkeys = defineAppHotkeys({
   KeyZ: { hotkey: 'Z', meta: { name: 'KeyToggleFreeLook' } },
   PageDown: { hotkey: 'PageDown', meta: { name: 'KeyPageMessageHudDown' } },
   PageUp: { hotkey: 'PageUp', meta: { name: 'KeyPageMessageHudUp' } },
+  // Port-only hold (owner, 2026-11-28): scales the look sensitivity. `C` because modifier-only hotkeys such as Shift are
+  // not supported by @tanstack/hotkeys 0.33.
+  // spec: docs/specs/game/scenes/match.md#precision
+  precision: { hotkey: 'C', meta: { name: 'port_precision' } },
   sheetTop: {
     hotkey: ['G', 'G'],
     meta: { name: 'port_shortcut_top' },

@@ -562,6 +562,19 @@ the moment it is held. See the task's Questions.
 unchanged) from the match's pieces; it decides no rule. It also builds the `graphics` commands (`window.botzin.graphics`,
 ADR 0050) over the world's settings.
 
+## Precision
+
+A port rule, not from the original (owner, 2026-11-28). A held "precision" binding scales the look: the mouse's motion,
+a touchpad's pan and the pad's right stick and D-pad all pass through `mouseAmount` in `scenes/match/controls.ts`.
+
+- Bindings: the `precision` command (default `C`, remappable in the shortcut editor), the mouse's back and forward side
+  buttons (the browser's navigation is cancelled on them) and the pad's B. Each device holds its own bit, so one letting
+  go never releases another; a reset, a lost scope and a detach clear them all.
+- Scale: the Misc menu's Precision setting, `devicePreferences().precision` percent, 10 to 100, default 50. It
+  multiplies the amount while any bit is held, after the FOV and sensitivity factors.
+- Touch is excluded: the touch layer's `look` bypasses the factor, even while a key or the pad holds precision.
+- The factor changes the look amount only; no sim rule or input field is added.
+
 ## Covers
 
 - `apps/game/src/debug/sandbox-controls.ts` the sandbox's Inspector groups and console commands
@@ -571,6 +584,7 @@ ADR 0050) over the world's settings.
 - `packages/sim/src/net/message.rs` the `cmds` field of the rollback message
 
 - `apps/game/src/scenes/match/` the match scene's files (moved by T-376; the scene's composition follows in T-377 to T-393)
+- `apps/game/src/scenes/match/controls.ts` the precision hold (the rest of the file is governed by the touch and gamepad specs)
 - `apps/game/src/scenes/match/match-params.ts` the lever groups the match binds
 - `apps/game/src/scenes/match/world.ts` the match's world: its build order, disposer and the world part of a frame
 - `apps/game/src/scenes/match/world/` the match's scenery, scene objects, sun flare, replicas, precipitation, projected shadows and emitters

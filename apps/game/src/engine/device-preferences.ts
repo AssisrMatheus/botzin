@@ -4,12 +4,17 @@ import {
   writePlayerValue
 } from '../classic-network/profile-storage.ts';
 const DEFAULT_VOLUME = 25;
-/** Device preferences in percent. Volumes start at 25% (owner, 2026-11-27); the other defaults follow base/client/defaults.cs and the browser's native resolution. */
+/**
+ * Device preferences in percent. Volumes start at 25% (owner, 2026-11-27); the other defaults follow base/client/defaults.cs
+ * and the browser's native resolution. `precision` is the port's own: the share of the mouse sensitivity kept while the
+ * precision binding is held (owner, 2026-11-28: half by default).
+ */
 export const defaultPreferences = {
   gamma: 50,
   master: DEFAULT_VOLUME,
   music: DEFAULT_VOLUME,
   muted: false,
+  precision: 50,
   resolution: 100,
   sensitivity: 100,
   sim: DEFAULT_VOLUME
@@ -32,10 +37,16 @@ function read(): Preferences {
       'music',
       'sim',
       'sensitivity',
+      'precision',
       'resolution'
     ] as const) {
       const value: unknown = Reflect.get(data, field);
-      const min = field === 'sensitivity' ? 10 : field === 'resolution' ? 1 : 0;
+      const min =
+        field === 'sensitivity' || field === 'precision'
+          ? 10
+          : field === 'resolution'
+            ? 1
+            : 0;
       if (
         typeof value === 'number' &&
         Number.isInteger(value) &&
