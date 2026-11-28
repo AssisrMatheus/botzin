@@ -449,6 +449,67 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     template.dispose();
     cache.flush();
   });
+
+  // spec: docs/specs/game/engine/render-kit.md#materials
+  test('faded IFL deployed shapes advance map frame by frame and wrap while keeping 20% translucency', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const count = 11;
+    const frames = Array.from({ length: count }, (_, index) => {
+      const map = new DataTexture(new Uint8Array(16), 2, 2);
+      map.name = `frame_${String(index + 1).padStart(2, '0')}.jpg`;
+      return new MeshBasicMaterial({ map });
+    });
+    const first = frames[0];
+    if (!first) throw new Error('missing test frames');
+    const mesh = new Mesh(new BoxGeometry(), first);
+    mesh.userData = { dtsVisibility: 0.2 };
+    const scene = new Group();
+    scene.add(mesh);
+    const offTimes = frames.map((_, index) => (index + 1) / 30);
+    const clip = Object.assign(new AnimationClip('ambient', count / 30, []), {
+      userData: { dts: { iflNodes: [0], toolBegin: 0 } }
+    });
+    const template = await loadItemModel(
+      '/faded-ifl-cycle.glb',
+      KTX,
+      lightingOf('match'),
+      cache,
+      () =>
+        Promise.resolve({
+          ...sourceOf([]),
+          /** Returns the ambient IFL clip. */
+          clip: (name) => (name === clip.name ? clip : undefined),
+          ifl: new Map([[first, { frames, index: 0, offTimes }]]),
+          scene
+        })
+    );
+
+    const instance = template.create();
+    expect(instance.sampler).toBeDefined();
+    const cell = new Float64Array(1);
+    const seenMaps: string[] = [];
+
+    for (let step = 0; step <= count; step += 1) {
+      cell[0] = (step + 0.5) / 30;
+      instance.sampler?.apply(cell);
+      const current = materialOf(instance.holder);
+      const expectedFrame = frames[step % count];
+      expect(current).toBeInstanceOf(MeshBasicNodeMaterial);
+      expect(current).toHaveProperty('map', expectedFrame?.map);
+      expect(current.transparent).toBe(true);
+      expect(current.depthWrite).toBe(false);
+      expect(current.opacity).toBeCloseTo(0.2, 5);
+      seenMaps.push((current as MeshBasicNodeMaterial).map?.name ?? '');
+    }
+
+    expect(seenMaps).toEqual([
+      ...frames.map((frame) => frame.map?.name ?? ''),
+      first.map?.name ?? ''
+    ]);
+
+    template.dispose();
+    cache.flush();
+  });
   // bin:0x4a89bf..0x4a8a24: a drone's thread plays `ambient`, else `active` (the second generation's shapes have only `active`).
   test('a drone loops `ambient`, else `active`, and nothing without either', async () => {
     const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
