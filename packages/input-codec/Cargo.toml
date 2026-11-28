@@ -1,6 +1,6 @@
 [package]
 name = "botzin-input-codec"
-version = "2026.11.27-23.31.19"
+version = "2026.11.28-19.42.33"
 description = "TickInputs as odinlite MessagePack through botzin-codec-rs (T-051, ADR 0011)."
 edition.workspace = true
 publish.workspace = true

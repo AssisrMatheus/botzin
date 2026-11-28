@@ -1,5 +1,12 @@
 # @botzin/relay-transport
 
+## 2026.11.28-19.42.33
+
+### Patch Changes
+
+- Updated dependencies [e390fa8](https://github.com/AssisrMatheus/botzin/commit/e390fa890d910d520308542a7ef95f72f16fcb35)
+  - @botzin/transport@2026.11.28-19.42.33
+
 ## 2026.11.27-19.56.45
 
 ### Patch Changes

@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-ballistics-ref"
-version = "2026.11.28-19.29.37"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-classic-menu"
-version = "2026.11.27-19.33.34"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-game-schema",
  "serde",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-content-import"
-version = "2026.11.27-23.31.19"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-dts-collision",
  "botzin-game-schema",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-damage-ref"
-version = "2026.11.28-19.29.37"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-game-schema"
-version = "2026.11.27-23.31.19"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "jsonschema",
  "schemars",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-input-codec"
-version = "2026.11.27-23.31.19"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-release"
-version = "2026.11.28-19.29.37"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-asset-pack",
  "botzin-sim",
@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-rollback-gate"
-version = "2026.11.28-19.29.37"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim"
-version = "2026.11.28-19.29.37"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "allocation-counter",
  "botzin-ballistics-ref",
@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim-derive"
-version = "2026.11.28-19.29.37"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "allocation-counter",
  "botzin-codec-rs",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-snapshot"
-version = "2026.11.27-23.31.19"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-validator"
-version = "2026.11.28-19.29.37"
+version = "2026.11.28-19.42.33"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",

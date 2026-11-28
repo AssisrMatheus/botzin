@@ -1,5 +1,11 @@
 # @botzin/game-schema
 
+## 2026.11.28-19.42.33
+
+### Patch Changes
+
+- Publish main commit `e390fa890d910d520308542a7ef95f72f16fcb35`.
+
 ## 2026.11.27-23.31.19
 
 ### Patch Changes

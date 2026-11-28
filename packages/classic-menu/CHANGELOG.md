@@ -1,5 +1,15 @@
 # @botzin/classic-menu
 
+## 2026.11.28-19.42.33
+
+### Minor Changes
+
+- e390fa8: The Avatar screen now sets your own attributes from a fixed 400-point budget; every bot plays with them.
+
+### Patch Changes
+
+- Publish main commit `e390fa890d910d520308542a7ef95f72f16fcb35`.
+
 ## 2026.11.27-19.33.34
 
 ### Patch Changes

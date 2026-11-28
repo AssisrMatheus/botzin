@@ -1,6 +1,6 @@
 [package]
 name = "botzin-content-import"
-version = "2026.11.27-23.31.19"
+version = "2026.11.28-19.42.33"
 description = "Builds the MVP content pack (packages/game-schema content.mvp.json) from the decompiled scripts, world_1.mis and the unpacked executable (T-046)."
 edition.workspace = true
 publish.workspace = true

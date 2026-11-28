@@ -1,5 +1,15 @@
 # @botzin/sim
 
+## 2026.11.28-19.42.33
+
+### Minor Changes
+
+- e390fa8: Attributes now come from the player's own allocation; the bot no longer changes them.
+
+### Patch Changes
+
+- Publish main commit `e390fa890d910d520308542a7ef95f72f16fcb35`.
+
 ## 2026.11.28-19.29.37
 
 No changes in this release.

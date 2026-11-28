@@ -1,5 +1,25 @@
 # @botzin/game
 
+## 2026.11.28-19.42.33
+
+### Minor Changes
+
+- e390fa8: The Avatar screen now sets your own attributes from a fixed 400-point budget; every bot plays with them.
+- e390fa8: Rooms now carry each player's attributes, and the room service refuses any allocation outside 50–200 per attribute or not adding up to 400.
+
+### Patch Changes
+
+- Publish main commit `e390fa890d910d520308542a7ef95f72f16fcb35`.
+- 0edac89: The Wall Pistol's energy wall is see-through again, as in the original, instead of an opaque sheet.
+- Updated dependencies [e390fa8](https://github.com/AssisrMatheus/botzin/commit/e390fa890d910d520308542a7ef95f72f16fcb35), [e390fa8](https://github.com/AssisrMatheus/botzin/commit/e390fa890d910d520308542a7ef95f72f16fcb35)
+  - @botzin/classic-menu@2026.11.28-19.42.33
+  - @botzin/transport@2026.11.28-19.42.33
+  - @botzin/i18n@2026.11.28-19.42.33
+  - @botzin/relay-transport@2026.11.28-19.42.33
+  - @botzin/ui@2026.11.28-19.29.37
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+  - @botzin/snapshot@2026.11.28-19.42.33
+
 ## 2026.11.28-19.29.37
 
 ### Patch Changes
