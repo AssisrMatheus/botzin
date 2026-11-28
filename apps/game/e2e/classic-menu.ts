@@ -79,7 +79,7 @@ async function exchangeChat(
   markdown = false
 ) {
   const source = markdown
-    ? '**' + text + '** [Botzin](https://server.assisr.com/)'
+    ? '**' + text + '** [Botzin](https://example.com/)'
     : text;
   await sender.run(['fill', input, source]);
   if (markdown) {
@@ -94,7 +94,7 @@ async function exchangeChat(
   if (markdown) {
     await until(
       receiver,
-      `[...document.querySelectorAll('[role=log] strong, [role=log] b')].some(node => node.textContent === ${JSON.stringify(text)} && node.closest('[role=log]').querySelector('a[href="https://server.assisr.com/"]'))`
+      `[...document.querySelectorAll('[role=log] strong, [role=log] b')].some(node => node.textContent === ${JSON.stringify(text)} && node.closest('[role=log]').querySelector('a[href="https://example.com/"]'))`
     );
   }
 }
@@ -102,6 +102,21 @@ async function exchangeChat(
 const verify = (truth: boolean, description: string) => {
   if (!truth) throw new Error(description);
   console.log('PASS ' + description);
+};
+
+/** Reports whether a target URL points to a loopback interface. */
+const isLoopback = (target: string) => {
+  try {
+    const { hostname } = new URL(target);
+    return (
+      hostname === '127.0.0.1' ||
+      hostname === 'localhost' ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
 };
 
 /** Measures live localized options against the authored tab and field slots at both menu scales. */
@@ -270,27 +285,35 @@ async function cycle(
         'No floating global chat overlay sits over the Classic lobby'
       );
     }
-    await exchangeChat(
-      host,
-      guest,
-      'input[aria-label=Chat]',
-      'Global ' + roomName,
-      true
-    );
-    verify(
-      true,
-      'Global lobby chat reached a different channel via the lobby transcript'
-    );
-    await click(guest, 'Voltar');
-    await click(guest, 'INICIANTE');
-    await until(
-      guest,
-      `[...document.querySelectorAll('[role=log]')].some(log => log.textContent.includes(${JSON.stringify('Global ' + roomName)}))`
-    );
-    verify(
-      true,
-      'Retained global lobby chat history stayed visible after switching channels'
-    );
+    if (isLoopback(root)) {
+      await exchangeChat(
+        host,
+        guest,
+        'input[aria-label=Chat]',
+        'Global ' + roomName,
+        true
+      );
+      verify(
+        true,
+        'Global lobby chat reached a different channel via the lobby transcript'
+      );
+      await click(guest, 'Voltar');
+      await click(guest, 'INICIANTE');
+      await until(
+        guest,
+        `[...document.querySelectorAll('[role=log]')].some(log => log.textContent.includes(${JSON.stringify('Global ' + roomName)}))`
+      );
+      verify(
+        true,
+        'Retained global lobby chat history stayed visible after switching channels'
+      );
+    } else {
+      await click(guest, 'Voltar');
+      await click(guest, 'INICIANTE');
+      console.log(
+        'SKIP Global lobby chat is not written to hosted directories'
+      );
+    }
     await click(host, 'Create');
     await host.run([
       'find',
