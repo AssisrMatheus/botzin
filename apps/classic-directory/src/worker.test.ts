@@ -488,6 +488,7 @@ describe('account routes', () => {
 
 // spec: docs/specs/networking/classic-directory.md#global-lobby-chat
 describe('clearing global chat', () => {
+  /** A Durable Object namespace whose every id reaches one test shard. */
   const namespace = (shard: ReturnType<typeof createShard>) => ({
     /** Every id reaches the one test shard. */
     get: () => ({
