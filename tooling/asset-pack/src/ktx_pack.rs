@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::encode_ktx2::{self, Settings};
-use crate::outcome::{Entry, Outcome};
+use crate::fingerprint::{FingerprintManifest, KtxGlbAction, ktx_glb_action, sha256_hex};
+use crate::outcome::{Entry, Outcome, RECONVERTED_NOTE};
 use crate::paths::{Kind, os_path};
 
 /// Output of the KTX conversion, for the build report.
@@ -450,15 +451,84 @@ fn merge_manifest(
     textures
 }
 
-/// Runs one encoding pass, comparing output against the first pass when requested.
-fn build_once(
-    ktx: &Path,
-    assets: &Path,
+/// Replaces the `.glb` extension of a `/`-separated output path with `.ktx2.glb`.
+fn ktx2_glb_output(output: &str) -> String {
+    let stem = output.strip_suffix(".glb").unwrap_or(output);
+    format!("{stem}.ktx2.glb")
+}
+
+/// Planned KTX2 rebuild decision for one shape's `.glb` -> `.ktx2.glb`.
+struct ShapeKtxPlan {
+    /// Whether the `.ktx2.glb` is missing, stale, or up to date.
+    action: KtxGlbAction,
+    /// Relative `/`-separated `.ktx2.glb` output path.
+    ktx2_output: String,
+    /// SHA-256 of the source `.glb` bytes on disk.
+    glb_sha256: String,
+}
+
+/// Computes the `.ktx2.glb` build/rebuild/skip plan for every converted shape in `entries`.
+fn plan_shape_ktx(
     out: &Path,
-    scratch: &Path,
+    manifest: &FingerprintManifest,
+    entries: &[Entry],
+) -> Result<BTreeMap<String, ShapeKtxPlan>, String> {
+    let mut plans = BTreeMap::new();
+    for entry in entries {
+        if entry.asset.kind != Kind::Shape || entry.asset.source.is_none() {
+            continue;
+        }
+        let Outcome::Converted { output, detail } = &entry.outcome else {
+            continue;
+        };
+        let glb_path = os_path(out, output);
+        let glb_bytes = fs::read(&glb_path).map_err(|e| format!("{}: {e}", glb_path.display()))?;
+        let glb_sha256 = sha256_hex(&glb_bytes);
+        let ktx2_output = ktx2_glb_output(output);
+        let ktx2_path = os_path(out, &ktx2_output);
+        let glb_reconverted = detail.contains(RECONVERTED_NOTE);
+        let action = ktx_glb_action(
+            ktx2_path.is_file(),
+            glb_reconverted,
+            manifest.ktx2(&ktx2_output),
+            &glb_sha256,
+        );
+        let _ = plans.insert(
+            output.clone(),
+            ShapeKtxPlan {
+                action,
+                ktx2_output,
+                glb_sha256,
+            },
+        );
+    }
+    Ok(plans)
+}
+
+/// Shared paths and shape plans for one KTX2 build.
+struct BuildContext<'a> {
+    /// KTX-Software executable.
+    ktx: &'a Path,
+    /// Source assets root (`work/assets`).
+    assets: &'a Path,
+    /// Output root (`work/converted`).
+    out: &'a Path,
+    /// Scratch directory for temporary files.
+    scratch: &'a Path,
+    /// Per-shape KTX2 rebuild plans keyed by `.glb` output path.
+    shape_plans: &'a BTreeMap<String, ShapeKtxPlan>,
+}
+
+/// Runs one encoding pass, comparing output against the first pass when requested.
+fn build_once<F>(
+    ctx: &BuildContext<'_>,
     entries: &[Entry],
     repeat_pass: bool,
-) -> Result<Report, String> {
+    encode_shape: &F,
+) -> Result<Report, String>
+where
+    F: Fn(&[u8], &Path, &mut Report, &str) -> Result<Vec<u8>, String>,
+{
     let mut report = Report::default();
     let mut textures = BTreeMap::new();
     for entry in entries {
@@ -468,15 +538,15 @@ fn build_once(
         let Outcome::Converted { output, .. } = &entry.outcome else {
             continue;
         };
-        let path = os_path(out, output);
+        let path = os_path(ctx.out, output);
         match entry.asset.kind {
             Kind::Image => {
-                let original = fs::read(os_path(assets, source)).map_err(|e| e.to_string())?;
+                let original = fs::read(os_path(ctx.assets, source)).map_err(|e| e.to_string())?;
                 let raw = encode_ktx2::is_raw_texture(source);
                 let repeat = !source.to_ascii_lowercase().contains("/skies/");
                 let dest = path.with_extension("ktx2");
                 if let Some((bytes, psnr)) =
-                    encode_ktx2::encode(ktx, &original, Settings { raw, repeat }, scratch)
+                    encode_ktx2::encode(ctx.ktx, &original, Settings { raw, repeat }, ctx.scratch)
                         .map_err(|error| format!("{source}: {error}"))?
                 {
                     write_output(&dest, &bytes, repeat_pass)?;
@@ -505,12 +575,27 @@ fn build_once(
                 }
             }
             Kind::Shape => {
+                let plan = ctx
+                    .shape_plans
+                    .get(output)
+                    .ok_or_else(|| format!("{source}: missing KTX2 plan"))?;
+                if plan.action == KtxGlbAction::Skip {
+                    report
+                        .lines
+                        .push(format!("{source}: KTX2 GLB up to date (skipped)"));
+                    continue;
+                }
                 let bytes = fs::read(&path).map_err(|e| e.to_string())?;
-                let source_path = os_path(assets, source);
+                let source_path = os_path(ctx.assets, source);
                 let directory = source_path.parent().ok_or("shape has no directory")?;
-                let result = convert_glb(ktx, &bytes, directory, scratch, &mut report, source)?;
+                let result = encode_shape(&bytes, directory, &mut report, source)?;
                 let _ = crate::check::check_glb(&result)
                     .map_err(|e| format!("{source}: structural check: {e}"))?;
+                if plan.action == KtxGlbAction::RebuildChanged {
+                    report
+                        .lines
+                        .push(format!("{source}: KTX2 GLB rebuilt (source .glb changed)"));
+                }
                 report.lines.push(format!("{source}: structural GLB check and embedded ktx validate PASS (dts-to-gltf verify rejects KHR_texture_basisu before validation)"));
                 let mut dest: PathBuf = path.clone();
                 let _ = dest.set_extension("ktx2.glb");
@@ -519,12 +604,58 @@ fn build_once(
             _ => {}
         }
     }
-    let manifest_path = out.join("ktx2-manifest.json");
-    let merged = merge_manifest(&manifest_path, out, textures);
+    let manifest_path = ctx.out.join("ktx2-manifest.json");
+    let merged = merge_manifest(&manifest_path, ctx.out, textures);
     let manifest =
         serde_json::to_vec_pretty(&json!({"textures": merged})).map_err(|e| e.to_string())?;
     write_output(&manifest_path, &manifest, repeat_pass)?;
     Ok(report)
+}
+
+/// Runs the two-pass KTX2 build using `encode_shape` for shapes and persists updated `.ktx2.glb` fingerprints.
+fn build_with<F>(
+    ktx: &Path,
+    assets: &Path,
+    out: &Path,
+    scratch: &Path,
+    entries: &[Entry],
+    encode_shape: F,
+) -> Result<Report, String>
+where
+    F: Fn(&[u8], &Path, &mut Report, &str) -> Result<Vec<u8>, String>,
+{
+    let result = (|| {
+        let mut manifest = FingerprintManifest::load(out);
+        let shape_plans = plan_shape_ktx(out, &manifest, entries)?;
+        let ctx = BuildContext {
+            ktx,
+            assets,
+            out,
+            scratch,
+            shape_plans: &shape_plans,
+        };
+        let mut first = build_once(&ctx, entries, false, &encode_shape)?;
+        let second = build_once(&ctx, entries, true, &encode_shape)?;
+        if first.bytes != second.bytes || first.lines != second.lines {
+            return Err("KTX2 report changed between builds (ADR 0016 R6)".into());
+        }
+        let mut updated = false;
+        for plan in shape_plans.values() {
+            if plan.action != KtxGlbAction::Skip {
+                manifest.set_ktx2(plan.ktx2_output.clone(), plan.glb_sha256.clone());
+                updated = true;
+            }
+        }
+        if updated {
+            manifest.save(out).map_err(|e| e.to_string())?;
+        }
+        first
+            .lines
+            .push("two KTX2 and KTX2 GLB builds byte-identical".into());
+        Ok(first)
+    })();
+    let _ = fs::remove_dir_all(scratch);
+    result
 }
 
 /// Produces KTX2 files and GLB copies, then rebuilds and compares every byte (ADR 0016 R6).
@@ -539,19 +670,14 @@ pub fn build(
     scratch: &Path,
     entries: &[Entry],
 ) -> Result<Report, String> {
-    let result = (|| {
-        let mut first = build_once(ktx, assets, out, scratch, entries, false)?;
-        let second = build_once(ktx, assets, out, scratch, entries, true)?;
-        if first.bytes != second.bytes || first.lines != second.lines {
-            return Err("KTX2 report changed between builds (ADR 0016 R6)".into());
-        }
-        first
-            .lines
-            .push("two KTX2 and KTX2 GLB builds byte-identical".into());
-        Ok(first)
-    })();
-    let _ = fs::remove_dir_all(scratch);
-    result
+    build_with(
+        ktx,
+        assets,
+        out,
+        scratch,
+        entries,
+        |glb, dir, report, label| convert_glb(ktx, glb, dir, scratch, report, label),
+    )
 }
 
 #[cfg(test)]
@@ -684,5 +810,107 @@ mod tests {
         assert!(lossless_webp(&webp));
         webp.truncate(21);
         assert!(!lossless_webp(&webp));
+    }
+
+    /// A `.ktx2.glb` is built when missing, skipped when its `.glb` is unchanged, and rebuilt whenever its `.glb`
+    /// bytes change or the shape was reconverted.
+    #[test]
+    fn shape_ktx2_glb_skips_unchanged_and_rebuilds_when_glb_changes() {
+        use std::cell::Cell;
+        use std::path::Path;
+
+        use crate::outcome::{Entry, Outcome, RECONVERTED_NOTE};
+        use crate::paths::Kind;
+        use crate::plan::Asset;
+
+        let dir = std::env::temp_dir().join(format!("botzin-ktx-shape-fp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (assets, out, scratch) = (dir.join("assets"), dir.join("out"), dir.join("scratch"));
+        std::fs::create_dir_all(assets.join("data").join("shapes")).unwrap();
+        std::fs::create_dir_all(out.join("data").join("shapes")).unwrap();
+        std::fs::write(assets.join("data").join("shapes").join("bot.dts"), b"dts").unwrap();
+
+        let glb_v1 = assemble(&json!({"asset":{"version":"2.0"}}), &[1, 2, 3, 4]).unwrap();
+        let glb_v2 = assemble(&json!({"asset":{"version":"2.0"}}), &[5, 6, 7, 8]).unwrap();
+        let glb_path = out.join("data").join("shapes").join("bot.glb");
+        std::fs::write(&glb_path, &glb_v1).unwrap();
+
+        let calls = Cell::new(0_usize);
+        let run = |reconverted: bool| {
+            calls.set(0);
+            let entries = vec![Entry {
+                asset: Asset {
+                    kind: Kind::Shape,
+                    install_path: "base/data/shapes/bot.dts".to_owned(),
+                    source: Some("data/shapes/bot.dts".to_owned()),
+                    cites: Vec::new(),
+                    roots: vec!["root".to_owned()],
+                    via: Vec::new(),
+                    sequence_name: None,
+                    part_of: None,
+                },
+                outcome: Outcome::Converted {
+                    output: "data/shapes/bot.glb".to_owned(),
+                    detail: if reconverted {
+                        format!("ok; {RECONVERTED_NOTE}")
+                    } else {
+                        "ok".to_owned()
+                    },
+                },
+            }];
+            let encoder = |glb: &[u8], _dir: &Path, _report: &mut super::Report, _label: &str| {
+                calls.set(calls.get() + 1);
+                Ok(glb.to_vec())
+            };
+            super::build_with(Path::new("ktx"), &assets, &out, &scratch, &entries, encoder).unwrap()
+        };
+
+        // 1. Missing `.ktx2.glb` -> builds (two passes for ADR 0016 R6 repeatability).
+        let report1 = run(false);
+        assert_eq!(calls.get(), 2);
+        assert!(
+            out.join("data")
+                .join("shapes")
+                .join("bot.ktx2.glb")
+                .is_file()
+        );
+        assert!(!report1.lines.iter().any(|l| l.contains("skipped")));
+
+        // 2. Unchanged `.glb` -> skips (0 encoder calls).
+        let report2 = run(false);
+        assert_eq!(calls.get(), 0);
+        assert!(
+            report2
+                .lines
+                .iter()
+                .any(|l| l.contains("up to date (skipped)"))
+        );
+
+        // 3. `.glb` bytes changed on disk -> rebuilds (two passes).
+        std::fs::write(&glb_path, &glb_v2).unwrap();
+        let report3 = run(false);
+        assert_eq!(calls.get(), 2);
+        assert!(
+            report3
+                .lines
+                .iter()
+                .any(|l| l.contains("rebuilt (source .glb changed)"))
+        );
+        assert_eq!(
+            std::fs::read(out.join("data").join("shapes").join("bot.ktx2.glb")).unwrap(),
+            glb_v2
+        );
+
+        // 4. `.glb` marked reconverted even with identical bytes -> rebuilds (two passes).
+        let report4 = run(true);
+        assert_eq!(calls.get(), 2);
+        assert!(
+            report4
+                .lines
+                .iter()
+                .any(|l| l.contains("rebuilt (source .glb changed)"))
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

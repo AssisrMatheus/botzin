@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::outcome::{Entry, Outcome};
+use crate::outcome::{Entry, Outcome, RECONVERTED_NOTE};
 use crate::paths::Kind;
 use crate::plan::Asset;
 
@@ -156,6 +156,27 @@ pub fn render(entries: &[Entry], summary: &Summary) -> String {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    let reconverted: Vec<(&str, &str)> = entries
+        .iter()
+        .filter(|entry| entry.asset.kind == Kind::Shape)
+        .filter_map(|entry| match &entry.outcome {
+            Outcome::Converted { output, detail } if detail.contains(RECONVERTED_NOTE) => Some((
+                entry
+                    .asset
+                    .source
+                    .as_deref()
+                    .unwrap_or(&entry.asset.install_path),
+                output.as_str(),
+            )),
+            _ => None,
+        })
+        .collect();
+    if !reconverted.is_empty() {
+        text.push_str("\n## Reconverted shapes (fingerprint changed)\n\n");
+        for (source, output) in reconverted {
+            let _ = writeln!(text, "- `{source}` -> `{output}`");
+        }
+    }
     let mut kind = None;
     for entry in entries {
         if kind != Some(entry.asset.kind) {

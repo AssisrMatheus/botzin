@@ -849,6 +849,145 @@ mod native {
         );
     }
 
+    /// A shape tool that writes a minimal `.glb` and counts each `convert` call by file name.
+    struct CountingShapes {
+        /// File names converted, in call order.
+        converted: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl ShapeTool for CountingShapes {
+        fn convert(&self, shape: &Path, output_root: &Path) -> Result<(), PackError> {
+            let name = shape
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_owned();
+            self.converted.borrow_mut().push(name.clone());
+            let target = output_root
+                .join("data")
+                .join("shapes")
+                .join(name.replace(".dts", ".glb"));
+            let json = br#"{"asset":{"version":"2.0"}}  "#;
+            let mut body = u32::try_from(json.len())
+                .unwrap_or_default()
+                .to_le_bytes()
+                .to_vec();
+            body.extend_from_slice(b"JSON");
+            body.extend_from_slice(json);
+            body.extend_from_slice(&0_u32.to_le_bytes());
+            body.extend_from_slice(b"BIN\0");
+            let mut out = b"glTF".to_vec();
+            out.extend(2_u32.to_le_bytes());
+            out.extend(
+                u32::try_from(12 + body.len())
+                    .unwrap_or_default()
+                    .to_le_bytes(),
+            );
+            out.extend(body);
+            fs::create_dir_all(output_root.join("data").join("shapes")).unwrap_or_default();
+            fs::write(target, out).map_err(|e| PackError::io(output_root, e))
+        }
+
+        fn verify(
+            &self,
+            _input_dir: &Path,
+            _output_dir: &Path,
+            _only: &[String],
+        ) -> Result<String, PackError> {
+            Ok("PASS counted".to_owned())
+        }
+    }
+
+    /// Shapes convert when missing, skip when converter and source fingerprints match, and reconvert (with a report
+    /// section) when `tooling/dts-to-gltf` or source `.dts`/`.dsq`/`.ifl` bytes change.
+    #[test]
+    fn shape_conversion_skips_unchanged_and_reconverts_when_converter_or_source_changes() {
+        let scratch = Scratch::new();
+        let assets = scratch.0.join("assets");
+        let out = scratch.0.join("out");
+        let conv = scratch.0.join("tooling").join("dts-to-gltf");
+        fs::create_dir_all(conv.join("src")).unwrap();
+        fs::write(conv.join("package.json"), br#"{"version":"1"}"#).unwrap();
+        fs::write(conv.join("src").join("gltf.ts"), b"export const v = 1;").unwrap();
+
+        let shapes_dir = assets.join("data").join("shapes");
+        fs::create_dir_all(&shapes_dir).unwrap();
+        fs::write(shapes_dir.join("a.dts"), b"dts-a-1").unwrap();
+        fs::write(shapes_dir.join("b.dts"), b"dts-b-1").unwrap();
+        fs::write(shapes_dir.join("skin.ifl"), b"tex0.png\n").unwrap();
+
+        let plan = Plan {
+            assets: vec![
+                asset(Kind::Shape, "data/shapes/a.dts"),
+                asset(Kind::Shape, "data/shapes/b.dts"),
+            ],
+        };
+
+        let run_once = || {
+            let tool = CountingShapes {
+                converted: std::cell::RefCell::new(Vec::new()),
+            };
+            let context = Context {
+                root: &scratch.0,
+                assets: &assets,
+                out: &out,
+                shapes: &tool,
+                movies: &FakeMovies,
+                interiors: &FakeInteriors,
+                sounds: &NoSounds,
+            };
+            let entries = produce(&context, &plan).unwrap();
+            let converted = tool.converted.borrow().clone();
+            (entries, converted)
+        };
+
+        // 1. Missing -> both shapes convert; neither is reported as reconverted due to fingerprint change.
+        let (entries1, converted1) = run_once();
+        assert_eq!(converted1, ["a.dts", "b.dts"]);
+        let report1 = crate::report::render(
+            &entries1,
+            &crate::report::Summary::of(&entries1, 0, Some(0)),
+        );
+        assert!(!report1.contains("## Reconverted shapes (fingerprint changed)"));
+
+        // 2. Unchanged -> both shapes skip conversion.
+        let (entries2, converted2) = run_once();
+        assert!(converted2.is_empty(), "expected skip, got {converted2:?}");
+        let report2 = crate::report::render(
+            &entries2,
+            &crate::report::Summary::of(&entries2, 0, Some(0)),
+        );
+        assert!(!report2.contains("## Reconverted shapes (fingerprint changed)"));
+
+        // 3. Converter source changed -> both shapes reconvert once each and are reported.
+        fs::write(conv.join("src").join("gltf.ts"), b"export const v = 2;").unwrap();
+        let (entries3, converted3) = run_once();
+        assert_eq!(converted3, ["a.dts", "b.dts"]);
+        let report3 = crate::report::render(
+            &entries3,
+            &crate::report::Summary::of(&entries3, 0, Some(0)),
+        );
+        assert!(report3.contains("## Reconverted shapes (fingerprint changed)"));
+        assert!(report3.contains("- `data/shapes/a.dts` -> `data/shapes/a.glb`"));
+        assert!(report3.contains("- `data/shapes/b.dts` -> `data/shapes/b.glb`"));
+
+        // 4. Only `a.dts` changed -> only `a.dts` reconverts; `b.dts` skips.
+        fs::write(shapes_dir.join("a.dts"), b"dts-a-2").unwrap();
+        let (entries4, converted4) = run_once();
+        assert_eq!(converted4, ["a.dts"]);
+        let report4 = crate::report::render(
+            &entries4,
+            &crate::report::Summary::of(&entries4, 0, Some(0)),
+        );
+        assert!(report4.contains("- `data/shapes/a.dts` -> `data/shapes/a.glb`"));
+        assert!(!report4.contains("- `data/shapes/b.dts` -> `data/shapes/b.glb`"));
+
+        // 5. Sibling `.ifl` changed -> both shapes in that folder reconvert.
+        fs::write(shapes_dir.join("skin.ifl"), b"tex1.png\n").unwrap();
+        let (_entries5, converted5) = run_once();
+        assert_eq!(converted5, ["a.dts", "b.dts"]);
+    }
+
     /// A layout over a scratch directory holding one script, one language PNG and one base PNG.
     fn hud_layout(scratch: &Scratch, with_token: bool) -> crate::Layout {
         let scripts = scratch.0.join("scripts");

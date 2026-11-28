@@ -2,6 +2,9 @@
 
 use crate::plan::Asset;
 
+/// Detail note appended to a shape's outcome when its `.glb` was reconverted because its input fingerprint changed.
+pub const RECONVERTED_NOTE: &str = "reconverted (fingerprint changed)";
+
 /// What happened to one asset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {

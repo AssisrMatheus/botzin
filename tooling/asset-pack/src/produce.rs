@@ -2,7 +2,7 @@
 //!
 //! | Kind | Output | Check |
 //! | --- | --- | --- |
-//! | shape | `.glb` from `dts-to-gltf` (converted when missing) | container structure, then the Khronos validator on the listed shapes only (T-240) |
+//! | shape | `.glb` from `dts-to-gltf` (converted when missing or fingerprint changed) | container structure, then the Khronos validator on the listed shapes only (T-240) |
 //! | animation | merged into its shape's `.glb` | the `.dsq` exists and the `.glb` holds at least as many animations |
 //! | image | lossless WebP (lossy for JPEG) | decoded and compared with the source |
 //! | sound | `.ogg` copied unchanged | decoded to the end |
@@ -24,7 +24,10 @@ use crate::check::{
 };
 use crate::encode::{LOSSY_QUALITY, LOSSY_QUALITY_LADDER, encode_webp_at};
 use crate::error::PackError;
-use crate::outcome::{Entry, Outcome};
+use crate::fingerprint::{
+    FingerprintManifest, ShapeAction, converter_fingerprint, shape_action, shape_fingerprint,
+};
+use crate::outcome::{Entry, Outcome, RECONVERTED_NOTE};
 use crate::paths::{Kind, join_virtual, os_path};
 use crate::plan::{Asset, Plan};
 
@@ -41,6 +44,23 @@ type Listed = BTreeMap<String, (Vec<String>, Vec<String>)>;
 
 /// Converted shapes by lower-case source path: the `.glb` path and what its structure holds.
 type Glbs = BTreeMap<String, (String, GlbInfo)>;
+
+/// Per-run shape conversion state: converter fingerprint, persisted manifest, per-shape actions, folder verdicts,
+/// and parsed `.glb` info for animation checks.
+struct ShapeState {
+    /// SHA-256 over `tooling/dts-to-gltf/src/**` and `package.json`.
+    converter_hash: String,
+    /// Persisted shape fingerprints loaded from `shape-fingerprints.json`.
+    manifest: FingerprintManifest,
+    /// Whether any shape fingerprint was recorded or updated in this run.
+    manifest_dirty: bool,
+    /// Action taken for each shape source path already handled in this run.
+    actions: BTreeMap<String, ShapeAction>,
+    /// Folder -> `dts-to-gltf verify` verdict line.
+    validated: BTreeMap<String, String>,
+    /// Lower-case source path -> (`.glb` output path, parsed GLB info).
+    glbs: Glbs,
+}
 
 /// The shape converter and validator, as a seam so tests need no Node.
 pub trait ShapeTool {
@@ -418,18 +438,24 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), PackError> {
 ///
 /// Only for failures that stop the whole run; a failing asset becomes [`Outcome::Failed`].
 pub fn produce(context: &Context<'_>, plan: &Plan) -> Result<Vec<Entry>, PackError> {
-    let mut validated: BTreeMap<String, String> = BTreeMap::new();
-    let mut glbs = Glbs::new();
+    let mut shapes = ShapeState {
+        converter_hash: converter_fingerprint(context.root)?,
+        manifest: FingerprintManifest::load(context.out),
+        manifest_dirty: false,
+        actions: BTreeMap::new(),
+        validated: BTreeMap::new(),
+        glbs: Glbs::new(),
+    };
     let mut listed = Listed::new();
     for asset in &plan.assets {
         let Some(source) = asset.source.as_deref() else {
             continue;
         };
         if matches!(asset.kind, Kind::Shape | Kind::Animation) {
-            let (names, shapes) = listed.entry(directory(source).to_owned()).or_default();
+            let (names, folder_shapes) = listed.entry(directory(source).to_owned()).or_default();
             names.push(source.rsplit('/').next().unwrap_or(source).to_owned());
             if asset.kind == Kind::Shape {
-                shapes.push(source.to_owned());
+                folder_shapes.push(source.to_owned());
             }
         }
     }
@@ -443,10 +469,11 @@ pub fn produce(context: &Context<'_>, plan: &Plan) -> Result<Vec<Entry>, PackErr
         .filter_map(|asset| asset.source.as_ref().map(|s| s.to_ascii_lowercase()))
         .collect();
     for asset in order {
-        let outcome = one(context, asset, &known, &listed, &mut validated, &mut glbs)
-            .unwrap_or_else(|error| Outcome::Failed {
+        let outcome = one(context, asset, &known, &listed, &mut shapes).unwrap_or_else(|error| {
+            Outcome::Failed {
                 why: error.to_string(),
-            });
+            }
+        });
         logger::debug(
             "asset-pack",
             "asset",
@@ -460,6 +487,9 @@ pub fn produce(context: &Context<'_>, plan: &Plan) -> Result<Vec<Entry>, PackErr
             outcome,
         });
     }
+    if shapes.manifest_dirty {
+        shapes.manifest.save(context.out)?;
+    }
     entries.sort_by(|a, b| {
         (a.asset.kind, &a.asset.install_path).cmp(&(b.asset.kind, &b.asset.install_path))
     });
@@ -472,8 +502,7 @@ fn one(
     asset: &Asset,
     known: &BTreeSet<String>,
     listed: &Listed,
-    validated: &mut BTreeMap<String, String>,
-    glbs: &mut Glbs,
+    shapes: &mut ShapeState,
 ) -> Result<Outcome, PackError> {
     let Some(source) = asset.source.as_deref() else {
         return Ok(Outcome::Absent);
@@ -485,8 +514,8 @@ fn one(
         Kind::Image => image(context, source),
         Kind::Sound => sound(context, source),
         Kind::List => list(context, source, known),
-        Kind::Shape => shape(context, source, listed, validated, glbs),
-        Kind::Animation => animation(context, asset, source, glbs),
+        Kind::Shape => shape(context, source, listed, shapes),
+        Kind::Animation => animation(context, asset, source, &shapes.glbs),
     }
 }
 
@@ -741,54 +770,72 @@ fn list(
     })
 }
 
-/// A shape's `.glb`: converted when missing, structure checked here, validated by the Khronos validator through
-/// `dts-to-gltf verify` once per directory.
+/// Converts `source` if its `.glb` is missing or its input fingerprint changed, recording the action once per run.
+fn ensure_shape_converted(
+    context: &Context<'_>,
+    source: &str,
+    shapes: &mut ShapeState,
+) -> Result<ShapeAction, PackError> {
+    if let Some(&action) = shapes.actions.get(source) {
+        return Ok(action);
+    }
+    let output = with_extension(source, "glb");
+    let glb_path = os_path(context.out, &output);
+    let current = shape_fingerprint(&shapes.converter_hash, context.assets, source)?;
+    let action = shape_action(glb_path.is_file(), shapes.manifest.shape(&output), &current);
+    match action {
+        ShapeAction::ConvertMissing | ShapeAction::ReconvertChanged => {
+            context
+                .shapes
+                .convert(&os_path(context.assets, source), context.out)?;
+            shapes.manifest.set_shape(output, current);
+            shapes.manifest_dirty = true;
+        }
+        ShapeAction::Skip => {}
+    }
+    let _ = shapes.actions.insert(source.to_owned(), action);
+    Ok(action)
+}
+
+/// A shape's `.glb`: converted when missing or when its converter/source fingerprint changed, structure checked here,
+/// validated by the Khronos validator through `dts-to-gltf verify` once per directory.
 fn shape(
     context: &Context<'_>,
     source: &str,
     listed: &Listed,
-    validated: &mut BTreeMap<String, String>,
-    glbs: &mut Glbs,
+    shapes: &mut ShapeState,
 ) -> Result<Outcome, PackError> {
     let output = with_extension(source, "glb");
     let glb_path = os_path(context.out, &output);
-    if !glb_path.is_file() {
-        context
-            .shapes
-            .convert(&os_path(context.assets, source), context.out)?;
-    }
+    let action = ensure_shape_converted(context, source, shapes)?;
     let bytes = fs::read(&glb_path).map_err(|e| PackError::io(&glb_path, e))?;
     let info = check_glb(&bytes).map_err(|what| PackError::Check {
         path: output.clone(),
         what,
     })?;
     let folder = directory(source).to_owned();
-    if !validated.contains_key(&folder) {
-        let (names, shapes) = listed.get(&folder).cloned().unwrap_or_default();
-        // The check covers the folder's listed shapes, so each must have been converted before it runs; a shape that
-        // fails here fails again, and is reported, when its own turn comes.
-        for other in &shapes {
-            if !os_path(context.out, &with_extension(other, "glb")).is_file() {
-                let _ = context
-                    .shapes
-                    .convert(&os_path(context.assets, other), context.out);
-            }
+    if !shapes.validated.contains_key(&folder) {
+        let (names, folder_shapes) = listed.get(&folder).cloned().unwrap_or_default();
+        // The check covers the folder's listed shapes, so each must have been converted (or reconverted if stale)
+        // before it runs; a shape that fails here fails again, and is reported, when its own turn comes.
+        for other in &folder_shapes {
+            let _ = ensure_shape_converted(context, other, shapes);
         }
         let line = context.shapes.verify(
             &os_path(context.assets, &folder),
             &os_path(context.out, &folder),
             &names,
         )?;
-        let _ = validated.insert(folder.clone(), line);
+        let _ = shapes.validated.insert(folder.clone(), line);
     }
-    let verdict = validated.get(&folder).cloned().unwrap_or_default();
+    let verdict = shapes.validated.get(&folder).cloned().unwrap_or_default();
     if !verdict.starts_with("PASS") {
         return Err(PackError::Check {
             path: output,
             what: format!("dts-to-gltf verify of {folder}: {verdict}"),
         });
     }
-    let detail = format!(
+    let mut detail = format!(
         "{} nodes, {} meshes, {} animations, {}/{} materials textured, {} WebP images, Khronos validator PASS for {folder}",
         info.nodes,
         info.meshes,
@@ -797,7 +844,13 @@ fn shape(
         info.materials,
         info.images
     );
-    let _ = glbs.insert(source.to_ascii_lowercase(), (output.clone(), info));
+    if action == ShapeAction::ReconvertChanged {
+        detail.push_str("; ");
+        detail.push_str(RECONVERTED_NOTE);
+    }
+    let _ = shapes
+        .glbs
+        .insert(source.to_ascii_lowercase(), (output.clone(), info));
     Ok(Outcome::Converted { output, detail })
 }
 
