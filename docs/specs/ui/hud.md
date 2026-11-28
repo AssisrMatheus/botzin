@@ -327,6 +327,8 @@ its box in the 800x600 frame. At multiplier 1 the layer is the frame, so every e
 a larger multiplier keeps each element's size in units and its site. While the layer is up, Ctrl or Cmd with `+`, `-`,
 `0` and Ctrl with the wheel step the multiplier on the bus (`hud/step-scale`, ADR 0035 Decision 4, option B).
 
+A live spectator's HUD is a player's, fed by the turn player's bot (`snapshot.hud` and `camera.follow` name the active bot, not a local seat), with two differences: it has the Escape match menu but no keyboard hint or `F1` help, and in the free camera (`state.spectator.freeCamera`) the bottom bar and its side fills are not drawn while the chat log, the message line and their fills drop by the bar's height (`hud-layout.ts` `BAR_DROP`, `hudPlacement(name, false)`) to the frame's bottom. No key list is drawn.
+
 For stages wider than 4:3, the bar controls and chat input keep their positions in the centered frame. The gray bar surfaces tile outward to both stage edges. The leaderboard and chat log keep their insets from the left edge, and the radar, wind compass, speed and unit keep theirs from the right. The Escape menu remains centered over a full-stage scrim. Classic menus outside a match use black margins around their fitted frame.
 
 ## Parity snapshots

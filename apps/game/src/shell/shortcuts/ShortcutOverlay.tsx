@@ -3,7 +3,7 @@
 import { Button } from '@botzin/ui/button';
 import { MenuNotice } from '@botzin/ui/menu';
 import { getHotkeyManager } from '@tanstack/hotkeys';
-import { createSignal, onSettled, Show, useContext } from 'solid-js';
+import { createSignal, onSettled, Show, untrack, useContext } from 'solid-js';
 
 import type { MenuData } from '../classic-menu/model.ts';
 
@@ -162,8 +162,14 @@ function ShortcutDialog(props: {
   );
 }
 
-/** Owns the in-match help and delegates room departures to the player's room session. */
-export const ShortcutOverlay = (props: { readonly scale: number }) => {
+/**
+ * Owns the in-match help and delegates room departures to the player's room session. A live spectator's overlay
+ * (`spectator`) has the Escape match menu only: no keyboard hint and no `F1` help (it lists player controls).
+ */
+export const ShortcutOverlay = (props: {
+  readonly scale: number;
+  readonly spectator?: boolean;
+}) => {
   const [panel, setPanel] = createSignal<'help' | 'menu' | null>(null);
   const [data, setData] = createSignal<MenuData>();
   const [failed, setFailed] = createSignal(false);
@@ -185,7 +191,9 @@ export const ShortcutOverlay = (props: { readonly scale: number }) => {
     }
   };
   onSettled(() => {
-    const help = useHotkey('F1', () => setPanel('help'), window);
+    const help = untrack(() => props.spectator)
+      ? () => undefined
+      : useHotkey('F1', () => setPanel('help'), window);
     const menu = useHotkey(
       'Escape',
       owner?.escape ??
@@ -202,7 +210,7 @@ export const ShortcutOverlay = (props: { readonly scale: number }) => {
   });
   return (
     <>
-      <Show when={!panel()}>
+      <Show when={!panel() && props.spectator !== true}>
         <ShortcutHint />
       </Show>
       <Show when={panel()}>

@@ -5,6 +5,7 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Spectator match view](2026-11-28-spectator-match-view.md) covers the player-like spectator view and the free camera.
 [Match warm-up stage](2026-11-28-warm-up-stage.md) covers the shader stage before a match starts.
 [Detail fade](2026-11-28-detail-fade.md) covers Modern's timed, dithered fade between shape detail levels.
 [Server list auto-refresh](2026-11-28-server-list-auto-refresh.md) covers the dropped Update button and tab-aware polling.

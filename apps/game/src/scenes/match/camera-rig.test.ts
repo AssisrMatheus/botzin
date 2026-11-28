@@ -1328,6 +1328,62 @@ describe('the match rig (T-385)', () => {
     expect(camera.position.distanceTo(holder.position)).toBeCloseTo(7.8, 9);
   });
 
+  // spec: docs/specs/networking/classic-directory.md#live-spectators
+  test('the free camera overrides the match pose, the director keeps advancing, and the care package still shows (spectator)', () => {
+    const { camera, holders, rig } = build();
+    const placed: RenderSnapshot[] = [];
+    const item = {
+      curr: { pitch: 0.4, position: [5, -7, 6], yaw: 1 },
+      id: 9,
+      kind: 'item'
+    };
+    const itemHolder = new Object3D();
+
+    itemHolder.position.set(5, 6, 7);
+    holders.set(1, botHolder());
+    holders.set(9, itemHolder);
+    rig.setFreeCamera((snapshot) => {
+      placed.push(snapshot);
+      camera.position.set(999, 999, 999);
+    });
+
+    // A spectator has no local client: it sees the own-turn chase camera, and the free camera overrides it.
+    const turn = snapshotOf(1, [bot], 'starting', 1, 1);
+
+    rig.routeLook(turn, { pitch: 0, yaw: 0 });
+    rig.frame(turn);
+    expect(rig.readout.mode()).toBe('bot');
+    expect(placed).toEqual([turn]);
+    expect(camera.position.toArray()).toEqual([999, 999, 999]);
+
+    // The director advanced to the care package while the free camera was on, and the match camera shows it.
+    const ending = snapshotOf(9, [item], 'ending', 1, 1);
+
+    rig.routeLook(ending, { pitch: 0, yaw: 0 });
+    rig.frame(ending);
+    expect(rig.readout.mode()).toBe('item');
+    expect(placed).toHaveLength(1);
+    expect(camera.position.distanceTo(itemHolder.position)).toBeCloseTo(7.8, 9);
+
+    // The item focus ends: the free camera places the pose again.
+    rig.frame(snapshotOf(1, [bot], 'starting', 1, 1, 2));
+    expect(rig.readout.mode()).toBe('bot');
+    expect(placed).toHaveLength(2);
+  });
+
+  test('leaving the free camera gives the match camera back with a cut', () => {
+    const { rig, view } = build();
+    const snapshot = snapshotOf(1, [bot], 'starting', 0.5);
+
+    rig.routeLook(snapshot, { pitch: 0, yaw: 0 });
+    view.freeLook = true;
+    rig.routeLook(snapshot, { pitch: 0.2, yaw: 0.4 });
+    rig.setFreeCamera(() => 0);
+    expect(rig.state.headYaw(0.5)).not.toBe(rig.state.headYaw(1));
+    rig.setFreeCamera(null);
+    expect(rig.state.headYaw(0.5)).toBe(rig.state.headYaw(1));
+  });
+
   test('without a dev camera or focus the camera is left alone when nothing is followed', () => {
     const { camera, rig } = build();
 

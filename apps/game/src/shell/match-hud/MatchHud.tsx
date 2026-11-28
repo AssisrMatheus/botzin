@@ -40,7 +40,6 @@ import { PowerBarContainer } from './PowerBarContainer.tsx';
 import { RoundTimerContainer } from './RoundTimerContainer.tsx';
 import { ScoreContainer } from './ScoreContainer.tsx';
 import { SideFills } from './SideFills.tsx';
-import { SpectatorKeys } from './SpectatorKeys.tsx';
 import { TeamBalanceContainer } from './TeamBalanceContainer.tsx';
 
 /**
@@ -62,8 +61,9 @@ const classicBase = (metrics: StageMetrics) =>
  * Mounts the Classic match HUD for one bus.
  * @param props the bus and, for a live spectator, their nickname
  * @param props.bus the shell's bus
- * @param props.spectatorName a live spectator's nickname: the HUD then has no player controls (weapons, power, aim,
- * shortcut overlay) and its chat is the public chat only
+ * @param props.spectatorName a live spectator's nickname: the HUD then is a player's, fed by the turn player's bot
+ * (the bottom bar shows unless the free camera is on, and the chat then drops to the frame's bottom); its chat is the
+ * public chat only, and it has the Escape menu but no shortcut hint
  * @returns the HUD's box, its scale layer and the elements, while a match runs
  */
 export const MatchHud = (props: {
@@ -74,6 +74,11 @@ export const MatchHud = (props: {
   const owner = useContext(ClassicMatchContext);
   const inMatch = createBusSignal(bus, (state) => state.match !== null);
   const userScale = createBusSignal(bus, (state) => state.settings.userScale);
+  // A spectator in the free camera has no bottom bar: it is the only view without one (a player never enters it).
+  const barHidden = createBusSignal(
+    bus,
+    (state) => state.spectator?.freeCamera === true
+  );
   const atlases = createHudAtlases();
   let root: HTMLElement | undefined;
   const scale = createUiScale({
@@ -160,7 +165,7 @@ export const MatchHud = (props: {
                   theme="original"
                 >
                   <Show when={inMatch()}>
-                    <SideFills spectator={props.spectatorName !== undefined} />
+                    <SideFills barHidden={barHidden()} />
                     <Anchored name="Score">
                       <ScoreContainer bus={bus} />
                     </Anchored>
@@ -185,20 +190,19 @@ export const MatchHud = (props: {
                     customHotkeys={loadCustomHotkeys()}
                     onCustomHotkeysChange={saveCustomHotkeys}
                   >
-                    <Show when={props.spectatorName === undefined}>
-                      <ShortcutOverlay scale={box()?.scale ?? 1} />
-                    </Show>
+                    <ShortcutOverlay
+                      scale={box()?.scale ?? 1}
+                      spectator={props.spectatorName !== undefined}
+                    />
                     <Show when={inMatch()}>
                       <ChatContainer
+                        barHidden={barHidden()}
                         bus={bus}
                         spectatorName={props.spectatorName}
                       />
                     </Show>
                   </HotkeysProvider>
-                  <Show when={inMatch() && props.spectatorName !== undefined}>
-                    <SpectatorKeys bus={bus} />
-                  </Show>
-                  <Show when={inMatch() && props.spectatorName === undefined}>
+                  <Show when={inMatch() && !barHidden()}>
                     <Anchored name="AimDirection">
                       <AimDirectionContainer bus={bus} />
                     </Anchored>

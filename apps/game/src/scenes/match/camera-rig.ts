@@ -759,7 +759,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
   /** The camera `?debug&camera=` or `match.camera()` froze (T-096), in Torque coordinates; `null` follows the match. */
   let devCamera: DevCamera | null = null;
   /** A live spectator's free camera: places the camera itself while set. */
-  let freeCamera: (() => void) | null = null;
+  let freeCamera: ((snapshot: RenderSnapshot) => void) | null = null;
   let disposed = false;
 
   announced[0] = camera.fov;
@@ -967,13 +967,23 @@ export const createMatchRig = (deps: MatchRigDeps) => {
    * by the orbit camera. The debug `focus` keeps its fixed offset. The blimp applies to either live camera path, and
    * the active horizontal lens comes from `update`.
    */
+  // spec: docs/specs/networking/classic-directory.md#live-spectators
   const frame = (snapshot: RenderSnapshot) => {
-    if (freeCamera !== null) {
-      freeCamera();
+    // WHY: the match camera is computed every frame even while the free camera is on, so the director, the readout and the
+    // orbit state keep advancing and leaving the free camera resumes exactly where a spectator without one would be.
+    matchFrame(snapshot);
 
-      return;
+    // The care package's focus (`item` mode) belongs to the match camera even in the free camera.
+    if (
+      freeCamera !== null &&
+      !(devCamera === null && focus === null && rigState.mode === 'item')
+    ) {
+      freeCamera(snapshot);
     }
+  };
 
+  /** The match camera's pose for `snapshot`; the free camera overrides what this writes (see `frame`). */
+  const matchFrame = (snapshot: RenderSnapshot) => {
     if (devCamera !== null) {
       applyDevCamera(camera, devCamera);
       announce();
@@ -1159,9 +1169,19 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     setFocus: (id: null | number) => {
       focus = id;
     },
-    /** A live spectator's free camera: `place` positions the camera each frame; `null` gives the match camera back. */
-    setFreeCamera: (place: (() => void) | null) => {
+    /**
+     * A live spectator's free camera: `place` positions the camera each frame after the match camera has run (the match
+     * camera stays in `item` mode); `null` gives the match camera back with a cut.
+     */
+    setFreeCamera: (place: ((snapshot: RenderSnapshot) => void) | null) => {
+      const leaving = place === null && freeCamera !== null;
+
       freeCamera = place;
+
+      // Leaving cuts, so the next draw shows the match state with no blend from the free pose (INV-PLATFORM-007).
+      if (leaving) {
+        state.snap(controls.view().firstPerson);
+      }
     },
     /** The head, orbit and third-person state, for the debug seam. */
     state,

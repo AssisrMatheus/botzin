@@ -61,10 +61,12 @@ const TEAM_COLOUR = 3;
  * team chat nor the `/N` gestures and commands exist.
  * @param props the bus and, for a live spectator, their nickname
  * @param props.bus the shell's bus
+ * @param props.barHidden whether the bottom bar is not drawn: the log and the line then drop by its height
  * @param props.spectatorName a live spectator's nickname
  * @returns the log and the strip
  */
 export const ChatContainer = (props: {
+  readonly barHidden?: boolean | undefined;
   readonly bus: GameBus;
   readonly spectatorName?: string | undefined;
 }) => {
@@ -159,7 +161,7 @@ export const ChatContainer = (props: {
 
   return (
     <>
-      <Anchored name="ChatWindow">
+      <Anchored barHidden={props.barHidden} name="ChatWindow">
         <div
           ref={(element) => {
             container = element;
@@ -168,7 +170,7 @@ export const ChatContainer = (props: {
           <ChatWindow data-testid="hud-chat" lines={lines()} />
         </div>
       </Anchored>
-      <Anchored name="ChatInput">
+      <Anchored barHidden={props.barHidden} name="ChatInput">
         <Show when={channel()}>
           <HotkeysProvider scope="chat-input" exclusive>
             {null}

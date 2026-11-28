@@ -56,7 +56,12 @@ describe('MatchHud', () => {
     view.unmount();
   });
 
-  test('a live spectator sees the scoreboard, timer, leaderboard and chat, with no player controls', () => {
+  /**
+   * The anchored elements of a spectator's HUD with the free camera as given.
+   * @param freeCamera whether the spectator's free camera is on
+   * @returns the mounted view and its element names
+   */
+  const spectatorHud = (freeCamera: boolean) => {
     const bus = createGameBus();
     const view = render(() => (
       <main>
@@ -64,12 +69,46 @@ describe('MatchHud', () => {
       </main>
     ));
     bus.dispatch({ match: matchAt(), type: 'match/update' });
+    bus.dispatch({
+      spectator: { freeCamera, trajectory: true },
+      type: 'spectator/view'
+    });
     flush();
-    expect(
-      [
+
+    return {
+      names: [
         ...view.container.querySelectorAll<HTMLElement>('[data-hud-element]')
-      ].map((element) => element.dataset.hudElement)
-    ).toEqual([
+      ].map((element) => element.dataset.hudElement),
+      view
+    };
+  };
+
+  test('a live spectator out of the free camera has the whole bottom bar, with no key list', () => {
+    const { names, view } = spectatorHud(false);
+    expect(names).toEqual([
+      'Score',
+      'TeamBalance',
+      'MOTDArea',
+      'RoundTimer',
+      'GameLeaderboard',
+      'ChatWindow',
+      'ChatInput',
+      'AimDirection',
+      'PowerBar',
+      'Inventory'
+    ]);
+    expect(
+      view.container.querySelector('[data-testid="hud-spectator-keys"]')
+    ).toBeNull();
+    expect(
+      view.container.querySelector('[data-side-fill^="Inventory"]')
+    ).not.toBeNull();
+    view.unmount();
+  });
+
+  test('in the free camera the bottom bar and its fills go and the chat drops by the bar height', () => {
+    const { names, view } = spectatorHud(true);
+    expect(names).toEqual([
       'Score',
       'TeamBalance',
       'MOTDArea',
@@ -78,7 +117,32 @@ describe('MatchHud', () => {
       'ChatWindow',
       'ChatInput'
     ]);
+    expect(
+      view.container.querySelector('[data-side-fill^="Inventory"]')
+    ).toBeNull();
+    const chat = view.container.querySelector<HTMLElement>(
+      '[data-hud-element="ChatInput"]'
+    );
+    expect(chat?.style.getPropertyValue('--anchor-inset-bottom')).toBe(
+      `calc(0% + ${String(-hudPlacement('ChatInput', false).offset[1])}px)`
+    );
+    expect(hudPlacement('ChatInput', false).offset).toEqual([0, 0]);
+    expect(hudPlacement('ChatWindow', false).offset).toEqual([19, -22]);
+    expect(hudPlacement('Score', false)).toEqual(hudPlacement('Score'));
+    expect(hudPlacement('PowerBar', false)).toEqual(hudPlacement('PowerBar'));
     view.unmount();
+  });
+
+  test('a spectator has the Escape match menu and no F1 help', async () => {
+    const user = setupUser();
+    const spectator = spectatorHud(false);
+    await user.keyboard('{F1}');
+    flush();
+    expect(document.querySelector('dialog')).toBeNull();
+    await user.keyboard('{Escape}');
+    flush();
+    expect(document.querySelector('dialog[data-match-menu]')).not.toBeNull();
+    spectator.view.unmount();
   });
 
   test('Classic Escape and the bulletin are available before the first frame', async () => {

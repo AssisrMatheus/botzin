@@ -977,14 +977,17 @@ async function watchRound(player: Browser, viewer: Browser) {
     seen !== undefined && played !== undefined && Math.abs(seen - played) <= 3,
     'The spectator clock advances within 3 s of the player clock'
   );
-  // No player controls: no debug tab and no weapon, power or aim elements; keys do nothing to the match.
+  // The spectator's HUD is a player's: the bottom bar (weapons, power, aim) shows the turn player's bot; no debug tab.
+  /** Page expression: whether the bottom bar's three elements are mounted. */
+  const barShown =
+    "['Inventory', 'PowerBar', 'AimDirection'].every(name => document.querySelector('[data-hud-element=' + name + ']'))";
   verify(
     (await viewer.evaluate<boolean>(
-      "!document.querySelector('[data-testid=hud-debug-toggle]') && !['Inventory', 'PowerBar', 'AimDirection'].some(name => document.querySelector('[data-hud-element=' + name + ']'))"
+      "!document.querySelector('[data-testid=hud-debug-toggle]') && " + barShown
     )) === true,
-    'The spectator HUD has no weapon, power, aim or debug controls'
+    'The spectator HUD shows the bottom bar and no debug controls'
   );
-  for (const key of ['Space', 'F9', 'w', 'y', 'Escape']) {
+  for (const key of ['Space', 'F9', 'w', 'y']) {
     await viewer.run(['press', key]);
   }
   verify(
@@ -993,27 +996,24 @@ async function watchRound(player: Browser, viewer: Browser) {
     )) === true,
     'Player keys, F9 and the team chat key do nothing for the spectator'
   );
-  // Spectator-only keys: the trajectory preview starts on, `T` toggles it, `C` toggles the free camera.
-  /** Page expression reading the on/off text of one spectator key row. */
-  const keyState = (label: string) =>
-    "[...document.querySelectorAll('[data-testid=hud-spectator-keys] li')].find(li => li.textContent.includes(" +
-    JSON.stringify(label) +
-    '))?.textContent.trim().split(": ")[1]';
-  /** Waits until the key row's state reads `value`. */
-  const keyIs = async (label: string, value: string) => {
-    await until(viewer, keyState(label) + '===' + JSON.stringify(value));
-  };
-  await keyIs('Trajectory preview', 'on');
-  await keyIs('Free camera', 'off');
-  await viewer.run(['press', 't']);
-  await keyIs('Trajectory preview', 'off');
-  await viewer.run(['press', 't']);
-  await keyIs('Trajectory preview', 'on');
+  // Escape opens the match menu as in a match, and closes it again.
+  await viewer.run(['press', 'Escape']);
+  await until(viewer, "!!document.querySelector('dialog[open]')");
+  await viewer.run(['press', 'Escape']);
+  await until(viewer, "!document.querySelector('dialog[open]')");
+  verify(true, 'Escape opens and closes the spectator match menu');
+  // `C` toggles the free camera, which hides the bottom bar; no key list is drawn.
+  verify(
+    (await viewer.evaluate<boolean>(
+      "!document.querySelector('[data-testid=hud-spectator-keys]')"
+    )) === true,
+    'The spectator HUD draws no key list'
+  );
   await viewer.run(['press', 'c']);
-  await keyIs('Free camera', 'on');
+  await until(viewer, '!(' + barShown + ')');
   await viewer.run(['press', 'c']);
-  await keyIs('Free camera', 'off');
-  verify(true, 'C toggles the free camera and T the default-on trajectory');
+  await until(viewer, barShown);
+  verify(true, 'C toggles the free camera and the bottom bar with it');
   // Public chat both ways.
   const run = crypto.randomUUID().slice(0, 6);
   const input = 'input[aria-label="Chat message"]';

@@ -408,13 +408,14 @@ export const composeMatch = async (
   const spectatorView = observer
     ? createSpectatorView({
         camera,
-        /** Mirrors the controls into the HUD's key list; the free camera places itself in front of the rig's pose. */
+        /** Mirrors the controls into the HUD; the free camera places itself after the rig's pose. */
         onChange: (spectator) => {
           bus.dispatch({ spectator, type: 'spectator/view' });
           matchRig.setFreeCamera(
             spectator.freeCamera && spectatorView ? spectatorView.place : null
           );
-        }
+        },
+        orbitDistance: cameraParams.botMaxDist - cameraParams.botMinDist
       })
     : undefined;
   if (spectatorView)
@@ -467,7 +468,19 @@ export const composeMatch = async (
   let publishTick: (() => void) | undefined;
   const simLoop = modules.createSimLoop({
     createPlayback: observer
-      ? (session) => createSpectatorDriver(session, keys, ticks.onTick)
+      ? (session) =>
+          createSpectatorDriver(
+            session,
+            keys,
+            ticks.onTick,
+            // spec: docs/specs/networking/classic-directory.md#live-spectators
+            // The player's mouse look and camera toggles drive the camera once per tick; the result is discarded, so
+            // nothing a spectator does reaches the simulation or the transport. A free camera owns the mouse instead.
+            (snapshot) => {
+              if (!spectatorView?.view().freeCamera)
+                matchRig.routeLook(snapshot, controls.sample());
+            }
+          )
       : undefined,
     files: { content: contentText, shapes: shapeBlob, terrain: terrainFile },
     /** Builds the input source of each start over the match's controls, look and script. */
@@ -1022,7 +1035,11 @@ export const composeMatch = async (
     controls: {
       /** Attaches player bindings for the lifetime of this activation; the touch layer reaches them through the port. */
       attach: () => {
-        if (spectatorView) return spectatorView.attach(window, canvas);
+        // A spectator uses the player's own controls outside the free camera, which the view attaches and detaches.
+        if (spectatorView)
+          return spectatorView.attach(window, canvas, (target) =>
+            controls.attach(target, canvas)
+          );
         const detach = controls.attach(window, canvas);
         // spec: docs/specs/ui/touch.md#the-controls-seam
         context.touch?.set(controls.touch);

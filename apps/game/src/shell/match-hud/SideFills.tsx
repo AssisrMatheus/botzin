@@ -10,6 +10,7 @@ import { hudLocale } from '@botzin/ui/locale';
 import { For, Show } from 'solid-js';
 
 import { getLocale } from '../../../__generated__/paraglide/runtime.js';
+import { barDrop } from './hud-layout.ts';
 
 /** The exposed surfaces of each bar, including the dividing row below the chat strip. */
 const EDGES = [
@@ -27,8 +28,11 @@ const EDGES = [
   'left' | 'right'
 ])[];
 
-/** Continues each visible bar surface with its original CSS brush, bevel and locale-specific row geometry. */
-export function SideFills(props: { readonly spectator: boolean }) {
+/**
+ * Continues each visible bar surface with its original CSS brush, bevel and locale-specific row geometry. With the
+ * bottom bar not drawn (`barHidden`), the aim and inventory fills go and the chat strip's fills drop with the chat.
+ */
+export function SideFills(props: { readonly barHidden?: boolean }) {
   const locale = hudLocale(getLocale());
   return (
     <For each={EDGES}>
@@ -43,8 +47,10 @@ export function SideFills(props: { readonly spectator: boolean }) {
         return (
           <Show
             when={
-              !props.spectator ||
-              (name !== 'AimDirection' && name !== 'Inventory')
+              !(
+                props.barHidden === true &&
+                (name === 'AimDirection' || name === 'Inventory')
+              )
             }
           >
             <div
@@ -62,7 +68,12 @@ export function SideFills(props: { readonly spectator: boolean }) {
                 ...(y === 0
                   ? { top: '0' }
                   : {
-                      bottom: `${String(classicFrame.height - y - height)}px`
+                      bottom: `${String(
+                        classicFrame.height -
+                          y -
+                          height -
+                          barDrop(name, props.barHidden !== true)
+                      )}px`
                     }),
                 height: `${String(height)}px`,
                 'pointer-events': 'none',

@@ -26,12 +26,38 @@ const SITES: Readonly<Record<GameComponentName, AnchorSite>> = {
   TeamBalance: 'top-left'
 };
 
+/** The elements that sit above the bottom bar and drop to the frame's bottom when the bar is not drawn. */
+const ABOVE_BAR: ReadonlySet<GameComponentName> = new Set([
+  'ChatInput',
+  'ChatWindow'
+]);
+
+/**
+ * The height of the bottom bar's sections (aim and power), in frame units: how far the chat drops while the bar is
+ * not drawn (a spectator in the free camera).
+ */
+export const BAR_DROP: number =
+  classicFrame.height - GAME_COMPONENTS.AimDirection.box[1];
+
+/**
+ * How far an element drops when the bottom bar is not drawn.
+ * @param name the component
+ * @param barShown whether the bottom bar is drawn
+ * @returns frame units to move down: the bar's height for the chat, else 0
+ */
+export const barDrop = (name: GameComponentName, barShown: boolean): number =>
+  !barShown && ABOVE_BAR.has(name) ? BAR_DROP : 0;
+
 /**
  * The placement of an element: its site of the layer, and the offset from that site to its box in the 800x600 frame.
  * @param name the component
+ * @param barShown whether the bottom bar is drawn; when not, the chat drops by the bar's height
  * @returns the placement
  */
-export const hudPlacement = (name: GameComponentName): Placement => {
+export const hudPlacement = (
+  name: GameComponentName,
+  barShown = true
+): Placement => {
   const site = SITES[name];
   const [x, y, width, height] = GAME_COMPONENTS[name].box;
   const right = site.endsWith('right');
@@ -40,7 +66,7 @@ export const hudPlacement = (name: GameComponentName): Placement => {
   return {
     offset: [
       right ? x + width - classicFrame.width : x,
-      bottom ? y + height - classicFrame.height : y
+      bottom ? y + height - classicFrame.height + barDrop(name, barShown) : y
     ],
     selfSite: site,
     target: { kind: 'layer' },
