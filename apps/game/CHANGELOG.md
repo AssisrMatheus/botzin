@@ -1,5 +1,19 @@
 # @botzin/game
 
+## 2026.11.28-15.41.58
+
+### Minor Changes
+
+- 6c02129: Precision mode: hold C, a mouse side button or B on a gamepad to slow the camera down for fine aiming through the sight. Options > Misc has a new Precision setting under Sensitivity that sets how slow (half speed by default). Touch screens are unchanged.
+
+### Patch Changes
+
+- Publish main commit `c9d4d2735684a294c34ea8e6ebc2377bca294757`.
+- Updated dependencies
+  - @botzin/i18n@2026.11.28-15.41.58
+  - @botzin/ui@2026.11.28-13.22.20
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.11.28-13.22.20
 
 ### Minor Changes
