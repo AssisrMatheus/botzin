@@ -49,6 +49,9 @@ const argv = inSlice
       '--scope',
       '--collect',
       '-q',
+      // systemd-run expands `${VAR}` in the command it is given; the command is the agent's own shell text (quoted
+      // heredocs included), so bash alone must expand it.
+      '--expand-environment=no',
       '--slice=botzin.slice',
       `--unit=${unit}`
     ]

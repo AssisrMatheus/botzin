@@ -159,7 +159,8 @@ the end-of-work checks yourself. Each failure reaches you as exit 2 with what to
 
 - Every heavy job (cargo, WASM build, dev server, browser, Proton, the completion line, any whole-repo lint or
   typecheck) runs in `botzin.slice`; the Bash hook moves it there. Outside Claude Code:
-  `systemd-run --user --scope --collect -q --slice=botzin.slice --unit=bz-<task>-<what> -p RuntimeMaxSec=<about 2x its usual time> <command>`.
+  `systemd-run --user --scope --collect -q --expand-environment=no --slice=botzin.slice --unit=bz-<task>-<what> -p RuntimeMaxSec=<about 2x its usual time> <command>`
+  (`--expand-environment=no` stops systemd-run from replacing `${VAR}` inside the command, quoted heredocs included).
   The slice (`~/.config/systemd/user/botzin.slice`) holds all jobs together to 20 GB soft (they slow down), 22 GB hard
   (the kernel kills one job process, never a Claude session) and 8 GB of zram swap. Jobs run side by side; nothing
   waits for a turn.

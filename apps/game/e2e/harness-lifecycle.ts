@@ -246,6 +246,8 @@ const relaunch = (name: string, timeoutSeconds: number) =>
         '--scope',
         '--collect',
         '-q',
+        // systemd-run would expand `${VAR}` in the forwarded arguments; pass them through unchanged.
+        '--expand-environment=no',
         `--slice=${SLICE}`,
         `--unit=bz-harness-${name}-${String(process.pid)}`,
         '-p',

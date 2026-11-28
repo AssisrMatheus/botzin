@@ -50,6 +50,8 @@ pub fn systemd_run_args(
         "--scope".to_owned(),
         "--collect".to_owned(),
         "-q".to_owned(),
+        // systemd-run would expand `${VAR}` in the forwarded arguments (a suite's `--cmd` text); pass them through.
+        "--expand-environment=no".to_owned(),
         format!("--slice={SLICE}"),
         format!("--unit=bz-run-record-{pid}"),
         "-p".to_owned(),
@@ -185,6 +187,7 @@ mod tests {
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         assert!(text.contains(&"--slice=botzin.slice".to_owned()));
+        assert!(text.contains(&"--expand-environment=no".to_owned()));
         assert!(text.contains(&"--unit=bz-run-record-42".to_owned()));
         assert!(text.contains(&"RuntimeMaxSec=320".to_owned()));
         assert_eq!(
