@@ -87,8 +87,10 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
 - **No snapshot, no clock needed.** The stage needs no sim snapshot and no running clock. A networked match, whose rollback
   session has no snapshot at `warmUp`, and a match on the manual clock (which draws nothing before the test feeds it) skip the
   two base draws and the reveal frame and run the stage alone. It leaves no trace (see the teardown above), so manual-clock
-  e2e runs and Classic frames start from the same state as before. Each stage frame also draws the HUD over the row's snapshot
-  (`hud.render`: plates, combat feedback, radar), and the teardown places an empty snapshot so the row's plates and labels go.
+  e2e runs and Classic frames start from the same state as before. Each stage frame runs in the order a match frame's `draw` uses:
+  `hud.update` (the labels and plates take the viewport; without it the plates keep their 1 x 1 default screen and their
+  name sheet outgrows the device's texture limit), `world.finish` (the projected shadows), the HUD over the row's snapshot
+  (`hud.warm`, `hud.render`: plates, combat feedback, radar), then the stack, and the teardown places an empty snapshot so the row's plates and labels go.
 - **The sim waits for it.** A local match advances only in `frame.ts`, after `activate`, so it cannot advance during the
   warm-up (`scene.compose.test.ts` pins that nothing calls the loop's `advance` and no net exists before `activate`). A
   networked match connects (`matchNet.connect`, which creates the link and, on `joined`, the rollback session and its

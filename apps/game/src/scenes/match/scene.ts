@@ -1164,6 +1164,10 @@ export const composeMatch = async (
                   },
             /** One stage frame: the projected shadows of the row (the frame's `world.finish`), the overlays over the row's snapshot, then the stack. */
             frame: (snapshot) => {
+              // As the frame's `draw`: the labels and the plates take the viewport first. Under the manual clock the
+              // stage runs before any match frame, and plates drawn with their 1 x 1 default screen scale their name sheet
+              // past the device's texture limit (T-503, measured: a 20916 x 7347 texture in the presets suite).
+              hud.update();
               // The bots' shadow bitmaps render in `finish`, not in the stack: without it their pipelines compile on the
               // first real frame (T-503, measured: 6 late `projected-shadow-view.ts` pipelines).
               matchWorld.finish();

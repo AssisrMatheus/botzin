@@ -130,6 +130,10 @@ const bed = (options: Options = {}) => {
     ]),
     camera: { camera: true },
     environment: { tuning: { waters: waterMeshes } },
+    /** Records the world's last frame step (the projected shadows). */
+    finish: () => {
+      order.push('world.finish');
+    },
     lighting: { lighting: true },
     pipeline: {
       /** Records the initial bake during scene creation. */
@@ -139,6 +143,10 @@ const bed = (options: Options = {}) => {
         return Promise.resolve();
       },
       overlays: { layers: [] },
+      /** Records a stack render (the warm-up stage's frame, T-503). */
+      render: () => {
+        order.push('pipeline.render');
+      },
       /** The set additive active handler of this fake or option. */
       setAdditiveActive: (active: boolean) => {
         note('setAdditiveActive', active);
@@ -186,9 +194,21 @@ const bed = (options: Options = {}) => {
     plates: 'plates',
     /** The receive handler of this fake or option. */
     receive: () => undefined,
+    /** Records an overlay render. */
+    render: () => {
+      order.push('hud.render');
+    },
     /** Records the stage's feedback. */
     stageFeedback: (events: unknown) => {
       note('hud.stageFeedback', events);
+    },
+    /** Records the placement of the labels and the plates (it sets the plates' screen size). */
+    update: () => {
+      order.push('hud.update');
+    },
+    /** Records the overlays' warm frame. */
+    warm: () => {
+      order.push('hud.warm');
     },
     /** Records the wiring. */
     wire: (wired: unknown) => {
@@ -1345,6 +1365,30 @@ describe('the warm-up stage wiring', () => {
     (stage.hud as { feedback: (events: unknown) => void }).feedback(['e']);
     expect(args['hud.stageFeedback']?.[0]).toEqual(['e']);
     expect(hud).toBeDefined();
+  });
+
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('a stage frame places the HUD before it draws, as a match frame does', async () => {
+    const { args, composed, order } = await compose();
+
+    await composed.scene.warmUp?.(new AbortController().signal);
+    const deps = (args.warmUpMatch?.[0] as [Record<string, unknown>])[0] as {
+      stage: {
+        deps: (spent: () => boolean) => { frame: (snapshot: unknown) => void };
+      };
+    };
+    const from = order.length;
+
+    deps.stage.deps(() => false).frame({ entities: [] });
+    // `hud.update` sizes the plates' screen; without it their name sheet is scaled by a 1 px screen and its canvas
+    // exceeds the device's texture limit (T-503: a 20916 x 7347 texture under the manual clock).
+    expect(order.slice(from)).toEqual([
+      'hud.update',
+      'world.finish',
+      'hud.warm',
+      'hud.render',
+      'pipeline.render'
+    ]);
   });
 });
 
