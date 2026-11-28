@@ -180,12 +180,14 @@ export function MenuControls(props: {
           </div>
         );
       const direction = arrowOf(image);
+      // `block`: an empty inline-block sits on the slot's text baseline, and iOS Safari's taller line box pushed the
+      // arrows (and the check box below) down out of their frames.
       if (direction !== undefined)
         return (
           <ArrowButton
             aria-label={caption}
             aria-pressed={ariaPressed()}
-            class="pointer-events-auto size-full"
+            class="pointer-events-auto block size-full"
             data-menu-art={image}
             data-pad-back={padBack(c)}
             direction={direction}
@@ -236,7 +238,7 @@ export function MenuControls(props: {
             c.name === 'GameLobbyWind' ? m.menu_wind() : m.menu_setting()
           }
           checked={props.bindings.checked(c)}
-          class="pointer-events-auto size-full"
+          class="pointer-events-auto block size-full"
           disabled={!props.bindings.active(c)}
           onCheckedChange={() => {
             props.bindings.activate(c);
