@@ -35,10 +35,11 @@ export type RenderedTemplate = {
   readonly text: string;
 };
 
-/** Renders the password-reset e-mail for one locale with only the three runtime placeholders left in. */
+/** Renders the password-reset e-mail for one locale with only the runtime placeholders left in. */
 export const renderPasswordResetEmail = async (locale: Locale) => {
   const copy = resolvePasswordResetCopy(locale);
   const rendered = await renderMjmlTemplate(TEMPLATE_PATH, {
+    assets: PLACEHOLDERS.assets,
     copy,
     link: PLACEHOLDERS.link,
     locale

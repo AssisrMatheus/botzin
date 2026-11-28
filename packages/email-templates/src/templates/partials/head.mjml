@@ -3,17 +3,8 @@
   <mj-title>{%= data.copy.subject %}</mj-title>
   <mj-preview>{%= data.copy.subject %}</mj-preview>
   <mj-style>
-    .botzin-button a {
-      background: linear-gradient(
-        180deg,
-        #e7e4ea 0%,
-        #dedae1 25%,
-        #b4b1b7 60%,
-        #9d989d 85%,
-        #545054 100%
-      ) !important;
-      color: #181c28 !important;
-      text-decoration: none !important;
+    @media only screen and (max-width: 480px) {
+      .mascot { display: none !important; max-height: 0 !important; }
     }
   </mj-style>
 </mj-head>

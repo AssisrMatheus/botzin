@@ -1,6 +1,0 @@
-<mj-button
-  css-class="botzin-button"
-  href="{%= data.link %}"
-  padding="8px 0 24px"
-  >{%= data.copy.action %}</mj-button
->

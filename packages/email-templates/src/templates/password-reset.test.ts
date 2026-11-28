@@ -36,8 +36,9 @@ describe('password-reset e-mail template', () => {
       expect([...extractPlaceholders(rendered.html)].toSorted()).toEqual(
         expectedPlaceholders
       );
+      // The plain text has no pictures, so no `{{assets}}`.
       expect([...extractPlaceholders(rendered.text)].toSorted()).toEqual(
-        expectedPlaceholders
+        expectedPlaceholders.filter((token) => token !== PLACEHOLDERS.assets)
       );
       expect(extractPlaceholders(rendered.subject).size).toBe(0);
 

@@ -22,6 +22,7 @@ pub struct OutgoingEmail {
     pub text: String,
 }
 
+
 /// Errors returned by an [`EmailAdapter`] on failed delivery.
 // spec: docs/specs/networking/accounts.md#e-mail-adapters
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

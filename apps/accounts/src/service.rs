@@ -209,6 +209,9 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
         }
 
         match (req.method.as_str(), req.path.as_str()) {
+            ("GET" | "HEAD", path) if path.starts_with(crate::email::assets::ROUTE) => {
+                serve_picture(path)
+            }
             ("GET", "/api/account/health") => HttpResponse::json(200, &HealthResponse { ok: true }),
             ("GET", "/api/account/session") => self.handle_session(req).await,
             ("POST", "/api/account/register") => self.handle_register(req).await,
@@ -666,6 +669,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             &account.username_display,
             &link,
             RESET_TOKEN_EXPIRY_MINUTES,
+            &crate::email::assets::base_url(site),
         );
 
         if let Err(err) = self.email.send(&message).await {
@@ -821,6 +825,25 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             session_id: session.id,
         })
     }
+}
+
+/// Answers one of the reset e-mail's pictures, cached for a year (its URL carries a content version), or 404.
+// spec: docs/specs/networking/accounts.md#password-reset
+fn serve_picture(path: &str) -> HttpResponse {
+    crate::email::assets::picture(path).map_or_else(
+        || HttpResponse::error(404, "not_found"),
+        |bytes| HttpResponse {
+            status: 200,
+            headers: vec![
+                ("Content-Type".to_owned(), "image/png".to_owned()),
+                (
+                    "Cache-Control".to_owned(),
+                    "public, max-age=31536000, immutable".to_owned(),
+                ),
+            ],
+            body: bytes.to_vec(),
+        },
+    )
 }
 
 /// Checks same-origin CSRF protection for non-GET requests (`Origin` or `Sec-Fetch-Site`).

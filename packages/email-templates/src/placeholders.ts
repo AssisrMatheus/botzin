@@ -2,6 +2,8 @@
 
 /** Runtime placeholders left in the generated templates for the Rust worker to substitute. */
 export const PLACEHOLDERS = Object.freeze({
+  /** Base URL of the pictures the account worker serves (`<site>/api/account/email/<version>`). */
+  assets: '{{assets}}',
   link: '{{link}}',
   minutes: '{{minutes}}',
   username: '{{username}}'

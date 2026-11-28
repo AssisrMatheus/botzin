@@ -13,7 +13,7 @@ export const emailTheme = Object.freeze({
   buttonText: '#181c28',
   displayBackground: '#008feb',
   displayRim: '#3c458e',
-  fontFamily: "Arial,Helvetica,'Segoe UI',sans-serif",
+  fontFamily: 'Tahoma,Verdana,Arial,Helvetica,sans-serif',
   steelBorder: '#404040',
   steelHighlight: '#838692',
   steelPanel: '#6f727e',

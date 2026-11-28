@@ -202,6 +202,7 @@ dependencies = [
  "console_error_panic_hook",
  "futures",
  "getrandom 0.3.4",
+ "image",
  "rusqlite",
  "sea-query",
  "serde",

@@ -84,9 +84,16 @@ null }`.
   `reset/check` for the username (the client key's salt needs it), derives the new key and sends `reset`. The player
   then logs in as usual.
 - **Message.** Templates are authored in MJML with EJS copy in `packages/email-templates`, in English and Brazilian
-  Portuguese. The build renders them to `apps/accounts/src/email/templates/generated/password-reset.<locale>.{html,txt,subject}`,
-  which are committed. Only the placeholders `{{username}}`, `{{link}}` and `{{minutes}}` are left in. The worker
-  fills them in, HTML-escaped in the HTML.
+  Portuguese, in the menus' design language (`packages/design-system/DESIGN.md`): the brushed backdrop, the yellow
+  mascot pointing at the login panel's steel, the BOTZIN!!! wordmark, an azure display with its rings, and a raised
+  silver button (owner, 2026-11-28). The build renders them to
+  `apps/accounts/src/email/templates/generated/password-reset.<locale>.{html,txt,subject}`, which are committed, with
+  only the placeholders `{{username}}`, `{{link}}`, `{{minutes}}` and `{{assets}}` left in. The worker fills them in,
+  HTML-escaped in the HTML.
+- **Pictures.** `apps/accounts/build.rs` crops the wordmark, the mascot (its bottom and right edges faded to
+  transparent), the backdrop light and the panel steel from the original Portuguese login art; nothing derived from
+  the originals is committed. The worker serves them at `/api/account/email/<version>/<name>.png` with a one-year
+  cache; `<version>` is a hash of their bytes, and `{{assets}}` is `<site>/api/account/email/<version>`.
 
 ### E-mail adapters
 

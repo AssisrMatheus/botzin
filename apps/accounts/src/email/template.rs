@@ -78,8 +78,15 @@ pub fn escape_html(input: &str) -> String {
 }
 
 /// Replaces `{{username}}`, `{{link}}`, and `{{minutes}}` in `template`.
-fn fill_placeholders(template: &str, username: &str, link: &str, minutes: &str) -> String {
+fn fill_placeholders(
+    template: &str,
+    username: &str,
+    link: &str,
+    minutes: &str,
+    assets: &str,
+) -> String {
     template
+        .replace("{{assets}}", assets)
         .replace("{{username}}", username)
         .replace("{{link}}", link)
         .replace("{{minutes}}", minutes)
@@ -103,6 +110,7 @@ pub fn render_password_reset_email(
     username: &str,
     link: &str,
     minutes: u64,
+    assets: &str,
 ) -> OutgoingEmail {
     let (html_tpl, txt_tpl, subject_tpl) = match locale {
         EmailLocale::En => (RESET_EN_HTML, RESET_EN_TXT, RESET_EN_SUBJECT),
@@ -114,15 +122,22 @@ pub fn render_password_reset_email(
 
     OutgoingEmail {
         to: to.to_owned(),
-        subject: fill_placeholders(subject_tpl.trim(), username, link, &minutes_str),
-        html: fill_placeholders(html_tpl, &html_username, &html_link, &minutes_str),
-        text: fill_placeholders(txt_tpl, username, link, &minutes_str),
+        subject: fill_placeholders(subject_tpl.trim(), username, link, &minutes_str, assets),
+        html: fill_placeholders(
+            html_tpl,
+            &html_username,
+            &html_link,
+            &minutes_str,
+            &escape_html(assets),
+        ),
+        text: fill_placeholders(txt_tpl, username, link, &minutes_str, assets),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
 
     /// Verifies HTML escaping, placeholder substitution, and `<site>/<en|br>/#reset=<token>` links.
     // spec: docs/specs/networking/accounts.md#password-reset
@@ -147,6 +162,7 @@ mod tests {
             "Bot<One>&\"'",
             "https://botzin.example/en/#reset=a&b",
             30,
+            "https://botzin.example/api/account/email/v1",
         );
         assert!(rendered.html.contains("Bot&lt;One&gt;&amp;&quot;&#39;"));
         assert!(
@@ -158,6 +174,7 @@ mod tests {
         assert!(!rendered.html.contains("{{username}}"));
         assert!(!rendered.html.contains("{{link}}"));
         assert!(!rendered.html.contains("{{minutes}}"));
+        assert!(!rendered.html.contains("{{assets}}"));
 
         assert!(rendered.text.contains("Bot<One>&\"'"));
         assert!(
