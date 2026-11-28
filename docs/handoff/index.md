@@ -5,6 +5,7 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Server list auto-refresh](2026-11-28-server-list-auto-refresh.md) covers the dropped Update button and tab-aware polling.
 [Mobile scope and cancel](2026-11-28-mobile-scope-cancel.md) covers hold-to-scope, CANCEL, fullscreen and iOS HUD digits.
 [Touch and gamepad](2026-11-27-touch-and-gamepad.md) covers phone, tablet and pad controls.
 [Original drones](2026-11-27-original-drones.md) covers drone equipment, motion, fade and the suite baselines.
