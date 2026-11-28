@@ -3,6 +3,7 @@
 
 import { baseValue, BUILD_RELEASE } from '../engine/versions/build-versions.ts';
 import { DEV } from '../engine/versions/compatibility.ts';
+import { reloadLocation } from '../shell/leave-guard.ts';
 import { type OfflineIo, sha256Hex } from './offline-cache.ts';
 import { createOfflineClient, type OfflineClient } from './offline-client.ts';
 
@@ -84,7 +85,7 @@ export const offlineClient = () => {
     online: () => navigator.onLine,
     /** Reloads the page. */
     reload: () => {
-      window.location.reload();
+      reloadLocation();
     },
     serviceWorker: navigator.serviceWorker,
     siteRoot: SITE_ROOT,

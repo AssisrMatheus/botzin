@@ -22,6 +22,7 @@ import {
   setOptionLever
 } from '../classic-menu/option-levers.ts';
 import { controlShown } from '../classic-menu/visible.ts';
+import { assignLocation } from '../leave-guard.ts';
 
 /** Uses the same ingameDlg.gui, Options and contact controls as a room-launched match. */
 export function DirectMatchMenu(props: {
@@ -106,8 +107,7 @@ export function DirectMatchMenu(props: {
   /** Either direct-match departure returns to this release's menu when the browser keeps the tab open. */
   const leave = () => {
     if (departure() === 'quit') window.close();
-    if (!window.closed)
-      window.location.assign(gameLink(window.location.href).href);
+    if (!window.closed) assignLocation(gameLink(window.location.href).href);
   };
   return (
     <>

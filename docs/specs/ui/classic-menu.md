@@ -25,7 +25,7 @@ A fixed button caption uses its original font size while it fits. Longer caption
 
 Classic dialog title bars show the 15 × 15 X from `menu/buddylist/b03`. Its accessible name uses the active language. In `findContactsDlg.gui`, the 284-unit Add Friend panel inherits the 400-unit message box’s x=380 placement. The port corrects that overflow by keeping the X five units inside the panel’s right edge, at local x=264 and y=5. The bottom Close action keeps its localized caption.
 
-Classic notices center the original 400 × 178 message-box frame in the menu. The blue display holds the message, and the lower strip holds the actions. The X and Escape dismiss the notice. The top-bar Exit calls the browser’s close action immediately (`base/client/ui/InfoGui.gui:266`). In a match, Exit Game asks the original localized quit question (`ingameDlg.gui:135`). Exit Level uses the separate mission prompt.
+Classic notices center the original 400 × 178 message-box frame in the menu. The blue display holds the message, and the lower strip holds the actions. The X and Escape dismiss the notice. The top-bar Exit runs `quit();` (`base/client/ui/InfoGui.gui:266`), which quits the original. The port is a browser tab, so Exit does what Back does from wherever the player is: it closes an open shell dialog or notice first, then runs the open screen's own Back control (`go_back`, `packages/classic-menu/src/state.rs`), so side effects match. The Create dialog closes, the room list, Avatar, Options, Credits and Help return to the main menu, and the lobby leaves its room through the session. Only on the main menu with nothing open does Exit close the tab; a tab the page did not open refuses that, so the page then navigates to `about:blank`. In a match, Exit Game asks the original localized quit question (`ingameDlg.gui:135`). Exit Level uses the separate mission prompt.
 
 The free shop adds or removes the selected item immediately. The original offline buy path also adds directly. Online purchases and all permitted removals originally asked for confirmation. The port skips the removal prompt because players can reacquire the item for free (`base/client/ui/avatarMenuGui.gui:1078–1111`). Inventory restrictions still report the reason an action failed.
 
@@ -127,6 +127,9 @@ touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 - `apps/game/src/shell/touch/touch.css` holds the menu's native touch rules.
 - `apps/game/src/shell/classic-menu/menu-audio.ts` plays the original guest theme and control sounds.
 - `apps/game/src/shell/classic-menu/menu-audio.dom.test.tsx` checks playback, gain and button event routing.
+- `apps/game/src/shell/leave-guard.ts` asks before the tab is left and bypasses it for the page's own navigations.
+- `apps/game/src/shell/leave-guard.test.ts` checks the prompt, the bypass, the frame skip and the tab close.
+- `apps/game/src/shell/classic-menu/exit-back.dom.test.tsx` checks the top-bar Exit against each screen's Back.
 - `tooling/asset-pack/src/menu_layout.rs` extracts the control trees.
 - `tooling/asset-pack/src/menu_text.rs` resolves the Help and Credits rows per locale.
 - `packages/ui/src/menu/room/RoomShareButton.tsx` draws the dot-matrix Share icon button beside the room name.
@@ -194,3 +197,7 @@ The profile keeps its most recent 32 completed normal-room scoreboards under its
 Account points come from the saved player profile. The original `base/mase.cs:443-458` reads them from the MASE user-data packet. The original `base/server/game.cs:1341-1483` sends kills, remaining bots and team outcome to MASE and reads signed bonus and credit values from its answer. The vendored OpenMASE declares those packet types but provides no award handler. Local round scores and kills therefore remain separate from account points, XP and balances.
 
 The top-bar nickname opens a one-field editor. Save or Enter applies a valid trimmed name to this guest. Cancel or Escape keeps the previous name. In a room, the directory confirms the new name and clears readiness before the local profile commits it.
+
+## Leaving the page
+
+The page registers a `beforeunload` handler (`apps/game/src/shell/leave-guard.ts`, installed once by `GameIsland`) so the browser asks before the tab is closed, reloaded or navigated away; the original had no such prompt. Only the top-level window is guarded: the graphics benchmark's local match frame is not, because the parent already prompts for the whole run. The page's own navigations (release reloads, match launches, the offline update) go through `allowLeave` and never prompt. The Exit fallback to `about:blank` is not one of them, so it prompts.

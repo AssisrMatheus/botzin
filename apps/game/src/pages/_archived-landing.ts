@@ -8,6 +8,7 @@ import {
   parseActiveMatch
 } from '../engine/versions/active-match.ts';
 import { BUILD_RELEASE } from '../engine/versions/build-versions.ts';
+import { allowLeave } from '../shell/leave-guard.ts';
 
 /** A damaged match record carries no version pin. Leave cleanup to the archived client's boot. */
 const hasMatchRecord = (raw: null | string) => {
@@ -39,5 +40,7 @@ export const redirectArchivedLanding = (
   )
     return;
   query.set('version', stable);
-  page.location.replace(url.href);
+  allowLeave(() => {
+    page.location.replace(url.href);
+  });
 };

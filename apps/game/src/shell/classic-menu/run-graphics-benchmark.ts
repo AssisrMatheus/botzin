@@ -44,7 +44,6 @@ export async function runGraphicsBenchmark(
     'drop'
   ])
     window.addEventListener(name, blockInput, options);
-  window.addEventListener('beforeunload', confirmLeave, options);
   const resume = suspendPlayerRendering();
   let map: string | undefined;
   let trial = 0;
@@ -117,11 +116,6 @@ export async function runGraphicsBenchmark(
 /** Suppresses game and menu input while leaving tab and OS controls to the browser. */
 function blockInput(event: Event) {
   event.stopImmediatePropagation();
-  event.preventDefault();
-}
-
-/** Requests Chrome's native navigation confirmation for the duration of a run. */
-function confirmLeave(event: BeforeUnloadEvent) {
   event.preventDefault();
 }
 

@@ -34,6 +34,7 @@ import {
 import { lobbyMatchUrl, practiceUrl } from '../../pages/_lobby-launch.ts';
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { loadLobbyScene } from '../../scenes/registry.ts';
+import { reloadLocation, replaceLocation } from '../leave-guard.ts';
 import { lobbyNotice } from './notice.ts';
 import {
   initialProfile,
@@ -188,7 +189,7 @@ export function Lobby(props: {
         /** Navigates only for an assignment belonging to the active connection. */
         onLaunch: (launch) => {
           if (current === generation)
-            launchStandaloneMatch(
+            void launchStandaloneMatch(
               window,
               lobbyMatchUrl(
                 window.location.href,
@@ -238,7 +239,7 @@ export function Lobby(props: {
           hash: page.hash,
           /** Redirects to the compatible release. */
           replace: (url) => {
-            window.location.replace(url);
+            replaceLocation(url);
           },
           search: page.search
         });
@@ -290,7 +291,7 @@ export function Lobby(props: {
       };
       /** A restored page needs a fresh directory presence and graphics device. */
       const restore = (event: PageTransitionEvent) => {
-        if (event.persisted) window.location.reload();
+        if (event.persisted) reloadLocation();
       };
       window.addEventListener('pagehide', stop);
       window.addEventListener('pageshow', restore);
@@ -466,7 +467,7 @@ export function Lobby(props: {
               );
               const arena = allowed()[0];
               if (arena && bot)
-                launchStandaloneMatch(
+                void launchStandaloneMatch(
                   window,
                   practiceUrl(window.location.href, arena, bot, versions.sim)
                 );

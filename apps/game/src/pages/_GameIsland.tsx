@@ -22,6 +22,7 @@ import {
   createInputMode,
   InputModeContext
 } from '../shell/input/input-mode.ts';
+import { installLeaveGuard, replaceLocation } from '../shell/leave-guard.ts';
 import {
   loadCustomHotkeys,
   shortcutStore
@@ -47,6 +48,7 @@ export function GameIsland() {
   }>();
   const [error, setError] = createSignal('');
   onSettled(() => {
+    const removeLeaveGuard = installLeaveGuard();
     void openMatchEntry(window)
       .then(async (params) => {
         const link = watchLink(window.location);
@@ -63,6 +65,7 @@ export function GameIsland() {
         setEntry({ params, watch: watching ? link : null });
       })
       .catch((reason: unknown) => setError(String(reason)));
+    return removeLeaveGuard;
   });
   return (
     <Show when={entry()} fallback={error()}>
@@ -156,7 +159,7 @@ function MatchEntry(props: {
               /^\/client\/[^/]+/u,
               '/client/' + pinned
             );
-          window.location.replace(url.href);
+          replaceLocation(url.href);
           return;
         }
         loadDevicePreferences();
@@ -182,7 +185,7 @@ function MatchEntry(props: {
           /** Keeps the match on the client release selected by the boot check. */
           replace: (url) => {
             if (mounted())
-              window.location.replace(new URL(url, window.location.href).href);
+              replaceLocation(new URL(url, window.location.href).href);
           },
           search: params.search
         });

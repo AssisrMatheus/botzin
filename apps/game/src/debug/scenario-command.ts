@@ -8,6 +8,7 @@ import {
   ScenarioError,
   validateScenario
 } from '../scenes/match/sim/scenario.ts';
+import { assignLocation } from '../shell/leave-guard.ts';
 
 /** The commands `window.botzin.scenario` offers. */
 export type ScenarioCommands = {
@@ -28,7 +29,7 @@ export const createScenarioCommands = (
   go: (url: string) => void = (url) => {
     // After this call returns, so `agent-browser eval` still gets the URL as its result.
     setTimeout(() => {
-      location.assign(url);
+      assignLocation(url);
     }, 0);
   }
 ): ScenarioCommands => {

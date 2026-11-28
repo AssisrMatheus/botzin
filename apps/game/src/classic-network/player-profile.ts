@@ -3,6 +3,7 @@ import {
   isPlayerName,
   MAX_PLAYER_NAME_CHARS
 } from '../scenes/match/sim/match-setup.ts';
+import { reloadLocation } from '../shell/leave-guard.ts';
 import {
   createRoomSessionStore,
   existingMembershipKey,
@@ -43,7 +44,7 @@ export function acquirePlayerProfile(onMoved: () => void): Promise<string> {
       { once: true }
     );
     window.addEventListener('pageshow', (event) => {
-      if (event.persisted) window.location.reload();
+      if (event.persisted) reloadLocation();
     });
     return lease.id;
   })().catch((error: unknown) => {

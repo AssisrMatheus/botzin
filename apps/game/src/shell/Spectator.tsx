@@ -16,6 +16,7 @@ import { spectatorSetup } from '../pages/_spectator-setup.ts';
 import { Game } from './Game.tsx';
 import { chatMessage } from './hud/chat-rules.ts';
 import { chat } from './hud/chat-store.ts';
+import { replaceLocation } from './leave-guard.ts';
 
 /** Joins the live peer group without acquiring the player's lease or allocating a seat. */
 export const Spectator = (props: { readonly link: WatchLink }) => {
@@ -53,7 +54,7 @@ export const Spectator = (props: { readonly link: WatchLink }) => {
             hash: window.location.hash,
             /** Reloads this peer on the required client release. */
             replace: (url) => {
-              window.location.replace(url);
+              replaceLocation(url);
             },
             search: window.location.search
           },

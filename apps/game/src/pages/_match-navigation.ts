@@ -1,5 +1,6 @@
 import { DEBUG_BUILD } from '../debug/debug-build.ts';
 import { DEFAULT_SIM } from '../engine/versions/build-versions.ts';
+import { allowLeave } from '../shell/leave-guard.ts';
 import { readPageParams } from './_page-params.ts';
 import { gameLink } from './_release-query.ts';
 import {
@@ -62,7 +63,9 @@ export const launchStandaloneMatch = async (
   setupHref: string
 ) => {
   await storeSetup(page, new URL(setupHref), 'pushState');
-  page.location.reload();
+  allowLeave(() => {
+    page.location.reload();
+  });
 };
 
 /** Imports a legacy match link once. Debug fixtures and the internal benchmark frame use direct inputs. */
