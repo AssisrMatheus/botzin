@@ -12,10 +12,14 @@ ADR 0007); the TypeScript shell renders screens from the state and dispatches nu
 
 The following browser-port exceptions depart from the original online MASE client:
 
-1. **No login (`LoginGui` skipped).** The original client starts on `LoginGui` (`base/main.cs:424`) and connects to
+1. **Optional login (`LoginGui`).** The original client starts on `LoginGui` (`base/main.cs:424`) and connects to
    MASE over TCP (`base/mase.cs:98-106`). Because playing never requires a server we operate (INV-PLATFORM-004), the
-   port starts directly on `MainMenu` with a local offline profile (`level = 1`, G2 unlocked as in `$OfflineMode`,
-   `base/client/ui/mainMenuGui.gui:115`).
+   menu state starts on `MainMenu` with a local profile (`level = 1`, G2 unlocked as in `$OfflineMode`,
+   `base/client/ui/mainMenuGui.gui:115`), and the shell opens `MenuScreen::Login` over it (`MenuAction::OpenLogin`)
+   when the player has no account session, did not arrive through a room link and has not already chosen guest play in
+   this tab. `MenuAction::ContinueAsGuest` (the original's OFFLINE button) and Back return to `MainMenu`. `Login` has
+   no `InfoGui` strip and opens only from an out-of-room screen without an overlay. Accounts are optional
+   ([accounts](../networking/accounts.md), owner 2026-11-28; T-507).
 2. **Free shop.** In the original online client (`base/mase.cs:642-688`, `OpenMASE src/shop/shop.go:45-55`), buying an
    item requires sufficient credits and gold. In the port's default `ShopMode::Free` (matching `$OfflineMode` in
    `base/client/ui/avatarMenuGui.gui:1081-1094`, without the original script's typo on line 1084 that stored class id
@@ -45,10 +49,13 @@ Numeric screen IDs (`MenuScreen`) and overlay IDs (`MenuOverlay`) form the stabl
 - `5` `Credits` (`creditsMenuGui.gui`): `Back` -> `MainMenu` (`creditsMenuGui.gui:32`).
 - `6` `Help` (`helpMenuGui.gui`): `Back` -> `MainMenu` (`helpMenuGui.gui:32`).
 - `7` `InMatch` (`PlayGui.gui`): entered from `GameLobby` on `LobbyStartMission` when `can_start` holds.
+- `8` `Login` (`loginGui.gui`): the optional account screen of owner exception 1. `OpenLogin` (`39`) enters it from
+  `MainMenu`, `ServerList`, `Avatar`, `Options`, `Credits` or `Help` without an overlay; `ContinueAsGuest` (`40`) and
+  `Back` return to `MainMenu`. Its top-bar mask is `0`.
 
 ### Top bar (`InfoGui`)
 
-`InfoGui` (`InfoGui.gui`) is visible on every non-match screen. Its active button mask follows the original scripts:
+`InfoGui` (`InfoGui.gui`) is visible on every non-match screen except `Login`. Its active button mask follows the original scripts:
 
 - `MainMenu` and `ServerList` (multiplayer): `Avatar`, `Buddy`, `Options`, `Credits`, `Help`, `Exit` active.
 - `GameLobby`: `Avatar`, `Options`, `Credits`, `Help` disabled (`client/gamelobby.cs:23-26`).

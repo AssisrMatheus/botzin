@@ -9,6 +9,7 @@ export const MenuScreen = {
   GameLobby: 2,
   Help: 6,
   InMatch: 7,
+  Login: 8,
   MainMenu: 0,
   Options: 4,
   ServerList: 1
@@ -70,6 +71,7 @@ export const MenuAction = {
   AvatarSelectBot: 32,
   AvatarToggleEquip: 34,
   Back: 6,
+  ContinueAsGuest: 40,
   HostGame: 8,
   JoinGame: 9,
   LeaveLobby: 11,
@@ -93,6 +95,7 @@ export const MenuAction = {
   OpenCreateGame: 7,
   OpenCredits: 4,
   OpenHelp: 5,
+  OpenLogin: 39,
   OpenOptions: 3,
   OpenServerList: 1,
   OptionsSelectTab: 36,

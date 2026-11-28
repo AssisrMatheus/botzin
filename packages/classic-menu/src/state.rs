@@ -271,7 +271,8 @@ impl Default for MenuState {
 }
 
 impl MenuState {
-    /// Creates a new pre-match menu state starting on [`MenuScreen::MainMenu`] (no-login exception).
+    /// Creates a new pre-match menu state starting on [`MenuScreen::MainMenu`]; the shell opens [`MenuScreen::Login`] first when the
+    /// player has no account session (owner exception 1).
     /// spec: docs/specs/game/classic-menu.md#owner-exceptions
     #[must_use]
     pub fn new(shop_mode: ShopMode) -> Self {
@@ -324,6 +325,8 @@ impl MenuState {
     #[must_use]
     pub const fn top_bar_mask(&self) -> u32 {
         match self.screen {
+            // `loginGui.gui` has no `InfoGui` strip.
+            MenuScreen::Login => 0,
             MenuScreen::InMatch => {
                 if matches!(self.overlay, MenuOverlay::InGameOptions) {
                     // `optionsMenuGui.cs:183-190`: in-game options disables all five top-bar buttons.
@@ -522,6 +525,7 @@ impl MenuState {
             && matches!(
                 action,
                 MenuAction::Back
+                    | MenuAction::OpenLogin
                     | MenuAction::OpenOptions
                     | MenuAction::OpenCredits
                     | MenuAction::OpenHelp
@@ -571,6 +575,8 @@ impl MenuState {
             MenuAction::OptionsSelectTab => self.options_select_tab(arg0),
             MenuAction::MatchLaunchConfirmed => self.match_launch_confirmed(),
             MenuAction::PrepareRoomKit => self.prepare_room_kit(),
+            MenuAction::OpenLogin => self.open_login(),
+            MenuAction::ContinueAsGuest => self.continue_as_guest(),
         }
     }
 
@@ -622,6 +628,36 @@ impl MenuState {
         ActionStatus::Ok
     }
 
+    /// Opens the optional `Login` screen from an out-of-room screen without an overlay.
+    /// spec: docs/specs/game/classic-menu.md#owner-exceptions
+    fn open_login(&mut self) -> ActionStatus {
+        if self.overlay != MenuOverlay::None
+            || !matches!(
+                self.screen,
+                MenuScreen::MainMenu
+                    | MenuScreen::ServerList
+                    | MenuScreen::Avatar
+                    | MenuScreen::Options
+                    | MenuScreen::Credits
+                    | MenuScreen::Help
+            )
+        {
+            return ActionStatus::InvalidTransition;
+        }
+        self.screen = MenuScreen::Login;
+        ActionStatus::Ok
+    }
+
+    /// Leaves `Login` for `MainMenu` as a guest.
+    /// spec: docs/specs/game/classic-menu.md#owner-exceptions
+    fn continue_as_guest(&mut self) -> ActionStatus {
+        if self.screen != MenuScreen::Login || self.overlay != MenuOverlay::None {
+            return ActionStatus::InvalidTransition;
+        }
+        self.screen = MenuScreen::MainMenu;
+        ActionStatus::Ok
+    }
+
     /// Opens `Options` from the top bar or `InGameOptions` from `InMatch` / `InGameEscape`.
     fn open_options(&mut self) -> ActionStatus {
         if self.screen == MenuScreen::InMatch {
@@ -665,6 +701,7 @@ impl MenuState {
                 ActionStatus::Ok
             }
             (MenuScreen::GameLobby, MenuOverlay::None) => self.leave_lobby(),
+            (MenuScreen::Login, MenuOverlay::None) => self.continue_as_guest(),
             _ => ActionStatus::InvalidTransition,
         }
     }

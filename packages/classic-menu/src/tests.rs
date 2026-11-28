@@ -881,3 +881,49 @@ parity_test! {
         }
     }
 }
+
+parity_test!(
+    /// Optional login: the shell opens `Login` from out-of-room screens; guest and Back return to `MainMenu`.
+    /// spec: docs/specs/game/classic-menu.md#owner-exceptions
+    fn login_screen_opens_and_returns_as_guest() {
+        let mut state = MenuState::default();
+        assert_eq!(
+            state.dispatch(MenuAction::OpenLogin, 0, 0),
+            ActionStatus::Ok
+        );
+        assert_eq!(state.screen, MenuScreen::Login);
+        assert_eq!(state.top_bar_mask(), 0);
+        assert_eq!(
+            state.dispatch(MenuAction::OpenAvatar, 0, 0),
+            ActionStatus::InvalidTransition
+        );
+        assert_eq!(
+            state.dispatch(MenuAction::ContinueAsGuest, 0, 0),
+            ActionStatus::Ok
+        );
+        assert_eq!(state.screen, MenuScreen::MainMenu);
+        assert_eq!(
+            state.dispatch(MenuAction::ContinueAsGuest, 0, 0),
+            ActionStatus::InvalidTransition
+        );
+
+        assert_eq!(state.dispatch(MenuAction::OpenHelp, 0, 0), ActionStatus::Ok);
+        assert_eq!(
+            state.dispatch(MenuAction::OpenLogin, 0, 0),
+            ActionStatus::Ok
+        );
+        assert_eq!(state.dispatch(MenuAction::Back, 0, 0), ActionStatus::Ok);
+        assert_eq!(state.screen, MenuScreen::MainMenu);
+
+        // Never from a room.
+        assert_eq!(
+            state.dispatch(MenuAction::QuickPlayLobby, 0, 0),
+            ActionStatus::Ok
+        );
+        assert_eq!(state.screen, MenuScreen::GameLobby);
+        assert_eq!(
+            state.dispatch(MenuAction::OpenLogin, 0, 0),
+            ActionStatus::InvalidTransition
+        );
+    }
+);

@@ -27,6 +27,9 @@ pub enum MenuScreen {
     Help = 6,
     /// Active match (`PlayGui.gui`).
     InMatch = 7,
+    /// Optional account login (`loginGui.gui`, the original's first screen), opened by the shell.
+    /// spec: docs/specs/game/classic-menu.md#owner-exceptions
+    Login = 8,
 }
 
 /// Modal or dialog overlay pushed over the active screen (`Canvas.pushDialog(...)`).
@@ -229,6 +232,12 @@ pub enum MenuAction {
     MatchLaunchConfirmed = 37,
     /// Selects a bot admitted by the channel before the shell publishes its kit.
     PrepareRoomKit = 38,
+    /// Opens the optional `Login` screen from an out-of-room menu screen without an overlay.
+    /// spec: docs/specs/game/classic-menu.md#owner-exceptions
+    OpenLogin = 39,
+    /// Leaves `Login` for `MainMenu` as a guest (the original's OFFLINE button, `loginGui.gui`).
+    /// spec: docs/specs/game/classic-menu.md#owner-exceptions
+    ContinueAsGuest = 40,
 }
 
 impl TryFrom<u32> for MenuAction {
@@ -274,6 +283,8 @@ impl TryFrom<u32> for MenuAction {
             36 => Ok(Self::OptionsSelectTab),
             37 => Ok(Self::MatchLaunchConfirmed),
             38 => Ok(Self::PrepareRoomKit),
+            39 => Ok(Self::OpenLogin),
+            40 => Ok(Self::ContinueAsGuest),
             _ => Err(ActionStatus::InvalidArg),
         }
     }
