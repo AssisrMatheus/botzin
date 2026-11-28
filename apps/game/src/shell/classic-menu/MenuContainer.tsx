@@ -728,15 +728,16 @@ export function MenuContainer(props: {
     }
     if (command === 'quit();') {
       // spec: docs/specs/ui/classic-menu.md#leaving-the-page
-      const back = exitBack(controller.snapshot());
+      // A screen with a Back control never reaches here: `bindings.activate` already ran that control instead.
       if (benchmarkResult()) setBenchmarkResult(undefined);
       else if (message() || dialog()) {
         deferred = undefined;
         setMessage('');
         setDialog('');
-      } else if (back)
-        await activate({ ...c, fields: { command: back }, name: '' });
-      else if (controller.snapshot().screen === MenuScreen.MainMenu)
+      } else if (
+        controller.snapshot().screen === MenuScreen.MainMenu &&
+        controller.snapshot().overlay === MenuOverlay.None
+      )
         leaveTab(window);
       return;
     }
@@ -846,14 +847,26 @@ export function MenuContainer(props: {
   /** The Rust snapshot and acknowledged directory values feed the original control names. */
   const bindings: MenuBindings = {
     /** Serializes a click against pending room requests. */
-    activate(c) {
+    activate(clicked) {
       if (
-        c.name === 'ServerLobbyChatEdit' ||
-        c.fields.command === 'ServerLobbyChatEdit.sendMsg();'
+        clicked.name === 'ServerLobbyChatEdit' ||
+        clicked.fields.command === 'ServerLobbyChatEdit.sendMsg();'
       ) {
         void untrack(sendGlobalChat);
         return;
       }
+      // spec: docs/specs/ui/classic-menu.md#leaving-the-page
+      // The top-bar Exit becomes the open screen's Back control at click time, so both take one path from here on.
+      const back =
+        clicked.fields.command === 'quit();' &&
+        !untrack(benchmarkResult) &&
+        !untrack(message) &&
+        !untrack(dialog)
+          ? exitBack(controller.snapshot())
+          : undefined;
+      const c = back
+        ? { ...clicked, fields: { ...clicked.fields, command: back }, name: '' }
+        : clicked;
       const action = menuAction(c.fields.command ?? '');
       if (action && isRoomSettingAction(action[0])) {
         untrack(() => {

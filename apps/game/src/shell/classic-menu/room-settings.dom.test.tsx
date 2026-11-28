@@ -706,6 +706,60 @@ test('a rejected settings write rolls back to authoritative server settings and 
   }
 });
 
+// spec: docs/specs/ui/classic-menu.md#leaving-the-page
+test('top-bar Exit leaves the room like its Back control even when the pending settings write fails', async () => {
+  const user = setupUser();
+  const data = await loadFixture();
+  const rooms: Rooms = [];
+  let holdNextSettings: Gate | undefined;
+  let failNextSettings = false;
+
+  stubDirectory(rooms, [], async (op, _payload, proceed) => {
+    if (op === 'settings') {
+      if (holdNextSettings) {
+        const gate = holdNextSettings;
+        holdNextSettings = undefined;
+        await gate.promise;
+      }
+      if (failNextSettings) {
+        failNextSettings = false;
+        return new Response(encode('Directory unavailable'), {
+          headers: { 'content-type': 'application/msgpack' },
+          status: 503
+        });
+      }
+    }
+    return proceed();
+  });
+  setOnline(true);
+
+  const ui = render(() => (
+    <MenuContainer data={data} navigation={navigation} />
+  ));
+  try {
+    await openHostRoom(ui, user);
+    expect(rooms.length).toBe(1);
+
+    // A settings write is in flight and will fail when Exit is pressed.
+    const gate = createGate();
+    holdNextSettings = gate;
+    failNextSettings = true;
+    controlEl(ui.container, 283).click();
+    flush();
+    ui.getByRole('button', { name: 'Exit' }).click();
+    flush();
+
+    gate.resolve();
+    await waitUntil(() => rooms.length === 0 || rooms[0]?.players.length === 0);
+    await waitUntil(
+      () => ui.queryByRole('checkbox', { name: 'Wind' }) === null
+    );
+  } finally {
+    holdNextSettings?.resolve();
+    ui.unmount();
+  }
+});
+
 test('authoritative room polls update guest settings without flashing controls, remounting Ready, or enabling host controls', async () => {
   const user = setupUser();
   const data = await loadFixture();
