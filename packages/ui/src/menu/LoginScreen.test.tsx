@@ -136,9 +136,9 @@ test('forgot mode keeps only the username and sends; reset mode locks the userna
   expect(reset.getByLabelText<HTMLInputElement>('Username').readOnly).toBe(
     true
   );
-  expect(
-    reset.getByLabelText<HTMLInputElement>('Password').autocomplete
-  ).toBe('new-password');
+  expect(reset.getByLabelText<HTMLInputElement>('Password').autocomplete).toBe(
+    'new-password'
+  );
   expect(reset.getByLabelText('Confirm')).toBeInTheDocument();
   expect(reset.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   await checkAccessibility(reset.container);
@@ -152,9 +152,7 @@ test('register mode adds the optional e-mail row; login mode offers the forgot l
   expect(email.type).toBe('email');
   expect(email.autocomplete).toBe('email');
   register.unmount();
-  const login = render(() => (
-    <LoginScreen {...sample} onForgot={onForgot} />
-  ));
+  const login = render(() => <LoginScreen {...sample} onForgot={onForgot} />);
   await user.click(login.getByRole('button', { name: 'Forgot password?' }));
   expect(onForgot).toHaveBeenCalledTimes(1);
 });

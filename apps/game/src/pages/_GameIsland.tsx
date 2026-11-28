@@ -231,11 +231,11 @@ function MatchEntry(props: {
         const startOnLogin =
           resetToken !== undefined ||
           (account?.user() === undefined &&
-          !admission &&
-          navigation.invite === null &&
-          check.kind !== 'invite' &&
-          classicLanding(window.history.state) === undefined &&
-          !guestChosen(window.sessionStorage));
+            !admission &&
+            navigation.invite === null &&
+            check.kind !== 'invite' &&
+            classicLanding(window.history.state) === undefined &&
+            !guestChosen(window.sessionStorage));
         if (mounted())
           setMenu({
             account,

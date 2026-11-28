@@ -138,7 +138,6 @@ pub fn render_password_reset_email(
 mod tests {
     use super::*;
 
-
     /// Verifies HTML escaping, placeholder substitution, and `<site>/<en|br>/#reset=<token>` links.
     // spec: docs/specs/networking/accounts.md#password-reset
     #[test]

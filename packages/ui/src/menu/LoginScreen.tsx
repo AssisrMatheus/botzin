@@ -123,8 +123,7 @@ export function LoginScreen(props: LoginScreenProps) {
    * Whether the mode sets a password.
    * @returns true in register and reset modes
    */
-  const newPassword = () =>
-    props.mode === 'register' || props.mode === 'reset';
+  const newPassword = () => props.mode === 'register' || props.mode === 'reset';
   return (
     <form
       aria-busy={props.busy ? 'true' : undefined}

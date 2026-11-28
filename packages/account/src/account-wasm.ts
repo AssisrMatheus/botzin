@@ -37,7 +37,8 @@ export type DeriveKeyResult =
   | { readonly ok: false; readonly reason: DeriveKeyFailureReason };
 
 /** Failure reason for e-mail validation. */
-export type EmailFailureReason = 'invalid-format' | 'invalid-input' | 'too-long';
+export type EmailFailureReason =
+  'invalid-format' | 'invalid-input' | 'too-long';
 
 /** Result of validating an e-mail address in WASM. */
 export type EmailValidation =

@@ -69,12 +69,12 @@ E-mail exists only for password reset. Registration takes an optional `email`: a
 Several accounts may share one address. A logged-in player sets or clears it with `PUT email` `{ "email": string |
 null }`.
 
-| Route | Body | Answer |
-| --- | --- | --- |
-| `POST forgot` | `{ "username", "locale", "turnstile"? }` | 202 `{}` whether or not the account exists or has an e-mail; 503 `{ "error": "email_unavailable" }` when no e-mail adapter is configured |
-| `POST reset/check` | `{ "token" }` | 200 `{ "username" }`; 410 `{ "error": "reset_expired" }` |
-| `POST reset` | `{ "token", "key" }` | 204: new salt and hash, every session of the account deleted, token spent; 410 |
-| `PUT email` | `{ "email" }` | 204, or 401 |
+| Route              | Body                                     | Answer                                                                                                                                   |
+| ------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST forgot`      | `{ "username", "locale", "turnstile"? }` | 202 `{}` whether or not the account exists or has an e-mail; 503 `{ "error": "email_unavailable" }` when no e-mail adapter is configured |
+| `POST reset/check` | `{ "token" }`                            | 200 `{ "username" }`; 410 `{ "error": "reset_expired" }`                                                                                 |
+| `POST reset`       | `{ "token", "key" }`                     | 204: new salt and hash, every session of the account deleted, token spent; 410                                                           |
+| `PUT email`        | `{ "email" }`                            | 204, or 401                                                                                                                              |
 
 - **Token.** 32 random bytes in base64url, stored as SHA-256 in `password_resets`. A new request replaces the
   account's earlier token. A token lasts 30 minutes and works once. An account receives at most one e-mail every 5

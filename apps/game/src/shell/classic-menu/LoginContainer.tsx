@@ -228,11 +228,7 @@ export function LoginContainer(props: {
         );
       }}
       remember={remember()}
-      status={
-        busy()
-          ? m.account_connecting()
-          : notice()
-      }
+      status={busy() ? m.account_connecting() : notice()}
       valid={valid()}
       values={values()}
     />

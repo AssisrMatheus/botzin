@@ -118,12 +118,7 @@ export const createAccountApi = (
         body.ok === true ? true : undefined
       ),
     /** Logs in and returns the account's whole profile. */
-    login: (
-      name: string,
-      key: string,
-      remember: boolean,
-      turnstile?: string
-    ) =>
+    login: (name: string, key: string, remember: boolean, turnstile?: string) =>
       call(
         'login',
         {

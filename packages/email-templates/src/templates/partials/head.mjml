@@ -3,8 +3,8 @@
   <mj-title>{%= data.copy.subject %}</mj-title>
   <mj-preview>{%= data.copy.subject %}</mj-preview>
   <mj-raw>
-    <meta content="light only" name="color-scheme" />
-    <meta content="light only" name="supported-color-schemes" />
+    <meta content="light only" name="color-scheme" /> <meta content="light only"
+    name="supported-color-schemes" />
   </mj-raw>
   <mj-style>
     :root {
@@ -21,7 +21,10 @@
       mix-blend-mode: difference;
     }
     @media only screen and (max-width: 480px) {
-      .mascot { display: none !important; max-height: 0 !important; }
+      .mascot {
+        display: none !important;
+        max-height: 0 !important;
+      }
     }
   </mj-style>
 </mj-head>
