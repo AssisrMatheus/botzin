@@ -13,8 +13,18 @@
   ignores material alpha, so they draw as before. Scan script: `work/wall-translucent/scan-vis.ts`.
 - Worker: Antigravity `gemini-4-neon` (a Codex attempt hit its usage limit); review, scan and commit by the main loop.
 
+## Release assets (second pass)
+
+- The first push did not reach players. The publish workflow does not convert shapes: it unpacks
+  `originals/release/browser-inputs.tar.zst`, which held the old opaque `wall.glb` and `wall.ktx2.glb`
+  ([hosting](../architecture/cloudflare.md#release-inputs)).
+- `asset-pack build` converts a shape only when its `.glb` is missing (`tooling/asset-pack/src/produce.rs`), so a
+  converter change needs the old `.glb` and `.ktx2.glb` deleted before the rebuild.
+- The wall was rebuilt that way (both now `BLEND`, base colour alpha `0.2`, `dtsVisibility` `0.2` on four nodes), and
+  the archive was repacked with only those two members changed (same order, same timestamps). The old files are kept in
+  `work/wall-translucent/old/`.
+
 ## Next
 
-- Local dev assets still hold the old opaque `wall.ktx2.glb` until the next `asset-pack build`, `bundle` and `push`
-  from a checkout with this commit. The CDN gets the new one from the publish workflow.
-- No frame comparison with the original was made, and saved frames under `work/*/` were not searched for the wall.
+- Other shapes converted before a `dts-to-gltf` change keep stale `.glb` files the same way; consider making
+  `asset-pack` reconvert when the converter changes.
