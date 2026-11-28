@@ -1,7 +1,7 @@
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { Material, Object3D } from 'three/webgpu';
 
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   AnimationClip,
   BoxGeometry,
@@ -19,6 +19,7 @@ import type { SceneLighting } from '../stack/scene-lighting.ts';
 import type { ShapeSource } from './shape-source.ts';
 
 import { createGpuContentCache } from '../../engine/assets/gpu-cache.ts';
+import { detailFadeParams } from './detail-fade.ts';
 import {
   drawAlways,
   loadBotModel,
@@ -26,6 +27,18 @@ import {
   loadItemModel,
   loadWeaponModel
 } from './shape-template.ts';
+
+// These tests pin which level is chosen; the timed fade between levels is pinned in `detail-fade.test.ts`, so here a
+// change shows at once.
+const fadeSeconds = detailFadeParams.seconds;
+
+beforeAll(() => {
+  detailFadeParams.seconds = 0;
+});
+
+afterAll(() => {
+  detailFadeParams.seconds = fadeSeconds;
+});
 
 describe('drawAlways', () => {
   test('turns frustum culling off for every mesh under the root', () => {

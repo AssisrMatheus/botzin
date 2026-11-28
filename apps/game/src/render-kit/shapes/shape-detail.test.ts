@@ -1,10 +1,11 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Group, Mesh, Object3D, PerspectiveCamera } from 'three/webgpu';
 
 import type { ShapeHeader } from './static-detail.ts';
 
+import { detailFadeParams } from './detail-fade.ts';
 import {
   createShapeDetail,
   revealDetailLevels,
@@ -14,6 +15,18 @@ import {
   shapeFactsOf
 } from './shape-detail.ts';
 import { readShapeHeader, staticPixelSize } from './static-detail.ts';
+
+// These tests pin which level is chosen; the timed fade between levels is pinned in `detail-fade.test.ts`, so here a
+// change shows at once.
+const fadeSeconds = detailFadeParams.seconds;
+
+beforeAll(() => {
+  detailFadeParams.seconds = 0;
+});
+
+afterAll(() => {
+  detailFadeParams.seconds = fadeSeconds;
+});
 
 /** `Bot01Shape`'s renderable detail sizes, largest first (`player.dts` details, `work/t-108/dump-details.ts`). */
 const BOT_SIZES = [145, 80, 60, 30, 18, 12, 6, 3];
