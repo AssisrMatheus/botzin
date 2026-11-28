@@ -37,6 +37,24 @@ OFFLINE. To turn accounts on:
 - No e-mail is stored, so a lost password cannot be recovered (T-509).
 - The Portuguese art is v1.16 and its display has no news text. The English v1.17 "Loading News..." feed is not ported.
 
+## Closing suites
+
+Lint, format and typecheck pass on `cec49e24`. In `test`, one case fails that this batch did not touch:
+`apps/game/src/scenes/match/sim/sim-wasm-frame-at.test.ts`, "a released sim without the cell export still frames
+through frameAt". The older released sim in `work/` refuses today's setup document with code 4. It is tied to the
+setup and attribute change in `e390fa89` (T-506); no sim code changed here. Records: `work/accounts/closing-*.out`.
+Browser suites on the RTX 3070:
+
+| Suite                     | Result                                           | Compared with earlier `main` records      |
+| ------------------------- | ------------------------------------------------ | ----------------------------------------- |
+| MVP                       | 7/7                                              | Same                                      |
+| restart                   | 1/1                                              | Failed in the last two records            |
+| planted restart (control) | FAIL, as it must                                 | Same                                      |
+| presets                   | Pass                                             | Same                                      |
+| Classic                   | 8/10: rows 1 and 10 fail                         | Both rows failed before this batch        |
+| e2e                       | 36 FAIL lines                                    | All appear in the last two `main` records |
+| waiting-camera            | FAIL: ui-sdk `meter` warning, no accessible name | Same as the previous record               |
+
 ## Next
 
 1. Deploy as above, then run a two-device check: log in on two browsers, edit on one and reload the other.
