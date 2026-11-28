@@ -22,11 +22,18 @@ export const STAGE_TICK = -1;
 /** The frames the stage draws, and the milliseconds the effects advance between two of them. */
 export const STAGE_FRAMES = 6;
 export const STAGE_STEP_MS = 48;
+/** The opacity of the stage's faded bots: any value strictly between 0 (hidden) and 1 (no fade). */
+export const STAGE_FADE = 0.5;
 
 /** What a match's roster needs on the stage. */
 export type StageRoster = Readonly<{
   /** The distinct bot definitions, in first-seen order. */
   botDefs: readonly string[];
+  /**
+   * The roster weapons that deploy a shape when they hit (the WallPistol's `EnergyWall`, `deployedShape` in the content),
+   * drawn as a `staticShape` with the weapon's id (T-505).
+   */
+  deployed?: readonly string[];
   /** The distinct weapons, in first-seen order. */
   weapons: readonly string[];
 }>;
@@ -93,8 +100,9 @@ const eventOf = (id: number, event: EventView['event']): EventView => ({
 /**
  * The row: one bot per distinct bot definition, each weapon mounted on a bot (more bots of the first definitions carry the
  * weapons beyond the definitions' count), one projectile of each weapon in flight in front of its bot, one care package item
- * per item blow-up, and the events: each weapon's explosion, each bot definition's blow-up, each item's blow-up, and one
- * heal and one damage feedback.
+ * per item blow-up, and the events: each weapon's explosion, each bot definition's blow-up, each item's blow-up, one
+ * teleport effect, and one heal and one damage feedback. Each bot also stands once more, half faded: a bot a TeleportGun or
+ * DecoyProducer fades draws its transparent material copies and a blended projected-shadow bitmap (T-505).
  */
 // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
 export const buildStage = (
@@ -134,7 +142,53 @@ export const buildStage = (
     );
   }
 
-  const row = Math.max(botCount, 1);
+  // The same bots half faded (`opacity` between 0 and 1 makes the driver build the actor fade, `createActorFade`), behind the
+  // opaque ones. three.js gives the projected-shadow override material the faded material's `transparent`, so a fading bot's
+  // shadow bitmap needs blended pipelines the opaque row never builds (T-505, measured: 4 late `projected-shadow-view.ts`
+  // pipelines on the first teleport).
+  for (let index = 0; index < botCount; index += 1) {
+    const opaque = bots[index];
+    const at: Vec3 = [(botCount + index) * STAGE_SPACING, 0, 0];
+
+    entities.push(
+      entityOf({
+        at,
+        defId: opaque?.defId ?? '',
+        id: claim(),
+        kind: 'bot',
+        mountedWeapon:
+          weapons.length === 0
+            ? null
+            : (weapons[index % weapons.length] ?? null),
+        name: 'Bot ' + String(botCount + index + 1),
+        opacity: STAGE_FADE
+      })
+    );
+  }
+
+  if (botCount > 0) {
+    // `spawnTeleportEffect`'s burst (`RespawnTeleportExplosion`), drawn at each teleport and respawn.
+    events.push(
+      note({
+        kind: 'teleportEffect',
+        position: [botCount * STAGE_SPACING, 0, 1]
+      })
+    );
+  }
+
+  // Each deployed shape (the wall gun's energy wall) stands after the faded bots: its model and materials compile here, not
+  // when the first wall goes up (T-505).
+  const deployed = roster.deployed ?? [];
+
+  deployed.forEach((weapon, index) => {
+    const at: Vec3 = [(botCount * 2 + index) * STAGE_SPACING, 0, 0];
+
+    entities.push(
+      entityOf({ at, defId: weapon, id: claim(), kind: 'staticShape' })
+    );
+  });
+
+  const row = Math.max(botCount * 2 + deployed.length, 1);
 
   weapons.forEach((weapon, index) => {
     const bot = bots[index % Math.max(bots.length, 1)];

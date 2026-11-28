@@ -66,7 +66,17 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
   definitions carry the weapons beyond the definitions' count), one projectile of each weapon in flight in front of it,
   one care package item per `ITEM_BLOW_UPS` entry (the booby trap; the port's sim has no other care package item yet) at the row's end. Events: an
   `explosion` per weapon with a `WEAPON_PROJECTILES` block, a `destroyed` per bot definition, a `boobyTrapExploded` per
-  item, and one `combatFeedback` heal and one damage.
+  item, one `teleportEffect` (`RespawnTeleportExplosion`), and one `combatFeedback` heal and one damage.
+- **Faded bots and deployed shapes (T-505).** Behind the opaque bots the row repeats every bot half faded
+  (`STAGE_FADE`, 0.5), with the same definition and weapon, so the driver builds the actor fade (`createActorFade`) a
+  TeleportGun or DecoyProducer starts. three.js gives the projected-shadow override material the faded material's
+  `transparent`, so a fading bot's shadow bitmap needs blended pipelines (front and back face) that the opaque row never
+  builds; without them the first teleport compiled 4 pipelines. Each roster weapon that deploys a shape on impact
+  (`deployedShape` in the content: the WallPistol's `EnergyWall`) stands as a `staticShape` with the weapon's id after them,
+  so the wall's model and materials compile here, not when the first wall goes up. The engineering weapons (WallPistol,
+  TeleportGun, GuidedTeleport, DecoyProducer) override `onExplode` with an empty callback
+  (`packages/sim/src/engineering.rs`): their stage pieces are the fade, the teleport effect and the deployed shape, not an
+  explosion.
 - **Started like a tick, without the sim.** The entity driver places the snapshot as it places a tick's entities
   (`driver.place`: bot templates, mounted weapons, projectile shapes, items), waits for the shapes it started loading
   (`driver.loaded`) and places again. The events go through the match effects' `stageStart`, which runs the cannon triggers
@@ -134,7 +144,7 @@ The engine times its one existing `Scene.warmUp` call in development and debug b
 - `apps/game/src/engine/scenes/warm-up-metrics.ts` the scoped development warm-up timing and first 60 frame metrics (T-371)
 - `apps/game/src/engine/scenes/warm-up-metrics.test.ts` the warm-up, switch, frame count, samples and disposal checks (T-371)
 - `apps/game/src/pages/_page-params.ts` the development-only measurement switch read from the URL (T-371)
-- `apps/game/e2e/warm-up-measurement.ts` real-GPU measurements, the offline audio experiment and the production bundle check (T-371), plus the `stage` mode that counts late WebGPU render pipelines across scripted multi-bot, multi-weapon combat (T-503)
+- `apps/game/e2e/warm-up-measurement.ts` real-GPU measurements, the offline audio experiment and the production bundle check (T-371), plus the `stage` mode that counts late WebGPU render pipelines across scripted multi-bot, multi-weapon combat (T-503); `T503_ITEMS` picks the roster weapons, and TeleportGun and WallPistol runs require a teleport, a faded bot and a deployed wall (T-505)
 - `apps/game/src/engine/engine.ts` the production-folded measurement import, timing and ready observer wiring (T-371)
 - `apps/game/src/engine/engine.test.ts` the warm-up switch, signal and ready-frame wiring (T-371)
 - `apps/game/src/pages/_page-params.test.ts` the page's comparison switch (T-371)

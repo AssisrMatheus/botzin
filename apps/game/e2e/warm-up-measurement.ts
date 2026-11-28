@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { PROFILES } from '../src/scenes/match/data/audio-table.ts';
+import { WEAPON_PROJECTILES } from '../src/scenes/match/data/weapon-presentation.ts';
 import { createBrowser } from './browser.ts';
 import { devCache } from './dev-cache.ts';
 import { enterHarness, trackProcess } from './harness-lifecycle.ts';
@@ -184,7 +185,7 @@ for (const name of ['createRenderPipeline', 'createRenderPipelineAsync', 'create
         label: args[0] && args[0].label ? String(args[0].label) : '',
         descriptor: key,
         recreation: warmKeys.has(key),
-        stack: new Error().stack.split('\\n').slice(8, 30).join(' | ')
+        stack: new Error().stack.split('\\n').filter((line) => line.includes('/src/')).slice(0, 8).map((line) => line.replace(/https?:\\/\\/[^/]+/, '').trim()).join(' | ')
       });
     }
     if (args[0] && String(args[0].label).startsWith('renderPipeline_RenderPipeline'))
@@ -207,6 +208,29 @@ window.requestAnimationFrame = (callback) => raf((time) => {
   return result;
 });
 `;
+// The stage mode's weapons (`T503_ITEMS`, comma separated; T-505). The engineering weapons override `onExplode` with an empty
+// callback (`packages/sim/src/engineering.rs`), so they are not required to explode: TeleportGun must show its teleport effect
+// and a fading bot instead, and WallPistol a deployed wall (a `staticShape` with its id).
+const stageItems = (
+  process.env.T503_ITEMS ?? 'SingleCannon,DualCannon,LightRocketLauncher'
+)
+  .split(',')
+  .filter((item) => item.length > 0);
+const ENGINEERING = new Set([
+  'DecoyProducer',
+  'GuidedTeleport',
+  'TeleportGun',
+  'WallPistol'
+]);
+const explodingItems = stageItems.filter(
+  (item) =>
+    !ENGINEERING.has(item) &&
+    (WEAPON_PROJECTILES as Record<string, undefined | { explosion: string }>)[
+      item
+    ]?.explosion !== ''
+);
+const wallItems = stageItems.filter((item) => item === 'WallPistol');
+const teleportItems = stageItems.filter((item) => item === 'TeleportGun');
 if (mode === 'pipelines' || mode === 'stage') {
   const script = join(tmpdir(), `t371-${mode}-init.js`);
   await Bun.write(script, PIPELINE_COUNTER);
@@ -226,7 +250,7 @@ try {
   }
   const openUrl =
     mode === 'stage'
-      ? `${url}?match&type=sandbox&debug&warmupmetrics&clock=manual&roster=Bot01Shape,Bot02Shape&items=SingleCannon,DualCannon,LightRocketLauncher&bots=2&script=fire&aim=enemy&shots=20`
+      ? `${url}?match&type=sandbox&debug&warmupmetrics&clock=manual&roster=Bot01Shape,Bot02Shape&items=${stageItems.join(',')}&bots=2&script=fire&aim=enemy&shots=20`
       : `${url}?match&debug&warmupmetrics${mode === 'off' ? '&skipwarmup' : ''}`;
   await browser.run(['open', openUrl]);
   if (mode === 'stage') {
@@ -260,7 +284,9 @@ try {
         done: false,
         driveAtStep: -1,
         explosions: [],
+        faded: false,
         feedback: [],
+        walls: 0,
         healthSpawned: false,
         killedSent: false,
         kills: 0,
@@ -271,6 +297,7 @@ try {
         tail: 0,
         targetBot0: null,
         targetBot1: null,
+        teleports: 0,
         turnCount: 0,
         weaponsFired: []
       };
@@ -303,6 +330,7 @@ try {
           if (ev.event.kind === 'destroyed') st.destroyed += 1;
           if (ev.event.kind === 'damaged') st.damaged += 1;
           if (ev.event.kind === 'combatFeedback') feedback.add(ev.event.feedback);
+          if (ev.event.kind === 'teleportEffect') st.teleports += 1;
         }
       };
       for (let i = 0; i < 25 && !st.done && st.step < 800; i += 1) {
@@ -312,17 +340,19 @@ try {
         const s = m.snapshot();
         for (const e of s.entities) {
           if (e.kind === 'bot' && e.defId) botDefs.add(e.defId);
+          if (e.kind === 'bot' && e.opacity > 0 && e.opacity < 1) st.faded = true;
+          if (e.kind === 'staticShape' && e.defId === 'WallPistol') st.walls = Math.max(st.walls, 1);
           if (e.kind === 'item') carePackages.add(e.id);
         }
         if (s.hud.phase === 'active' && st.switchedTurn !== s.hud.turnNum) {
           st.switchedTurn = s.hud.turnNum;
           st.turnCount += 1;
-          const slot = (st.turnCount - 1) % 3;
+          const slot = (st.turnCount - 1) % ${String(stageItems.length)};
           if (slot > 0) pressDigit(slot + 1);
         }
         recordEvents(net?.events?.() ?? []);
         recordEvents(s.events);
-        const weaponsReady = weaponsFired.size >= 3 && explosions.size >= 3;
+        const weaponsReady = weaponsFired.size >= ${String(stageItems.length)} && explosions.size >= ${String(explodingItems.length)} && (${String(teleportItems.length)} === 0 || (st.teleports >= 1 && st.faded)) && (${String(wallItems.length)} === 0 || st.walls >= 1);
         if (!st.boobySpawned && (weaponsReady || st.step >= 720)) {
           const alive = sim.bots().filter((b) => b.life === 'alive');
           if (alive.length >= 1) {
@@ -358,8 +388,7 @@ try {
         const hasDamageFeedback = feedback.has('damage') || feedback.has('boobyTrap');
         const covered =
           botDefs.size >= 2 &&
-          weaponsFired.size >= 3 &&
-          explosions.size >= 3 &&
+          weaponsReady &&
           st.kills >= 1 &&
           st.destroyed >= 1 &&
           carePackages.size >= 1 &&
@@ -395,9 +424,12 @@ try {
       damaged: number;
       destroyed: number;
       explosions: string[];
+      faded: boolean;
       feedback: string[];
       kills: number;
       step: number;
+      teleports: number;
+      walls: number;
       weaponsFired: string[];
     }>('window.__stage');
     const pipes = await browser.evaluate<{
@@ -440,20 +472,34 @@ try {
         warmDescriptorCount: pipes.warmDescriptorCount
       })
     );
-    for (const entry of newPipelines) {
+    for (const entry of recreations) {
       console.log(
-        `new_pipeline label=${entry.label || '<unlabeled>'} name=${entry.name} descriptor=${entry.descriptor}`
+        `recreated_pipeline label=${entry.label || '<unlabeled>'} stack=${entry.stack}`
       );
     }
-    const rosterWeapons = ['SingleCannon', 'DualCannon', 'LightRocketLauncher'];
+    for (const entry of newPipelines) {
+      console.log(
+        `new_pipeline label=${entry.label || '<unlabeled>'} name=${entry.name} descriptor=${entry.descriptor} stack=${entry.stack}`
+      );
+    }
+    const rosterWeapons = stageItems;
     const missingCoverage: string[] = [];
     if (stageState.botDefs.length < 2) missingCoverage.push('bots');
     if (
       rosterWeapons.some((weapon) => !stageState.weaponsFired.includes(weapon))
     )
       missingCoverage.push('weapons_fired');
-    if (rosterWeapons.some((weapon) => !stageState.explosions.includes(weapon)))
+    if (
+      explodingItems.some((weapon) => !stageState.explosions.includes(weapon))
+    )
       missingCoverage.push('explosions');
+    if (
+      teleportItems.length > 0 &&
+      (stageState.teleports < 1 || !stageState.faded)
+    )
+      missingCoverage.push('teleport');
+    if (wallItems.length > 0 && stageState.walls < 1)
+      missingCoverage.push('wall');
     if (stageState.kills < 1) missingCoverage.push('kills');
     if (stageState.destroyed < 1) missingCoverage.push('destroyed');
     if (stageState.carePackages.length < 1)
@@ -480,6 +526,7 @@ try {
       `bots=${stageState.botDefs.join(',') || 'none'}`,
       `weapons_fired=${stageState.weaponsFired.join(',') || 'none'}`,
       `explosions=${stageState.explosions.join(',') || 'none'}`,
+      `teleports=${String(stageState.teleports)} faded=${String(stageState.faded)} walls=${String(stageState.walls)}`,
       `kills=${String(stageState.kills)}`,
       `destroyed=${String(stageState.destroyed)}`,
       `care_packages=${String(stageState.carePackages.length)}`,

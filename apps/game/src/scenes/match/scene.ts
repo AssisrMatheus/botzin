@@ -601,6 +601,10 @@ export const composeMatch = async (
   }
 
   // The entity objects and where they are each frame (`scenes/match/driver.ts`); it owns the item and weapon shapes.
+  // The weapons that deploy a shape on impact, by weapon id (the wall gun's `EnergyWall`), for the driver and the stage.
+  const deployedShapes = deployedShapeUrls(content);
+  // The room roster's bots and weapons, staged by the warm-up (T-503).
+  const stageRoster = rosterOf(setup.clients);
   const driver = modules.createMatchDriver<BotInstance>({
     /** The plain ball a projectile with no shape of its own is drawn as. */
     ball: () => new Mesh(projectileGeometry, projectileMaterial),
@@ -622,7 +626,7 @@ export const composeMatch = async (
       }
     },
     debugLabels,
-    deployedShapes: deployedShapeUrls(content),
+    deployedShapes,
     dev: import.meta.env.DEV,
     /** Each bot's drone slots and offsets from the content (`droneMounts`, `player.cs:737-740`). */
     droneMounts: (defId) => droneMountsOf(content, defId),
@@ -1209,7 +1213,13 @@ export const composeMatch = async (
             },
             spent
           }),
-          roster: rosterOf(setup.clients)
+          // The roster's weapons that deploy a shape (the wall gun's wall) are staged as that shape too (T-505).
+          roster: {
+            ...stageRoster,
+            deployed: stageRoster.weapons.filter((weapon) =>
+              deployedShapes.has(weapon)
+            )
+          }
         },
         statics,
         /** The world emitters handler of this fake or option. */

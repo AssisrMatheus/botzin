@@ -8,6 +8,7 @@ import {
   buildStage,
   rosterOf,
   runStage,
+  STAGE_FADE,
   STAGE_FRAMES,
   type StageDeps,
   stageFraming
@@ -40,7 +41,9 @@ describe('the row', () => {
 
   test('holds one bot per distinct bot definition, and every weapon mounted on a bot', () => {
     const { snapshot } = buildStage(roster);
-    const bots = snapshot.entities.filter((entity) => entity.kind === 'bot');
+    const bots = snapshot.entities.filter(
+      (entity) => entity.kind === 'bot' && entity.opacity === 1
+    );
 
     expect(new Set(bots.map((bot) => bot.defId))).toEqual(
       new Set(roster.botDefs)
@@ -60,8 +63,54 @@ describe('the row', () => {
     });
 
     expect(
-      snapshot.entities.filter((entity) => entity.kind === 'bot')
+      snapshot.entities.filter(
+        (entity) => entity.kind === 'bot' && entity.opacity === 1
+      )
     ).toHaveLength(2);
+  });
+
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('every opaque bot stands again half faded, with the same definition and weapon (T-505)', () => {
+    const { snapshot } = buildStage(roster);
+    const bots = snapshot.entities.filter((entity) => entity.kind === 'bot');
+    const opaque = bots.filter((bot) => bot.opacity === 1);
+    const faded = bots.filter((bot) => bot.opacity === STAGE_FADE);
+
+    expect(STAGE_FADE).toBeGreaterThan(0);
+    expect(STAGE_FADE).toBeLessThan(1);
+    expect(faded.map((bot) => [bot.defId, bot.mountedWeapon])).toEqual(
+      opaque.map((bot) => [bot.defId, bot.mountedWeapon])
+    );
+    expect(new Set(bots.map((bot) => bot.curr.position[0])).size).toBe(
+      bots.length
+    );
+  });
+
+  test('places the deployed shape of each roster weapon that has one, with the weapon id (T-505)', () => {
+    const shapes = buildStage({
+      ...roster,
+      deployed: ['WallPistol']
+    }).snapshot.entities.filter((entity) => entity.kind === 'staticShape');
+
+    expect(shapes.map((shape) => shape.defId)).toEqual(['WallPistol']);
+    expect(
+      buildStage(roster).snapshot.entities.filter(
+        (entity) => entity.kind === 'staticShape'
+      )
+    ).toHaveLength(0);
+  });
+
+  test('starts one teleport effect when the row has bots (T-505)', () => {
+    const teleports = buildStage(roster).events.filter(
+      (event) => event.event.kind === 'teleportEffect'
+    );
+
+    expect(teleports).toHaveLength(1);
+    expect(
+      buildStage({ botDefs: [], weapons: [] }).events.filter(
+        (event) => event.event.kind === 'teleportEffect'
+      )
+    ).toHaveLength(0);
   });
 
   test('holds one projectile of each weapon in flight, so its trail starts', () => {

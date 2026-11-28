@@ -1349,6 +1349,7 @@ describe('the warm-up stage wiring', () => {
 
     expect(deps.stage.roster).toEqual({
       botDefs: ['Bot01Shape'],
+      deployed: [],
       weapons: ['SingleCannon']
     });
     expect(stage.driver).toBe(driver);
