@@ -351,7 +351,9 @@ export const createControls = ({
    * @param down held
    */
   const holdPrecision = (holder: number, down: boolean) => {
-    precisionHolders = down ? precisionHolders | holder : precisionHolders & ~holder;
+    precisionHolders = down
+      ? precisionHolders | holder
+      : precisionHolders & ~holder;
   };
 
   /**
