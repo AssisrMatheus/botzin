@@ -30,6 +30,8 @@ pub enum Accounts {
     ProfileRevision,
     /// Unix seconds `created_at`.
     CreatedAt,
+    /// Optional lowercase e-mail address `email` (used only for password reset).
+    Email,
 }
 
 impl Iden for Accounts {
@@ -44,6 +46,7 @@ impl Iden for Accounts {
             Self::KdfVersion => "kdf_version",
             Self::ProfileRevision => "profile_revision",
             Self::CreatedAt => "created_at",
+            Self::Email => "email",
         }
     }
 }
@@ -132,11 +135,61 @@ impl Iden for LoginThrottles {
     }
 }
 
+/// Table and column identifiers for `password_resets`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, Copy)]
+pub enum PasswordResets {
+    /// Table name `password_resets`.
+    Table,
+    /// Primary and foreign key `account_id`.
+    AccountId,
+    /// 32-byte `SHA-256(token)` `token_hash`.
+    TokenHash,
+    /// Unix seconds expiration `expires_at`.
+    ExpiresAt,
+    /// Unix seconds creation `created_at`.
+    CreatedAt,
+}
+
+impl Iden for PasswordResets {
+    fn unquoted(&self) -> &'static str {
+        match self {
+            Self::Table => "password_resets",
+            Self::AccountId => "account_id",
+            Self::TokenHash => "token_hash",
+            Self::ExpiresAt => "expires_at",
+            Self::CreatedAt => "created_at",
+        }
+    }
+}
+
+/// Table and column identifiers for `reset_throttles`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, Copy)]
+pub enum ResetThrottles {
+    /// Table name `reset_throttles`.
+    Table,
+    /// Primary and foreign key `account_id`.
+    AccountId,
+    /// Unix seconds timestamp of the last reset e-mail sent `last_sent_at`.
+    LastSentAt,
+}
+
+impl Iden for ResetThrottles {
+    fn unquoted(&self) -> &'static str {
+        match self {
+            Self::Table => "reset_throttles",
+            Self::AccountId => "account_id",
+            Self::LastSentAt => "last_sent_at",
+        }
+    }
+}
+
 /// Builds `INSERT INTO accounts (...) VALUES (...)`.
 #[must_use]
 #[expect(
     clippy::too_many_arguments,
-    reason = "maps 1-to-1 to the 8 columns of the accounts table"
+    reason = "maps 1-to-1 to the 9 columns of the accounts table"
 )]
 pub fn insert_account(
     id: &str,
@@ -147,6 +200,7 @@ pub fn insert_account(
     kdf_version: i64,
     profile_revision: i64,
     created_at: i64,
+    email: Option<&str>,
 ) -> BuiltQuery {
     Query::insert()
         .into_table(Accounts::Table)
@@ -159,6 +213,7 @@ pub fn insert_account(
             Accounts::KdfVersion,
             Accounts::ProfileRevision,
             Accounts::CreatedAt,
+            Accounts::Email,
         ])
         .values_panic([
             id.into(),
@@ -169,6 +224,7 @@ pub fn insert_account(
             kdf_version.into(),
             profile_revision.into(),
             created_at.into(),
+            email.into(),
         ])
         .build(SqliteQueryBuilder)
 }
@@ -186,6 +242,7 @@ pub fn select_account_by_canonical(username_canonical: &str) -> BuiltQuery {
             Accounts::KdfVersion,
             Accounts::ProfileRevision,
             Accounts::CreatedAt,
+            Accounts::Email,
         ])
         .from(Accounts::Table)
         .and_where(Expr::col(Accounts::UsernameCanonical).eq(username_canonical))
@@ -205,8 +262,38 @@ pub fn select_account_by_id(account_id: &str) -> BuiltQuery {
             Accounts::KdfVersion,
             Accounts::ProfileRevision,
             Accounts::CreatedAt,
+            Accounts::Email,
         ])
         .from(Accounts::Table)
+        .and_where(Expr::col(Accounts::Id).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `UPDATE accounts SET email = ? WHERE id = ?`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[must_use]
+pub fn update_account_email(account_id: &str, email: Option<&str>) -> BuiltQuery {
+    Query::update()
+        .table(Accounts::Table)
+        .value(Accounts::Email, email)
+        .and_where(Expr::col(Accounts::Id).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `UPDATE accounts SET password_salt = ?, password_hash = ?, kdf_version = ? WHERE id = ?`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[must_use]
+pub fn update_account_password(
+    account_id: &str,
+    password_salt: &[u8],
+    password_hash: &[u8],
+    kdf_version: i64,
+) -> BuiltQuery {
+    Query::update()
+        .table(Accounts::Table)
+        .value(Accounts::PasswordSalt, password_salt.to_vec())
+        .value(Accounts::PasswordHash, password_hash.to_vec())
+        .value(Accounts::KdfVersion, kdf_version)
         .and_where(Expr::col(Accounts::Id).eq(account_id))
         .build(SqliteQueryBuilder)
 }
@@ -281,6 +368,16 @@ pub fn delete_session(session_id: &str) -> BuiltQuery {
     Query::delete()
         .from_table(Sessions::Table)
         .and_where(Expr::col(Sessions::Id).eq(session_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `DELETE FROM sessions WHERE account_id = ?`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[must_use]
+pub fn delete_sessions_for_account(account_id: &str) -> BuiltQuery {
+    Query::delete()
+        .from_table(Sessions::Table)
+        .and_where(Expr::col(Sessions::AccountId).eq(account_id))
         .build(SqliteQueryBuilder)
 }
 
@@ -389,5 +486,93 @@ pub fn delete_login_throttle(username_canonical: &str) -> BuiltQuery {
     Query::delete()
         .from_table(LoginThrottles::Table)
         .and_where(Expr::col(LoginThrottles::UsernameCanonical).eq(username_canonical))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `INSERT INTO password_resets (...) VALUES (...) ON CONFLICT(account_id) DO UPDATE`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[must_use]
+pub fn upsert_password_reset(
+    account_id: &str,
+    token_hash: &[u8],
+    expires_at: i64,
+    created_at: i64,
+) -> BuiltQuery {
+    Query::insert()
+        .into_table(PasswordResets::Table)
+        .columns([
+            PasswordResets::AccountId,
+            PasswordResets::TokenHash,
+            PasswordResets::ExpiresAt,
+            PasswordResets::CreatedAt,
+        ])
+        .values_panic([
+            account_id.into(),
+            token_hash.to_vec().into(),
+            expires_at.into(),
+            created_at.into(),
+        ])
+        .on_conflict(
+            OnConflict::column(PasswordResets::AccountId)
+                .update_columns([
+                    PasswordResets::TokenHash,
+                    PasswordResets::ExpiresAt,
+                    PasswordResets::CreatedAt,
+                ])
+                .to_owned(),
+        )
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT ... FROM password_resets WHERE token_hash = ?`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[must_use]
+pub fn select_password_reset_by_hash(token_hash: &[u8]) -> BuiltQuery {
+    Query::select()
+        .columns([
+            PasswordResets::AccountId,
+            PasswordResets::TokenHash,
+            PasswordResets::ExpiresAt,
+            PasswordResets::CreatedAt,
+        ])
+        .from(PasswordResets::Table)
+        .and_where(Expr::col(PasswordResets::TokenHash).eq(token_hash.to_vec()))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `DELETE FROM password_resets WHERE account_id = ?`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[must_use]
+pub fn delete_password_reset(account_id: &str) -> BuiltQuery {
+    Query::delete()
+        .from_table(PasswordResets::Table)
+        .and_where(Expr::col(PasswordResets::AccountId).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT last_sent_at FROM reset_throttles WHERE account_id = ?`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[must_use]
+pub fn select_reset_throttle(account_id: &str) -> BuiltQuery {
+    Query::select()
+        .columns([ResetThrottles::AccountId, ResetThrottles::LastSentAt])
+        .from(ResetThrottles::Table)
+        .and_where(Expr::col(ResetThrottles::AccountId).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `INSERT INTO reset_throttles (...) VALUES (...) ON CONFLICT(account_id) DO UPDATE`.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[must_use]
+pub fn upsert_reset_throttle(account_id: &str, last_sent_at: i64) -> BuiltQuery {
+    Query::insert()
+        .into_table(ResetThrottles::Table)
+        .columns([ResetThrottles::AccountId, ResetThrottles::LastSentAt])
+        .values_panic([account_id.into(), last_sent_at.into()])
+        .on_conflict(
+            OnConflict::column(ResetThrottles::AccountId)
+                .update_columns([ResetThrottles::LastSentAt])
+                .to_owned(),
+        )
         .build(SqliteQueryBuilder)
 }

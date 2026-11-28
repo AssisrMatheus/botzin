@@ -51,6 +51,60 @@ All bodies are JSON. Paths are under `/api/account/`.
 
 `fields` maps a profile field name to its stored string. Errors carry `{ "error": "<code>" }`.
 
+## Bot protection
+
+Cloudflare Turnstile guards `register`, `login` and `forgot` when the worker has the secret `TURNSTILE_SECRET_KEY`.
+The page reads the public site key from `PUBLIC_BOTZIN_TURNSTILE_SITE_KEY` and Cloudflare's script URL from
+`PUBLIC_BOTZIN_TURNSTILE_SCRIPT` at build time. The widget is in Managed
+mode and renders with `appearance: "interaction-only"`, so players see it only when Cloudflare asks for an
+interaction. The request body carries the token as `turnstile`. The worker verifies it with `siteverify`, passing the
+`CF-Connecting-IP` address and the action `botzin-account`. A missing or refused token answers 403
+`{ "error": "turnstile_failed" }`. Each token is used once, and the page resets the widget after every attempt.
+Without the secret (local development), the worker does not check, and a page without the site key loads no widget.
+
+## Password reset
+
+E-mail exists only for password reset. Registration takes an optional `email`: at most 254 characters,
+`local@domain`, with no spaces and with a dot in the domain. The worker stores it lowercase and never returns it.
+Several accounts may share one address. A logged-in player sets or clears it with `PUT email` `{ "email": string |
+null }`.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `POST forgot` | `{ "username", "locale", "turnstile"? }` | 202 `{}` whether or not the account exists or has an e-mail; 503 `{ "error": "email_unavailable" }` when no e-mail adapter is configured |
+| `POST reset/check` | `{ "token" }` | 200 `{ "username" }`; 410 `{ "error": "reset_expired" }` |
+| `POST reset` | `{ "token", "key" }` | 204: new salt and hash, every session of the account deleted, token spent; 410 |
+| `PUT email` | `{ "email" }` | 204, or 401 |
+
+- **Token.** 32 random bytes in base64url, stored as SHA-256 in `password_resets`. A new request replaces the
+  account's earlier token. A token lasts 30 minutes and works once. An account receives at most one e-mail every 5
+  minutes, and the worker answers 202 either way.
+- **Link.** `<site>/<en|br>/#reset=<token>`. `<site>` is the var `ACCOUNT_SITE_URL`, or the request's origin when it
+  is unset. The fragment keeps the token out of server logs. The page opens the login screen in reset mode, asks
+  `reset/check` for the username (the client key's salt needs it), derives the new key and sends `reset`. The player
+  then logs in as usual.
+- **Message.** Templates are authored in MJML with EJS copy in `packages/email-templates`, in English and Brazilian
+  Portuguese. The build renders them to `apps/accounts/src/email/templates/generated/password-reset.<locale>.{html,txt,subject}`,
+  which are committed. Only the placeholders `{{username}}`, `{{link}}` and `{{minutes}}` are left in. The worker
+  fills them in, HTML-escaped in the HTML.
+
+### E-mail adapters
+
+The worker reaches e-mail through one port, the way a site can treat its CMS as a swappable adapter:
+
+- **Port.** `EmailAdapter` in `apps/accounts/src/email/adapter.rs`, named for what accounts need: `send(message)`.
+  The message is the domain type `OutgoingEmail { to, subject, html, text }`. A failed send returns an error, never
+  panics. An adapter does not cache, retry or render.
+- **Adapters.** One module per provider, under `apps/accounts/src/email/adapters/`. `log` writes the recipient and
+  the action link to the worker log, for development and tests. `disabled` refuses every send. `cloudflare` sends through the Worker's `send_email` binding `EMAIL`, from `EMAIL_FROM`
+  (`noreply@botzin.assisr.com`, an onboarded Email Sending domain). On the Workers Free plan it reaches only the
+  account's verified destination addresses. A new provider, such as Resend, is one new module and one line in the
+  source.
+- **Source.** `apps/accounts/src/email/source.rs` picks the adapter from the var `EMAIL_ADAPTER`: `log`, `cloudflare`, or `disabled`
+  when the var is unset or unknown. The picked adapter decides whether `forgot` answers 503.
+- **Service.** The account service renders the template, calls the adapter, and turns its error into a logged
+  failure. A failed send still answers 202, so nothing reveals whether the account exists.
+
 ## Profile
 
 The account owns the whole player profile: every field under the browser's `botzin.player.v1.<id>.` storage
@@ -70,6 +124,7 @@ at most 64 KiB; a profile holds at most 64 fields and 512 KiB.
 
 - `packages/account/`
 - `apps/accounts/`
+- `packages/email-templates/` authors the reset e-mail and renders it into `apps/accounts/src/email/templates/generated/`.
 - `apps/game/src/account/` holds the account client, the boot sync and the write following;
   `profile-sync.test.ts` checks the field rule, login replacement, boot and PATCH batching.
 - `apps/game/src/classic-network/player-profile.ts` and `profile-storage.ts` report every profile write.

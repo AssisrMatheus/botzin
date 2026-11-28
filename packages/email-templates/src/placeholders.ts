@@ -1,0 +1,19 @@
+// spec: docs/specs/networking/accounts.md#password-reset
+
+/** Runtime placeholders left in the generated templates for the Rust worker to substitute. */
+export const PLACEHOLDERS = Object.freeze({
+  link: '{{link}}',
+  minutes: '{{minutes}}',
+  username: '{{username}}'
+});
+
+/** The exact set of runtime placeholders permitted in generated output. */
+export const ALLOWED_PLACEHOLDERS: ReadonlySet<string> = new Set(
+  Object.values(PLACEHOLDERS)
+);
+
+const PLACEHOLDER_PATTERN = /\{\{[^}]+\}\}/g;
+
+/** Returns every distinct `{{...}}` placeholder token present in a rendered string. */
+export const extractPlaceholders = (content: string) =>
+  new Set(content.match(PLACEHOLDER_PATTERN) ?? []);

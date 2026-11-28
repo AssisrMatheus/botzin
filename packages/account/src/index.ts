@@ -11,6 +11,8 @@ export type {
   AccountWasm,
   DeriveKeyFailureReason,
   DeriveKeyResult,
+  EmailFailureReason,
+  EmailValidation,
   PasswordFailureReason,
   PasswordValidation,
   UsernameFailureReason,

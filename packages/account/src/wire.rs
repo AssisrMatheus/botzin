@@ -30,12 +30,20 @@ pub struct RegisterRequest {
     pub username: String,
     /// Client-derived 32-byte Argon2id key encoded as unpadded base64url.
     pub key: String,
-    /// Whether the session cookie carries a 30-day `Max-Age` (`REMEMBER ME`).
+    /// Whether the session cookie carries a 400-day `Max-Age` (`REMEMBER ME`).
     #[serde(default)]
     pub remember: bool,
     /// Guest profile fields uploaded at registration.
     #[serde(default)]
     pub fields: BTreeMap<String, String>,
+    /// Optional e-mail address stored lowercase for password reset only.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Optional Cloudflare Turnstile response token.
+    // spec: docs/specs/networking/accounts.md#bot-protection
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turnstile: Option<String>,
 }
 
 /// `POST /api/account/register` response body (`201 Created`).
@@ -56,9 +64,13 @@ pub struct LoginRequest {
     pub username: String,
     /// Client-derived 32-byte Argon2id key encoded as unpadded base64url.
     pub key: String,
-    /// Whether the session cookie carries a 30-day `Max-Age` (`REMEMBER ME`).
+    /// Whether the session cookie carries a 400-day `Max-Age` (`REMEMBER ME`).
     #[serde(default)]
     pub remember: bool,
+    /// Optional Cloudflare Turnstile response token.
+    // spec: docs/specs/networking/accounts.md#bot-protection
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turnstile: Option<String>,
 }
 
 /// `POST /api/account/login` response body (`200 OK`).
@@ -103,6 +115,54 @@ pub struct PatchProfileResponse {
     pub revision: u64,
 }
 
+/// `POST /api/account/forgot` request body.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgotPasswordRequest {
+    /// Username to send a reset link for (matched case-insensitively).
+    pub username: String,
+    /// Preferred locale for the reset e-mail and link (`"en"` or `"pt-BR"`).
+    #[serde(default)]
+    pub locale: String,
+    /// Optional Cloudflare Turnstile response token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turnstile: Option<String>,
+}
+
+/// `POST /api/account/reset/check` request body.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResetCheckRequest {
+    /// Base64url password-reset token from the e-mail link fragment.
+    pub token: String,
+}
+
+/// `POST /api/account/reset/check` response body (`200 OK`).
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResetCheckResponse {
+    /// Display username of the account owning the reset token (needed for client salt derivation).
+    pub username: String,
+}
+
+/// `POST /api/account/reset` request body.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResetPasswordRequest {
+    /// Base64url password-reset token from the e-mail link fragment.
+    pub token: String,
+    /// Newly derived 32-byte Argon2id client key encoded as unpadded base64url.
+    pub key: String,
+}
+
+/// `PUT /api/account/email` request body.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateEmailRequest {
+    /// New e-mail address to store lowercase, or `null` to clear it.
+    pub email: Option<String>,
+}
+
 /// Generic JSON error body returned by account routes (`{ "error": "<code>" }`).
 // spec: docs/specs/networking/accounts.md#routes
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,5 +204,28 @@ mod tests {
             serde_json::from_str(r#"{"set":{"avatar":"{}"},"remove":["old"]}"#).unwrap();
         assert_eq!(parsed.set.get("avatar").map(String::as_str), Some("{}"));
         assert_eq!(parsed.remove, vec!["old".to_owned()]);
+
+        let forgot: ForgotPasswordRequest =
+            serde_json::from_str(r#"{"username":"Bot_One","locale":"pt-BR","turnstile":"tok"}"#)
+                .unwrap();
+        assert_eq!(forgot.username, "Bot_One");
+        assert_eq!(forgot.locale, "pt-BR");
+        assert_eq!(forgot.turnstile.as_deref(), Some("tok"));
+
+        let check = serde_json::to_string(&ResetCheckResponse {
+            username: "Bot_One".to_owned(),
+        })
+        .unwrap();
+        assert_eq!(check, r#"{"username":"Bot_One"}"#);
+
+        let clear_email = serde_json::to_string(&UpdateEmailRequest { email: None }).unwrap();
+        assert_eq!(clear_email, r#"{"email":null}"#);
+
+        let reg: RegisterRequest = serde_json::from_str(
+            r#"{"username":"Bot_One","key":"k","email":"a@b.co","turnstile":"t"}"#,
+        )
+        .unwrap();
+        assert_eq!(reg.email.as_deref(), Some("a@b.co"));
+        assert_eq!(reg.turnstile.as_deref(), Some("t"));
     }
 }

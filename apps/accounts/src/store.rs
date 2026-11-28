@@ -65,6 +65,20 @@ impl SqlRow {
         }
     }
 
+    /// Reads an optional `TEXT` column (`NULL` becomes `None`).
+    ///
+    /// # Errors
+    /// Returns [`StoreError::InvalidRow`] when the column is absent or neither `TEXT` nor `NULL`.
+    pub fn get_optional_text(&self, name: &str) -> Result<Option<String>, StoreError> {
+        match self.columns.get(name) {
+            Some(SqlValue::Text(s)) => Ok(Some(s.clone())),
+            Some(SqlValue::Null) => Ok(None),
+            _ => Err(StoreError::InvalidRow(format!(
+                "missing nullable text column {name}"
+            ))),
+        }
+    }
+
     /// Reads a required `INTEGER` column.
     ///
     /// # Errors
@@ -133,6 +147,22 @@ pub struct AccountRow {
     pub kdf_version: i64,
     /// Current profile revision.
     pub profile_revision: i64,
+    /// Creation timestamp (unix seconds).
+    pub created_at: i64,
+    /// Optional lowercase e-mail address used only for password reset.
+    pub email: Option<String>,
+}
+
+/// One row from the `password_resets` table.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasswordResetRow {
+    /// Owning account id.
+    pub account_id: String,
+    /// `SHA-256(token_bytes)` digest.
+    pub token_hash: [u8; 32],
+    /// Expiration timestamp (unix seconds).
+    pub expires_at: i64,
     /// Creation timestamp (unix seconds).
     pub created_at: i64,
 }
@@ -216,6 +246,7 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
             input.account.kdf_version,
             input.account.profile_revision,
             input.account.created_at,
+            input.account.email.as_deref(),
         );
         stmts.push((sql, vals.0));
 
@@ -393,6 +424,101 @@ impl<E: SqlExecutor> SqlAccountStore<E> {
         let _ = self.executor.execute(&sql, &vals.0).await?;
         Ok(())
     }
+
+    /// Sets or clears `accounts.email` for an account.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    pub async fn update_account_email(
+        &self,
+        account_id: &str,
+        email: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let (sql, vals) = queries::update_account_email(account_id, email);
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Reads the unix timestamp of the last password-reset e-mail sent to `account_id`, if any.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    pub async fn get_reset_throttle(&self, account_id: &str) -> Result<Option<i64>, StoreError> {
+        let (sql, vals) = queries::select_reset_throttle(account_id);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        rows.first().map(|r| r.get_i64("last_sent_at")).transpose()
+    }
+
+    /// Atomically replaces the account's password-reset token and records the throttle timestamp.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    pub async fn save_password_reset_and_throttle(
+        &self,
+        reset: &PasswordResetRow,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let (r_sql, r_vals) = queries::upsert_password_reset(
+            &reset.account_id,
+            &reset.token_hash,
+            reset.expires_at,
+            reset.created_at,
+        );
+        let (t_sql, t_vals) = queries::upsert_reset_throttle(&reset.account_id, now);
+        self.executor
+            .execute_batch(&[(r_sql, r_vals.0), (t_sql, t_vals.0)])
+            .await
+    }
+
+    /// Looks up a password-reset row by `SHA-256(token_bytes)`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    pub async fn find_password_reset_by_hash(
+        &self,
+        token_hash: &[u8; 32],
+    ) -> Result<Option<PasswordResetRow>, StoreError> {
+        let (sql, vals) = queries::select_password_reset_by_hash(token_hash);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        rows.first().map(decode_password_reset_row).transpose()
+    }
+
+    /// Deletes any pending password-reset token for `account_id`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    pub async fn delete_password_reset(&self, account_id: &str) -> Result<(), StoreError> {
+        let (sql, vals) = queries::delete_password_reset(account_id);
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Atomically replaces the account's password salt/hash, deletes every active session for the
+    /// account, and spends the password-reset token.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    pub async fn complete_password_reset(
+        &self,
+        account_id: &str,
+        password_salt: &[u8; USER_SALT_LEN],
+        password_hash: &[u8; PASSWORD_HASH_LEN],
+        kdf_version: i64,
+    ) -> Result<(), StoreError> {
+        let (p_sql, p_vals) =
+            queries::update_account_password(account_id, password_salt, password_hash, kdf_version);
+        let (s_sql, s_vals) = queries::delete_sessions_for_account(account_id);
+        let (r_sql, r_vals) = queries::delete_password_reset(account_id);
+        self.executor
+            .execute_batch(&[(p_sql, p_vals.0), (s_sql, s_vals.0), (r_sql, r_vals.0)])
+            .await
+    }
 }
 
 /// Decodes a [`SqlRow`] into an [`AccountRow`].
@@ -413,6 +539,21 @@ fn decode_account_row(row: &SqlRow) -> Result<AccountRow, StoreError> {
         password_hash,
         kdf_version: row.get_i64("kdf_version")?,
         profile_revision: row.get_i64("profile_revision")?,
+        created_at: row.get_i64("created_at")?,
+        email: row.get_optional_text("email")?,
+    })
+}
+
+/// Decodes a [`SqlRow`] into a [`PasswordResetRow`].
+fn decode_password_reset_row(row: &SqlRow) -> Result<PasswordResetRow, StoreError> {
+    let hash_vec = row.get_blob("token_hash")?;
+    let token_hash: [u8; 32] = hash_vec
+        .try_into()
+        .map_err(|_| StoreError::InvalidRow("token_hash must be 32 bytes".to_owned()))?;
+    Ok(PasswordResetRow {
+        account_id: row.get_text("account_id")?,
+        token_hash,
+        expires_at: row.get_i64("expires_at")?,
         created_at: row.get_i64("created_at")?,
     })
 }

@@ -56,6 +56,23 @@ describe('@botzin/account WASM bridge', () => {
     expect(loaded.isSyncedField('room')).toBe(false);
     expect(loaded.isSyncedField('avatar.recovery')).toBe(false);
     expect(loaded.isSyncedField('avatar')).toBe(true);
+
+    expect(loaded.validateEmail('Player.One@Example.COM')).toEqual({
+      canonical: 'player.one@example.com',
+      ok: true
+    });
+    expect(loaded.validateEmail('bad@localhost')).toEqual({
+      ok: false,
+      reason: 'invalid-format'
+    });
+    expect(loaded.validateEmail('bad user@example.com')).toEqual({
+      ok: false,
+      reason: 'invalid-format'
+    });
+    expect(loaded.validateEmail(`${'a'.repeat(250)}@b.co`)).toEqual({
+      ok: false,
+      reason: 'too-long'
+    });
   });
 
   test('derives the pinned Argon2id client key consistently across case', async () => {

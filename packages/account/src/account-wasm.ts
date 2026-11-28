@@ -13,6 +13,8 @@ export type AccountWasm = {
   isSyncedField: (name: string) => boolean;
   /** Discriminant for caller error narrowing. */
   readonly ok: true;
+  /** Validates an e-mail address and returns its lowercase canonical form on success. */
+  validateEmail: (email: string) => EmailValidation;
   /** Returns `true` when `name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`. */
   validateFieldName: (name: string) => boolean;
   /** Validates a password against the 8..=128 Unicode scalar rule. */
@@ -33,6 +35,14 @@ export type DeriveKeyFailureReason =
 export type DeriveKeyResult =
   | { readonly key: string; readonly ok: true }
   | { readonly ok: false; readonly reason: DeriveKeyFailureReason };
+
+/** Failure reason for e-mail validation. */
+export type EmailFailureReason = 'invalid-format' | 'invalid-input' | 'too-long';
+
+/** Result of validating an e-mail address in WASM. */
+export type EmailValidation =
+  | { readonly canonical: string; readonly ok: true }
+  | { readonly ok: false; readonly reason: EmailFailureReason };
 
 /** Failure reason for password validation. */
 export type PasswordFailureReason = 'invalid-input' | 'too-long' | 'too-short';
@@ -78,6 +88,7 @@ const STATUS_TOO_SHORT = 1;
 const STATUS_TOO_LONG = 2;
 const STATUS_INVALID_CHAR = 3;
 const STATUS_INVALID_INPUT = 4;
+const STATUS_INVALID_FORMAT = 6;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -143,6 +154,21 @@ const mapUsernameReason = (code: number): UsernameFailureReason => {
   }
 };
 
+/** Maps a numeric FFI status code to an e-mail failure reason. */
+const mapEmailReason = (code: number): EmailFailureReason => {
+  switch (code) {
+    case STATUS_INVALID_FORMAT: {
+      return 'invalid-format';
+    }
+    case STATUS_TOO_LONG: {
+      return 'too-long';
+    }
+    default: {
+      return 'invalid-input';
+    }
+  }
+};
+
 /** Maps a numeric FFI status code to a password failure reason. */
 const mapPasswordReason = (code: number): PasswordFailureReason => {
   switch (code) {
@@ -177,6 +203,7 @@ export const loadAccountWasm = async (
     'botzin_account_output_buffer',
     'botzin_account_output_len',
     'botzin_account_validate_username',
+    'botzin_account_validate_email',
     'botzin_account_validate_password',
     'botzin_account_derive_key',
     'botzin_account_validate_field_name',
@@ -278,6 +305,20 @@ export const loadAccountWasm = async (
       );
     },
     ok: true as const,
+    /** Validates an e-mail address and returns its lowercase canonical form on success. */
+    validateEmail: (email) => {
+      const length = stageString(email);
+
+      if (length < 0) {
+        return { ok: false, reason: 'too-long' };
+      }
+
+      const status = must('botzin_account_validate_email', length);
+
+      return status === STATUS_OK
+        ? { canonical: readOutput(), ok: true }
+        : { ok: false, reason: mapEmailReason(status) };
+    },
     /** Returns `true` when `name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`. */
     validateFieldName: (name) => {
       const length = stageString(name);

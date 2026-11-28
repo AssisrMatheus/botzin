@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "build": "bun scripts/build.ts",
-    "dev": "wrangler d1 migrations apply botzin-accounts --local && wrangler dev --port 8789 --ip 127.0.0.1 --var ENVIRONMENT:development",
+    "dev": "wrangler d1 migrations apply botzin-accounts --local && wrangler dev --port 8789 --ip 127.0.0.1 --var ENVIRONMENT:development --var EMAIL_ADAPTER:log --var ACCOUNT_SITE_URL:http://127.0.0.1:4321",
     "lint": "rust-gate cargo machete && rust-gate licences && rust-gate cargo deny --log-level error check advisories bans sources && rust-gate cargo clippy --all-targets --locked -- -D warnings && rust-gate cargo clippy --lib --locked --target wasm32-unknown-unknown -- -D warnings",
     "lint:fix": "rust-gate format",
     "test": "rust-gate cargo test --locked",

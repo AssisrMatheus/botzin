@@ -7,8 +7,8 @@
 use std::cell::{Cell, RefCell};
 
 use crate::credentials::{
-    ClientKeyError, PasswordError, UsernameError, derive_client_key_base64url, validate_password,
-    validate_username,
+    ClientKeyError, EmailError, PasswordError, UsernameError, derive_client_key_base64url,
+    validate_email, validate_password, validate_username,
 };
 use crate::profile::{is_device_only_field, is_synced_field, validate_field_name};
 
@@ -30,11 +30,14 @@ pub const STATUS_INVALID_INPUT: u32 = 4;
 /// Status code: key derivation failed internally.
 pub const STATUS_DERIVE_FAILED: u32 = 5;
 
-/// Capacity of the synchronous input transfer buffer (username + max 128-char UTF-8 password).
+/// Status code: value does not match the expected structure (e.g. e-mail format).
+pub const STATUS_INVALID_FORMAT: u32 = 6;
+
+/// Capacity of the synchronous input transfer buffer (username + max 128-char UTF-8 password or 254-char e-mail).
 const INPUT_BUFFER_CAPACITY: usize = 1024;
 
-/// Capacity of the synchronous output transfer buffer (43-byte base64url key or canonical username).
-const OUTPUT_BUFFER_CAPACITY: usize = 64;
+/// Capacity of the synchronous output transfer buffer (43-byte base64url key, canonical username, or canonical e-mail).
+const OUTPUT_BUFFER_CAPACITY: usize = 1024;
 
 thread_local! {
     /// Shared input transfer buffer staged by the TypeScript shell before calling an export.
@@ -112,6 +115,35 @@ pub extern "C" fn botzin_account_validate_username(length: usize) -> u32 {
             Err(UsernameError::TooShort) => STATUS_TOO_SHORT,
             Err(UsernameError::TooLong) => STATUS_TOO_LONG,
             Err(UsernameError::InvalidCharacter) => STATUS_INVALID_CHAR,
+        }
+    })
+}
+
+/// Validates the UTF-8 e-mail address staged at `input[0..length]`.
+///
+/// On success (`0`), writes the lowercase canonical e-mail into the output buffer.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[expect(unsafe_code, reason = "stable export at the FFI boundary")]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_account_validate_email(length: usize) -> u32 {
+    OUTPUT_LEN.set(0);
+    INPUT_BUFFER.with_borrow(|bytes| {
+        let Some(slice) = bytes.get(..length) else {
+            return STATUS_INVALID_INPUT;
+        };
+        let Ok(raw) = core::str::from_utf8(slice) else {
+            return STATUS_INVALID_INPUT;
+        };
+        match validate_email(raw) {
+            Ok(canonical) => {
+                if write_output(&canonical) {
+                    STATUS_OK
+                } else {
+                    STATUS_INVALID_INPUT
+                }
+            }
+            Err(EmailError::TooLong) => STATUS_TOO_LONG,
+            Err(EmailError::InvalidFormat) => STATUS_INVALID_FORMAT,
         }
     })
 }

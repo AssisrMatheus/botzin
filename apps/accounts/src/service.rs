@@ -2,11 +2,14 @@
 //!
 //! spec: docs/specs/networking/accounts.md#routes
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use botzin_account::{
-    ErrorResponse, HealthResponse, LoginRequest, LoginResponse, PatchProfileRequest,
-    PatchProfileResponse, ProfileResponse, RateLimitResponse, RegisterRequest, RegisterResponse,
-    SessionResponse, decode_client_key, is_device_only_field, validate_field_name,
-    validate_field_value, validate_profile_fields, validate_username,
+    ErrorResponse, ForgotPasswordRequest, HealthResponse, LoginRequest, LoginResponse,
+    PatchProfileRequest, PatchProfileResponse, ProfileResponse, RateLimitResponse, RegisterRequest,
+    RegisterResponse, ResetCheckRequest, ResetCheckResponse, ResetPasswordRequest, SessionResponse,
+    UpdateEmailRequest, decode_client_key, is_device_only_field, validate_email,
+    validate_field_name, validate_field_value, validate_profile_fields, validate_username,
 };
 use serde::Serialize;
 
@@ -14,21 +17,40 @@ use crate::crypto::{
     CURRENT_KDF_VERSION, USER_SALT_LEN, constant_time_eq, hash_client_key, sha256,
     verify_client_key,
 };
+use crate::email::adapter::EmailAdapter;
+use crate::email::template::{EmailLocale, build_reset_link, render_password_reset_email};
 use crate::session::{
     ID_RANDOM_LEN, SESSION_EXPIRY_SECS, SESSION_REFRESH_INTERVAL_SECS, SESSION_SECRET_LEN,
     encode_base32_id, extract_session_cookie, format_clear_session_cookie, format_session_cookie,
     generate_session_token, parse_session_token,
 };
 use crate::store::{
-    AccountRow, CreateAccountInput, SessionRow, SqlAccountStore, SqlExecutor, StoreError,
-    ThrottleRow,
+    AccountRow, CreateAccountInput, PasswordResetRow, SessionRow, SqlAccountStore, SqlExecutor,
+    StoreError, ThrottleRow,
 };
+use crate::turnstile::TurnstileVerifier;
 
 /// Number of consecutive failed logins before a username is locked out.
 pub const MAX_FAILED_LOGINS: i64 = 5;
 
 /// Duration in seconds of the per-username login lockout after [`MAX_FAILED_LOGINS`] failures.
 pub const LOGIN_LOCKOUT_SECS: i64 = 60;
+
+/// Number of random bytes in a password-reset token.
+// spec: docs/specs/networking/accounts.md#password-reset
+pub const RESET_TOKEN_LEN: usize = 32;
+
+/// Password-reset token lifetime in minutes (30 minutes).
+// spec: docs/specs/networking/accounts.md#password-reset
+pub const RESET_TOKEN_EXPIRY_MINUTES: u64 = 30;
+
+/// Password-reset token lifetime in seconds (30 minutes).
+// spec: docs/specs/networking/accounts.md#password-reset
+pub const RESET_TOKEN_EXPIRY_SECS: i64 = 30 * 60;
+
+/// Minimum interval in seconds between password-reset e-mails for one account (5 minutes).
+// spec: docs/specs/networking/accounts.md#password-reset
+pub const RESET_THROTTLE_SECS: i64 = 5 * 60;
 
 /// Clock abstraction so session expiry, hourly refresh, and throttle windows are deterministically testable.
 pub trait Clock {
@@ -72,6 +94,8 @@ pub struct HttpRequest {
     pub sec_fetch_site: Option<String>,
     /// Raw `Cookie` header value, if present.
     pub cookie: Option<String>,
+    /// Client IP address from `CF-Connecting-IP`, if present (forwarded to Turnstile `siteverify`).
+    pub remote_ip: Option<String>,
     /// Raw UTF-8 request body bytes.
     pub body: Vec<u8>,
 }
@@ -129,7 +153,7 @@ struct AuthenticatedSession {
 
 /// Optional-account HTTP service over a swappable [`SqlExecutor`] (`INV-DATA-002`).
 // spec: docs/specs/networking/accounts.md#routes
-pub struct AccountService<E, C, R> {
+pub struct AccountService<E, C, R, T, M> {
     /// SQL-backed account store.
     store: SqlAccountStore<E>,
     /// Server-side HMAC pepper.
@@ -138,17 +162,36 @@ pub struct AccountService<E, C, R> {
     clock: C,
     /// Cryptographic RNG.
     entropy: R,
+    /// Cloudflare Turnstile verifier (no-op when `TURNSTILE_SECRET_KEY` is unset).
+    turnstile: T,
+    /// E-mail delivery adapter (`log` or `disabled`).
+    email: M,
+    /// Public site origin for password-reset links (`ACCOUNT_SITE_URL`), or `None` to use the request origin.
+    site_url: Option<String>,
 }
 
-impl<E: SqlExecutor, C: Clock, R: Entropy> AccountService<E, C, R> {
+impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter>
+    AccountService<E, C, R, T, M>
+{
     /// Creates a new account service.
     #[must_use]
-    pub const fn new(store: SqlAccountStore<E>, pepper: Vec<u8>, clock: C, entropy: R) -> Self {
+    pub const fn new(
+        store: SqlAccountStore<E>,
+        pepper: Vec<u8>,
+        clock: C,
+        entropy: R,
+        turnstile: T,
+        email: M,
+        site_url: Option<String>,
+    ) -> Self {
         Self {
             store,
             pepper,
             clock,
             entropy,
+            turnstile,
+            email,
+            site_url,
         }
     }
 
@@ -173,7 +216,24 @@ impl<E: SqlExecutor, C: Clock, R: Entropy> AccountService<E, C, R> {
             ("POST", "/api/account/logout") => self.handle_logout(req).await,
             ("GET", "/api/account/profile") => self.handle_get_profile(req).await,
             ("PATCH", "/api/account/profile") => self.handle_patch_profile(req).await,
+            ("POST", "/api/account/forgot") => self.handle_forgot(req).await,
+            ("POST", "/api/account/reset/check") => self.handle_reset_check(req).await,
+            ("POST", "/api/account/reset") => self.handle_reset(req).await,
+            ("PUT", "/api/account/email") => self.handle_put_email(req).await,
             _ => HttpResponse::error(404, "not_found"),
+        }
+    }
+
+    /// Verifies a Turnstile token when Turnstile is active; returns `Some(403)` on failure.
+    // spec: docs/specs/networking/accounts.md#bot-protection
+    async fn check_turnstile(
+        &self,
+        token: Option<&str>,
+        req: &HttpRequest,
+    ) -> Option<HttpResponse> {
+        match self.turnstile.verify(token, req.remote_ip.as_deref()).await {
+            Ok(true) => None,
+            Ok(false) | Err(_) => Some(HttpResponse::error(403, "turnstile_failed")),
         }
     }
 
@@ -197,11 +257,24 @@ impl<E: SqlExecutor, C: Clock, R: Entropy> AccountService<E, C, R> {
         let Ok(payload) = serde_json::from_slice::<RegisterRequest>(&req.body) else {
             return HttpResponse::error(400, "invalid_json");
         };
+        if let Some(resp) = self
+            .check_turnstile(payload.turnstile.as_deref(), req)
+            .await
+        {
+            return resp;
+        }
         let Ok(validated_user) = validate_username(&payload.username) else {
             return HttpResponse::error(400, "invalid_username");
         };
         let Ok(client_key) = decode_client_key(&payload.key) else {
             return HttpResponse::error(400, "invalid_key");
+        };
+        let canonical_email = match payload.email.as_deref() {
+            Some(raw_email) => match validate_email(raw_email) {
+                Ok(canonical) => Some(canonical),
+                Err(_) => return HttpResponse::error(400, "invalid_email"),
+            },
+            None => None,
         };
         if validate_profile_fields(&payload.fields).is_err() {
             return HttpResponse::error(400, "invalid_fields");
@@ -232,6 +305,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy> AccountService<E, C, R> {
             kdf_version: CURRENT_KDF_VERSION,
             profile_revision: initial_revision,
             created_at: now,
+            email: canonical_email,
         };
         let generated = generate_session_token(&session_id_bytes, &session_secret_bytes);
         let session = SessionRow {
@@ -277,6 +351,12 @@ impl<E: SqlExecutor, C: Clock, R: Entropy> AccountService<E, C, R> {
         let Ok(payload) = serde_json::from_slice::<LoginRequest>(&req.body) else {
             return HttpResponse::error(400, "invalid_json");
         };
+        if let Some(resp) = self
+            .check_turnstile(payload.turnstile.as_deref(), req)
+            .await
+        {
+            return resp;
+        }
         let Ok(validated_user) = validate_username(&payload.username) else {
             return HttpResponse::error(401, "invalid_credentials");
         };
@@ -505,6 +585,208 @@ impl<E: SqlExecutor, C: Clock, R: Entropy> AccountService<E, C, R> {
         HttpResponse::json(200, &PatchProfileResponse { revision })
     }
 
+    /// `POST /api/account/forgot`: sends a password-reset e-mail when the account exists, has an
+    /// e-mail, and is not throttled. Always answers `202 {}` once Turnstile and adapter checks pass.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    async fn handle_forgot(&self, req: &HttpRequest) -> HttpResponse {
+        let Ok(payload) = serde_json::from_slice::<ForgotPasswordRequest>(&req.body) else {
+            return HttpResponse::error(400, "invalid_json");
+        };
+        if let Some(resp) = self
+            .check_turnstile(payload.turnstile.as_deref(), req)
+            .await
+        {
+            return resp;
+        }
+        if !self.email.is_available() {
+            return HttpResponse::error(503, "email_unavailable");
+        }
+
+        let accepted = HttpResponse {
+            status: 202,
+            headers: vec![(
+                "Content-Type".to_owned(),
+                "application/json; charset=utf-8".to_owned(),
+            )],
+            body: b"{}".to_vec(),
+        };
+
+        let Ok(validated_user) = validate_username(&payload.username) else {
+            return accepted;
+        };
+        let Ok(Some(account)) = self
+            .store
+            .find_account_by_canonical(&validated_user.canonical)
+            .await
+        else {
+            return accepted;
+        };
+        let Some(recipient) = account.email.as_deref() else {
+            return accepted;
+        };
+
+        let now = self.clock.now_unix();
+        if let Ok(Some(last_sent)) = self.store.get_reset_throttle(&account.id).await
+            && now.saturating_sub(last_sent) < RESET_THROTTLE_SECS
+        {
+            return accepted;
+        }
+
+        let mut token_bytes = [0u8; RESET_TOKEN_LEN];
+        if self.entropy.fill_bytes(&mut token_bytes).is_err() {
+            return HttpResponse::error(500, "entropy_error");
+        }
+        let token_str = URL_SAFE_NO_PAD.encode(token_bytes);
+        let token_hash = sha256(&token_bytes);
+        let reset_row = PasswordResetRow {
+            account_id: account.id.clone(),
+            token_hash,
+            expires_at: now.saturating_add(RESET_TOKEN_EXPIRY_SECS),
+            created_at: now,
+        };
+        if self
+            .store
+            .save_password_reset_and_throttle(&reset_row, now)
+            .await
+            .is_err()
+        {
+            return HttpResponse::error(500, "internal_error");
+        }
+
+        let site = self
+            .site_url
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&req.request_origin);
+        let locale = EmailLocale::from_request(&payload.locale);
+        let link = build_reset_link(site, locale, &token_str);
+        let message = render_password_reset_email(
+            recipient,
+            locale,
+            &account.username_display,
+            &link,
+            RESET_TOKEN_EXPIRY_MINUTES,
+        );
+
+        if let Err(err) = self.email.send(&message).await {
+            #[cfg(target_arch = "wasm32")]
+            worker::console_error!("[accounts/email] send failed: {err}");
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = err;
+        }
+
+        accepted
+    }
+
+    /// `POST /api/account/reset/check`: validates a reset token and returns `{ "username" }` or `410`.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    async fn handle_reset_check(&self, req: &HttpRequest) -> HttpResponse {
+        let Ok(payload) = serde_json::from_slice::<ResetCheckRequest>(&req.body) else {
+            return HttpResponse::error(400, "invalid_json");
+        };
+        let Some(reset) = self.lookup_valid_reset(&payload.token).await else {
+            return HttpResponse::error(410, "reset_expired");
+        };
+        let Ok(Some(account)) = self.store.find_account_by_id(&reset.account_id).await else {
+            return HttpResponse::error(410, "reset_expired");
+        };
+        HttpResponse::json(
+            200,
+            &ResetCheckResponse {
+                username: account.username_display,
+            },
+        )
+    }
+
+    /// `POST /api/account/reset`: replaces the account's password salt/hash, drops every session,
+    /// and spends the token atomically.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    async fn handle_reset(&self, req: &HttpRequest) -> HttpResponse {
+        let Ok(payload) = serde_json::from_slice::<ResetPasswordRequest>(&req.body) else {
+            return HttpResponse::error(400, "invalid_json");
+        };
+        let Ok(client_key) = decode_client_key(&payload.key) else {
+            return HttpResponse::error(400, "invalid_key");
+        };
+        let Some(reset) = self.lookup_valid_reset(&payload.token).await else {
+            return HttpResponse::error(410, "reset_expired");
+        };
+
+        let mut user_salt = [0u8; USER_SALT_LEN];
+        if self.entropy.fill_bytes(&mut user_salt).is_err() {
+            return HttpResponse::error(500, "entropy_error");
+        }
+        let password_hash = hash_client_key(&self.pepper, &user_salt, &client_key);
+        if self
+            .store
+            .complete_password_reset(
+                &reset.account_id,
+                &user_salt,
+                &password_hash,
+                CURRENT_KDF_VERSION,
+            )
+            .await
+            .is_err()
+        {
+            return HttpResponse::error(500, "internal_error");
+        }
+
+        HttpResponse {
+            status: 204,
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
+    }
+
+    /// `PUT /api/account/email`: sets or clears the authenticated account's e-mail address.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    async fn handle_put_email(&self, req: &HttpRequest) -> HttpResponse {
+        let Some(auth) = self.authenticate(req).await else {
+            return HttpResponse::error(401, "unauthorized");
+        };
+        let Ok(payload) = serde_json::from_slice::<UpdateEmailRequest>(&req.body) else {
+            return HttpResponse::error(400, "invalid_json");
+        };
+        let canonical = match payload.email.as_deref() {
+            Some(raw_email) => match validate_email(raw_email) {
+                Ok(c) => Some(c),
+                Err(_) => return HttpResponse::error(400, "invalid_email"),
+            },
+            None => None,
+        };
+        if self
+            .store
+            .update_account_email(&auth.account.id, canonical.as_deref())
+            .await
+            .is_err()
+        {
+            return HttpResponse::error(500, "internal_error");
+        }
+        HttpResponse {
+            status: 204,
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
+    }
+
+    /// Decodes a base64url reset token, looks up its `SHA-256` hash, and checks its 30-minute expiry.
+    async fn lookup_valid_reset(&self, raw_token: &str) -> Option<PasswordResetRow> {
+        let decoded = URL_SAFE_NO_PAD.decode(raw_token.as_bytes()).ok()?;
+        let token_bytes: [u8; RESET_TOKEN_LEN] = decoded.try_into().ok()?;
+        let token_hash = sha256(&token_bytes);
+        let row = self
+            .store
+            .find_password_reset_by_hash(&token_hash)
+            .await
+            .ok()??;
+        let now = self.clock.now_unix();
+        if row.expires_at <= now {
+            let _ = self.store.delete_password_reset(&row.account_id).await;
+            return None;
+        }
+        Some(row)
+    }
+
     /// Validates the `botzin_session` cookie using Lucia's constant-time hash check, 30-day
     /// inactivity expiry, and 1-hour refresh throttle.
     // spec: docs/specs/networking/accounts.md#sessions
@@ -554,7 +836,7 @@ fn is_same_origin(req: &HttpRequest) -> bool {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
     use std::path::Path;
 
@@ -564,8 +846,13 @@ mod tests {
     use super::*;
     use crate::adapter_rusqlite::RusqliteExecutor;
     use crate::crypto::{CryptoError, resolve_pepper};
+    use crate::email::adapter::{EmailError, OutgoingEmail};
+    use crate::email::adapters::disabled::DisabledEmailAdapter;
+    use crate::email::adapters::log::{LogEmailAdapter, extract_action_link};
+    use crate::store::BoxFuture;
+    use crate::turnstile::{DisabledTurnstileVerifier, TurnstileError};
 
-    /// Deterministic clock for testing session expiry, hourly refresh, and login lockouts.
+    /// Deterministic clock for testing session expiry, hourly refresh, and throttle windows.
     struct FakeClock {
         /// Current unix timestamp in seconds.
         now: Cell<i64>,
@@ -591,10 +878,107 @@ mod tests {
         }
     }
 
-    /// Creates a test service backed by an in-memory `rusqlite` database with migrations applied.
-    fn make_service(
+    /// Recorded Turnstile verification call in tests.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct TurnstileCall {
+        /// Token passed by the service.
+        token: Option<String>,
+        /// Client IP forwarded from `CF-Connecting-IP`.
+        remote_ip: Option<String>,
+    }
+
+    /// Fake Turnstile verifier that accepts only one expected token and records all calls.
+    struct FakeTurnstile {
+        /// Token that is accepted; `None` simulates a transport error.
+        expected_token: Option<String>,
+        /// Recorded calls for assertions.
+        calls: RefCell<Vec<TurnstileCall>>,
+    }
+
+    impl FakeTurnstile {
+        /// Creates a verifier that accepts only `expected`.
+        fn accepting(expected: &str) -> Self {
+            Self {
+                expected_token: Some(expected.to_owned()),
+                calls: RefCell::new(Vec::new()),
+            }
+        }
+
+        /// Creates a verifier that always returns a transport error.
+        const fn failing_transport() -> Self {
+            Self {
+                expected_token: None,
+                calls: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl TurnstileVerifier for &FakeTurnstile {
+        fn verify<'a>(
+            &'a self,
+            token: Option<&'a str>,
+            remote_ip: Option<&'a str>,
+        ) -> BoxFuture<'a, Result<bool, TurnstileError>> {
+            self.calls.borrow_mut().push(TurnstileCall {
+                token: token.map(str::to_owned),
+                remote_ip: remote_ip.map(str::to_owned),
+            });
+            let result = match self.expected_token.as_deref() {
+                Some(expected) => Ok(token == Some(expected)),
+                None => Err(TurnstileError::Transport("simulated outage".to_owned())),
+            };
+            Box::pin(async move { result })
+        }
+    }
+
+    /// Fake e-mail adapter that captures outgoing e-mails and can simulate delivery errors.
+    struct CaptureEmailAdapter {
+        /// Captured outgoing e-mails in send order.
+        sent: RefCell<Vec<OutgoingEmail>>,
+        /// When `true`, `send` returns [`EmailError::SendFailed`] after capturing.
+        fail_send: Cell<bool>,
+    }
+
+    impl CaptureEmailAdapter {
+        /// Creates an available capturing adapter that succeeds on send.
+        const fn new() -> Self {
+            Self {
+                sent: RefCell::new(Vec::new()),
+                fail_send: Cell::new(false),
+            }
+        }
+    }
+
+    impl EmailAdapter for &CaptureEmailAdapter {
+        fn send<'a>(&'a self, message: &'a OutgoingEmail) -> BoxFuture<'a, Result<(), EmailError>> {
+            self.sent.borrow_mut().push(message.clone());
+            let fail = self.fail_send.get();
+            Box::pin(async move {
+                if fail {
+                    Err(EmailError::SendFailed("provider 500".to_owned()))
+                } else {
+                    Ok(())
+                }
+            })
+        }
+    }
+
+    /// Type alias for the default test service with Turnstile disabled and log e-mail adapter.
+    type DefaultTestService<'a> = AccountService<
+        RusqliteExecutor,
+        &'a FakeClock,
+        SystemEntropy,
+        DisabledTurnstileVerifier,
+        LogEmailAdapter,
+    >;
+
+    /// Creates a test service with custom Turnstile verifier, e-mail adapter, and site URL.
+    fn make_service_with<T: TurnstileVerifier, M: EmailAdapter>(
         clock: &FakeClock,
-    ) -> Result<AccountService<RusqliteExecutor, &FakeClock, SystemEntropy>, StoreError> {
+        turnstile: T,
+        email: M,
+        site_url: Option<String>,
+    ) -> Result<AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>, StoreError> {
         let migrations = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
         let exec = RusqliteExecutor::open_in_memory_with_migrations(&migrations)?;
         let pepper = resolve_pepper(Some("test-pepper-secret"), None)
@@ -604,7 +988,15 @@ mod tests {
             pepper,
             clock,
             SystemEntropy,
+            turnstile,
+            email,
+            site_url,
         ))
+    }
+
+    /// Creates a test service backed by an in-memory `rusqlite` database with migrations applied.
+    fn make_service(clock: &FakeClock) -> Result<DefaultTestService<'_>, StoreError> {
+        make_service_with(clock, DisabledTurnstileVerifier, LogEmailAdapter, None)
     }
 
     /// Extracts the `Set-Cookie` header value from a response.
@@ -630,8 +1022,113 @@ mod tests {
             origin: Some("https://botzin.example".to_owned()),
             sec_fetch_site: Some("same-origin".to_owned()),
             cookie,
+            remote_ip: Some("203.0.113.42".to_owned()),
             body: body.to_vec(),
         }
+    }
+
+    /// Extracts the reset token from the `#reset=<token>` fragment in a rendered e-mail text body.
+    fn extract_reset_token(email: &OutgoingEmail) -> Option<String> {
+        let link = extract_action_link(&email.text)?;
+        link.split_once("#reset=").map(|(_, tok)| tok.to_owned())
+    }
+
+    /// Sends one JSON-serialized request to `svc` and returns its response.
+    fn send_json<T: TurnstileVerifier, M: EmailAdapter, B: Serialize>(
+        svc: &AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>,
+        method: &str,
+        path: &str,
+        cookie: Option<String>,
+        body: &B,
+    ) -> HttpResponse {
+        let bytes = serde_json::to_vec(body).unwrap_or_default();
+        block_on(svc.handle(&make_req(method, path, cookie, &bytes)))
+    }
+
+    /// Registers a test user with optional e-mail and Turnstile token.
+    fn post_register<T: TurnstileVerifier, M: EmailAdapter>(
+        svc: &AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>,
+        username: &str,
+        key: &str,
+        email: Option<&str>,
+        turnstile: Option<&str>,
+    ) -> HttpResponse {
+        let req = RegisterRequest {
+            username: username.to_owned(),
+            key: key.to_owned(),
+            remember: false,
+            fields: BTreeMap::new(),
+            email: email.map(str::to_owned),
+            turnstile: turnstile.map(str::to_owned),
+        };
+        send_json(svc, "POST", "/api/account/register", None, &req)
+    }
+
+    /// Logs in a test user with an optional Turnstile token.
+    fn post_login<T: TurnstileVerifier, M: EmailAdapter>(
+        svc: &AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>,
+        username: &str,
+        key: &str,
+        turnstile: Option<&str>,
+    ) -> HttpResponse {
+        let req = LoginRequest {
+            username: username.to_owned(),
+            key: key.to_owned(),
+            remember: false,
+            turnstile: turnstile.map(str::to_owned),
+        };
+        send_json(svc, "POST", "/api/account/login", None, &req)
+    }
+
+    /// Calls `POST /api/account/forgot` for `username` and `locale`.
+    fn post_forgot<T: TurnstileVerifier, M: EmailAdapter>(
+        svc: &AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>,
+        username: &str,
+        locale: &str,
+        turnstile: Option<&str>,
+    ) -> HttpResponse {
+        let req = ForgotPasswordRequest {
+            username: username.to_owned(),
+            locale: locale.to_owned(),
+            turnstile: turnstile.map(str::to_owned),
+        };
+        send_json(svc, "POST", "/api/account/forgot", None, &req)
+    }
+
+    /// Calls `POST /api/account/reset/check` for `token`.
+    fn post_reset_check<T: TurnstileVerifier, M: EmailAdapter>(
+        svc: &AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>,
+        token: &str,
+    ) -> HttpResponse {
+        let req = ResetCheckRequest {
+            token: token.to_owned(),
+        };
+        send_json(svc, "POST", "/api/account/reset/check", None, &req)
+    }
+
+    /// Calls `POST /api/account/reset` for `token` and `key`.
+    fn post_reset<T: TurnstileVerifier, M: EmailAdapter>(
+        svc: &AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>,
+        token: &str,
+        key: &str,
+    ) -> HttpResponse {
+        let req = ResetPasswordRequest {
+            token: token.to_owned(),
+            key: key.to_owned(),
+        };
+        send_json(svc, "POST", "/api/account/reset", None, &req)
+    }
+
+    /// Calls `PUT /api/account/email` with an optional session cookie and e-mail value.
+    fn put_email<T: TurnstileVerifier, M: EmailAdapter>(
+        svc: &AccountService<RusqliteExecutor, &FakeClock, SystemEntropy, T, M>,
+        cookie: Option<String>,
+        email: Option<&str>,
+    ) -> HttpResponse {
+        let req = UpdateEmailRequest {
+            email: email.map(str::to_owned),
+        };
+        send_json(svc, "PUT", "/api/account/email", cookie, &req)
     }
 
     /// Verifies `PRAGMA table_info` matches the expected columns of every migrated table.
@@ -653,6 +1150,7 @@ mod tests {
                 "kdf_version",
                 "profile_revision",
                 "created_at",
+                "email",
             ]
         );
         assert_eq!(
@@ -677,6 +1175,14 @@ mod tests {
                 "locked_until",
                 "updated_at",
             ]
+        );
+        assert_eq!(
+            exec.table_columns("password_resets").unwrap(),
+            vec!["account_id", "token_hash", "expires_at", "created_at"]
+        );
+        assert_eq!(
+            exec.table_columns("reset_throttles").unwrap(),
+            vec!["account_id", "last_sent_at"]
         );
     }
 
@@ -710,6 +1216,7 @@ mod tests {
             origin: None,
             sec_fetch_site: None,
             cookie: None,
+            remote_ip: None,
             body: Vec::new(),
         }));
         assert_eq!(health.status, 200);
@@ -726,6 +1233,7 @@ mod tests {
             origin: None,
             sec_fetch_site: None,
             cookie: None,
+            remote_ip: None,
             body: Vec::new(),
         }));
         assert_eq!(missing_csrf.status, 403);
@@ -738,6 +1246,7 @@ mod tests {
             origin: Some("https://evil.example".to_owned()),
             sec_fetch_site: Some("cross-site".to_owned()),
             cookie: None,
+            remote_ip: None,
             body: Vec::new(),
         }));
         assert_eq!(cross_origin.status, 403);
@@ -750,6 +1259,7 @@ mod tests {
             origin: None,
             sec_fetch_site: Some("same-origin".to_owned()),
             cookie: None,
+            remote_ip: None,
             body: Vec::new(),
         }));
         assert_eq!(sfs_only.status, 204);
@@ -770,6 +1280,8 @@ mod tests {
             key: key.clone(),
             remember: true,
             fields: initial_fields,
+            email: None,
+            turnstile: None,
         })
         .unwrap();
 
@@ -792,6 +1304,8 @@ mod tests {
             key,
             remember: false,
             fields: BTreeMap::new(),
+            email: None,
+            turnstile: None,
         })
         .unwrap();
         let dup = block_on(svc.handle(&make_req("POST", "/api/account/register", None, &dup_body)));
@@ -841,6 +1355,8 @@ mod tests {
             key,
             remember: false,
             fields: initial_fields,
+            email: None,
+            turnstile: None,
         })
         .unwrap();
         let reg = block_on(svc.handle(&make_req("POST", "/api/account/register", None, &reg_body)));
@@ -909,6 +1425,8 @@ mod tests {
             key: good_key.clone(),
             remember: false,
             fields: BTreeMap::new(),
+            email: None,
+            turnstile: None,
         })
         .unwrap();
         let reg = block_on(svc.handle(&make_req("POST", "/api/account/register", None, &reg_body)));
@@ -925,6 +1443,7 @@ mod tests {
                     username: "Nobody_1".to_owned(),
                     key: bad_key.clone(),
                     remember: false,
+                    turnstile: None,
                 })
                 .unwrap(),
             )),
@@ -935,6 +1454,7 @@ mod tests {
             username: "hero_99".to_owned(),
             key: bad_key,
             remember: false,
+            turnstile: None,
         })
         .unwrap();
 
@@ -957,6 +1477,7 @@ mod tests {
                     username: "Hero_99".to_owned(),
                     key: good_key.clone(),
                     remember: false,
+                    turnstile: None,
                 })
                 .unwrap(),
             )),
@@ -976,6 +1497,7 @@ mod tests {
                     username: "hero_99".to_owned(),
                     key: good_key,
                     remember: false,
+                    turnstile: None,
                 })
                 .unwrap(),
             )),
@@ -1006,5 +1528,246 @@ mod tests {
         // After 30 days of inactivity: session expires -> 401.
         clock.advance(SESSION_EXPIRY_SECS);
         assert_eq!(session(&cookie).status, 401);
+    }
+
+    /// Verifies Turnstile guards `register`, `login`, and `forgot` with 403 `turnstile_failed`
+    /// when missing/refused/errored, and forwards `CF-Connecting-IP`.
+    // spec: docs/specs/networking/accounts.md#bot-protection
+    #[test]
+    fn turnstile_guards_register_login_and_forgot() {
+        let clock = FakeClock::new(1_700_000_000);
+        let turnstile = FakeTurnstile::accepting("valid-token");
+        let email = CaptureEmailAdapter::new();
+        let svc = make_service_with(&clock, &turnstile, &email, None).unwrap();
+        let key = derive_client_key_base64url("Guard_1", "super secret pass").unwrap();
+
+        let reg_missing = post_register(&svc, "Guard_1", &key, Some("guard@example.com"), None);
+        assert_eq!(reg_missing.status, 403);
+        assert_eq!(
+            serde_json::from_slice::<ErrorResponse>(&reg_missing.body).unwrap(),
+            ErrorResponse {
+                error: "turnstile_failed".to_owned(),
+            }
+        );
+        assert_eq!(
+            post_register(
+                &svc,
+                "Guard_1",
+                &key,
+                Some("guard@example.com"),
+                Some("bad")
+            )
+            .status,
+            403
+        );
+        assert_eq!(
+            post_register(
+                &svc,
+                "Guard_1",
+                &key,
+                Some("guard@example.com"),
+                Some("valid-token")
+            )
+            .status,
+            201
+        );
+
+        assert_eq!(post_login(&svc, "Guard_1", &key, None).status, 403);
+        assert_eq!(
+            post_login(&svc, "Guard_1", &key, Some("valid-token")).status,
+            200
+        );
+
+        assert_eq!(post_forgot(&svc, "Guard_1", "en", None).status, 403);
+        assert_eq!(
+            post_forgot(&svc, "Guard_1", "en", Some("valid-token")).status,
+            202
+        );
+        assert_eq!(
+            turnstile
+                .calls
+                .borrow()
+                .last()
+                .unwrap()
+                .remote_ip
+                .as_deref(),
+            Some("203.0.113.42")
+        );
+
+        let broken_turnstile = FakeTurnstile::failing_transport();
+        let broken_svc = make_service_with(&clock, &broken_turnstile, &email, None).unwrap();
+        assert_eq!(
+            post_forgot(&broken_svc, "Guard_1", "en", Some("any")).status,
+            403
+        );
+    }
+
+    /// Verifies `POST /api/account/forgot` returns `503 email_unavailable` when disabled, `202 {}`
+    /// for unknown users, accounts without e-mail, throttled requests, and adapter send failures.
+    // spec: docs/specs/networking/accounts.md#e-mail-adapters
+    #[test]
+    fn forgot_unavailable_unknown_throttle_and_send_failure() {
+        let clock = FakeClock::new(1_700_000_000);
+        let disabled_svc = make_service_with(
+            &clock,
+            DisabledTurnstileVerifier,
+            DisabledEmailAdapter,
+            None,
+        )
+        .unwrap();
+        let unavail = post_forgot(&disabled_svc, "Anyone", "en", None);
+        assert_eq!(unavail.status, 503);
+        assert_eq!(
+            serde_json::from_slice::<ErrorResponse>(&unavail.body).unwrap(),
+            ErrorResponse {
+                error: "email_unavailable".to_owned(),
+            }
+        );
+
+        let email = CaptureEmailAdapter::new();
+        let svc = make_service_with(
+            &clock,
+            DisabledTurnstileVerifier,
+            &email,
+            Some("https://play.botzin.gg".to_owned()),
+        )
+        .unwrap();
+        let key1 = derive_client_key_base64url("NoMail_1", "super secret pass").unwrap();
+        let key2 = derive_client_key_base64url("HasMail_1", "super secret pass").unwrap();
+
+        let _ = post_register(&svc, "NoMail_1", &key1, None, None);
+        let reg_mail = post_register(&svc, "HasMail_1", &key2, Some("Player@Example.COM"), None);
+        assert_eq!(reg_mail.status, 201);
+        assert!(!String::from_utf8_lossy(&reg_mail.body).contains("example.com"));
+
+        for user in ["Ghost_99", "NoMail_1"] {
+            let resp = post_forgot(&svc, user, "en", None);
+            assert_eq!(resp.status, 202);
+            assert_eq!(resp.body, b"{}");
+        }
+        assert!(email.sent.borrow().is_empty());
+
+        let first = post_forgot(&svc, "hasmail_1", "pt-BR", None);
+        assert_eq!(first.status, 202);
+        assert_eq!(email.sent.borrow().len(), 1);
+        let first_msg = email.sent.borrow()[0].clone();
+        assert_eq!(first_msg.to, "player@example.com");
+        assert!(first_msg.text.contains("https://play.botzin.gg/br/#reset="));
+        assert!(first_msg.html.contains("HasMail_1"));
+        let first_token = extract_reset_token(&first_msg).unwrap();
+
+        // Within 5 minutes -> 202 {}, throttled.
+        clock.advance(RESET_THROTTLE_SECS - 1);
+        assert_eq!(post_forgot(&svc, "HasMail_1", "en", None).status, 202);
+        assert_eq!(email.sent.borrow().len(), 1);
+
+        // After 5 minutes -> replaces earlier token; adapter failure still returns 202.
+        clock.advance(1);
+        email.fail_send.set(true);
+        assert_eq!(post_forgot(&svc, "HasMail_1", "en", None).status, 202);
+        assert_eq!(email.sent.borrow().len(), 2);
+        assert_eq!(post_reset_check(&svc, &first_token).status, 410);
+    }
+
+    /// Verifies `PUT /api/account/email` (auth, validation, lowercase, clearing) and shared e-mail
+    /// addresses across multiple accounts.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    #[test]
+    fn put_email_and_shared_address_rules() {
+        let clock = FakeClock::new(1_700_000_000);
+        let email = CaptureEmailAdapter::new();
+        let svc = make_service_with(&clock, DisabledTurnstileVerifier, &email, None).unwrap();
+        let key1 = derive_client_key_base64url("Mail_1", "old secret pass").unwrap();
+        let key2 = derive_client_key_base64url("Mail_2", "other secret pass").unwrap();
+
+        assert_eq!(
+            post_register(&svc, "Mail_1", &key1, Some("not-an-email"), None).status,
+            400
+        );
+        let reg1 = post_register(&svc, "Mail_1", &key1, None, None);
+        assert_eq!(reg1.status, 201);
+        let cookie = cookie_pair(&reg1).unwrap();
+
+        assert_eq!(
+            put_email(&svc, None, Some("shared@example.com")).status,
+            401
+        );
+        assert_eq!(
+            put_email(&svc, Some(cookie.clone()), Some("bad@localhost")).status,
+            400
+        );
+        assert_eq!(
+            put_email(&svc, Some(cookie.clone()), Some("Shared@Example.COM")).status,
+            204
+        );
+
+        // Second account may share the same e-mail address.
+        assert_eq!(
+            post_register(&svc, "Mail_2", &key2, Some("shared@example.com"), None).status,
+            201
+        );
+
+        // Clearing e-mail with null -> 204, subsequent forgot sends no e-mail.
+        assert_eq!(put_email(&svc, Some(cookie), None).status, 204);
+        assert_eq!(post_forgot(&svc, "Mail_1", "en", None).status, 202);
+        assert!(email.sent.borrow().is_empty());
+    }
+
+    /// Verifies full password reset flow: `reset/check`, `reset` drops all sessions, single use,
+    /// new password login, and 30-minute token expiry.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    #[test]
+    fn password_reset_check_single_use_sessions_and_expiry() {
+        let clock = FakeClock::new(1_700_000_000);
+        let email = CaptureEmailAdapter::new();
+        let svc = make_service_with(&clock, DisabledTurnstileVerifier, &email, None).unwrap();
+        let old_key = derive_client_key_base64url("Reset_1", "old secret pass").unwrap();
+        let new_key = derive_client_key_base64url("Reset_1", "new secret pass").unwrap();
+
+        let reg = post_register(&svc, "Reset_1", &old_key, Some("reset@example.com"), None);
+        let session_a = cookie_pair(&reg).unwrap();
+        let session_b = cookie_pair(&post_login(&svc, "Reset_1", &old_key, None)).unwrap();
+
+        // Forgot falls back to request_origin when ACCOUNT_SITE_URL is unset.
+        assert_eq!(post_forgot(&svc, "Reset_1", "en", None).status, 202);
+        let msg = email.sent.borrow()[0].clone();
+        assert!(msg.text.contains("https://botzin.example/en/#reset="));
+        let token = extract_reset_token(&msg).unwrap();
+
+        let check = post_reset_check(&svc, &token);
+        assert_eq!(check.status, 200);
+        assert_eq!(
+            serde_json::from_slice::<ResetCheckResponse>(&check.body).unwrap(),
+            ResetCheckResponse {
+                username: "Reset_1".to_owned(),
+            }
+        );
+
+        // Complete reset -> 204; reuse -> 410 reset_expired.
+        assert_eq!(post_reset(&svc, &token, &new_key).status, 204);
+        let reuse = post_reset(&svc, &token, &new_key);
+        assert_eq!(reuse.status, 410);
+        assert_eq!(
+            serde_json::from_slice::<ErrorResponse>(&reuse.body).unwrap(),
+            ErrorResponse {
+                error: "reset_expired".to_owned(),
+            }
+        );
+
+        // All sessions dropped; old key fails, new key logs in.
+        for cookie in [session_a, session_b] {
+            let req = make_req("GET", "/api/account/session", Some(cookie), &[]);
+            assert_eq!(block_on(svc.handle(&req)).status, 401);
+        }
+        assert_eq!(post_login(&svc, "Reset_1", &old_key, None).status, 401);
+        assert_eq!(post_login(&svc, "Reset_1", &new_key, None).status, 200);
+
+        // Token expires after 30 minutes -> 410 on check and reset.
+        clock.advance(RESET_THROTTLE_SECS);
+        let _ = post_forgot(&svc, "Reset_1", "en", None);
+        let expiring = extract_reset_token(email.sent.borrow().last().unwrap()).unwrap();
+        clock.advance(RESET_TOKEN_EXPIRY_SECS);
+        assert_eq!(post_reset_check(&svc, &expiring).status, 410);
+        assert_eq!(post_reset(&svc, &expiring, &new_key).status, 410);
     }
 }

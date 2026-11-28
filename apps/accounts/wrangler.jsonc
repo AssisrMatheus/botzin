@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "$schema": "./node_modules/wrangler/config-schema.json",
   "build": {
     "command": "bun scripts/build.ts"
   },
@@ -7,19 +7,37 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3282635e-e2fd-4d8d-b808-a433fc43dcb7",
       "database_name": "botzin-accounts",
       "migrations_dir": "migrations"
     }
   ],
   "main": "build/worker/shim.mjs",
-  "name": "botzin-accounts"
-  // Optional per-IP rate limiting binding (requires wrangler >= 4.36.0):
-  // "ratelimits": [
-  //   {
-  //     "name": "LOGIN_LIMITER",
-  //     "namespace_id": "1001",
-  //     "simple": { "limit": 20, "period": 60 }
-  //   }
-  // ]
+  "name": "botzin-accounts",
+  "observability": {
+    "enabled": true
+  },
+  // spec: docs/specs/networking/accounts.md#sessions (per-IP login limit, beside the per-username throttle in D1)
+  "ratelimits": [
+    {
+      "name": "LOGIN_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 20, "period": 60 }
+    }
+  ],
+  // spec: docs/specs/networking/accounts.md#e-mail-adapters (sender limited to the onboarded domain's address)
+  "send_email": [
+    {
+      "allowed_sender_addresses": ["noreply@botzin.assisr.com"],
+      "name": "EMAIL"
+    }
+  ],
+  "vars": {
+    "ACCOUNT_SITE_URL": "https://botzin.assisr.com",
+    "EMAIL_ADAPTER": "cloudflare",
+    "EMAIL_FROM": "noreply@botzin.assisr.com",
+    "EMAIL_FROM_NAME": "Botzin!!!"
+  },
+  // Reached only through the directory worker's ACCOUNTS service binding.
+  "workers_dev": false
 }

@@ -11,9 +11,11 @@ mod adapter_d1;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod adapter_rusqlite;
 pub mod crypto;
+pub mod email;
 pub mod queries;
 pub mod service;
 pub mod session;
 pub mod store;
+pub mod turnstile;
 #[cfg(target_arch = "wasm32")]
 pub mod worker_entry;

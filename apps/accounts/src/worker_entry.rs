@@ -12,8 +12,10 @@ use worker::{Context, Date, Env, Headers, Request, Response, event};
 
 use crate::adapter_d1::D1Executor;
 use crate::crypto::resolve_pepper;
+use crate::email::source::select_email_adapter_from_env;
 use crate::service::{AccountService, Clock, Entropy, HttpRequest, HttpResponse};
 use crate::store::SqlAccountStore;
+use crate::turnstile::WorkerTurnstile;
 
 /// Worker wall clock backed by `Date.now()`.
 struct WorkerClock;
@@ -114,6 +116,7 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<
     let origin = headers.get("Origin").ok().flatten();
     let sec_fetch_site = headers.get("Sec-Fetch-Site").ok().flatten();
     let cookie = headers.get("Cookie").ok().flatten();
+    let remote_ip = headers.get("CF-Connecting-IP").ok().flatten();
     // A GET or HEAD has no body; reading one would wait for a stream that never ends.
     let body = if matches!(method.as_str(), "GET" | "HEAD") {
         Vec::new()
@@ -128,14 +131,24 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<
         origin,
         sec_fetch_site,
         cookie,
+        remote_ip,
         body,
     };
+
+    let turnstile_secret = env
+        .secret("TURNSTILE_SECRET_KEY")
+        .ok()
+        .map(|s| s.to_string());
+    let site_url = env.var("ACCOUNT_SITE_URL").ok().map(|v| v.to_string());
 
     let service = AccountService::new(
         SqlAccountStore::new(D1Executor::new(db)),
         pepper,
         WorkerClock,
         WorkerEntropy,
+        WorkerTurnstile::from_secret(turnstile_secret),
+        select_email_adapter_from_env(&env),
+        site_url,
     );
     let http_resp = service.handle(&http_req).await;
     to_worker_response(http_resp)

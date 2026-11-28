@@ -20,6 +20,10 @@ pub const MIN_PASSWORD_CHARS: usize = 8;
 /// Maximum allowed password length in Unicode scalar values.
 pub const MAX_PASSWORD_CHARS: usize = 128;
 
+/// Maximum allowed e-mail address length in characters.
+// spec: docs/specs/networking/accounts.md#password-reset
+pub const MAX_EMAIL_LEN: usize = 254;
+
 /// Argon2id memory cost in KiB (`19 MiB`).
 pub const ARGON2_MEMORY_KIB: u32 = 19_456;
 
@@ -73,6 +77,18 @@ pub enum PasswordError {
     /// Password has more than [`MAX_PASSWORD_CHARS`] Unicode scalar values.
     #[error("password must be at most {MAX_PASSWORD_CHARS} characters")]
     TooLong,
+}
+
+/// Errors produced when validating an e-mail address.
+// spec: docs/specs/networking/accounts.md#password-reset
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum EmailError {
+    /// E-mail address has more than [`MAX_EMAIL_LEN`] characters.
+    #[error("e-mail must be at most {MAX_EMAIL_LEN} characters")]
+    TooLong,
+    /// E-mail address does not match `local@domain` with no spaces and a dot in the domain.
+    #[error("e-mail must be local@domain with no spaces and a dot in the domain")]
+    InvalidFormat,
 }
 
 /// Errors produced when deriving or decoding a client key.
@@ -133,6 +149,35 @@ pub fn validate_password(raw: &str) -> Result<(), PasswordError> {
         return Err(PasswordError::TooLong);
     }
     Ok(())
+}
+
+/// Validates an e-mail address against the password-reset contract (at most 254 characters,
+/// `local@domain`, no spaces, with a dot in the domain) and returns its lowercase canonical form.
+///
+/// # Errors
+/// Returns [`EmailError`] when the length or format violates the contract.
+// spec: docs/specs/networking/accounts.md#password-reset
+pub fn validate_email(raw: &str) -> Result<String, EmailError> {
+    if raw.chars().count() > MAX_EMAIL_LEN {
+        return Err(EmailError::TooLong);
+    }
+    if raw.chars().any(char::is_whitespace) {
+        return Err(EmailError::InvalidFormat);
+    }
+    let Some((local, domain)) = raw.split_once('@') else {
+        return Err(EmailError::InvalidFormat);
+    };
+    if local.is_empty()
+        || domain.is_empty()
+        || domain.contains('@')
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || domain.contains("..")
+    {
+        return Err(EmailError::InvalidFormat);
+    }
+    Ok(raw.to_lowercase())
 }
 
 /// Computes the deterministic 32-byte Argon2id salt `SHA-256("botzin-account-v1:" + canonical)`.
@@ -283,6 +328,63 @@ mod tests {
 
         // Pinned Argon2id(m=19456, t=2, p=1, salt=SHA-256("botzin-account-v1:player_1")) vector.
         assert_eq!(key_lower, "He2hXTgaZtA9MyhF6H8CYN8KouTaNWBhKM0erIIXaM0");
+    }
+
+    /// Verifies e-mail length, `local@domain` structure, whitespace rejection, domain dot, and lowercase canonicalisation.
+    // spec: docs/specs/networking/accounts.md#password-reset
+    #[test]
+    fn email_validation_and_canonical_form() {
+        assert_eq!(
+            validate_email("Player.One+tag@Example.COM"),
+            Ok("player.one+tag@example.com".to_owned())
+        );
+        assert_eq!(validate_email("a@b.c"), Ok("a@b.c".to_owned()));
+        assert_eq!(validate_email(""), Err(EmailError::InvalidFormat));
+        assert_eq!(
+            validate_email("no-at-sign.com"),
+            Err(EmailError::InvalidFormat)
+        );
+        assert_eq!(
+            validate_email("@example.com"),
+            Err(EmailError::InvalidFormat)
+        );
+        assert_eq!(validate_email("user@"), Err(EmailError::InvalidFormat));
+        assert_eq!(
+            validate_email("user@localhost"),
+            Err(EmailError::InvalidFormat)
+        );
+        assert_eq!(
+            validate_email("user@.example.com"),
+            Err(EmailError::InvalidFormat)
+        );
+        assert_eq!(
+            validate_email("user@example.com."),
+            Err(EmailError::InvalidFormat)
+        );
+        assert_eq!(
+            validate_email("user@example..com"),
+            Err(EmailError::InvalidFormat)
+        );
+        assert_eq!(
+            validate_email("user@a@b.com"),
+            Err(EmailError::InvalidFormat)
+        );
+        assert_eq!(
+            validate_email("bad user@example.com"),
+            Err(EmailError::InvalidFormat)
+        );
+        assert_eq!(
+            validate_email(" user@example.com"),
+            Err(EmailError::InvalidFormat)
+        );
+
+        let max_local = "a".repeat(MAX_EMAIL_LEN - "@b.co".len());
+        let max_email = format!("{max_local}@b.co");
+        assert_eq!(max_email.chars().count(), MAX_EMAIL_LEN);
+        assert_eq!(validate_email(&max_email), Ok(max_email));
+
+        let too_long = format!("{}@b.co", "a".repeat(MAX_EMAIL_LEN - "@b.co".len() + 1));
+        assert_eq!(validate_email(&too_long), Err(EmailError::TooLong));
     }
 
     /// Verifies invalid base64url keys are rejected.

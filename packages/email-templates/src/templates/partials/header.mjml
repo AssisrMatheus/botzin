@@ -1,0 +1,44 @@
+<mj-section
+  background-color="#6f727e"
+  border="2px solid #404040"
+  border-bottom="0"
+  border-radius="4px 4px 0 0"
+  padding="14px 24px"
+>
+  <mj-column>
+    <mj-text
+      align="center"
+      font-size="24px"
+      font-weight="900"
+      letter-spacing="2px"
+      padding="0"
+      ><span
+        style="
+          background-color: #181c28;
+          border: 1px solid #404040;
+          border-radius: 4px;
+          display: inline-block;
+          padding: 6px 16px;
+        "
+        ><span style="color: #ffffff">BOTZIN</span
+        ><span style="color: #ff0000">!!!</span></span
+      ></mj-text
+    >
+  </mj-column>
+</mj-section>
+<mj-section
+  background-color="#008feb"
+  border="3px solid #3c458e"
+  padding="14px 24px"
+>
+  <mj-column>
+    <mj-text
+      align="center"
+      color="#ffffff"
+      font-size="20px"
+      font-weight="700"
+      padding="0"
+      >{%= data.copy.heading %}</mj-text
+    >
+  </mj-column>
+</mj-section>
