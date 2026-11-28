@@ -1,5 +1,20 @@
 # @botzin/game
 
+## 2026.11.28-19.29.37
+
+### Patch Changes
+
+- 4e4faac: The password toggle in the Create Game dialog is a round padlock button again, as in the original: an open grey lock when the room has no password, and a closed gold lock on hover and when a password is set.
+- 8450c9a: The detail fade between object detail levels is now always on, in every preset including Classic, and the Detail fade option is gone from the Video settings.
+- Publish main commit `3e9e2d31743862256a9b20bb0a9f3b9fadf6fb9b`.
+- ea5e120: Show the repair and shield drones, and make the repair drone heal, in published matches. The hosted release builds from the browser inputs archive, which still held map content from before the drone import. The archive is refreshed, and release staging now refuses map content derived from an older content pack than the build's.
+- Updated dependencies [4e4faac](https://github.com/AssisrMatheus/botzin/commit/4e4faac22aa9c63c2d991e9716c9c4a631c4aae2), [8450c9a](https://github.com/AssisrMatheus/botzin/commit/8450c9a897b7d689c5128893350a250be24cc4d4)
+  - @botzin/ui@2026.11.28-19.29.37
+  - @botzin/design-system@2026.11.28-19.29.37
+  - @botzin/graphics-presets@2026.11.28-19.29.37
+  - @botzin/i18n@2026.11.28-19.29.37
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.11.28-19.16.1
 
 ### Minor Changes

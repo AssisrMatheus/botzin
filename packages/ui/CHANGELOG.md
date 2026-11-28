@@ -1,5 +1,14 @@
 # @botzin/ui
 
+## 2026.11.28-19.29.37
+
+### Patch Changes
+
+- 4e4faac: The password toggle in the Create Game dialog is a round padlock button again, as in the original: an open grey lock when the room has no password, and a closed gold lock on hover and when a password is set.
+- Publish main commit `3e9e2d31743862256a9b20bb0a9f3b9fadf6fb9b`.
+- Updated dependencies [4e4faac](https://github.com/AssisrMatheus/botzin/commit/4e4faac22aa9c63c2d991e9716c9c4a631c4aae2)
+  - @botzin/design-system@2026.11.28-19.29.37
+
 ## 2026.11.28-16.5.53
 
 ### Patch Changes

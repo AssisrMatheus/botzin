@@ -1,5 +1,12 @@
 # @botzin/graphics-presets
 
+## 2026.11.28-19.29.37
+
+### Patch Changes
+
+- 8450c9a: The detail fade between object detail levels is now always on, in every preset including Classic, and the Detail fade option is gone from the Video settings.
+- Publish main commit `3e9e2d31743862256a9b20bb0a9f3b9fadf6fb9b`.
+
 ## 2026.11.28-17.15.36
 
 ### Minor Changes
