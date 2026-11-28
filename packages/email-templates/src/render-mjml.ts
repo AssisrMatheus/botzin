@@ -97,7 +97,10 @@ export const renderMjmlTemplate = async (
     });
 
     return {
-      html: normalizeLineEndings(formatHtml(render(data))),
+      // `u + .body` is how the head styles reach Gmail only (its dark-mode fix); MJML puts no class on <body>.
+      html: normalizeLineEndings(
+        formatHtml(render(data)).replace('<body ', '<body class="body" ')
+      ),
       ok: true as const
     };
   } finally {

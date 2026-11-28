@@ -2,7 +2,24 @@
   <mj-include path="tokens.mjml" />
   <mj-title>{%= data.copy.subject %}</mj-title>
   <mj-preview>{%= data.copy.subject %}</mj-preview>
+  <mj-raw>
+    <meta content="light only" name="color-scheme" />
+    <meta content="light only" name="supported-color-schemes" />
+  </mj-raw>
   <mj-style>
+    :root {
+      color-scheme: light only;
+      supported-color-schemes: light only;
+    }
+    /* Gmail's dark mode inverts text colours but not pictures: the two blend layers keep white text white. */
+    u + .body .gmail-screen {
+      background: #000000;
+      mix-blend-mode: screen;
+    }
+    u + .body .gmail-difference {
+      background: #000000;
+      mix-blend-mode: difference;
+    }
     @media only screen and (max-width: 480px) {
       .mascot { display: none !important; max-height: 0 !important; }
     }

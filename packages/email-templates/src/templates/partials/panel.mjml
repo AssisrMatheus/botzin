@@ -61,17 +61,20 @@
                 padding: 14px 16px 16px;
               "
             >
-              <div
-                style="
-                  color: #ffffff;
-                  font-size: 20px;
-                  font-weight: 700;
-                  line-height: 1.25;
-                  padding: 0 0 10px;
-                  text-shadow: 0 1px 0 #154571;
-                "
-              >
-                {%= data.copy.heading %}
+              <div class="gmail-screen">
+                <div
+                  class="gmail-difference"
+                  style="
+                    color: #ffffff;
+                    font-size: 20px;
+                    font-weight: 700;
+                    line-height: 1.25;
+                    padding: 0 0 10px;
+                    text-shadow: 0 1px 0 #154571;
+                  "
+                >
+                  {%= data.copy.heading %}
+                </div>
               </div>
               <div style="font-size: 15px; font-weight: 700; line-height: 1.4; padding: 0 0 6px">
                 {%= data.copy.greeting %}
@@ -97,12 +100,12 @@
             <td
               bgcolor="#dedae1"
               style="
-                background-color: #dedae1;
-                background-image: linear-gradient(180deg, #f2f0f4 0%, #dedae1 30%, #b4b1b7 70%, #9d989d 100%);
+                background-color: #d4d0d8;
                 border: 1px solid #313135;
                 border-radius: 4px;
                 box-shadow:
                   inset 1px 1px 0 #ffffff,
+                  inset -1px -2px 0 #9d989d,
                   0 2px 4px rgba(0, 0, 0, 0.35);
               "
             >
@@ -124,21 +127,34 @@
             </td>
           </tr>
         </table>
-        <div
-          style="
-            color: #1d2733;
-            font-family: Tahoma, Verdana, Arial, Helvetica, sans-serif;
-            font-size: 11px;
-            line-height: 1.5;
-            padding: 14px 2px 0;
-          "
+        <table
+          border="0"
+          cellpadding="0"
+          cellspacing="0"
+          role="presentation"
+          style="border-collapse: separate; margin: 14px 0 0; width: 100%"
         >
-          {%= data.copy.fallback %}<br /><a
-            href="{%= data.link %}"
-            style="color: #0d2c48; word-break: break-all"
-            >{%= data.link %}</a
-          >
-        </div>
+          <tr>
+            <td
+              bgcolor="#c6c6d6"
+              style="
+                background-color: #c6c6d6;
+                border-radius: 4px;
+                color: #1d2733;
+                font-family: Tahoma, Verdana, Arial, Helvetica, sans-serif;
+                font-size: 11px;
+                line-height: 1.5;
+                padding: 6px 8px;
+              "
+            >
+              {%= data.copy.fallback %}<br /><a
+                href="{%= data.link %}"
+                style="color: #0d2c48; word-break: break-all"
+                >{%= data.link %}</a
+              >
+            </td>
+          </tr>
+        </table>
       </td>
     </tr>
   </table>
