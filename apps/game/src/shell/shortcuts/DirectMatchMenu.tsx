@@ -44,7 +44,10 @@ export function DirectMatchMenu(props: {
     module: data.module,
     /** Resolves the local player name for contacts. */
     nick: () => guestNickname(window, m.menu_guest()),
-    onGraphicsApplied: props.close,
+    /** Closes the menu once graphics settings apply; reads the current `close` prop at that moment. */
+    onGraphicsApplied: () => {
+      props.close();
+    },
     report: setMessage,
     tab
   });
