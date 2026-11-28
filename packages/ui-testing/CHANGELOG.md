@@ -1,5 +1,12 @@
 # @botzin/ui-testing
 
+## 2026.11.28-19.16.1
+
+### Patch Changes
+
+- Updated dependencies [daa3117](https://github.com/AssisrMatheus/botzin/commit/daa31170bb0db2e433c1ab2b9b4ca39cffa4b3d7)
+  - @botzin/i18n@2026.11.28-19.16.1
+
 ## 2026.11.28-17.15.36
 
 ### Patch Changes
