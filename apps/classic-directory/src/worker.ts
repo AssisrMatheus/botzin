@@ -115,10 +115,6 @@ const sweepRooms = async (tx: Store, rooms: Map<string, Room>) => {
   await scheduleExpiry(tx, live);
 };
 
-// spec: docs/specs/networking/classic-directory.md#global-lobby-chat
-/** Marks the owner's one-time clearing of the global chat history (2026-11-28), so it runs once per shard. */
-const GLOBAL_CHAT_CLEARED = 'cleared/global-chat/2026-11-28';
-
 /** One bounded directory shared by all independent browsers on this origin. */
 export class ClassicDirectory {
   /** Binds the managed shard storage. */
@@ -129,12 +125,6 @@ export class ClassicDirectory {
     }
   ) {
     void state.blockConcurrencyWhile(async () => {
-      // The owner cleared the retained global chat once (2026-11-28); later messages are kept as usual.
-      await state.storage.transaction(async (tx) => {
-        if ((await tx.get<string>(GLOBAL_CHAT_CLEARED)) !== undefined) return;
-        await tx.delete('chat/4');
-        await tx.put(GLOBAL_CHAT_CLEARED, '1');
-      });
       // Previous releases kept dormant rooms and a per-profile seat index indefinitely.
       let remaining: number;
       do {
@@ -163,6 +153,16 @@ export class ClassicDirectory {
 
   /** Commits room membership and ready transitions together. */
   fetch(request: Request) {
+    // spec: docs/specs/networking/classic-directory.md#global-lobby-chat
+    // The owner's clear-history operation; the entry worker has already checked the admin token.
+    if (
+      request.method === 'DELETE' &&
+      new URL(request.url).pathname === GLOBAL_CHAT_PATH
+    )
+      return this.state.storage.transaction(async (tx) => {
+        await tx.delete('chat/4');
+        return new Response(null, { status: 204 });
+      });
     return directoryRequest(request, (change, scope) =>
       this.state.storage.transaction(async (tx) => {
         const stored = await tx.list<Room>({ prefix: 'room/' });
@@ -296,6 +296,24 @@ export class ClassicSignaling {
   }
 }
 
+// spec: docs/specs/networking/classic-directory.md#global-lobby-chat
+/** The owner-only route that clears the retained global chat (`DELETE`, `Authorization: Bearer <admin token>`). */
+const GLOBAL_CHAT_PATH = '/classic-directory/global-chat';
+
+/** Whether a request carries the admin token, compared in constant time; no token configured means never. */
+const isAdmin = (request: Request, token: string | undefined) => {
+  if (!token) return false;
+  const expected = new TextEncoder().encode('Bearer ' + token);
+  const given = new TextEncoder().encode(
+    request.headers.get('authorization') ?? ''
+  );
+  if (given.byteLength !== expected.byteLength) return false;
+  let difference = 0;
+  for (const [index, byte] of expected.entries())
+    difference |= byte ^ (given[index] ?? 0);
+  return difference === 0;
+};
+
 // spec: docs/specs/networking/accounts.md#routes
 /** The optional account routes, answered by the account worker through a service binding. */
 const ACCOUNT_PREFIX = '/api/account/';
@@ -309,6 +327,8 @@ export default {
       ACCOUNTS?: AssetsBinding;
       ASSETS?: AssetsBinding;
       DIRECTORY: Namespace;
+      /** The owner's admin token (`wrangler secret put DIRECTORY_ADMIN_TOKEN`); unset disables admin routes. */
+      DIRECTORY_ADMIN_TOKEN?: string;
       RELAY: Namespace;
       SIGNALING: Namespace;
     }
@@ -317,6 +337,12 @@ export default {
     if (pathname.startsWith(ACCOUNT_PREFIX)) {
       return env.ACCOUNTS
         ? env.ACCOUNTS.fetch(request)
+        : new Response('Not found', { status: 404 });
+    }
+    if (pathname === GLOBAL_CHAT_PATH) {
+      return request.method === 'DELETE' &&
+        isAdmin(request, env.DIRECTORY_ADMIN_TOKEN)
+        ? env.DIRECTORY.get(env.DIRECTORY.idFromName('classic')).fetch(request)
         : new Response('Not found', { status: 404 });
     }
     if (pathname === '/classic-directory') {

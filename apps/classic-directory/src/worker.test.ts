@@ -129,16 +129,9 @@ const createShard = (store = createStore()) => {
     if (body instanceof Error) throw body;
     return { status: response.status, value: body.value };
   };
-  /** The stored keys, sorted, for one prefix (migration markers only when asked for). */
+  /** The stored keys, sorted, for one prefix. */
   const keys = (prefix: string) =>
-    [...store.data.keys()]
-      .filter(
-        (key) =>
-          key.startsWith(prefix) &&
-          // The one-time migration markers are not room state.
-          (prefix.startsWith('cleared/') || !key.startsWith('cleared/'))
-      )
-      .toSorted();
+    [...store.data.keys()].filter((key) => key.startsWith(prefix)).toSorted();
   return {
     /** Runs the alarm handler without a directory request. */
     async alarm() {
@@ -147,6 +140,7 @@ const createShard = (store = createStore()) => {
       await directory.alarm();
     },
     call,
+    directory,
     keys,
     store
   };
@@ -198,23 +192,6 @@ test('a new player reads the last twenty global messages after the shard restart
   const history = await restarted.call({ op: 'globalMessages' });
   expect(history.status).toBe(200);
   expect(history.value).toMatchObject(lines.slice(1));
-});
-
-// spec: docs/specs/networking/classic-directory.md#global-lobby-chat
-test('the shard clears the global chat history once, then keeps new messages across restarts', async () => {
-  const writer = createShard();
-  await writer.call({ nickname: 'Ana', op: 'globalSay', text: 'old' });
-  // A shard from before the clearing: its history and no marker.
-  await writer.store.transaction(async (tx) => {
-    await tx.delete('cleared/global-chat/2026-11-28');
-  });
-  const cleared = createShard(writer.store);
-  expect((await cleared.call({ op: 'globalMessages' })).value).toEqual([]);
-  await cleared.call({ nickname: 'Ana', op: 'globalSay', text: 'new' });
-  const restarted = createShard(writer.store);
-  expect((await restarted.call({ op: 'globalMessages' })).value).toMatchObject([
-    { nickname: 'Ana', text: 'new' }
-  ]);
 });
 
 describe('room heartbeat expiry', () => {
@@ -506,5 +483,51 @@ describe('account routes', () => {
       { DIRECTORY: namespace, RELAY: namespace, SIGNALING: namespace }
     );
     expect(response.status).toBe(404);
+  });
+});
+
+// spec: docs/specs/networking/classic-directory.md#global-lobby-chat
+describe('clearing global chat', () => {
+  const namespace = (shard: ReturnType<typeof createShard>) => ({
+    /** Every id reaches the one test shard. */
+    get: () => ({
+      /** Forwards to the shard's directory object. */
+      fetch: (request: Request) => shard.directory.fetch(request)
+    }),
+    /** Uses the name itself as the object id. */
+    idFromName: (name: string) => name
+  });
+  /** Sends DELETE /classic-directory/global-chat with an optional bearer token. */
+  const clear = (
+    shard: ReturnType<typeof createShard>,
+    token: string | undefined,
+    given?: string
+  ) =>
+    worker.fetch(
+      new Request('https://botzin.test/classic-directory/global-chat', {
+        headers: given ? { authorization: 'Bearer ' + given } : {},
+        method: 'DELETE'
+      }),
+      {
+        DIRECTORY: namespace(shard),
+        DIRECTORY_ADMIN_TOKEN: token,
+        RELAY: namespace(shard),
+        SIGNALING: namespace(shard)
+      }
+    );
+
+  test('only the admin token clears the history, and later messages are kept', async () => {
+    const shard = createShard();
+    await shard.call({ nickname: 'Ana', op: 'globalSay', text: 'old' });
+    expect((await clear(shard, undefined, 'x')).status).toBe(404);
+    expect((await clear(shard, 'secret', 'wrong')).status).toBe(404);
+    expect((await clear(shard, 'secret')).status).toBe(404);
+    expect((await shard.call({ op: 'globalMessages' })).value).toHaveLength(1);
+    expect((await clear(shard, 'secret', 'secret')).status).toBe(204);
+    expect((await shard.call({ op: 'globalMessages' })).value).toEqual([]);
+    await shard.call({ nickname: 'Ana', op: 'globalSay', text: 'new' });
+    expect(
+      (await createShard(shard.store).call({ op: 'globalMessages' })).value
+    ).toMatchObject([{ nickname: 'Ana', text: 'new' }]);
   });
 });

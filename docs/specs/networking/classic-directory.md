@@ -20,8 +20,10 @@ All four channels share the same retained twenty-line history persisted under `c
 navigation, offline solo play or replays, whether the browser is offline or the directory is unreachable while the
 browser reports online. Room chat (`GameLobbyChatList` / `GameLobbyChatEdit`) and in-match chat keep their own
 audiences. The shard drops the retained lines the browser harness posted to hosted directories before it was limited
-to loopback, and the harness writes global chat only to a loopback directory. On 2026-11-28 the owner had the retained history cleared once; the shard
-records that under `cleared/global-chat/2026-11-28` and keeps every later message.
+to loopback, and the harness writes global chat only to a loopback directory. The owner
+clears the retained history by hand: `DELETE /classic-directory/global-chat` with `Authorization: Bearer <token>`, where
+the token is the directory worker's secret `DIRECTORY_ADMIN_TOKEN`. Without the secret, or with any other token, the
+route answers 404; nothing clears the history on deploy.
 
 ## Match handoff and return
 
