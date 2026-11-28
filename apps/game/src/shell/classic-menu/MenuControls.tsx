@@ -24,6 +24,7 @@ import {
   placeMenuControls
 } from './layout.ts';
 import { PRECISION_LABEL, withPrecisionRow } from './precision-row.ts';
+import { withoutUpdateButton } from './server-list-bar.ts';
 
 /** The shell supplies state-dependent values; a control is passive until the user acts on it. */
 export type MenuBindings = {
@@ -152,9 +153,10 @@ export function MenuControls(props: {
       props.file,
       props.artRoot.endsWith('/br')
     );
-    return props.file === 'optionsMenuGui.gui'
-      ? withPrecisionRow(placed)
-      : placed;
+    if (props.file === 'optionsMenuGui.gui') return withPrecisionRow(placed);
+    if (props.file === 'ServerListMenuGui.gui')
+      return withoutUpdateButton(placed);
+    return placed;
   });
   const shown = createMemo(() =>
     source().filter((control) => props.bindings.shown(control, source()))

@@ -666,10 +666,6 @@ export function MenuContainer(props: {
       );
       return;
     }
-    if (command === 'ServerListMenuGui.queryServers();') {
-      await session.refresh();
-      return;
-    }
     if (command === 'Canvas.pushDialog(KickPlayerDlg);') {
       setField('KickList', '');
       setDialog('kickPlayerDlg.gui');

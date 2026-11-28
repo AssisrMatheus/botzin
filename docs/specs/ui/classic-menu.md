@@ -13,6 +13,8 @@ The shared Options menu exposes Video, Audio, Keys and Misc in the lobby and dur
 
 The Misc panel adds one port-only row below Sensitivity: Precision. The original has no such control (`optionsMenuGui.gui:652-720` declares only the Sensitivity row), so the shell injects it into `Miscpanel` (`precision-row.ts`) 40 units below the original row: the caption at x 262, y 109, the dec and inc arrows at x 404 and 736, y 109, and a meter at x 429, y 111 (302 × 16). The caption is the localized `Precision` in dark navy Ozone capitals, matching the painted SENSITIVITY label. The arrows reuse the `options/dec` and `options/inc` art and step the `precision` device preference by 10 percentage points like Sensitivity, clamped to 10..100; the meter only shows the value and, like the Sensitivity meter, is not clickable. The default is 50. Precision is the share of the mouse and pad look sensitivity kept while the precision binding is held during aiming. The row shows in the lobby and the in-match Options, wherever Misc shows.
 
+The server list omits the original Update button (`ServerListMenuGui.gui:41-58`, command `ServerListMenuGui.queryServers();` at x 478): the room list refreshes itself ([directory spec](../networking/classic-directory.md#directory-and-room-membership)). Back (x 382 in the original) takes the Update slot at x 478, so the bar reads empty, empty, Back, Create (x 574), Play (x 670). `server-list-bar.ts` hides the control by its command and moves Back by its command, with no hard-coded indexes.
+
 A host sees room setting edits immediately. While the directory acknowledges an edit, unrelated controls keep their enabled state and keyboard focus. Further edits use the displayed values. Ready waits for the latest settings to be acknowledged, and a rejected update restores the directory values.
 
 The browser presents the original client's 800 × 600 menu frame. The Rust asset pack reads nested GUI declarations in source order. Each control keeps its enclosing control's index, source line, class, name and fields. Coordinates are relative to the enclosing control. Unnamed siblings are distinct controls. The shell maps original commands to explicit actions and renders localized text and interactive DOM elements on the shared UI layer. Black fills the margins around the centered menu frame. Only the menu frame scales. Match rendering has its own preset.
@@ -130,6 +132,8 @@ touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 - `packages/ui/src/menu/room/RoomShareButton.tsx` draws the dot-matrix Share icon button beside the room name.
 - `packages/ui/src/menu/CreditsList.tsx` draws, selects and scrolls the Credits list.
 - `apps/game/src/shell/classic-menu/precision-row.ts` injects the port-only Precision row into the Misc panel.
+- `apps/game/src/shell/classic-menu/server-list-bar.ts` hides the original Update button and moves Back into its slot.
+- `apps/game/src/shell/classic-menu/server-list-refresh.dom.test.tsx` checks the server-list bar and the focus, visibility and hidden-tab refresh rules.
 - `apps/game/src/shell/classic-menu/credits.ts` gives the Credits scroll from the original scripts.
 - `packages/ui/src/text/FitLabel.tsx` fits localized captions to their available text area.
 - `packages/ui/src/menu/` places DOM controls in source order.

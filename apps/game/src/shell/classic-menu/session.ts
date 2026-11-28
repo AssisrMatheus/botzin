@@ -12,6 +12,15 @@ import {
 } from '../../classic-network/client.ts';
 import { BUILD_RELEASE } from '../../engine/versions/build-versions.ts';
 
+/**
+ * Milliseconds between background refreshes of the room list, global chat and seated poll. The seated poll doubles as
+ * the room heartbeat (rooms expire 90 s after the last one), so this stays well under that.
+ */
+const POLL_INTERVAL_MS = 1500;
+
+/** Whether the tab is in the background, where only the unseated list and chat polling pause. */
+const tabHidden = () => document.visibilityState === 'hidden';
+
 /** One live connection to the room directory. */
 export type MenuSession = ReturnType<typeof menuSession>;
 
@@ -81,8 +90,12 @@ export function menuSession(
       globalBusy = false;
     }
   };
-  /** Refreshes the active channel or room without letting a late reply return to an old screen. */
-  const refresh = async () => {
+  // spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
+  /**
+   * Refreshes the active channel or room without letting a late reply return to an old screen. The timer passes
+   * `background` so a hidden tab skips the channel list; a seated poll (the heartbeat and match launch) always runs.
+   */
+  const refresh = async (background = false) => {
     if (busy || lifetime.signal.aborted) return;
     const expected = epoch;
     busy = true;
@@ -102,7 +115,7 @@ export function menuSession(
         setDisconnected(false);
         onLost();
       } else if (channel !== null) {
-        if (!navigator.onLine) return;
+        if (!navigator.onLine || (background && tabHidden())) return;
         const found = await client.list(channel);
         if (expected === epoch) {
           setRooms(found);
@@ -143,10 +156,23 @@ export function menuSession(
     },
     { signal: lifetime.signal }
   );
-  const timer = window.setInterval(() => {
+  /** Refetches the list and chat at once when the user returns to the tab, like a query's refetch on window focus. */
+  const refetchOnReturn = () => {
+    if (tabHidden()) return;
     void refresh();
     if (channel !== null && !client.hasSeat()) void refreshGlobalChat();
-  }, 1500);
+  };
+  document.addEventListener('visibilitychange', refetchOnReturn, {
+    signal: lifetime.signal
+  });
+  window.addEventListener('focus', refetchOnReturn, {
+    signal: lifetime.signal
+  });
+  const timer = window.setInterval(() => {
+    void refresh(true);
+    if (channel !== null && !client.hasSeat() && !tabHidden())
+      void refreshGlobalChat();
+  }, POLL_INTERVAL_MS);
   onCleanup(() => {
     // Invalidate any directory read that is still in flight.
     ++epoch;

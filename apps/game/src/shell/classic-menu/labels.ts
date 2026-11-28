@@ -58,7 +58,6 @@ export const buttonLabels: Readonly<Record<string, () => string>> = {
   'options/dec': m.menu_decrease,
   'options/inc': m.menu_increase,
   'serverlist/b01': m.menu_back,
-  'serverlist/b03': m.menu_update,
   'serverlist/b04': m.menu_create,
   'serverlist/b05': m.menu_play
 };
