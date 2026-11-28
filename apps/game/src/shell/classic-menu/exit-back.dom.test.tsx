@@ -334,3 +334,26 @@ test('Exit returns from Credits to the main menu', async () => {
     ui.unmount();
   }
 });
+
+// spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
+test('Leaving a room raises no invalid-transition error', async () => {
+  const { exit, rooms, ui, user } = await mount();
+  try {
+    await user.click(await ui.findByRole('button', { name: /NOVICE/i }));
+    await user.click(await ui.findByRole('button', { name: 'Create' }));
+    const confirm = ui.getAllByRole('button', { name: 'Create' }).at(-1);
+    if (!confirm) throw new Error('Missing Create confirmation button');
+    await user.click(confirm);
+    await ui.findByRole('button', { name: 'Start' });
+    await user.click(ui.getByRole('button', { name: 'Ready' }));
+    await exit();
+    await waitFor(
+      () => rooms.length === 0 || rooms[0]?.players.length === 0,
+      'the session left the room'
+    );
+    await ui.findByRole('button', { name: 'Create' });
+    expect(ui.queryByText(/não está disponível|not available/i)).toBeNull();
+  } finally {
+    ui.unmount();
+  }
+});

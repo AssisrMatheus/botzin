@@ -63,11 +63,15 @@ export function menuSession(
   const chatSignal = () =>
     AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]);
   let launched: null | string = null;
+  // Solid stages signal writes until the next flush, so `room()` still returns the left room right after
+  // `accept(null)`. `seated` mirrors the accepted room synchronously for the lost-membership check in `refresh`.
+  let seated = false;
 
   /** Applies an ordered directory response. Match credentials are consumed only by this page. */
   const accept = (next: null | RoomSnapshot) => {
     if (lifetime.signal.aborted) return;
     onRoom(next);
+    seated = next !== null;
     setRoom(next);
     if (next?.matchUrl && launched !== next.matchUrl) {
       launched = next.matchUrl;
@@ -109,7 +113,7 @@ export function menuSession(
           if (next) restore?.(next);
           accept(next);
         }
-      } else if (room()) {
+      } else if (seated) {
         // A failed member command can discover expiry before the next poll.
         accept(null);
         setDisconnected(false);
