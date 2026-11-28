@@ -1,5 +1,9 @@
 # @botzin/validator
 
+## 2026.11.28-18.31.40
+
+No changes in this release.
+
 ## 2026.11.28-17.56.19
 
 No changes in this release.
