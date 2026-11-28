@@ -1,6 +1,11 @@
 // spec: docs/specs/ui/classic-menu.md#control-layout
 // Identifiers in the shipped .gui files. Never evaluate a TorqueScript command in the browser.
-import { MenuAction } from '@botzin/classic-menu/classic-menu-wasm';
+import {
+  MenuAction,
+  MenuOverlay,
+  MenuScreen,
+  type MenuSnapshot
+} from '@botzin/classic-menu/classic-menu-wasm';
 
 type Action = readonly [MenuAction, number?, number?];
 
@@ -57,4 +62,30 @@ export function menuAction(command: string): Action | undefined {
       Number(stat[2])
     ];
   return actions[command];
+}
+
+/** The command of each screen's own Back control, which the top-bar Exit runs instead of quitting. */
+const backCommands: Readonly<Partial<Record<MenuScreen, string>>> = {
+  [MenuScreen.Avatar]: 'AvatarMenuGui.saveLayout();',
+  [MenuScreen.Credits]: 'Canvas.setContent(mainMenuGui);',
+  [MenuScreen.GameLobby]: 'GameLobbyGui.leaveGame();',
+  [MenuScreen.Help]: 'Canvas.setContent(mainMenuGui);',
+  [MenuScreen.Options]: 'closeOptionsMenu();',
+  [MenuScreen.ServerList]: 'ServerListMenuGui.goBack();'
+};
+
+/**
+ * The command the top-bar Exit runs from this menu state: the Back control of the open overlay or screen, so its
+ * side effects are the same as clicking that control (`go_back`, `packages/classic-menu/src/state.rs`).
+ * @param state the menu snapshot
+ * @returns the command, or undefined on the main menu (Exit then closes the tab) and during a match
+ */
+// spec: docs/specs/ui/classic-menu.md#leaving-the-page
+export function exitBack(
+  state: Pick<MenuSnapshot, 'overlay' | 'screen'>
+): string | undefined {
+  if (state.overlay === MenuOverlay.CreateGame)
+    return 'Canvas.popDialog(CreateGameDlg);';
+  if (state.overlay !== MenuOverlay.None) return undefined;
+  return backCommands[state.screen];
 }

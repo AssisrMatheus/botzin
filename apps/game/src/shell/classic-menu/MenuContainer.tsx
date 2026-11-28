@@ -56,12 +56,13 @@ import {
 import { launchStandaloneMatch } from '../../pages/_match-navigation.ts';
 import { Game } from '../Game.tsx';
 import { useInputMode } from '../input/input-mode.ts';
+import { leaveTab } from '../leave-guard.ts';
 import { createMotd, MotdContext } from '../motd.ts';
 import { menuFit, menuFitMode } from '../touch/menu-fit.ts';
 import { useTouchOnly } from '../touch/touch-only.ts';
 import { createAuxiliary } from './auxiliary.tsx';
 import { ClassicOptions } from './ClassicOptions.tsx';
-import { menuAction } from './commands.ts';
+import { exitBack, menuAction } from './commands.ts';
 import { creditsScroll } from './credits.ts';
 import { actionStatusMessage, menuErrorMessage } from './feedback.ts';
 import {
@@ -726,7 +727,17 @@ export function MenuContainer(props: {
       return;
     }
     if (command === 'quit();') {
-      window.close();
+      // spec: docs/specs/ui/classic-menu.md#leaving-the-page
+      const back = exitBack(controller.snapshot());
+      if (benchmarkResult()) setBenchmarkResult(undefined);
+      else if (message() || dialog()) {
+        deferred = undefined;
+        setMessage('');
+        setDialog('');
+      } else if (back)
+        await activate({ ...c, fields: { command: back }, name: '' });
+      else if (controller.snapshot().screen === MenuScreen.MainMenu)
+        leaveTab(window);
       return;
     }
     if (!action) return;
