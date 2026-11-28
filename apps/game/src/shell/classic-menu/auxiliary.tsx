@@ -188,22 +188,24 @@ export function createAuxiliary(options: AuxiliaryOptions) {
       return true;
     }
     const step =
-      /^(updateGammaCorrection|OptMiscSetMouse|OptionVolumeChange)\((?:([0-2]), )?([01])\);$/u.exec(
+      /^(updateGammaCorrection|OptMiscSetMouse|OptMiscSetPrecision|OptionVolumeChange)\((?:([0-2]), )?([01])\);$/u.exec(
         command
       );
     if (step) {
       const kind =
         step[1] === 'updateGammaCorrection'
           ? 0
-          : step[1] === 'OptMiscSetMouse'
+          : step[1] === 'OptMiscSetMouse' || step[1] === 'OptMiscSetPrecision'
             ? 2
             : 1;
       const field =
         kind === 0
           ? 'gamma'
-          : kind === 2
-            ? 'sensitivity'
-            : channels[Number(step[2])];
+          : step[1] === 'OptMiscSetPrecision'
+            ? 'precision'
+            : kind === 2
+              ? 'sensitivity'
+              : channels[Number(step[2])];
       if (field)
         writePreferences({
           [field]: options.module.stepOption(
@@ -258,6 +260,8 @@ export function createAuxiliary(options: AuxiliaryOptions) {
         return String(prefs().master);
       case 'OP_GammaSlider':
         return String(prefs().gamma);
+      case 'precision':
+        return String(prefs().precision);
       case 'ScreenResolution':
         return size()
           .map((n) =>

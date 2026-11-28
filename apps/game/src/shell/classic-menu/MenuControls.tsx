@@ -23,6 +23,7 @@ import {
   type MenuLayouts,
   placeMenuControls
 } from './layout.ts';
+import { PRECISION_LABEL, withPrecisionRow } from './precision-row.ts';
 
 /** The shell supplies state-dependent values; a control is passive until the user acts on it. */
 export type MenuBindings = {
@@ -145,9 +146,16 @@ export function MenuControls(props: {
   readonly file: string;
   readonly layouts: MenuLayouts;
 }) {
-  const source = createMemo(() =>
-    placeMenuControls(props.layouts, props.file, props.artRoot.endsWith('/br'))
-  );
+  const source = createMemo(() => {
+    const placed = placeMenuControls(
+      props.layouts,
+      props.file,
+      props.artRoot.endsWith('/br')
+    );
+    return props.file === 'optionsMenuGui.gui'
+      ? withPrecisionRow(placed)
+      : placed;
+  });
   const shown = createMemo(() =>
     source().filter((control) => props.bindings.shown(control, source()))
   );
@@ -318,6 +326,17 @@ export function MenuControls(props: {
             ✎
           </span>
         </Button>
+      );
+    // spec: docs/specs/ui/classic-menu.md#control-layout
+    // The painted SENSITIVITY caption is dark navy Ozone capitals; the port-only Precision caption is set to match.
+    if (c.name === PRECISION_LABEL)
+      return (
+        <span
+          class="pointer-events-none block size-full font-game-menu-value text-[14px] leading-5 font-bold text-game-fg-display-dim uppercase"
+          data-menu-value={c.name}
+        >
+          <FitLabel align="left" text={m.menu_precision()} />
+        </span>
       );
     if (c.type === 'GuiTextCtrl')
       return (
