@@ -32,8 +32,16 @@ export const menuPart = cva({
       list: 'classic-list pointer-events-auto block size-full overflow-auto font-game-body text-[12px] leading-none',
       login:
         'classic-login pointer-events-auto relative block h-600 w-800 overflow-hidden bg-cover font-game-heading text-[12px] leading-none font-bold text-game-fg-label uppercase',
+      loginCaptcha:
+        'classic-login-captcha absolute top-160 left-404 z-1 flex w-275 justify-center empty:hidden',
+      loginDisplay:
+        'classic-login-display absolute top-151 left-404 box-border flex h-185 w-275 flex-col gap-6 overflow-hidden px-10 py-8',
+      loginLink:
+        'classic-login-link pointer-events-auto absolute top-356 right-130 cursor-pointer appearance-none border-0 bg-transparent p-0 font-game-heading text-[11px] leading-none font-bold text-white underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40',
+      loginNews:
+        'classic-login-news min-h-0 flex-1 overflow-y-auto font-game-body text-[12px] leading-[1.35] font-bold text-white normal-case [overflow-wrap:anywhere] empty:hidden',
       loginStatus:
-        'classic-login-status absolute top-151 left-404 box-border grid h-225 w-275 place-items-center px-12 text-center font-[Arial,Helvetica,sans-serif] text-[25px] leading-[1.1] font-bold text-white normal-case',
+        'classic-login-status shrink-0 text-center font-[Arial,Helvetica,sans-serif] text-[25px] leading-[1.1] font-bold text-white normal-case empty:hidden data-long:text-[15px]',
       menuFrame:
         'classic-menu-frame absolute h-600 w-800 origin-top-left overflow-hidden has-[.classic-lobby-mode]:[&_[data-menu-value=GameLobbyServerName]]:w-228',
       menuStage:

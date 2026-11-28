@@ -113,7 +113,48 @@ test('an invalid form keeps LOGIN inactive', () => {
 test('follows the container when it changes a value', () => {
   const [values, setValues] = createSignal(sample.values);
   const view = render(() => <LoginScreen {...sample} values={values()} />);
-  setValues({ confirm: '', password: '', username: 'maria' });
+  setValues({ confirm: '', email: '', password: '', username: 'maria' });
   flush();
   expect(view.getByLabelText<HTMLInputElement>('Username').value).toBe('maria');
+});
+
+test('forgot mode keeps only the username and sends; reset mode locks the username and saves', async () => {
+  const onSend = mock(() => undefined);
+  const user = setupUser();
+  const forgot = render(() => (
+    <LoginScreen {...sample} mode="forgot" onSend={onSend} />
+  ));
+  expect(forgot.queryByLabelText('Password')).toBeNull();
+  expect(forgot.queryByRole('checkbox')).toBeNull();
+  for (const name of ['Back', 'Send', 'Guest'])
+    expect(forgot.getByRole('button', { name })).toBeInTheDocument();
+  await user.click(forgot.getByLabelText('Username'));
+  await user.keyboard('{Enter}');
+  expect(onSend).toHaveBeenCalledTimes(1);
+  forgot.unmount();
+  const reset = render(() => <LoginScreen {...sample} mode="reset" />);
+  expect(reset.getByLabelText<HTMLInputElement>('Username').readOnly).toBe(
+    true
+  );
+  expect(
+    reset.getByLabelText<HTMLInputElement>('Password').autocomplete
+  ).toBe('new-password');
+  expect(reset.getByLabelText('Confirm')).toBeInTheDocument();
+  expect(reset.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  await checkAccessibility(reset.container);
+});
+
+test('register mode adds the optional e-mail row; login mode offers the forgot link', async () => {
+  const onForgot = mock(() => undefined);
+  const user = setupUser();
+  const register = render(() => <LoginScreen {...sample} mode="register" />);
+  const email = register.getByLabelText<HTMLInputElement>('E-mail');
+  expect(email.type).toBe('email');
+  expect(email.autocomplete).toBe('email');
+  register.unmount();
+  const login = render(() => (
+    <LoginScreen {...sample} onForgot={onForgot} />
+  ));
+  await user.click(login.getByRole('button', { name: 'Forgot password?' }));
+  expect(onForgot).toHaveBeenCalledTimes(1);
 });

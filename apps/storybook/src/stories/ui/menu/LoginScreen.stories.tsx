@@ -10,11 +10,15 @@ const portuguese = {
   back: 'Voltar',
   confirm: 'Confirmar',
   create: 'Criar',
+  email: 'E-mail',
+  forgot: 'Esqueci a senha',
   guest: 'Visitante',
   login: 'Entrar',
   password: 'Senha',
   register: 'Nova conta',
   remember: 'Lembrar senha',
+  save: 'Salvar',
+  send: 'Enviar',
   username: 'Username'
 } as const;
 
@@ -25,24 +29,31 @@ const meta = preview.meta({
       back: 'Back',
       confirm: 'Confirm',
       create: 'Create',
+      email: 'E-mail',
+      forgot: 'Forgot password?',
       guest: 'Guest',
       login: 'Login',
       password: 'Password',
       register: 'New account',
       remember: 'Remember password',
+      save: 'Save',
+      send: 'Send',
       username: 'Login'
     },
     mode: 'login' as const,
     onBack: fn(),
     onChange: fn(),
     onCreate: fn(),
+    onForgot: fn(),
     onGuest: fn(),
     onLogin: fn(),
     onRegister: fn(),
     onRemember: fn(),
+    onSave: fn(),
+    onSend: fn(),
     remember: false,
     valid: true,
-    values: { confirm: '', password: '', username: '' }
+    values: { confirm: '', email: '', password: '', username: '' }
   },
   component: LoginScreen,
   /** Type into the fields in the same 800 x 600 frame as the game. */
@@ -78,7 +89,7 @@ export const Portuguese = meta.story({ args: { labels: portuguese } });
 export const Register = meta.story({
   args: {
     mode: 'register' as const,
-    values: { confirm: '', password: '', username: '' }
+    values: { confirm: '', email: '', password: '', username: '' }
   }
 });
 
@@ -92,9 +103,20 @@ export const Busy = meta.story({
   args: {
     busy: true,
     status: '...',
-    values: { confirm: '', password: 'secret', username: 'joana' }
+    values: { confirm: '', email: '', password: 'secret', username: 'joana' }
   }
 });
 
 /** The server is unreachable: the display says OFFLINE. */
 export const Offline = meta.story({ args: { status: 'OFFLINE' } });
+
+/** The reset request: the username only, BACK, SEND, GUEST. */
+export const Forgot = meta.story({ args: { mode: 'forgot' as const } });
+
+/** The new password from a reset link: the username is read-only. */
+export const Reset = meta.story({
+  args: {
+    mode: 'reset' as const,
+    values: { confirm: '', email: '', password: '', username: 'joana' }
+  }
+});

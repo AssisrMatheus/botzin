@@ -28,6 +28,9 @@ jobs:
       CARGO_BUILD_JOBS: 4
       PUBLIC_BOTZIN_CLASSIC_RELAY: /classic-relay
       PUBLIC_BOTZIN_STUN_URLS: stun:stun.cloudflare.com:3478
+      # spec: docs/specs/networking/accounts.md#bot-protection (public by design: the widget's site key)
+      PUBLIC_BOTZIN_TURNSTILE_SITE_KEY: 0x4AAAAAAGXgNguWxgcMc5hr
+      PUBLIC_BOTZIN_TURNSTILE_SCRIPT: https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,6 +164,16 @@ jobs:
           fi
           gh release edit "$tag" --draft=false --latest=false
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SHA"
+      - name: Migrate and publish the account worker
+        # The game plays without accounts (INV-PLATFORM-004): a failed account deploy keeps the last one live and
+        # never blocks the site.
+        continue-on-error: true
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          pnpm --filter @botzin/accounts exec wrangler d1 migrations apply botzin-accounts --remote
+          pnpm --filter @botzin/accounts exec wrangler deploy
       - name: Publish Worker and static assets together
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

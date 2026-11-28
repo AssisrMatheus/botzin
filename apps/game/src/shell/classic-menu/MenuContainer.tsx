@@ -139,6 +139,8 @@ export function MenuContainer(props: {
   readonly data: MenuData;
   readonly navigation: MenuNavigation;
   readonly notice?: string;
+  /** A password-reset link's token (the login screen opens in reset mode). */
+  readonly resetToken?: string;
   /** Opens the login screen first (a guest without a room link who has not chosen guest play in this tab). */
   readonly startOnLogin?: boolean;
 }) {
@@ -1272,7 +1274,21 @@ export function MenuContainer(props: {
                 <LoginContainer
                   account={props.account}
                   artUrl={`${menuArtRoot('pt-BR')}/login/bg_login.png`}
+                  news={
+                    <For each={motd.lines()} keyed={false}>
+                      {(line) => (
+                        <p>
+                          {line() === welcome ? (
+                            <ChatMarkup text={welcome} />
+                          ) : (
+                            line()
+                          )}
+                        </p>
+                      )}
+                    </For>
+                  }
                   onGuest={continueAsGuest}
+                  resetToken={untrack(() => props.resetToken)}
                 />
               </Show>
               <Show when={!match() && state().screen === MenuScreen.GameLobby}>

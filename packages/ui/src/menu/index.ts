@@ -12,6 +12,7 @@ export {
   LoginScreen,
   type LoginField,
   type LoginLabels,
+  type LoginMode,
   type LoginScreenProps
 } from './LoginScreen.tsx';
 export { menuPart } from './menu.recipe.ts';

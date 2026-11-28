@@ -34,5 +34,8 @@
       "tag": "v2"
     }
   ],
-  "name": "botzin-classic-directory"
+  "name": "botzin-classic-directory",
+  // spec: docs/specs/networking/accounts.md#routes
+  // /api/account/* goes to the account worker (apps/accounts); without this binding it answers 404.
+  "services": [{ "binding": "ACCOUNTS", "service": "botzin-accounts" }]
 }

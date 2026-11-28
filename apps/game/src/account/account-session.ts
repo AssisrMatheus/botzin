@@ -24,12 +24,32 @@ const GUEST_CHOSEN_KEY = 'botzin.account.v1.guest';
 
 /** Why a login or register attempt failed, for a localized message. */
 export type AccountFailure =
-  'invalid' | 'offline' | 'taken' | 'throttled' | 'unknown' | 'wrong';
+  | 'expired'
+  | 'invalid'
+  | 'invalid_email'
+  | 'offline'
+  | 'taken'
+  | 'throttled'
+  | 'turnstile'
+  | 'unavailable'
+  | 'unknown'
+  | 'wrong';
 
 /** The outcome of a login or register attempt. */
 export type AccountOutcome =
   | { readonly kind: 'failed'; readonly reason: AccountFailure }
   | { readonly kind: 'ok' };
+
+/** Names an error answer of the service ([routes](docs/specs/networking/accounts.md#routes)). */
+const errorReason = (status: number, code: string): AccountFailure => {
+  if (status === 409) return 'taken';
+  if (status === 410) return 'expired';
+  if (status === 503) return 'unavailable';
+  if (code === 'turnstile_failed') return 'turnstile';
+  if (code === 'invalid_email') return 'invalid_email';
+  if (status === 400) return 'invalid';
+  return 'unknown';
+};
 
 /** Lets the browser paint the busy state before the key derivation holds the main thread. */
 const nextPaint = () =>
@@ -99,13 +119,26 @@ export const createAccountSession = (options: {
           ? 'throttled'
           : result.kind === 'unauthorized'
             ? 'wrong'
-            : result.kind === 'error' && result.status === 409
-              ? 'taken'
-              : result.kind === 'error' && result.status === 400
-                ? 'invalid'
-                : 'unknown'
+            : result.kind === 'error'
+              ? errorReason(result.status, result.code)
+              : 'unknown'
   });
   return {
+    // spec: docs/specs/networking/accounts.md#password-reset
+    /**
+     * Asks for a reset e-mail. Success says only that the request was taken, never whether the account exists.
+     * @returns the outcome
+     */
+    forgot: async (
+      username: string,
+      locale: string,
+      turnstile?: string
+    ): Promise<AccountOutcome> => {
+      if (!core.validUsername(username))
+        return { kind: 'failed', reason: 'invalid' };
+      const result = await api.forgot(username, locale, turnstile);
+      return result.kind === 'ok' ? { kind: 'ok' } : failure(result);
+    },
     /** Whether the account service answers (the login screen shows OFFLINE otherwise). */
     health: async () => (await api.health(4000)).kind === 'ok',
     /**
@@ -115,13 +148,14 @@ export const createAccountSession = (options: {
     login: async (
       username: string,
       password: string,
-      remember: boolean
+      remember: boolean,
+      turnstile?: string
     ): Promise<AccountOutcome> => {
       if (!core.validUsername(username) || !core.validPassword(password))
         return { kind: 'failed', reason: 'invalid' };
       await nextPaint();
       const key = core.deriveKey(username, password);
-      const result = await api.login(username, key, remember);
+      const result = await api.login(username, key, remember, turnstile);
       if (result.kind !== 'ok') return failure(result);
       applyAccountFields(
         storage,
@@ -152,22 +186,53 @@ export const createAccountSession = (options: {
     register: async (
       username: string,
       password: string,
-      remember: boolean
+      remember: boolean,
+      extra: { readonly email?: string; readonly turnstile?: string } = {}
     ): Promise<AccountOutcome> => {
       if (!core.validUsername(username) || !core.validPassword(password))
         return { kind: 'failed', reason: 'invalid' };
+      if (extra.email !== undefined && !core.validEmail(extra.email))
+        return { kind: 'failed', reason: 'invalid_email' };
       await nextPaint();
       const key = core.deriveKey(username, password);
       const result = await api.register(
         username,
         key,
         remember,
-        readProfileFields(storage, profileId, core.syncedField)
+        readProfileFields(storage, profileId, core.syncedField),
+        extra
       );
       if (result.kind !== 'ok') return failure(result);
       setLoggedInUser(storage, result.value);
       setUser(result.value);
       return { kind: 'ok' };
+    },
+    /**
+     * Sets a new password from a reset link; the player then logs in with it.
+     * @returns the outcome
+     */
+    reset: async (
+      token: string,
+      username: string,
+      password: string
+    ): Promise<AccountOutcome> => {
+      if (!core.validPassword(password))
+        return { kind: 'failed', reason: 'invalid' };
+      await nextPaint();
+      const result = await api.reset(token, core.deriveKey(username, password));
+      return result.kind === 'ok' ? { kind: 'ok' } : failure(result);
+    },
+    /**
+     * Reads which username a reset link is for.
+     * @returns the username, or the failure
+     */
+    resetUsername: async (
+      token: string
+    ): Promise<AccountFailure | { readonly username: string }> => {
+      const result = await api.resetCheck(token);
+      if (result.kind === 'ok') return { username: result.value };
+      const failed = failure(result);
+      return failed.kind === 'failed' ? failed.reason : 'unknown';
     },
     /** Stops following profile writes. */
     stop,
@@ -175,7 +240,11 @@ export const createAccountSession = (options: {
     user,
     /** Whether a username and password pass the core's rules. */
     valid: (username: string, password: string) =>
-      core.validUsername(username) && core.validPassword(password)
+      core.validUsername(username) && core.validPassword(password),
+    /** Whether an e-mail address passes the account rule. */
+    validEmail: (email: string) => core.validEmail(email),
+    /** Whether a username passes the account rule. */
+    validUsername: (username: string) => core.validUsername(username)
   };
 };
 

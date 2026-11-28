@@ -120,7 +120,15 @@ touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 
 ## Login screen
 
-`LoginScreen` (`packages/ui/src/menu/LoginScreen.tsx`) is the original `loginGui.gui` as a pure 800 × 600 form over `bg_login.png`. Coordinates are measured from the Portuguese art (listed in the file's header comment). Display-coloured boxes hide the baked LOGIN, SENHA and LEMBRAR SENHA labels, and the localized labels use the dotted heading face. Row 3 is the remember-me checkbox in login mode and the confirm-password field in register mode. The strip reads NEW ACCOUNT, LOGIN, GUEST in login mode and BACK, CREATE, GUEST in register mode. Enter submits LOGIN or CREATE while the form is valid and idle. The big display shows `status` centred in white bold (the original's `LoginGUIStatus` text, such as "OFFLINE"). No instruction text is drawn. `GuestIcon` is the dot-matrix guest glyph on the Share icon's grid. `NicknameEditor` takes an optional `account` action that fills the strip's free segment.
+`LoginScreen` (`packages/ui/src/menu/LoginScreen.tsx`) is the original `loginGui.gui` as a pure 800 × 600 form over `bg_login.png`. Coordinates are measured from the Portuguese art (listed in the file's header comment). Display-coloured boxes hide the baked LOGIN, SENHA and LEMBRAR SENHA labels, and the localized labels use the dotted heading face. It has four modes:
+- Login: row 3 is the remember-me checkbox, and the display carries a FORGOT PASSWORD? link.
+- Register: row 3 is the confirm-password field, and an optional E-MAIL row sits at the foot of the big display.
+- Forgot: the username only.
+- Reset: the username from the link, read-only, then the new password twice.
+
+The big display shows the status line (OFFLINE, a failure, `Conectando...`) above the message of the day, where the
+original showed its news (owner, 2026-11-28). The captcha slot holds the Turnstile widget, which shows only when
+Cloudflare asks for an interaction. The strip reads NEW ACCOUNT, LOGIN, GUEST in login mode and BACK, then CREATE, SEND or SAVE, then GUEST in the other modes. Enter submits LOGIN or CREATE while the form is valid and idle. The big display shows `status` centred in white bold (the original's `LoginGUIStatus` text, such as "OFFLINE"). No instruction text is drawn. `GuestIcon` is the dot-matrix guest glyph on the Share icon's grid. `NicknameEditor` takes an optional `account` action that fills the strip's free segment.
 
 The container (`apps/game/src/shell/classic-menu/LoginContainer.tsx`) draws the Portuguese v1.16 art in both
 languages (owner, 2026-11-28). It shows OFFLINE when the account service does not answer `GET health`, and LOGIN and

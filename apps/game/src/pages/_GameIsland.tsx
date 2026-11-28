@@ -47,11 +47,23 @@ import { watchLink, type WatchLink } from './_spectator-link.ts';
 export function GameIsland() {
   const [entry, setEntry] = createSignal<{
     params: PageParams;
+    resetToken: string | undefined;
     watch: null | WatchLink;
   }>();
   const [error, setError] = createSignal('');
   onSettled(() => {
     const removeLeaveGuard = installLeaveGuard();
+    // spec: docs/specs/networking/accounts.md#password-reset
+    // A reset link carries its token in the fragment; it is read once here and dropped from the address bar.
+    const resetToken =
+      new URLSearchParams(window.location.hash.slice(1)).get('reset') ??
+      undefined;
+    if (resetToken)
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.search
+      );
     void openMatchEntry(window)
       .then(async (params) => {
         const link = watchLink(window.location);
@@ -65,14 +77,20 @@ export function GameIsland() {
               sim: link.sim ?? DEFAULT_SIM
             })
           ));
-        setEntry({ params, watch: watching ? link : null });
+        setEntry({ params, resetToken, watch: watching ? link : null });
       })
       .catch((reason: unknown) => setError(String(reason)));
     return removeLeaveGuard;
   });
   return (
     <Show when={entry()} fallback={error()}>
-      {(value) => <MatchEntry params={value().params} watch={value().watch} />}
+      {(value) => (
+        <MatchEntry
+          params={value().params}
+          resetToken={value().resetToken}
+          watch={value().watch}
+        />
+      )}
     </Show>
   );
 }
@@ -80,6 +98,8 @@ export function GameIsland() {
 /** Starts the selected page once its private history entry has been recovered. */
 function MatchEntry(props: {
   readonly params: PageParams;
+  /** A password-reset link's token: the menu opens on the login screen in reset mode. */
+  readonly resetToken: string | undefined;
   readonly watch: null | WatchLink;
 }) {
   const [watch, setWatch] = createSignal<WatchLink>();
@@ -90,6 +110,7 @@ function MatchEntry(props: {
     data: MenuData;
     navigation: MenuNavigation;
     notice?: string;
+    resetToken?: string;
     startOnLogin: boolean;
   }>();
   const [duplicateSession, setDuplicateSession] = createSignal(false);
@@ -206,15 +227,24 @@ function MatchEntry(props: {
         const data = await loadMenu(document.documentElement.lang);
         // spec: docs/specs/game/classic-menu.md#owner-exceptions
         // The login screen opens first for a guest who did not come through a room link or back from a match.
+        const resetToken = untrack(() => props.resetToken);
         const startOnLogin =
-          account?.user() === undefined &&
+          resetToken !== undefined ||
+          (account?.user() === undefined &&
           !admission &&
           navigation.invite === null &&
           check.kind !== 'invite' &&
           classicLanding(window.history.state) === undefined &&
-          !guestChosen(window.sessionStorage);
+          !guestChosen(window.sessionStorage));
         if (mounted())
-          setMenu({ account, data, navigation, notice, startOnLogin });
+          setMenu({
+            account,
+            data,
+            navigation,
+            notice,
+            resetToken,
+            startOnLogin
+          });
       } catch (failure: unknown) {
         if (!mounted()) return;
         retryOnNetwork = Boolean(savedRoom());
@@ -298,6 +328,7 @@ function MatchEntry(props: {
                   data={ready().data}
                   navigation={ready().navigation}
                   notice={ready().notice}
+                  resetToken={ready().resetToken}
                   startOnLogin={ready().startOnLogin}
                 />
               )}

@@ -11,6 +11,8 @@ export type AccountCore = {
   readonly deriveKey: (username: string, password: string) => string;
   /** Whether a profile field belongs to the account (false for device-only fields). */
   readonly syncedField: (field: string) => boolean;
+  /** Whether an e-mail address passes the account rule. */
+  readonly validEmail: (email: string) => boolean;
   /** Whether a password passes the account rules. */
   readonly validPassword: (password: string) => boolean;
   /** Whether a username passes the account rules. */
@@ -43,6 +45,8 @@ export const loadAccountCore = async (
     },
     /** Asks the core whether a field belongs to the account. */
     syncedField: (field) => wasm.isSyncedField(field),
+    /** Asks the core whether an e-mail address passes the account rule. */
+    validEmail: (email) => wasm.validateEmail(email).ok,
     /** Checks a password against the core rule. */
     validPassword: (password) => wasm.validatePassword(password).ok,
     /** Checks a username against the core rule. */

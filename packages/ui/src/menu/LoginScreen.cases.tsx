@@ -6,11 +6,15 @@ export const english = {
   back: 'Back',
   confirm: 'Confirm',
   create: 'Create',
+  email: 'E-mail',
+  forgot: 'Forgot password?',
   guest: 'Guest',
   login: 'Login',
   password: 'Password',
   register: 'New account',
   remember: 'Remember password',
+  save: 'Save',
+  send: 'Send',
   username: 'Username'
 } as const;
 
@@ -19,11 +23,15 @@ export const portuguese = {
   back: 'Voltar',
   confirm: 'Confirmar',
   create: 'Criar',
+  email: 'E-mail',
+  forgot: 'Esqueci a senha',
   guest: 'Visitante',
   login: 'Entrar',
   password: 'Senha',
   register: 'Nova conta',
   remember: 'Lembrar senha',
+  save: 'Salvar',
+  send: 'Enviar',
   username: 'Username'
 } as const;
 
@@ -39,6 +47,8 @@ export const sample = {
   /** Leaves the sample visible. */
   onCreate: () => undefined,
   /** Leaves the sample visible. */
+  onForgot: () => undefined,
+  /** Leaves the sample visible. */
   onGuest: () => undefined,
   /** Leaves the sample visible. */
   onLogin: () => undefined,
@@ -46,9 +56,13 @@ export const sample = {
   onRegister: () => undefined,
   /** Keeps the sample box fixed. */
   onRemember: () => undefined,
+  /** Leaves the sample visible. */
+  onSave: () => undefined,
+  /** Leaves the sample visible. */
+  onSend: () => undefined,
   remember: false,
   valid: true,
-  values: { confirm: '', password: 'secret', username: 'joana' }
+  values: { confirm: '', email: '', password: 'secret', username: 'joana' }
 } satisfies LoginScreenProps;
 
 export default {

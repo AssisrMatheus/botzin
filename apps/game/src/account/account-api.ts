@@ -101,17 +101,33 @@ export const createAccountApi = (
     revision: typeof body.revision === 'number' ? body.revision : 0
   });
   return {
+    // spec: docs/specs/networking/accounts.md#password-reset
+    /** Asks for a reset e-mail; the answer never says whether the account exists. */
+    forgot: (name: string, locale: string, turnstile?: string) =>
+      call(
+        'forgot',
+        {
+          body: JSON.stringify({ locale, turnstile, username: name }),
+          method: 'POST'
+        },
+        () => true
+      ),
     /** Whether the service answers at all. */
     health: (timeoutMs?: number) =>
       call('health', { method: 'GET', timeoutMs }, (body) =>
         body.ok === true ? true : undefined
       ),
     /** Logs in and returns the account's whole profile. */
-    login: (name: string, key: string, remember: boolean) =>
+    login: (
+      name: string,
+      key: string,
+      remember: boolean,
+      turnstile?: string
+    ) =>
       call(
         'login',
         {
-          body: JSON.stringify({ key, remember, username: name }),
+          body: JSON.stringify({ key, remember, turnstile, username: name }),
           method: 'POST'
         },
         (body) => {
@@ -140,15 +156,44 @@ export const createAccountApi = (
       name: string,
       key: string,
       remember: boolean,
-      fields: AccountFields
+      fields: AccountFields,
+      options: { readonly email?: string; readonly turnstile?: string } = {}
     ) =>
       call(
         'register',
         {
-          body: JSON.stringify({ fields, key, remember, username: name }),
+          body: JSON.stringify({
+            email: options.email,
+            fields,
+            key,
+            remember,
+            turnstile: options.turnstile,
+            username: name
+          }),
           method: 'POST'
         },
         username
+      ),
+    /** Sets the new key for the account a reset link names. */
+    reset: (token: string, key: string) =>
+      call(
+        'reset',
+        { body: JSON.stringify({ key, token }), method: 'POST' },
+        () => true
+      ),
+    /** Reads which username a reset link is for (the new key's salt needs it). */
+    resetCheck: (token: string) =>
+      call(
+        'reset/check',
+        { body: JSON.stringify({ token }), method: 'POST' },
+        username
+      ),
+    /** Sets or clears the logged-in account's e-mail. */
+    setEmail: (email: null | string) =>
+      call(
+        'email',
+        { body: JSON.stringify({ email }), method: 'PUT' },
+        () => true
       )
   };
 };

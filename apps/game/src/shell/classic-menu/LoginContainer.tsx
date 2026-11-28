@@ -1,52 +1,70 @@
 // spec: docs/specs/ui/classic-menu.md#login-screen
 // The container of the optional login screen (owner exception 1, `docs/specs/game/classic-menu.md`): it holds the
-// form's state, asks the account session to log in or register, and shows the original's OFFLINE when the account
-// service does not answer. The art is the Portuguese v1.16 `bg_login.png` in every locale (owner, 2026-11-28, T-507).
-import { LoginScreen } from '@botzin/ui/menu';
-import { createSignal, onSettled } from 'solid-js';
+// form's state, asks the account session to log in, register, send a reset e-mail or set a new password, mounts the
+// Turnstile check, and shows the original's OFFLINE when the account service does not answer. The art is the
+// Portuguese v1.16 `bg_login.png` in every locale (owner, 2026-11-28, T-507, T-512).
+import type { JSX } from '@solidjs/web';
+
+import { type LoginMode, LoginScreen } from '@botzin/ui/menu';
+import { createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 
 import type {
   AccountFailure,
+  AccountOutcome,
   AccountSession
 } from '../../account/account-session.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { getLocale } from '../../../__generated__/paraglide/runtime.js';
+import { mountTurnstile, type Turnstile } from '../../account/turnstile.ts';
 
 /** Localized text of a failed attempt. */
 const failureText = (reason: AccountFailure) =>
   ({
+    expired: m.account_reset_expired,
     invalid: m.account_invalid,
+    invalid_email: m.account_invalid_email,
     offline: m.account_offline,
     taken: m.account_taken,
     throttled: m.account_throttled,
+    turnstile: m.account_turnstile,
+    unavailable: m.account_reset_unavailable,
     unknown: m.account_unknown,
     wrong: m.account_wrong
   })[reason]();
 
 /**
  * The login screen with its state.
- * @param props the account session (absent when the account core failed to load), the art folder and the guest exit
+ * @param props the account session, the art, the guest exit and an optional reset token
  * @param props.account the account session, absent when the account core failed to load
  * @param props.artUrl the login art
+ * @param props.news the message of the day, shown in the big display like the original's news
  * @param props.onGuest leaves the screen as a guest
+ * @param props.resetToken the token of a reset link the page was opened with
  * @returns the screen
  */
 export function LoginContainer(props: {
   readonly account: AccountSession | undefined;
   /** The menu art folder of any locale; the screen always draws the Portuguese art. */
   readonly artUrl: string;
+  readonly news?: JSX.Element;
   readonly onGuest: () => void;
+  readonly resetToken?: string;
 }) {
-  const [mode, setMode] = createSignal<'login' | 'register'>('login');
+  const [mode, setMode] = createSignal<LoginMode>(
+    untrack(() => props.resetToken) ? 'reset' : 'login'
+  );
   const [values, setValues] = createSignal({
     confirm: '',
+    email: '',
     password: '',
     username: ''
   });
   const [remember, setRemember] = createSignal(true);
   const [busy, setBusy] = createSignal(false);
-  const [failure, setFailure] = createSignal('');
+  const [notice, setNotice] = createSignal('');
   const [online, setOnline] = createSignal<boolean>();
+  let turnstile: Turnstile | undefined;
   onSettled(() => {
     const account = props.account;
     if (!account) {
@@ -54,82 +72,157 @@ export function LoginContainer(props: {
       return;
     }
     void account.health().then(setOnline);
+    const token = props.resetToken;
+    if (token)
+      void account.resetUsername(token).then((found) => {
+        if (typeof found === 'string') {
+          setMode('login');
+          setNotice(failureText(found));
+        } else setValues((current) => ({ ...current, ...found }));
+      });
   });
-  /** Whether the entered credentials can be sent. */
-  const valid = () => {
-    const { confirm, password, username } = values();
-    return (
-      online() !== false &&
-      (props.account?.valid(username.trim(), password) ?? false) &&
-      (mode() === 'login' || confirm === password)
-    );
+  onCleanup(() => turnstile?.dispose());
+  /** Mounts the bot check into the screen's captcha slot once it exists. */
+  const captchaSlot = (element: HTMLDivElement) => {
+    turnstile = mountTurnstile(element, getLocale());
   };
-  /** Runs one login or register attempt and shows its failure. */
-  const attempt = async (kind: 'login' | 'register') => {
+  /** Whether the entered values can be sent in the current mode. */
+  const valid = () => {
+    const account = props.account;
+    if (!account || online() === false) return false;
+    const { confirm, email, password, username } = values();
+    const name = username.trim();
+    switch (mode()) {
+      case 'forgot':
+        return account.validUsername(name);
+      case 'login':
+        return account.valid(name, password);
+      case 'register':
+        return (
+          account.valid(name, password) &&
+          confirm === password &&
+          (email.trim() === '' || account.validEmail(email.trim()))
+        );
+      case 'reset':
+        return account.valid(name, password) && confirm === password;
+    }
+  };
+  /** Runs one request with the bot check, shows its failure, and resets the check for the next attempt. */
+  const attempt = async (
+    run: (
+      account: AccountSession,
+      turnstileToken: string | undefined
+    ) => Promise<AccountOutcome>,
+    done?: () => void
+  ) => {
     const account = props.account;
     if (!account || busy()) return;
-    const { confirm, password, username } = values();
-    if (kind === 'register' && confirm !== password) {
-      setFailure(m.account_mismatch());
-      return;
-    }
     setBusy(true);
-    setFailure('');
+    setNotice('');
     try {
-      const outcome = await account[kind](
-        username.trim(),
-        password,
-        remember()
-      );
+      const outcome = await run(account, await turnstile?.token());
+      turnstile?.reset();
       if (outcome.kind === 'failed') {
         if (outcome.reason === 'offline') setOnline(false);
-        setFailure(failureText(outcome.reason));
-      } else if (kind === 'register') props.onGuest();
+        setNotice(failureText(outcome.reason));
+      } else done?.();
     } finally {
       setBusy(false);
     }
+  };
+  /** Clears the passwords and switches mode. */
+  const switchMode = (next: LoginMode) => {
+    setMode(next);
+    setNotice('');
+    setValues((current) => ({ ...current, confirm: '', password: '' }));
   };
   return (
     <LoginScreen
       artUrl={props.artUrl}
       busy={busy()}
+      captcha={<div ref={captchaSlot} />}
       labels={{
         back: m.account_back(),
         confirm: m.account_confirm(),
         create: m.account_create(),
+        email: m.account_email(),
+        forgot: m.account_forgot(),
         guest: m.account_guest(),
         login: m.account_login(),
         password: m.account_password(),
         register: m.account_register(),
         remember: m.account_remember(),
+        save: m.account_save(),
+        send: m.account_send(),
         username: m.account_username()
       }}
       mode={mode()}
+      news={props.news}
       onBack={() => {
-        setMode('login');
-        setFailure('');
+        switchMode('login');
       }}
       onChange={(field, value) => {
         setValues((current) => ({ ...current, [field]: value }));
-        setFailure('');
+        setNotice('');
       }}
       onCreate={() => {
-        void attempt('register');
+        const { email, password, username } = values();
+        if (values().confirm !== password) {
+          setNotice(m.account_mismatch());
+          return;
+        }
+        const keep = remember();
+        void attempt(
+          (account, token) =>
+            account.register(username.trim(), password, keep, {
+              email: email.trim() === '' ? undefined : email.trim(),
+              turnstile: token
+            }),
+          props.onGuest
+        );
+      }}
+      onForgot={() => {
+        switchMode('forgot');
       }}
       onGuest={props.onGuest}
       onLogin={() => {
-        void attempt('login');
+        const { password, username } = values();
+        const keep = remember();
+        void attempt((account, token) =>
+          account.login(username.trim(), password, keep, token)
+        );
       }}
       onRegister={() => {
-        setMode('register');
-        setFailure('');
+        switchMode('register');
       }}
       onRemember={setRemember}
+      onSave={() => {
+        const token = props.resetToken;
+        const { password, username } = values();
+        if (!token) return;
+        void attempt(
+          (account) => account.reset(token, username, password),
+          () => {
+            switchMode('login');
+            setNotice(m.account_reset_done());
+          }
+        );
+      }}
+      onSend={() => {
+        const username = values().username.trim();
+        void attempt(
+          (account, token) => account.forgot(username, getLocale(), token),
+          () => {
+            switchMode('login');
+            setNotice(m.account_reset_sent());
+          }
+        );
+      }}
       remember={remember()}
       status={
         busy()
           ? m.account_connecting()
-          : failure() || (online() === false ? m.account_offline() : '')
+          : notice() || (online() === false ? m.account_offline() : '')
       }
       valid={valid()}
       values={values()}

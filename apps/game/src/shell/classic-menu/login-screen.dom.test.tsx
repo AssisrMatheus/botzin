@@ -255,6 +255,9 @@ const fakeAccount = (user: string | undefined, online: boolean) => {
   const [current, setCurrent] = createSignal(user);
   const calls: string[] = [];
   const account = {
+    /** Accepts the new account. */
+    /** Takes every reset request. */
+    forgot: () => Promise.resolve({ kind: 'ok' } as const),
     /** Answers the configured service state. */
     health: () => Promise.resolve(online),
     /** Records the attempt and refuses it. */
@@ -270,12 +273,20 @@ const fakeAccount = (user: string | undefined, online: boolean) => {
     },
     /** Accepts the new account. */
     register: () => Promise.resolve({ kind: 'ok' } as const),
+    /** Accepts the new password. */
+    reset: () => Promise.resolve({ kind: 'ok' } as const),
+    /** Names the reset link's account. */
+    resetUsername: () => Promise.resolve({ username: 'ze_botz' }),
     /** Stops nothing in the fake. */
     stop: () => undefined,
     user: current,
     /** Applies the length rules. */
     valid: (name: string, password: string) =>
-      name.length >= 3 && password.length >= 8
+      name.length >= 3 && password.length >= 8,
+    /** Accepts any address with an at sign. */
+    validEmail: (email: string) => email.includes('@'),
+    /** Applies the length rule. */
+    validUsername: (name: string) => name.length >= 3
   } satisfies AccountSession;
   return { account, calls };
 };
