@@ -1,5 +1,9 @@
 # @botzin/sim
 
+## 2026.11.28-21.57.0
+
+No changes in this release.
+
 ## 2026.11.28-21.38.29
 
 No changes in this release.

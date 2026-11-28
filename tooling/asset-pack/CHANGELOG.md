@@ -1,5 +1,11 @@
 # @botzin/asset-pack
 
+## 2026.11.28-21.57.0
+
+### Patch Changes
+
+- Publish main commit `08bdb1950db43294e84ff160fd6f20cd170e3ae1`.
+
 ## 2026.11.27-19.56.45
 
 ### Minor Changes

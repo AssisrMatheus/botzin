@@ -1,6 +1,6 @@
 [package]
 name = "botzin-asset-pack"
-version = "2026.11.27-19.56.45"
+version = "2026.11.28-21.57.0"
 description = "Resolves the MVP's asset references from the original's scripts and mission, converts what the renderer cannot load, and checks every output (T-060)."
 edition.workspace = true
 publish.workspace = true
