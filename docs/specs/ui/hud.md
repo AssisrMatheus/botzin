@@ -331,7 +331,7 @@ A live spectator's HUD is a player's, fed by the turn player's bot (`snapshot.hu
 
 For stages taller than 4:3 the box spans the stage's height at the same scale (stage width / 800), so the layer holds more than 600 units and the anchors do the rest: the top bar (score, balance, MOTD, round timer), the leaderboard and the radar sit at the stage's top, the bottom bar (chat strip, aim, power bar, inventory) and the wind compass at its bottom, each with the offset it has in the frame, and the 3D view shows between them. The canvas controls follow (`zoomedRect` measures top sites from the stage top and bottom sites from the stage bottom), and so do the touch zones. At 4:3 or wider the box top is 0 and nothing changes.
 
-For stages wider than 4:3, the bar controls and chat input keep their positions in the centered frame. The gray bar surfaces tile outward to both stage edges. The leaderboard and chat log keep their insets from the left edge, and the radar, wind compass, speed and unit keep theirs from the right. The Escape menu remains centered over a full-stage scrim. Classic menus outside a match use black margins around their fitted frame.
+For stages wider than 4:3, the bar controls and chat input keep their positions in the centered frame. The gray bar surfaces tile outward to both stage edges. The leaderboard and chat log keep their insets from the left edge, and the radar, wind compass, speed and unit keep theirs from the right. The Escape menu remains centered over a full-stage scrim; the confirmations and Options it opens share that one scrim, and no layer inside the 4:3 frame dims again. Classic menus outside a match use black margins around their fitted frame.
 
 ## Parity snapshots
 

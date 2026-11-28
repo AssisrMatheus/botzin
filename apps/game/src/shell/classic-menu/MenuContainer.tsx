@@ -1184,12 +1184,23 @@ export function MenuContainer(props: {
   };
   const screenFile = createMemo(() => screens.at(state().screen) ?? '');
   const overlayFile = createMemo(() => overlays[state().overlay]);
-  /** Paint the room's Escape scrim across the stage while its controls stay in the fitted frame. */
-  const escapeScrim = () =>
-    Boolean(match() && state().overlay === MenuOverlay.InGameEscape);
   const matchMenuOpen = createMemo(() =>
     Boolean(
       match() && (state().overlay || dialog() || message() || benchmarkResult())
+    )
+  );
+  /**
+   * The one scrim of a match menu flow, across the whole stage: the Escape menu and the Options and
+   * confirmations it opens share it, so no layer inside the fitted frame dims again. End-game results
+   * stay over the live scene unless a dialog or notice opens on them.
+   */
+  // spec: docs/specs/ui/hud.md#layout
+  const matchScrim = createMemo(() =>
+    Boolean(
+      match() &&
+      matchMenuOpen() &&
+      !benchmarkResult() &&
+      (state().overlay !== MenuOverlay.EndGame || dialog() || message())
     )
   );
   createEffect(matchMenuOpen, (open) => {
@@ -1244,10 +1255,10 @@ export function MenuContainer(props: {
         </Show>
         <GameRoot
           class={menuPart({ part: 'menuStage' })}
-          data-match-overlay={escapeScrim() ? '' : undefined}
+          data-match-overlay={matchScrim() ? '' : undefined}
           data-menu-fit={touchOnly() ? fitMode() : undefined}
           style={{
-            background: match() && !escapeScrim() ? 'transparent' : undefined,
+            background: match() && !matchScrim() ? 'transparent' : undefined,
             'pointer-events': match() && !matchMenuOpen() ? 'none' : 'auto',
             visibility: match() && !matchMenuOpen() ? 'hidden' : 'visible'
           }}
@@ -1332,7 +1343,7 @@ export function MenuContainer(props: {
                   data-pad-scope=""
                   class={menuPart({
                     class:
-                      state().overlay === MenuOverlay.EndGame || escapeScrim()
+                      state().overlay === MenuOverlay.EndGame || match()
                         ? 'bg-transparent'
                         : undefined,
                     part: 'dialog'
@@ -1352,7 +1363,13 @@ export function MenuContainer(props: {
                 {(activeBus) => <SandboxPanel bus={activeBus()} />}
               </Show>
               <Show when={dialog().endsWith('.gui')}>
-                <div class={menuPart({ part: 'dialog' })} data-pad-scope="">
+                <div
+                  class={menuPart({
+                    class: match() ? 'bg-transparent' : undefined,
+                    part: 'dialog'
+                  })}
+                  data-pad-scope=""
+                >
                   {renderFile(dialog())}
                 </div>
               </Show>
@@ -1380,6 +1397,7 @@ export function MenuContainer(props: {
             <Show when={dialog() === 'password' && !message()}>
               <MenuNotice
                 artRoot={data.artRoot}
+                scrim={!match()}
                 closeLabel={m.menu_close()}
                 label={m.menu_lock()}
                 primary={m.menu_play()}
@@ -1410,6 +1428,7 @@ export function MenuContainer(props: {
             <Show when={message()}>
               <MenuNotice
                 artRoot={data.artRoot}
+                scrim={!match()}
                 closeLabel={m.menu_close()}
                 label={message()}
                 role="alertdialog"

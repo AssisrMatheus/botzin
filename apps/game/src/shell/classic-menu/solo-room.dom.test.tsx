@@ -468,6 +468,9 @@ test('lone sandbox room owner launches with type=sandbox, exits back to an open 
       name: 'Do you really want to leave the game?'
     });
     expect(quit).toBeTruthy();
+    // One full-stage scrim for the whole Escape flow: the confirmation adds none inside the frame.
+    expect(quit.className).not.toContain('bg-game-bg-scrim/35');
+    expect(quit.closest('[data-match-overlay]')).not.toBeNull();
     expect(manager.isScopeActive('global')).toBe(false);
     await user.click(reloaded.getByRole('button', { name: 'No' }));
     await user.click(exitLevel);

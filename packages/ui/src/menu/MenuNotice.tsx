@@ -18,6 +18,8 @@ export type MenuNoticeProps = {
   readonly primary: string;
   /** A native modal owner supplies dialog semantics and keyboard dismissal when this is presentation. */
   readonly role?: 'alertdialog' | 'dialog' | 'presentation';
+  /** Paint the dimming scrim behind the frame (default true); false when a stage scrim already dims. */
+  readonly scrim?: boolean;
   readonly secondary?: string;
 };
 
@@ -45,7 +47,7 @@ export function MenuNotice(props: MenuNoticeProps) {
       aria-label={props.role === 'presentation' ? undefined : props.label}
       aria-modal={props.role === 'presentation' ? undefined : 'true'}
       class={menuPart({
-        class: 'pointer-events-auto z-10 grid place-items-center',
+        class: `pointer-events-auto z-10 grid place-items-center${props.scrim === false ? ' bg-transparent' : ''}`,
         part: 'dialog'
       })}
       onKeyDown={(event) => {

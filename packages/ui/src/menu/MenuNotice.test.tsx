@@ -14,6 +14,16 @@ test('renders the MenuNotice and its supplied content on both client and server'
   ).toEqual(['initial']);
 });
 
+test('scrim={false} leaves the dialog root without the dimming scrim', () => {
+  const dimmed = render(() => <MenuNotice {...sample} />);
+  expect(dimmed.getByRole('dialog').className).toContain('bg-game-bg-scrim/35');
+  dimmed.unmount();
+  const clear = render(() => <MenuNotice {...sample} scrim={false} />);
+  expect(clear.getByRole('dialog').className).not.toContain(
+    'bg-game-bg-scrim/35'
+  );
+});
+
 test('the close mark and Escape cancel without accepting', async () => {
   const onAccept = mock(() => undefined);
   const onCancel = mock(() => undefined);
