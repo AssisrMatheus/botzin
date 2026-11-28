@@ -20,6 +20,17 @@ import {
   fetchWorldAsset,
   requireWorldAsset
 } from '../../engine/assets/world-asset-url.ts';
+import {
+  applyLevelFade,
+  createFadeVisual,
+  createLevelFade,
+  detailFadeSeconds,
+  fadeNow,
+  type FadeVisual,
+  type LevelFade,
+  NO_LEVEL,
+  stepLevelFade
+} from '../shapes/detail-fade.ts';
 import { convertNodeMaterials } from '../shapes/node-materials.ts';
 import {
   detailScaleInto,
@@ -208,10 +219,11 @@ export const createMatchStatics = (
   const items: {
     detail: number | undefined;
     readonly entry: StaticEntry;
+    readonly fade: LevelFade;
     readonly holder: Group;
     readonly largestScale: number;
     readonly shape: StaticShape;
-    readonly visuals: { readonly node: Object3D; readonly size: number }[];
+    readonly visuals: FadeVisual[];
   }[] = [];
 
   for (const entry of entries) {
@@ -233,15 +245,16 @@ export const createMatchStatics = (
     holder.add(model);
     group.add(holder);
 
-    const visuals: { node: Object3D; size: number }[] = [];
+    const visuals: FadeVisual[] = [];
     model.traverse((node) => {
       const size = detailSizeOf(node);
-      if (size !== undefined) visuals.push({ node, size });
+      if (size !== undefined) visuals.push(createFadeVisual(node, size));
       else if (typeof node.userData.role === 'string') node.visible = false;
     });
     items.push({
       detail: undefined,
       entry,
+      fade: createLevelFade(),
       holder,
       largestScale: Math.max(...entry.scale),
       shape,
@@ -271,6 +284,9 @@ export const createMatchStatics = (
       (pixelCells[PIXEL_PER_UNIT] ?? 0) * (detail?.scale ?? 1);
 
     const eye = camera.position;
+    // Modern's detail fade (`detail-fade.ts`): the level change starts a timed fade; Classic swaps at once.
+    const seconds = detailFadeSeconds();
+    const now = seconds > 0 ? fadeNow() : 0;
 
     // Indexed loops, not `for...of`: its iterator is an object per frame (T-329).
     // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
@@ -306,14 +322,9 @@ export const createMatchStatics = (
         ) <= FOG_CULL;
 
       item.holder.visible = drawn;
-      if (size !== item.detail) {
-        item.detail = size;
-        // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
-        for (let visual = 0; visual < item.visuals.length; visual += 1) {
-          const entry = item.visuals[visual];
-
-          if (entry !== undefined) entry.node.visible = entry.size === size;
-        }
+      item.detail = size;
+      if (stepLevelFade(item.fade, size ?? NO_LEVEL, now, seconds)) {
+        applyLevelFade(item.visuals, item.fade);
       }
     }
   };
@@ -348,9 +359,7 @@ export const createMatchStatics = (
       }
 
       for (const item of items) {
-        for (const { node, size } of item.visuals) {
-          node.visible = size === item.detail;
-        }
+        applyLevelFade(item.visuals, item.fade);
       }
     }
   };

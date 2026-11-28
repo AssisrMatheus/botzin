@@ -28,8 +28,14 @@ const MIN_DISTANCE = 0.01;
  */
 export const FOG_CULL = Math.fround(0.99);
 
-/** The scene's live multiplier for projected geometry detail. */
-export type GeometryDetail = { readonly scale: number };
+/**
+ * The scene's live multiplier for projected geometry detail, and the scene's own camera: only that camera's choice starts a
+ * detail fade (`detail-fade.ts`); a reflection camera draws its own level at once, as before.
+ */
+export type GeometryDetail = {
+  readonly camera?: object;
+  readonly scale: number;
+};
 
 /** The shape facts the detail choice needs. */
 export type ShapeHeader = {

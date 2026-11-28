@@ -59,7 +59,7 @@ them with the lightning to `createMatchEffects` and calls `onTick`, `advance`, `
 `render-kit/effects/`.
 
 The match's lever groups (`camera`, `effects`, `trajectoryAid`, `lightning`, `missionAreaWall`, `skyBans`, `skyClouds`,
-`sunFlare`, `bloom`, `tone`, `grade`, `radar`; names and keys unchanged) are listed in `scenes/match/match-params.ts`. The
+`sunFlare`, `bloom`, `tone`, `grade`, `radar`, `detailFade`; names and keys unchanged) are listed in `scenes/match/match-params.ts`. The
 scene binds them when it activates, before its body activates, through the binder in `context.debug.levers`, and
 registers every unbinder on the scope's disposer ([scene-levers](../engine/scene-levers.md#rules)). With no binder it
 binds nothing.

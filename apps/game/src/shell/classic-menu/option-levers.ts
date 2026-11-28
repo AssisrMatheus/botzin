@@ -39,6 +39,7 @@ const labels: Record<string, () => string> = {
   cameraShake: m.menu_video_camera_shake,
   chromaticAberration: m.menu_video_chromatic_aberration,
   cloudsQuality: m.menu_video_clouds_quality,
+  detailFade: m.menu_video_detail_fade,
   dynamicResolution: m.menu_video_dynamic_resolution,
   geometryDetail: m.menu_video_geometry_detail,
   giQuality: m.menu_video_gi_quality,

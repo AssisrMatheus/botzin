@@ -8,6 +8,10 @@ import type { EngineLevers } from '../../engine/engine.ts';
 
 import { cell } from '../../engine/lever-cell.ts';
 import {
+  detailFadeLevers,
+  detailFadeParams
+} from '../../render-kit/shapes/detail-fade.ts';
+import {
   bloomLevers,
   bloomParams
 } from '../../render-kit/stack/features/bloom-params.ts';
@@ -66,7 +70,8 @@ export const MATCH_LEVER_GROUPS: readonly string[] = [
   modernLookLevers.name,
   gradeLevers.name,
   lensLevers.name,
-  radarLevers.name
+  radarLevers.name,
+  detailFadeLevers.name
 ];
 
 /** T-457: the lens look values; the lens stages read `lensParams` each frame (also bound by the feature scenes). */
@@ -198,5 +203,9 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     range: cell(radarParams, 'range'),
     show: cell(radarParams, 'show'),
     targetPointSize: cell(radarParams, 'targetPointSize')
+  }),
+  // Modern's detail fade: the statics and shapes read `detailFadeParams` at each level change.
+  binder.bind(detailFadeLevers, {
+    seconds: cell(detailFadeParams, 'seconds')
   })
 ];

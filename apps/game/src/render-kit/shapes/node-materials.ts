@@ -8,6 +8,7 @@ import {
   MeshStandardNodeMaterial,
   type Node,
   type NodeBuilder,
+  NodeMaterial,
   type Object3D
 } from 'three/webgpu';
 
@@ -19,6 +20,7 @@ import {
   withMaterialReflection
 } from '../stack/material-reflection.ts';
 import { RealtimeLambertModel } from '../stack/realtime-lambert.ts';
+import { trackDetailFadeMaterial } from './detail-fade.ts';
 
 /** `dynamic`: a player and the image it mounts (ground-lit, T-107); `static`: mission statics and scene objects (T-093). */
 export type ShapeKind = 'dynamic' | 'static';
@@ -86,6 +88,8 @@ export const createShapeNodeMaterial = (
   Object.assign(node, material);
   node.colorNode = materialColor;
   if (node instanceof ShapeMaterial) trackReflectiveMaterial(node);
+  // Modern's detail fade masks every shape material while it is on (`detail-fade.ts`).
+  trackDetailFadeMaterial(node);
 
   return node;
 };
@@ -146,6 +150,7 @@ export const createActorFade = () => {
       local.transparent = true;
       local.opacity = alpha * material.opacity;
       if (local instanceof ShapeMaterial) trackReflectiveMaterial(local);
+      if (local instanceof NodeMaterial) trackDetailFadeMaterial(local);
       copies.set(material, local);
     }
     return local;

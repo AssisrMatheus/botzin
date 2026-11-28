@@ -1,0 +1,22 @@
+{
+  "$schema": "../../schema/setting.schema.json",
+  "built": true,
+  "cite": {
+    "classic": "The original swaps a shape's detail level the frame its projected size crosses a threshold (TSShapeInstance::selectCurrentDetail, ts/tsShapeInstance.cc:1399): no fade",
+    "high": "docs/modern-rendering/quality-tiers.md#detail-fade",
+    "low": "docs/modern-rendering/quality-tiers.md#detail-fade",
+    "medium": "docs/modern-rendering/quality-tiers.md#detail-fade",
+    "ultra": "docs/modern-rendering/quality-tiers.md#detail-fade"
+  },
+  "control": "toggle",
+  "id": "detailFade",
+  "label": "Detail fade",
+  "levels": {
+    "classic": { "geometry.detailFade": false },
+    "high": { "geometry.detailFade": true },
+    "low": { "geometry.detailFade": true },
+    "medium": { "geometry.detailFade": true },
+    "ultra": { "geometry.detailFade": true }
+  },
+  "page": "docs/modern-rendering/quality-tiers.md"
+}

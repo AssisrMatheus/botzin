@@ -10,6 +10,17 @@ import { LOD, PerspectiveCamera } from 'three/webgpu';
 import type { GeometryDetail, ShapeHeader } from './static-detail.ts';
 
 import {
+  applyLevel,
+  applyLevelFade,
+  createFadeVisual,
+  createLevelFade,
+  detailFadeSeconds,
+  fadeNow,
+  type FadeVisual,
+  NO_LEVEL,
+  stepLevelFade
+} from './detail-fade.ts';
+import {
   DETAIL_VIEWPORT_WIDTH,
   detailScaleInto,
   PIXEL_DISTANCE,
@@ -200,13 +211,13 @@ export const createShapeDetail = (
   header: ShapeHeader,
   detail?: GeometryDetail
 ) => {
-  const visuals: { node: Object3D; size: number }[] = [];
+  const visuals: FadeVisual[] = [];
 
   model.traverse((node) => {
     const size = detailSizeOf(node);
 
     if (size !== undefined) {
-      visuals.push({ node, size });
+      visuals.push(createFadeVisual(node, size));
     }
   });
 
@@ -216,23 +227,15 @@ export const createShapeDetail = (
   const lod = new LOD();
   /** This shape's inputs of the level choice (a shape's own, so two never share a frame's numbers). */
   const selectCells = new Float64Array(PIXEL_SLOTS);
+  /** The level shown (or fading in) for the scene's camera, and the one fading out (`detail-fade.ts`). */
+  const fade = createLevelFade();
   let level = 0;
 
-  /** Shows the meshes of one level and hides the others. */
+  /** Shows the meshes of one level at once and hides the others (a pinned level, or a camera that starts no fade). */
   const show = (next: number) => {
     level = next;
-
-    const shown = sizes[next];
-
-    // Indexed, not `for...of`: the iterator is an object per frame (T-329).
-    // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)
-    for (let index = 0; index < visuals.length; index += 1) {
-      const visual = visuals[index];
-
-      if (visual !== undefined) {
-        visual.node.visible = visual.size === shown;
-      }
-    }
+    stepLevelFade(fade, sizes[next] ?? NO_LEVEL, 0, 0);
+    applyLevelFade(visuals, fade);
   };
 
   /** Picks the level for a camera: the owner's distance and its largest scale (`invScale`, `shapeBase.cc:2158`). */
@@ -254,7 +257,30 @@ export const createShapeDetail = (
 
     selectCells[PIXEL_DISTANCE] = Math.sqrt(dx * dx + dy * dy + dz * dz);
     largestAxisScaleInto(owner.matrixWorld, selectCells, PIXEL_LARGEST_SCALE);
-    show(selectShapeLevelFrom(header, sizes, selectCells, camera, detail));
+
+    const next = selectShapeLevelFrom(
+      header,
+      sizes,
+      selectCells,
+      camera,
+      detail
+    );
+    const seconds = detailFadeSeconds();
+
+    // Only the scene's own camera starts or advances a fade; any other camera (a reflection) draws its level at once.
+    if (
+      seconds > 0 &&
+      (detail?.camera === undefined || detail.camera === camera)
+    ) {
+      level = next;
+      stepLevelFade(fade, sizes[next] ?? NO_LEVEL, fadeNow(), seconds);
+      applyLevelFade(visuals, fade);
+    } else if (seconds > 0) {
+      // Drawn at once for this camera only: the scene camera's fade goes on at its next choice.
+      applyLevel(visuals, sizes[next] ?? NO_LEVEL);
+    } else {
+      show(next);
+    }
 
     return level;
   };

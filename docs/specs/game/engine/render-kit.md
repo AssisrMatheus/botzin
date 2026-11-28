@@ -67,7 +67,10 @@ target: pipeline })` (`render-kit/stack/graphics-settings.ts`): it starts with e
 The GPU cache shares a source by its file's content hash (T-401). The scene template derives the detail header from its
 own URL and selects its own visual detail nodes after cloning, so aliases cannot change one another's detail choice.
 Terrain, statics and shape views read the scene's
-[Geometry detail scale](../../../modern-rendering/quality-tiers.md#geometry-detail) when selecting levels.
+[Geometry detail scale](../../../modern-rendering/quality-tiers.md#geometry-detail) when selecting levels. With
+[Detail fade](../../../modern-rendering/quality-tiers.md#detail-fade) on, statics and shape views fade a level change
+over a fixed time (`render-kit/shapes/detail-fade.ts`) instead of swapping at once; only the stack's own camera starts a
+fade, and the shape materials carry the fade's mask only while it is on.
 
 ## Views and drivers
 

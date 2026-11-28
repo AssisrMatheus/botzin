@@ -12,6 +12,7 @@ import { installLevers } from '../../debug/levers.ts';
 import { createTestState, testLevers } from '../../debug/test-levers.ts';
 import { createDisposer } from '../../engine/disposer.ts';
 import { cell } from '../../engine/lever-cell.ts';
+import { detailFadeParams } from '../../render-kit/shapes/detail-fade.ts';
 import { bloomParams } from '../../render-kit/stack/features/bloom-params.ts';
 import { lensParams } from '../../render-kit/stack/features/lens-params.ts';
 import {
@@ -132,7 +133,8 @@ describe('the match binds its lever groups with the scene', () => {
       'look',
       'grade',
       'lens',
-      'radar'
+      'radar',
+      'detailFade'
     ]);
 
     for (const path of [
@@ -150,7 +152,8 @@ describe('the match binds its lever groups with the scene', () => {
       'look.sunGain',
       'grade.lut',
       'lens.motionSamples',
-      'radar.show'
+      'radar.show',
+      'detailFade.seconds'
     ]) {
       expect(paths).toContain(path);
     }
@@ -161,6 +164,7 @@ describe('the match binds its lever groups with the scene', () => {
     const paramsOf: Record<string, Record<string, unknown>> = {
       bloom: bloomParams,
       camera: cameraParams,
+      detailFade: detailFadeParams,
       effects: effectsParams,
       grade: gradeParams,
       lens: lensParams,

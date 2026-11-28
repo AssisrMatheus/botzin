@@ -89,6 +89,8 @@ export type GraphicsTarget = {
   readonly setAmbient?: (setup: AmbientSetup | undefined) => Error | undefined;
   /** The Modern sky and clouds of the resolved Clouds quality (T-460); `undefined` keeps the Classic sky. */
   readonly setClouds?: (clouds: CloudsParams | undefined) => Error | undefined;
+  /** Modern's timed, dithered fade between shape detail levels (`geometry.detailFade`). */
+  readonly setDetailFade?: (enabled: boolean) => void;
   readonly setFeatures: (features: {
     readonly bloom?: BloomParams;
   }) => Error | undefined;
@@ -287,6 +289,14 @@ export const createGraphicsSettings = ({
         return undefined;
       },
       id: 'geometryDetail'
+    },
+    {
+      /** Applies the resolved detail fade (Classic off: the original's instant swap). */
+      apply: ({ params }) => {
+        target.setDetailFade?.(params['geometry.detailFade'] === true);
+        return undefined;
+      },
+      id: 'detailFade'
     },
     {
       /** Texture filtering (T-465): independent of every other step. */

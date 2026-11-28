@@ -383,6 +383,7 @@ export const createMatchWorld = async (
     // View distance (T-465) is the stack's too: the far plane, the mission haze and the sky it scales.
     target: {
       ...pipeline,
+      setDetailFade: stack.setDetailFade,
       setFog: stack.setFog,
       setGeometryDetail: stack.setGeometryDetail,
       setViewDistance: stack.setViewDistance

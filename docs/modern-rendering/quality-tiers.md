@@ -39,7 +39,7 @@ globalstrings`). Individual feature parameters are levers in debug builds only.
 
 ## The settings
 
-The table contains four checks, nine sliders (including Geometry detail) and eleven dropdowns. The production Options menu exposes eight of the sliders. View distance is available in debug sessions. "Built" says which values reach the frame
+The table contains five checks (including Detail fade), nine sliders (including Geometry detail) and eleven dropdowns. The production Options menu exposes eight of the sliders. View distance is available in debug sessions. "Built" says which values reach the frame
 today; every other value is accepted, resolved and reported `not-built` until its phase builds it. Settings the earlier
 version of this page had are folded in (ADR 0050 Decision 2): local lights into Shadow quality, fog into
 Volumetrics quality, weather and extra GPU particles into Particle quality, Effects into Bloom intensity and Particle
@@ -51,6 +51,7 @@ quality, Render scale into Target resolution and Dynamic resolution.
 | Check    | Limit fps (`limitFps`)                       | `frame.limitFps`: caps the frame rate at Target fps                                                              | off (display rate)                                           | on at low (power), off above                                                                                            | **every value**                  | T-456               |
 | Check    | Chromatic aberration (`chromaticAberration`) | `lens.chromaticAberration` (the `lens` stage in `display`, T-457)                                                | off                                                          | taste: off at every level                                                                                               | **every value**                  | T-457               |
 | Check    | Lens distortion (`lensDistortion`)           | `lens.distortion` (`display` stage)                                                                              | off                                                          | taste: off at every level                                                                                               | **every value**                  | T-457               |
+| Check    | Detail fade (`detailFade`)                   | `geometry.detailFade`: a timed, dithered cross-fade when a static, bot or weapon changes detail level            | off (the original's instant swap)                            | on at every level                                                                                                       | **every value**                  | Built               |
 | Slider   | Target resolution (`targetResolution`)       | `render.scale`, 0.5 to 1 of the output, when Dynamic resolution is off                                           | 1                                                            | 0.77, 0.87, 1, 1 (FSR 1 upscales below 1 at low and medium)                                                             | **every value**                  | T-456               |
 | Slider   | Target fps (`targetFps`)                     | `frame.targetFps`, 30 to 240 (capped at the display's refresh rate)                                              | 60 (read by nothing at `classic`)                            | 30, 60, 60, 75 (the owner's 70 to 80 target)                                                                            | **every value**                  | T-456               |
 | Slider   | Camera FOV (`cameraFov`)                     | `camera.horizontalFov`, 70 to 110 degrees                                                                        | 90 (`bin:0x56d73a`, ADR 0018 Decision 3)                     | taste: 90                                                                                                               | **every value**                  | T-457               |
@@ -336,6 +337,30 @@ own distances. Classic defaults to `1.5` under the owner's
 [exception to INV-LEVERS-001](../invariants/levers.md#inv-levers-001-tunable-parameters-are-exposed-as-grouped-levers-in-dev-and-debug-builds-only).
 Set `graphics.geometryDetail` to `1` to compare with the original thresholds.
 
+### Detail fade
+
+Detail fade hides the moment a static, a bot or a mounted weapon swaps detail levels. The original swaps a level the
+frame its projected size crosses a threshold (`TSShapeInstance::selectCurrentDetail`, `ts/tsShapeInstance.cc:1399`),
+and Classic keeps that swap. With the fade on, the level choice is unchanged; the change only _triggers_ a fade that
+then runs for a fixed time (`detailFade.seconds`, 0.25 s) whatever the camera does next. During it the old level
+dithers out and the new one dithers in through complementary pixels of one 4x4 Bayer pattern on the screen, so the
+two levels cover each pixel once: no alpha blending, no sorting, and the object is drawn twice only for that quarter
+second. A fade by distance band would draw every object inside the band twice for as long as the camera stays there.
+A change back to the level fading out turns the running fade around from where it is, so a camera resting at a
+threshold does not pop. A static that details out fades out the same way. Only the scene's own camera starts a fade;
+a reflection camera draws its own level at once.
+
+Each mesh reads its fade through one per-object uniform (`onObjectUpdate`), so materials stay shared; the shadow
+passes use the same mask. With the fade off, the shape materials carry no `maskNode`, so the Classic shaders are the
+ones they were before. With it on, every shape material discards through the mask, which turns off early depth
+rejection for shapes; the shapes are a few dozen draws, so that cost is small next to the double draw it avoids.
+
+The terrain is not part of this setting: its chunks already morph toward the coarser level over the original's grow
+range (`packages/terrain/src/lod.rs`, `emitTerrChunk` `bin:0x620010`).
+
+Code: `apps/game/src/render-kit/shapes/detail-fade.ts` (the state machine, the mask, the lever group `detailFade`),
+`shape-detail.ts` (bots and weapons), `render-kit/world/static-view.ts` (statics).
+
 ## Dependencies and fallbacks
 
 Settings are independent for the player, but some combinations cannot run as chosen. The resolver
@@ -472,3 +497,5 @@ await window.botzin.levers.set('graphics.aoQuality', 'medium');
 - `apps/game/src/render-kit/stack/features/texture-filter-params.ts` Texture filtering as data (T-465)
 - `apps/game/src/render-kit/stack/features/texture-filtering.ts` the texture filtering feature (T-465)
 - `apps/game/src/render-kit/stack/view-distance.ts` View distance as data and the live scale (T-465)
+- `apps/game/src/render-kit/shapes/detail-fade.ts` Detail fade: the timed level fade, its mask and its lever group
+- `apps/game/src/render-kit/shapes/detail-fade.test.ts` the fade's timing, reversal and complementary shares

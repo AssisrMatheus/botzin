@@ -1,6 +1,7 @@
 // spec: docs/specs/ui/classic-menu.md#options-access
 import type { LeverGroup } from '@botzin/levers/schema';
 
+import { detailFadeLevers } from '../render-kit/shapes/detail-fade.ts';
 import { ambientLevers } from '../render-kit/stack/features/ambient-params.ts';
 import { bloomLevers } from '../render-kit/stack/features/bloom-params.ts';
 import { cloudsLevers } from '../render-kit/stack/features/clouds/clouds-params.ts';
@@ -60,6 +61,7 @@ export const optionCatalog: readonly LeverGroup[] = [
   gradeLevers,
   volumetricLevers,
   graphicsLevers,
+  detailFadeLevers,
   frameLevers,
   dynamicResolutionLevers,
   resolveLevers,
