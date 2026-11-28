@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-28_
 
+T-507 opens the game on the original login screen (Portuguese art, both languages) with optional accounts: a Rust Cloudflare Worker on D1 that owns the whole player profile, guest play unchanged. [Optional accounts](handoff/2026-11-28-optional-accounts.md).
+
 T-506 makes the attributes the player's own: a fixed 400-point budget set on Avatar, independent of the bot and validated by the room directory and the sim. [Player attributes](handoff/2026-11-28-player-attributes.md).
 
 T-505 warms the teleport gun's fade and the wall gun's wall before a match starts.
@@ -53,7 +55,7 @@ T-482 passed independent feature validation on the shoreline worktree. Repositor
 | ------- | ----- |
 | Open    | 92    |
 | Blocked | 0     |
-| Done    | 356   |
+| Done    | 361   |
 
 ## Queued
 
