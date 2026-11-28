@@ -24,7 +24,11 @@
   the archive was repacked with only those two members changed (same order, same timestamps). The old files are kept in
   `work/wall-translucent/old/`.
 
-## Next
+## Follow-ups (done)
 
-- Other shapes converted before a `dts-to-gltf` change keep stale `.glb` files the same way; consider making
-  `asset-pack` reconvert when the converter changes.
+- `asset-pack` now reconverts a shape when `dts-to-gltf` or the shape's `.dts`/`.dsq`/`.ifl` change, and re-encodes a
+  `.ktx2.glb` when its `.glb` changes (`work/converted/shape-fingerprints.json`, commit `607ae5ae`). A rebuild of the
+  MVP pack with it found only `particles/sphere.glb` differing from the release archive (the baked `0.15` alpha, which
+  `unlitEffectMaterial` ignores), so no other shipped shape was stale.
+- The frozen wall texture seen with `clock=manual` is the manual clock: `frame.ts` skips `driver.step()` under it.
+  Real-time play cycles all 11 frames; `shape-template.test.ts` pins the cycle (commit `cfd262aa`).
