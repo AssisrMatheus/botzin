@@ -196,3 +196,50 @@ test('opening Escape discards queued actions and isolates mouse and keyboard unt
     view.unmount();
   }
 });
+
+// spec: docs/specs/ui/touch.md#laptop-touchpads
+test('a touchpad swipe turns the camera by its raw deltas and a pinch zooms; a notch still cycles the tray', () => {
+  const controls = createControls({ mouseSensitivity: 1, trayCount: 3 });
+  const detach = controls.attach(window);
+  /** Sends a cancelable wheel event with the legacy ticks a browser adds. */
+  const wheel = (init: WheelEventInit, ticksX: number, ticksY: number) => {
+    const event = new WheelEvent('wheel', { cancelable: true, ...init });
+    Object.defineProperties(event, {
+      wheelDeltaX: { value: ticksX },
+      wheelDeltaY: { value: ticksY }
+    });
+    window.dispatchEvent(event);
+    return event;
+  };
+  try {
+    const swipe = wheel({ deltaX: 12.5, deltaY: -4 }, -37, 12);
+    expect(swipe.defaultPrevented).toBe(true);
+    const turned = controls.sample();
+    expect(turned.equipSlot).toBeNull();
+    expect(turned.yaw).toBeGreaterThan(0);
+    expect(turned.pitch).toBeLessThan(0);
+    // The same pixels of mouse motion turn the camera by the same amount.
+    const mouse = createControls({ mouseSensitivity: 1, trayCount: 3 });
+    mouse.mouseMove(12.5, -4);
+    const moved = mouse.sample();
+    expect(turned.yaw).toBe(moved.yaw);
+    expect(turned.pitch).toBe(moved.pitch);
+    // Fingers spreading: the third-person camera steps to first person, and the page does not zoom.
+    const pinch = wheel({ ctrlKey: true, deltaY: -30 }, 0, 90);
+    expect(pinch.defaultPrevented).toBe(true);
+    expect(controls.view().firstPerson).toBe(true);
+    expect(controls.sample().equipSlot).toBeNull();
+  } finally {
+    detach();
+  }
+  // A mouse notch, after the stream's gap, is the tray as before and leaves the page's default alone.
+  const later = createControls({ trayCount: 3 });
+  const detachLater = later.attach(window);
+  try {
+    const notch = wheel({ deltaY: -100 }, 0, 120);
+    expect(notch.defaultPrevented).toBe(false);
+    expect(later.sample().equipSlot).toBe(1);
+  } finally {
+    detachLater();
+  }
+});

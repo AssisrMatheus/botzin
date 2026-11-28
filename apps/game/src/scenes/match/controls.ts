@@ -17,6 +17,7 @@ import {
 } from '../../shell/shortcuts/app-hotkeys.ts';
 import { useHotkey } from '../../shell/shortcuts/bindings.ts';
 import { toggleFullscreen } from '../../shell/shortcuts/global-commands.ts';
+import { createTouchpadWheel } from './touchpad.ts';
 
 /** The input fields a device produces; the client id is added per client. */
 export type ControlSample = Omit<ClientInput, 'clientId'>;
@@ -438,6 +439,21 @@ export const createControls = ({
   };
 
   /**
+   * One rung of the zoom ladder (the touch pinch, the touchpad pinch). The camera latches stay until the next rung or
+   * a reset.
+   * @param direction toward the scope (1) or the map (-1); it stops at both ends
+   */
+  const zoomStep = (direction: -1 | 1) => {
+    const rung = Math.min(
+      TOUCH_ZOOM.length + 1,
+      Math.max(0, zoomRung() + direction)
+    );
+    blimp = rung === 0;
+    firstPerson = rung >= 2;
+    if (rung >= 2) cell[2] = prefs.defaultFov / (TOUCH_ZOOM[rung - 2] ?? 1);
+  };
+
+  /**
    * The device-neutral entries of one device (touch design section 8, gamepad design section 3). Unlike `key`, `button`
    * and `mouseMove` they gate themselves on the `global` hotkey scope, as the DOM handlers of `attach` do, so nothing
    * moves the bot while a dialog or the Escape menu owns the input; `reset` and the scope subscription clear what they
@@ -540,14 +556,7 @@ export const createControls = ({
      * @param direction toward the scope (1) or the map (-1)
      */
     zoom: (direction: -1 | 1) => {
-      if (!scopeActive()) return;
-      const rung = Math.min(
-        TOUCH_ZOOM.length + 1,
-        Math.max(0, zoomRung() + direction)
-      );
-      blimp = rung === 0;
-      firstPerson = rung >= 2;
-      if (rung >= 2) cell[2] = prefs.defaultFov / (TOUCH_ZOOM[rung - 2] ?? 1);
+      if (scopeActive()) zoomStep(direction);
     }
   });
 
@@ -573,7 +582,8 @@ export const createControls = ({
   /**
    * Wires DOM events; returns the detach function. The browser's wheel and key defaults are suppressed when bound.
    * With `pointer`, a click on it requests pointer lock, so the mouse keeps turning at the screen edge, and Escape
-   * releases it (T-151). The lock is the browser's: `movementX` and `movementY` keep arriving while it is held.
+   * releases it (T-151). The lock is the browser's: `movementX` and `movementY` keep arriving while it is held. A
+   * laptop touchpad's swipe and pinch arrive as `wheel` events and are told from a notch by `touchpad.ts`.
    */
   const attach = (
     target: HTMLElement | Window = window,
@@ -719,10 +729,28 @@ export const createControls = ({
         mouse.button === 2 ? 1 : mouse.button === 1 ? 2 : mouse.button;
       button(torqueButton, down);
     };
-    /** The wheel handler. */
+    const touchpad = createTouchpadWheel();
+    /**
+     * The wheel handler: a notch cycles the tray; a touchpad's two-finger swipe turns the camera by its raw deltas, as
+     * the same pixels of mouse motion would, and its pinch walks the zoom ladder instead of zooming the page.
+     * spec: docs/specs/ui/touch.md#laptop-touchpads
+     */
     const onWheel = (event: Event) => {
       if (!manager.isScopeActive('global')) return;
-      wheel((event as WheelEvent).deltaY);
+      const input = event as WheelEvent;
+      // `classify` reads `deltaMode` before the deltas (Firefox's line-mode rule).
+      const kind = touchpad.classify(input);
+      if (kind === 'notch') {
+        wheel(input.deltaY);
+        return;
+      }
+      event.preventDefault();
+      if (kind === 'pan') {
+        mouseMove(input.deltaX, input.deltaY);
+        return;
+      }
+      const step = touchpad.pinch(input.deltaY);
+      if (step !== 0) zoomStep(step);
     };
     /** The right button holds first person without opening the browser menu. */
     const onContextMenu = (event: Event) => {
@@ -735,7 +763,8 @@ export const createControls = ({
     target.addEventListener('mousemove', onMove);
     target.addEventListener('mousedown', onButton);
     target.addEventListener('mouseup', onButton);
-    target.addEventListener('wheel', onWheel);
+    // Not passive: a touchpad's swipe and pinch refuse the page's scroll and zoom.
+    target.addEventListener('wheel', onWheel, { passive: false });
 
     return () => {
       pointer?.removeEventListener('contextmenu', onContextMenu);

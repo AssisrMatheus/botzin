@@ -117,6 +117,27 @@ the stage for a tap (under the slop, not cancelled by a scroll) and a long press
 device the player list starts closed (OPEN 2), so Z-MOVE has its full height on a phone. The chat line rises above the
 on-screen keyboard: the layer writes `--touch-keyboard` on the stage from `visualViewport`.
 
+## Laptop touchpads
+
+A laptop's touchpad is a fine pointer, so the device keeps the desktop path; the match's own bindings
+(`scenes/match/controls.ts`, `attach`) read it. The browser reports a two-finger swipe, a pinch and a mouse wheel's notch
+all as `wheel`; `scenes/match/touchpad.ts` (`createTouchpadWheel`) tells them apart with two doubles of state:
+
+- `deltaMode` is read first (Firefox keeps a mouse wheel in line mode only then); line or page mode is a notch.
+- A pixel-mode event whose legacy `wheelDeltaX` and `wheelDeltaY` are whole multiples of 120 is a notch; anything else
+  starts a touchpad stream, and every event stays in it until a 150 ms gap. A browser without the legacy pair (a test
+  DOM) counts as a notch.
+- A notch cycles the tray (`changeWeapon`), unchanged, Ctrl included.
+- A swipe turns the camera by its raw `deltaX` and `deltaY`, as the same pixels of mouse motion would
+  (`getMouseAdjustAmount`, the sensitivity setting), with no gain, curve or step; the direction follows the system's
+  scroll setting.
+- A pinch (`ctrlKey` set) walks the zoom ladder of `zoom(direction)`, one rung per `100 ln 1.3` of `deltaY` (the touch
+  pinch's ratio 1.3, as Chromium sends `deltaY = -100 ln(scale)`).
+- A swipe or a pinch refuses the page's scroll and zoom (`preventDefault`, a non-passive listener); a notch does not.
+
+One-finger motion is the mouse path: `movementX` and `movementY`, with pointer lock after a click (T-151). Checked by
+`touchpad.test.ts` and `match-shortcuts.dom.test.tsx`.
+
 ## The touch layer
 
 `shell/touch/TouchLayerContainer.tsx`, loaded by `Game.tsx` through `lazy()` inside `<Show when={touchOnly()}>` for a
@@ -180,6 +201,7 @@ defaults (`tuningOf`), whichever loads first, so the desktop page loads none of 
 
 ## Covers
 
+- `apps/game/src/scenes/match/touchpad.ts`
 - `apps/game/src/shell/touch/touch-only.ts`
 - `apps/game/src/shell/touch/touch-port.ts`
 - `apps/game/src/shell/touch/touch-layout.ts`
