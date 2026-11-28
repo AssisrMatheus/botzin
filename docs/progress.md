@@ -6,6 +6,8 @@ Update this file whenever a task changes state. Figures come from `tasks/`, neve
 
 _Last updated: 2026-11-28_
 
+T-505 warms the teleport gun's fade and the wall gun's wall before a match starts.
+
 T-504 stops the warm-up stage from leaking nameplate meshes and explosion counts across match restarts.
 
 T-503 warms every bot, weapon and effect of the match before it starts, so no shader compiles mid-play. [Warm-up stage](handoff/2026-11-28-warm-up-stage.md).
