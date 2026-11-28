@@ -1,6 +1,6 @@
 [package]
 name = "botzin-account"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 description = "Shared optional-account rules, client Argon2id key derivation, and wire types in Rust/WASM."
 edition.workspace = true
 publish.workspace = true

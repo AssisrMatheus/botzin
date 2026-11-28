@@ -182,7 +182,7 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "botzin-account"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "argon2",
  "base64",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-accounts"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "base64",
  "botzin-account",
@@ -234,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-ballistics-ref"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-classic-menu"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "botzin-game-schema",
  "serde",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-damage-ref"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-release"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "botzin-asset-pack",
  "botzin-sim",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-rollback-gate"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "botzin-game-schema",
  "botzin-sim",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "allocation-counter",
  "botzin-ballistics-ref",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-sim-derive"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "allocation-counter",
  "botzin-codec-rs",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "botzin-validator"
-version = "2026.11.28-19.42.33"
+version = "2026.11.28-20.56.30"
 dependencies = [
  "botzin-codec-rs",
  "botzin-game-schema",
