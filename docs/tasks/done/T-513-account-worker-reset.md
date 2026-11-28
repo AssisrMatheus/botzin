@@ -46,3 +46,12 @@ adapters" in Rust.
   `pnpm --filter @botzin/accounts test` (16 Rust), `pnpm --filter @botzin/account lint`, `pnpm --filter @botzin/accounts lint`
   (native + wasm32 clippy, machete, licences, cargo-deny), `typecheck` (both crates + rustdoc), `cargo fmt --all --check`,
   and `pnpm --filter @botzin/doc-links start check` (0 broken).
+
+### Validation (2026-11-28, re-architect validator, Claude Opus 5.5)
+
+PASS. Oracles rerun by the validator: `@botzin/accounts` 17 and lint, `@botzin/account` 2, `@botzin/email-templates`
+4, `LoginScreen.test.tsx` 10, `apps/game` `src/account` 7 and `login-screen.dom.test.tsx` 2; production health 200
+and `email/x/logo.png` a 160x46 PNG; no PNG derived from the originals tracked. Report:
+`work/accounts/validation-t512.md` (main tree). Left as notes: `forgot` answers after the database write and the send
+(a timing difference reveals an account with an e-mail); two concurrent resets with one token race (only the token
+holder can, last write wins); Turnstile does not check the hostname.

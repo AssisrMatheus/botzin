@@ -39,3 +39,12 @@ Reference: `../odinlite-game/packages/email-templates` (`compile.mjs`, `src/temp
   - `pnpm --filter @botzin/email-templates lint` -> `✓ No problems in 14 files`
   - `pnpm exec bun fmt --check --ignore-unknown packages/email-templates apps/accounts/src/email/templates/generated` -> clean
   - `pnpm --silent --filter @botzin/doc-links start check` -> `PASS doc-links check: 8159 citations in 1930 files, 556 Covers entries, 0 broken`
+
+### Validation (2026-11-28, re-architect validator, Claude Opus 5.5)
+
+PASS. Oracles rerun by the validator: `@botzin/accounts` 17 and lint, `@botzin/account` 2, `@botzin/email-templates`
+4, `LoginScreen.test.tsx` 10, `apps/game` `src/account` 7 and `login-screen.dom.test.tsx` 2; production health 200
+and `email/x/logo.png` a 160x46 PNG; no PNG derived from the originals tracked. Report:
+`work/accounts/validation-t512.md` (main tree). Left as notes: `forgot` answers after the database write and the send
+(a timing difference reveals an account with an e-mail); two concurrent resets with one token race (only the token
+holder can, last write wins); Turnstile does not check the hostname.

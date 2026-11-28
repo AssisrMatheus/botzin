@@ -5,6 +5,7 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Account reset and Turnstile](2026-11-28-account-reset-turnstile.md) covers the live account service, reset e-mails and Turnstile.
 [Optional accounts](2026-11-28-optional-accounts.md) covers the login screen, guest play and account-owned profiles.
 [Player attributes](2026-11-28-player-attributes.md) covers player-owned attributes with a fixed, server-validated budget.
 [Wall gun translucent wall](2026-11-28-wall-gun-translucent.md) covers the EnergyWall fade from DTS default visibility.
