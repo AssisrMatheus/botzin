@@ -1,0 +1,29 @@
+{
+  "description": "Shared optional-account rules, client Argon2id key derivation, and wire types in Rust/WASM",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/rust-gate": "workspace:*",
+    "@types/bun": "^1.3.14",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./*": {
+      "import": "./src/*.ts",
+      "types": "./src/*.ts"
+    },
+    "./botzin_account.wasm": "./dist/botzin_account.wasm"
+  },
+  "name": "@botzin/account",
+  "private": true,
+  "scripts": {
+    "build": "rust-gate build-wasm",
+    "lint": "rust-gate lint && bun lint --no-script --max-warnings 0",
+    "lint:fix": "rust-gate format && bun lint --no-script --fix --max-warnings 0",
+    "test": "rust-gate test && bun test src",
+    "typecheck": "rust-gate typecheck && tsc --noEmit"
+  },
+  "sideEffects": false,
+  "type": "module",
+  "version": "2026.11.28-19.42.33"
+}

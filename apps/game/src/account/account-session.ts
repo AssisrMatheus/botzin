@@ -1,0 +1,175 @@
+// spec: docs/specs/networking/accounts.md#profile
+/**
+ * The optional account as the menu sees it: who is logged in, and the login, register and logout flows. The rules
+ * (usernames, passwords, the client key, which fields sync) come from the Rust account core; this module only moves
+ * data between the core, the service and the profile storage (INV-STRUCTURE-005).
+ */
+import { createSignal } from 'solid-js';
+
+import type { AccountApi, AccountResult } from './account-api.ts';
+import type { AccountCore } from './account-core.ts';
+
+import { onPlayerKeyWrite } from '../classic-network/player-profile.ts';
+import {
+  applyAccountFields,
+  type BootAccount,
+  followProfileWrites,
+  readProfileFields,
+  setLoggedInUser,
+  type SyncStorage
+} from './profile-sync.ts';
+
+/** The tab already chose guest play on the login screen (the screen does not open again on reload). */
+const GUEST_CHOSEN_KEY = 'botzin.account.v1.guest';
+
+/** Why a login or register attempt failed, for a localized message. */
+export type AccountFailure =
+  | 'invalid'
+  | 'offline'
+  | 'taken'
+  | 'throttled'
+  | 'unknown'
+  | 'wrong';
+
+/** The outcome of a login or register attempt. */
+export type AccountOutcome =
+  | { readonly kind: 'failed'; readonly reason: AccountFailure }
+  | { readonly kind: 'ok' };
+
+/** Lets the browser paint the busy state before the key derivation holds the main thread. */
+const nextPaint = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 50);
+  });
+
+/** Whether this tab already chose guest play. */
+export const guestChosen = (session: Pick<Storage, 'getItem'>) => {
+  try {
+    return session.getItem(GUEST_CHOSEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+/** Remembers for this tab that the player chose guest play. */
+export const chooseGuest = (session: Pick<Storage, 'setItem'>) => {
+  try {
+    session.setItem(GUEST_CHOSEN_KEY, '1');
+  } catch {
+    // The login screen may open again after a reload.
+  }
+};
+
+/**
+ * Creates the account session for one leased profile.
+ * @param options the client, the core, the storage, the profile, the boot result and the page reload
+ * @returns the logged-in username signal and the flows
+ */
+export const createAccountSession = (options: {
+  readonly api: AccountApi;
+  readonly core: AccountCore;
+  readonly initial: BootAccount;
+  readonly profileId: string;
+  readonly reload: () => void;
+  readonly storage: SyncStorage;
+}) => {
+  const { api, core, profileId, storage } = options;
+  const [user, setUser] = createSignal<string | undefined>(
+    options.initial.kind === 'guest' ? undefined : options.initial.username
+  );
+  const stop = followProfileWrites({
+    api,
+    /** The service ended the session: the player is a guest again. */
+    onSignedOut: () => setUser(undefined),
+    profileId,
+    storage,
+    subscribe: onPlayerKeyWrite,
+    synced: core.syncedField
+  });
+  /** Turns a refused or failed request into a failure reason. */
+  const failure = (result: AccountResult<unknown>): AccountOutcome => ({
+    kind: 'failed',
+    reason:
+      result.kind === 'offline'
+        ? 'offline'
+        : result.kind === 'throttled'
+          ? 'throttled'
+          : result.kind === 'unauthorized'
+            ? 'wrong'
+            : result.kind === 'error' && result.status === 409
+              ? 'taken'
+              : result.kind === 'error' && result.status === 400
+                ? 'invalid'
+                : 'unknown'
+  });
+  return {
+    /** Whether the account service answers (the login screen shows OFFLINE otherwise). */
+    health: async () => (await api.health(4000)).kind === 'ok',
+    /**
+     * Logs in. The account's fields replace every local field, then the page reloads so everything reads them.
+     * @returns the outcome; on success the page is already reloading
+     */
+    login: async (
+      username: string,
+      password: string,
+      remember: boolean
+    ): Promise<AccountOutcome> => {
+      if (!core.validUsername(username) || !core.validPassword(password))
+        return { kind: 'failed', reason: 'invalid' };
+      await nextPaint();
+      const key = core.deriveKey(username, password);
+      const result = await api.login(username, key, remember);
+      if (result.kind !== 'ok') return failure(result);
+      applyAccountFields(storage, profileId, result.value.fields, core.syncedField);
+      setLoggedInUser(storage, result.value.user);
+      options.reload();
+      return { kind: 'ok' };
+    },
+    /**
+     * Ends the session; the local copy stays as a guest profile. Without the service nothing changes, so the
+     * session never outlives a logout the player saw succeed.
+     * @returns whether the player is now a guest
+     */
+    logout: async () => {
+      const result = await api.logout();
+      if (result.kind === 'offline') return false;
+      setLoggedInUser(storage, undefined);
+      setUser(undefined);
+      return true;
+    },
+    /**
+     * Creates an account that starts from this guest's whole profile, and logs in.
+     * @returns the outcome
+     */
+    register: async (
+      username: string,
+      password: string,
+      remember: boolean
+    ): Promise<AccountOutcome> => {
+      if (!core.validUsername(username) || !core.validPassword(password))
+        return { kind: 'failed', reason: 'invalid' };
+      await nextPaint();
+      const key = core.deriveKey(username, password);
+      const result = await api.register(
+        username,
+        key,
+        remember,
+        readProfileFields(storage, profileId, core.syncedField)
+      );
+      if (result.kind !== 'ok') return failure(result);
+      setLoggedInUser(storage, result.value);
+      setUser(result.value);
+      return { kind: 'ok' };
+    },
+    /** Stops following profile writes. */
+    stop,
+    /** The logged-in username, or undefined for a guest. */
+    user,
+    /** Whether a username and password pass the core's rules. */
+    valid: (username: string, password: string) =>
+      core.validUsername(username) && core.validPassword(password)
+  };
+};
+
+/** The account session the menu receives. */
+export type AccountSession = ReturnType<typeof createAccountSession>;

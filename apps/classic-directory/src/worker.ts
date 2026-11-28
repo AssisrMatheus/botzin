@@ -286,11 +286,17 @@ export class ClassicSignaling {
   }
 }
 
+// spec: docs/specs/networking/accounts.md#routes
+/** The optional account routes, answered by the account worker through a service binding. */
+const ACCOUNT_PREFIX = '/api/account/';
+
 export default {
-  /** Routes same-origin directory, signaling, relay, and static asset requests. */
+  /** Routes same-origin directory, signaling, relay, account, and static asset requests. */
   fetch(
     request: Request,
     env: {
+      /** The account worker (`apps/accounts`); without it the routes answer 404 and the game plays as a guest. */
+      ACCOUNTS?: AssetsBinding;
       ASSETS?: AssetsBinding;
       DIRECTORY: Namespace;
       RELAY: Namespace;
@@ -298,6 +304,11 @@ export default {
     }
   ) {
     const pathname = new URL(request.url).pathname;
+    if (pathname.startsWith(ACCOUNT_PREFIX)) {
+      return env.ACCOUNTS
+        ? env.ACCOUNTS.fetch(request)
+        : new Response('Not found', { status: 404 });
+    }
     if (pathname === '/classic-directory') {
       return env.DIRECTORY.get(env.DIRECTORY.idFromName('classic')).fetch(
         request

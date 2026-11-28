@@ -17,6 +17,8 @@ import { menuPart } from './menu.recipe.ts';
 
 /** Localized, controlled single-field editor for a guest's display name. */
 export type NicknameEditorProps = {
+  /** An optional account action (log in or log out) in the strip's free segment. */
+  readonly account?: { readonly label: string; readonly onClick: () => void };
   readonly busy?: boolean;
   readonly cancel: string;
   readonly error?: string;
@@ -114,7 +116,26 @@ export function NicknameEditor(props: NicknameEditorProps) {
             </div>
             <div class="mt-6 flex h-21 divide-x divide-game-divider border-y border-game-divider">
               <span aria-hidden="true" class={`w-6 shrink-0 ${STRIP_FACE}`} />
-              <span aria-hidden="true" class={`grow ${STRIP_FACE}`} />
+              <Show
+                when={props.account}
+                fallback={
+                  <span aria-hidden="true" class={`grow ${STRIP_FACE}`} />
+                }
+              >
+                {(account) => (
+                  <span class="min-w-0 grow">
+                    <Button
+                      type="button"
+                      aria-label={account().label}
+                      class={menuPart({ part: 'button' })}
+                      disabled={props.busy}
+                      onClick={account().onClick}
+                    >
+                      <FitLabel text={account().label} />
+                    </Button>
+                  </span>
+                )}
+              </Show>
               <span class="w-75 shrink-0">
                 <Button
                   type="submit"

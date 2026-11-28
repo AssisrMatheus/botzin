@@ -3,6 +3,10 @@ import { createSignal, onSettled, Show, untrack } from 'solid-js';
 import type { PageParams } from './_page-params.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
+import type { AccountSession } from '../account/account-session.ts';
+
+import { guestChosen } from '../account/account-session.ts';
+import { startAccount } from '../account/start-account.ts';
 import { lookupLaunch, savedRoom } from '../classic-network/client.ts';
 import {
   acquirePlayerProfile,
@@ -83,9 +87,11 @@ function MatchEntry(props: {
   const [game, setGame] = createSignal<PageParams>();
   const [benchmark, setBenchmark] = createSignal(false);
   const [menu, setMenu] = createSignal<{
+    account?: AccountSession;
     data: MenuData;
     navigation: MenuNavigation;
     notice?: string;
+    startOnLogin: boolean;
   }>();
   const [duplicateSession, setDuplicateSession] = createSignal(false);
   const [error, setError] = createSignal('');
@@ -116,6 +122,7 @@ function MatchEntry(props: {
       return;
     }
     let alive = true;
+    let account: AccountSession | undefined;
     let retryOnNetwork = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const navigation = menuNavigation(window);
@@ -131,7 +138,7 @@ function MatchEntry(props: {
         setDuplicateSession(false);
         setError('');
         retryOnNetwork = false;
-        await acquirePlayerProfile(() => {
+        const profileId = await acquirePlayerProfile(() => {
           generation++;
           clearTimeout(retryTimer);
           retryOnNetwork = false;
@@ -139,6 +146,11 @@ function MatchEntry(props: {
           setMenu(undefined);
           setGame(undefined);
         });
+        if (!mounted()) return;
+        // spec: docs/specs/networking/accounts.md#profile
+        // A logged-in browser takes the account's fields before anything below reads the profile.
+        account?.stop();
+        account = await startAccount(profileId);
         if (!mounted()) return;
         const admission = savedRoom();
         const pinned = admission?.client;
@@ -193,7 +205,17 @@ function MatchEntry(props: {
         const notice =
           admission && check.kind === 'invite' ? undefined : bootNotice(check);
         const data = await loadMenu(document.documentElement.lang);
-        if (mounted()) setMenu({ data, navigation, notice });
+        // spec: docs/specs/game/classic-menu.md#owner-exceptions
+        // The login screen opens first for a guest who did not come through a room link or back from a match.
+        const startOnLogin =
+          account?.user() === undefined &&
+          !admission &&
+          navigation.invite === null &&
+          check.kind !== 'invite' &&
+          classicLanding(window.history.state) === undefined &&
+          !guestChosen(window.sessionStorage);
+        if (mounted())
+          setMenu({ account, data, navigation, notice, startOnLogin });
       } catch (failure: unknown) {
         if (!mounted()) return;
         retryOnNetwork = Boolean(savedRoom());
@@ -223,6 +245,7 @@ function MatchEntry(props: {
       clearTimeout(retryTimer);
       window.removeEventListener('online', online);
       alive = false;
+      account?.stop();
       retryLoad = undefined;
     };
   });
@@ -272,9 +295,11 @@ function MatchEntry(props: {
             >
               {(ready) => (
                 <MenuContainer
+                  account={ready().account}
                   data={ready().data}
                   navigation={ready().navigation}
                   notice={ready().notice}
+                  startOnLogin={ready().startOnLogin}
                 />
               )}
             </Show>

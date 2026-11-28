@@ -17,6 +17,9 @@ import {
   NicknameEditor
 } from '@botzin/ui/menu';
 import { MessagesContext } from '@botzin/ui/messages';
+
+import type { AccountSession } from '../../account/account-session.ts';
+
 import { GameRoot } from '@botzin/ui/root';
 import { TextField } from '@botzin/ui/text-field';
 import { getHotkeyManager } from '@tanstack/hotkeys';
@@ -97,6 +100,9 @@ import {
 } from './round-history.ts';
 import { SandboxPanel } from './SandboxPanel.tsx';
 import { ServerList } from './ServerCard.tsx';
+import { chooseGuest } from '../../account/account-session.ts';
+import { LoginContainer } from './LoginContainer.tsx';
+import { menuArtRoot } from './menu-assets.ts';
 import { menuSession } from './session.ts';
 import { controlShown } from './visible.ts';
 
@@ -130,9 +136,13 @@ const sameRoomSettings = (a: RoomSettings, b: RoomSettings) =>
 
 /** Owns the Rust menu handle, the room connection and the mounted match for one tab. */
 export function MenuContainer(props: {
+  /** The optional account (T-507); absent when the account core could not load. */
+  readonly account?: AccountSession;
   readonly data: MenuData;
   readonly navigation: MenuNavigation;
   readonly notice?: string;
+  /** Opens the login screen first (a guest without a room link who has not chosen guest play in this tab). */
+  readonly startOnLogin?: boolean;
 }) {
   const { data, navigation } = untrack(() => ({
     data: props.data,
@@ -141,6 +151,10 @@ export function MenuContainer(props: {
   const controller = data.module.createMenu();
   onCleanup(controller.dispose);
   const saveProfile = bindLocalAvatar(controller);
+  // spec: docs/specs/game/classic-menu.md#owner-exceptions
+  // Before the first snapshot is read, so the login screen is the first frame.
+  if (untrack(() => props.startOnLogin))
+    controller.dispatch(MenuAction.OpenLogin, 0, 0);
   const [state, setState] = createSignal(controller.snapshot());
   const [fields, setFields] = createSignal<Record<string, string>>({});
   const [passwordRoom, setPasswordRoom] = createSignal<RoomListing>();
@@ -233,6 +247,11 @@ export function MenuContainer(props: {
     setState(controller.snapshot());
     if (status !== 0) setMessage(actionStatusMessage(status));
     return status === 0;
+  };
+  /** Leaves the login screen for the main menu and keeps it closed for this tab. */
+  const continueAsGuest = () => {
+    chooseGuest(window.sessionStorage);
+    apply(MenuAction.ContinueAsGuest);
   };
   /** Reconciles the WASM edit lock before Solid publishes the directory snapshot. */
   const syncReady = (ready: boolean) => {
@@ -849,6 +868,8 @@ export function MenuContainer(props: {
   );
   /** The Rust snapshot and acknowledged directory values feed the original control names. */
   const bindings: MenuBindings = {
+    /** A guest has no account session (or no account service at all). */
+    guest: () => props.account?.user() === undefined,
     /** Serializes a click against pending room requests. */
     activate(clicked) {
       if (
@@ -1111,6 +1132,29 @@ export function MenuContainer(props: {
         controller.profilePoints()
       )
   };
+  // spec: docs/specs/networking/accounts.md#profile
+  /** The nickname editor's account button: LOG IN for a guest out of a room, LOG OUT for a member. */
+  const accountAction = () => {
+    const account = props.account;
+    if (!account) return undefined;
+    if (account.user() !== undefined)
+      return {
+        label: m.account_log_out(),
+        onClick: () => {
+          void request(async () => {
+            if (!(await account.logout())) setMessage(m.account_unknown());
+          });
+        }
+      };
+    if (session.room() || match()) return undefined;
+    return {
+      label: m.account_log_in(),
+      onClick: () => {
+        setDialog('');
+        apply(MenuAction.OpenLogin);
+      }
+    };
+  };
   /** Commits a rename after any live directory membership has acknowledged the new name. */
   const saveNickname = async () => {
     const value = normalizedGuestNickname(draftNick());
@@ -1218,7 +1262,16 @@ export function MenuContainer(props: {
             }}
           >
             <div inert={Boolean(message()) || dialog() === 'password'}>
-              <Show when={!match()}>{renderFile(screenFile())}</Show>
+              <Show when={!match() && screenFile() !== ''}>
+                {renderFile(screenFile())}
+              </Show>
+              <Show when={!match() && state().screen === MenuScreen.Login}>
+                <LoginContainer
+                  account={props.account}
+                  artUrl={`${menuArtRoot('pt-BR')}/login/bg_login.png`}
+                  onGuest={continueAsGuest}
+                />
+              </Show>
               <Show when={!match() && state().screen === MenuScreen.GameLobby}>
                 <RoomModeFlag mode={session.room()?.mode} />
                 <Show when={!state().overlay && !dialog() && session.room()}>
@@ -1300,6 +1353,7 @@ export function MenuContainer(props: {
                 onSave={() => {
                   void request(saveNickname);
                 }}
+                account={accountAction()}
               />
             </div>
             <Show when={dialog() === 'password' && !message()}>

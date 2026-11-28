@@ -300,6 +300,17 @@ export default defineConfig({
     // from it on the page's own origin: `?sim=<version>` then loads it as a CDN would serve it.
     server: {
       proxy: {
+        // spec: docs/specs/networking/accounts.md#routes
+        // The optional account worker (`apps/accounts`, `wrangler dev` on 8789). When nothing listens, the page
+        // reads the failed request as OFFLINE and plays as a guest.
+        '^/api/account/': {
+          changeOrigin: true,
+          // The worker checks that a POST comes from its own origin: present the page's request as the worker's.
+          headers: {
+            origin: process.env.BOTZIN_ACCOUNTS_DEV || 'http://127.0.0.1:8789'
+          },
+          target: process.env.BOTZIN_ACCOUNTS_DEV || 'http://127.0.0.1:8789'
+        },
         '^/sim/': {
           changeOrigin: true,
           target: process.env.BOTZIN_SIM_CDN || 'http://127.0.0.1:8765'

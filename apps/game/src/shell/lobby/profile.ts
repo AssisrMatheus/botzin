@@ -1,6 +1,11 @@
 import type { LobbyAppearance, TeamSize } from '../../lobby-network/client.ts';
 import type { MenuCatalog } from './catalog.ts';
 
+import {
+  readPlayerValue,
+  writePlayerValue
+} from '../../classic-network/profile-storage.ts';
+
 /** Appearance and matchmaking preferences retained by this browser. */
 export type LobbyProfile = {
   readonly appearance: LobbyAppearance;
@@ -31,7 +36,7 @@ export const loadProfile = (catalog: MenuCatalog): LobbyProfile => {
   const guest = 'Pilot-' + crypto.randomUUID().slice(0, 8);
   const initial = initialProfile(catalog, guest);
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    const saved: unknown = JSON.parse(readPlayerValue('lobby', KEY) ?? 'null');
     const nickname = sessionStorage.getItem('botzin.lobby.nickname') ?? guest;
     sessionStorage.setItem('botzin.lobby.nickname', nickname);
     if (!saved || typeof saved !== 'object') return { ...initial, nickname };
@@ -77,13 +82,15 @@ export const loadProfile = (catalog: MenuCatalog): LobbyProfile => {
 export const saveProfile = (profile: LobbyProfile) => {
   try {
     sessionStorage.setItem('botzin.lobby.nickname', profile.nickname);
-    localStorage.setItem(
-      KEY,
+    // spec: docs/specs/networking/accounts.md#profile
+    writePlayerValue(
+      'lobby',
       JSON.stringify({
         appearance: profile.appearance,
         modes: profile.modes,
         vetoes: profile.vetoes
-      })
+      }),
+      KEY
     );
   } catch {
     // The in-memory profile stays usable with storage disabled.

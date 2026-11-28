@@ -1,0 +1,20 @@
+{
+  "description": "Optional account service running on Cloudflare Workers (Rust) and D1 (T-509, ADR 0060)",
+  "devDependencies": {
+    "@botzin/rust-gate": "workspace:*",
+    "wrangler": "4.169.0"
+  },
+  "name": "@botzin/accounts",
+  "private": true,
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "dev": "wrangler d1 migrations apply botzin-accounts --local && wrangler dev --port 8789 --ip 127.0.0.1 --var ENVIRONMENT:development",
+    "lint": "rust-gate cargo machete && rust-gate licences && rust-gate cargo deny --log-level error check advisories bans sources && rust-gate cargo clippy --all-targets --locked -- -D warnings && rust-gate cargo clippy --lib --locked --target wasm32-unknown-unknown -- -D warnings",
+    "lint:fix": "rust-gate format",
+    "test": "rust-gate cargo test --locked",
+    "typecheck": "rust-gate cargo check --all-targets --locked && rust-gate cargo check --lib --locked --target wasm32-unknown-unknown && RUSTDOCFLAGS='-D warnings' rust-gate cargo doc --no-deps --document-private-items --locked"
+  },
+  "sideEffects": false,
+  "type": "module",
+  "version": "2026.11.28-19.42.33"
+}

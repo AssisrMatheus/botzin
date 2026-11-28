@@ -1,0 +1,443 @@
+//! Swappable SQL persistence adapter trait and `sea-query`-backed store (`INV-DATA-002`, `T-509`).
+//!
+//! Replacing SQLite/D1 with another SQL database requires implementing [`SqlExecutor`] and
+//! providing that database's migrations; no service or query-calling code changes.
+//! spec: docs/specs/networking/accounts.md
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+
+use sea_query::Value;
+use thiserror::Error;
+
+use crate::crypto::{PASSWORD_HASH_LEN, USER_SALT_LEN};
+use crate::queries;
+
+/// Boxed future used by [`SqlExecutor`] so both `!Send` wasm32 D1 and native adapters share one trait.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+
+/// Errors returned by a SQL database adapter or row decoder.
+#[derive(Debug, Error)]
+pub enum StoreError {
+    /// A unique constraint (such as `accounts.username_canonical`) was violated.
+    #[error("unique constraint violation")]
+    UniqueViolation,
+    /// A required column was missing or had an unexpected SQL type.
+    #[error("invalid database row: {0}")]
+    InvalidRow(String),
+    /// Backend database error.
+    #[error("database error: {0}")]
+    Backend(String),
+}
+
+/// One typed value returned from a SQL query row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SqlValue {
+    /// SQL `NULL`.
+    Null,
+    /// SQL 64-bit signed integer.
+    Integer(i64),
+    /// SQL UTF-8 text.
+    Text(String),
+    /// SQL binary blob.
+    Blob(Vec<u8>),
+}
+
+/// One row returned from [`SqlExecutor::query_all`], keyed by column name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SqlRow {
+    /// Column name to value map.
+    pub columns: BTreeMap<String, SqlValue>,
+}
+
+impl SqlRow {
+    /// Reads a required `TEXT` column.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::InvalidRow`] when the column is absent or not `TEXT`.
+    pub fn get_text(&self, name: &str) -> Result<String, StoreError> {
+        match self.columns.get(name) {
+            Some(SqlValue::Text(s)) => Ok(s.clone()),
+            _ => Err(StoreError::InvalidRow(format!(
+                "missing text column {name}"
+            ))),
+        }
+    }
+
+    /// Reads a required `INTEGER` column.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::InvalidRow`] when the column is absent or not `INTEGER`.
+    pub fn get_i64(&self, name: &str) -> Result<i64, StoreError> {
+        match self.columns.get(name) {
+            Some(SqlValue::Integer(n)) => Ok(*n),
+            _ => Err(StoreError::InvalidRow(format!(
+                "missing integer column {name}"
+            ))),
+        }
+    }
+
+    /// Reads a required `BLOB` column.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::InvalidRow`] when the column is absent or not `BLOB`.
+    pub fn get_blob(&self, name: &str) -> Result<Vec<u8>, StoreError> {
+        match self.columns.get(name) {
+            Some(SqlValue::Blob(b)) => Ok(b.clone()),
+            _ => Err(StoreError::InvalidRow(format!(
+                "missing blob column {name}"
+            ))),
+        }
+    }
+}
+
+/// Swappable async SQL executor implemented once per database backend (`INV-DATA-002`).
+// spec: docs/specs/networking/accounts.md
+pub trait SqlExecutor {
+    /// Runs a `SELECT` query and returns all rows.
+    fn query_all<'a>(
+        &'a self,
+        sql: &'a str,
+        values: &'a [Value],
+    ) -> BoxFuture<'a, Result<Vec<SqlRow>, StoreError>>;
+
+    /// Runs a single `INSERT`, `UPDATE`, or `DELETE` statement and returns affected row count.
+    fn execute<'a>(
+        &'a self,
+        sql: &'a str,
+        values: &'a [Value],
+    ) -> BoxFuture<'a, Result<u64, StoreError>>;
+
+    /// Runs a sequence of write statements atomically (a single D1 `batch` or SQLite transaction).
+    fn execute_batch<'a>(
+        &'a self,
+        statements: &'a [(String, Vec<Value>)],
+    ) -> BoxFuture<'a, Result<(), StoreError>>;
+}
+
+/// One row from the `accounts` table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountRow {
+    /// Account identifier.
+    pub id: String,
+    /// Lowercase canonical username.
+    pub username_canonical: String,
+    /// Original display username.
+    pub username_display: String,
+    /// 16-byte per-user salt.
+    pub password_salt: [u8; USER_SALT_LEN],
+    /// 32-byte `HMAC-SHA256` digest.
+    pub password_hash: [u8; PASSWORD_HASH_LEN],
+    /// Client KDF version.
+    pub kdf_version: i64,
+    /// Current profile revision.
+    pub profile_revision: i64,
+    /// Creation timestamp (unix seconds).
+    pub created_at: i64,
+}
+
+/// One row from the `sessions` table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRow {
+    /// 80-bit lowercase base32 session id.
+    pub id: String,
+    /// Owning account id.
+    pub account_id: String,
+    /// `SHA-256(secret)` digest.
+    pub secret_hash: [u8; 32],
+    /// Last activity timestamp (unix seconds).
+    pub last_verified_at: i64,
+    /// Creation timestamp (unix seconds).
+    pub created_at: i64,
+}
+
+/// One row from the `login_throttles` table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThrottleRow {
+    /// Lowercase canonical username.
+    pub username_canonical: String,
+    /// Failed login attempts in the current window.
+    pub failed_attempts: i64,
+    /// Lockout expiration timestamp in unix seconds (`0` if not locked).
+    pub locked_until: i64,
+    /// Last update timestamp (unix seconds).
+    pub updated_at: i64,
+}
+
+/// Parameters for creating a new account alongside its initial profile fields and session.
+#[derive(Debug, Clone)]
+pub struct CreateAccountInput<'a> {
+    /// Account row to insert.
+    pub account: &'a AccountRow,
+    /// Initial synced profile fields uploaded on registration.
+    pub fields: &'a BTreeMap<String, String>,
+    /// Initial session row to insert.
+    pub session: &'a SessionRow,
+    /// Current timestamp (unix seconds).
+    pub now: i64,
+}
+
+/// Account persistence store built over any [`SqlExecutor`] using [`crate::queries`].
+// spec: docs/specs/networking/accounts.md
+pub struct SqlAccountStore<E> {
+    /// Underlying swappable SQL executor.
+    executor: E,
+}
+
+impl<E: SqlExecutor> SqlAccountStore<E> {
+    /// Wraps an executor in the account store.
+    #[must_use]
+    pub const fn new(executor: E) -> Self {
+        Self { executor }
+    }
+
+    /// Borrows the underlying executor (useful in tests for schema inspection).
+    #[must_use]
+    pub const fn executor(&self) -> &E {
+        &self.executor
+    }
+
+    /// Atomically inserts a new account, its initial profile fields, and its first session.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::UniqueViolation`] if the canonical username already exists.
+    pub async fn create_account_with_session(
+        &self,
+        input: CreateAccountInput<'_>,
+    ) -> Result<(), StoreError> {
+        let mut stmts = Vec::with_capacity(input.fields.len().saturating_add(2));
+        let (sql, vals) = queries::insert_account(
+            &input.account.id,
+            &input.account.username_canonical,
+            &input.account.username_display,
+            &input.account.password_salt,
+            &input.account.password_hash,
+            input.account.kdf_version,
+            input.account.profile_revision,
+            input.account.created_at,
+        );
+        stmts.push((sql, vals.0));
+
+        for (name, value) in input.fields {
+            let (f_sql, f_vals) =
+                queries::upsert_profile_field(&input.account.id, name, value, input.now);
+            stmts.push((f_sql, f_vals.0));
+        }
+
+        let (s_sql, s_vals) = queries::insert_session(
+            &input.session.id,
+            &input.session.account_id,
+            &input.session.secret_hash,
+            input.session.last_verified_at,
+            input.session.created_at,
+        );
+        stmts.push((s_sql, s_vals.0));
+
+        self.executor.execute_batch(&stmts).await
+    }
+
+    /// Loads an account by lowercase canonical username.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    pub async fn find_account_by_canonical(
+        &self,
+        username_canonical: &str,
+    ) -> Result<Option<AccountRow>, StoreError> {
+        let (sql, vals) = queries::select_account_by_canonical(username_canonical);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        rows.first().map(decode_account_row).transpose()
+    }
+
+    /// Loads an account by primary key `id`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    pub async fn find_account_by_id(
+        &self,
+        account_id: &str,
+    ) -> Result<Option<AccountRow>, StoreError> {
+        let (sql, vals) = queries::select_account_by_id(account_id);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        rows.first().map(decode_account_row).transpose()
+    }
+
+    /// Inserts a new session row.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    pub async fn create_session(&self, session: &SessionRow) -> Result<(), StoreError> {
+        let (sql, vals) = queries::insert_session(
+            &session.id,
+            &session.account_id,
+            &session.secret_hash,
+            session.last_verified_at,
+            session.created_at,
+        );
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Loads a session row by its public id.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    pub async fn find_session(&self, session_id: &str) -> Result<Option<SessionRow>, StoreError> {
+        let (sql, vals) = queries::select_session_by_id(session_id);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        rows.first().map(decode_session_row).transpose()
+    }
+
+    /// Updates `sessions.last_verified_at` for an active session.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    pub async fn touch_session(&self, session_id: &str, now: i64) -> Result<(), StoreError> {
+        let (sql, vals) = queries::update_session_last_verified(session_id, now);
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Deletes a session row by id.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    pub async fn delete_session(&self, session_id: &str) -> Result<(), StoreError> {
+        let (sql, vals) = queries::delete_session(session_id);
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Reads all synced profile fields for an account.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    pub async fn get_profile_fields(
+        &self,
+        account_id: &str,
+    ) -> Result<BTreeMap<String, String>, StoreError> {
+        let (sql, vals) = queries::select_profile_fields(account_id);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        let mut fields = BTreeMap::new();
+        for row in &rows {
+            let name = row.get_text("field_name")?;
+            let value = row.get_text("field_value")?;
+            let _ = fields.insert(name, value);
+        }
+        Ok(fields)
+    }
+
+    /// Atomically applies profile field removals, upserts, and the bumped `profile_revision`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    pub async fn apply_profile_patch(
+        &self,
+        account_id: &str,
+        set: &BTreeMap<String, String>,
+        remove: &[String],
+        new_revision: i64,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let mut stmts =
+            Vec::with_capacity(set.len().saturating_add(remove.len()).saturating_add(1));
+        for name in remove {
+            let (sql, vals) = queries::delete_profile_field(account_id, name);
+            stmts.push((sql, vals.0));
+        }
+        for (name, value) in set {
+            let (sql, vals) = queries::upsert_profile_field(account_id, name, value, now);
+            stmts.push((sql, vals.0));
+        }
+        let (rev_sql, rev_vals) = queries::update_account_revision(account_id, new_revision);
+        stmts.push((rev_sql, rev_vals.0));
+
+        self.executor.execute_batch(&stmts).await
+    }
+
+    /// Reads the login throttle row for a canonical username.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database or row decoding failures.
+    pub async fn get_login_throttle(
+        &self,
+        username_canonical: &str,
+    ) -> Result<Option<ThrottleRow>, StoreError> {
+        let (sql, vals) = queries::select_login_throttle(username_canonical);
+        let rows = self.executor.query_all(&sql, &vals.0).await?;
+        rows.first().map(decode_throttle_row).transpose()
+    }
+
+    /// Upserts a login throttle row for a canonical username.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    pub async fn set_login_throttle(&self, row: &ThrottleRow) -> Result<(), StoreError> {
+        let (sql, vals) = queries::upsert_login_throttle(
+            &row.username_canonical,
+            row.failed_attempts,
+            row.locked_until,
+            row.updated_at,
+        );
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+
+    /// Clears the login throttle row after a successful login.
+    ///
+    /// # Errors
+    /// Returns [`StoreError`] on database failure.
+    pub async fn clear_login_throttle(&self, username_canonical: &str) -> Result<(), StoreError> {
+        let (sql, vals) = queries::delete_login_throttle(username_canonical);
+        let _ = self.executor.execute(&sql, &vals.0).await?;
+        Ok(())
+    }
+}
+
+/// Decodes a [`SqlRow`] into an [`AccountRow`].
+fn decode_account_row(row: &SqlRow) -> Result<AccountRow, StoreError> {
+    let salt_vec = row.get_blob("password_salt")?;
+    let password_salt: [u8; USER_SALT_LEN] = salt_vec
+        .try_into()
+        .map_err(|_| StoreError::InvalidRow("password_salt must be 16 bytes".to_owned()))?;
+    let hash_vec = row.get_blob("password_hash")?;
+    let password_hash: [u8; PASSWORD_HASH_LEN] = hash_vec
+        .try_into()
+        .map_err(|_| StoreError::InvalidRow("password_hash must be 32 bytes".to_owned()))?;
+    Ok(AccountRow {
+        id: row.get_text("id")?,
+        username_canonical: row.get_text("username_canonical")?,
+        username_display: row.get_text("username_display")?,
+        password_salt,
+        password_hash,
+        kdf_version: row.get_i64("kdf_version")?,
+        profile_revision: row.get_i64("profile_revision")?,
+        created_at: row.get_i64("created_at")?,
+    })
+}
+
+/// Decodes a [`SqlRow`] into a [`SessionRow`].
+fn decode_session_row(row: &SqlRow) -> Result<SessionRow, StoreError> {
+    let hash_vec = row.get_blob("secret_hash")?;
+    let secret_hash: [u8; 32] = hash_vec
+        .try_into()
+        .map_err(|_| StoreError::InvalidRow("secret_hash must be 32 bytes".to_owned()))?;
+    Ok(SessionRow {
+        id: row.get_text("id")?,
+        account_id: row.get_text("account_id")?,
+        secret_hash,
+        last_verified_at: row.get_i64("last_verified_at")?,
+        created_at: row.get_i64("created_at")?,
+    })
+}
+
+/// Decodes a [`SqlRow`] into a [`ThrottleRow`].
+fn decode_throttle_row(row: &SqlRow) -> Result<ThrottleRow, StoreError> {
+    Ok(ThrottleRow {
+        username_canonical: row.get_text("username_canonical")?,
+        failed_attempts: row.get_i64("failed_attempts")?,
+        locked_until: row.get_i64("locked_until")?,
+        updated_at: row.get_i64("updated_at")?,
+    })
+}

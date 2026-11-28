@@ -90,3 +90,8 @@ export const RejectedPortuguese = meta.story({
 
 /** The rename is in flight: the field and both actions hold until the directory answers. */
 export const Saving = meta.story({ args: { busy: true, value: 'Joana' } });
+
+/** A guest who can log in: the strip's free segment holds the account button. */
+export const WithAccount = meta.story({
+  args: { account: { label: 'Log in', onClick: fn() } }
+});

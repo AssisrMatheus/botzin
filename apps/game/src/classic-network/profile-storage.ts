@@ -1,5 +1,5 @@
 // spec: docs/specs/ui/classic-menu.md#local-player-profiles
-import { playerStorageKey } from './player-profile.ts';
+import { notifyPlayerKeyWrite, playerStorageKey } from './player-profile.ts';
 
 /** Migrates existing device-wide preferences into a player's namespace on the first read. */
 export function readPlayerValue(
@@ -28,6 +28,7 @@ export function writePlayerValue(
     const key = playerStorageKey(field) ?? legacyKey;
     if (!key) return false;
     localStorage.setItem(key, value);
+    notifyPlayerKeyWrite(key);
     return true;
   } catch {
     return false;

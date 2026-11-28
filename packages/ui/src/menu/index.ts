@@ -7,6 +7,13 @@ export {
   type CreditsListProps,
   type CreditsScroll
 } from './CreditsList.tsx';
+export { GuestIcon, type GuestIconProps } from './GuestIcon.tsx';
+export {
+  LoginScreen,
+  type LoginField,
+  type LoginLabels,
+  type LoginScreenProps
+} from './LoginScreen.tsx';
 export { menuPart } from './menu.recipe.ts';
 export {
   MenuLayer,

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "build": {
+    "command": "bun scripts/build.ts"
+  },
+  "compatibility_date": "2026-11-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "botzin-accounts",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "main": "build/worker/shim.mjs",
+  "name": "botzin-accounts"
+  // Optional per-IP rate limiting binding (requires wrangler >= 4.36.0):
+  // "ratelimits": [
+  //   {
+  //     "name": "LOGIN_LIMITER",
+  //     "namespace_id": "1001",
+  //     "simple": { "limit": 20, "period": 60 }
+  //   }
+  // ]
+}

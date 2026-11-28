@@ -1,6 +1,11 @@
 import { applyToAll } from '@botzin/graphics-presets/resolve-settings';
 import { isLevel } from '@botzin/graphics-presets/settings';
 
+import {
+  readPlayerValue,
+  writePlayerValue
+} from '../classic-network/profile-storage.ts';
+
 /** Presentation preferences stored in this browser profile. Volumes are percentages. */
 export type PlayerSettings = Readonly<{
   graphicsQuality: 'high' | 'low' | 'medium' | 'ultra';
@@ -66,7 +71,9 @@ export const readSavedPlayerSettings = () => {
   if (sessionSettings !== undefined) return sessionSettings;
 
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    // spec: docs/specs/networking/accounts.md#profile
+    // A profile field (`settings`), so an account carries it; the device-wide key seeds it once.
+    const saved = readPlayerValue('settings', STORAGE_KEY);
     if (saved === null) return undefined;
     const value: unknown = JSON.parse(saved);
     return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -85,12 +92,9 @@ export const readPlayerSettings = () =>
 /** Stores the current preferences, retaining them in this page if storage is unavailable. */
 export const writePlayerSettings = (value: PlayerSettings) => {
   const settings = parseSettings(value);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  if (writePlayerValue('settings', JSON.stringify(settings), STORAGE_KEY))
     sessionSettings = undefined;
-  } catch {
-    sessionSettings = settings;
-  }
+  else sessionSettings = settings;
 };
 
 /** Turns the selected level and switches into one renderer settings transaction. */

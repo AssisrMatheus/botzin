@@ -23,6 +23,27 @@ const unsaved = new WeakMap<StorageTab, Map<string, string>>();
 const profiles = new WeakMap<StorageTab, string>();
 let acquiring: Promise<string> | undefined;
 const owners = new WeakMap<StorageTab, string>();
+/** Listeners told about every durable profile write (the account sync, T-507). */
+const writeListeners = new Set<(key: string) => void>();
+
+// spec: docs/specs/networking/accounts.md#profile
+/**
+ * Calls `listener` with the full storage key after every `localStorage` write made through this module or
+ * `profile-storage.ts`, so the optional account can follow every profile field, present and future.
+ * @param listener receives `botzin.player.v1.<id>.<field>` and other durable keys
+ * @returns the unsubscribe function
+ */
+export function onPlayerKeyWrite(listener: (key: string) => void) {
+  writeListeners.add(listener);
+  return () => {
+    writeListeners.delete(listener);
+  };
+}
+
+/** Tells the listeners about one durable write. */
+export function notifyPlayerKeyWrite(key: string) {
+  for (const listener of writeListeners) listener(key);
+}
 
 /** Acquires the single exclusive session profile before any game, settings or menu consumers access storage. */
 export function acquirePlayerProfile(onMoved: () => void): Promise<string> {
@@ -249,6 +270,7 @@ export function writePlayerKey(
     }
     fallback.set(area + ':' + key, value);
   }
+  if (area === 'localStorage') notifyPlayerKeyWrite(key);
 }
 
 /** Atomically claims a browser-wide slot until the owning document releases it or closes. */

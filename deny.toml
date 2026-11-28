@@ -6,7 +6,10 @@ all-features = true
 [advisories]
 # Every RustSec advisory (vulnerability, unmaintained, unsound, yanked) fails the check unless listed here with a
 # reason.
-ignore = []
+ignore = [
+  # chrono is unmaintained; `worker` 0.9.0 (apps/accounts, T-509) depends on it unconditionally and no release drops it yet.
+  { id = "RUSTSEC-2026-0543", reason = "chrono comes only through worker 0.9.0 in apps/accounts" },
+]
 unmaintained = "all"
 yanked = "deny"
 

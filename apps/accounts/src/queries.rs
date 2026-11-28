@@ -1,0 +1,393 @@
+//! Typed SQL queries built once with `sea-query` (`INV-DATA-002`, `ADR 0060`, `T-509`).
+//!
+//! Every SQL statement executed by both the native `rusqlite` adapter and the Cloudflare D1 adapter
+//! is constructed here using [`SqliteQueryBuilder`].
+//! spec: docs/specs/networking/accounts.md
+
+use sea_query::{Expr, ExprTrait as _, Iden, OnConflict, Query, SqliteQueryBuilder, Values};
+
+/// A built parameterized SQL statement (`?` placeholders in order).
+pub type BuiltQuery = (String, Values);
+
+/// Table and column identifiers for `accounts`.
+#[derive(Debug, Clone, Copy)]
+pub enum Accounts {
+    /// Table name `accounts`.
+    Table,
+    /// Primary key `id`.
+    Id,
+    /// Lowercase unique `username_canonical`.
+    UsernameCanonical,
+    /// Display `username_display`.
+    UsernameDisplay,
+    /// Random 16-byte `password_salt`.
+    PasswordSalt,
+    /// 32-byte `HMAC-SHA256` `password_hash`.
+    PasswordHash,
+    /// Integer `kdf_version`.
+    KdfVersion,
+    /// Monotonic `profile_revision`.
+    ProfileRevision,
+    /// Unix seconds `created_at`.
+    CreatedAt,
+}
+
+impl Iden for Accounts {
+    fn unquoted(&self) -> &'static str {
+        match self {
+            Self::Table => "accounts",
+            Self::Id => "id",
+            Self::UsernameCanonical => "username_canonical",
+            Self::UsernameDisplay => "username_display",
+            Self::PasswordSalt => "password_salt",
+            Self::PasswordHash => "password_hash",
+            Self::KdfVersion => "kdf_version",
+            Self::ProfileRevision => "profile_revision",
+            Self::CreatedAt => "created_at",
+        }
+    }
+}
+
+/// Table and column identifiers for `sessions`.
+#[derive(Debug, Clone, Copy)]
+pub enum Sessions {
+    /// Table name `sessions`.
+    Table,
+    /// Primary key `id`.
+    Id,
+    /// Foreign key `account_id`.
+    AccountId,
+    /// 32-byte `SHA-256(secret)` `secret_hash`.
+    SecretHash,
+    /// Unix seconds `last_verified_at`.
+    LastVerifiedAt,
+    /// Unix seconds `created_at`.
+    CreatedAt,
+}
+
+impl Iden for Sessions {
+    fn unquoted(&self) -> &'static str {
+        match self {
+            Self::Table => "sessions",
+            Self::Id => "id",
+            Self::AccountId => "account_id",
+            Self::SecretHash => "secret_hash",
+            Self::LastVerifiedAt => "last_verified_at",
+            Self::CreatedAt => "created_at",
+        }
+    }
+}
+
+/// Table and column identifiers for `profile_fields`.
+#[derive(Debug, Clone, Copy)]
+pub enum ProfileFields {
+    /// Table name `profile_fields`.
+    Table,
+    /// Foreign key `account_id`.
+    AccountId,
+    /// Field key `field_name`.
+    FieldName,
+    /// Field value `field_value`.
+    FieldValue,
+    /// Unix seconds `updated_at`.
+    UpdatedAt,
+}
+
+impl Iden for ProfileFields {
+    fn unquoted(&self) -> &'static str {
+        match self {
+            Self::Table => "profile_fields",
+            Self::AccountId => "account_id",
+            Self::FieldName => "field_name",
+            Self::FieldValue => "field_value",
+            Self::UpdatedAt => "updated_at",
+        }
+    }
+}
+
+/// Table and column identifiers for `login_throttles`.
+#[derive(Debug, Clone, Copy)]
+pub enum LoginThrottles {
+    /// Table name `login_throttles`.
+    Table,
+    /// Primary key `username_canonical`.
+    UsernameCanonical,
+    /// Consecutive failure count `failed_attempts`.
+    FailedAttempts,
+    /// Unix seconds lock deadline `locked_until`.
+    LockedUntil,
+    /// Unix seconds `updated_at`.
+    UpdatedAt,
+}
+
+impl Iden for LoginThrottles {
+    fn unquoted(&self) -> &'static str {
+        match self {
+            Self::Table => "login_throttles",
+            Self::UsernameCanonical => "username_canonical",
+            Self::FailedAttempts => "failed_attempts",
+            Self::LockedUntil => "locked_until",
+            Self::UpdatedAt => "updated_at",
+        }
+    }
+}
+
+/// Builds `INSERT INTO accounts (...) VALUES (...)`.
+#[must_use]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "maps 1-to-1 to the 8 columns of the accounts table"
+)]
+pub fn insert_account(
+    id: &str,
+    username_canonical: &str,
+    username_display: &str,
+    password_salt: &[u8],
+    password_hash: &[u8],
+    kdf_version: i64,
+    profile_revision: i64,
+    created_at: i64,
+) -> BuiltQuery {
+    Query::insert()
+        .into_table(Accounts::Table)
+        .columns([
+            Accounts::Id,
+            Accounts::UsernameCanonical,
+            Accounts::UsernameDisplay,
+            Accounts::PasswordSalt,
+            Accounts::PasswordHash,
+            Accounts::KdfVersion,
+            Accounts::ProfileRevision,
+            Accounts::CreatedAt,
+        ])
+        .values_panic([
+            id.into(),
+            username_canonical.into(),
+            username_display.into(),
+            password_salt.to_vec().into(),
+            password_hash.to_vec().into(),
+            kdf_version.into(),
+            profile_revision.into(),
+            created_at.into(),
+        ])
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT ... FROM accounts WHERE username_canonical = ?`.
+#[must_use]
+pub fn select_account_by_canonical(username_canonical: &str) -> BuiltQuery {
+    Query::select()
+        .columns([
+            Accounts::Id,
+            Accounts::UsernameCanonical,
+            Accounts::UsernameDisplay,
+            Accounts::PasswordSalt,
+            Accounts::PasswordHash,
+            Accounts::KdfVersion,
+            Accounts::ProfileRevision,
+            Accounts::CreatedAt,
+        ])
+        .from(Accounts::Table)
+        .and_where(Expr::col(Accounts::UsernameCanonical).eq(username_canonical))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT ... FROM accounts WHERE id = ?`.
+#[must_use]
+pub fn select_account_by_id(account_id: &str) -> BuiltQuery {
+    Query::select()
+        .columns([
+            Accounts::Id,
+            Accounts::UsernameCanonical,
+            Accounts::UsernameDisplay,
+            Accounts::PasswordSalt,
+            Accounts::PasswordHash,
+            Accounts::KdfVersion,
+            Accounts::ProfileRevision,
+            Accounts::CreatedAt,
+        ])
+        .from(Accounts::Table)
+        .and_where(Expr::col(Accounts::Id).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `UPDATE accounts SET profile_revision = ? WHERE id = ?`.
+#[must_use]
+pub fn update_account_revision(account_id: &str, revision: i64) -> BuiltQuery {
+    Query::update()
+        .table(Accounts::Table)
+        .value(Accounts::ProfileRevision, revision)
+        .and_where(Expr::col(Accounts::Id).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `INSERT INTO sessions (...) VALUES (...)`.
+#[must_use]
+pub fn insert_session(
+    id: &str,
+    account_id: &str,
+    secret_hash: &[u8],
+    last_verified_at: i64,
+    created_at: i64,
+) -> BuiltQuery {
+    Query::insert()
+        .into_table(Sessions::Table)
+        .columns([
+            Sessions::Id,
+            Sessions::AccountId,
+            Sessions::SecretHash,
+            Sessions::LastVerifiedAt,
+            Sessions::CreatedAt,
+        ])
+        .values_panic([
+            id.into(),
+            account_id.into(),
+            secret_hash.to_vec().into(),
+            last_verified_at.into(),
+            created_at.into(),
+        ])
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT ... FROM sessions WHERE id = ?`.
+#[must_use]
+pub fn select_session_by_id(session_id: &str) -> BuiltQuery {
+    Query::select()
+        .columns([
+            Sessions::Id,
+            Sessions::AccountId,
+            Sessions::SecretHash,
+            Sessions::LastVerifiedAt,
+            Sessions::CreatedAt,
+        ])
+        .from(Sessions::Table)
+        .and_where(Expr::col(Sessions::Id).eq(session_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `UPDATE sessions SET last_verified_at = ? WHERE id = ?`.
+#[must_use]
+pub fn update_session_last_verified(session_id: &str, last_verified_at: i64) -> BuiltQuery {
+    Query::update()
+        .table(Sessions::Table)
+        .value(Sessions::LastVerifiedAt, last_verified_at)
+        .and_where(Expr::col(Sessions::Id).eq(session_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `DELETE FROM sessions WHERE id = ?`.
+#[must_use]
+pub fn delete_session(session_id: &str) -> BuiltQuery {
+    Query::delete()
+        .from_table(Sessions::Table)
+        .and_where(Expr::col(Sessions::Id).eq(session_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT field_name, field_value FROM profile_fields WHERE account_id = ?`.
+#[must_use]
+pub fn select_profile_fields(account_id: &str) -> BuiltQuery {
+    Query::select()
+        .columns([ProfileFields::FieldName, ProfileFields::FieldValue])
+        .from(ProfileFields::Table)
+        .and_where(Expr::col(ProfileFields::AccountId).eq(account_id))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `INSERT INTO profile_fields (...) VALUES (...) ON CONFLICT DO UPDATE`.
+#[must_use]
+pub fn upsert_profile_field(
+    account_id: &str,
+    field_name: &str,
+    field_value: &str,
+    updated_at: i64,
+) -> BuiltQuery {
+    Query::insert()
+        .into_table(ProfileFields::Table)
+        .columns([
+            ProfileFields::AccountId,
+            ProfileFields::FieldName,
+            ProfileFields::FieldValue,
+            ProfileFields::UpdatedAt,
+        ])
+        .values_panic([
+            account_id.into(),
+            field_name.into(),
+            field_value.into(),
+            updated_at.into(),
+        ])
+        .on_conflict(
+            OnConflict::columns([ProfileFields::AccountId, ProfileFields::FieldName])
+                .update_columns([ProfileFields::FieldValue, ProfileFields::UpdatedAt])
+                .to_owned(),
+        )
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `DELETE FROM profile_fields WHERE account_id = ? AND field_name = ?`.
+#[must_use]
+pub fn delete_profile_field(account_id: &str, field_name: &str) -> BuiltQuery {
+    Query::delete()
+        .from_table(ProfileFields::Table)
+        .and_where(Expr::col(ProfileFields::AccountId).eq(account_id))
+        .and_where(Expr::col(ProfileFields::FieldName).eq(field_name))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `SELECT ... FROM login_throttles WHERE username_canonical = ?`.
+#[must_use]
+pub fn select_login_throttle(username_canonical: &str) -> BuiltQuery {
+    Query::select()
+        .columns([
+            LoginThrottles::UsernameCanonical,
+            LoginThrottles::FailedAttempts,
+            LoginThrottles::LockedUntil,
+            LoginThrottles::UpdatedAt,
+        ])
+        .from(LoginThrottles::Table)
+        .and_where(Expr::col(LoginThrottles::UsernameCanonical).eq(username_canonical))
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `INSERT INTO login_throttles (...) VALUES (...) ON CONFLICT DO UPDATE`.
+#[must_use]
+pub fn upsert_login_throttle(
+    username_canonical: &str,
+    failed_attempts: i64,
+    locked_until: i64,
+    updated_at: i64,
+) -> BuiltQuery {
+    Query::insert()
+        .into_table(LoginThrottles::Table)
+        .columns([
+            LoginThrottles::UsernameCanonical,
+            LoginThrottles::FailedAttempts,
+            LoginThrottles::LockedUntil,
+            LoginThrottles::UpdatedAt,
+        ])
+        .values_panic([
+            username_canonical.into(),
+            failed_attempts.into(),
+            locked_until.into(),
+            updated_at.into(),
+        ])
+        .on_conflict(
+            OnConflict::column(LoginThrottles::UsernameCanonical)
+                .update_columns([
+                    LoginThrottles::FailedAttempts,
+                    LoginThrottles::LockedUntil,
+                    LoginThrottles::UpdatedAt,
+                ])
+                .to_owned(),
+        )
+        .build(SqliteQueryBuilder)
+}
+
+/// Builds `DELETE FROM login_throttles WHERE username_canonical = ?`.
+#[must_use]
+pub fn delete_login_throttle(username_canonical: &str) -> BuiltQuery {
+    Query::delete()
+        .from_table(LoginThrottles::Table)
+        .and_where(Expr::col(LoginThrottles::UsernameCanonical).eq(username_canonical))
+        .build(SqliteQueryBuilder)
+}

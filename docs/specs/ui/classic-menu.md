@@ -118,8 +118,24 @@ A 500 ms finger press on a control with a `title` shows that title in a tooltip 
 press does not activate the control. Every touch rule sits under `html[data-touch-only]`, and the menu loads its
 touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 
+## Login screen
+
+`LoginScreen` (`packages/ui/src/menu/LoginScreen.tsx`) is the original `loginGui.gui` as a pure 800 × 600 form over `bg_login.png`. Coordinates are measured from the Portuguese art (listed in the file's header comment). Display-coloured boxes hide the baked LOGIN, SENHA and LEMBRAR SENHA labels, and the localized labels use the dotted heading face. Row 3 is the remember-me checkbox in login mode and the confirm-password field in register mode. The strip reads NEW ACCOUNT, LOGIN, GUEST in login mode and BACK, CREATE, GUEST in register mode. Enter submits LOGIN or CREATE while the form is valid and idle. The big display shows `status` centred in white bold (the original's `LoginGUIStatus` text, such as "OFFLINE"). No instruction text is drawn. `GuestIcon` is the dot-matrix guest glyph on the Share icon's grid. `NicknameEditor` takes an optional `account` action that fills the strip's free segment.
+
+The container (`apps/game/src/shell/classic-menu/LoginContainer.tsx`) draws the Portuguese v1.16 art in both
+languages (owner, 2026-11-28). It shows OFFLINE when the account service does not answer `GET health`, and LOGIN and
+CREATE then stay disabled; GUEST always works. While a request runs the display reads the original's
+`Conectando...` status in the page's language. A failed attempt shows its reason in the display. The top bar marks a
+guest with `GuestIcon` beside the nickname. The nickname editor offers LOG IN to a guest outside a room and LOG OUT to
+a logged-in player ([accounts](../networking/accounts.md)).
+
 ## Covers
 
+- `packages/ui/src/menu/LoginScreen.tsx` draws the login and register form; `LoginScreen.test.tsx` checks it.
+- `packages/ui/src/menu/GuestIcon.tsx` draws the guest glyph; `GuestIcon.test.tsx` checks it.
+- `apps/game/src/shell/classic-menu/LoginContainer.tsx` holds the login screen's state and the OFFLINE status.
+- `apps/game/src/shell/classic-menu/login-screen.dom.test.tsx` checks the first screen, OFFLINE, guest play and a
+  refused login.
 - `apps/game/src/shell/touch/menu-fit.ts` chooses the menu frame's fit on touch-only small screens.
 - `apps/game/src/shell/touch/menu-touch.ts` gives the menu native touch.
 - `apps/game/src/shell/touch/keyboard.ts` keeps a focused field above the on-screen keyboard.

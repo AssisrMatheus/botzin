@@ -9,7 +9,7 @@ import {
   test
 } from 'bun:test';
 
-import { ClassicDirectory } from './worker.ts';
+import worker, { ClassicDirectory } from './worker.ts';
 
 /** The fixed start of the fixture clock. */
 const T0 = new Date('2026-11-24T12:00:00Z').getTime();
@@ -442,5 +442,41 @@ test('sealed early departures stay in independent storage values until all seats
   expect(await shard.call({ ...players[1], id, op: 'poll' })).toMatchObject({
     status: 200,
     value: { host: true, launch: null, slot: 0 }
+  });
+});
+
+// spec: docs/specs/networking/accounts.md#routes
+describe('account routes', () => {
+  const namespace = {
+    get: () => ({
+      fetch: () => Promise.resolve(new Response('directory'))
+    }),
+    idFromName: (name: string) => name
+  };
+  test('forward to the account worker when it is bound', async () => {
+    const seen: string[] = [];
+    const response = await worker.fetch(
+      new Request('https://botzin.test/api/account/health'),
+      {
+        ACCOUNTS: {
+          fetch: (request) => {
+            seen.push(new URL(request.url).pathname);
+            return Promise.resolve(Response.json({ ok: true }));
+          }
+        },
+        DIRECTORY: namespace,
+        RELAY: namespace,
+        SIGNALING: namespace
+      }
+    );
+    expect(await response.json()).toEqual({ ok: true });
+    expect(seen).toEqual(['/api/account/health']);
+  });
+  test('answer 404 without the account worker, so the page plays as a guest', async () => {
+    const response = await worker.fetch(
+      new Request('https://botzin.test/api/account/session'),
+      { DIRECTORY: namespace, RELAY: namespace, SIGNALING: namespace }
+    );
+    expect(response.status).toBe(404);
   });
 });

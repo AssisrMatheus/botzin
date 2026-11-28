@@ -76,3 +76,15 @@ test('holds every control while the rename is in flight', async () => {
   await user.keyboard('{Escape}');
   expect(onCancel).not.toHaveBeenCalled();
 });
+
+test('offers an optional account action in the strip', async () => {
+  const onClick = mock(() => undefined);
+  const user = setupUser();
+  const view = render(() => (
+    <NicknameEditor {...sample} open account={{ label: 'Log in', onClick }} />
+  ));
+  await user.click(view.getByRole('button', { name: 'Log in' }));
+  expect(onClick).toHaveBeenCalledTimes(1);
+  const plain = render(() => <NicknameEditor {...sample} open />);
+  expect(plain.queryByRole('button', { name: 'Log in' })).toBeNull();
+});

@@ -30,6 +30,10 @@ export const menuPart = cva({
         'classic-credits-row box-border block h-16 max-w-600 cursor-default overflow-hidden px-4 leading-[16px] whitespace-pre hover:text-game-fg-list-hover data-selected:bg-game-bg-list-selected data-selected:text-game-fg-list-hover',
       dialog: 'classic-dialog absolute inset-0 bg-game-bg-scrim/35',
       list: 'classic-list pointer-events-auto block size-full overflow-auto font-game-body text-[12px] leading-none',
+      login:
+        'classic-login pointer-events-auto relative block h-600 w-800 overflow-hidden bg-cover font-game-heading text-[12px] leading-none font-bold text-game-fg-label uppercase',
+      loginStatus:
+        'classic-login-status absolute top-151 left-404 box-border grid h-225 w-275 place-items-center px-12 text-center font-[Arial,Helvetica,sans-serif] text-[25px] leading-[1.1] font-bold text-white normal-case',
       menuFrame:
         'classic-menu-frame absolute h-600 w-800 origin-top-left overflow-hidden has-[.classic-lobby-mode]:[&_[data-menu-value=GameLobbyServerName]]:w-228',
       menuStage:

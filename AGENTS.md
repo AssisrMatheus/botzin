@@ -62,6 +62,7 @@ done.
 | --- | --- | --- |
 | 4321 (TCP) | Astro dev server (`@botzin/game`, `astro dev`) | localhost |
 | 8787 (TCP) | Room relay (`@botzin/relay`, `botzin-relay --port`) | 127.0.0.1 |
+| 8789 (TCP) | Account worker (`@botzin/accounts`, `wrangler dev`; the game's dev server proxies `/api/account/` to it) | 127.0.0.1 |
 | 6006 (TCP) | Storybook dev server (`@botzin/storybook`, `storybook dev`, MCP at `/mcp`) | 127.0.0.1 |
 
 The browser needs a secure context for WebGPU, and the relay client accepts `ws://` only to loopback

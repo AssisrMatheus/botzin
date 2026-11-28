@@ -7,14 +7,19 @@ import { Button } from '@botzin/ui/button';
 import { Checkbox, type CheckboxTone } from '@botzin/ui/checkbox';
 import { Gauge, GaugeFill, GaugeTrack } from '@botzin/ui/gauge';
 import { LockToggle } from '@botzin/ui/lock-toggle';
-import { ChannelButton, MenuLayer, menuPart } from '@botzin/ui/menu';
+import {
+  ChannelButton,
+  GuestIcon,
+  MenuLayer,
+  menuPart
+} from '@botzin/ui/menu';
 import { FitLabel } from '@botzin/ui/text';
 import {
   TextField,
   type TextFieldProfile,
   type TextFieldSurface
 } from '@botzin/ui/text-field';
-import { createMemo } from 'solid-js';
+import { createMemo, Show } from 'solid-js';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { menuAction } from './commands.ts';
@@ -34,6 +39,8 @@ export type MenuBindings = {
   readonly change: (name: string, value: string) => void;
   readonly checked: (control: MenuControl) => boolean;
   readonly content: (control: MenuControl) => JSX.Element;
+  /** Whether the player is a guest (no account session): the top bar marks the nickname (T-507). */
+  readonly guest?: () => boolean;
   /** Sets a meter that has a stored percentage (the volume bars) from a pointer position. */
   readonly setMeter?: (control: MenuControl, percent: number) => void;
   readonly shown: (
@@ -340,6 +347,12 @@ export function MenuControls(props: {
           <span class="h-full min-w-0 flex-1" data-menu-value={c.name}>
             <FitLabel align="left" text={props.bindings.text(c)} />
           </span>
+          <Show when={props.bindings.guest?.()}>
+            <GuestIcon
+              class="size-12 shrink-0"
+              label={m.account_guest_badge()}
+            />
+          </Show>
           <span aria-hidden="true" class="shrink-0 text-[9px]">
             ✎
           </span>

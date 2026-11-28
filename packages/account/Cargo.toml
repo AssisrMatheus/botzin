@@ -1,0 +1,28 @@
+[package]
+name = "botzin-account"
+version = "2026.11.28-19.42.33"
+description = "Shared optional-account rules, client Argon2id key derivation, and wire types in Rust/WASM."
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+# cdylib is the .wasm the TypeScript shell loads; rlib lets native `cargo test` and apps/accounts link the crate.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+argon2 = { version = "0.5.3", default-features = false, features = ["alloc"] }
+base64 = "0.22.1"
+serde = { version = "1.0.229", features = ["derive"] }
+sha2 = "0.10.9"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+serde_json = "1.0.154"
+
+# Runs the unit tests inside WebAssembly; native `cargo test` does not need it.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+
+[lints]
+workspace = true
