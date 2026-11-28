@@ -18,6 +18,8 @@ The workflow hydrates private inputs through Git LFS, builds the WASM modules fr
 tar --zstd -cf originals/release/browser-inputs.tar.zst work/converted work/sim/dev apps/game/public/assets
 ```
 
+Refresh it whenever the content fixture changes and `work/sim/dev` is re-derived. `stage-release` refuses a derived pack whose manifest names another content source than the committed fixture, and `apps/game/src/engine/versions/release-content.test.ts` checks the archive the same way wherever LFS is hydrated.
+
 The archive is a build input. The static host receives the files selected by staging. The room directory and relay use the client's HTTPS origin, including when the site uses its workers.dev address.
 
 ## Hosted checks

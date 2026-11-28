@@ -232,6 +232,11 @@ validation. A successful run prints the selected triple and `PASS stage-release 
   the base), `originals/` (sounds and effect textures the dev routes fall back to) and the built
   `packages/{sim,terrain,movie}/dist/*.wasm`. A CI job restores the `work/` folders and `public/assets/` from one
   SHA-pinned private archive, checks out `originals/` through Git LFS and builds the WASM packages before staging.
+- **Current content.** Before anything is built, staging hashes `packages/game-schema/fixtures/content.mvp.json` and
+  fails with `FAIL stage-release: work/sim/dev predates the committed content` when any derived map's manifest records
+  another source (`content.sourceSha256`, `engine/versions/release-content.ts`). The inputs archive is refreshed by
+  hand, so a stale pack once shipped a release whose drones neither showed nor healed while the dev server looked
+  right; `release-content.test.ts` checks the committed archive the same way wherever LFS is hydrated.
 - **Assets.** `assets/<v>/` holds the base version's bundles copied in (sizes and hashes checked, no reference to an
   older folder), `lobby/world` (`asset-pack bundle-lobby`) and the
   [game files bundle](../game/engine/asset-bundles.md#game-files-bundle). With a previous site, staging compares the
@@ -347,7 +352,8 @@ released room, and a released page never loads a `dev` sim.
 - `apps/game/src/engine/versions/` the client side: the dated version form, its parsing and comparison and the sim's client list (`dated-version.ts`), the release files
   (`release-files.ts`), the fit of a sim and a client (`compatibility.ts`), the ABI this build reads and writes
   (`abi.ts`), the versions compiled into the build (`build-versions.ts`), the active-match record (`active-match.ts`),
-  the boot decision (`boot.ts`) and sim-file integrity (`integrity.ts`)
+  the boot decision (`boot.ts`), sim-file integrity (`integrity.ts`) and the check that staging runs on the
+  derived content (`release-content.ts`)
 - `apps/game/src/engine/engine.ts` the boot check before the first scene
 - `apps/game/src/pages/client.json.ts` the build's `client.json`
 - `tooling/asset-pack/src/push.rs` the push of a released assets version into the apps' `public/assets/` (T-427)

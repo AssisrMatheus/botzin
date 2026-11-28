@@ -337,6 +337,11 @@ frame delta and turns toward the horizontal displacement. Within that distance i
 toward the bot's heading (`bin:0x4b0bd9–0x4b0dc8`). So a drone deploys from its bot to its mount over about a
 second instead of appearing at the mount.
 
+A released match reads its content pack from the sim release, which staging builds from `work/sim/dev` as the browser
+inputs archive holds it. The 2026-11-24 archive predated the drone import: `droneMounts` absent and a repair drone's
+amount 0, so published matches drew no drone and healed nothing while the dev server (fresh `work/`) did. The archive
+was refreshed on 2026-11-28, and `stage-release` now fails on any pack derived from older content than the committed fixture (`engine/versions/release-content.ts`).
+
 Drone fade and visibility (analysed from `work/unpacked/botzin.patch.exe`, disassembly in `work/drone-fade/dis.txt`):
 
 - The drones are drawn inside the Player's own render function (`bin:0x4a77b0`, reached through the vtable thunk `0x40a961`;

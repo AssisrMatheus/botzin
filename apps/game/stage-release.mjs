@@ -49,6 +49,7 @@ import {
   INPUT_LAYOUT,
   WRITABLE_INPUT_LAYOUTS
 } from './src/engine/versions/abi.ts';
+import { staleContentMaps } from './src/engine/versions/release-content.ts';
 
 const APP = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(APP, '../..');
@@ -420,6 +421,23 @@ const simMaps = existsSync(join(ROOT, 'work/sim/dev'))
   : [];
 if (simMaps.length === 0)
   fail('work/sim/dev holds no derived map (sim-derive)');
+// A pack derived from older content ships a release whose rules lag the build (2026-11-28: no drones); stop before it does.
+const staleMaps = staleContentMaps(
+  sha256(
+    readFileSync(join(ROOT, 'packages/game-schema/fixtures/content.mvp.json'))
+  ),
+  Object.fromEntries(
+    simMaps.map((map) => [
+      map,
+      readJson(join(ROOT, 'work/sim/dev', map, 'manifest.json'))
+    ])
+  )
+);
+if (staleMaps.length > 0)
+  fail(
+    `work/sim/dev predates the committed content (${staleMaps.join('; ')}): re-derive it (sim-derive) and refresh ` +
+      'originals/release/browser-inputs.tar.zst (docs/architecture/cloudflare.md)'
+  );
 const base = existsSync(baseAssets) ? newestVersion(baseAssets) : undefined;
 if (base === undefined)
   fail(`no released assets version under ${baseAssets} (asset-pack push)`);
