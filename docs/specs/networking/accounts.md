@@ -39,15 +39,15 @@ error.
 
 All bodies are JSON. Paths are under `/api/account/`.
 
-| Route | Body | Answer |
-| --- | --- | --- |
-| `GET health` | | 200 `{ "ok": true }` |
-| `GET session` | | 200 `{ "username" }` or 401 |
-| `POST register` | `{ "username", "key", "remember", "fields" }` | 201 `{ "username", "revision" }` and the cookie; 409 taken |
-| `POST login` | `{ "username", "key", "remember" }` | 200 `{ "username", "fields", "revision" }` and the cookie; 401; 429 `{ "retryAfter" }` |
-| `POST logout` | | 204, session deleted, cookie cleared |
-| `GET profile` | | 200 `{ "fields", "revision" }` or 401 |
-| `PATCH profile` | `{ "set": { field: value }, "remove": [field] }` | 200 `{ "revision" }` or 401 |
+| Route           | Body                                             | Answer                                                                                 |
+| --------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `GET health`    |                                                  | 200 `{ "ok": true }`                                                                   |
+| `GET session`   |                                                  | 200 `{ "username" }` or 401                                                            |
+| `POST register` | `{ "username", "key", "remember", "fields" }`    | 201 `{ "username", "revision" }` and the cookie; 409 taken                             |
+| `POST login`    | `{ "username", "key", "remember" }`              | 200 `{ "username", "fields", "revision" }` and the cookie; 401; 429 `{ "retryAfter" }` |
+| `POST logout`   |                                                  | 204, session deleted, cookie cleared                                                   |
+| `GET profile`   |                                                  | 200 `{ "fields", "revision" }` or 401                                                  |
+| `PATCH profile` | `{ "set": { field: value }, "remove": [field] }` | 200 `{ "revision" }` or 401                                                            |
 
 `fields` maps a profile field name to its stored string. Errors carry `{ "error": "<code>" }`.
 

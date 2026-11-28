@@ -3,7 +3,7 @@
 - **Goal:** G5
 - **Agent:** re-analyst
 - **Oracle:** `pnpm --filter @botzin/account test` passes (Rust unit tests + the wasm bridge test); `pnpm --filter
-  @botzin/account build` emits `packages/account/dist/botzin_account.wasm`
+@botzin/account build` emits `packages/account/dist/botzin_account.wasm`
 - **Attempts:** 1/3
 - **Depends on:** none (parent T-507)
 

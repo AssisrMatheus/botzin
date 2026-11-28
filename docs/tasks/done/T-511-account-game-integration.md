@@ -3,7 +3,7 @@
 - **Goal:** G5
 - **Agent:** re-architect (main loop)
 - **Oracle:** `bun test src/account` and the classic-menu DOM tests in `apps/game` pass; `cargo test -p
-  botzin-classic-menu` passes; on the real GPU the dev server opens `/br/` and `/en/` on the login screen with
+botzin-classic-menu` passes; on the real GPU the dev server opens `/br/` and `/en/` on the login screen with
   OFFLINE and no account service, GUEST reaches the main menu with the guest icon, the nickname editor's LOG IN
   reopens the login screen, and a reload in the same tab stays on the menu
 - **Attempts:** 0/3
@@ -39,7 +39,7 @@ Frames: `work/accounts/frames/` (main tree).
   21 passed (new `login_screen_opens_and_returns_as_guest`).
 - `apps/game/src/account/`: client (`account-api.ts`), core loader, session, boot sync and write following
   (`profile-sync.ts`); `player-profile.ts`/`profile-storage.ts` report every durable write. `bun test
-  src/account/profile-sync.test.ts` 7 passed; classic-menu DOM tests 70 passed (new `login-screen.dom.test.tsx`).
+src/account/profile-sync.test.ts` 7 passed; classic-menu DOM tests 70 passed (new `login-screen.dom.test.tsx`).
 - `apps/classic-directory`: optional `ACCOUNTS` forward; `worker.test.ts` 9 passed.
 - Real GPU (RTX 3070, agent-browser), dev server on 4331 with and without `wrangler dev` on 8789: `/br/` and `/en/`
   open on the login screen with OFFLINE when the service is down; GUEST reaches the menu with the guest icon; LOG IN

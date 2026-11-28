@@ -173,8 +173,7 @@ export function LoginScreen(props: LoginScreenProps) {
               aria-label={slot.label}
               class={menuPart({ part: 'button' })}
               disabled={
-                (props.busy ?? false) ||
-                ('submit' in slot && !props.valid)
+                (props.busy ?? false) || ('submit' in slot && !props.valid)
               }
               onClick={'submit' in slot ? undefined : slot.run}
               type={'submit' in slot ? 'submit' : 'button'}
@@ -245,4 +244,3 @@ function Row(props: {
     </>
   );
 }
-

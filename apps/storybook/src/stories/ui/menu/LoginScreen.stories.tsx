@@ -20,8 +20,7 @@ const portuguese = {
 
 const meta = preview.meta({
   args: {
-    artUrl:
-      '/menu-art/br/login/bg_login.png',
+    artUrl: '/menu-art/br/login/bg_login.png',
     labels: {
       back: 'Back',
       confirm: 'Confirm',
@@ -77,7 +76,10 @@ export const Portuguese = meta.story({ args: { labels: portuguese } });
 
 /** The new-account form: confirm field and BACK, CREATE, GUEST. */
 export const Register = meta.story({
-  args: { mode: 'register' as const, values: { confirm: '', password: '', username: '' } }
+  args: {
+    mode: 'register' as const,
+    values: { confirm: '', password: '', username: '' }
+  }
 });
 
 /** The new-account form in Portuguese. */

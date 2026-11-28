@@ -66,4 +66,6 @@ if (workerBuild === undefined) {
   workerBuild = findWorkerBuild() ?? 'worker-build';
 }
 
-runOrExit(workerBuild, [process.env.BOTZIN_WORKER_DEV === '1' ? '--dev' : '--release']);
+runOrExit(workerBuild, [
+  process.env.BOTZIN_WORKER_DEV === '1' ? '--dev' : '--release'
+]);

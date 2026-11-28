@@ -7,12 +7,7 @@ import { Button } from '@botzin/ui/button';
 import { Checkbox, type CheckboxTone } from '@botzin/ui/checkbox';
 import { Gauge, GaugeFill, GaugeTrack } from '@botzin/ui/gauge';
 import { LockToggle } from '@botzin/ui/lock-toggle';
-import {
-  ChannelButton,
-  GuestIcon,
-  MenuLayer,
-  menuPart
-} from '@botzin/ui/menu';
+import { ChannelButton, GuestIcon, MenuLayer, menuPart } from '@botzin/ui/menu';
 import { FitLabel } from '@botzin/ui/text';
 import {
   TextField,

@@ -987,7 +987,12 @@ mod tests {
         // The cookie is never rewritten (a remembered session keeps its Max-Age, a tab-only one stays tab-only);
         // the hourly activity refresh happens in storage only.
         let session = |c: &str| {
-            block_on(svc.handle(&make_req("GET", "/api/account/session", Some(c.to_owned()), &[])))
+            block_on(svc.handle(&make_req(
+                "GET",
+                "/api/account/session",
+                Some(c.to_owned()),
+                &[],
+            )))
         };
         for _ in 0..2 {
             clock.advance(1_800);

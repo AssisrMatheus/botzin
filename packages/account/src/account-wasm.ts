@@ -44,10 +44,7 @@ export type PasswordValidation =
 
 /** Failure reason for username validation or key derivation. */
 export type UsernameFailureReason =
-  | 'invalid-character'
-  | 'invalid-input'
-  | 'too-long'
-  | 'too-short';
+  'invalid-character' | 'invalid-input' | 'too-long' | 'too-short';
 
 /** Result of validating a username in WASM. */
 export type UsernameValidation =
@@ -276,7 +273,9 @@ export const loadAccountWasm = async (
     isSyncedField: (name) => {
       const length = stageString(name);
 
-      return length >= 0 && must('botzin_account_is_synced_field', length) === 1;
+      return (
+        length >= 0 && must('botzin_account_is_synced_field', length) === 1
+      );
     },
     ok: true as const,
     /** Returns `true` when `name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`. */
