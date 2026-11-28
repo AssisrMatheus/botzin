@@ -25,6 +25,10 @@ import { Mesh, Vector2 } from 'three/webgpu';
 export const detailFadeLevers = defineLevers(
   'detailFade',
   {
+    enabled: {
+      cite: 'Not in the original (which swaps levels at once): always on, with no player setting; off swaps levels at once as the original does',
+      flag: true
+    },
     seconds: {
       cite: 'Not in the original (which swaps levels at once): a timed fade of a quarter second hides the swap while keeping the double draw short',
       number: [0.25, 0.05, 1, 0.05]
@@ -213,8 +217,9 @@ export const maskDetailFade = (material: NodeMaterial) => {
   material.maskNode = detailFadeMask;
 };
 
-/** How long a level change fades, in seconds. */
-export const detailFadeSeconds = () => detailFadeParams.seconds;
+/** How long a level change fades, in seconds; 0 (the lever off) swaps levels at once, as the original does. */
+export const detailFadeSeconds = () =>
+  detailFadeParams.enabled ? detailFadeParams.seconds : 0;
 
 /** The clock the fades run on, in seconds. */
 export const fadeNow = () => performance.now() / 1000;

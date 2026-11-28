@@ -339,7 +339,8 @@ Set `graphics.geometryDetail` to `1` to compare with the original thresholds.
 ### Detail fade
 
 Detail fade hides the moment a static, a bot or a mounted weapon swaps detail levels. It is always on, in every preset
-Classic included, and has no setting. The original swaps a level the frame its projected size crosses a threshold
+Classic included, and has no player setting; debug builds can turn it off with the lever `detailFade.enabled`, which
+swaps levels at once again. The original swaps a level the frame its projected size crosses a threshold
 (`TSShapeInstance::selectCurrentDetail`, `ts/tsShapeInstance.cc:1399`). The port keeps the level choice unchanged; the
 change only _triggers_ a fade that
 then runs for a fixed time (`detailFade.seconds`, 0.25 s) whatever the camera does next. During it the old level

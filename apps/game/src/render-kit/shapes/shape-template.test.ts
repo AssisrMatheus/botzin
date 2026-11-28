@@ -28,16 +28,16 @@ import {
   loadWeaponModel
 } from './shape-template.ts';
 
-// These tests pin which level is chosen; the timed fade between levels is pinned in `detail-fade.test.ts`, so here a
-// change shows at once.
-const fadeSeconds = detailFadeParams.seconds;
+// These tests pin which level is chosen; the timed fade between levels is pinned in `detail-fade.test.ts`, so here the
+// fade is off and a change shows at once.
+const fadeEnabled = detailFadeParams.enabled;
 
 beforeAll(() => {
-  detailFadeParams.seconds = 0;
+  detailFadeParams.enabled = false;
 });
 
 afterAll(() => {
-  detailFadeParams.seconds = fadeSeconds;
+  detailFadeParams.enabled = fadeEnabled;
 });
 
 describe('drawAlways', () => {

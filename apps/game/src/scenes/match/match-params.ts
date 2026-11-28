@@ -204,8 +204,9 @@ export const bindMatchLevers = (binder: EngineLevers) => [
     show: cell(radarParams, 'show'),
     targetPointSize: cell(radarParams, 'targetPointSize')
   }),
-  // Modern's detail fade: the statics and shapes read `detailFadeParams` at each level change.
+  // The detail fade (always on; levers only): the statics and shapes read `detailFadeParams` at each level change.
   binder.bind(detailFadeLevers, {
+    enabled: cell(detailFadeParams, 'enabled'),
     seconds: cell(detailFadeParams, 'seconds')
   })
 ];

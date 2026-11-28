@@ -153,6 +153,7 @@ describe('the match binds its lever groups with the scene', () => {
       'grade.lut',
       'lens.motionSamples',
       'radar.show',
+      'detailFade.enabled',
       'detailFade.seconds'
     ]) {
       expect(paths).toContain(path);
