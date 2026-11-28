@@ -21,7 +21,6 @@ import type { LightingDesc } from './scene-lighting.ts';
 import type { FogSetup } from './world-fog-layers.ts';
 import type { FogSky } from './world-fog.ts';
 
-import { setDetailFadeEnabled } from '../shapes/detail-fade.ts';
 import { WORLD_1_SKY } from '../world/world-environment.ts';
 import { FEATURES } from './features/registry.ts';
 import { createPipeline } from './pipeline.ts';
@@ -61,8 +60,6 @@ export type RenderStack = {
    * puts their scale back to 1.
    */
   readonly scaleWithView: (objects: readonly Object3D[]) => () => void;
-  /** Turns Modern's timed, dithered fade between shape detail levels on or off (`detail-fade.ts`); never per frame. */
-  readonly setDetailFade: (enabled: boolean) => void;
   /**
    * Draws the fog a resolved Volumetrics level asks for (T-455): Classic's, or the Modern layers over the lighting's sun.
    * The graphics settings call it with `fogSetupOf( params )`; it never runs per frame.
@@ -240,8 +237,6 @@ export const createRenderStack = (
         }
       };
     },
-    // spec: docs/modern-rendering/quality-tiers.md#detail-fade
-    setDetailFade: setDetailFadeEnabled,
     /** Draws the fog a Volumetrics level asks for, over the lighting's sun; `high`/`ultra` read the built fog volume (T-462). */
     setFog: (setup) =>
       fog.setModel(setup, lighting.sun, pipeline.volumetrics.volume()?.lookup),

@@ -1,6 +1,6 @@
-// Detail fade: a timed, dithered cross-fade between a shape's detail levels (Modern only). The original swaps a DTS level
+// Detail fade: a timed, dithered cross-fade between a shape's detail levels, always on. The original swaps a DTS level
 // the frame its projected size crosses a threshold (`TSShapeInstance::selectCurrentDetail`, `ts/tsShapeInstance.cc:1399`),
-// which pops; Classic keeps that swap. With the fade on, the size only *triggers* the change: from that moment the old
+// which pops. Here the size only *triggers* the change: from that moment the old
 // level dithers out and the new one dithers in over a fixed time, whatever the camera does next, so an object is drawn
 // twice only for that short time and never while the camera rests inside a distance band. The two levels discard
 // complementary pixels of one ordered 4x4 Bayer pattern, so together they cover every pixel once (no alpha, no sorting,
@@ -21,12 +21,12 @@ import {
 } from 'three/tsl';
 import { Mesh, Vector2 } from 'three/webgpu';
 
-/** The detail fade's tunable values (INV-LEVERS-001): a Modern-only presentation choice, not an original value. */
+/** The detail fade's tunable values (INV-LEVERS-001): a presentation choice, not an original value. */
 export const detailFadeLevers = defineLevers(
   'detailFade',
   {
     seconds: {
-      cite: 'Modern-only, not in the original (which swaps levels at once): a timed fade of a quarter second hides the swap while keeping the double draw short',
+      cite: 'Not in the original (which swaps levels at once): a timed fade of a quarter second hides the swap while keeping the double draw short',
       number: [0.25, 0.05, 1, 0.05]
     }
   },
@@ -101,7 +101,7 @@ const progressAt = (fade: LevelFade, now: number, seconds: number) =>
 /**
  * Moves a fade to the level `next` chosen at `now` (seconds). A new level starts a fade of `seconds`; a fade back to the
  * level fading out turns the running fade around from where it is, so a camera hovering at a threshold does not pop.
- * With `seconds` 0 (Classic) the level changes at once, as the original's. Returns whether the visuals must be
+ * With `seconds` 0 (the first choice, an instant `show`) the level changes at once. Returns whether the visuals must be
  * re-applied (the level changed, or a fade ran this frame).
  */
 export const stepLevelFade = (
@@ -208,39 +208,13 @@ const detailFadeMask = Fn(() => {
   );
 })();
 
-/** The shape materials the fade masks, and whether it is on. */
-const fadeMaterials = new Set<NodeMaterial>();
-const state = { enabled: false };
-
-/** Masks a shape material while the fade is on; the material leaves the set when it is disposed. */
-export const trackDetailFadeMaterial = (material: NodeMaterial) => {
-  if (fadeMaterials.has(material)) return;
-
-  fadeMaterials.add(material);
-  material.maskNode = state.enabled ? detailFadeMask : null;
-  material.addEventListener('dispose', () => {
-    fadeMaterials.delete(material);
-  });
+/** Masks a shape material with the detail fade; a material outside any fade keeps every pixel (its cell's share is 1). */
+export const maskDetailFade = (material: NodeMaterial) => {
+  material.maskNode = detailFadeMask;
 };
 
-/**
- * Turns the fade on or off for every tracked shape material (a recompile, never per frame). Off, the materials carry no
- * mask, so Classic's shaders are the ones they were before the fade existed.
- */
-export const setDetailFadeEnabled = (enabled: boolean) => {
-  if (enabled === state.enabled) return;
-
-  state.enabled = enabled;
-
-  for (const material of fadeMaterials) {
-    material.maskNode = enabled ? detailFadeMask : null;
-    material.needsUpdate = true;
-  }
-};
-
-/** Whether the fade is on: the levels fade over `detailFadeParams.seconds`, else they swap at once. */
-export const detailFadeSeconds = () =>
-  state.enabled ? detailFadeParams.seconds : 0;
+/** How long a level change fades, in seconds. */
+export const detailFadeSeconds = () => detailFadeParams.seconds;
 
 /** The clock the fades run on, in seconds. */
 export const fadeNow = () => performance.now() / 1000;

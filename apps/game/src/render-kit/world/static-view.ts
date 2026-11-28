@@ -284,9 +284,9 @@ export const createMatchStatics = (
       (pixelCells[PIXEL_PER_UNIT] ?? 0) * (detail?.scale ?? 1);
 
     const eye = camera.position;
-    // Modern's detail fade (`detail-fade.ts`): the level change starts a timed fade; Classic swaps at once.
+    // The detail fade (`detail-fade.ts`): a level change starts a timed fade.
     const seconds = detailFadeSeconds();
-    const now = seconds > 0 ? fadeNow() : 0;
+    const now = fadeNow();
 
     // Indexed loops, not `for...of`: its iterator is an object per frame (T-329).
     // eslint-disable-next-line @typescript-eslint/prefer-for-of -- `for...of` makes an iterator object every frame (T-329)

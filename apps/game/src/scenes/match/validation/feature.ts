@@ -107,7 +107,6 @@ export const composeFeature = async (
     device: readDeviceFacts(renderer as Parameters<typeof readDeviceFacts>[0]),
     target: {
       ...stack.pipeline,
-      setDetailFade: stack.setDetailFade,
       setFog: stack.setFog,
       setGeometryDetail: stack.setGeometryDetail,
       setViewDistance: stack.setViewDistance

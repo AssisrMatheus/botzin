@@ -30,7 +30,7 @@ const drawn = (visuals: ReturnType<typeof model>['visuals']) =>
 
 // spec: docs/modern-rendering/quality-tiers.md#detail-fade
 describe('the detail fade', () => {
-  test('the first choice and every Classic choice (0 s) swap at once, as the original does', () => {
+  test('the first choice and every instant choice (0 s) swap at once', () => {
     const fade = createLevelFade();
     const { visuals } = model([145, 80]);
 

@@ -265,21 +265,19 @@ export const createShapeDetail = (
       camera,
       detail
     );
-    const seconds = detailFadeSeconds();
-
     // Only the scene's own camera starts or advances a fade; any other camera (a reflection) draws its level at once.
-    if (
-      seconds > 0 &&
-      (detail?.camera === undefined || detail.camera === camera)
-    ) {
+    if (detail?.camera === undefined || detail.camera === camera) {
       level = next;
-      stepLevelFade(fade, sizes[next] ?? NO_LEVEL, fadeNow(), seconds);
+      stepLevelFade(
+        fade,
+        sizes[next] ?? NO_LEVEL,
+        fadeNow(),
+        detailFadeSeconds()
+      );
       applyLevelFade(visuals, fade);
-    } else if (seconds > 0) {
+    } else {
       // Drawn at once for this camera only: the scene camera's fade goes on at its next choice.
       applyLevel(visuals, sizes[next] ?? NO_LEVEL);
-    } else {
-      show(next);
     }
 
     return level;

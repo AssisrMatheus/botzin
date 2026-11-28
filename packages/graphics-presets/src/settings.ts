@@ -13,7 +13,6 @@ import cameraShake from '../presets/settings/cameraShake.json';
 import chromaticAberration from '../presets/settings/chromaticAberration.json';
 import cloudsQuality from '../presets/settings/cloudsQuality.json';
 import depthEffects from '../presets/settings/depthEffects.json';
-import detailFade from '../presets/settings/detailFade.json';
 import dynamicResolution from '../presets/settings/dynamicResolution.json';
 import geometryDetail from '../presets/settings/geometryDetail.json';
 import giQuality from '../presets/settings/giQuality.json';
@@ -157,7 +156,6 @@ const FILES: readonly unknown[] = [
   limitFps,
   chromaticAberration,
   lensDistortion,
-  detailFade,
   targetResolution,
   targetFps,
   cameraFov,

@@ -48,8 +48,7 @@ export const playerGraphicsSections = {
     'giQuality',
     'volumetricsQuality',
     'particleQuality',
-    'geometryDetail',
-    'detailFade'
+    'geometryDetail'
   ],
   movement: ['cameraFov', 'cameraShake']
 } as const;

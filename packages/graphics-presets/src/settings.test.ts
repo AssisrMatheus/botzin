@@ -41,8 +41,7 @@ const CONTROLS = {
     'dynamicResolution',
     'limitFps',
     'chromaticAberration',
-    'lensDistortion',
-    'detailFade'
+    'lensDistortion'
   ]
 } as const;
 
@@ -134,7 +133,7 @@ describe('the settings level files', () => {
       }
     }
 
-    expect(SETTINGS).toHaveLength(25);
+    expect(SETTINGS).toHaveLength(24);
   });
 
   test('every level has a citation, and every Modern value cites its page', () => {
