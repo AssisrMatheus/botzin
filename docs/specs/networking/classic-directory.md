@@ -19,7 +19,8 @@ All four channels share the same retained twenty-line history persisted under `c
 1.5 seconds while in a channel browser when online. Background global chat fetches never block or alert login,
 navigation, offline solo play or replays, whether the browser is offline or the directory is unreachable while the
 browser reports online. Room chat (`GameLobbyChatList` / `GameLobbyChatEdit`) and in-match chat keep their own
-audiences.
+audiences. The shard drops the retained lines the browser harness posted to hosted directories before it was limited
+to loopback, and the harness writes global chat only to a loopback directory.
 
 ## Match handoff and return
 
@@ -56,4 +57,5 @@ Spectators press C to switch between the match camera and a free camera. T toggl
 - `apps/game/src/classic-network/` connects the menu to the directory and assembles match URLs.
 - `apps/game/src/shell/classic-menu/session.ts` polls the directory, pauses unseated polling in a hidden tab and refetches on focus.
 - `apps/game/e2e/classic-directory.ts` exercises independent browser clients and encrypted rollback.
+- `apps/game/e2e/classic-menu.ts` exercises Classic menu navigation, options, inventory, chat, room lifecycle and replay.
 - `apps/game/e2e/classic-teams.ts` checks team admission, bot counts, room and match takeover, reconnecting, and confirmed departures through the Classic menus.

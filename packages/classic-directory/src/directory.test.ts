@@ -562,6 +562,69 @@ test('global history crosses lobby channels while channel and room chat stay sco
   expect(await call('channelMessages', 2)).toMatchObject({ value: [] });
 });
 
+test('global lobby chat purges lines left by the e2e harness while preserving real messages', async () => {
+  const channels: Channels = [
+    [],
+    [],
+    [],
+    [],
+    [
+      {
+        id: '1',
+        nickname: 'Guest-7cf3b5',
+        text: '**Global Classic bc86dd3e** [Botzin](https://server.assisr.com/)'
+      },
+      {
+        id: '2',
+        nickname: 'Guest-abcdef',
+        text: 'Global Solo 6da3333f'
+      },
+      {
+        id: '3',
+        nickname: 'Adow',
+        text: 'test'
+      },
+      {
+        id: '4',
+        nickname: 'Adow',
+        text: '**Global Classic bc86dd3e** [Botzin](https://server.assisr.com/)'
+      },
+      {
+        id: '5',
+        nickname: 'Guest-123456',
+        text: 'test'
+      }
+    ]
+  ];
+  const response = await directoryRequest(
+    new Request('https://example.test/classic-directory', {
+      body: encode({
+        channel: 1,
+        nickname: 'Adow',
+        op: 'globalMessages',
+        versions: { assets: 'a', client: 'c', sim: 's' }
+      }),
+      headers: { 'content-type': 'application/msgpack' },
+      method: 'POST'
+    }),
+    (change) => Promise.resolve(change([], channels))
+  );
+  expect(response.status).toBe(200);
+  const result = decode(await response.arrayBuffer()) as {
+    value: { id: string; nickname: string; text: string }[];
+  };
+  expect(result.value).toEqual([
+    { id: '3', nickname: 'Adow', text: 'test' },
+    {
+      id: '4',
+      nickname: 'Adow',
+      text: '**Global Classic bc86dd3e** [Botzin](https://server.assisr.com/)'
+    },
+    { id: '5', nickname: 'Guest-123456', text: 'test' }
+  ]);
+  expect(channels[4]).toEqual(result.value);
+});
+
 test('ten seats balance admissions and require equal ready teams before a host launch', async () => {
   const rooms: Rooms = [];
   const versions = { assets: 'b', client: 'a', sim: 'c' };

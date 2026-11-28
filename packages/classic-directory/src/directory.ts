@@ -318,6 +318,24 @@ const appendLine = (lines: ChatLine[], nickname: string, text: unknown) => {
   lines.push({ id: crypto.randomUUID(), nickname, text: label(text, 240) });
   if (lines.length > 20) lines.shift();
 };
+const HARNESS_GUEST_RE = /^Guest-[0-9a-f]{6}$/;
+const HARNESS_GLOBAL_CHAT_RE =
+  /^(?:\*\*Global (?:Classic|Share|Solo) [0-9a-f]{8}\*\* \[Botzin\]\(https:\/\/server\.assisr\.com\/\)|Global (?:Classic|Share|Solo) [0-9a-f]{8})$/;
+
+// spec: docs/specs/networking/classic-directory.md#global-lobby-chat
+/** Drops retained global chat messages left by the browser e2e test harness in place. */
+const purgeHarnessLines = (lines: ChatLine[]) => {
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index];
+    if (
+      line &&
+      HARNESS_GUEST_RE.test(line.nickname) &&
+      HARNESS_GLOBAL_CHAT_RE.test(line.text)
+    ) {
+      lines.splice(index, 1);
+    }
+  }
+};
 /** Time a seated player can be silent before its heartbeat expires. */
 const HEARTBEAT_WINDOW_MS = 90_000;
 
@@ -364,6 +382,7 @@ const dispatch = (
     const index = global ? 4 : [1, 2, 3, 888].indexOf(Number(fields.channel));
     if (index < 0) return invalid();
     const lines = (channels[index] ??= []);
+    if (global) purgeHarnessLines(lines);
     if (fields.op === 'channelSay' || fields.op === 'globalSay')
       appendLine(lines, guestName(fields.nickname) ?? invalid(), fields.text);
     return lines;
