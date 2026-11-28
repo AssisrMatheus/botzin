@@ -239,8 +239,17 @@ pub(super) fn version(cwd: &Path) -> Result<String, String> {
             "--ignore-scripts",
         ]),
     )?;
-    super::write_json(&marker, &json!({ "version": version }))?;
+    super::write(&marker, marker_text(&version)?.as_bytes())?;
     Ok(format!("PASS release version-workspaces: {version}"))
+}
+
+/// The root `release.json` marker as the repository's formatter writes it: pretty JSON ending in a newline, so a
+/// release stamp never leaves the tree failing `format-check`.
+fn marker_text(version: &str) -> Result<String, String> {
+    let mut text =
+        serde_json::to_string_pretty(&json!({ "version": version })).map_err(|e| e.to_string())?;
+    text.push('\n');
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -278,6 +287,15 @@ mod tests {
         } else {
             Err(format!("unexpected final stamp {earlier}"))
         }
+    }
+
+    /// The root marker is pretty JSON with a final newline, as Prettier formats it.
+    #[test]
+    fn marker_ends_with_a_newline() {
+        assert_eq!(
+            marker_text("2026-11-28-19.29.37").as_deref(),
+            Ok("{\n  \"version\": \"2026-11-28-19.29.37\"\n}\n")
+        );
     }
 
     /// UTC and unpadded date and time survive a timezone boundary.

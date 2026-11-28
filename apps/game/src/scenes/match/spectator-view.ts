@@ -248,10 +248,16 @@ export const createSpectatorView = (deps: SpectatorViewDeps) => {
     const { curr, prev } = entity;
 
     // Torque `(x, y, z)` to scene `(x, z, -y)`.
-    orbit.centreX = prev.position[0] + (curr.position[0] - prev.position[0]) * alpha;
+    orbit.centreX =
+      prev.position[0] + (curr.position[0] - prev.position[0]) * alpha;
     orbit.centreY =
-      prev.position[2] + (curr.position[2] - prev.position[2]) * alpha + orbitHeight;
-    orbit.centreZ = -(prev.position[1] + (curr.position[1] - prev.position[1]) * alpha);
+      prev.position[2] +
+      (curr.position[2] - prev.position[2]) * alpha +
+      orbitHeight;
+    orbit.centreZ = -(
+      prev.position[1] +
+      (curr.position[1] - prev.position[1]) * alpha
+    );
   };
 
   /** Starts orbiting the `index`th bot of `team`, behind it and above; nothing when there is no such bot. */
@@ -430,11 +436,9 @@ export const createSpectatorView = (deps: SpectatorViewDeps) => {
         const cosPitch = Math.cos(pose.pitch);
 
         // The camera sits `distance` behind its own view direction from the centre.
-        pose.x =
-          orbit.centreX + Math.sin(pose.yaw) * cosPitch * orbit.distance;
+        pose.x = orbit.centreX + Math.sin(pose.yaw) * cosPitch * orbit.distance;
         pose.y = orbit.centreY - Math.sin(pose.pitch) * orbit.distance;
-        pose.z =
-          orbit.centreZ + Math.cos(pose.yaw) * cosPitch * orbit.distance;
+        pose.z = orbit.centreZ + Math.cos(pose.yaw) * cosPitch * orbit.distance;
       } else {
         stepFreePose(pose, held, seconds);
       }
