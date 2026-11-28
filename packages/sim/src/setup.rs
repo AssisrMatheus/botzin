@@ -58,7 +58,9 @@ pub struct ClientSetup {
     pub team: u8,
     /// The first client, who started the match.
     pub is_admin: bool,
-    /// Account attributes added to the bot's.
+    /// The player's own attributes; the bot adds nothing. Must be a valid allocation
+    /// (`Attributes::is_valid_allocation`), or the setup is refused.
+    // spec: docs/specs/game/player-attributes.md#validation
     pub base_attributes: Attributes,
     /// Selected bot, a key in `ContentPack.bots`.
     pub bot_def: String,
@@ -297,6 +299,12 @@ fn validate(
         }
         if !content.bots.contains_key(&client.bot_def) {
             return Err(SimError::UnknownBot(client.bot_def.clone()));
+        }
+        // spec: docs/specs/game/player-attributes.md#validation
+        if !client.base_attributes.is_valid_allocation() {
+            return Err(SimError::Setup(
+                "a client's attributes are not a valid allocation",
+            ));
         }
         for item in &client.items {
             if !content.is_equipment(item) {

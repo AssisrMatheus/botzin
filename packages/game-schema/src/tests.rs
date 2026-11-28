@@ -291,14 +291,15 @@ fn mapping_totals_are_pinned() {
         .iter()
         .map(|(reason, count)| (reason.as_str(), *count))
         .collect();
-    assert_eq!((report.mapped, report.hypotheses), (236, 0));
+    // T-506: two attribute rules replaced by the owner's player-owned allocation (docs/specs/game/player-attributes.md).
+    assert_eq!((report.mapped, report.hypotheses), (234, 0));
     assert_eq!(
         excluded,
         [
             ("Example", 2),
             ("PostMvp", 159),
             ("Provenance", 9),
-            ("Replaced", 9)
+            ("Replaced", 11)
         ]
     );
 }
@@ -383,5 +384,67 @@ fn input_accepts_view_buttons_and_rejects_claimed_shot_geometry() {
             serde_json::from_value::<TickInputs>(forged).is_err(),
             "{key}"
         );
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// spec: docs/specs/game/player-attributes.md#validation — an allocation passes only inside the per-attribute range
+/// and at exactly the budget; the default splits the budget evenly and passes.
+fn attribute_allocations_are_bounded_and_sum_to_the_budget() {
+    use crate::common::{ATTRIBUTE_BUDGET, ATTRIBUTE_MAX, ATTRIBUTE_MIN, Attributes};
+
+    let even = Attributes::DEFAULT;
+    assert_eq!(even.to_array().iter().sum::<u16>(), ATTRIBUTE_BUDGET);
+    assert!(even.is_valid_allocation());
+    assert!(
+        Attributes {
+            st: ATTRIBUTE_MAX,
+            dx: ATTRIBUTE_MIN,
+            iq: ATTRIBUTE_MIN,
+            ht: 100
+        }
+        .is_valid_allocation()
+    );
+    // Under budget, over budget, one value over the cap, one under the floor, a wrapping sum.
+    for bad in [
+        Attributes {
+            st: 100,
+            dx: 100,
+            iq: 100,
+            ht: 99,
+        },
+        Attributes {
+            st: 100,
+            dx: 100,
+            iq: 100,
+            ht: 101,
+        },
+        Attributes {
+            st: ATTRIBUTE_MAX + 1,
+            dx: 50,
+            iq: 50,
+            ht: 99,
+        },
+        Attributes {
+            st: ATTRIBUTE_MIN - 1,
+            dx: 151,
+            iq: 100,
+            ht: 100,
+        },
+        Attributes {
+            st: 400,
+            dx: 0,
+            iq: 0,
+            ht: 0,
+        },
+        Attributes {
+            st: u16::MAX,
+            dx: 1,
+            iq: 400,
+            ht: 0,
+        },
+    ] {
+        assert!(!bad.is_valid_allocation(), "{bad:?}");
     }
 }

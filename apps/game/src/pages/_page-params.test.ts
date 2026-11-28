@@ -253,6 +253,7 @@ describe('the classic room roster', () => {
    * @returns the kit
    */
   const kit = (team: number) => ({
+    attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
     botDef: 'Bot01Shape',
     items: ['SingleCannon'],
     team

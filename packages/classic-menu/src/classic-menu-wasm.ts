@@ -128,6 +128,7 @@ export const ActionStatus = {
   Ok: 0,
   RoomNameTooShort: 14,
   StatAtBound: 17,
+  UnplacedPoints: 19,
   WrongGeneration: 9
 } as const;
 
@@ -167,6 +168,11 @@ export type CatalogItem = {
 export type ClassicMenuController = {
   /** Adds a signed profile score adjustment with saturating Rust arithmetic. */
   addPoints: (delta: number) => void;
+  /**
+   * Reads the player's four attribute totals (50..=200 each, summing to 400 once every point is placed).
+   * spec: docs/specs/game/player-attributes.md#avatar-screen
+   */
+  attributes: () => { dx: number; ht: number; iq: number; st: number };
   /** Dispatches a numeric action and returns its `ActionStatus` code. */
   dispatch: (action: MenuAction, arg0?: number, arg1?: number) => ActionStatus;
   /** Releases the underlying Rust handle; idempotent. */
@@ -216,7 +222,6 @@ export type MenuSnapshot = {
       readonly st: StatValue;
     };
     readonly xpRemaining: number;
-    readonly xpTotal: number;
   };
   readonly equippedItemIds: readonly number[];
   readonly lastStatus: ActionStatus;
@@ -250,7 +255,7 @@ export type MissionInfo = {
   readonly stem: string;
 };
 
-/** Decoded avatar attribute triplet (`base`, `bonus`, `total`). */
+/** Decoded avatar attribute triplet (`base` floor of 50, `bonus` points placed above it, `total` the attribute). */
 export type StatValue = {
   readonly base: number;
   readonly bonus: number;
@@ -434,6 +439,13 @@ export const loadClassicMenuWasm = async (
           )
             must('botzin_classic_menu_add_points', handle, delta);
         },
+        /** Reads the four attribute totals the match uses. */
+        attributes: () => ({
+          dx: must('botzin_classic_menu_stat_total', handle, StatKind.Dx),
+          ht: must('botzin_classic_menu_stat_total', handle, StatKind.Ht),
+          iq: must('botzin_classic_menu_stat_total', handle, StatKind.Iq),
+          st: must('botzin_classic_menu_stat_total', handle, StatKind.St)
+        }),
         /** Dispatches a numeric action to Rust and returns its status code. */
         dispatch: (action, arg0 = 0, arg1 = 0) => {
           if (handle === 0) {
@@ -528,8 +540,7 @@ export const loadClassicMenuWasm = async (
                 iq: readStat(StatKind.Iq),
                 st: readStat(StatKind.St)
               },
-              xpRemaining: must('botzin_classic_menu_xp_remaining', handle),
-              xpTotal: must('botzin_classic_menu_xp_total', handle)
+              xpRemaining: must('botzin_classic_menu_xp_remaining', handle)
             },
             equippedItemIds,
             lastStatus: must(

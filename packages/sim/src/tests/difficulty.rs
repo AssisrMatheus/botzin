@@ -22,7 +22,7 @@ use crate::trajectory::{END_FLOATS, MAX_SAMPLES, SAMPLE_FLOATS, trace_path, trac
 use crate::world::{FlatWorld, MissionAreaWorld};
 
 /// A started match in room `mission_type` with Bot01 and `SingleCannon` for two clients.
-fn room_sim(mission_type: u16, account_iq: u16) -> Sim {
+fn room_sim(mission_type: u16, iq: u16) -> Sim {
     let mut settings = config([1, 2]);
 
     settings.settings.mission_type = mission_type;
@@ -32,7 +32,9 @@ fn room_sim(mission_type: u16, account_iq: u16) -> Sim {
     let mut clients = setups(&[1, 2]);
 
     for client in &mut clients {
-        client.base_attributes.iq = account_iq;
+        // Keep the allocation at the 400 budget by taking the change from ST.
+        client.base_attributes.iq = iq;
+        client.base_attributes.st = 200 - iq;
     }
     let (state, log) = start_match(&content, &world, &settings, &clients).unwrap();
 
@@ -71,26 +73,26 @@ fn base_trajectory_is_one_half_zero_for_the_three_rooms_and_zero_otherwise() {
 }
 
 /// Row 1: `traj = baseTraj + (IQMod - 1)`, raised to `baseTraj` when below and capped at 1
-/// (`script:base/server/game.cs:425-432`). Bot01's IQ is 100 (`IQMod` 1, `clientConnection.cs:196`), so an account with
-/// IQ 0 gives the base; account IQ 10 gives `IQMod` 1.1 (ADVANCED 0.6, PRO 0.1, NOVICE capped at 1); account IQ 50 gives
-/// 1.5 (ADVANCED capped at 1).
+/// (`script:base/server/game.cs:425-432`). `IQMod` is the player's own IQ over 100 (`clientConnection.cs:196`; no bot
+/// term, `docs/specs/game/player-attributes.md#budget`): IQ 100 gives the base; IQ 110 gives `IQMod` 1.1 (ADVANCED 0.6,
+/// PRO 0.1, NOVICE capped at 1); IQ 150 gives 1.5 (ADVANCED capped at 1).
 #[test]
 fn max_trajectory_is_base_plus_iq_mod_minus_one_between_base_and_one() {
-    for (room, account_iq, expected) in [
-        (1_u16, 0_u16, 1.0_f64),
-        (2, 0, 0.5),
-        (3, 0, 0.0),
-        (1, 10, 1.0),
-        (2, 10, 0.6),
-        (3, 10, 0.1),
-        (2, 50, 1.0),
-        (3, 50, 0.5),
+    for (room, iq, expected) in [
+        (1_u16, 100_u16, 1.0_f64),
+        (2, 100, 0.5),
+        (3, 100, 0.0),
+        (1, 110, 1.0),
+        (2, 110, 0.6),
+        (3, 110, 0.1),
+        (2, 150, 1.0),
+        (3, 150, 0.5),
     ] {
-        let sim = room_sim(room, account_iq);
+        let sim = room_sim(room, iq);
 
         assert!(
             (max_trajectory(&sim.content, &sim.state, 0) - expected).abs() < 1e-9,
-            "room {room}, account IQ {account_iq}"
+            "room {room}, IQ {iq}"
         );
     }
 }
@@ -100,7 +102,7 @@ fn max_trajectory_is_base_plus_iq_mod_minus_one_between_base_and_one() {
 #[test]
 fn the_snapshot_carries_each_rooms_ceiling() {
     for (room, expected) in [(1_u16, 1.0_f32), (2, 0.5), (3, 0.0)] {
-        let sim = room_sim(room, 0);
+        let sim = room_sim(room, 100);
 
         assert!(
             (hud(&sim).max_trajectory - expected).abs() < f32::EPSILON,
@@ -168,13 +170,16 @@ fn a_setup_with_a_mission_type_that_is_not_a_room_is_refused() {
 /// a setup document without `missionType` is a NOVICE match (the owner's default).
 #[test]
 fn the_room_is_part_of_the_setup_and_of_the_state_hash() {
-    let novice = room_sim(1, 0);
-    let advanced = room_sim(2, 0);
-    let pro = room_sim(3, 0);
+    let novice = room_sim(1, 100);
+    let advanced = room_sim(2, 100);
+    let pro = room_sim(3, 100);
 
     assert_ne!(state_hash(&novice.state), state_hash(&advanced.state));
     assert_ne!(state_hash(&advanced.state), state_hash(&pro.state));
-    assert_eq!(state_hash(&novice.state), state_hash(&room_sim(1, 0).state));
+    assert_eq!(
+        state_hash(&novice.state),
+        state_hash(&room_sim(1, 100).state)
+    );
     let settings: botzin_game_schema::state::MatchSettings =
         serde_json::from_str(r#"{"turnTimeMs":15000,"playersPerClient":1,"windEnabled":true}"#)
             .unwrap();
@@ -184,7 +189,7 @@ fn the_room_is_part_of_the_setup_and_of_the_state_hash() {
 
 /// A match with the turn client's bot armed and charged to `power`, over flat ground `drop` units below the muzzle.
 fn aimed(power: f32, drop: f32) -> (Sim, FlatWorld, u32) {
-    let mut sim = room_sim(1, 0);
+    let mut sim = room_sim(1, 100);
     let id = turn_client_id(&sim.state).unwrap();
     let shooter = sim
         .state

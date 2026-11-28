@@ -52,18 +52,16 @@ pub const fn server_generation(mission_type: u16) -> u8 {
     }
 }
 
-/// `IQMod` of `client_id`: `(account IQ + bot IQ) / statScale` (`script:base/server/clientConnection.cs:192,196`
-/// `"%client.IQMod = %client.IQ / 100.0"`). A client or bot that is not there gives the identity, 1.
+/// `IQMod` of `client_id`: the client's own IQ over `statScale` (formula `script:base/server/clientConnection.cs:196
+/// "%client.IQMod = %client.IQ / 100.0"`). The IQ is the player's allocation alone, with no bot term (owner,
+/// 2026-11-28; the original added the bot's, `:192`). A client that is not there gives the identity, 1.
+// spec: docs/specs/game/player-attributes.md#budget
 fn iq_modifier(content: &ContentPack, state: &MatchState, client_id: u8) -> f64 {
     let Some(owner) = client(state, client_id) else {
         return 1.0;
     };
-    let Some(def) = content.bots.get(&owner.bot_def) else {
-        return 1.0;
-    };
-    let total = u32::from(owner.base_attributes.iq) + u32::from(def.attributes.iq);
 
-    f64::from(total) / f64::from(content.ruleset.stat_scale)
+    f64::from(owner.base_attributes.iq) / f64::from(content.ruleset.stat_scale)
 }
 
 /// The trajectory-aid ceiling `SetMaxTrajectory` sends `client_id` (`script:base/server/game.cs:425-432`), in script

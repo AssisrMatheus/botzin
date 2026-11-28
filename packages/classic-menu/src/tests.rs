@@ -3,6 +3,8 @@
 //! Every test runs natively (`cargo test`) and in WebAssembly (`wasm-bindgen-test`).
 //! spec: docs/specs/game/classic-menu.md
 
+use botzin_game_schema::common::Attributes;
+
 use crate::{
     ActionStatus, CATALOG, DEFAULT_BOT_ID, ItemCategory, MISSIONS, MenuAction, MenuOverlay,
     MenuScreen, MenuState, RoomLevel, STARTER_ITEM_IDS, ShopMode, StatKind, item_by_id, top_bar,
@@ -274,46 +276,44 @@ parity_test!(
 );
 
 parity_test!(
-    /// Bot switching unequips mismatched-generation items and clamps XP bonuses to 200.
-    /// spec: docs/specs/game/classic-menu.md#catalog-and-shop-rules
-    fn avatar_generation_matching_and_xp_clamp() {
+    /// Bot switching unequips mismatched-generation items and never touches attributes.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    fn avatar_generation_matching_keeps_attributes() {
         let mut state = MenuState::new(ShopMode::Free);
-        state.profile.xp_total = 120;
         assert_eq!(
             state.dispatch(MenuAction::OpenAvatar, 0, 0),
             ActionStatus::Ok
         );
-
-        // Allocate 95 ST bonus on G1 BABYBOY (base ST 100 -> total 195).
-        for _ in 0..95 {
+        // Move 60 points from IQ to ST: 160 / 100 / 40 -> blocked at the 50 floor after 50 steps.
+        for _ in 0..50 {
+            assert_eq!(
+                state.dispatch(MenuAction::AvatarChangeAttr, StatKind::Iq as i32, 0),
+                ActionStatus::Ok
+            );
             assert_eq!(
                 state.dispatch(MenuAction::AvatarChangeAttr, StatKind::St as i32, 1),
                 ActionStatus::Ok
             );
         }
-        assert_eq!(state.stat_total(StatKind::St), 195);
-        assert_eq!(state.profile.xp_remaining(), 25);
+        let placed = state.attributes();
+        assert_eq!((placed.st, placed.iq), (150, 50));
 
         // Equipping Gen-2 starter AssaultPistol (id 32) on Gen-1 bot fails.
         assert_eq!(
             state.dispatch(MenuAction::AvatarToggleEquip, 32, 0),
             ActionStatus::WrongGeneration
         );
-
-        // Select G1 BABYFAT (id 19, base ST 120): bonus ST clamps from 95 -> 80 (total 200).
-        assert_eq!(
-            state.dispatch(MenuAction::AvatarSelectBot, 19, 0),
-            ActionStatus::Ok
-        );
-        assert_eq!(state.stat_base(StatKind::St), 120);
-        assert_eq!(state.stat_bonus(StatKind::St), 80);
-        assert_eq!(state.stat_total(StatKind::St), 200);
-        assert_eq!(state.profile.xp_remaining(), 40);
-        assert_eq!(
-            state.dispatch(MenuAction::AvatarChangeAttr, StatKind::St as i32, 1),
-            ActionStatus::StatAtBound
-        );
-
+        // Every catalog bot leaves the allocation as placed.
+        for bot in CATALOG
+            .iter()
+            .filter(|item| item.category == ItemCategory::Bot)
+        {
+            assert_eq!(
+                state.dispatch(MenuAction::AvatarSelectBot, bot.id.cast_signed(), 0),
+                ActionStatus::Ok
+            );
+            assert_eq!(state.attributes(), placed);
+        }
         // Select G2 BOT-G201 (id 42): Gen-1 equipped items are automatically unequipped.
         assert_eq!(
             state.dispatch(MenuAction::AvatarSelectBot, 42, 0),
@@ -328,6 +328,206 @@ parity_test!(
             ActionStatus::Ok
         );
         assert!(state.is_equipped(32));
+    }
+);
+
+parity_test!(
+    /// A new profile holds 100 in each attribute with nothing left to place.
+    /// spec: docs/specs/game/player-attributes.md#budget
+    fn default_allocation_is_even() {
+        let state = MenuState::new(ShopMode::Free);
+        assert_eq!(state.attributes(), Attributes::DEFAULT);
+        assert_eq!(state.profile.xp_remaining(), 0);
+        for stat in [StatKind::St, StatKind::Dx, StatKind::Iq, StatKind::Ht] {
+            assert_eq!(state.stat_base(stat), 50);
+            assert_eq!(state.stat_bonus(stat), 50);
+            assert_eq!(state.stat_total(stat), 100);
+        }
+    }
+);
+
+parity_test!(
+    /// Attribute steps stop at the floor, the cap and an empty pool; the total stays 400 when nothing is unplaced.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    fn attribute_steps_respect_bounds() {
+        let mut state = MenuState::new(ShopMode::Free);
+        assert_eq!(
+            state.dispatch(MenuAction::OpenAvatar, 0, 0),
+            ActionStatus::Ok
+        );
+        let st = StatKind::St as i32;
+        let dx = StatKind::Dx as i32;
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, st, 1),
+            ActionStatus::NoXpRemaining
+        );
+        // Drain DX to the floor.
+        for _ in 0..50 {
+            assert_eq!(
+                state.dispatch(MenuAction::AvatarChangeAttr, dx, 0),
+                ActionStatus::Ok
+            );
+        }
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, dx, 0),
+            ActionStatus::StatAtBound
+        );
+        assert_eq!(state.attributes().dx, 50);
+        assert_eq!(state.profile.xp_remaining(), 50);
+        // Raise ST with the freed pool, then move IQ's points over until ST reaches the cap.
+        for _ in 0..50 {
+            assert_eq!(
+                state.dispatch(MenuAction::AvatarChangeAttr, st, 1),
+                ActionStatus::Ok
+            );
+        }
+        assert_eq!(state.profile.xp_remaining(), 0);
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, st, 1),
+            ActionStatus::NoXpRemaining
+        );
+        for _ in 0..50 {
+            assert_eq!(
+                state.dispatch(MenuAction::AvatarChangeAttr, StatKind::Iq as i32, 0),
+                ActionStatus::Ok
+            );
+            assert_eq!(
+                state.dispatch(MenuAction::AvatarChangeAttr, st, 1),
+                ActionStatus::Ok
+            );
+        }
+        assert_eq!(state.attributes().st, 200);
+        // With a point free, the cap (200) still refuses a further step.
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, StatKind::Ht as i32, 0),
+            ActionStatus::Ok
+        );
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, st, 1),
+            ActionStatus::StatAtBound
+        );
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, dx, 1),
+            ActionStatus::Ok
+        );
+        assert_eq!(state.profile.xp_remaining(), 0);
+        assert!(state.attributes().is_valid_allocation());
+    }
+);
+
+parity_test!(
+    /// The Avatar screen refuses every exit while points are unplaced and allows them once all are placed.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    fn avatar_exit_needs_all_points_placed() {
+        for leave in [
+            MenuAction::Back,
+            MenuAction::OpenOptions,
+            MenuAction::OpenCredits,
+            MenuAction::OpenHelp,
+        ] {
+            let mut state = MenuState::new(ShopMode::Free);
+            assert_eq!(
+                state.dispatch(MenuAction::OpenAvatar, 0, 0),
+                ActionStatus::Ok
+            );
+            assert_eq!(
+                state.dispatch(MenuAction::AvatarChangeAttr, StatKind::St as i32, 0),
+                ActionStatus::Ok
+            );
+            assert_eq!(state.dispatch(leave, 0, 0), ActionStatus::UnplacedPoints);
+            assert_eq!(state.screen, MenuScreen::Avatar);
+            assert_eq!(state.last_status, ActionStatus::UnplacedPoints);
+            assert_eq!(
+                state.dispatch(MenuAction::AvatarChangeAttr, StatKind::St as i32, 1),
+                ActionStatus::Ok
+            );
+            assert_eq!(state.dispatch(leave, 0, 0), ActionStatus::Ok);
+            assert_ne!(state.screen, MenuScreen::Avatar);
+        }
+    }
+);
+
+parity_test!(
+    /// A version 1 save (bot-relative XP bonuses) keeps its items and bot and resets attributes to the default.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    fn legacy_profile_migrates_attributes_to_default() {
+        let mut state = MenuState::default();
+        let mut bytes = [0; 8192];
+        let len = state.export_profile(&mut bytes).expect("profile fits");
+        let json = core::str::from_utf8(&bytes[..len]).expect("json is UTF-8");
+        let legacy = json.replace("\"version\":2", "\"version\":1").replace(
+            "\"attributes\":{\"st\":100,\"dx\":100,\"iq\":100,\"ht\":100},",
+            "\"xp\":120,\"bonuses\":[5,0,0,0],",
+        );
+        assert_ne!(legacy, json);
+        state.profile.bonus_stats = [0; 4];
+        assert!(state.import_profile(legacy.as_bytes()));
+        assert_eq!(state.attributes(), Attributes::DEFAULT);
+    }
+);
+
+parity_test!(
+    /// T-506 validation: a save taken with points unplaced mid-edit keeps the last complete allocation, so a reload
+    /// restores the whole profile instead of refusing it.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    fn a_save_mid_edit_keeps_the_last_complete_allocation() {
+        let st = StatKind::St as i32;
+        let ht = StatKind::Ht as i32;
+        let mut state = MenuState::new(ShopMode::Free);
+        assert_eq!(
+            state.dispatch(MenuAction::OpenAvatar, 0, 0),
+            ActionStatus::Ok
+        );
+        // ST down twice, HT up once: one point still unplaced.
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, st, 0),
+            ActionStatus::Ok
+        );
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, st, 0),
+            ActionStatus::Ok
+        );
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, ht, 1),
+            ActionStatus::Ok
+        );
+        assert_eq!(state.profile.xp_remaining(), 1);
+        let mut bytes = [0; 8192];
+        let len = state.export_profile(&mut bytes).expect("profile fits");
+        let mut fresh = MenuState::new(ShopMode::Free);
+        assert!(fresh.import_profile(&bytes[..len]));
+        assert_eq!(fresh.attributes(), Attributes::DEFAULT);
+        // Placing the last point makes the new allocation the saved one.
+        assert_eq!(
+            state.dispatch(MenuAction::AvatarChangeAttr, ht, 1),
+            ActionStatus::Ok
+        );
+        let len = state.export_profile(&mut bytes).expect("profile fits");
+        let mut fresh = MenuState::new(ShopMode::Free);
+        assert!(fresh.import_profile(&bytes[..len]));
+        let expected = Attributes {
+            st: 98,
+            dx: 100,
+            iq: 100,
+            ht: 102,
+        };
+        assert_eq!(fresh.attributes(), expected);
+        assert!(expected.is_valid_allocation());
+    }
+);
+
+parity_test!(
+    /// A saved allocation survives a round trip.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    fn profile_round_trips_the_allocation() {
+        let mut original = MenuState::default();
+        original.profile.bonus_stats = [100, 30, 40, 30];
+        original.profile.placed_stats = original.profile.bonus_stats;
+        let mut bytes = [0; 8192];
+        let len = original.export_profile(&mut bytes).expect("profile fits");
+        let mut fresh = MenuState::default();
+        assert!(fresh.import_profile(&bytes[..len]));
+        assert_eq!(fresh.attributes().to_array(), [150, 80, 90, 80]);
     }
 );
 
@@ -635,7 +835,6 @@ parity_test! {
     /// The durable save includes real profile values and inventory order but excludes the current overlay and room.
     fn saved_profile_restores_between_menu_instances() {
         let mut original = MenuState::default();
-        original.profile.xp_total = 42;
         original.profile.credits = 700;
         original.profile.gold = 50;
         original.profile.points = -7;
@@ -644,7 +843,8 @@ parity_test! {
         assert_eq!(original.dispatch(MenuAction::AvatarSelectBot, 18, 0), ActionStatus::Ok);
         assert_eq!(original.dispatch(MenuAction::ShopBuyItem, 25, 0), ActionStatus::Ok);
         assert_eq!(original.dispatch(MenuAction::AvatarToggleEquip, 25, 0), ActionStatus::Ok);
-        assert_eq!(original.dispatch(MenuAction::AvatarChangeAttr, 0, 1), ActionStatus::Ok);
+        assert_eq!(original.dispatch(MenuAction::AvatarChangeAttr, 0, 0), ActionStatus::Ok);
+        assert_eq!(original.dispatch(MenuAction::AvatarChangeAttr, 1, 1), ActionStatus::Ok);
         let mut bytes = [0; 8192];
         let length = original.export_profile(&mut bytes).expect("profile fits");
         let mut fresh = MenuState::default();
@@ -666,12 +866,15 @@ parity_test! {
         let json = core::str::from_utf8(&bytes[..len]).expect("json is UTF-8");
         for broken in [
             json.strip_suffix('}').expect("object").to_owned(),
-            json.replace("\"version\":1", "\"version\":2"),
+            json.replace("\"version\":2", "\"version\":3"),
             json.replace("\"itemId\":1,", "\"itemId\":8000,"),
             json.replace("\"itemId\":2,", "\"itemId\":1,"),
             json.replace("\"bot\":17", "\"bot\":1"),
-            json.replace("\"bonuses\":[0,0,0,0]", "\"bonuses\":[4294967295,1,0,0]"),
-            json.replace("\"bonuses\":[0,0,0,0]", "\"bonuses\":[1,0,0,0]"),
+            // One stat 400, a sum of 401, a stat below the floor and a missing allocation.
+            json.replace("\"st\":100,\"dx\":100,\"iq\":100,\"ht\":100", "\"st\":400,\"dx\":0,\"iq\":0,\"ht\":0"),
+            json.replace("\"st\":100,\"dx\":100", "\"st\":101,\"dx\":100"),
+            json.replace("\"st\":100,\"dx\":100,\"iq\":100,\"ht\":100", "\"st\":40,\"dx\":160,\"iq\":100,\"ht\":100"),
+            json.replace("\"attributes\":{\"st\":100,\"dx\":100,\"iq\":100,\"ht\":100},", ""),
         ] {
             assert!(!state.import_profile(broken.as_bytes()));
             assert_eq!(state, original);

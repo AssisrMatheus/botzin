@@ -78,6 +78,10 @@ const NOT_SANDBOX: u32 = 15;
 // session, whose commands both peers apply on the same tick.
 /// Error code: a networked sandbox could not queue the command (too many waiting, or too large to send).
 const COMMAND_QUEUE: u32 = 17;
+/// Error code: a client's attributes are not a valid allocation (`Attributes::is_valid_allocation`), so the match
+/// does not start (INV-NET-008).
+// spec: docs/specs/game/player-attributes.md#validation
+const ATTRIBUTES: u32 = 18;
 
 /// What a session is for, fixed by the setup document's optional `type` field at startup and never changed after.
 /// Absent means [`SessionType::Normal`]. Only a [`SessionType::Sandbox`] match accepts mutating debug calls through
@@ -108,6 +112,9 @@ struct ClientDocument {
     bot_def: String,
     /// Item keys.
     items: Vec<String>,
+    /// The player's own attributes (`{"st","dx","iq","ht"}`). Absent: the default allocation.
+    #[serde(default)]
+    attributes: botzin_game_schema::common::Attributes,
     /// The room's nickname for this client. Absent: the offline `Player` ([`crate::setup::DEFAULT_PLAYER_NAME`]).
     /// Every client names itself or none does.
     #[serde(default)]
@@ -310,13 +317,7 @@ fn client_setups(documents: Vec<ClientDocument>) -> (Vec<ClientSetup>, Vec<Strin
                 id: client.id,
                 team: client.team,
                 is_admin: client.is_admin,
-                // Offline: no account attributes are added to the bot's (`ClientState.baseAttributes` is 0).
-                base_attributes: botzin_game_schema::common::Attributes {
-                    st: 0,
-                    dx: 0,
-                    iq: 0,
-                    ht: 0,
-                },
+                base_attributes: client.attributes,
                 bot_def: client.bot_def,
                 items: client.items,
             }
@@ -357,6 +358,18 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
         seed: document.seed,
     };
     let (clients, names) = client_setups(document.clients);
+
+    // spec: docs/specs/game/player-attributes.md#validation
+    if clients
+        .iter()
+        .any(|client| !client.base_attributes.is_valid_allocation())
+    {
+        warn(
+            "setup refused",
+            "a client's attributes are not a valid allocation",
+        );
+        return Err(ATTRIBUTES);
+    }
     let (state, events) = start_match_named(
         &pack,
         &world,

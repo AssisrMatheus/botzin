@@ -161,6 +161,7 @@
   "menu_error_settings_changed": "Room settings changed. Review them before marking ready.",
   "menu_error_stat_at_bound": "This attribute has already reached its limit.",
   "menu_error_team_full": "This team is full.",
+  "menu_error_unplaced_points": "Place all your attribute points before leaving.",
   "menu_error_wrong_generation": "This item does not match the active bot's generation.",
   "menu_exit": "Exit",
   "menu_exit_game": "Exit game",

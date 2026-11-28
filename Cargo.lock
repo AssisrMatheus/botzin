@@ -191,6 +191,7 @@ dependencies = [
 name = "botzin-classic-menu"
 version = "2026.11.27-19.33.34"
 dependencies = [
+ "botzin-game-schema",
  "serde",
  "serde_json",
  "thiserror",

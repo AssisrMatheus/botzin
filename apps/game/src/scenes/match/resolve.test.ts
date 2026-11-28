@@ -259,6 +259,7 @@ describe('resolveMatch: valid input', () => {
   test('a solo classic room roster resolves to a local one-client setup and allows production sandbox rooms', async () => {
     const soloRoster = [
       {
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot01Shape',
         items: ['SingleCannon'],
         name: 'SoloPilot',
@@ -273,6 +274,7 @@ describe('resolveMatch: valid input', () => {
     expect(normal.setup.type).toBeUndefined();
     expect(normal.setup.clients).toEqual([
       {
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot01Shape',
         id: 0,
         isAdmin: true,

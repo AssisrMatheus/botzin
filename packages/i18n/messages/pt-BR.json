@@ -161,6 +161,7 @@
   "menu_error_settings_changed": "As configurações da sala mudaram. Revise-as antes de ficar pronto.",
   "menu_error_stat_at_bound": "Este atributo já atingiu seu limite.",
   "menu_error_team_full": "Este time está lotado.",
+  "menu_error_unplaced_points": "Distribua todos os pontos de atributo antes de sair.",
   "menu_error_wrong_generation": "Este item não corresponde à geração do bot ativo.",
   "menu_exit": "Sair",
   "menu_exit_game": "Sair do jogo",

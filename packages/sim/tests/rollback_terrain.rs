@@ -69,12 +69,7 @@ fn play(content: &ContentPack, world: &TerrainWorld, seed: [u32; 2]) -> Check<Ru
             id,
             team: id + 1,
             is_admin: id == 0,
-            base_attributes: Attributes {
-                st: 0,
-                dx: 0,
-                iq: 0,
-                ht: 0,
-            },
+            base_attributes: Attributes::DEFAULT,
             bot_def: "Bot01Shape".to_owned(),
             items: vec!["SingleCannon".to_owned()],
         })

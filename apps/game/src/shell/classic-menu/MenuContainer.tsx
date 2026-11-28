@@ -525,6 +525,9 @@ export function MenuContainer(props: {
   const currentReady = () => currentPlayer()?.ready ?? state().lobby.ready;
   /** Collects the selected team and equipment for the shared room. */
   const profile = (team: number) => ({
+    // The player's own allocation, independent of the bot; the room service refuses an invalid one (INV-NET-008).
+    // spec: docs/specs/game/player-attributes.md#validation
+    attributes: controller.attributes(),
     botDef:
       data.module.catalog.find(
         (i) => i.id === controller.snapshot().avatar.selectedBotId
@@ -1238,6 +1241,7 @@ export function MenuContainer(props: {
                 }
               >
                 <OfflineContainer
+                  attributes={() => profile(0).attributes}
                   botDef={() => profile(0).botDef}
                   href={navigation.href}
                   launch={(url) => {

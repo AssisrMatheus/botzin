@@ -129,6 +129,7 @@ test('renderRoomVisual renders mission banner, team roster cards with ready badg
     phase: 'room',
     players: [
       {
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot01Shape',
         items: ['AssaultRifle'],
         nickname: 'tester',
@@ -136,6 +137,7 @@ test('renderRoomVisual renders mission banner, team roster cards with ready badg
         team: 1
       },
       {
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot02Shape',
         items: ['AssaultRifle'],
         nickname: 'guest',

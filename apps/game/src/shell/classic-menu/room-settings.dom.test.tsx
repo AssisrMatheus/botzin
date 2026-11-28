@@ -796,7 +796,12 @@ test('authoritative room polls update guest settings without flashing controls, 
     '',
     'HostNick',
     { bots: 1, channel: 1, map: 'world_1', turnSeconds: 15, wind: true },
-    { botDef: 'Bot01Shape', items: ['AssaultRifle'], team: 1 }
+    {
+      attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+      botDef: 'Bot01Shape',
+      items: ['AssaultRifle'],
+      team: 1
+    }
   );
 
   const ui = render(() => (

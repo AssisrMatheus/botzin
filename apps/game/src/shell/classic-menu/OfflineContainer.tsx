@@ -9,6 +9,8 @@ import { offlineActions, soloMap } from './offline-view.ts';
 
 /** Props of the container. */
 export type OfflineContainerProps = {
+  /** The player's attributes from the menu, sent to the solo match. */
+  readonly attributes: () => { dx: number; ht: number; iq: number; st: number };
   /** The player's bot datablock, read when solo is pressed. */
   readonly botDef: () => string;
   /** The landing page's URL, which the solo match's URL is made from. */
@@ -39,6 +41,7 @@ export function OfflineContainer(props: OfflineContainerProps) {
         if (release === undefined || map === undefined) return;
         props.launch(
           soloMatchUrl(props.href, {
+            attributes: props.attributes(),
             botDef: props.botDef(),
             map,
             sim: release.sim

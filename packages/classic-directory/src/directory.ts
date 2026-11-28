@@ -1,7 +1,11 @@
 import { decode, encode } from '@botzin/codec/msgpack';
 import {
+  type Attributes,
   type ChatLine,
+  copyAttributes,
+  DEFAULT_ATTRIBUTES,
   type DirectorySnapshot,
+  isAttributes,
   isRoomMode,
   isRoomProfile,
   ROOM_CAPACITY,
@@ -42,7 +46,9 @@ export type Rooms = Room[];
 /** A request after MessagePack decoding. */
 type Fields = Record<string, unknown>;
 /** One admission, with a private bearer token scoped to this directory room. */
-type Member = RoomProfile & {
+type Member = Omit<RoomProfile, 'attributes'> & {
+  /** Absent in rooms stored before attributes existed; read through the default. */
+  attributes?: Attributes;
   /** A departed seat remains in the active round roster until every remaining player returns. */
   departureSeal?: string;
   departureTick?: number;
@@ -167,6 +173,7 @@ const releaseOtherReleaseSeats = (
   }
 };
 /** Admits one peer with a browser-generated bearer and ECDH public key. */
+// spec: docs/specs/game/player-attributes.md#validation
 const memberOf = (
   fields: Fields,
   now: number,
@@ -177,11 +184,13 @@ const memberOf = (
   return {
     ...(fields.profile === undefined
       ? {
+          attributes: copyAttributes(DEFAULT_ATTRIBUTES),
           botDef: settings.channel === 888 ? 'BotG201Shape' : 'Bot01Shape',
           items: settings.channel === 888 ? ['AssaultPistol'] : ['SingleCannon']
         }
       : isRoomProfile(fields.profile)
         ? {
+            attributes: copyAttributes(fields.profile.attributes),
             botDef: fields.profile.botDef,
             items: fields.profile.items
           }
@@ -301,7 +310,11 @@ const snapshot = (room: Room, self: Member): DirectorySnapshot => ({
   mode: roomModeOf(room.mode),
   name: room.name,
   players: room.players.map(
-    ({ botDef, items, nickname, publicKey, ready, team }) => ({
+    ({ attributes, botDef, items, nickname, publicKey, ready, team }) => ({
+      // Rooms stored before attributes existed carry none: fill the default.
+      attributes: isAttributes(attributes)
+        ? copyAttributes(attributes)
+        : copyAttributes(DEFAULT_ATTRIBUTES),
       botDef,
       items,
       nickname,
@@ -519,6 +532,7 @@ const dispatch = (
       )
         throw new Error('Team is full');
       self.team = fields.profile.team;
+      self.attributes = copyAttributes(fields.profile.attributes);
       self.botDef = fields.profile.botDef;
       self.items = fields.profile.items;
       break;

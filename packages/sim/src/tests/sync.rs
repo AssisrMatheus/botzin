@@ -54,7 +54,9 @@ use crate::world::{FlatWorld, MissionAreaWorld, WorldQuery};
 /// simulated value changed.
 /// Both bots hold their reload socket at tick 10,000. Clearing just those two flags recovers
 /// the previous checksum `0x5bf8_9b9f_ea8e_e463`. Native and WASM independently reproduce this value.
-const GOLDEN_HASH_10000: u64 = 0xfbd4_cf3f_d03f_2b03;
+/// Repinned for player-owned attributes (owner, 2026-11-28, `docs/specs/game/player-attributes.md#budget`): the
+/// harness clients now hold `Attributes::DEFAULT` (100 each, hashed in `ClientState.baseAttributes`) instead of 0.
+const GOLDEN_HASH_10000: u64 = 0x5791_e810_3971_6f43;
 
 /// A stepper that, on chosen turns, kills the other client's bot when the shot lands: the stand-in for T-047's
 /// damage, deterministic and stateless.

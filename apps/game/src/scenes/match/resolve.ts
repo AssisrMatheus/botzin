@@ -3,7 +3,7 @@
 // transport, loads the dev scenario and builds the setup document, and returns an `Error` for anything it cannot
 // accept. Nothing here starts a connection, a simulation or a renderer.
 
-import { ROOM_CAPACITY } from '@botzin/transport/classic-room';
+import { isAttributes, ROOM_CAPACITY } from '@botzin/transport/classic-room';
 
 import type { ResolveContext } from '../../engine/scenes/scene-definition.ts';
 import type {
@@ -275,7 +275,15 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     return new MatchInputError('setup', 'must be an object');
   }
 
-  const { botsPerPlayer, difficulty, items, roster, scenario, seed } = value;
+  const {
+    attributes,
+    botsPerPlayer,
+    difficulty,
+    items,
+    roster,
+    scenario,
+    seed
+  } = value;
 
   // `serverCmdSelectNumBotz` keeps the count to 1 or 2 (`script:base/server/gamelobby.cs:168-183`).
   if (!isIntegerIn(botsPerPlayer, 1, 2)) {
@@ -321,6 +329,12 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
     );
   }
 
+  // spec: docs/specs/game/player-attributes.md#validation
+  if (attributes !== undefined && !isAttributes(attributes))
+    return new MatchInputError(
+      'setup.attributes',
+      'must be four whole numbers (st, dx, iq, ht) from 50 to 200 adding up to 400'
+    );
   const { turnTimeMs, windEnabled } = value;
   if (roster !== undefined && !isRoster(roster) && !isBotRoster(roster))
     return new MatchInputError(
@@ -336,6 +350,7 @@ const readSetup = (value: unknown): MatchInputError | MatchSetupParams => {
   if (windEnabled !== undefined && typeof windEnabled !== 'boolean')
     return new MatchInputError('setup.windEnabled', 'must be a boolean');
   return {
+    ...(attributes === undefined ? {} : { attributes }),
     ...(roster === undefined ? {} : { roster }),
     ...(turnTimeMs === undefined ? {} : { turnTimeMs }),
     ...(windEnabled === undefined ? {} : { windEnabled }),
@@ -552,7 +567,8 @@ export const resolveMatch = async (
             params.setup.items,
             params.setup.turnTimeMs,
             params.setup.windEnabled,
-            params.setup.roster
+            params.setup.roster,
+            params.setup.attributes
           ))
     },
     transport

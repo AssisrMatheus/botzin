@@ -65,12 +65,7 @@ pub(super) fn team_fixture(count: u8) -> Fixture {
             id,
             team: 1 + u8::from(id >= count / 2),
             is_admin: id == 0,
-            base_attributes: Attributes {
-                st: 0,
-                dx: 0,
-                iq: 0,
-                ht: 0,
-            },
+            base_attributes: Attributes::DEFAULT,
             bot_def: "Bot01Shape".to_owned(),
             items: vec!["SingleCannon".to_owned()],
         })
@@ -1492,11 +1487,12 @@ fn the_shell_rollback_tick_allocates_nothing_but_its_decoders_once_warm() {
 }
 
 /// T-486: both owned players use the seat's chosen `PlayerData` (game.cs:675,689).
-/// Per-client attack, defence, speed and trajectory use main.cs:673,679 and clientConnection.cs:187-197.
+/// Per-client attack, defence, speed and trajectory use main.cs:673,679 and clientConnection.cs:187-197, with the
+/// attributes from each seat's own allocation (`docs/specs/game/player-attributes.md#budget`).
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn mixed_seats_keep_their_own_rules_through_rollback() {
-    let setup = br#"{"mapId":"world_1","seed":[1,2],"settings":{"missionType":2,"turnTimeMs":15000,"playersPerClient":2,"windEnabled":true},"clients":[{"id":0,"team":1,"isAdmin":true,"botDef":"Bot02Shape","items":["SingleCannon"]},{"id":1,"team":2,"isAdmin":false,"botDef":"Bot12Shape","items":["SingleCannon"]}]}"#;
+    let setup = br#"{"mapId":"world_1","seed":[1,2],"settings":{"missionType":2,"turnTimeMs":15000,"playersPerClient":2,"windEnabled":true},"clients":[{"id":0,"team":1,"isAdmin":true,"botDef":"Bot02Shape","attributes":{"st":120,"dx":90,"iq":110,"ht":80},"items":["SingleCannon"]},{"id":1,"team":2,"isAdmin":false,"botDef":"Bot12Shape","attributes":{"st":100,"dx":80,"iq":120,"ht":100},"items":["SingleCannon"]}]}"#;
     let terrain = flat_terrain();
     let state = crate::ffi::Session::create_net(CONTENT.as_bytes(), &terrain, setup, 0);
     assert_eq!(state.error(), 0);
@@ -1521,7 +1517,7 @@ fn mixed_seats_keep_their_own_rules_through_rollback() {
     }
     let victim = fixture.initial.clients[1].bots[1];
     let mut ctx = crate::tick::Ctx::new(&fixture.content, &fixture.world, 0);
-    // 12 x SMARTY-M's strength (1.1) / THINSMART's health (1.2).
+    // 12 x seat 0's STMod (120 / 100) / seat 1's HTMod (100 / 100).
     crate::damage::apply_damage(
         &mut fixture.initial,
         &mut ctx,
@@ -1533,13 +1529,7 @@ fn mixed_seats_keep_their_own_rules_through_rollback() {
         crate::damage::DamageKind::Direct,
     )
     .unwrap();
-    assert_eq!(
-        crate::access::bot(&fixture.initial, victim)
-            .unwrap()
-            .damage
-            .to_bits(),
-        11.0_f32.to_bits()
-    );
+    assert!((crate::access::bot(&fixture.initial, victim).unwrap().damage - 14.4).abs() < 1e-4);
     // Exercise the scheduled same-map restart during prediction and replay.
     fixture.initial.schedules.end_mission = Some(128);
     let first_new_id = fixture.initial.next_entity_id;
@@ -1618,4 +1608,53 @@ fn team_session_rejects_input_for_another_seat() {
 
     receiver.receive_from(&env, 1, TICK_MS, &message).unwrap();
     assert_eq!(receiver.desired(1)[1], input);
+}
+
+/// A setup document for two clients whose first carries `attributes` (a JSON object, or empty for none).
+fn attributes_setup(attributes: &str) -> Vec<u8> {
+    let field = if attributes.is_empty() {
+        String::new()
+    } else {
+        format!(r#""attributes":{attributes},"#)
+    };
+
+    format!(
+        r#"{{"mapId":"world_1","seed":[1,2],"settings":{{"missionType":2,"turnTimeMs":15000,"playersPerClient":1,"windEnabled":true}},"clients":[{{"id":0,"team":1,"isAdmin":true,"botDef":"Bot02Shape",{field}"items":["SingleCannon"]}},{{"id":1,"team":2,"isAdmin":false,"botDef":"Bot12Shape","items":["SingleCannon"]}}]}}"#
+    )
+    .into_bytes()
+}
+
+/// A setup document with an invalid attribute allocation is refused and the match does not start; one without the
+/// field starts every client at the default.
+// spec: docs/specs/game/player-attributes.md#validation
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_setup_with_an_invalid_attribute_allocation_is_refused() {
+    let terrain = flat_terrain();
+
+    for bad in [
+        r#"{"st":400,"dx":0,"iq":0,"ht":0}"#,
+        r#"{"st":101,"dx":100,"iq":100,"ht":100}"#,
+        r#"{"st":201,"dx":99,"iq":50,"ht":50}"#,
+        r#"{"st":49,"dx":151,"iq":100,"ht":100}"#,
+    ] {
+        let session =
+            crate::ffi::Session::create(CONTENT.as_bytes(), &terrain, &attributes_setup(bad));
+
+        assert_eq!(session.error(), 18, "{bad}");
+        assert!(session.state().is_none(), "{bad}");
+    }
+    let valid = crate::ffi::Session::create(
+        CONTENT.as_bytes(),
+        &terrain,
+        &attributes_setup(r#"{"st":120,"dx":90,"iq":110,"ht":80}"#),
+    );
+
+    assert_eq!(valid.error(), 0);
+    let absent = crate::ffi::Session::create(CONTENT.as_bytes(), &terrain, &attributes_setup(""));
+
+    assert_eq!(absent.error(), 0);
+    for client in &absent.state().unwrap().clients {
+        assert_eq!(client.base_attributes, Attributes::DEFAULT);
+    }
 }

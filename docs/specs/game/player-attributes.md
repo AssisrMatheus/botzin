@@ -1,0 +1,67 @@
+# Player attributes
+
+> **Status:** Built (owner decision, 2026-11-28).
+
+A player's four attributes (`ST`, `DX`, `IQ`, `HT`) belong to the player, not to the bot. The player sets them on the
+Avatar screen. The selected bot changes only how the player looks: it adds nothing to the attributes. AI bots play with
+the default allocation.
+
+This departs from the original, where a client's attribute is the account's base plus the bot datablock's
+(`script:base/server/clientConnection.cs:189 "%client.ST = %client.BaseST + %botType.ST"`) and the Avatar screen adds
+XP bonus points on top of the bot's values (`avatarMenuGui.gui:890-913`, `:989-1018`). The modifiers keep the original
+formulas (`STMod = ST / statScale`, `DXMod`, `IQMod`, `HTMod`, `clientConnection.cs:194-196`); only where `ST`, `DX`,
+`IQ` and `HT` come from changes. The bot datablocks keep their attribute values in the content pack, unread by the
+simulation.
+
+## Budget
+
+- Every allocation adds up to exactly **400** points (`ATTRIBUTE_BUDGET`), the sum of every G1 bot's attributes.
+- Each attribute stays within **50..=200** (`ATTRIBUTE_MIN`, `ATTRIBUTE_MAX`). The cap is the original's per-attribute
+  limit (`avatarMenuGui.gui:890,1004`). The floor keeps every modifier above zero, so `HTMod` never divides by zero and
+  no bot is left without damage or speed.
+- The default allocation, for a new player and for every AI bot, is 100 in each attribute.
+
+The constants live in `packages/game-schema/src/common.rs` (Rust, used by the simulation and the menu) and are mirrored
+in `packages/transport/src/classic-room.ts` (TypeScript, used by the room directory).
+
+## Avatar screen
+
+The Avatar screen keeps the original controls. Each row shows the points the player put above the floor (the value
+minus 50) and the attribute's total; the gauge shows the total. "Points available" is the budget minus the four totals:
+`400 − 4 × 50 = 200` points to place, all placed in the default allocation, so a new player sees 0 available.
+
+- Lowering an attribute returns a point to the pool; it stops at the floor.
+- Raising an attribute takes a point from the pool; it stops at the cap or when the pool is empty.
+- Changing the bot changes no attribute.
+- The player cannot leave the Avatar screen while points remain unplaced; the menu reports why.
+- The saved profile stores the allocation. A saved allocation that is out of range or does not add up to the budget is
+  refused and replaced by the default; the refused save is kept for recovery.
+
+## Validation
+
+No party trusts an allocation it receives (INV-NET-008). An allocation is valid only when all four values are integers
+in `50..=200` and they add up to exactly 400. Nothing is clamped or rescaled silently on the receiving side: an invalid
+allocation is refused.
+
+- **Room directory (server).** A join or profile update whose `attributes` is missing, malformed or invalid is refused
+  (`isRoomProfile`, `packages/transport/src/classic-room.ts`). A member admitted without a profile gets the default.
+  Every player in a room snapshot therefore carries a valid allocation.
+- **Simulation.** The match setup document carries each client's `attributes`. A setup with an invalid allocation does
+  not start (`packages/sim/src/ffi.rs`). A setup without the field (offline and AI-only setups, older tests) uses the
+  default.
+- **Menu.** The Avatar controls cannot produce an invalid allocation, and a saved profile is checked on load.
+
+## Covers
+
+- `packages/game-schema/src/common.rs`
+- `packages/transport/src/classic-room.ts`
+- `packages/classic-directory/src/directory.ts`
+- `packages/sim/src/damage.rs`
+- `packages/sim/src/aim.rs`
+- `packages/sim/src/setup.rs`
+- `packages/sim/src/ffi.rs`
+- `packages/classic-menu/src/state.rs`
+- `packages/classic-menu/src/profile.rs`
+- `apps/game/src/scenes/match/sim/match-setup.ts`
+- `apps/game/src/scenes/match/resolve.ts`
+- `apps/game/src/classic-network/client.ts`

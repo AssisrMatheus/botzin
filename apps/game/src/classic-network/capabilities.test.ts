@@ -10,6 +10,7 @@ test('a real G1 kit with a shield drone passes the Ready check of a G1 channel',
     checkRoomKit(
       registries,
       {
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot02Shape',
         items: ['AssaultRifle', 'SingleCannon', 'ShieldDrone'],
         team: 1
@@ -26,7 +27,12 @@ test('drones are loadout items of their own generation, not weapons', () => {
   expect(() => {
     checkRoomKit(
       registries,
-      { botDef: 'Bot02Shape', items: ['RepairDroneG2'], team: 1 },
+      {
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+        botDef: 'Bot02Shape',
+        items: ['RepairDroneG2'],
+        team: 1
+      },
       1
     );
   }).toThrow('RepairDroneG2 belongs to another bot generation');
@@ -36,7 +42,12 @@ test('an unknown class is refused before Ready', () => {
   expect(() => {
     checkRoomKit(
       registries,
-      { botDef: 'Bot02Shape', items: ['NotAnItem'], team: 1 },
+      {
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+        botDef: 'Bot02Shape',
+        items: ['NotAnItem'],
+        team: 1
+      },
       1
     );
   }).toThrow('NotAnItem is unavailable in this match build');

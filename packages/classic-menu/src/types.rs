@@ -334,10 +334,14 @@ pub enum ActionStatus {
     /// Generation-2 room `888` requires an owned Gen-2 bot in online mode.
     #[error("generation-2 bot required for championship room")]
     NeedsG2Bot = 16,
-    /// Attribute is already at its minimum (bot base) or maximum (`200`).
+    /// Attribute is already at its minimum (`50`) or maximum (`200`).
     #[error("attribute already at bound")]
     StatAtBound = 17,
     /// No unspent XP points remain to allocate.
     #[error("no unspent XP remaining")]
     NoXpRemaining = 18,
+    /// The Avatar screen cannot be left while attribute points remain unplaced.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    #[error("attribute points left to place")]
+    UnplacedPoints = 19,
 }

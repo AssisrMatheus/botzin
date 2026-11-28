@@ -486,7 +486,7 @@ fn lava_sim(ht: u16) -> (Sim, u32) {
 /// `Dead` (`script:base/server/player.cs:108`, `:1388 "setDamageDt($DamageLava"`, `shapeBase.cs:36`); 200 exceeds the
 /// maximum damage of 100, so the first hit kills and the chain stops.
 fn lava_kills_a_bot_on_entry_and_stops_the_damage_chain() {
-    let (mut sim, id) = lava_sim(0);
+    let (mut sim, id) = lava_sim(100);
 
     sim.step(&[]);
     assert_eq!(bot(&sim.state, id).unwrap().life, Life::Dead);

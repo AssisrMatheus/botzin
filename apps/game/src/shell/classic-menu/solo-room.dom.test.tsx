@@ -319,12 +319,14 @@ test('lone room owner enables Start once ready, launches locally, and keeps mult
       versions: { assets: 'dev', client: 'dev', sim: 'dev' }
     });
     await guest.join(roomId, '', 'GuestTwo', {
+      attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
       botDef: 'Bot01Shape',
       items: ['SingleCannon'],
       team: chosenTeam ?? 1
     });
     // Put guest on the same team as host and ready guest; host refresh must keep Start disabled.
     await guest.profile({
+      attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
       botDef: 'Bot01Shape',
       items: ['SingleCannon'],
       team: chosenTeam ?? 1

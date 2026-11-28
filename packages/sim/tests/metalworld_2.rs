@@ -652,12 +652,7 @@ fn clients() -> Vec<ClientSetup> {
             id,
             team,
             is_admin,
-            base_attributes: Attributes {
-                st: 0,
-                dx: 0,
-                iq: 0,
-                ht: 0,
-            },
+            base_attributes: Attributes::DEFAULT,
             bot_def: "Bot01Shape".to_owned(),
             items: vec!["SingleCannon".to_owned()],
         })

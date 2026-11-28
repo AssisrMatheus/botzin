@@ -26,6 +26,7 @@ const ACTION_STATUS_MESSAGES = {
   [ActionStatus.NoXpRemaining]: m.menu_error_no_xp_remaining,
   [ActionStatus.RoomNameTooShort]: m.menu_error_room_name_too_short,
   [ActionStatus.StatAtBound]: m.menu_error_stat_at_bound,
+  [ActionStatus.UnplacedPoints]: m.menu_error_unplaced_points,
   [ActionStatus.WrongGeneration]: m.menu_error_wrong_generation
 } as const satisfies Record<NonOkActionStatus, () => string>;
 

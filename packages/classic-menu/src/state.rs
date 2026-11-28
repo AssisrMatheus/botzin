@@ -8,13 +8,28 @@ use crate::catalog::{
     CATALOG, DEFAULT_BOT_ID, DEFAULT_EQUIPPED_ITEM_IDS, MISSIONS, STARTER_ITEM_IDS, item_by_id,
     mission_by_index,
 };
+use botzin_game_schema::common::{ATTRIBUTE_BUDGET, ATTRIBUTE_MAX, ATTRIBUTE_MIN, Attributes};
+
 use crate::types::{
     ActionStatus, ItemCategory, MenuAction, MenuOverlay, MenuScreen, RoomLevel, ShopMode, StatKind,
     top_bar,
 };
 
-/// Maximum value for any total avatar attribute (`avatarMenuGui.gui:890,1004`).
-pub const MAX_STAT_VALUE: u32 = 200;
+/// Maximum value for any total avatar attribute (`avatarMenuGui.gui:890,1004`), widened from the shared contract.
+/// spec: docs/specs/game/player-attributes.md#budget
+pub const MAX_STAT_VALUE: u32 = ATTRIBUTE_MAX as u32;
+
+/// Floor every attribute holds regardless of the bot: the "base" the Avatar rows count bonus points above.
+/// spec: docs/specs/game/player-attributes.md#avatar-screen
+pub const MIN_STAT_VALUE: u32 = ATTRIBUTE_MIN as u32;
+
+/// Points the player places above the four floors: `ATTRIBUTE_BUDGET - 4 * ATTRIBUTE_MIN` (`200`).
+/// spec: docs/specs/game/player-attributes.md#avatar-screen
+pub const ATTRIBUTE_POOL: u32 = (ATTRIBUTE_BUDGET - 4 * ATTRIBUTE_MIN) as u32;
+
+/// Bonus points per attribute in the default allocation (`100 - 50`).
+/// spec: docs/specs/game/player-attributes.md#budget
+pub const DEFAULT_STAT_BONUS: u32 = (Attributes::DEFAULT.st - ATTRIBUTE_MIN) as u32;
 
 /// Maximum number of non-drone equipped weapon/engineering slots (`server/gamelobby.cs:301`).
 pub const MAX_ITEM_SLOTS: u32 = 10;
@@ -143,10 +158,13 @@ pub struct ProfileState {
     pub gold: u32,
     /// Accumulated player score (distinct from spendable XP in `UserInfo`, `base/mase.cs:443`).
     pub points: i32,
-    /// Total XP points available to distribute across ST/DX/IQ/HT.
-    pub xp_total: u32,
-    /// Bonus XP points allocated to ST, DX, IQ, HT (`[ST, DX, IQ, HT]`).
+    /// Points the player placed above the attribute floor in ST, DX, IQ, HT order; the attribute is `50 + bonus`.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
     pub bonus_stats: [u32; 4],
+    /// The last complete allocation's bonuses (no points unplaced): what the save stores, so a reload in the middle of
+    /// an edit restores a valid allocation instead of refusing the whole profile.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    pub placed_stats: [u32; 4],
     /// Policy flags: bit 0 = `promo_button`, bit 1 = `require_g2_bot_for_champ`, bit 2 = `single_player`.
     flags: u8,
 }
@@ -204,14 +222,15 @@ impl ProfileState {
         }
     }
 
-    /// Unspent XP points (`NUVal`, `avatarMenuGui.gui:920`).
+    /// Unplaced attribute points (`NUVal`, `avatarMenuGui.gui:920`): the fixed pool minus the placed bonuses.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
     #[must_use]
     pub const fn xp_remaining(&self) -> u32 {
         let spent = self.bonus_stats[0]
             .saturating_add(self.bonus_stats[1])
             .saturating_add(self.bonus_stats[2])
             .saturating_add(self.bonus_stats[3]);
-        self.xp_total.saturating_sub(spent)
+        ATTRIBUTE_POOL.saturating_sub(spent)
     }
 }
 
@@ -291,8 +310,8 @@ impl MenuState {
                 credits: 0,
                 gold: 0,
                 points: 0,
-                xp_total: 0,
-                bonus_stats: [0; 4],
+                bonus_stats: [DEFAULT_STAT_BONUS; 4],
+                placed_stats: [DEFAULT_STAT_BONUS; 4],
                 flags: profile_flags,
             },
             lobby: LobbyState::default(),
@@ -371,21 +390,14 @@ impl MenuState {
             .any(|slot| slot.item_id == item_id && slot.equipped)
     }
 
-    /// Returns the base stat of the currently selected bot for `stat`.
+    /// Returns the attribute floor (`50`), the same for every stat and every bot.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
     #[must_use]
-    pub fn stat_base(&self, stat: StatKind) -> u32 {
-        let Some(bot) = item_by_id(self.selected_bot_id) else {
-            return 0;
-        };
-        match stat {
-            StatKind::St => bot.st,
-            StatKind::Dx => bot.dx,
-            StatKind::Iq => bot.iq,
-            StatKind::Ht => bot.ht,
-        }
+    pub const fn stat_base(&self, _stat: StatKind) -> u32 {
+        MIN_STAT_VALUE
     }
 
-    /// Returns the allocated XP bonus for `stat`.
+    /// Returns the points placed above the floor for `stat`.
     #[must_use]
     pub const fn stat_bonus(&self, stat: StatKind) -> u32 {
         match stat {
@@ -396,7 +408,38 @@ impl MenuState {
         }
     }
 
-    /// Returns the total effective stat (`base + bonus`, capped at `200`).
+    /// The last complete allocation (no points unplaced), in `[ST, DX, IQ, HT]` order: what the profile save stores.
+    /// Equal to [`Self::attributes`] whenever no points are unplaced.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    #[must_use]
+    pub fn placed_attributes(&self) -> Attributes {
+        let value = |bonus: u32| {
+            u16::try_from(MIN_STAT_VALUE.saturating_add(bonus)).unwrap_or(ATTRIBUTE_MAX)
+        };
+        let [st, dx, iq, ht] = self.profile.placed_stats;
+        Attributes {
+            st: value(st),
+            dx: value(dx),
+            iq: value(iq),
+            ht: value(ht),
+        }
+    }
+
+    /// The player's four attribute values in `[ST, DX, IQ, HT]` order, the allocation a match uses.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    #[must_use]
+    pub fn attributes(&self) -> Attributes {
+        let value = |stat| u16::try_from(self.stat_total(stat)).unwrap_or(ATTRIBUTE_MAX);
+        Attributes {
+            st: value(StatKind::St),
+            dx: value(StatKind::Dx),
+            iq: value(StatKind::Iq),
+            ht: value(StatKind::Ht),
+        }
+    }
+
+    /// Returns the player's attribute value (`base + bonus`, at most `200`).
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
     #[must_use]
     pub fn stat_total(&self, stat: StatKind) -> u32 {
         self.stat_base(stat).saturating_add(self.stat_bonus(stat))
@@ -461,7 +504,33 @@ impl MenuState {
     /// Dispatches one numeric action with two scalar arguments and records [`Self::last_status`].
     /// spec: docs/specs/game/classic-menu.md#wasm-c-abi-and-typescript-bridge
     pub fn dispatch(&mut self, action: MenuAction, arg0: i32, arg1: i32) -> ActionStatus {
-        let status = match action {
+        let status = if self.leaves_avatar_with_unplaced_points(action) {
+            ActionStatus::UnplacedPoints
+        } else {
+            self.run_action(action, arg0, arg1)
+        };
+        self.last_status = status;
+        status
+    }
+
+    /// Whether `action` would leave the Avatar screen while attribute points remain unplaced.
+    /// spec: docs/specs/game/player-attributes.md#avatar-screen
+    fn leaves_avatar_with_unplaced_points(&self, action: MenuAction) -> bool {
+        self.screen == MenuScreen::Avatar
+            && self.overlay == MenuOverlay::None
+            && self.profile.xp_remaining() > 0
+            && matches!(
+                action,
+                MenuAction::Back
+                    | MenuAction::OpenOptions
+                    | MenuAction::OpenCredits
+                    | MenuAction::OpenHelp
+            )
+    }
+
+    /// Runs one action without the Avatar exit guard.
+    fn run_action(&mut self, action: MenuAction, arg0: i32, arg1: i32) -> ActionStatus {
+        match action {
             MenuAction::OpenServerList => self.open_server_list(arg0),
             MenuAction::OpenAvatar => self.open_top_bar_screen(MenuScreen::Avatar, top_bar::AVATAR),
             MenuAction::OpenOptions => self.open_options(),
@@ -502,9 +571,7 @@ impl MenuState {
             MenuAction::OptionsSelectTab => self.options_select_tab(arg0),
             MenuAction::MatchLaunchConfirmed => self.match_launch_confirmed(),
             MenuAction::PrepareRoomKit => self.prepare_room_kit(),
-        };
-        self.last_status = status;
-        status
+        }
     }
 
     /// `openServerList(level)` (`main.cs:486`, `mainMenuGui.gui:115,145-146`, `ServerListMenuGui.gui:198-215`).
@@ -1053,7 +1120,6 @@ impl MenuState {
             return ActionStatus::InvalidArg;
         };
         let idx = stat as usize;
-        let base = self.stat_base(stat);
         let Some(bonus) = self.profile.bonus_stats.get(idx).copied() else {
             return ActionStatus::InvalidArg;
         };
@@ -1072,11 +1138,15 @@ impl MenuState {
                 if self.profile.xp_remaining() == 0 {
                     return ActionStatus::NoXpRemaining;
                 }
-                if base.saturating_add(bonus) >= MAX_STAT_VALUE {
+                if self.stat_base(stat).saturating_add(bonus) >= MAX_STAT_VALUE {
                     return ActionStatus::StatAtBound;
                 }
                 if let Some(slot) = self.profile.bonus_stats.get_mut(idx) {
                     *slot = bonus + 1;
+                }
+                // Every point placed again: this is now the allocation the save keeps.
+                if self.profile.xp_remaining() == 0 {
+                    self.profile.placed_stats = self.profile.bonus_stats;
                 }
                 ActionStatus::Ok
             }
@@ -1142,15 +1212,8 @@ impl MenuState {
             return;
         };
 
-        // `avatarMenuGui.gui:890-913`: refund bonus points when base + bonus exceeds 200.
-        let bases = [bot.st, bot.dx, bot.iq, bot.ht];
-        for (bonus, base) in self.profile.bonus_stats.iter_mut().zip(bases) {
-            let max_bonus = MAX_STAT_VALUE.saturating_sub(base);
-            if *bonus > max_bonus {
-                *bonus = max_bonus;
-            }
-        }
-
+        // NOTE: attributes belong to the player, so a bot switch leaves them alone
+        // (spec: docs/specs/game/player-attributes.md#avatar-screen).
         // `avatarMenuGui.gui:975-988`: unequip items whose generation differs from the active bot.
         for slot in &mut self.owned_items {
             if let Some(item) = item_by_id(slot.item_id)

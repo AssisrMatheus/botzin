@@ -150,7 +150,7 @@ fn a_departed_killer_is_not_credited_and_the_dead_take_no_damage() {
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 /// The armour step: `× STMod` of the source (`script:base/server/player.cs:1249`), `÷ HTMod` of the target
-/// (`:1253`), with `STMod = (BaseST + bot.ST) / 100` (`script:base/server/clientConnection.cs:189`, `:194`),
+/// (`:1253`), with `STMod = ST / 100` of the player's own attribute (`script:base/server/clientConnection.cs:194`; no bot term, `docs/specs/game/player-attributes.md#budget`),
 /// recorded as the last hit (`:1272`) and clamped at `maxDamage` 100 (`player.cs:601`).
 fn armour_step_scales_by_st_and_ht() {
     let mut sim = Sim::new(&[1, 2], [1, 2]);
@@ -166,7 +166,7 @@ fn armour_step_scales_by_st_and_ht() {
     let target = bot_of(&sim, 1);
     let other = bot_of(&sim, 0);
 
-    // 10 x (100 + 100) / 100 / ((100 + 100) / 100) = 10.
+    // 10 x 100 / 100 / (100 / 100) = 10.
     sim.act(|state, ctx| {
         apply_damage(
             state,
@@ -810,4 +810,53 @@ fn the_client_holding_the_turn_can_leave() {
     assert_eq!(sim.state.turn.phase, TurnPhase::Starting);
     sim.run_to(40_000);
     assert!(sim.state.turn.turn_num >= 3);
+}
+
+/// The four modifiers read only the client's own allocation: two clients with different bots and the same attributes
+/// get identical `STMod`, `DXMod`, `IQMod` and `HTMod`, and changing a bot definition's content attributes changes
+/// nothing.
+// spec: docs/specs/game/player-attributes.md#validation
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn modifiers_read_only_the_clients_own_attributes() {
+    let mut pack = content();
+    let mut other_bot = pack.bots["Bot01Shape"].clone();
+
+    other_bot.attributes = botzin_game_schema::common::Attributes {
+        st: 1,
+        dx: 2,
+        iq: 3,
+        ht: 4,
+    };
+    let _ = pack.bots.insert("OtherBot".to_owned(), other_bot);
+    let mut clients = setups(&[1, 2]);
+
+    clients[1].bot_def = "OtherBot".to_owned();
+    for client in &mut clients {
+        client.base_attributes = botzin_game_schema::common::Attributes {
+            st: 120,
+            dx: 90,
+            iq: 110,
+            ht: 80,
+        };
+    }
+    let map = &pack.maps["world_1"];
+    let world = MissionAreaWorld::new(map.mission_area);
+    let (state, _) = start_match(&pack, &world, &config([1, 2]), &clients).unwrap();
+    let read = |pack: &botzin_game_schema::content::ContentPack, id: u8| {
+        [
+            crate::damage::modifier(pack, &state, id, |a| a.st),
+            crate::damage::speed_modifier(pack, &state, id),
+            crate::aim::max_trajectory(pack, &state, id),
+            crate::damage::modifier(pack, &state, id, |a| a.ht),
+        ]
+    };
+    // Room 1's base trajectory is 1, so the IQ bonus is capped at 1.
+    let expect = [1.2, 0.9, 1.0, 0.8];
+    let close = |got: [f64; 4]| got.iter().zip(expect).all(|(a, b)| (a - b).abs() < 1e-9);
+
+    assert_eq!(read(&pack, 0), read(&pack, 1));
+    assert!(close(read(&pack, 0)));
+    pack.bots.get_mut("Bot01Shape").unwrap().attributes.st = 200;
+    assert!(close(read(&pack, 0)));
 }

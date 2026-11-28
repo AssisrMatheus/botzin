@@ -17,8 +17,18 @@ const SETTINGS = {
   turnSeconds: 15,
   wind: true
 };
-const HOST_KIT = { botDef: 'Bot01Shape', items: ['SingleCannon'], team: 1 };
-const GUEST_KIT = { botDef: 'Bot01Shape', items: ['SingleCannon'], team: 2 };
+const HOST_KIT = {
+  attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+  botDef: 'Bot01Shape',
+  items: ['SingleCannon'],
+  team: 1
+};
+const GUEST_KIT = {
+  attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+  botDef: 'Bot01Shape',
+  items: ['SingleCannon'],
+  team: 2
+};
 
 /** Creates an isolated in-memory Storage implementation for one browser tab. */
 const memoryStorage = () => {
@@ -406,7 +416,12 @@ describe('lone classic room owner solo start and return', () => {
         '',
         'SoloPilot',
         { ...SETTINGS, bots: 2, turnSeconds: 21, wind: false },
-        { botDef: 'Bot01Shape', items: ['SingleCannon'], team: 2 },
+        {
+          attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+          botDef: 'Bot01Shape',
+          items: ['SingleCannon'],
+          team: 2
+        },
         mode
       );
       expect(created.mode).toBe(mode);
@@ -414,6 +429,7 @@ describe('lone classic room owner solo start and return', () => {
       expect(created.matchUrl).toBeNull();
 
       await host.profile({
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot01Shape',
         items: ['SingleCannon'],
         team: 2
@@ -437,6 +453,7 @@ describe('lone classic room owner solo start and return', () => {
       expect(JSON.parse(matchUrl.searchParams.get('roster') ?? 'null')).toEqual(
         [
           {
+            attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
             botDef: 'Bot01Shape',
             items: ['SingleCannon'],
             name: 'SoloPilot',
@@ -452,6 +469,7 @@ describe('lone classic room owner solo start and return', () => {
       );
       expect(parsed.match?.setup.roster).toEqual([
         {
+          attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
           botDef: 'Bot01Shape',
           items: ['SingleCannon'],
           name: 'SoloPilot',

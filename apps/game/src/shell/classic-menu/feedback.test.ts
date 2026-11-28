@@ -32,7 +32,8 @@ const NON_OK_STATUSES = [
   ActionStatus.LevelRestricted,
   ActionStatus.NeedsG2Bot,
   ActionStatus.StatAtBound,
-  ActionStatus.NoXpRemaining
+  ActionStatus.NoXpRemaining,
+  ActionStatus.UnplacedPoints
 ] as const;
 
 const NETWORK_ERRORS = [
@@ -145,6 +146,14 @@ describe('classic-menu localized error feedback', () => {
       expectLocalized(menu.dispatch(MenuAction.ShopSellItem, 1));
       expectLocalized(menu.dispatch(MenuAction.AvatarToggleEquip, 32));
       expectLocalized(menu.dispatch(MenuAction.AvatarChangeAttr, 0, 1));
+      // UnplacedPoints: freeing a point blocks leaving until it is placed again.
+      expect(menu.dispatch(MenuAction.AvatarChangeAttr, 0, 0)).toBe(
+        ActionStatus.Ok
+      );
+      expectLocalized(menu.dispatch(MenuAction.Back));
+      expect(menu.dispatch(MenuAction.AvatarChangeAttr, 0, 1)).toBe(
+        ActionStatus.Ok
+      );
       expect(menu.dispatch(MenuAction.Back)).toBe(ActionStatus.Ok);
 
       // ServerList + CreateGame + GameLobby: RoomNameTooShort, LockedWhileReady, CannotStart.

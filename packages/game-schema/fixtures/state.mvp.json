@@ -153,10 +153,10 @@
   "clients": [
     {
       "baseAttributes": {
-        "dx": 0,
-        "ht": 0,
-        "iq": 0,
-        "st": 0
+        "dx": 100,
+        "ht": 100,
+        "iq": 100,
+        "st": 100
       },
       "botDef": "Bot01Shape",
       "bots": [1],
@@ -177,10 +177,10 @@
     },
     {
       "baseAttributes": {
-        "dx": 0,
-        "ht": 0,
-        "iq": 0,
-        "st": 0
+        "dx": 100,
+        "ht": 100,
+        "iq": 100,
+        "st": 100
       },
       "botDef": "Bot01Shape",
       "bots": [2],

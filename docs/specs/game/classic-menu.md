@@ -92,9 +92,9 @@ The player starts owning all six starter items, with `17` (`G1 BABYBOY`) selecte
   unequips any equipped non-bot item whose generation differs from the new bot's generation
   (`avatarMenuGui.gui:975-988`). Equipping a mismatched-generation item returns `WrongGeneration`
   (`server/gamelobby.cs:239-240`).
-- **Attributes (`AvatarChangeAttr`):** each stat (`ST`, `DX`, `IQ`, `HT`) equals `bot.base + player.bonus`, clamped to
-  `<= 200` (`avatarMenuGui.gui:890-913`, `:989-1018`). Switching to a bot with higher base stats refunds any bonus
-  above `200` back to `xp_remaining`.
+- **Attributes (`AvatarChangeAttr`):** owner exception (2026-11-28). The attributes belong to the player, not the bot:
+  a fixed budget of 400 points, each stat in `50..=200`, and switching bots changes none of them. The original added
+  XP bonuses to the bot's base (`avatarMenuGui.gui:890-913`, `:989-1018`). Rules: [Player attributes](player-attributes.md).
 
 ## Lobby setup rules
 

@@ -145,7 +145,12 @@ test('transfers a versioned player save across WASM handles and rejects invalid 
       '{',
       'x'.repeat(8193),
       '測'.repeat(4096),
-      profile.replace('"version":1', '"version":2')
+      profile.replace('"version":2', '"version":3'),
+      profile.replace('"st":100,"dx":100', '"st":101,"dx":100'),
+      profile.replace(
+        /"st":100,"dx":100,"iq":100,"ht":100/u,
+        '"st":400,"dx":0,"iq":0,"ht":0'
+      )
     ]) {
       expect(restored.importProfile(broken)).toBe(false);
       expect(restored.exportProfile()).toBe(profile);
@@ -154,4 +159,66 @@ test('transfers a versioned player save across WASM handles and rejects invalid 
     first.dispose();
     restored.dispose();
   }
+});
+
+describe('player attributes (spec: docs/specs/game/player-attributes.md#avatar-screen)', () => {
+  test('attributes() starts at 100 each, ignores the bot and refuses leaving with points unplaced', async () => {
+    const loaded = await loadClassicMenuWasm(readFileSync(wasmPath));
+    if (!('ok' in loaded)) throw loaded;
+    const menu = loaded.createMenu();
+    try {
+      expect(menu.attributes()).toEqual({ dx: 100, ht: 100, iq: 100, st: 100 });
+      expect(menu.snapshot().avatar.xpRemaining).toBe(0);
+      menu.dispatch(MenuAction.OpenAvatar);
+      for (const bot of loaded.catalog.filter((item) => item.category === 2)) {
+        menu.dispatch(MenuAction.AvatarSelectBot, bot.id);
+        expect(menu.attributes()).toEqual({
+          dx: 100,
+          ht: 100,
+          iq: 100,
+          st: 100
+        });
+      }
+      expect(menu.dispatch(MenuAction.AvatarChangeAttr, 2, 0)).toBe(
+        ActionStatus.Ok
+      );
+      expect(menu.attributes().iq).toBe(99);
+      expect(menu.dispatch(MenuAction.Back)).toBe(ActionStatus.UnplacedPoints);
+      expect(menu.snapshot().screen).toBe(MenuScreen.Avatar);
+      expect(menu.dispatch(MenuAction.AvatarChangeAttr, 0, 1)).toBe(
+        ActionStatus.Ok
+      );
+      const { dx, ht, iq, st } = menu.attributes();
+      expect(dx + ht + iq + st).toBe(400);
+      expect(menu.dispatch(MenuAction.Back)).toBe(ActionStatus.Ok);
+    } finally {
+      menu.dispose();
+    }
+  });
+
+  test('a version 1 save keeps its bot and resets attributes to the default', async () => {
+    const loaded = await loadClassicMenuWasm(readFileSync(wasmPath));
+    if (!('ok' in loaded)) throw loaded;
+    const first = loaded.createMenu();
+    const restored = loaded.createMenu();
+    try {
+      first.dispatch(MenuAction.OpenAvatar);
+      first.dispatch(MenuAction.AvatarSelectBot, 18);
+      const legacy = first
+        .exportProfile()
+        .replace('"version":2', '"version":1')
+        .replace(/"attributes":\{[^}]*\},/u, '"xp":120,"bonuses":[5,0,0,0],');
+      expect(restored.importProfile(legacy)).toBe(true);
+      expect(restored.snapshot().avatar.selectedBotId).toBe(18);
+      expect(restored.attributes()).toEqual({
+        dx: 100,
+        ht: 100,
+        iq: 100,
+        st: 100
+      });
+    } finally {
+      first.dispose();
+      restored.dispose();
+    }
+  });
 });

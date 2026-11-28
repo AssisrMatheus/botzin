@@ -2,6 +2,9 @@
 // `SingleCannon` (or the dev `?items=`), the default turn clock. These are choices the lobby makes before a match, not rules; the
 // simulation validates them against the content (`packages/sim/src/setup.rs`).
 import {
+  type Attributes,
+  DEFAULT_ATTRIBUTES,
+  isAttributes,
   isRoomProfile,
   ROOM_CAPACITY,
   ROOM_TEAM_CAPACITY,
@@ -81,6 +84,8 @@ export const isBotRoster = (raw: unknown): raw is readonly string[] =>
 /** Matches `Setup` in `packages/sim/src/ffi.rs` (camelCase, no unknown keys). */
 export type MatchSetup = {
   readonly clients: readonly {
+    /** The player's ST, DX, IQ and HT; the default for AI bots (`docs/specs/game/player-attributes.md`). */
+    readonly attributes: Attributes;
     readonly botDef: string;
     readonly id: number;
     readonly isAdmin: boolean;
@@ -124,8 +129,12 @@ export const hotSeatSetup = (
   items: readonly string[] = DEFAULT_ITEMS,
   turnTimeMs = 15_000,
   windEnabled = true,
-  roster?: MatchRoster
+  roster?: MatchRoster,
+  attributes?: unknown
 ) => {
+  // spec: docs/specs/game/player-attributes.md#validation
+  if (attributes !== undefined && !isAttributes(attributes))
+    throw new TypeError('Invalid attributes allocation');
   const firstBot =
     roster?.[0] ?? (missionType === 888 ? 'BotG201Shape' : 'Bot01Shape');
   const entries =
@@ -138,8 +147,19 @@ export const hotSeatSetup = (
   return {
     clients: entries.map((entry, id, seats) => ({
       ...(typeof entry === 'string'
-        ? { botDef: entry, items, team: id < seats.length / 2 ? 1 : 2 }
+        ? {
+            // Only the local player (seat 0) carries the menu's allocation; other seats are bots.
+            attributes:
+              id === 0 && attributes !== undefined
+                ? { ...attributes }
+                : { ...DEFAULT_ATTRIBUTES },
+            botDef: entry,
+            items,
+            team: id < seats.length / 2 ? 1 : 2
+          }
         : {
+            // A room player's allocation comes from the directory roster, validated by `isRoster`.
+            attributes: { ...entry.attributes },
             botDef: entry.botDef,
             items: entry.items,
             ...(entry.name === undefined ? {} : { name: entry.name }),

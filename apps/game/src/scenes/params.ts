@@ -100,6 +100,8 @@ export type MatchRoomParams = {
 /** The lobby's choices for a match: what every peer must start from, so the state hash covers them. */
 // spec: docs/specs/game/scenes/match.md#params
 export type MatchSetupParams = {
+  /** The local player's attributes (offline and solo matches); the raw URL value, validated by `resolve` (INV-NET-008). */
+  readonly attributes?: unknown;
   /** Bots each player controls, 1 or 2 (`serverCmdSelectNumBotz`). */
   readonly botsPerPlayer: number;
   /** The original's room: `$Server::MissionType` 1, 2 or 3 by name. */

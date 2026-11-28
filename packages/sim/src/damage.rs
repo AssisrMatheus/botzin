@@ -23,10 +23,12 @@ use crate::turn::deadline;
 
 pub use botzin_game_schema::state::DamageKind;
 
-/// `STMod` or `HTMod` of `client_id`: `(account attribute + bot attribute) / statScale`, a script number
-/// (`f64`; `script:base/server/clientConnection.cs:189 "%client.ST = %client.BaseST + %botType.ST"`, `:194
-/// "%client.STMod = %client.ST / 100.0"`). A client or bot definition that is not there gives the identity.
-fn modifier(
+/// `STMod` or `HTMod` of `client_id`: the client's own attribute over `statScale`, a script number (`f64`). The
+/// formula is the original's (`script:base/server/clientConnection.cs:194 "%client.STMod = %client.ST / 100.0"`); the
+/// attribute is the player's allocation alone, with no bot term (owner, 2026-11-28; the original added the bot's,
+/// `:189 "%client.ST = %client.BaseST + %botType.ST"`). A client that is not there gives the identity.
+// spec: docs/specs/game/player-attributes.md#budget
+pub(crate) fn modifier(
     content: &ContentPack,
     state: &MatchState,
     client_id: u8,
@@ -35,12 +37,8 @@ fn modifier(
     let Some(client) = client(state, client_id) else {
         return 1.0;
     };
-    let Some(def) = content.bots.get(&client.bot_def) else {
-        return 1.0;
-    };
-    let total = u32::from(pick(&client.base_attributes)) + u32::from(pick(&def.attributes));
 
-    f64::from(total) / f64::from(content.ruleset.stat_scale)
+    f64::from(pick(&client.base_attributes)) / f64::from(content.ruleset.stat_scale)
 }
 
 /// What the shield drone of `client_id` takes off a hit: `isItemEquipped("ShieldDrone")`, else

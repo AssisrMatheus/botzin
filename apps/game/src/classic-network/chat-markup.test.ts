@@ -76,6 +76,7 @@ test('room chat stores and returns the Markdown source as sent', async () => {
     versions: VERSIONS
   });
   await host.create('Markup room', '', 'Host', SETTINGS, {
+    attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
     botDef: 'Bot01Shape',
     items: ['SingleCannon'],
     team: 1

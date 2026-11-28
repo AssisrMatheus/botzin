@@ -262,33 +262,13 @@
     },
     {
       "cite": "script:base/server/clientConnection.cs:74 \"SCR_PackInt(\\\"0\\\")\"",
-      "fields": [
-        {
-          "doc": "state",
-          "pointer": "/clients/0/baseAttributes/st",
-          "value": 0
-        },
-        {
-          "doc": "state",
-          "pointer": "/clients/0/baseAttributes/ht",
-          "value": 0
-        }
-      ],
-      "status": "recovered"
+      "excluded": "replaced",
+      "note": "Owner decision (2026-11-28): the attributes are the player's own allocation, a fixed 400-point budget independent of the bot; the bot adds none (docs/specs/game/player-attributes.md)."
     },
     {
       "cite": "script:base/server/clientConnection.cs:189 \"%client.ST = %client.BaseST + %botType.ST\"",
-      "fields": [
-        {
-          "doc": "state",
-          "pointer": "/clients/0/baseAttributes/st"
-        },
-        {
-          "doc": "content",
-          "pointer": "/bots/Bot01Shape/attributes/st"
-        }
-      ],
-      "status": "recovered"
+      "excluded": "replaced",
+      "note": "Owner decision (2026-11-28): the attributes are the player's own allocation, a fixed 400-point budget independent of the bot; the bot adds none (docs/specs/game/player-attributes.md)."
     },
     {
       "cite": "script:base/server/clientConnection.cs:194 \"%client.STMod = %client.ST / 100.0\"",

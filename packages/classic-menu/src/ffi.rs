@@ -248,11 +248,6 @@ state_getter!(
     |s| s.profile.gold
 );
 state_getter!(
-    /// Returns total XP points.
-    botzin_classic_menu_xp_total,
-    |s| s.profile.xp_total
-);
-state_getter!(
     /// Returns remaining unspent XP points.
     botzin_classic_menu_xp_remaining,
     |s| s.profile.xp_remaining()
@@ -273,7 +268,7 @@ state_getter!(
     |s| u32::try_from(s.owned_items.len()).unwrap_or(u32::MAX)
 );
 
-/// Returns the selected bot's base value for `stat` (`0` ST, `1` DX, `2` IQ, `3` HT).
+/// Returns the attribute floor (`50`, bot-independent) for `stat` (`0` ST, `1` DX, `2` IQ, `3` HT).
 ///
 /// # Safety
 /// `handle` must be null or a live pointer from [`botzin_classic_menu_create`].

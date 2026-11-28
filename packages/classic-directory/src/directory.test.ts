@@ -681,6 +681,7 @@ test('ten seats balance admissions and require equal ready teams before a host l
       await call(0, {
         op: 'profile',
         profile: {
+          attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
           botDef: 'Bot01Shape',
           items: [],
           team: rooms[0]?.players[0]?.team === 1 ? 2 : 1
@@ -826,7 +827,12 @@ test('a lone ready room owner can start on either team and reopen the room while
       await call({
         ...host,
         op: 'profile',
-        profile: { botDef: 'Bot01Shape', items: ['SingleCannon'], team: 2 }
+        profile: {
+          attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+          botDef: 'Bot01Shape',
+          items: ['SingleCannon'],
+          team: 2
+        }
       })
     ).status
   ).toBe(200);
@@ -920,7 +926,12 @@ test('a lone ready room owner can start on either team and reopen the room while
       await call({
         ...guest,
         op: 'profile',
-        profile: { botDef: 'Bot01Shape', items: ['SingleCannon'], team: 2 }
+        profile: {
+          attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+          botDef: 'Bot01Shape',
+          items: ['SingleCannon'],
+          team: 2
+        }
       })
     ).status
   ).toBe(200);
@@ -980,4 +991,134 @@ test('a lone ready room owner can start on either team and reopen the room while
     status: 400,
     value: 'All players must be ready'
   });
+});
+
+test('INV-NET-008 the room service refuses any attribute allocation outside 50..=200 or not adding up to 400', async () => {
+  // spec: docs/specs/game/player-attributes.md#validation
+  const rooms: Rooms = [];
+  const versions = { assets: 'b', client: 'a', sim: 'c' };
+  /** Round trips a frame through the HTTP entry point. */
+  const call = async (fields: Record<string, unknown>) => {
+    const result = await directoryRequest(
+      new Request('https://test.invalid/classic-directory', {
+        body: encode({ versions, ...fields }),
+        headers: { 'content-type': 'application/msgpack' },
+        method: 'POST'
+      }),
+      (change) => Promise.resolve(change(rooms, []))
+    );
+    const body = decode(await result.arrayBuffer());
+    if (body instanceof Error) throw body;
+    return { status: result.status, value: body.value };
+  };
+  const id = 'd'.repeat(32);
+  const publicKey = '04' + '1'.repeat(128);
+  const settings = {
+    bots: 1,
+    channel: 3,
+    map: 'world_1',
+    turnSeconds: 21,
+    wind: true
+  };
+  const host = { id, token: 'b'.repeat(64) };
+  const guest = { id, token: 'c'.repeat(64) };
+  const good = { dx: 100, ht: 100, iq: 100, st: 100 };
+  /** Builds a profile around one attributes value. */
+  const profileOf = (attributes: unknown) => ({
+    attributes,
+    botDef: 'Bot01Shape',
+    items: ['SingleCannon'],
+    team: 1
+  });
+  const { botDef, items, team } = profileOf(good);
+  const withoutAttributes = { botDef, items, team };
+  const cheats: [string, unknown][] = [
+    ['all in one stat', { dx: 0, ht: 0, iq: 0, st: 400 }],
+    ['sum 401', { dx: 101, ht: 100, iq: 100, st: 100 }],
+    ['sum 399', { dx: 99, ht: 100, iq: 100, st: 100 }],
+    ['value 201', { dx: 99, ht: 50, iq: 50, st: 201 }],
+    ['value 49', { dx: 151, ht: 100, iq: 100, st: 49 }],
+    ['float', { dx: 99.5, ht: 100, iq: 100.5, st: 100 }],
+    ['string', { dx: '100', ht: 100, iq: 100, st: 100 }],
+    ['negative', { dx: -100, ht: 200, iq: 150, st: 150 }],
+    ['NaN', { dx: Number.NaN, ht: 100, iq: 100, st: 100 }],
+    ['Infinity', { dx: Infinity, ht: 100, iq: 100, st: 100 }],
+    ['missing key', { dx: 100, ht: 100, st: 200 }],
+    ['extra key', { ...good, xp: 0 }],
+    ['null', null],
+    ['array', [100, 100, 100, 100]],
+    ['empty object', {}]
+  ];
+  expect(
+    (
+      await call({
+        ...host,
+        name: 'Attr room',
+        nickname: 'Host',
+        op: 'create',
+        profile: profileOf(good),
+        publicKey,
+        settings,
+        verifier: ''
+      })
+    ).status
+  ).toBe(200);
+  const join = {
+    ...guest,
+    nickname: 'Guest',
+    op: 'join',
+    publicKey: '04' + '2'.repeat(128),
+    verifier: ''
+  };
+  const refusals: [string, Record<string, unknown>][] = [
+    ...cheats.map(([name, value]): [string, Record<string, unknown>] => [
+      name,
+      profileOf(value)
+    ]),
+    ['attributes missing', withoutAttributes]
+  ];
+  for (const [name, profile] of refusals) {
+    // Create and join with the cheating profile.
+    expect(
+      (
+        await call({
+          ...join,
+          id: 'e'.repeat(32),
+          name: 'x',
+          op: 'create',
+          profile,
+          settings
+        })
+      ).status,
+      `create: ${name}`
+    ).toBe(400);
+    expect((await call({ ...join, profile })).status, `join: ${name}`).toBe(
+      400
+    );
+  }
+  expect(rooms.length).toBe(1);
+  expect(rooms[0]?.players.length).toBe(1);
+  expect((await call({ ...join, profile: profileOf(good) })).status).toBe(200);
+  for (const [name, profile] of refusals) {
+    expect(
+      (await call({ ...guest, op: 'profile', profile })).status,
+      `profile: ${name}`
+    ).toBe(400);
+  }
+  // A refused update leaves the stored allocation untouched.
+  expect(rooms[0]?.players[1]?.attributes).toEqual(good);
+  const spread = { dx: 50, ht: 100, iq: 50, st: 200 };
+  expect(
+    (await call({ ...guest, op: 'profile', profile: profileOf(spread) })).status
+  ).toBe(200);
+  const seen = (await call({ ...host, op: 'poll' })).value as {
+    players: { attributes: unknown }[];
+  };
+  expect(seen.players.map((p) => p.attributes)).toEqual([good, spread]);
+  // A stored member from before attributes existed still yields a valid snapshot.
+  delete rooms[0]?.players[0]?.attributes;
+  const legacy = (await call({ ...host, op: 'poll' })).value as {
+    players: { attributes: unknown }[];
+  };
+  expect(legacy.players[0]?.attributes).toEqual(good);
 });

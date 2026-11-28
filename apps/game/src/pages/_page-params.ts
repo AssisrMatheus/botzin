@@ -89,6 +89,15 @@ const rosterOf = (text: string): MatchRoster => {
   }
 };
 
+/** Reads the local player's attributes JSON; text that is not JSON stays text, which `resolve` refuses (never clamped). */
+const attributesOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
 /** A query value that is absent or blank reads as null. */
 const present = (raw: null | string): null | string =>
   raw === null || raw.trim() === '' ? null : raw;
@@ -208,6 +217,9 @@ export const matchParamsFromUrl = ({
       difficulty,
       items: parseItems(query.get('items'), difficulty),
       ...(roster === null ? {} : { roster: rosterOf(roster) }),
+      ...(query.has('attributes')
+        ? { attributes: attributesOf(query.get('attributes') ?? '') }
+        : {}),
       scenario: present(query.get('scenario')),
       seed: [
         Number(query.get('seed') ?? DEFAULT_SEED[0]),

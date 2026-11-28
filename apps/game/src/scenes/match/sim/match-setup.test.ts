@@ -17,6 +17,7 @@ import { createTickDriver } from './tick-driver.ts';
  * @returns the roster entry
  */
 const kit = (team: number, name?: string) => ({
+  attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
   botDef: 'Bot01Shape',
   items: ['SingleCannon'],
   team,
@@ -77,6 +78,7 @@ describe('hotSeatSetup', () => {
     expect(isRoster([kit(1, '')])).toBe(false);
     expect(clientsOf(solo)).toEqual([
       {
+        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot01Shape',
         id: 0,
         isAdmin: true,
@@ -282,5 +284,43 @@ describe('the built simulation', () => {
     } finally {
       session.free();
     }
+  });
+
+  // spec: docs/specs/game/player-attributes.md#validation
+  test('INV-NET-008 each client carries its attributes: the local allocation on seat 0, the default for bots, the roster entry for room players, and an invalid allocation is refused', () => {
+    const own = { dx: 50, ht: 100, iq: 50, st: 200 };
+    const dflt = { dx: 100, ht: 100, iq: 100, st: 100 };
+    const local = hotSeatSetup(
+      'world_1',
+      [1, 2],
+      1,
+      1,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ['Bot01Shape', 'Bot01Shape'],
+      own
+    );
+    expect(local.clients.map((c) => c.attributes)).toEqual([own, dflt]);
+    const room = [{ ...kit(1), attributes: own }, kit(2)];
+    expect(clientsOf(room).map((c) => c.attributes)).toEqual([own, dflt]);
+    expect(isRoster([{ ...kit(1), attributes: { ...own, st: 400 } }])).toBe(
+      false
+    );
+    expect(() =>
+      hotSeatSetup(
+        'world_1',
+        [1, 2],
+        1,
+        1,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ['Bot01Shape'],
+        { dx: 0, ht: 0, iq: 0, st: 400 }
+      )
+    ).toThrow();
   });
 });

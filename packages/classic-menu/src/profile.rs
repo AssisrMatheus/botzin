@@ -1,14 +1,21 @@
 //! Versioned local player save. Navigation, credentials, access policies and room state have separate lifetimes.
 //! spec: docs/specs/game/classic-menu.md#owner-exceptions
 
+use botzin_game_schema::common::Attributes;
+
+use crate::state::MIN_STAT_VALUE;
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    CATALOG, ItemCategory, MAX_STAT_VALUE, MenuState, OwnedItem, STARTER_ITEM_IDS, ShopMode,
-    item_by_id,
-};
+use crate::{CATALOG, ItemCategory, MenuState, OwnedItem, STARTER_ITEM_IDS, ShopMode, item_by_id};
 
-/// Durable values of one local player. IDs refer to the installed original item catalog.
+/// Current save format: version 2 stores the player's attribute allocation.
+/// spec: docs/specs/game/player-attributes.md#avatar-screen
+const SAVE_VERSION: u8 = 2;
+
+/// Last format whose attributes were XP bonuses on top of the bot's; its allocation is dropped on load.
+const LEGACY_VERSION: u8 = 1;
+
+/// Durable values of one local player. A save whose attribute allocation is invalid is refused whole. IDs refer to the installed original item catalog.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SavedProfile {
@@ -24,10 +31,15 @@ struct SavedProfile {
     credits: u32,
     /// Premium currency balance.
     gold: u32,
-    /// Total allocatable XP.
-    xp: u32,
-    /// Allocated XP in ST, DX, IQ, HT order.
-    bonuses: [u32; 4],
+    /// Version 1 only: total allocatable XP, ignored on load.
+    #[serde(default, skip_serializing)]
+    xp: Option<u32>,
+    /// Version 1 only: XP bonuses on top of the bot's attributes, ignored on load.
+    #[serde(default, skip_serializing)]
+    bonuses: Option<[u32; 4]>,
+    /// Version 2: the player's attribute values (ST, DX, IQ, HT), bot-independent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attributes: Option<Attributes>,
     /// Inventory slots in acquisition order including equipment choices.
     items: Vec<OwnedItem>,
 }
@@ -38,14 +50,17 @@ impl MenuState {
         let capacity = bytes.len();
         let mut remaining = bytes;
         let profile = SavedProfile {
-            version: 1,
+            version: SAVE_VERSION,
             bot: self.selected_bot_id,
             level: self.profile.level,
             points: self.profile.points,
             credits: self.profile.credits,
             gold: self.profile.gold,
-            xp: self.profile.xp_total,
-            bonuses: self.profile.bonus_stats,
+            xp: None,
+            bonuses: None,
+            // The last complete allocation, never one with points unplaced mid-edit (T-506 validation).
+            // spec: docs/specs/game/player-attributes.md#avatar-screen
+            attributes: Some(self.placed_attributes()),
             items: self.owned_items.clone(),
         };
         serde_json::to_writer(&mut remaining, &profile).ok()?;
@@ -65,8 +80,13 @@ impl MenuState {
         self.profile.points = saved.points;
         self.profile.gold = saved.gold;
         self.profile.credits = saved.credits;
-        self.profile.xp_total = saved.xp;
-        self.profile.bonus_stats = saved.bonuses;
+        // A version 1 save carries bot-relative bonuses with no meaning now: start from the default.
+        self.profile.bonus_stats = saved
+            .attributes
+            .unwrap_or(Attributes::DEFAULT)
+            .to_array()
+            .map(|value| u32::from(value) - MIN_STAT_VALUE);
+        self.profile.placed_stats = self.profile.bonus_stats;
         self.owned_items = saved.items;
         true
     }
@@ -79,18 +99,20 @@ impl SavedProfile {
         else {
             return false;
         };
-        if self.version != 1 || !(1..=3).contains(&self.level) || self.items.len() > CATALOG.len() {
-            return false;
-        }
-        let bases = [bot.st, bot.dx, bot.iq, bot.ht];
-        if self
-            .bonuses
-            .iter()
-            .zip(bases)
-            .any(|(&bonus, base)| bonus > MAX_STAT_VALUE.saturating_sub(base))
-            || self.bonuses.iter().sum::<u32>() > self.xp
+        if !matches!(self.version, SAVE_VERSION | LEGACY_VERSION)
+            || !(1..=3).contains(&self.level)
+            || self.items.len() > CATALOG.len()
         {
             return false;
+        }
+        // INV-NET-008: an allocation is valid as saved or the save is refused; nothing is clamped.
+        match (self.version, self.attributes) {
+            (SAVE_VERSION, Some(attributes))
+                if attributes.is_valid_allocation()
+                    && self.xp.is_none()
+                    && self.bonuses.is_none() => {}
+            (LEGACY_VERSION, None) if self.xp.is_some() && self.bonuses.is_some() => {}
+            _ => return false,
         }
         for (idx, slot) in self.items.iter().enumerate() {
             let Some(item) = item_by_id(slot.item_id) else {
