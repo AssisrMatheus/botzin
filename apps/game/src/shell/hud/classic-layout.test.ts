@@ -70,6 +70,17 @@ describe('the Classic frame layout', () => {
     });
   });
 
+  test('on a stage taller than 4:3 the wind arrow keeps the stage bottom, as at the box bottom of a 4:3 stage', () => {
+    // 1000x1000: the box is 1000x750, scale 1.25; the arrow's bottom is 130 px above the box bottom, now the stage's.
+    const inBox = windArrowRect(1000, 750);
+    const tall = windArrowRect(1000, 1000);
+
+    expect(tall).toEqual({ ...inBox, top: inBox.top + 250 });
+    expect(1000 - (tall.top + tall.height)).toBe(
+      750 - (inBox.top + inBox.height)
+    );
+  });
+
   test('the frame is the authored 800x600 scaled by box / 800 from its corner', () => {
     expect(frameStyle(classicBox(1366, 768))).toMatchObject({
       height: '600px',

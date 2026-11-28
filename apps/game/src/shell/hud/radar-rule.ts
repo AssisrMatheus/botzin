@@ -24,7 +24,7 @@ export const RADAR_SITE: CornerSite = 'top-right';
 
 /**
  * The radar's rectangle in the stage, in CSS pixels: the control inside the centred 4:3 box, at the canvas HUD's zoom
- * (`classicZoom`) kept at {@link RADAR_SITE} (`zoomedRect`). Zoom 1 is the control as the 800x600 frame places it.
+ * (`classicZoom`) kept at {@link RADAR_SITE} (`zoomedRect`): from the stage's top edge on a taller stage. Zoom 1 is the control as the 800x600 frame places it.
  */
 export const radarRect = (
   stageWidth: number,
@@ -37,6 +37,7 @@ export const radarRect = (
     relativeRect(RADAR_RECT, box),
     box,
     stageWidth,
+    stageHeight,
     RADAR_SITE,
     zoom
   );

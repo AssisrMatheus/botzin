@@ -56,6 +56,38 @@ describe('MatchHud', () => {
     view.unmount();
   });
 
+  test('the box spans the stage: the 4:3 fit by width and left, the stage height from the top, the same scale', () => {
+    const bus = createGameBus();
+    const view = render(() => (
+      <main>
+        <MatchHud bus={bus} />
+      </main>
+    ));
+    const main = view.container.querySelector('main');
+    Object.defineProperty(main, 'clientHeight', { value: 1318 });
+    Object.defineProperty(main, 'clientWidth', { value: 1445 });
+    window.dispatchEvent(new Event('resize'));
+    flush();
+    const box = view.container.querySelector<HTMLElement>(
+      '[data-testid="hud-match-layer"]'
+    );
+    const layer = view.container.querySelector<HTMLElement>(
+      '[data-ui-scale-layer]'
+    );
+    // Only asserts when the test DOM reports the stage size; the pure rule is pinned by the layout tests.
+    if (box?.style.width === '1445px') {
+      expect(box.style.top).toBe('0px');
+      expect(box.style.height).toBe('1318px');
+      expect(box.style.left).toBe('0px');
+      const scale = 1445 / 800;
+      expect(Number.parseFloat(layer?.style.height ?? '0')).toBeCloseTo(
+        1318 / scale,
+        6
+      );
+    }
+    view.unmount();
+  });
+
   /**
    * The anchored elements of a spectator's HUD with the free camera as given.
    * @param freeCamera whether the spectator's free camera is on

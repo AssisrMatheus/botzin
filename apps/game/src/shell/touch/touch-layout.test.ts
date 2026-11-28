@@ -85,6 +85,24 @@ describe('touchLayout: design section 6 values', () => {
     expect(rect(open, ZONE.move)).toEqual([0, 410, 301, 562]);
   });
 
+  test('1000x1000 (taller than 4:3): the top bars keep the stage top and the bottom bars its bottom', () => {
+    const closed = layoutOf(1000, 1000, false);
+    const box = layoutOf(1000, 750, false);
+    expect(rect(closed, ZONE.top)[2]).toBe(0);
+    expect(rect(closed, ZONE.score)[2]).toBe(0);
+    expect(rect(closed, ZONE.bottom)[3]).toBe(1000);
+    expect(rect(closed, ZONE.inventory)[3]).toBe(1000);
+    // Each zone keeps its offset from its own edge as in the 4:3 box; the stage is 250 px taller.
+    expect(rect(closed, ZONE.radar)).toEqual(rect(box, ZONE.radar));
+    expect(rect(closed, ZONE.chat)[2]).toBe(
+      (rect(box, ZONE.chat)[2] ?? 0) + 250
+    );
+    expect(rect(closed, ZONE.wind)[2]).toBe(
+      (rect(box, ZONE.wind)[2] ?? 0) + 250
+    );
+    expect(rect(closed, ZONE.leaderboard)).toEqual(rect(box, ZONE.leaderboard));
+  });
+
   test('a portrait phone shows the rotate hint and gets no zone', () => {
     expect(showsRotateHint(390, 844)).toBe(true);
     expect(showsRotateHint(844, 390)).toBe(false);

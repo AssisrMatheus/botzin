@@ -200,9 +200,10 @@ follows the same multiplier (ADR 0035 Decision 5, T-420) through two rules in `h
 - `classicZoom(stage, userScale)` is the layer's effective scale (`uiScale` of the box fit times the multiplier,
   clamped to 0.5..3) over the box fit: exactly the multiplier while the fit times it is inside the bounds, and exactly
   1 at multiplier 1 for any fit from 0.5 to 3 (a stage from 400x300 CSS pixels up).
-- `zoomedRect(inside, box, stageWidth, site, zoom)` scales the control and its inset from its corner. The radar keeps
-  the top-right corner and the wind compass the bottom-right corner. Horizontally both follow the stage edge. Their
-  vertical positions and scale come from the fitted frame. The wind speed and unit follow the compass to the right.
+- `zoomedRect(inside, box, stageWidth, stageHeight, site, zoom)` scales the control and its inset from its corner. The
+  radar keeps the top-right corner and the wind compass the bottom-right corner. Both follow the stage edge on each axis:
+  horizontally the side edge, vertically the stage top (radar) or bottom (wind), which on a stage taller than 4:3 lie
+  beyond the 4:3 box. Their scale comes from the fitted frame. The wind speed and unit follow the compass to the right.
 
 Differences from odinlite: its HUD scale is only a user setting. Here the fitted scale follows the window, so the
 HUD stays the same share of the screen from 960x540 up, and the user multiplier sits on top. A shell with no menus

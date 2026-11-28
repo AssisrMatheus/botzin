@@ -39,15 +39,23 @@ const STAGES: readonly (readonly [number, number])[] = [
 /** The multipliers the zoom keys step through around the default. */
 const MULTIPLIERS = [0.75, 1, 1.25, 1.5] as const;
 
-/** A control's rectangle before T-420: the control inside the box at the box's scale (`relativeRect`). */
-const today = (authored: Rect, width: number, height: number) => {
+/**
+ * A control's rectangle at multiplier 1: the control inside the box at the box's scale (`relativeRect`), the box's
+ * margins on a taller stage joined to the stage's top and bottom edges (the HUD spans the stage's height).
+ */
+const today = (
+  authored: Rect,
+  site: AnchorSite,
+  width: number,
+  height: number
+) => {
   const box = classicBox(width, height);
   const inside = relativeRect(authored, box);
 
   return {
     height: inside.height,
     left: width - box.width + inside.left,
-    top: box.top + inside.top,
+    top: inside.top + (site.startsWith('bottom') ? height - box.height : 0),
     width: inside.width
   };
 };
@@ -72,7 +80,7 @@ const domRect = (
 ) => {
   const fit = frameFit(width, height);
   const scale = uiScale({ base: fit.scale, user });
-  const units = layerUnits(fit.width, fit.height, scale);
+  const units = layerUnits(fit.width, height, scale);
   const right = site.endsWith('right');
   const bottom = site.startsWith('bottom');
   const placed = placedTopLeft({
@@ -89,7 +97,7 @@ const domRect = (
   return {
     height: authored.height * scale,
     left: (right ? width - fit.width : 0) + placed.x * scale,
-    top: fit.top + placed.y * scale,
+    top: placed.y * scale,
     width: authored.width * scale
   };
 };
@@ -156,14 +164,16 @@ describe('the seam: the bus multiplier, read on a change', () => {
 
 describe('the radar and the wind compass', () => {
   test('at multiplier 1 every rectangle is the one the 800x600 frame gives, unchanged', () => {
-    for (const { authored, rect } of CONTROLS) {
+    for (const { authored, rect, site } of CONTROLS) {
       for (const [width, height] of STAGES) {
         const zoom = classicZoom(width, height, 1);
 
         expect(rect(width, height, zoom)).toEqual(
-          today(authored, width, height)
+          today(authored, site, width, height)
         );
-        expect(rect(width, height)).toEqual(today(authored, width, height));
+        expect(rect(width, height)).toEqual(
+          today(authored, site, width, height)
+        );
       }
     }
   });
@@ -171,8 +181,7 @@ describe('the radar and the wind compass', () => {
   test('at multiplier 1.25 each is 1.25 times its size at 1 and keeps its corner at the viewport edge', () => {
     for (const { rect, site } of CONTROLS) {
       for (const [width, height] of STAGES) {
-        const box = classicBox(width, height);
-        const boxCorner = corner({ ...box, left: 0, width }, site);
+        const boxCorner = corner({ height, left: 0, top: 0, width }, site);
         const one = rect(width, height, classicZoom(width, height, 1));
         const big = rect(width, height, classicZoom(width, height, 1.25));
 
@@ -192,6 +201,25 @@ describe('the radar and the wind compass', () => {
         );
       }
     }
+  });
+
+  test('on a tall stage the radar keeps the stage top and the wind compass the stage bottom, at the offsets they have in the 4:3 box', () => {
+    // 1445x1318: the 1445x1083.75 box leaves 117.125 px above and below.
+    const box = classicBox(1445, 1318);
+    const margin = (1318 - box.height) / 2;
+    const radar = radarRect(1445, 1318);
+    const wind = windArrowRect(1445, 1318);
+    const radarInBox = radarRect(1445, box.height);
+    const windInBox = windArrowRect(1445, box.height);
+
+    expect(margin).toBeCloseTo(117.125, 9);
+    expect(radar.top).toBe(radarInBox.top);
+    expect(1318 - (wind.top + wind.height)).toBeCloseTo(
+      box.height - (windInBox.top + windInBox.height),
+      9
+    );
+    expect(wind.top - windInBox.top).toBeCloseTo(1318 - box.height, 9);
+    expect(radar.left).toBe(radarInBox.left);
   });
 
   test('the radar keeps the top-right corner and the wind compass the bottom-right one', () => {

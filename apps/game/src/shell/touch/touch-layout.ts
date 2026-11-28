@@ -1,7 +1,7 @@
 // spec: docs/specs/ui/touch.md#layout-nothing-overlaps
 // Where every touch zone is, in CSS pixels of the stage, from the same sources the HUD places itself by: the 4:3 Classic
 // box (`classicBox`, ADR 0023), the HUD elements' boxes (`GAME_COMPONENTS`), the canvas radar (`radarRect`) and wind
-// arrow (`windArrowRect`). On a stage wider than 4:3 the leaderboard and the chat log keep the stage's left edge and the
+// arrow (`windArrowRect`). The top bars keep the stage's top edge and the bottom bars its bottom edge on a stage taller than 4:3. On a stage wider than 4:3 the leaderboard and the chat log keep the stage's left edge and the
 // radar and wind its right edge (`hud.md#layout`), so these do too. One pure function writes every rectangle into a
 // preallocated `Float32Array`: the pointer recogniser reads it on every press with no allocation, and it is computed
 // again only when the stage changes size or the player list opens or closes. The HUD's user multiplier (Ctrl +/-) is a
@@ -86,10 +86,10 @@ const ROWS = {
   barTop: 40,
   /** The bottom bars' top edge (the Inventory's top). */
   bottom: GAME_COMPONENTS.Inventory.box[1],
-  /** Middle of the gap between the radar's bottom (180) and the wind's top (385): FIRE's centre. */
-  fireCentre: 282.5,
   /** The frame's height. */
-  frame: 600
+  frame: 600,
+  /** The radar's bottom edge; FIRE's centre is the middle of the gap between it and the wind's top (385). */
+  radarBottom: 180
 } as const;
 
 /**
@@ -151,18 +151,24 @@ export const touchLayout = (
   const box = classicBox(stageWidth, stageHeight);
   const s = box.scale;
   const left = box.left;
-  const top = box.top;
   /**
-   * A frame row in stage pixels.
+   * A frame row of a top-anchored control in stage pixels: from the stage's top edge (`hud.md#layout`).
    * @param units the row in frame units
    * @returns the stage y
    */
-  const row = (units: number) => top + units * s;
+  const topRow = (units: number) => units * s;
+  /**
+   * A frame row of a bottom-anchored control in stage pixels: from the stage's bottom edge, the way the HUD keeps its
+   * bottom bar there on a stage taller than 4:3.
+   * @param units the row in frame units
+   * @returns the stage y
+   */
+  const bottomRow = (units: number) => stageHeight - (ROWS.frame - units) * s;
   const sizes = TOUCH_SIZES;
-  const barBottom = row(ROWS.barTop);
+  const barBottom = topRow(ROWS.barTop);
   const freeTop = Math.max(barBottom, sizes.minTarget);
-  const freeBottom = row(ROWS.bottom);
-  const frameBottom = row(ROWS.frame);
+  const freeBottom = bottomRow(ROWS.bottom);
+  const frameBottom = stageHeight;
 
   const radar = radarRect(stageWidth, stageHeight);
   put(
@@ -179,20 +185,20 @@ export const touchLayout = (
     ZONE.wind,
     stageWidth - (WIND_UNITS.right - WIND_UNITS.left) * s,
     stageWidth,
-    row(WIND_UNITS.top),
-    row(WIND_UNITS.bottom)
+    bottomRow(WIND_UNITS.top),
+    bottomRow(WIND_UNITS.bottom)
   );
 
   // The leaderboard and the chat log keep the stage's left edge.
   const board = GAME_COMPONENTS.GameLeaderboard.box;
-  const leaderboardBottom = row(board[1] + board[3]);
+  const leaderboardBottom = topRow(board[1] + board[3]);
   if (playerListOpen)
     put(
       out,
       ZONE.leaderboard,
       board[0] * s,
       (board[0] + board[2]) * s,
-      row(board[1]),
+      topRow(board[1]),
       leaderboardBottom
     );
   const chat = GAME_COMPONENTS.ChatWindow.box;
@@ -201,8 +207,8 @@ export const touchLayout = (
     ZONE.chat,
     chat[0] * s,
     (chat[0] + chat[2]) * s,
-    row(chat[1]),
-    row(chat[1] + chat[3])
+    bottomRow(chat[1]),
+    bottomRow(chat[1] + chat[3])
   );
 
   // Score and TeamBalance: the box's top left, down to at least the least target height.
@@ -213,8 +219,8 @@ export const touchLayout = (
     ZONE.score,
     left + score[0] * s,
     left + (balance[0] + balance[2]) * s,
-    top,
-    Math.max(row(score[1] + score[3]), sizes.minTarget)
+    0,
+    Math.max(topRow(score[1] + score[3]), sizes.minTarget)
   );
   const tray = GAME_COMPONENTS.Inventory.box;
   put(
@@ -222,8 +228,8 @@ export const touchLayout = (
     ZONE.inventory,
     left + tray[0] * s,
     left + (tray[0] + tray[2]) * s,
-    row(tray[1]),
-    row(tray[1] + tray[3])
+    bottomRow(tray[1]),
+    bottomRow(tray[1] + tray[3])
   );
   // The aim readout, extended to the stage's left edge.
   const aim = GAME_COMPONENTS.AimDirection.box;
@@ -232,10 +238,10 @@ export const touchLayout = (
     ZONE.aim,
     0,
     left + (aim[0] + aim[2]) * s,
-    row(aim[1]),
-    row(aim[1] + aim[3])
+    bottomRow(aim[1]),
+    bottomRow(aim[1] + aim[3])
   );
-  put(out, ZONE.top, 0, stageWidth, top, barBottom);
+  put(out, ZONE.top, 0, stageWidth, 0, barBottom);
   put(out, ZONE.bottom, 0, stageWidth, freeBottom, frameBottom);
 
   // MENU: right edge one gap left of the radar, top one gap below the top bars.
@@ -249,10 +255,10 @@ export const touchLayout = (
     menuTop,
     menuTop + sizes.menu
   );
-  // FIRE: right edge inset from the stage edge, centred in the gap between the radar and the wind.
+  // FIRE: right edge inset from the stage edge, centred in the gap between the radar (top-anchored) and the wind (bottom-anchored).
   const fireRight = stageWidth - sizes.rightInset;
   const fireX = fireRight - fireSize / 2;
-  const fireY = row(ROWS.fireCentre);
+  const fireY = (topRow(ROWS.radarBottom) + bottomRow(WIND_UNITS.top)) / 2;
   const fireHit = fireSize + (sizes.fireHit - sizes.fire);
   put(
     out,
@@ -275,7 +281,7 @@ export const touchLayout = (
   put(out, ZONE.free, 0, stageWidth, freeTop, freeBottom);
   const moveTop =
     Math.max(freeTop, playerListOpen ? leaderboardBottom : 0) + sizes.gap;
-  const moveBottom = row(chat[1]) - sizes.gap;
+  const moveBottom = bottomRow(chat[1]) - sizes.gap;
   put(out, ZONE.move, 0, stageWidth * sizes.stickShare, moveTop, moveBottom);
 
   // CANCEL mirrors FIRE on the left (the same size and inset), at FIRE's height, kept inside Z-MOVE's rows so it never

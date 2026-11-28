@@ -240,6 +240,11 @@ describe('the control rectangle (script:base/client/ui/playGui.gui:357-370)', ()
     expect(radarRect(1600, 768).left).toBe(846 + 576);
   });
 
+  test('on a stage taller than 4:3 keeps the stage top: the same offset below it as below a 4:3 stage', () => {
+    expect(radarRect(1000, 1000)).toEqual(radarRect(1000, 750));
+    expect(radarRect(1445, 1318)).toEqual(radarRect(1445, (1445 * 3) / 4));
+  });
+
   test('the centre is the position plus half the extent, truncated', () => {
     const centre = createMarkerOffset();
 

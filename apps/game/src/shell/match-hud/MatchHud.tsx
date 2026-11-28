@@ -1,7 +1,8 @@
 // spec: docs/specs/ui/hud.md#layout
 // The Classic match HUD: the eleven elements of `@botzin/ui` (T-413), each fed by its container, anchored in a Classic
-// scale layer (`@botzin/ui-behaviours`, ADR 0035). The layer fills the largest centred 4:3 box of the stage
-// (`frameFit`, ADR 0023) at base scale box / 800 times the user's multiplier from the bus; while it is up, the zoom
+// scale layer (`@botzin/ui-behaviours`, ADR 0035). The layer spans the stage's height and the width of the largest
+// centred 4:3 box (`frameFit`, ADR 0023), at base scale box / 800 times the user's multiplier from the bus, so on a
+// stage taller than 4:3 the top bar sits at the stage's top and the bottom bar at its bottom; while it is up, the zoom
 // keys step that multiplier (ADR 0035 Decision 4, option B, owner 2026-11-19). It mounts with the match (the first
 // tick) and its containers with it; every listener ends with it.
 import type { JSX } from '@solidjs/web';
@@ -58,6 +59,20 @@ const classicBase = (metrics: StageMetrics) =>
   frameFit(metrics.cssWidth, metrics.cssHeight).scale;
 
 /**
+ * The HUD's box: the 4:3 fit's width, left and scale, over the stage's full height, so the layer's top and bottom
+ * anchors land on the stage's edges when the stage is taller than 4:3 (at 4:3 or wider the fit's top is 0 and its
+ * height the stage's: unchanged).
+ * @param width the stage's CSS width
+ * @param height the stage's CSS height
+ * @returns the box
+ */
+const stageBox = (width: number, height: number) => ({
+  ...frameFit(width, height),
+  height,
+  top: 0
+});
+
+/**
  * Mounts the Classic match HUD for one bus.
  * @param props the bus and, for a live spectator, their nickname
  * @param props.bus the shell's bus
@@ -103,9 +118,9 @@ export const MatchHud = (props: {
 
     return metrics === undefined
       ? undefined
-      : frameFit(metrics.cssWidth, metrics.cssHeight);
+      : stageBox(metrics.cssWidth, metrics.cssHeight);
   });
-  /** The 4:3 box in CSS pixels of the stage: the layer inside it is zoomed, the box is not. */
+  /** The box in CSS pixels of the stage: the layer inside it is zoomed, the box is not. */
   const boxStyle = createMemo((): JSX.CSSProperties => {
     const fitted = box();
 

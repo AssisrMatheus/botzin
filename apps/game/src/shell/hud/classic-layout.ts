@@ -141,7 +141,7 @@ export const WIND_ARROW_RECT = {
   width: 81
 } as const satisfies Rect;
 
-/** A corner of the 4:3 box a canvas HUD control keeps when the UI multiplier grows or shrinks it. */
+/** A corner of the stage (the 4:3 box's, on a stage taller than 4:3 its top and bottom margins joined) a canvas HUD control keeps when the UI multiplier grows or shrinks it. */
 export type CornerSite =
   'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
 
@@ -167,7 +167,10 @@ export const classicZoom = (
 /**
  * A control's rectangle in the stage at a zoom, kept at the corresponding stage edge the way the DOM HUD's anchored elements are
  * (`@botzin/ui-behaviours` anchoring, `shell/match-hud/hud-layout.ts`): its size times the zoom, and its own corner at the
- * box's corner plus the authored offset times the zoom. Every control kept at one corner scales about that corner, so the
+ * stage's corner plus the authored offset times the zoom. Each anchor sits at the stage edge, one margin beyond the
+ * fitted box: horizontally the side margin, vertically (on a stage taller than 4:3) the top or bottom margin, so top
+ * sites measure from the stage top and bottom sites from the stage bottom. On a stage at or wider than 4:3 the box fills
+ * the stage's height and the result is the control inside the box. Every control kept at one corner scales about that corner, so the
  * canvas controls and the DOM elements anchored there keep their places relative to each other. `inside` is the control
  * relative to the box at zoom 1 (`relativeRect`).
  */
@@ -175,13 +178,14 @@ export const zoomedRect = (
   inside: Rect,
   box: Rect,
   stageWidth: number,
+  stageHeight: number,
   site: CornerSite,
   zoom: number
 ) => {
   const right = site.endsWith('right');
   const bottom = site.startsWith('bottom');
   const grow = zoom - 1;
-  // Each horizontal anchor sits at the stage edge, one side margin beyond the fitted box.
+  // Each anchor sits at the stage edge, one margin beyond the fitted box.
   // The control's own corner and the box's, relative to the box; the offset between them scales by the zoom.
   const cornerX = right ? inside.left + inside.width : inside.left;
   const cornerY = bottom ? inside.top + inside.height : inside.top;
@@ -193,7 +197,7 @@ export const zoomedRect = (
   return {
     height,
     left: right ? stageWidth - box.width + x - width : x,
-    top: box.top + (bottom ? y - height : y),
+    top: bottom ? stageHeight - box.height + y - height : y,
     width
   } satisfies Rect;
 };
@@ -203,7 +207,7 @@ export const WIND_ARROW_SITE: CornerSite = 'bottom-right';
 
 /**
  * The wind arrow's rectangle in the stage, in CSS pixels: the control inside the centred box, at the canvas HUD's zoom
- * (`classicZoom`) kept at {@link WIND_ARROW_SITE}. Zoom 1 is the control as the 800x600 frame places it.
+ * (`classicZoom`) kept at {@link WIND_ARROW_SITE}: from the stage's bottom edge on a taller stage. Zoom 1 is the control as the 800x600 frame places it.
  */
 export const windArrowRect = (
   stageWidth: number,
@@ -216,6 +220,7 @@ export const windArrowRect = (
     relativeRect(WIND_ARROW_RECT, box),
     box,
     stageWidth,
+    stageHeight,
     WIND_ARROW_SITE,
     zoom
   );
