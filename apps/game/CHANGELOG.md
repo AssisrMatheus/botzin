@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.11.28-19.3.9
+
+### Patch Changes
+
+- 1f2f9b7: Leaving a room no longer shows the "This action is not available on this screen" message.
+- Publish main commit `1f2f9b70bcb18b7803eed9b501a334913ca5f605`.
+
 ## 2026.11.28-18.31.40
 
 ### Patch Changes

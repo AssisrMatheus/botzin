@@ -1,6 +1,6 @@
 [package]
 name = "botzin-validator"
-version = "2026.11.28-18.31.40"
+version = "2026.11.28-19.3.9"
 description = "Headless re-simulator: replays a ranked match's recorded inputs through the sim and returns the exact verdict and tick (T-135, ADR 0020)."
 edition.workspace = true
 publish.workspace = true
