@@ -1,5 +1,15 @@
 # @botzin/graphics-presets
 
+## 2026.11.28-17.15.36
+
+### Minor Changes
+
+- 260e63e: Objects no longer pop when they change detail level in Modern graphics. When a tree, prop, bot or weapon changes level, the old and new models now cross-fade with a short dither (a quarter of a second). The new **Detail fade** option in Video settings turns it on or off. Classic keeps the original game's instant swap.
+
+### Patch Changes
+
+- Publish main commit `a4a987e05cc8fb8d35e706d020422b4b62b5fd24`.
+
 ## 2026.11.27-16.52.11
 
 ### Patch Changes
