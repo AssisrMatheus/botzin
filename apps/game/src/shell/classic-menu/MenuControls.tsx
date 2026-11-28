@@ -6,6 +6,7 @@ import { ArrowButton } from '@botzin/ui/arrow-button';
 import { Button } from '@botzin/ui/button';
 import { Checkbox, type CheckboxTone } from '@botzin/ui/checkbox';
 import { Gauge, GaugeFill, GaugeTrack } from '@botzin/ui/gauge';
+import { LockToggle } from '@botzin/ui/lock-toggle';
 import { ChannelButton, MenuLayer, menuPart } from '@botzin/ui/menu';
 import { FitLabel } from '@botzin/ui/text';
 import {
@@ -201,6 +202,21 @@ export function MenuControls(props: {
             data-menu-art={image}
             data-pad-back={padBack(c)}
             direction={direction}
+            disabled={!props.bindings.active(c)}
+            onClick={() => {
+              props.bindings.activate(c);
+            }}
+          />
+        );
+      // creategameDlg.gui:66-82 `passlock`: a round padlock bitmap button with no text; the caption is only its name.
+      if (image === 'common/popup/b03')
+        return (
+          <LockToggle
+            aria-label={caption}
+            aria-pressed={ariaPressed()}
+            class="pointer-events-auto block size-full"
+            data-menu-art={image}
+            data-pad-back={padBack(c)}
             disabled={!props.bindings.active(c)}
             onClick={() => {
               props.bindings.activate(c);

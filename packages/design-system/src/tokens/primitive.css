@@ -89,6 +89,20 @@
     --game-primitive-color-control-11: #00263f; /* dec_n.png 8,9: arrow; botzinCheckLobby.png 0,1: lobby corners */
     --game-primitive-color-control-12: #061b29; /* botzinCheckLogin.png 0,1: login corner brackets */
 
+    /* Padlock: the create-game dialog's password toggle (creategameDlg.gui:66-82; menu/common/popup/b03_n.png, `_h`,
+       `_d`, 37x37). A grey-steel disc lit from the top left, an open grey lock at rest and a closed gold one active. */
+    --game-primitive-color-padlock-1: #f9f9f9; /* b03_n.png 11,8: shackle highlight */
+    --game-primitive-color-padlock-2: #e6e6e6; /* b03_n.png 9,12: disc, lit top left */
+    --game-primitive-color-padlock-3: #cacaca; /* b03_n.png 15,18: open lock body face */
+    --game-primitive-color-padlock-4: #bbbbbb; /* b03_n.png 15,22: disc, mid tone */
+    --game-primitive-color-padlock-5: #8b8b8b; /* b03_n.png 9,30: disc, lower tone; open lock body side */
+    --game-primitive-color-padlock-6: #717171; /* b03_n.png 26,30: disc, darkest lower right */
+    --game-primitive-color-padlock-7: #626262; /* b03_n.png 18,36: disc rim */
+    --game-primitive-color-padlockgold-1: #ffe151; /* b03_h.png 18,19: closed lock top highlight */
+    --game-primitive-color-padlockgold-2: #ffc84a; /* b03_h.png 15,22: closed lock face */
+    --game-primitive-color-padlockgold-3: #c68130; /* b03_h.png 21,26: closed lock darker right side */
+    --game-primitive-color-padlockgold-4: #a36b2c; /* b03_h.png 21,30: closed lock base shade */
+
     /* Indigo: the glow around displays and the lobby panel rims. */
     --game-primitive-color-indigo-1: #445cd2; /* top bar display glow: top.png 93..95,24 over the metal, solved for the
       4-unit blur with 1-unit spread of `shadow-display-glow` (T-415 fix; the composited pixel there is #5f6eb8) */

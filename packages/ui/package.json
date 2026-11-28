@@ -163,6 +163,10 @@
       "import": "./src/lib/locale.ts",
       "types": "./src/lib/locale.ts"
     },
+    "./lock-toggle": {
+      "import": "./src/lock-toggle/index.ts",
+      "types": "./src/lock-toggle/index.ts"
+    },
     "./menu": {
       "import": "./src/menu/index.ts",
       "types": "./src/menu/index.ts"

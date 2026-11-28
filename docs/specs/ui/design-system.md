@@ -230,6 +230,7 @@ separate dots here.
 | Panel (menus)    | `radius-panel`, `color-display-face-lobby`, `-input`, `color-display-rim`, `color-bg-backdrop`                                                                               | `lobby/bg_lobby.png`, `login/bg_login.png`                                                      |
 | Checkbox (menus) | `color-control-*` (face, ring, edge, corner brackets, mark; `-lobby`, `-login` tones), `size-control`, `size-control-sm`                                                     | `ui/botzinCheck.png`, `botzinCheckLobby.png`, `botzinCheckLogin.png`                            |
 | Arrow button     | `color-control-*`; hovered, pressed or `aria-pressed`: `color-control-*-active`                                                                                              | `menu/options/dec_n.png`, `dec_h.png` (`_d` equal to `_h`, `inc_*` mirrored)                    |
+| Lock toggle      | `color-lock-*` (disc ramp, rim, open grey and closed gold lock), `size-lock-toggle`; hovered, pressed or `aria-pressed`: the closed gold lock                                | `menu/common/popup/b03_n.png`, `_h.png` (`_d` equal to `_h`; creategameDlg.gui:66-82)           |
 
 Checkbox and ArrowButton draw the original geometry as inline SVG (`packages/ui/src/lib/control-frame.ts`): a
 one-unit outer edge with four-unit dark corner brackets, a one-unit inner ring, the face, then the traced tick or the

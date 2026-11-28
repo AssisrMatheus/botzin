@@ -100,6 +100,18 @@
   --color-game-control-edge-active: var(--game-color-control-edge-active);
   --color-game-control-corner-active: var(--game-color-control-corner-active);
   --color-game-control-arrow-active: var(--game-color-control-arrow-active);
+  --color-game-lock-disc-light: var(--game-color-lock-disc-light);
+  --color-game-lock-disc-mid: var(--game-color-lock-disc-mid);
+  --color-game-lock-disc-dark: var(--game-color-lock-disc-dark);
+  --color-game-lock-disc-deep: var(--game-color-lock-disc-deep);
+  --color-game-lock-rim: var(--game-color-lock-rim);
+  --color-game-lock-shackle: var(--game-color-lock-shackle);
+  --color-game-lock-open-face: var(--game-color-lock-open-face);
+  --color-game-lock-open-side: var(--game-color-lock-open-side);
+  --color-game-lock-gold-light: var(--game-color-lock-gold-light);
+  --color-game-lock-gold: var(--game-color-lock-gold);
+  --color-game-lock-gold-side: var(--game-color-lock-gold-side);
+  --color-game-lock-gold-base: var(--game-color-lock-gold-base);
   --color-game-display-face: var(--game-color-display-face);
   --color-game-display-face-bright: var(--game-color-display-face-bright);
   --color-game-display-face-light: var(--game-color-display-face-light);

@@ -44,6 +44,7 @@ import { lobbyOverlayRecipe } from './lobby/overlay/overlay.recipe.ts';
 import { lobbyPlayDockRecipe } from './lobby/play-dock/play-dock.recipe.ts';
 import { lobbyProfileBannerRecipe } from './lobby/profile-banner/profile-banner.recipe.ts';
 import { lobbySettingsDrawerRecipe } from './lobby/settings-drawer/settings-drawer.recipe.ts';
+import { lockToggleRecipe } from './lock-toggle/lock-toggle.recipe.ts';
 import { chatMarkupPart } from './menu/chat-markup.recipe.ts';
 import { menuPart } from './menu/menu.recipe.ts';
 import { padFocusRingRecipe, padKeyboardRecipe } from './pad/pad.recipe.ts';
@@ -100,6 +101,7 @@ const RECIPES = {
   lobbyPlayDock: lobbyPlayDockRecipe,
   lobbyProfileBanner: lobbyProfileBannerRecipe,
   lobbySettingsDrawer: lobbySettingsDrawerRecipe,
+  lockToggle: lockToggleRecipe,
   menu: menuPart,
   motdArea: motdAreaRecipe,
   padFocusRing: padFocusRingRecipe,
@@ -168,7 +170,7 @@ describe('recipes', () => {
       )
     );
     const files = [...new Bun.Glob('**/*.recipe.ts').scanSync(import.meta.dir)];
-    expect(files.length).toBe(44);
+    expect(files.length).toBe(45);
     for (const file of files) {
       const source = readFileSync(join(import.meta.dir, file), 'utf8');
       for (const token of tokensOf(source)) {

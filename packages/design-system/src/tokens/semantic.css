@@ -113,6 +113,20 @@
     --game-color-control-corner-active: var(--game-primitive-color-black);
     --game-color-control-arrow-active: var(--game-primitive-color-black);
 
+    /* Padlock toggle (create-game dialog): the disc ramp, rim and the two lock arts (menu/common/popup/b03_n.png, `_h`) */
+    --game-color-lock-disc-light: var(--game-primitive-color-padlock-2);
+    --game-color-lock-disc-mid: var(--game-primitive-color-padlock-4);
+    --game-color-lock-disc-dark: var(--game-primitive-color-padlock-5);
+    --game-color-lock-disc-deep: var(--game-primitive-color-padlock-6);
+    --game-color-lock-rim: var(--game-primitive-color-padlock-7);
+    --game-color-lock-shackle: var(--game-primitive-color-padlock-1);
+    --game-color-lock-open-face: var(--game-primitive-color-padlock-3);
+    --game-color-lock-open-side: var(--game-primitive-color-padlock-5);
+    --game-color-lock-gold-light: var(--game-primitive-color-padlockgold-1);
+    --game-color-lock-gold: var(--game-primitive-color-padlockgold-2);
+    --game-color-lock-gold-side: var(--game-primitive-color-padlockgold-3);
+    --game-color-lock-gold-base: var(--game-primitive-color-padlockgold-4);
+
     --game-color-close-face: var(--game-primitive-color-alloy-1);
     --game-color-close-face-active: var(--game-primitive-color-alloy-3);
     --game-color-close-light-active: var(--game-primitive-color-alloy-2);
@@ -686,6 +700,9 @@
     --game-size-control-sm: calc(
       15 * var(--game-primitive-unit)
     ); /* botzinCheckLobby.png frames 15x15 */
+    --game-size-lock-toggle: calc(
+      37 * var(--game-primitive-unit)
+    ); /* common/popup/b03_n.png 37x37 */
     --game-border-width-hairline: calc(1 * var(--game-primitive-unit));
     --game-border-width-frame-foot: calc(
       8 * var(--game-primitive-unit)
