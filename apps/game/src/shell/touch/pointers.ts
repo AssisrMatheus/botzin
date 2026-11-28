@@ -1,8 +1,8 @@
 // spec: docs/specs/ui/touch.md#gestures
 // The touch gesture recogniser: a pure state machine over typed arrays. The layer feeds it each pointer's id, stage
 // position and time; it decides what the pointer is by the zone it landed in (`touch-layout.ts`) and drives a sink: the
-// floating stick (left of the free canvas, on this client's own active turn, only with the `touch.stick` lever), one-finger
-// look everywhere else on the free canvas, FIRE held and released, CANCEL while FIRE is held, a double tap to jump, a pinch along the zoom ladder, a two-finger pan for free
+// floating stick (left of the free canvas, on this client's own active turn, not while FIRE is held), one-finger look
+// everywhere else on the free canvas, FIRE held and released, CANCEL while FIRE is held, a double tap to jump, a pinch along the zoom ladder, a two-finger pan for free
 // look, and taps, swipes and long presses on the HUD's own boxes. Four fixed pointer slots, no `Map`, no object per
 // event: a move does arithmetic and calls the sink, nothing else (owner rule: no allocation and no signal write per
 // `pointermove`).
@@ -200,7 +200,9 @@ export const createRecognizer = (
     if (inZone(layout, ZONE.aim, x, y)) return ZONE.aim;
     if (inZone(layout, ZONE.top, x, y)) return ZONE.top;
     if (inZone(layout, ZONE.bottom, x, y)) return ZONE.bottom;
-    if (flags[2] === 1 && inZone(layout, ZONE.move, x, y)) return ZONE.move;
+    // While FIRE is held the left side aims (looks) instead of walking: moving would cancel the charge.
+    if (flags[2] === 1 && fireSlot() === -1 && inZone(layout, ZONE.move, x, y))
+      return ZONE.move;
     return ZONE.free;
   };
 
@@ -363,6 +365,9 @@ export const createRecognizer = (
         sink.stickKnob(0, 0);
         sink.axes(0, 0);
       } else if (role === ROLE.fire) {
+        // A walking thumb lets go first: moving would cancel the charge the press starts (the sim's rule).
+        for (let other = 0; other < SLOTS; other += 1)
+          if (ids[other] !== -1 && roles[other] === ROLE.stick) undo(other);
         sink.firePressed(true);
         sink.fire(true);
       } else if (zone === ZONE.cancelHit) {

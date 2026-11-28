@@ -16,8 +16,9 @@ chunk that only a touch-only device loads (owner rule, 2026-11-27).
 - No element overlaps another, the HUD, the canvas radar or the wind compass.
 - Gestures and direct manipulation first; only FIRE, CANCEL and MENU are buttons; FIRE shows only on this client's own
   active turn and CANCEL only while FIRE is held.
-- Holding FIRE aims down the sight, as the held `E` does on a keyboard; the left side of the canvas turns the camera,
-  with no move stick (owner, 2026-11-28). The floating stick stays behind the `touch.stick` lever, off by default.
+- Holding FIRE aims down the sight, as the held `E` does on a keyboard. While FIRE is held, the left side turns the
+  camera instead of walking, and pressing FIRE lets a walking thumb go: moving would cancel the charge
+  (owner, 2026-11-28). Otherwise the floating stick walks on the own turn (the `touch.stick` lever, on by default).
 - A touch-only device plays full screen where the browser allows it ([Fullscreen](#fullscreen), owner, 2026-11-28).
 - Drag, swipe, pinch, double tap and long press all work.
 - No allocation and no Solid signal write per `pointermove` or per frame; the UI changes on events only.
@@ -94,19 +95,19 @@ portrait stage narrower than 480 px gets no zone: the rotate hint covers it.
 `shell/touch/pointers.ts`, a state machine over four fixed pointer slots (typed arrays; no `Map`, no object per event).
 Thresholds are the `touch` levers' defaults.
 
-| Action          | Gesture                                                                                                                                              | Where                                                  |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Move            | Floating stick (only with the `touch.stick` lever on): thumb down, drag. Radius 56 px, radial dead zone 0.15 rescaled, each axis on the 1/16 lattice | Z-MOVE, own active turn only; otherwise the zone looks |
-| Look / aim      | One-finger drag after an 8 px slop, gain 0.5                                                                                                         | Free canvas, Z-MOVE included                           |
-| Charge and fire | Hold FIRE: the trigger and the scope (`scope(true)`, first person); release anywhere fires and lets the scope go                                     | FIRE, own active turn                                  |
-| Cancel a charge | Press CANCEL while FIRE is held ([Cancel](#cancel)); FIRE's finger then lifts without firing                                                         | CANCEL                                                 |
-| Jump            | Double tap: two taps (each under 10 px and 250 ms) within 300 ms and 40 px; jumps on the second press                                                | Free canvas, own active turn                           |
-| Zoom            | Pinch: one rung per distance ratio 1.3, starting after 24 px                                                                                         | Two fingers on the free canvas                         |
-| Free look       | Two fingers moving together (centroid 16 px, distance change under 12 px), held until a finger lifts                                                 | Two fingers on the free canvas                         |
+| Action          | Gesture                                                                                                                                     | Where                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Move            | Floating stick: thumb down, drag. Radius 56 px, radial dead zone 0.15 rescaled, each axis on the 1/16 lattice                               | Z-MOVE, own active turn, FIRE not held; otherwise the zone looks |
+| Look / aim      | One-finger drag after an 8 px slop, gain 0.5                                                                                                | Free canvas; Z-MOVE out of turn or while FIRE is held            |
+| Charge and fire | Hold FIRE: a held stick lets go, then the scope (`scope(true)`, first person) and the trigger; release anywhere fires and lets the scope go | FIRE, own active turn                                            |
+| Cancel a charge | Press CANCEL while FIRE is held ([Cancel](#cancel)); FIRE's finger then lifts without firing                                                | CANCEL                                                           |
+| Jump            | Double tap: two taps (each under 10 px and 250 ms) within 300 ms and 40 px; jumps on the second press                                       | Free canvas, own active turn                                     |
+| Zoom            | Pinch: one rung per distance ratio 1.3, starting after 24 px                                                                                | Two fingers on the free canvas                                   |
+| Free look       | Two fingers moving together (centroid 16 px, distance change under 12 px), held until a finger lifts                                        | Two fingers on the free canvas                                   |
 
 `pointercancel` and `lostpointercapture` free the slot and undo what it held. The turn ending under a held stick or
 FIRE releases it. The recogniser's `setFlags(fireShown, ownTurn, stickEnabled)` keeps the double tap's jump on the own
-turn apart from the stick, which the layer enables only with the lever on.
+turn apart from the stick, which the layer enables with the lever on (the default).
 
 ## Cancel
 
@@ -217,7 +218,7 @@ shows the menu's hint; a match page alone shows the layer's.
 
 Group `touch` (`shell/touch/touch-levers.ts`, debug builds only, bound by `Game.tsx` behind the lever gate):
 `deadZone`, `stickRadius`, `lookGain`, `idleOpacity`, `activeOpacity`, `fireSize`, `pinchStep`, `doubleTapMs`,
-`stick` (`off`, `on`: the floating move stick on the own turn), and `force` (`device`, `on`, `off`).
+`stick` (`on` by default, `off`: the floating move stick on the own turn), and `force` (`device`, `on`, `off`).
 
 The levers and the layer share one tuning per mount (`TouchTuningSlot`, `shell/touch/touch-tuning.ts`). `Game.tsx`
 holds the slot empty and imports that module's types only; the lazy layer or the lever binding fills it with the source

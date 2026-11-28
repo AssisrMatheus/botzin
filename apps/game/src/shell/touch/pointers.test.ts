@@ -152,6 +152,27 @@ describe('look, jump, pinch', () => {
     expect(calls).toContain('jump');
   });
 
+  test('pressing FIRE lets a walking thumb go; while FIRE is held Z-MOVE looks', () => {
+    const { axes, calls, looks, recognizer } = setup();
+    recognizer.down(1, STICK.x, STICK.y, 0);
+    recognizer.move(1, STICK.x + 80, STICK.y);
+    expect(axes.at(-1)).toEqual([1, 0]);
+    recognizer.down(2, 792, 184, 100);
+    expect(axes.at(-1)).toEqual([0, 0]);
+    expect(calls).toEqual([
+      `stick show ${String(STICK.x)} ${String(STICK.y)}`,
+      'stick hide',
+      'pressed true',
+      'fire true'
+    ]);
+    // The old thumb no longer walks; a new one on the left looks.
+    recognizer.move(1, STICK.x + 40, STICK.y);
+    expect(axes.at(-1)).toEqual([0, 0]);
+    recognizer.down(3, STICK.x, STICK.y, 200);
+    recognizer.move(3, STICK.x + 20, STICK.y);
+    expect(looks).toEqual([[10, 0]]);
+  });
+
   test('out of turn the stick zone looks too (orbit camera)', () => {
     const { looks, recognizer } = setup();
     recognizer.setFlags(false, false);

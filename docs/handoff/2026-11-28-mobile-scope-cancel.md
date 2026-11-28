@@ -9,7 +9,8 @@
   white with alpha = luminance ([`hud.md#digit-glyphs`](../specs/ui/hud.md#digit-glyphs)).
 - `01e00b99`: `game-bus` live delivery threw when a listener unsubscribed itself mid-tick.
 - `d75480ce`: on touch-only devices, holding FIRE holds the first-person scope (the held `E`). CANCEL shows on the left
-  while FIRE is held. The left side looks; the move stick sits behind the `touch.stick` lever, off by default. Each
+  while FIRE is held. Follow-up (owner): the move stick stays; only while FIRE is held does the left side look, and
+  pressing FIRE lets a walking thumb go (`touch.stick` lever, on by default). Each
   finger lift asks for fullscreen while the page is not full screen
   ([`touch.md#cancel`](../specs/ui/touch.md#cancel), [`touch.md#fullscreen`](../specs/ui/touch.md#fullscreen)).
 
@@ -19,7 +20,6 @@
 - CANCEL walks the bot back until `live.power` reads 0, with a 600 ms deadline. Two cases are unconfirmed: whether a
   short walk always leaves the root action (velocity threshold 0.1, `action.rs` `pick_with_ground`), and how far the
   bot moves.
-- Without the stick, a touch player cannot walk; only the double-tap jump moves the bot.
 - iPhone browsers have no page fullscreen: only the home-screen web app (manifest `display: fullscreen`) fills the
   screen. The `viewport` meta has no `viewport-fit=cover`, so the notch side stays black even there.
 

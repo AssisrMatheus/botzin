@@ -83,13 +83,10 @@ const touch = (
 /**
  * Mounts the layer on an 844x390 stage, with the controls attached.
  * @param escape what MENU calls, or null for a match page without the menu (no `ClassicMatchContext`)
- * @param stick the `touch.stick` lever: the floating move stick on the own turn (off by default)
+ * @param stick the `touch.stick` lever: the floating move stick on the own turn (on by default)
  * @returns the bus, the layer and the recorded calls
  */
-const mount = (
-  escape: (() => void) | null = () => undefined,
-  stick = false
-) => {
+const mount = (escape: (() => void) | null = () => undefined, stick = true) => {
   const tuning = createTouchTuning();
   tuning.stick = stick;
   const modeListeners: ((next: InputMode, previous: InputMode) => void)[] = [];
@@ -228,13 +225,18 @@ describe('TouchLayerContainer', () => {
     const { bus, calls, layer } = mount(undefined, true);
     touch(layer, 'pointerdown', 1, 150, 160);
     touch(layer, 'pointermove', 1, 230, 160);
+    calls.length = 0;
+    bus.dispatch({ match: matchAt({ phase: 'flying' }), type: 'match/update' });
+    flush();
+    expect(calls).toContain('axes(0,0)');
+    bus.dispatch({ match: matchAt(), type: 'match/update' });
+    flush();
     touch(layer, 'pointerdown', 2, 792, 184);
     expect(calls).toContain('fire(true)');
     calls.length = 0;
     bus.dispatch({ match: matchAt({ phase: 'flying' }), type: 'match/update' });
     flush();
     expect(calls).toContain('fire(false)');
-    expect(calls).toContain('axes(0,0)');
     settleTweens();
   });
 
@@ -243,10 +245,11 @@ describe('TouchLayerContainer', () => {
     const { calls, layer, view } = mount(undefined, true);
     touch(layer, 'pointerdown', 1, 150, 160);
     touch(layer, 'pointermove', 1, 230, 160);
+    // FIRE's press lets the walking thumb go (moving would cancel the charge).
     touch(layer, 'pointerdown', 2, 792, 184);
+    expect(calls.slice(-3)).toEqual(['axes(0,0)', 'scope(true)', 'fire(true)']);
     calls.length = 0;
     view.unmount();
-    expect(calls).toContain('axes(0,0)');
     expect(calls).toContain('fire(false)');
     expect(calls.at(-1)).toBe('reset()');
     settleTweens();
@@ -270,20 +273,26 @@ describe('TouchLayerContainer', () => {
   });
 
   // spec: docs/specs/ui/touch.md#gestures
-  test('without the stick lever the left side looks; holding FIRE aims down the sight and shows CANCEL', () => {
+  test('the left side walks; holding FIRE aims down the sight, turns the left side to look and shows CANCEL', () => {
     const { calls, layer } = mount();
     calls.length = 0;
     touch(layer, 'pointerdown', 1, 150, 160);
     touch(layer, 'pointermove', 1, 230, 160);
     touch(layer, 'pointerup', 1, 230, 160);
-    expect(calls.some((call) => call.startsWith('axes'))).toBe(false);
-    expect(calls.some((call) => call.startsWith('look'))).toBe(true);
+    expect(calls).toContain('axes(1,0)');
     expect(screen.queryByRole('button', { name: 'Cancel shot' })).toBeNull();
     calls.length = 0;
     touch(layer, 'pointerdown', 2, 792, 184);
     flush();
     expect(calls).toEqual(['scope(true)', 'fire(true)']);
     expect(screen.getByRole('button', { name: 'Cancel shot' })).toBeDefined();
+    // With FIRE held, a drag on the left aims: no walking (it would cancel the charge).
+    touch(layer, 'pointerdown', 4, 150, 100);
+    touch(layer, 'pointermove', 4, 230, 100);
+    touch(layer, 'pointerup', 4, 230, 100);
+    expect(calls.some((call) => call.startsWith('axes'))).toBe(false);
+    expect(calls.some((call) => call.startsWith('look'))).toBe(true);
+    calls.length = 2;
     touch(layer, 'pointerup', 2, 792, 184);
     flush();
     expect(calls).toEqual([

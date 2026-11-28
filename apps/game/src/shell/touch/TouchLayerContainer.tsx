@@ -2,7 +2,7 @@
 // The in-match touch layer of a touch-only device (design sections 3, 6 and 8): one absolutely placed root over the
 // stage, under the HUD, that takes every finger. The recogniser (`pointers.ts`) turns the fingers into the controls'
 // touch entries, reached through the port (`touch-port.ts`); this container owns the DOM side: the listeners (one set,
-// made once), the floating stick (the `touch.stick` lever), FIRE, CANCEL and MENU from `@botzin/ui/touch`, the rotate hint on a phone held upright, and
+// made once), the floating stick (not while FIRE is held), FIRE, CANCEL and MENU from `@botzin/ui/touch`, the rotate hint on a phone held upright, and
 // the HUD taps (player list, trajectory, chat, tray). Signals change only when the turn starts
 // or ends, the stage changes size, the list opens or closes, or a finger lands on the stick; a move writes no signal
 // and no DOM but the knob's transform, once per frame. `Game.tsx` loads this module only on a touch-only device.

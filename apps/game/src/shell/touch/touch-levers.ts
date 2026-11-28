@@ -1,7 +1,7 @@
 // spec: docs/specs/ui/touch.md#levers
 // The `touch` lever group (INV-LEVERS-001, INV-LEVERS-002, design section 8): the gesture thresholds, the stick's radius
-// and dead zone, the look gain, the buttons' opacities and FIRE's size, `stick`, which brings back the floating move
-// stick, and `force`, which turns the touch layer on or off on any device. The schema is data; the binding takes the page's lever binder, which only a debug session has
+// and dead zone, the look gain, the buttons' opacities and FIRE's size, `stick`, which turns the floating move
+// stick off, and `force`, which turns the touch layer on or off on any device. The schema is data; the binding takes the page's lever binder, which only a debug session has
 // (`Game.tsx` loads and binds it behind the same gate as every lever group). Every lever writes the mount's tuning
 // object (`touch-tuning.ts`), which the recogniser and the layer read on their next event, so a sweep needs no reload.
 import { defineLevers } from '@botzin/levers/schema';
@@ -24,7 +24,7 @@ export const touchLevers = defineLevers(
     idleOpacity: [0.35, 0.1, 0.6, 0.05],
     lookGain: [DEFAULT_RECOGNIZER.lookGain, 0.2, 1.5, 0.05],
     pinchStep: [DEFAULT_RECOGNIZER.pinchStep, 1.1, 1.6, 0.05],
-    stick: { options: ['off', 'on'], value: 'off' },
+    stick: { options: ['off', 'on'], value: 'on' },
     stickRadius: [DEFAULT_RECOGNIZER.stickRadius, 36, 80, 2]
   },
   { source: 'apps/game/src/shell/touch/touch-levers.ts' }
