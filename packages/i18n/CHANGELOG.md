@@ -1,5 +1,12 @@
 # @botzin/i18n
 
+## 2026.11.28-16.5.53
+
+### Patch Changes
+
+- Publish main commit `6e0ddc56aea05a47d0b700f0280b53f9de5444f7`.
+- 98fd6a0: The room list updates itself: the Update button is gone, the list refreshes in the background while the tab is open and fetches again as soon as you come back to the tab. Back now sits where Update was.
+
 ## 2026.11.28-15.41.58
 
 ### Patch Changes

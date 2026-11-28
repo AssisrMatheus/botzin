@@ -1,5 +1,21 @@
 # @botzin/game
 
+## 2026.11.28-16.5.53
+
+### Minor Changes
+
+- 821e30d: The top-bar Exit button now goes back from wherever you are (closing a dialog, leaving the lobby, returning to the main menu) and only closes the tab from the main menu. The browser now asks for confirmation before the tab is closed or left.
+- 98fd6a0: The room list updates itself: the Update button is gone, the list refreshes in the background while the tab is open and fetches again as soon as you come back to the tab. Back now sits where Update was.
+
+### Patch Changes
+
+- bdd757d: Contact shadows at high and ultra no longer draw a speckled hatch on bots and along shadow edges: an edge-aware denoise smooths them without bleeding across outlines.
+- Publish main commit `6e0ddc56aea05a47d0b700f0280b53f9de5444f7`.
+- Updated dependencies [98fd6a0](https://github.com/AssisrMatheus/botzin/commit/98fd6a00895f891a1d48d954e9e91a1d2cea91d1)
+  - @botzin/i18n@2026.11.28-16.5.53
+  - @botzin/ui@2026.11.28-16.5.53
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.11.28-15.41.58
 
 ### Minor Changes
