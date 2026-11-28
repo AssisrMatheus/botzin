@@ -11,6 +11,7 @@ import {
   reduce,
   selectHudScale
 } from './game-bus.ts';
+import { matchAt } from './match-hud/hud-test-support.tsx';
 import { makeViewport } from './viewport.ts';
 
 /** A renderer port that records what the bus told it. */
@@ -279,6 +280,20 @@ describe('PureHud', () => {
 
     bus.dispatch({ match: { ...match, health: [] }, type: 'match/update' });
     expect(bus.getState()).toBe(first);
+  });
+
+  test('a live listener that unsubscribes itself mid-tick ends cleanly and the others still run', () => {
+    const bus = createGameBus();
+    const seen: string[] = [];
+    const stop = bus.subscribeLive(() => {
+      seen.push('once');
+      stop();
+    });
+    bus.subscribeLive(() => seen.push('always'));
+    const match = matchAt();
+    bus.dispatch({ match, type: 'match/update' });
+    bus.dispatch({ match, type: 'match/update' });
+    expect(seen).toEqual(['once', 'always', 'always']);
   });
 
   test('shows an alert instead of a blank canvas when WebGPU is unsupported', async () => {

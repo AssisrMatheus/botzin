@@ -415,10 +415,12 @@ export const createGameBus = (initial: GameState = INITIAL_STATE) => {
         live.yaw = action.aim.yaw;
       }
       liveOrder ??= [...liveListeners];
+      // Held locally: a listener that unsubscribes mid-delivery clears `liveOrder`, and the loop keeps the copy.
+      const order = liveOrder;
 
       // eslint-disable-next-line @typescript-eslint/prefer-for-of -- a `for of` makes an iterator per tick (T-331)
-      for (let index = 0; index < liveOrder.length; index += 1) {
-        liveOrder[index]?.();
+      for (let index = 0; index < order.length; index += 1) {
+        order[index]?.();
       }
     }
 
