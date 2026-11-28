@@ -18,13 +18,44 @@ type Options = {
   readonly manualClock?: boolean;
   readonly noShape?: boolean;
   readonly noSnapshot?: boolean;
+  readonly stage?: boolean;
 };
 
 const SNAPSHOT = { snapshot: true };
 
+/** What the stage draws with in these tests: it draws nothing and logs nothing (`runStage` is pinned elsewhere). */
+const STAGE_DEPS = {
+  /** Frames nothing and restores nothing. */
+  camera: () => () => undefined,
+  driver: {
+    /** Releases nothing. */
+    clear: () => undefined,
+    /** Has nothing to load. */
+    loaded: () => Promise.resolve(),
+    /** Places nothing. */
+    place: () => undefined
+  },
+  effects: undefined,
+  /** Draws nothing. */
+  frame: () => undefined,
+  hud: {
+    /** Clears nothing. */
+    clearFeedback: () => undefined,
+    /** Shows nothing. */
+    feedback: () => undefined
+  },
+  /** Draws the frames inside at once. */
+  reveal: (draw: () => void) => {
+    draw();
+  },
+  /** The budget is spent, so no frame is drawn. */
+  spent: () => true
+};
+
 /** A warm-up over fakes that log into one list. */
 const make = (options: Options = {}) => {
   const calls: string[] = [];
+  const spents: (() => boolean)[] = [];
   const added: Object3D[] = [];
   const root = new Group();
   const scene = new Group();
@@ -116,6 +147,19 @@ const make = (options: Options = {}) => {
     },
     scene,
     sceneObjects: { warm: reveal('sceneObjects') },
+    stage:
+      options.stage === true
+        ? {
+            /** The stage's pieces: the stage itself is pinned in `warm-up-stage.test.ts`. */
+            deps: (spent: () => boolean) => {
+              calls.push(`stage.deps spent=${String(spent())}`);
+              spents.push(spent);
+
+              return STAGE_DEPS;
+            },
+            roster: { botDefs: ['B'], weapons: [EFFECT_WEAPON] }
+          }
+        : undefined,
     statics: { warm: reveal('statics') },
     /** The world emitters handler of this fake or option. */
     worldEmitters: () =>
@@ -132,7 +176,15 @@ const make = (options: Options = {}) => {
     controller.abort();
   }
 
-  return { added, calls, child, deps, root, signal: controller.signal };
+  return {
+    added,
+    calls,
+    child,
+    deps,
+    root,
+    signal: controller.signal,
+    spents
+  };
 };
 
 /** The reveals and the frame in order, for a warm-up with the cannon effects and the emitters. */
@@ -264,5 +316,60 @@ describe('what the warm-up skips', () => {
       `weaponModelFor ${EFFECT_WEAPON}`,
       `weaponShape ${EFFECT_WEAPON}`
     ]);
+  });
+});
+
+describe('the stage after the reveal frame (T-503)', () => {
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  test('is built after the cannon reveal frame and before the final wait for the GPU', async () => {
+    const { calls, deps, signal } = make({ stage: true });
+
+    await warmUpMatch(deps, signal);
+
+    expect(calls.indexOf('stage.deps spent=false')).toBeGreaterThan(
+      calls.lastIndexOf('pipeline.render')
+    );
+    expect(calls.at(-1)).toBe('idle');
+    expect(calls.filter((call) => call === 'idle').length).toBeGreaterThan(0);
+  });
+
+  test('runs with no snapshot (a networked match whose session starts later): no base draw, the stage alone', async () => {
+    const { calls, deps, signal } = make({ noSnapshot: true, stage: true });
+
+    await warmUpMatch(deps, signal);
+
+    expect(calls).toEqual(['stage.deps spent=false', 'idle']);
+  });
+
+  test('the manual clock skips the base draws and the reveal frame but still runs the stage, and an aborted transition never builds it', async () => {
+    const manual = make({ manualClock: true, stage: true });
+    const aborted = make({ aborted: true, noSnapshot: true, stage: true });
+
+    await warmUpMatch(manual.deps, manual.signal);
+    await warmUpMatch(aborted.deps, aborted.signal);
+
+    expect(manual.calls).toEqual(['stage.deps spent=false', 'idle']);
+    expect(aborted.calls).toEqual([]);
+  });
+
+  test('the stage budget is 8 s from the start of the warm-up, wider than the old 5 s', async () => {
+    const { deps, signal, spents } = make({ noSnapshot: true, stage: true });
+    const real = performance.now.bind(performance);
+    let offset = 0;
+
+    /** A fake of the warm-up test. */
+    performance.now = () => real() + offset;
+    try {
+      await warmUpMatch(deps, signal);
+      const spent = spents[0];
+
+      expect(spent?.()).toBe(false);
+      offset = 5_000;
+      expect(spent?.()).toBe(false);
+      offset = 8_000;
+      expect(spent?.()).toBe(true);
+    } finally {
+      performance.now = real;
+    }
   });
 });

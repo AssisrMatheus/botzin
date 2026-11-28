@@ -3,7 +3,7 @@
 // the order the body built them and released, last created first, by one disposer; a failure part-way releases what was
 // built. It decides no rule (INV-STRUCTURE-005): the overlays draw what the snapshot and the controls hold, and the chat
 // store is a capability the body passes in (no scene -> shell import).
-import type { RenderSnapshot } from '@botzin/snapshot/types';
+import type { EventView, RenderSnapshot } from '@botzin/snapshot/types';
 import type { Object3D, PerspectiveCamera, WebGPURenderer } from 'three/webgpu';
 
 import { createLogger } from '@botzin/log/logger';
@@ -156,6 +156,8 @@ export type Hud = Readonly<{
   aid: () => HudAid | undefined;
   /** Frees the match's labels and plates (the restart's clear and the final one). */
   clear: () => void;
+  /** Removes the combat feedback the warm-up stage showed (T-503). */
+  clearFeedback: () => void;
   /** Releases everything the HUD created, last created first. Idempotent. */
   dispose: () => void;
   /** The `Bot n` debug labels (`?debug&labels`). */
@@ -174,6 +176,8 @@ export type Hud = Readonly<{
   renderPlates: (width: number, height: number) => void;
   setLabelsVisible: (visible: boolean) => void;
   setPixelRatio: (dpr: number) => void;
+  /** Shows the combat feedback of events without the sim, for the warm-up stage (T-503). */
+  stageFeedback: (events: readonly EventView[]) => void;
   /** The frame's overlay update: the labels' and the plates' placement at the camera. */
   update: () => void;
   /** Applies the aid's levers and the `T` mode. */
@@ -348,6 +352,10 @@ export const createHud = async (
       plates.dispose();
       feedback?.clear();
     },
+    /** Removes the combat feedback the warm-up stage showed. */
+    clearFeedback: () => {
+      feedback?.clear();
+    },
     dispose: scope.dispose,
     labels,
     /** Loads the aid and puts its mesh in the scene. */
@@ -436,6 +444,10 @@ export const createHud = async (
     setPixelRatio: (dpr) => {
       labels.setPixelRatio(dpr);
     },
+    /** Shows the combat feedback of events at their anchors. */
+    stageFeedback: (events) => {
+      if (feedback !== undefined) events.forEach(feedback.pushConfirmed);
+    },
     /** Places the labels and the plates at the camera. */
     update: () => {
       if (wired !== undefined)
@@ -460,7 +472,21 @@ export const createHud = async (
     warm: () => {
       syncZoom();
       renderer.getDrawingBufferSize(overlaySize);
-      plates.render(renderer, plateLayer, overlaySize.x, overlaySize.y);
+      // Feedback the stage pushed is drawn too (nothing is live in the plain warm-up, so `update` returns at once).
+      feedback?.update(
+        camera,
+        overlaySize.x,
+        overlaySize.y,
+        uiZoom.zoom(),
+        wired?.terrainT
+      );
+      plates.render(
+        renderer,
+        plateLayer,
+        overlaySize.x,
+        overlaySize.y,
+        feedback?.mesh
+      );
       plates.warm(renderer, plateLayer, overlaySize.x, overlaySize.y);
       windArrow?.render(
         renderer,

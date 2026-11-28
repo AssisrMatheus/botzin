@@ -301,7 +301,9 @@ active-match record, the room id (null for a local match) and the versions the r
   the order returned: `writeActiveMatch`, `publishNet`, `clearActiveMatch`. The reducer performs none.
 - **Connect.** `connect(makeLink)` builds the link around the session's handlers, starts the pump on
   `setInterval(PUMP_MS)` (8 ms, ADR 0006) once and publishes the status. A local match, a second call and a disposed
-  session do nothing.
+  session do nothing. The scene calls it from `activate`, after the warm-up and its stage (T-503,
+  [`shader-warm-up.md`](../engine/shader-warm-up.md#the-stage)), so a peer's rollback session and pump start only
+  once that side is ready; before T-503 it ran in `create`.
 - **Join.** The first join creates the rollback session, hands it and its driver to the loop, takes the first snapshot
   and only then dispatches `match/opponentJoined` (the record, then the status `playing`). A refused session or a first
   snapshot that is an error stops the match with that error and writes no record. A later join does nothing.

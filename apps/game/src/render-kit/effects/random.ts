@@ -36,7 +36,9 @@ export const createRandom = (seed = 1) => {
     /** Puts the generator back to `seed`. */
     reset: (value = seed) => {
       state = value;
-    }
+    },
+    /** The generator's current state, to put back with `reset` (the warm-up stage restores it). */
+    state: () => state
   };
 };
 

@@ -172,6 +172,10 @@ const bed = (options: Options = {}) => {
   };
   const hud = {
     ...releasable('hud'),
+    /** Records the stage's feedback removal. */
+    clearFeedback: () => {
+      order.push('hud.clearFeedback');
+    },
     labels: 'labels',
     /** The load aid handler of this fake or option. */
     loadAid: () => {
@@ -182,6 +186,10 @@ const bed = (options: Options = {}) => {
     plates: 'plates',
     /** The receive handler of this fake or option. */
     receive: () => undefined,
+    /** Records the stage's feedback. */
+    stageFeedback: (events: unknown) => {
+      note('hud.stageFeedback', events);
+    },
     /** Records the wiring. */
     wire: (wired: unknown) => {
       note('hud.wire', wired);
@@ -189,6 +197,10 @@ const bed = (options: Options = {}) => {
   };
   const simLoop = {
     ...releasable('simLoop'),
+    /** Advancing the sim: only the frame may call it (T-503). */
+    advance: () => {
+      order.push('simLoop.advance');
+    },
     /** The fail handler of this fake or option. */
     fail: () => undefined,
     /** The newest snapshot. */
@@ -523,7 +535,10 @@ const bed = (options: Options = {}) => {
       options.host === true
         ? { kind: 'host', roomId: 'room-1', secret: 'secret-1' }
         : { kind: 'local' },
-    setup: { clients: [{ botDef: 'Bot01Shape' }], setup: true },
+    setup: {
+      clients: [{ botDef: 'Bot01Shape', items: ['SingleCannon'] }],
+      setup: true
+    },
     transport:
       options.host === true
         ? {
@@ -783,8 +798,15 @@ describe('the net session', () => {
     expect(net.roomId).toBeNull();
   });
 
-  test('a hosted match shares its room and connects with the room secret and the params versions', async () => {
-    const { args, order } = await compose({ host: true });
+  test('a hosted match shares its room and connects with the room secret and the params versions, once the scene is activated', async () => {
+    const { args, composed, order } = await compose({ host: true });
+
+    // T-503: the rollback session starts after the warm-up, so nothing connects while the scene is created and warmed.
+    expect(order).not.toContain('matchNet.connect');
+    await composed.scene.warmUp?.(new AbortController().signal);
+    expect(order).not.toContain('matchNet.connect');
+    composed.scene.activate();
+
     const link = first(args, 'createNetLink');
 
     expect(first(args, 'page.shareRoom')).toEqual({
@@ -803,6 +825,26 @@ describe('the net session', () => {
     expect(order.indexOf('page.shareRoom')).toBeLessThan(
       order.indexOf('matchNet.connect')
     );
+    expect(order.filter((entry) => entry === 'matchNet.connect')).toHaveLength(
+      1
+    );
+    composed.scene.activate();
+    expect(order.filter((entry) => entry === 'matchNet.connect')).toHaveLength(
+      1
+    );
+  });
+
+  test('a local match never advances the sim before the scene frames: the loop starts its session, nothing ticks it', async () => {
+    const { args, composed, order } = await compose();
+
+    await composed.scene.warmUp?.(new AbortController().signal);
+    composed.scene.activate();
+
+    // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+    expect(order).toContain('simLoop.start');
+    expect(order).not.toContain('simLoop.advance');
+    expect(order).not.toContain('matchNet.connect');
+    expect(args.createNetLink).toBeUndefined();
   });
 
   test('a local match connects to nobody', async () => {
@@ -1211,9 +1253,10 @@ describe('the closures the scene hands its modules', () => {
   });
 
   test('the network panel is told through the bus, and the net link hands reliable frames to the HUD', async () => {
-    const { args, hud } = await compose({ host: true });
+    const { args, composed, hud } = await compose({ host: true });
     const net = argsOf<NetArgs>(args, 'createMatchNet');
 
+    composed.scene.activate();
     net.publish({ status: 'x' });
 
     expect(args['bus.dispatch']).toContainEqual({
@@ -1268,6 +1311,40 @@ describe('the warm-up wiring', () => {
     expect(deps.pipeline).toBe(world.pipeline);
     expect(deps.sceneObjects).toBe(world.sceneObjects);
     expect(deps.statics).toBe(world.statics);
+  });
+});
+
+describe('the warm-up stage wiring', () => {
+  test('the stage is the room roster over the match pieces, with no sound and no snapshot', async () => {
+    const { args, composed, driver, hud } = await compose();
+
+    await composed.scene.warmUp?.(new AbortController().signal);
+    const deps = (args.warmUpMatch?.[0] as [Record<string, unknown>])[0] as {
+      stage: {
+        deps: (spent: () => boolean) => Record<string, unknown>;
+        roster: unknown;
+      };
+    };
+    const stage = deps.stage.deps(() => false);
+
+    expect(deps.stage.roster).toEqual({
+      botDefs: ['Bot01Shape'],
+      weapons: ['SingleCannon']
+    });
+    expect(stage.driver).toBe(driver);
+    expect(Object.keys(stage).toSorted()).toEqual([
+      'camera',
+      'driver',
+      'effects',
+      'frame',
+      'hud',
+      'reveal',
+      'spent'
+    ]);
+    expect(Object.keys(stage)).not.toContain('sound');
+    (stage.hud as { feedback: (events: unknown) => void }).feedback(['e']);
+    expect(args['hud.stageFeedback']?.[0]).toEqual(['e']);
+    expect(hud).toBeDefined();
   });
 });
 

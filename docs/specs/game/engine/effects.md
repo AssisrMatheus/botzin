@@ -95,6 +95,10 @@ holds visual effects to start, written on the frame or tick path, so it allocate
   keeps its own seeded generator in the same order as the original, so a frame compares with the original's. Otherwise
   a kit's randomness is its own seeded generator, never `Math.random` in a pure file.
 - Nothing an effect computes feeds the simulation.
+- The match's warm-up stage starts the cannon triggers from a synthetic row of events (`stageStart`, `stageAdvance`,
+  `stageEnd` in `effect-triggers.ts`) and puts every kit's pools, lights, queue and render random state back to what
+  they were before it (`Random.state` then `reset`), so the first real effect draws as it would without the stage
+  ([`shader-warm-up.md`](shader-warm-up.md#the-stage), T-503).
 
 ## Camera shake
 

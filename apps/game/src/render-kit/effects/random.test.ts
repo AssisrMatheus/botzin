@@ -27,4 +27,16 @@ describe('the effects generator', () => {
     random.reset();
     expect(random.randI()).toBe(16_807);
   });
+
+  test('the state is read back and put back with reset, so a consumer can be undone (the warm-up stage)', () => {
+    const random = createRandom(1);
+
+    random.randI();
+    const saved = random.state();
+    const next = random.randI();
+
+    random.randI();
+    random.reset(saved);
+    expect(random.randI()).toBe(next);
+  });
 });

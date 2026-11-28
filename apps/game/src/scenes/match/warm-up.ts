@@ -20,6 +20,7 @@ import type { SingleCannonEffects } from './singlecannon-effects.ts';
 import type { WorldEmitterSet } from './world/world-emitters.ts';
 
 import { EFFECT_WEAPON } from './effect-triggers.ts';
+import { runStage, type StageDeps, type StageRoster } from './warm-up-stage.ts';
 
 /** Resolves when the GPU has finished the work submitted so far (no-op where the backend has no WebGPU queue). */
 export const gpuIdle = async (renderer: WebGPURenderer) => {
@@ -56,6 +57,14 @@ export type WarmUpDeps = Readonly<{
   scene: Pick<Object3D, 'add'>;
   /** The scene objects (the dirigible, the outdoor flashes), revealed for one frame. */
   sceneObjects: { warm: (draw: () => void) => void };
+  /**
+   * The stage of the match's roster (T-503), or none: built and drawn after the reveal frame, with no snapshot or sim
+   * needed (a networked match has none yet).
+   */
+  stage?: Readonly<{
+    deps: (spent: () => boolean) => StageDeps;
+    roster: StageRoster;
+  }>;
   /** The mission statics, revealed for one frame. */
   statics: { warm: (draw: () => void) => void };
   /** The world's particle emitters, read now (they load while the body builds). */
@@ -64,8 +73,12 @@ export type WarmUpDeps = Readonly<{
 
 /** Past this time, warm only the projectile and its effects. */
 const OPTIONAL_WARM_UP_MS = 2_000;
-/** Stop submitting warm-up frames at this deadline. Submitted GPU work still drains before activation. */
-const WARM_UP_LIMIT_MS = 5_000;
+/**
+ * Stop submitting warm-up frames at this deadline. Submitted GPU work still drains before activation. T-503 widened it from
+ * 5 s: the stage adds the roster's bots, weapons and effects to the frames, and the budget keeps the same shape (the base
+ * frames and the cannon reveal frame first, the stage last, each stopping at the deadline).
+ */
+const WARM_UP_LIMIT_MS = 8_000;
 
 /**
  * Runs the warm-up. Stops without drawing the rest once `signal` aborts (a superseded transition).
@@ -80,7 +93,13 @@ export const warmUpMatch = async (
   const { driver, effects, hud, scene, sceneObjects, statics } = deps;
   const warmed = deps.latest();
 
+  // Without a snapshot (a networked match whose session starts after the warm-up) or under the manual clock (which draws
+  // nothing before the test feeds it) only the stage can be drawn: it needs no snapshot and leaves no trace (T-503).
   if (warmed === undefined || deps.manualClock) {
+    if (deps.stage !== undefined && !signal.aborted) {
+      await warmStage(deps, performance.now(), signal);
+    }
+
     return;
   }
 
@@ -173,5 +192,27 @@ export const warmUpMatch = async (
     effects.warm(drawAll);
   }
 
+  if (deps.stage !== undefined) {
+    await warmStage(deps, started, signal);
+  }
+
+  await deps.idle();
+};
+
+/** Draws the roster's stage until `WARM_UP_LIMIT_MS` after `started`, then awaits the GPU. */
+// spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+const warmStage = async (
+  deps: WarmUpDeps,
+  started: number,
+  signal: AbortSignal
+) => {
+  const { stage } = deps;
+
+  if (stage === undefined) return;
+  await runStage(
+    stage.deps(() => performance.now() - started >= WARM_UP_LIMIT_MS),
+    stage.roster,
+    signal
+  );
   await deps.idle();
 };

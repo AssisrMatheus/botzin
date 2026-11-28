@@ -1603,6 +1603,15 @@ export const loadSingleCannonEffects = async ({
     group,
     onTick: triggers.onTick,
     render,
+    /** The render-side generator the explosion, debris, splash and shake rules draw from, for the warm-up stage to restore (T-503). */
+    renderRandom: {
+      /** Puts the generator back to a saved state. */
+      restore: (value: number) => {
+        random.reset(value);
+      },
+      /** The generator's state now. */
+      save: () => random.state()
+    },
     reset,
     shake: shakes,
     startTrigger: starts.startTrigger,

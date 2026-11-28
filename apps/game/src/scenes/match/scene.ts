@@ -99,6 +99,8 @@ import { loadSingleCannonEffects } from './singlecannon-effects.ts';
 import { createSpectatorView } from './spectator-view.ts';
 import { createDispose, createFailBoot } from './teardown.ts';
 import { createTickFanout } from './tick-fanout.ts';
+import { frameStage } from './warm-up-camera.ts';
+import { rosterOf } from './warm-up-stage.ts';
 import { gpuIdle, warmUpMatch } from './warm-up.ts';
 import { createMatchWorld } from './world.ts';
 import { shapeBoundsOf } from './world/projected-shadow.ts';
@@ -1136,6 +1138,58 @@ export const composeMatch = async (
         },
         scene,
         sceneObjects,
+        stage: {
+          /** The stage's pieces over the match's own driver, camera, effects and HUD: no sim, no session, no sound. */
+          deps: (spent) => ({
+            /** Frames the row with the match camera, and gives the pose back. */
+            camera: (center, width) => frameStage(camera, center, width),
+            driver,
+            effects:
+              effects === undefined
+                ? undefined
+                : {
+                    /** Advances the cannon's kits only. */
+                    advance: (ms) => {
+                      matchEffects.stageAdvance(ms);
+                    },
+                    /** Pools, lights and queue back to the baseline. */
+                    end: () => {
+                      matchEffects.stageEnd();
+                    },
+                    randomState: effects.renderRandom,
+                    /** Starts the stage's events through the cannon triggers. */
+                    start: ({ events, snapshot }) => {
+                      matchEffects.stageStart({ events, snapshot });
+                    }
+                  },
+            /** One stage frame: the projected shadows of the row (the frame's `world.finish`), the overlays over the row's snapshot, then the stack. */
+            frame: (snapshot) => {
+              // The bots' shadow bitmaps render in `finish`, not in the stack: without it their pipelines compile on the
+              // first real frame (T-503, measured: 6 late `projected-shadow-view.ts` pipelines).
+              matchWorld.finish();
+              hud.warm();
+              hud.render(snapshot);
+              pipeline.render();
+            },
+            hud: {
+              /** Removes the stage's labels. */
+              clearFeedback: () => {
+                hud.clearFeedback();
+              },
+              /** Shows the stage's labels. */
+              feedback: (events) => {
+                hud.stageFeedback(events);
+              }
+            },
+            /** Every effect layer shown for the frames drawn inside. */
+            reveal: (draw) => {
+              if (effects === undefined) draw();
+              else effects.warm(draw);
+            },
+            spent
+          }),
+          roster: rosterOf(setup.clients)
+        },
         statics,
         /** The world emitters handler of this fake or option. */
         worldEmitters: () => cells.worldEmitters
@@ -1201,6 +1255,9 @@ export const composeMatch = async (
     uniformTracker
   });
 
+  /** Starts the networked match's session; set when the room is networked, run once at `activate`. */
+  let connectNet: (() => void) | undefined;
+
   if (room.kind !== 'local' && transportPlan !== undefined) {
     if (room.kind === 'host') {
       // The credentials go in the address bar's fragment, which the browser never sends anywhere (INV-NET-003).
@@ -1213,23 +1270,26 @@ export const composeMatch = async (
         if (event.type === 'match/player-departed') matchNet.depart(event);
       })
     );
-    matchNet.connect((handlers) => {
-      const raw = transportPlan.connect({
-        io: gateIoOf(page),
-        roomId: participant?.link.round ?? room.roomId,
-        secret: participant?.link.key ?? room.secret,
-        versions: data.params.versions
+    /** Connects the room once the warm-up ended (T-503), so the rollback session and its pump start after the stage. */
+    connectNet = () => {
+      matchNet.connect((handlers) => {
+        const raw = transportPlan.connect({
+          io: gateIoOf(page),
+          roomId: participant?.link.round ?? room.roomId,
+          secret: participant?.link.key ?? room.secret,
+          versions: data.params.versions
+        });
+        return modules.createNetLink({
+          ...handlers,
+          ...(teamSeat === undefined
+            ? { slot: assignedSlot }
+            : { seat: teamSeat }),
+          lagMs,
+          onReliable: hud.receive,
+          transport: admit?.(raw) ?? raw
+        });
       });
-      return modules.createNetLink({
-        ...handlers,
-        ...(teamSeat === undefined
-          ? { slot: assignedSlot }
-          : { seat: teamSeat }),
-        lagMs,
-        onReliable: hud.receive,
-        transport: admit?.(raw) ?? raw
-      });
-    });
+    };
   }
 
   const dispose = modules.createDispose({
@@ -1280,6 +1340,10 @@ export const composeMatch = async (
     scene: {
       /** Publishes sandbox controls only while this match owns the scene. */
       activate: () => {
+        // The warm-up (and its stage) is over: a networked match starts its rollback session now, so the peers begin
+        // together only once each side is ready (T-503). A local match advances only in `frame`.
+        connectNet?.();
+        connectNet = undefined;
         activation.activate();
         benchmarkBridge?.activate();
         if (sandboxBus !== undefined && sandboxRoute !== undefined) {

@@ -1,6 +1,6 @@
 # Shader warm-up
 
-> **Status:** Partly built (the match's warm-up, T-393; its time and first-frame cost are measured and logged in development builds, T-371; the other scenes have none yet). Page 10 of the [engine series](index.md). Depends on [`scene-management.md`](scene-management.md)
+> **Status:** Partly built (the match's warm-up, T-393, and its roster stage, T-503; its time and first-frame cost are measured and logged in development builds, T-371; the other scenes have none yet). Page 10 of the [engine series](index.md). Depends on [`scene-management.md`](scene-management.md)
 > and [`render-kit.md`](render-kit.md).
 
 Compiling a scene's GPU pipelines after it is built and before it is shown, so the first visible frames do not stall.
@@ -44,12 +44,57 @@ statics and the scene objects revealed for that frame, removes the ball and the 
 Nothing of it changes the match state, and `activate` follows only after the queue drained, so the first frame the
 player sees is unchanged. Whether the two presented frames should become one discarded offscreen frame is a change
 of behaviour, left to a task of its own. `warm-up.test.ts` pins the order of the calls, the reveal frame's single
-stack render and the removal of the ball and the weapon.
+stack render and the removal of the ball and the weapon. T-503 adds the roster's stage after the reveal frame and before the final wait (see [The stage](#the-stage)); the
+frames above are unchanged, and without a snapshot they are skipped.
 
 The match prioritizes the main render stack and the projectile, weapon and cannon effect pipelines. It adds the second
 base frame and scenery coverage while elapsed submission time is under two seconds. It stops submitting additional
-warm-up frames at five seconds and awaits work already submitted. A single renderer call or GPU drain can extend
+warm-up frames at eight seconds (five before T-503, see [The stage](#the-stage)) and awaits work already submitted. A single renderer call or GPU drain can extend
 elapsed wall time. Pipelines outside the sampled frames compile on first use.
+
+## The stage
+
+**The stage (T-503).** After the reveal frame, the match's warm-up builds a stage under the loading overlay and draws it
+through the real pipeline, so the pipelines of every bot, weapon and effect this match's roster can show exist before the
+sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
+
+- **Roster.** `rosterOf` takes the room's `setup.clients`: the distinct `botDef`s and the union of the clients' `items`.
+  Only those are staged, not the game's.
+- **The row.** One synthetic snapshot, never a sim tick (tick -1, nothing followed), and its events, in a row along the
+  X axis, four metres apart: one bot per distinct `botDef`, each weapon mounted on a bot (more bots of the first
+  definitions carry the weapons beyond the definitions' count), one projectile of each weapon in flight in front of it,
+  one care package item per `ITEM_BLOW_UPS` entry (the booby trap; the port's sim has no other care package item yet) at the row's end. Events: an
+  `explosion` per weapon with a `WEAPON_PROJECTILES` block, a `destroyed` per bot definition, a `boobyTrapExploded` per
+  item, and one `combatFeedback` heal and one damage.
+- **Started like a tick, without the sim.** The entity driver places the snapshot as it places a tick's entities
+  (`driver.place`: bot templates, mounted weapons, projectile shapes, items), waits for the shapes it started loading
+  (`driver.loaded`) and places again. The events go through the match effects' `stageStart`, which runs the cannon triggers
+  only (no lightning, no footprints): weapon impacts and flash lights, debris and splash, projectile trails, bot and item
+  blow-ups, with the trigger queue drained around it. The HUD's combat feedback takes the same events
+  (`hud.stageFeedback`). The stage never calls `audio.ts` or the sound module, so no effect sound plays; the map music is
+  not touched.
+- **Frames.** The camera is pointed at the row (`frameStage`) and `STAGE_FRAMES` (6) stack renders are drawn inside the cannon
+  effects' reveal (`effects.warm`), the cannon kits aged `STAGE_STEP_MS` (48 ms) after each through `stageAdvance` (the
+  world emitters and the decals are not aged), then the GPU queue is awaited.
+- **Teardown, always (a `finally`).** The HUD feedback is cleared, the cannon kits return to the baseline (`stageEnd`: the
+  trigger queue is cleared, every pool, layer, flash light and shake is reset), the render-side random state is put back
+  (the TypeScript generator of the explosion, debris, splash and shake rules by `renderRandom`; the particle layers' own
+  generators are reseeded by the layer reset, which is their state before play, since the stage runs before any effect),
+  the driver releases the row (`driver.clear`) and the camera pose is restored. Nothing the stage added stays in the scene.
+  A warm-up that runs again with live effects (the benchmark's repeated warm-up) resets them, which its own match reset does anyway.
+- **No snapshot, no clock needed.** The stage needs no sim snapshot and no running clock. A networked match, whose rollback
+  session has no snapshot at `warmUp`, and a match on the manual clock (which draws nothing before the test feeds it) skip the
+  two base draws and the reveal frame and run the stage alone. It leaves no trace (see the teardown above), so manual-clock
+  e2e runs and Classic frames start from the same state as before. Each stage frame also draws the HUD over the row's snapshot
+  (`hud.render`: plates, combat feedback, radar), and the teardown places an empty snapshot so the row's plates and labels go.
+- **The sim waits for it.** A local match advances only in `frame.ts`, after `activate`, so it cannot advance during the
+  warm-up (`scene.compose.test.ts` pins that nothing calls the loop's `advance` and no net exists before `activate`). A
+  networked match connects (`matchNet.connect`, which creates the link and, on `joined`, the rollback session and its
+  pump) in `activate`, after the warm-up and its GPU wait, and once: peers start together only when each side is ready.
+- **Budget.** The 2 s optional-frames idea is kept (the second base frame and the scenery stay optional under 2 s). The stop
+  deadline is widened from 5 s to 8 s because the stage adds frames the old budget did not have: it keeps its shape
+  (priority frames first, the stage last, each frame loop checks the deadline, submitted work still drains). No measured
+  stage time exists yet; the first real-GPU `stage` run sets it (`HYPOTHESIS`: under 8 s on the RTX 3070).
 
 ## Rules
 
@@ -75,12 +120,17 @@ The engine times its one existing `Scene.warmUp` call in development and debug b
 
 ## Covers
 
-- `apps/game/src/scenes/match/warm-up.ts` the match's warm-up frames, run through `Scene.warmUp` under the transition signal (T-393)
+- `apps/game/src/scenes/match/warm-up.ts` the match's warm-up frames, run through `Scene.warmUp` under the transition signal (T-393), and the call of the stage (T-503)
+- `apps/game/src/scenes/match/warm-up-stage.ts` the roster, the synthetic row, its events and the stage's build, draw and teardown (T-503)
+- `apps/game/src/scenes/match/warm-up-stage.test.ts` the row's contents, the order of the stage and its teardown, the restored random state (T-503)
+- `apps/game/src/scenes/match/warm-up-camera.ts` the match camera pointed at the row and restored (T-503)
+- `apps/game/src/scenes/match/warm-up.test.ts` the warm-up frames' order, the stage's place after the reveal frame, its run with no snapshot and the widened budget (T-393, T-503)
+- `apps/game/src/scenes/match/scene.compose.test.ts` the stage's wiring, the networked connect at `activate` and the local sim never advancing in the warm-up (T-503)
 - `apps/game/src/engine/scenes/scene-definition.ts` `Scene.warmUp` and `apps/game/src/engine/engine.ts` the manager's `warmUp` option that calls it (T-393)
 - `apps/game/src/engine/scenes/warm-up-metrics.ts` the scoped development warm-up timing and first 60 frame metrics (T-371)
 - `apps/game/src/engine/scenes/warm-up-metrics.test.ts` the warm-up, switch, frame count, samples and disposal checks (T-371)
 - `apps/game/src/pages/_page-params.ts` the development-only measurement switch read from the URL (T-371)
-- `apps/game/e2e/warm-up-measurement.ts` real-GPU measurements, the offline audio experiment and the production bundle check (T-371)
+- `apps/game/e2e/warm-up-measurement.ts` real-GPU measurements, the offline audio experiment and the production bundle check (T-371), plus the `stage` mode that counts late WebGPU render pipelines across scripted multi-bot, multi-weapon combat (T-503)
 - `apps/game/src/engine/engine.ts` the production-folded measurement import, timing and ready observer wiring (T-371)
 - `apps/game/src/engine/engine.test.ts` the warm-up switch, signal and ready-frame wiring (T-371)
 - `apps/game/src/pages/_page-params.test.ts` the page's comparison switch (T-371)

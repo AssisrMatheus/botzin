@@ -1513,3 +1513,79 @@ describe('the effects as the body drives them', () => {
     ]);
   });
 });
+
+describe('the stage entry points of the match effects (T-503)', () => {
+  // spec: docs/specs/game/engine/shader-warm-up.md#the-stage
+  /** Match effects over recorders; the lightning and the footprints must stay untouched by the stage. */
+  const stageEffects = () => {
+    const log: string[] = [];
+    const effects = createMatchEffects({
+      cannon: {
+        /** Records the clock it is aged by. */
+        advanceFrom: (clock) => {
+          log.push(`cannon.advanceFrom ${String(clock.deltaMs)}`);
+        },
+        /** Takes the queue. */
+        bindTriggerQueue: () => undefined,
+        /** Releases the fake. */
+        dispose: () => undefined,
+        /** Records the tick. */
+        onTick: (snapshot) => {
+          log.push(`cannon.onTick ${String(snapshot.tick)}`);
+        },
+        /** Records the reset. */
+        reset: () => {
+          log.push('cannon.reset');
+        }
+      },
+      decals: {
+        /** Must not age. */
+        advanceFrom: () => {
+          log.push('decals.advance');
+        },
+        /** Releases the fake. */
+        dispose: () => undefined,
+        /** Must not reset. */
+        reset: () => {
+          log.push('decals.reset');
+        }
+      },
+      footprints: {
+        /** Must not print. */
+        print: () => {
+          log.push('footprints.print');
+        }
+      },
+      lightning: {
+        /** Releases the fake. */
+        dispose: () => undefined,
+        /** Must not run on a stage tick. */
+        onTick: () => {
+          log.push('lightning.onTick');
+        }
+      }
+    });
+
+    return { effects, log };
+  };
+
+  test('a stage tick runs the cannon triggers only: no lightning, no footprints', () => {
+    const { effects, log } = stageEffects();
+
+    effects.stageStart({
+      events: [],
+      snapshot: { ...snapshot(0, [0, 0, 0], 0), tick: -1 }
+    });
+
+    expect(log).toEqual(['cannon.onTick -1']);
+  });
+
+  test('stage time ages the cannon kits only, not the decals or the world emitters, and the end resets the cannon only', () => {
+    const { effects, log } = stageEffects();
+
+    effects.stageAdvance(48);
+    effects.stageEnd();
+
+    expect(log).toEqual(['cannon.advanceFrom 48', 'cannon.reset']);
+  });
+});

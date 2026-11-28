@@ -871,6 +871,29 @@ export const createMatchEffects = ({
       worldEmitters?.reset();
       decals.reset();
       steps.reset();
+    },
+    /** Advances the stage's effects only: the queue and the cannon's kits, not the world's emitters or the decals. */
+    stageAdvance: (deltaMs: number) => {
+      pace.deltaMs = deltaMs;
+      effectQueue.drain();
+      cannon?.advanceFrom(pace);
+    },
+    /** Ends the stage: the queue forgets what is left and the cannon's pools return to their baseline. */
+    stageEnd: () => {
+      effectQueue.clear();
+      cannon?.reset();
+    },
+    /**
+     * Starts the effects of a synthetic tick, as the warm-up stage does (T-503): the cannon's triggers over the stage's
+     * snapshot and events, with the queue drained around them. No lightning, no footprints, no sim.
+     */
+    stageStart: (report: {
+      readonly events: TickEvents;
+      readonly snapshot: RenderSnapshot;
+    }) => {
+      effectQueue.drain();
+      cannon?.onTick(report.snapshot, report.events);
+      effectQueue.drain();
     }
   };
 };

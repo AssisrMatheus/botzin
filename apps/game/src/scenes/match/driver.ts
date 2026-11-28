@@ -1223,6 +1223,22 @@ export const createMatchDriver = <Bot extends DriverBot>(
     holderOf,
     /** The ids that appeared and disappeared this tick, in two lists emptied when the tick changes. */
     lists: lists as Readonly<EntityLists>,
+    /**
+     * Resolves once the weapon, item and projectile shapes started so far have loaded (a load can start another: the weapon's
+     * projectile), for the warm-up stage (T-503).
+     */
+    loaded: async () => {
+      for (let round = 0; round < 4; round += 1) {
+        const pending = [
+          ...weaponModels.values(),
+          ...itemShapes.values(),
+          ...projectileModels.values()
+        ].filter((model) => model instanceof Promise);
+
+        if (pending.length === 0) return;
+        await Promise.all(pending);
+      }
+    },
     place,
     /** The view pools' sizes (views held, out and idle), for the restart check and the seam's counters. */
     pools: () => ({
