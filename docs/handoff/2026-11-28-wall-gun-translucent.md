@@ -17,4 +17,4 @@
 
 - Local dev assets still hold the old opaque `wall.ktx2.glb` until the next `asset-pack build`, `bundle` and `push`
   from a checkout with this commit. The CDN gets the new one from the publish workflow.
-- No frame comparison with the original was made; none of the saved frames under `work/*/` showed the wall.
+- No frame comparison with the original was made, and saved frames under `work/*/` were not searched for the wall.
