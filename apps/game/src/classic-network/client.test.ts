@@ -453,7 +453,6 @@ describe('lone classic room owner solo start and return', () => {
       expect(JSON.parse(matchUrl.searchParams.get('roster') ?? 'null')).toEqual(
         [
           {
-            attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
             botDef: 'Bot01Shape',
             items: ['SingleCannon'],
             name: 'SoloPilot',
@@ -467,9 +466,9 @@ describe('lone classic room owner solo start and return', () => {
       expect(parsed.match?.type).toBe(
         mode === 'sandbox' ? 'sandbox' : undefined
       );
+      // The URL roster carries no attributes; the page fills them from the room snapshot (T-506).
       expect(parsed.match?.setup.roster).toEqual([
         {
-          attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
           botDef: 'Bot01Shape',
           items: ['SingleCannon'],
           name: 'SoloPilot',

@@ -311,7 +311,10 @@ export function MenuContainer(props: {
       // The directory notifies this tab outside Solid's render cycle.
       if (!alive || untrack(match)) return;
       if (!apply(MenuAction.MatchLaunchConfirmed)) return;
-      const url = navigation.play(href);
+      // Each seat's allocation comes from the room snapshot, in roster order; the URL carries none (T-506).
+      const url = navigation.play(href, {
+        seats: room.players.map((player) => player.attributes)
+      });
       const launch = new URLSearchParams(url.hash.slice(1)).get('r');
       exitRequested =
         !!launch && !!readPendingExit(window.localStorage, launch);
@@ -1294,11 +1297,13 @@ export function MenuContainer(props: {
                 }
               >
                 <OfflineContainer
-                  attributes={() => profile(0).attributes}
                   botDef={() => profile(0).botDef}
                   href={navigation.href}
                   launch={(url) => {
-                    void launchStandaloneMatch(window, url);
+                    // The player's saved allocation goes in the history entry, never the URL (T-506).
+                    void launchStandaloneMatch(window, url, {
+                      local: controller.attributes()
+                    });
                   }}
                 />
               </Show>

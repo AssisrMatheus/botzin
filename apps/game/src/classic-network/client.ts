@@ -135,8 +135,8 @@ const matchUrlOf = async (
     // Each guest plays under its room nickname: the sim names the client and its bots from it (`start_match_named`).
     // A nickname the sim would refuse leaves both players with the offline name rather than failing the match.
     roster: JSON.stringify(
-      state.players.map(({ attributes, botDef, items, nickname, team }) => ({
-        attributes,
+      // Attributes are never a URL param: the match page takes them from the room snapshot (T-506).
+      state.players.map(({ botDef, items, nickname, team }) => ({
         botDef,
         items,
         ...(state.players.every((player) => isPlayerName(player.nickname))

@@ -13,7 +13,7 @@ are in [Player attributes](../specs/game/player-attributes.md): a fixed budget o
   missing or extra keys is refused, never clamped. Snapshots carry it; rooms stored earlier read the default.
 - **Simulation** (`packages/sim`): the modifiers read only the client's allocation. The setup document's `attributes`
   is required to be valid (error code 18); when absent, the default applies.
-- **Client**: the room profile, the match-URL roster and solo `?attributes=` carry the allocation into the setup document.
+- **Client**: the room profile carries the allocation to the directory. Attributes are never a URL param: the menu passes the room snapshot's allocations and the local profile's to the match page in memory, and a standalone match keeps them in its history entry for reloads. The setup document omits a default allocation, so older released sims still run default players.
 
 The original-trace replay tests load `packages/game-schema/fixtures/state.mvp.json`. Its clients now hold 100 in each
 attribute; Bot01Shape's values give the same modifiers as before. Two original rules (`clientConnection.cs:74` and

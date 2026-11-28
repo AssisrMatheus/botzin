@@ -10,6 +10,8 @@
 // `#r=<room>&s=<secret>` fragment. Both peers of a URL match open the same query (the host's share URL keeps it), so
 // they start from one setup.
 
+import { isAttributes } from '@botzin/transport/classic-room';
+
 import type {
   MatchDebugParams,
   MatchParams,
@@ -22,7 +24,11 @@ import { parseBotsPerPlayer } from '../scenes/match/sim/bot-count.ts';
 import { parseDifficulty } from '../scenes/match/sim/difficulty.ts';
 import { parseItems } from '../scenes/match/sim/items.ts';
 import { parseMapId } from '../scenes/match/sim/map-param.ts';
-import { isRoster, type MatchRoster } from '../scenes/match/sim/match-setup.ts';
+import {
+  type MatchRoster,
+  type RosterEntry,
+  urlRosterKits
+} from '../scenes/match/sim/match-setup.ts';
 
 /** The match's params as the URL gives them: everything but the page's own client and assets versions. */
 export type MatchUrlParams = Omit<MatchParams, 'versions'> & {
@@ -82,20 +88,65 @@ const rosterOf = (text: string): MatchRoster => {
     return text.split(',').map((key) => key.trim());
 
   try {
-    const parsed: unknown = JSON.parse(text);
-    return isRoster(parsed) ? parsed : [];
+    // Attributes are never a URL param: any written in the roster are dropped (T-506, `withAttributes` below).
+    return urlRosterKits(JSON.parse(text)) ?? [];
   } catch {
     return [];
   }
 };
 
-/** Reads the local player's attributes JSON; text that is not JSON stays text, which `resolve` refuses (never clamped). */
-const attributesOf = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
+/**
+ * What the page gives a match besides its URL: the local player's saved allocation and each room seat's from the room
+ * snapshot, in roster order. They are never URL params (owner, 2026-11-28); `resolve` validates them.
+ */
+// spec: docs/specs/game/player-attributes.md#validation
+export type MatchAttributes = {
+  /** The local player's allocation (Avatar profile), for offline and solo matches. */
+  readonly local?: unknown;
+  /** Each room seat's allocation from the room snapshot, in the roster's order. */
+  readonly seats?: readonly unknown[];
+};
+
+/** Whether a roster lists room kits rather than bot keys. */
+const isKitRoster = (roster: MatchRoster): roster is readonly RosterEntry[] =>
+  roster.every((entry) => typeof entry !== 'string');
+
+/**
+ * Gives a match its attributes from the player's profile and the room snapshot. A seat whose value is not a valid
+ * allocation is left without one, so the match refuses to start; nothing is clamped or defaulted.
+ * @param params the page params read from the URL
+ * @param given the allocations the page holds
+ * @returns the params with the attributes filled in
+ */
+// spec: docs/specs/game/player-attributes.md#validation
+export const withAttributes = (
+  params: PageParams,
+  given: MatchAttributes
+): PageParams => {
+  const match = params.match;
+  if (match === null) return params;
+  const { roster } = match.setup;
+  const seats = given.seats;
+  const filled =
+    roster !== undefined &&
+    roster.length === seats?.length &&
+    isKitRoster(roster)
+      ? roster.map((entry, at) => {
+          const seat = seats[at];
+          return isAttributes(seat) ? { ...entry, attributes: seat } : entry;
+        })
+      : undefined;
+  return {
+    ...params,
+    match: {
+      ...match,
+      setup: {
+        ...match.setup,
+        ...(given.local === undefined ? {} : { attributes: given.local }),
+        ...(filled === undefined ? {} : { roster: filled })
+      }
+    }
+  };
 };
 
 /** A query value that is absent or blank reads as null. */
@@ -217,9 +268,6 @@ export const matchParamsFromUrl = ({
       difficulty,
       items: parseItems(query.get('items'), difficulty),
       ...(roster === null ? {} : { roster: rosterOf(roster) }),
-      ...(query.has('attributes')
-        ? { attributes: attributesOf(query.get('attributes') ?? '') }
-        : {}),
       scenario: present(query.get('scenario')),
       seed: [
         Number(query.get('seed') ?? DEFAULT_SEED[0]),

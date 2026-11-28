@@ -78,7 +78,6 @@ describe('hotSeatSetup', () => {
     expect(isRoster([kit(1, '')])).toBe(false);
     expect(clientsOf(solo)).toEqual([
       {
-        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot01Shape',
         id: 0,
         isAdmin: true,
@@ -302,9 +301,12 @@ describe('the built simulation', () => {
       ['Bot01Shape', 'Bot01Shape'],
       own
     );
-    expect(local.clients.map((c) => c.attributes)).toEqual([own, dflt]);
+    // The default allocation is left out of the document: the sim applies it when the key is absent (T-506).
+    expect(local.clients.map((c) => c.attributes)).toEqual([own, undefined]);
     const room = [{ ...kit(1), attributes: own }, kit(2)];
-    expect(clientsOf(room).map((c) => c.attributes)).toEqual([own, dflt]);
+    expect(clientsOf(room).map((c) => c.attributes)).toEqual([own, undefined]);
+    expect(clientsOf([kit(1), kit(2)])[0]).not.toHaveProperty('attributes');
+    expect(dflt).toEqual({ dx: 100, ht: 100, iq: 100, st: 100 });
     expect(isRoster([{ ...kit(1), attributes: { ...own, st: 400 } }])).toBe(
       false
     );

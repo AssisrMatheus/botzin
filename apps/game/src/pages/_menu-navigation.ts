@@ -2,7 +2,12 @@
 import { RoomLevel } from '@botzin/classic-menu/classic-menu-wasm';
 
 import { matchAddress } from './_match-navigation.ts';
-import { type PageParams, readPageParams } from './_page-params.ts';
+import {
+  type MatchAttributes,
+  type PageParams,
+  readPageParams,
+  withAttributes
+} from './_page-params.ts';
 import { gameLink } from './_release-query.ts';
 import { watchLink } from './_spectator-link.ts';
 
@@ -43,8 +48,12 @@ export const menuNavigation = (page: Window) => {
     href: landing.href,
     /** The public directory listing requested on entry. */
     invite: id === null ? null : { channel, id },
-    /** Makes the fragment available to the usual match boot and returns its validated page inputs. */
-    play(href: string): PageParams {
+    /**
+     * Makes the fragment available to the usual match boot and returns its validated page inputs. The room seats'
+     * attributes come from the room snapshot, never the URL (T-506).
+     */
+    // spec: docs/specs/game/player-attributes.md#validation
+    play(href: string, attributes: MatchAttributes = {}): PageParams {
       const target = new URL(href);
       if (target.origin !== landing.origin)
         throw new Error('Invalid match origin');
@@ -66,7 +75,7 @@ export const menuNavigation = (page: Window) => {
         address.href
       );
       return {
-        ...readPageParams(target),
+        ...withAttributes(readPageParams(target), attributes),
         invitation: watchLink(address),
         search: address.search
       };

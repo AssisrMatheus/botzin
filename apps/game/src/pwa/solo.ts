@@ -4,8 +4,6 @@ import { gameLink } from '../pages/_release-query.ts';
 
 /** What a solo match needs. */
 export type SoloChoice = {
-  /** The player's attributes from the menu; sent to the match page, which validates them (INV-NET-008). */
-  readonly attributes?: { dx: number; ht: number; iq: number; st: number };
   /** The player's bot datablock (`Bot01Shape`). */
   readonly botDef: string;
   /** The map id (`world_1`), one the release's sim lists. */
@@ -30,7 +28,5 @@ export const soloMatchUrl = (href: string, choice: SoloChoice) => {
   if (isSecondGeneration(choice.botDef))
     url.searchParams.set('difficulty', 'g2');
   url.searchParams.set('roster', choice.botDef);
-  if (choice.attributes !== undefined)
-    url.searchParams.set('attributes', JSON.stringify(choice.attributes));
   return url.href;
 };

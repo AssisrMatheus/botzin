@@ -272,9 +272,9 @@ describe('resolveMatch: valid input', () => {
     expect(normal.room).toEqual({ kind: 'local' });
     expect(normal.transport).toBeUndefined();
     expect(normal.setup.type).toBeUndefined();
+    // The default allocation is left out of the setup document (T-506).
     expect(normal.setup.clients).toEqual([
       {
-        attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
         botDef: 'Bot01Shape',
         id: 0,
         isAdmin: true,

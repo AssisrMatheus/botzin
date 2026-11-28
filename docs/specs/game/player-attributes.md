@@ -51,6 +51,17 @@ allocation is refused.
   default.
 - **Menu.** The Avatar controls cannot produce an invalid allocation, and a saved profile is checked on load.
 
+## Where a match gets them
+
+The allocation is a profile value, never a URL param (owner, 2026-11-28). The local player's comes from the Avatar
+profile. Each room player's comes from the room snapshot, which carries the room profiles the directory validated.
+The menu passes them to the match page in memory. A standalone match keeps them in its browser-history entry beside its
+setup, so a reload restores them. A URL that carries attributes, as `?attributes=` or inside a roster entry, has them
+dropped. A room player left without a valid allocation stops the match from starting; nothing is defaulted.
+
+The setup document leaves out a default allocation, which the simulation also applies when the key is absent. A dev
+page that loads a sim released before this rule (`?sim=<version>`) therefore still runs default players.
+
 ## Covers
 
 - `packages/game-schema/src/common.rs`
@@ -65,3 +76,6 @@ allocation is refused.
 - `apps/game/src/scenes/match/sim/match-setup.ts`
 - `apps/game/src/scenes/match/resolve.ts`
 - `apps/game/src/classic-network/client.ts`
+- `apps/game/src/pages/_page-params.ts`
+- `apps/game/src/pages/_match-navigation.ts`
+- `apps/game/src/pages/_menu-navigation.ts`

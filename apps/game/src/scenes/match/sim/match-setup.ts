@@ -20,8 +20,16 @@ import { DEFAULT_ITEMS } from './items.ts';
 /** The longest room nickname, in characters (`MAX_PLAYER_NAME_CHARS`, `packages/sim/src/setup.rs`). */
 export const MAX_PLAYER_NAME_CHARS = 32;
 
-/** One client of a classic room's roster: its kit and, from the room, the nickname it plays under. */
-export type RosterEntry = RoomProfile & { readonly name?: string };
+/**
+ * One client of a classic room's roster: its kit and, from the room, the nickname it plays under. Its attributes never
+ * come from the URL: the page fills them from the room's snapshot (`withAttributes` in `pages/_page-params.ts`), and
+ * an entry left without them fails `isRoster` (T-506).
+ */
+// spec: docs/specs/game/player-attributes.md#validation
+export type RosterEntry = Omit<RoomProfile, 'attributes'> & {
+  readonly attributes?: Attributes;
+  readonly name?: string;
+};
 
 /**
  * A room nickname the sim accepts as a player name: trimmed, 1 to 32 characters, no control character (the directory's
@@ -72,6 +80,32 @@ export const isRoster = (raw: unknown): raw is readonly RosterEntry[] => {
 /** The agreed classic kits or the party lobby’s ordered bot datablocks. */
 export type MatchRoster = readonly RosterEntry[] | readonly string[];
 
+/**
+ * Reads a classic roster as a URL carries it: room kits whose attributes, if any were written, are dropped and never
+ * trusted. The page fills them from the room snapshot afterwards.
+ * @param raw the parsed URL value
+ * @returns the kits without attributes, or undefined when they are not a valid roster
+ */
+// spec: docs/specs/game/player-attributes.md#validation
+export const urlRosterKits = (
+  raw: unknown
+): readonly RosterEntry[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  // Validate every other field with the default allocation standing in for the one the page fills later.
+  const kits: readonly unknown[] = raw.map((entry: unknown) =>
+    entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+      ? { ...entry, attributes: DEFAULT_ATTRIBUTES }
+      : entry
+  );
+  if (!isRoster(kits)) return undefined;
+  return kits.map((entry) => ({
+    botDef: entry.botDef,
+    items: entry.items,
+    ...(entry.name === undefined ? {} : { name: entry.name }),
+    team: entry.team
+  }));
+};
+
 /** Checks a party lobby roster or the shared bot selection for a local match. */
 export const isBotRoster = (raw: unknown): raw is readonly string[] =>
   Array.isArray(raw) &&
@@ -81,11 +115,40 @@ export const isBotRoster = (raw: unknown): raw is readonly string[] =>
     (key: unknown) => typeof key === 'string' && /^[A-Za-z0-9]+$/u.test(key)
   );
 
+/**
+ * A client's `attributes` entry for the setup document: none for the default allocation, which the sim also applies
+ * when the key is absent. A sim released before T-506 refuses the unknown key, so a dev page loading one
+ * (`?sim=<version>`) keeps working for default players, and refuses a non-default allocation it cannot honour.
+ * @param attributes the client's validated allocation
+ * @returns the entry to spread into the client
+ */
+// spec: docs/specs/game/player-attributes.md#validation
+const attributesEntry = (attributes: Attributes) =>
+  attributes.st === DEFAULT_ATTRIBUTES.st &&
+  attributes.dx === DEFAULT_ATTRIBUTES.dx &&
+  attributes.iq === DEFAULT_ATTRIBUTES.iq &&
+  attributes.ht === DEFAULT_ATTRIBUTES.ht
+    ? {}
+    : { attributes: { ...attributes } };
+
+/**
+ * A room player's allocation. A roster the page did not fill from the room snapshot has none, and the match does not
+ * start rather than give that player the default.
+ * @param entry the room player's roster entry
+ * @returns its allocation
+ */
+// spec: docs/specs/game/player-attributes.md#validation
+const roomAttributes = (entry: RosterEntry): Attributes => {
+  if (entry.attributes === undefined)
+    throw new TypeError('A room player has no attributes');
+  return entry.attributes;
+};
+
 /** Matches `Setup` in `packages/sim/src/ffi.rs` (camelCase, no unknown keys). */
 export type MatchSetup = {
   readonly clients: readonly {
-    /** The player's ST, DX, IQ and HT; the default for AI bots (`docs/specs/game/player-attributes.md`). */
-    readonly attributes: Attributes;
+    /** The player's ST, DX, IQ and HT; absent means the default, which AI bots always use (`docs/specs/game/player-attributes.md`). */
+    readonly attributes?: Attributes;
     readonly botDef: string;
     readonly id: number;
     readonly isAdmin: boolean;
@@ -149,17 +212,18 @@ export const hotSeatSetup = (
       ...(typeof entry === 'string'
         ? {
             // Only the local player (seat 0) carries the menu's allocation; other seats are bots.
-            attributes:
+            ...attributesEntry(
               id === 0 && attributes !== undefined
-                ? { ...attributes }
-                : { ...DEFAULT_ATTRIBUTES },
+                ? attributes
+                : DEFAULT_ATTRIBUTES
+            ),
             botDef: entry,
             items,
             team: id < seats.length / 2 ? 1 : 2
           }
         : {
-            // A room player's allocation comes from the directory roster, validated by `isRoster`.
-            attributes: { ...entry.attributes },
+            // A room player's allocation comes from the room snapshot, validated by `isRoster`; never a default.
+            ...attributesEntry(roomAttributes(entry)),
             botDef: entry.botDef,
             items: entry.items,
             ...(entry.name === undefined ? {} : { name: entry.name }),

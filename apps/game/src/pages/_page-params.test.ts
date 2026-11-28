@@ -5,7 +5,8 @@ import {
   matchParamsFromUrl,
   parseFogStart,
   parseSkyCloudPreview,
-  readPageParams
+  readPageParams,
+  withAttributes
 } from './_page-params.ts';
 
 const DEBUG_OFF = {
@@ -253,7 +254,6 @@ describe('the classic room roster', () => {
    * @returns the kit
    */
   const kit = (team: number) => ({
-    attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
     botDef: 'Bot01Shape',
     items: ['SingleCannon'],
     team
@@ -279,6 +279,32 @@ describe('the classic room roster', () => {
   test('a roster without names keeps the offline names; no roster keeps the direct match', () => {
     expect(roster([kit(1), kit(2)])).toEqual([kit(1), kit(2)]);
     expect(of('?match').setup).not.toHaveProperty('roster');
+  });
+
+  // spec: docs/specs/game/player-attributes.md#validation
+  test('T-506: attributes are never a URL param; the page fills them from the room snapshot and the profile', () => {
+    const own = { dx: 50, ht: 100, iq: 50, st: 200 };
+    const cheat = { dx: 0, ht: 0, iq: 0, st: 400 };
+    // Attributes written into a URL roster or as `?attributes=` are dropped, never trusted.
+    expect(roster([{ ...kit(1), attributes: cheat }, kit(2)])).toEqual([
+      kit(1),
+      kit(2)
+    ]);
+    expect(
+      of(`?match&attributes=${encodeURIComponent(JSON.stringify(own))}`).setup
+    ).not.toHaveProperty('attributes');
+    const page = readPageParams({
+      hash: '',
+      search: `?match&roster=${encodeURIComponent(JSON.stringify([kit(1), kit(2)]))}`
+    });
+    const filled = withAttributes(page, { local: own, seats: [own, cheat] });
+    // A valid seat gets its allocation; an invalid one stays empty so `resolve` refuses the match.
+    expect(filled.match?.setup.roster).toEqual([
+      { ...kit(1), attributes: own },
+      kit(2)
+    ]);
+    expect(filled.match?.setup.attributes).toEqual(own);
+    expect(withAttributes(page, {}).match?.setup).toEqual(page.match?.setup);
   });
 
   test('one name, a blank, padded, too long or control-character name makes the roster invalid', () => {
