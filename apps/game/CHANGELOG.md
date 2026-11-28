@@ -1,5 +1,16 @@
 # @botzin/game
 
+## 2026.11.28-21.22.55
+
+### Patch Changes
+
+- Publish main commit `d1cb5139d5a6fa67156b2582823af074770ada77`.
+- Updated dependencies
+  - @botzin/account@2026.11.28-21.22.55
+  - @botzin/i18n@2026.11.28-21.22.55
+  - @botzin/ui@2026.11.28-21.22.55
+  - @botzin/ui-behaviours@2026.11.27-22.24.20
+
 ## 2026.11.28-20.56.30
 
 ### Patch Changes
