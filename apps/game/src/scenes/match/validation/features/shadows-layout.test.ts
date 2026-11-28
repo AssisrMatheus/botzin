@@ -6,6 +6,7 @@ import {
   COLUMN_HEIGHT,
   edgeGrain,
   groundHeight,
+  lumaPercentile,
   probePoints,
   shadowOnGround
 } from './shadows-layout.ts';
@@ -117,5 +118,29 @@ describe('the shadow edge grain (T-454 wave-B fix: the check that catches the pe
         30
       ).grain
     ).toBeNull();
+  });
+});
+
+describe('the contact patch luma range', () => {
+  test('reads the percentiles of a half-dark, half-lit patch', () => {
+    const width = 20;
+    const pixels = new Uint8Array(width * 10 * 4);
+
+    for (let index = 0; index < width * 10; index += 1) {
+      const value = index % width < 10 ? 20 : 200;
+
+      pixels.set([value, value, value, 255], index * 4);
+    }
+
+    const box = { x0: 0, x1: width, y0: 0, y1: 10 };
+
+    expect(lumaPercentile(pixels, width, box, 0.05)).toBe(20);
+    expect(lumaPercentile(pixels, width, box, 0.95)).toBe(200);
+  });
+
+  test('an empty box gives 0', () => {
+    expect(
+      lumaPercentile(new Uint8Array(16), 2, { x0: 0, x1: 0, y0: 0, y1: 0 }, 0.5)
+    ).toBe(0);
   });
 });

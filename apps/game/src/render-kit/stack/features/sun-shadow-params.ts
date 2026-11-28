@@ -111,6 +111,18 @@ export const shadowLevers = defineLevers(
       cite: 'contact shadows: the depth gap a hit needs, metres per metre of view distance (plus 5 mm), against the false hits of ground seen at a grazing angle (contact-shadows.ts). T-454',
       number: [0.002, 0, 0.02, 0.0005]
     },
+    contactDenoiseDepth: {
+      cite: 'contact shadows denoise: the relative view-z difference at which a tap keeps 61 % of its weight, the guide that stops the blur at silhouettes (the depth guide of three-gpu-pathtracer OIDNDenoiser.js, whose auxiliary albedo and normal buffers guide its network). T-503 look value',
+      number: [0.05, 0.001, 0.2, 0.001]
+    },
+    contactDenoiseSigma: {
+      cite: 'contact shadows denoise: Gaussian sigma in texels of the march target, 0 = off (three-gpu-pathtracer DenoiseMaterial.js v0.0.7, glslSmartDeNoise `sigma`); the radius is capped at 4 texels (contact-shadows.ts DENOISE_RADIUS). T-503 look value',
+      number: [1.5, 0, 2, 0.1]
+    },
+    contactDenoiseThreshold: {
+      cite: 'contact shadows denoise: value-difference Gaussian over the 0..1 shadow value, smaller keeps edges harder (three-gpu-pathtracer DenoiseMaterial.js v0.0.7, glslSmartDeNoise `threshold`). T-503 look value',
+      number: [1, 0.01, 1, 0.01]
+    },
     contactDistance: {
       cite: 'contact shadows: the march length toward the sun, metres (r187 SSSNode.js header suggests under 1 m). T-467 look value: 0.95 (was 0.6), the most under the r187 limit of 1 m that darkens under-object contact on the sinks (1.2 measured world_1 p5 54 to 50, no haloing at the bot pose)',
       number: [0.95, 0.05, 1, 0.05]

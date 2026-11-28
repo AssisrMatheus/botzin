@@ -177,10 +177,10 @@ toward the sun (the fallback of [`global-illumination.md`](global-illumination.m
 depth; an occluder on the way means shadow. It restores the thin shadow where a bot's foot or a rock meets the
 ground, which a cascade's bias and resolution erase (`bend-sss-blog`).
 
-- Output R8, composited into the **sun's** shadow only with `builtinShadowContext( node, sun )`
+- Output R8 (denoised, T-503), composited into the **sun's** shadow only with `builtinShadowContext( node, sun )`
   (`three-context` `ContextNode.js:223-241`), so ambient and local lights are untouched.
-- `maxDistance` under 1 m; the node's own documentation gives that limit. Its result is hard-edged: a small blur on
-  spatial tiers, the temporal resolve on temporal tiers.
+- `maxDistance` under 1 m; the node's own documentation gives that limit. Its result is hard-edged and its march dithered: a small depth-guided blur on
+  spatial tiers (built, T-503), the temporal resolve on temporal tiers.
 - `high` and `ultra` only. It reads the pre-pass depth, so it shares the pre-pass with AO.
 
 ### 5. Local lights
@@ -472,7 +472,19 @@ pixel (cost grows with the ray's screen length; 0.96 ms at 2560x1440 in the `sha
 which on ground seen at a grazing angle marks false hits (grain over the whole ground in T-454's first frames). The
 port's march takes 12 fixed view-space steps of `contactDistance` metres in all, starts off the surface, and counts a
 hit only when the depth in front of the ray exceeds `contactBias` x view distance + 5 mm and is under
-`contactThickness`. Its result multiplies the sun's shadow only, through the `lighting` seam's `getShadow` hook (slot
+`contactThickness`. The march is binary and each pixel starts a different fraction of a step along (`interleavedGradientNoise`,
+the same every frame), which drew a static hatch on the edge of every contact zone, on the bots' legs and helmets and on
+penumbras (owner frames, `high` and `ultra`; confirmed 2026-11-28 by `shadows.contactFade` 5, which removed it). T-503 denoises the
+target in `renderNow`, after the march: two separable passes (horizontal, then vertical, `2 x 4 + 1` taps) into two R8
+targets of the march's size (owned and freed with the node, so `ownedResources` counts three for contact shadows). Each tap
+is weighted by a spatial Gaussian (`contactDenoiseSigma` texels, 0 = off) x a value-difference Gaussian
+(`contactDenoiseThreshold`) x a depth guide, the relative view-z difference from the pre-pass depth
+(`contactDenoiseDepth`), so the blur stops at silhouettes. The first two are the kernel of gkjohnson/three-gpu-pathtracer
+`src/materials/DenoiseMaterial.js` at tag v0.0.7 (glslSmartDeNoise: `sigma`, `threshold`, radius `kSigma x sigma`); the guide
+is the idea of the same repository's `src/webgpu/denoise/OIDNDenoiser.js` (`main`), which guides an OIDN network with
+albedo and normal buffers once a render has converged. That network is too heavy for every frame and is not used; a
+binary dither has no edge worth keeping by value, so the threshold is wide (1) and the depth guide keeps the edges.
+Its result multiplies the sun's shadow only, through the `lighting` seam's `getShadow` hook (slot
 `shadow`, id `contact-shadows`; the rule of r187 `builtinShadowContext`, `ContextNode.js:228-241`), and fades to 1
 between 60 % and 100 % of `contactFade` metres from the eye. The pass draws once per frame from `pipeline.render`, before the frame's
 graph (`beforeFrame`), and materials read its target as a plain texture: drawn from a material (r187's `SSSNode`
@@ -482,7 +494,7 @@ if a frame throws, so one failed frame cannot leave every later one drawing into
 
 **Levers** (`shadows`, bound with `graphics` where the pipeline has a sun shadow, development and debug builds only):
 `softness`, `normalBias`, `depthBias`, `lightMargin`, `sunAngularSize`, `contactDistance`, `contactThickness`,
-`contactBias`, `contactFade`; defaults and citations in `sun-shadow-params.ts`.
+`contactBias`, `contactFade`, `contactDenoiseSigma`, `contactDenoiseThreshold`, `contactDenoiseDepth`; defaults and citations in `sun-shadow-params.ts`.
 
 **Static sun shadow (built by T-458).** Section 2 against the static BVH: two texels per terrain square, 8 rays by
 default (`ambient.staticSunRays`) toward a Vogel spiral on a 1 degree sun disc (`ambient.staticSunDisc`), a ground
@@ -535,6 +547,24 @@ The contact term, isolated (`ultra` against `ultra` with `shadows.contactFade` 5
 within 2 LSB; the differing ones are at the bot's feet, its arm and torso creases and the column's base
 (`work/t-454/contact-diff.png`, viewed). r187's own `SSSNode` march measured 0.96 ms at `ultra` and drew grain over the
 whole ground (`work/t-454/try-ultra*`, first attempt), which the port's march replaced.
+
+**Contact denoise (T-503)**, `ultra`, 2560x1440, real GPU (RTX 3070), `feature:shadows`, `contact` pose, ambient off. The
+oracle is `window.botzin.feature.check()`'s `contact` part: `edgeGrain` over the ground patch around the bot (Torque
+x -7.5 to -3, y -6 to -4, lit and shadowed lumas from the patch's 95th and 5th percentiles), at most 2 % (set before the
+first run, not changed after).
+
+| Run                                                | Contact grain | Frame GPU mean (240 frames) |
+| -------------------------------------------------- | ------------- | --------------------------- |
+| `contactDenoiseSigma` 0 (off, the march as it was) | 2.49 % FAIL   | 5.25 ms                     |
+| defaults: sigma 1.5, threshold 1, depth 0.05       | 1.91 % PASS   | 5.43 ms (+0.18)             |
+| `contactFade` 5 (no contact at all, for scale)     | 1.65 %        |                             |
+
+Sweep (grain): threshold 0.25 to 0.5 left it at 2.4 to 2.6 % whatever sigma or depth (a binary dither is a value step, so
+a narrow value threshold keeps it); threshold 1 with depth 0.05, 0.1, 0.2: 1.94, 1.83, 1.79 %. Depth 0.01 starved the
+grazing ground of taps. The remaining 1.65 % without any contact is the bot's own texture and the cascades' filter. A
+rougher, larger-scale halo behind the feet stays visible: it is wider than the 4-texel radius cap. Frames:
+`work/t-503/final-sigma0/feature-shadows/contact.png` (before), `work/t-503/final-sigma1.5/feature-shadows/contact.png`
+(after); crops `work/t-503/before-crop.png`, `after-final-crop.png`.
 
 ## Local lights as built (T-463)
 

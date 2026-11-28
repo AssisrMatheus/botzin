@@ -432,6 +432,9 @@ export const createSunShadows = (
     sssNode.maxDistance.value = tuning.contactDistance;
     sssNode.thickness.value = tuning.contactThickness;
     sssNode.distanceBias.value = tuning.contactBias;
+    sssNode.denoiseSigma.value = tuning.contactDenoiseSigma;
+    sssNode.denoiseThreshold.value = tuning.contactDenoiseThreshold;
+    sssNode.denoiseDepth.value = tuning.contactDenoiseDepth;
     contact = sssNode;
     contribution = {
       context: {
@@ -500,9 +503,9 @@ export const createSunShadows = (
       contact?.dispose();
     },
     node,
-    /** One render target per cascade, plus the contact shadows' target. */
+    /** One render target per cascade, plus the contact shadows' march target and its two denoise targets (T-503). */
     ownedResources: () =>
-      disposed ? 0 : current.cascades + (contact === undefined ? 0 : 1),
+      disposed ? 0 : current.cascades + (contact === undefined ? 0 : 3),
     /** Applies the live values of the same level (distance, contact scale); the caller rebuilt on any other change. */
     update: (next: SunShadowParams) => {
       current = next;
@@ -521,6 +524,9 @@ export const createSunShadows = (
         contact.maxDistance.value = tuning.contactDistance;
         contact.thickness.value = tuning.contactThickness;
         contact.distanceBias.value = tuning.contactBias;
+        contact.denoiseSigma.value = tuning.contactDenoiseSigma;
+        contact.denoiseThreshold.value = tuning.contactDenoiseThreshold;
+        contact.denoiseDepth.value = tuning.contactDenoiseDepth;
       }
     }
   };

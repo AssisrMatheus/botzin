@@ -168,6 +168,9 @@ describe('the per-cascade values', () => {
   test('the shadows group holds the tuning no level sets, each with a citation', () => {
     expect(Object.keys(shadowLevers.defaults).toSorted()).toEqual([
       'contactBias',
+      'contactDenoiseDepth',
+      'contactDenoiseSigma',
+      'contactDenoiseThreshold',
       'contactDistance',
       'contactFade',
       'contactThickness',

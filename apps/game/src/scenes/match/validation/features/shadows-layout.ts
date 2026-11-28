@@ -137,3 +137,47 @@ export const edgeGrain = (
     pixels: count
   };
 };
+
+/** The contact grain check's ground patch around the bot, Torque `[x0, y0, x1, y1]`, metres (the bot stands at (-6, -5)). */
+export const CONTACT_PATCH = [-7.5, -6, -3, -4] as const;
+
+/**
+ * The luma below which `share` of the pixels of an RGBA frame inside `box` (pixel bounds) lie (Rec. 709, nearest-rank on a
+ * 256-bin histogram). The contact grain check (T-503) reads its lit and shadowed lumas from the patch itself with it, so
+ * it needs no predicted shadow position.
+ */
+// spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
+export const lumaPercentile = (
+  pixels: Uint8Array,
+  width: number,
+  box: Readonly<{ x0: number; x1: number; y0: number; y1: number }>,
+  share: number
+) => {
+  const bins = new Array<number>(256).fill(0);
+  let count = 0;
+
+  for (let y = Math.max(0, box.y0); y < box.y1; y += 1) {
+    for (let x = Math.max(0, box.x0); x < Math.min(width, box.x1); x += 1) {
+      const at = (y * width + x) * 4;
+      const luma =
+        0.2126 * (pixels[at] ?? 0) +
+        0.7152 * (pixels[at + 1] ?? 0) +
+        0.0722 * (pixels[at + 2] ?? 0);
+
+      const bin = Math.min(255, Math.round(luma));
+
+      bins[bin] = (bins[bin] ?? 0) + 1;
+      count += 1;
+    }
+  }
+
+  const target = count * Math.min(1, Math.max(0, share));
+  let seen = 0;
+
+  for (let value = 0; value < 256; value += 1) {
+    seen += bins[value] ?? 0;
+    if (seen >= target && count > 0) return value;
+  }
+
+  return 0;
+};

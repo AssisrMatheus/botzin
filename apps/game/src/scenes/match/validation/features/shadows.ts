@@ -25,10 +25,12 @@ import { BOT_SHAPE_URL } from '../../world.ts';
 import {
   COLUMN_HEIGHT,
   COLUMN_SIDE,
+  CONTACT_PATCH,
   edgeGrain,
   GROUND_GRID,
   GROUND_SIZE,
   groundHeight,
+  lumaPercentile,
   probePoints
 } from './shadows-layout.ts';
 
@@ -37,6 +39,22 @@ import {
  * first run: a smooth ramp over a textured ground measures under 1 %, the per-pixel rotated disc several percent.
  */
 const GRAIN_MAX = 0.02;
+
+/**
+ * The largest grain the contact check accepts over the patch around the bot at the `contact` pose (T-503: the contact
+ * march's static dither, the hatch on penumbras and bots, measured by `edgeGrain`), set 2026-11-28 before the first run
+ * and not changed after it.
+ */
+const CONTACT_GRAIN_MAX = 0.02;
+
+/** The `contact` pose (also in `poses` below), Torque axes. */
+const CONTACT_POSE = {
+  eye: [-1, -12, 2.5],
+  target: [-6, -4, 1]
+} as const satisfies {
+  eye: readonly [number, number, number];
+  target: readonly [number, number, number];
+};
 
 /** The `near` pose: within 25 m of the column's shadow, so every level's cascades reach it (`low` ends at 40 m). */
 const NEAR_POSE = {
@@ -237,6 +255,82 @@ export const feature: FeatureDefinition = {
       return sum / 25;
     };
 
+    /**
+     * The contact grain (T-503): from the `contact` pose with the ambient off, the `edgeGrain` over the patch of ground
+     * around the bot (`CONTACT_PATCH`, its screen bounds), its lit and shadowed lumas read from the patch's own 95th and
+     * 5th percentiles. The contact march's per-pixel jitter drew a static hatch there; the denoise removes it.
+     */
+    // spec: docs/modern-rendering/lighting-shadows.md#sun-shadows-as-built
+    const contactGrain = async () => {
+      const saved = {
+        position: camera.position.clone(),
+        quaternion: camera.quaternion.clone()
+      };
+      const { eye, target } = CONTACT_POSE;
+
+      camera.position.set(eye[0], eye[2], -eye[1]);
+      camera.lookAt(target[0], target[2], -target[1]);
+      camera.updateMatrixWorld();
+
+      const [x0, y0, x1, y1] = CONTACT_PATCH;
+      const corners = [
+        [x0, y0],
+        [x0, y1],
+        [x1, y0],
+        [x1, y1]
+      ] as const;
+      const commands = leverCommands();
+      const ambient = Number(commands?.get('sky.ambientIntensity') ?? 1);
+      const width = renderer.domElement.width;
+      const height = renderer.domElement.height;
+      let box = { x0: width, x1: 0, y0: height, y1: 0 };
+
+      for (const [x, y] of corners) {
+        point.set(x, groundHeight(x, y), -y).project(camera);
+        box = {
+          x0: Math.min(box.x0, Math.floor(((point.x + 1) / 2) * width)),
+          x1: Math.max(box.x1, Math.ceil(((point.x + 1) / 2) * width)),
+          y0: Math.min(box.y0, Math.floor(((1 - point.y) / 2) * height)),
+          y1: Math.max(box.y1, Math.ceil(((1 - point.y) / 2) * height))
+        };
+      }
+
+      box = {
+        x0: Math.max(0, box.x0),
+        x1: Math.min(width, box.x1),
+        y0: Math.max(0, box.y0),
+        y1: Math.min(height, box.y1)
+      };
+      await commands?.set('sky.ambientIntensity', 0);
+      await nextFrames(4);
+
+      const pixels = await stack.readFrame(width, height);
+
+      await commands?.set('sky.ambientIntensity', ambient);
+      camera.position.copy(saved.position);
+      camera.quaternion.copy(saved.quaternion);
+      camera.updateMatrixWorld();
+      await nextFrames(1);
+
+      const lit = lumaPercentile(pixels, width, box, 0.95);
+      const shadowed = lumaPercentile(pixels, width, box, 0.05);
+      const measured = edgeGrain(pixels, width, box, lit, shadowed);
+
+      return {
+        box,
+        grain: measured.grain,
+        grainMax: CONTACT_GRAIN_MAX,
+        lit,
+        pass:
+          measured.grain !== null &&
+          measured.pixels >= 50 &&
+          lit - shadowed >= 40 &&
+          measured.grain <= CONTACT_GRAIN_MAX,
+        pixels: measured.pixels,
+        shadowed
+      };
+    };
+
     return {
       /**
        * The frame check (T-454 wave-B fix): the grain of the column shadow's side edge, between the inside and outside
@@ -312,17 +406,22 @@ export const feature: FeatureDefinition = {
         const lit = lumaAround(pixels, width, height, ox, oy);
         const measured = edgeGrain(pixels, width, box, lit, shadowed);
 
+        const edgePass =
+          measured.grain !== null &&
+          measured.pixels >= 50 &&
+          lit - shadowed >= 40 &&
+          measured.grain <= GRAIN_MAX;
+        const contact = await contactGrain();
+
         return {
           ambientWas: ambient,
           box,
+          contact,
+          edgePass,
           grain: measured.grain,
           grainMax: GRAIN_MAX,
           lit,
-          pass:
-            measured.grain !== null &&
-            measured.pixels >= 50 &&
-            lit - shadowed >= 40 &&
-            measured.grain <= GRAIN_MAX,
+          pass: edgePass && contact.pass,
           pixels: measured.pixels,
           shadowed,
           size: [width, height]
@@ -354,7 +453,7 @@ export const feature: FeatureDefinition = {
       },
       poses: {
         // Low beside the bot: the contact shadow at its feet and the screen's holes.
-        contact: { eye: [-1, -12, 2.5], target: [-6, -4, 1] },
+        contact: CONTACT_POSE,
         // Within 25 m of the column's shadow, so every level's cascades reach it (`low` ends at 40 m).
         near: NEAR_POSE,
         // High and oblique over the column: its whole shadow, the screen's and the bot's in one frame.
