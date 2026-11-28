@@ -138,12 +138,21 @@ a part on the customisation bot. The scene owns that hierarchy; there is no gene
   records its IFL index and cumulative frame ends. The shape cache owns all the frame textures, and the scene
   template owns their node materials. An instance's `ambient` thread selects the shared material for the current
   texture frame independently of the other instances.
+- Shape material conversion (`render-kit/shapes/node-materials.ts`) honours the DTS material flags exported in
+  `extras.dts.dtsFlagNames` and any fractional default object visibility (`objectStates[i].vis` in `(0.01, 0.99]`,
+  exported on the glTF material's `baseColorFactor` alpha / `BLEND` mode and on the mesh node's `extras.dtsVisibility`)
+  per stock `TSMesh::setMaterial`, `TSMesh::setFade` and `TSShapeInstance::MeshObjectInstance::render`
+  (`vendor/Torque-Marble-Blast-Gold/engine/ts/tsAnimate.cc:619`, `tsShapeInstance.cc:1842-1905`,
+  `tsMesh.cc:776-852,1038-1048`): `additive` blends `SRC_ALPHA, ONE`, `subtractive` blends
+  `ZERO, ONE_MINUS_SRC_COLOR`, `translucent` (except alpha-masked cutouts with `alphaTest > 0`) and faded objects
+  blend `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, and every blended material disables depth writes.
 - The placed EnergyWall uses `wall.dts` (`script:base/server/weapons/wallpistol.cs:85-88,209`). Its original
   `StaticShapeData::onAdd` starts `ambient` (`script:base/server/fxdata.cs:2432-2437`), which references IFL slot 0.
   `wall.ifl:1-11` lists eleven frames, one 30 Hz IFL unit each. DTS v24 material slot 0 at file offset `0x1db2`
-  has flags `0x08000063`
-  (IFL, self illumination, never environment-map, horizontal and vertical wrap). It draws opaque and writes
-  depth in both Classic and Modern.
+  has flags `0x08000063` (IFL, self illumination, never environment-map, horizontal and vertical wrap), and object 0
+  (`SORT:wall`) has default `objectStates[0].vis = 0.2f`, so stock TGE calls `TSMesh::setFade(0.2f)` and forces
+  `Translucent` (`GL_BLEND` with `GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`, `glDepthMask(GL_FALSE)`). It draws unlit,
+  IFL-animated and translucent at 20% opacity without writing depth in both Classic and Modern.
 
 ## Where it lives
 

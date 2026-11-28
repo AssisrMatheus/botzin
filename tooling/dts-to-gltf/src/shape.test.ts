@@ -134,12 +134,19 @@ describe.skipIf(!available)('DTS reader on the original files', () => {
 
 const swampTree = join(assets, 'data/shapes/scene/tree.dts');
 
-const wall = join(assets, 'data/shapes/weapons/wall/wall.dts');
-const wallIfl = join(assets, 'data/shapes/weapons/wall/wall.ifl');
+const wallWork = join(assets, 'data/shapes/weapons/wall/wall.dts');
+const wallOriginal = resolve(
+  import.meta.dirname,
+  '../../../originals/game/base/data/shapes/weapons/wall/wall.dts'
+);
+const wall = existsSync(wallWork) ? wallWork : wallOriginal;
+const wallIfl = wall.replace(/\.dts$/u, '.ifl');
 
 // spec: docs/specs/game/engine/render-kit.md#materials
+// Stock `TSShapeInstance::animateVisibility` (`tsAnimate.cc:619`) and `MeshObjectInstance::render`
+// (`tsShapeInstance.cc:1842-1905`) apply `objectStates[0].vis = 0.2f` via `TSMesh::setFade`, forcing `Translucent`.
 test.skipIf(!existsSync(wall) || !existsSync(wallIfl))(
-  'the deployed EnergyWall embeds the IFL images on opaque unlit materials in file order',
+  'the deployed EnergyWall embeds the IFL images on blended 0.2-opacity unlit materials in file order',
   async () => {
     const result = await convertShape(wall, [], 'webp');
     if (result instanceof Error) throw result;
@@ -171,7 +178,8 @@ test.skipIf(!existsSync(wall) || !existsSync(wallIfl))(
     });
     for (const frame of materials) {
       expect(frame.getExtension('KHR_materials_unlit')).toBeDefined();
-      expect(frame.getAlphaMode()).toBe('OPAQUE');
+      expect(frame.getAlphaMode()).toBe('BLEND');
+      expect(frame.getBaseColorFactor()[3]).toBeCloseTo(0.2, 5);
       expect(frame.getBaseColorTextureInfo()?.getWrapS()).toBe(10497);
       expect(frame.getBaseColorTextureInfo()?.getWrapT()).toBe(10497);
     }
@@ -180,11 +188,13 @@ test.skipIf(!existsSync(wall) || !existsSync(wallIfl))(
       .filter((node) => node.getExtras().role === 'visual');
     expect(visual).toHaveLength(4);
     expect(
-      visual.every((node) =>
-        node
-          .getMesh()
-          ?.listPrimitives()
-          .every((primitive) => primitive.getMaterial() === base)
+      visual.every(
+        (node) =>
+          Math.abs(Number(node.getExtras().dtsVisibility) - 0.2) < 1e-5 &&
+          node
+            .getMesh()
+            ?.listPrimitives()
+            .every((primitive) => primitive.getMaterial() === base)
       )
     ).toBe(true);
     const ambient = root

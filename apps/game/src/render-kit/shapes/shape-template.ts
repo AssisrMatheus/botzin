@@ -9,15 +9,11 @@ import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { Material, Object3D } from 'three/webgpu';
 
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { materialColor } from 'three/tsl';
 import {
-  AdditiveBlending,
   AnimationClip,
   AnimationMixer,
   Group,
   Mesh,
-  MeshBasicMaterial,
-  MeshBasicNodeMaterial,
   Quaternion
 } from 'three/webgpu';
 
@@ -37,6 +33,7 @@ import { createIflSampler } from './ifl.ts';
 import {
   convertNodeMaterials,
   createShapeNodeMaterial,
+  objectVisibilityOf,
   type ShapeKind
 } from './node-materials.ts';
 import {
@@ -166,25 +163,26 @@ const prepareIflMaterials = (
     }
   >();
   if (source === undefined || source.size === 0) return animated;
-  const replaced = new Map<Material, Material>();
+  const replaced = new Map<Material, Map<number, Material>>();
 
   /** Replaces only IFL slots, keeping the cache's untouched glTF materials. */
-  const prepare = (material: Material) => {
+  const prepare = (material: Material, visibility: number | undefined) => {
     const sequence = source.get(material);
     if (sequence === undefined) return material;
-    const existing = replaced.get(material);
+    const key = visibility ?? 1;
+    let byVis = replaced.get(material);
+    if (byVis === undefined) {
+      byVis = new Map();
+      replaced.set(material, byVis);
+    }
+    const existing = byVis.get(key);
     if (existing !== undefined) return existing;
-    const frames = sequence.frames.map((frame) => {
-      const node = createShapeNodeMaterial(frame, lighting, 'dynamic');
-      if (hasDtsFlag(node, 'additive')) {
-        node.blending = AdditiveBlending;
-        node.depthWrite = false;
-      }
-      return node;
-    });
+    const frames = sequence.frames.map((frame) =>
+      createShapeNodeMaterial(frame, lighting, 'dynamic', visibility)
+    );
     const first = frames[0];
     if (first === undefined) return material;
-    replaced.set(material, first);
+    byVis.set(key, first);
     animated.set(first, { ...sequence, frames });
     return first;
   };
@@ -192,9 +190,10 @@ const prepareIflMaterials = (
   root.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     const mesh = object as Mesh;
+    const visibility = objectVisibilityOf(mesh);
     mesh.material = Array.isArray(mesh.material)
-      ? mesh.material.map(prepare)
-      : prepare(mesh.material);
+      ? mesh.material.map((item) => prepare(item, visibility))
+      : prepare(mesh.material, visibility);
   });
   return animated;
 };
@@ -483,7 +482,6 @@ export const loadProjectileModel = async (
   load: ShapeLoad = loadShapeSource
 ) => {
   const shape = await leaseShape(cache, url, ktx, lighting, load);
-  const extraMaterials = upgradeUnlitAndAdditive(shape.scene);
   const present = new Set<string>();
 
   shape.scene.traverse((node) => {
@@ -572,12 +570,7 @@ export const loadProjectileModel = async (
   return {
     create,
     /** Frees the scene's materials and releases the GPU cache lease. */
-    dispose: () => {
-      for (const material of extraMaterials) {
-        material.dispose();
-      }
-      shape.dispose();
-    },
+    dispose: shape.dispose,
     meshCount: shape.meshCount
   };
 };
@@ -589,66 +582,8 @@ export type ProjectileInstance = ReturnType<ProjectileModel['create']>;
 export type ProjectileModel = Awaited<ReturnType<typeof loadProjectileModel>>;
 
 /**
- * Upgrades self-illuminated `MeshBasicMaterial`s to `MeshBasicNodeMaterial` and applies `additive` DTS blending
- * without re-running `convertNodeMaterials` on already-converted `ShapeMaterial`s. Returns newly created materials.
- */
-const upgradeUnlitAndAdditive = (root: Object3D) => {
-  const converted = new Map<Material, Material>();
-  const created: Material[] = [];
-
-  /** Returns the node-material form of a material, once per shared material. */
-  const prepare = (material: Material) => {
-    let result = converted.get(material);
-
-    if (result === undefined) {
-      if (
-        material instanceof MeshBasicMaterial &&
-        !(material instanceof MeshBasicNodeMaterial)
-      ) {
-        result = Object.assign(new MeshBasicNodeMaterial(), material);
-        created.push(result);
-      } else {
-        result = material;
-      }
-
-      if (result instanceof MeshBasicNodeMaterial) {
-        result.colorNode = materialColor;
-      }
-      if (hasDtsFlag(result, 'additive')) {
-        result.blending = AdditiveBlending;
-        result.depthWrite = false;
-      }
-      converted.set(material, result);
-    }
-
-    return result;
-  };
-
-  root.traverse((node) => {
-    if (node instanceof Mesh) {
-      const mesh = node as Mesh;
-
-      mesh.material = Array.isArray(mesh.material)
-        ? mesh.material.map((item: Material) => prepare(item))
-        : prepare(mesh.material);
-    }
-  });
-
-  return created;
-};
-
-/** Whether a converted DTS material carries a flag (`extras.dts.dtsFlagNames`, which glTF keeps in `userData`). */
-const hasDtsFlag = (material: Material, flag: string) => {
-  const { dts } = material.userData as { dts?: { dtsFlagNames?: unknown } };
-
-  return Array.isArray(dts?.dtsFlagNames) && dts.dtsFlagNames.includes(flag);
-};
-
-/**
- * Gives a converted shape's materials the match lighting, then the two things the shape materials of the outdoor
- * panel need: the self-illuminated ones arrive as unlit `MeshBasicMaterial` (`KHR_materials_unlit`) and become node
- * materials, and an additive one blends `GL_SRC_ALPHA, GL_ONE` (`vendor/tge14/$HWNDPARENT/engine/ts/tsMesh.cc:849`;
- * a translucent one already stops writing depth, `tsMesh.cc:826`).
+ * Gives a converted shape's materials the match lighting and applies stock DTS material flags (`translucent`,
+ * `additive`, `subtractive`, `selfIlluminating`) and default object visibility (`vendor/Torque-Marble-Blast-Gold/engine/ts/tsMesh.cc:776-852`).
  */
 export const prepareShapeMaterials = (
   root: Object3D,
@@ -656,40 +591,6 @@ export const prepareShapeMaterials = (
   kind: ShapeKind
 ) => {
   convertNodeMaterials(root, lighting, kind);
-
-  const converted = new Map<Material, Material>();
-  /** Returns the node-material form of a material, once per shared material. */
-  const prepare = (material: Material) => {
-    let result = converted.get(material);
-
-    if (result === undefined) {
-      result =
-        material instanceof MeshBasicMaterial &&
-        !(material instanceof MeshBasicNodeMaterial)
-          ? Object.assign(new MeshBasicNodeMaterial(), material)
-          : material;
-      if (result instanceof MeshBasicNodeMaterial) {
-        result.colorNode = materialColor;
-      }
-      if (hasDtsFlag(result, 'additive')) {
-        result.blending = AdditiveBlending;
-        result.depthWrite = false;
-      }
-      converted.set(material, result);
-    }
-
-    return result;
-  };
-
-  root.traverse((node) => {
-    if (node instanceof Mesh) {
-      const mesh = node as Mesh;
-
-      mesh.material = Array.isArray(mesh.material)
-        ? mesh.material.map((item: Material) => prepare(item))
-        : prepare(mesh.material);
-    }
-  });
 };
 
 /** Loads one converted shape from `url` with its clips and prepares its materials for the lighting. */

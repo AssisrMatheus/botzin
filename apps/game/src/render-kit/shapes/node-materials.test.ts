@@ -1,19 +1,31 @@
 import { describe, expect, test } from 'bun:test';
 import { materialColor } from 'three/tsl';
 import {
+  AddEquation,
+  AdditiveBlending,
   BoxGeometry,
+  CustomBlending,
   Group,
+  type Material,
   Mesh,
+  MeshBasicMaterial,
   MeshBasicNodeMaterial,
   MeshStandardMaterial,
   MeshStandardNodeMaterial,
+  NormalBlending,
+  OneMinusSrcColorFactor,
   Texture,
-  type WebGPURenderer
+  type WebGPURenderer,
+  ZeroFactor
 } from 'three/webgpu';
 
 import { createSceneLighting } from '../stack/scene-lighting.ts';
 import { WORLD_1_SUN } from '../world/world-environment.ts';
-import { convertNodeMaterials, createActorFade } from './node-materials.ts';
+import {
+  applyDtsMaterialFlags,
+  convertNodeMaterials,
+  createActorFade
+} from './node-materials.ts';
 
 describe('glTF node materials', () => {
   test('preserves shared maps and alpha while using the standard TSL colour graph', () => {
@@ -98,5 +110,76 @@ describe('glTF node materials', () => {
     material?.dispose();
     expect(lighting.describe()).not.toHaveProperty('model');
     lighting.dispose();
+  });
+
+  // spec: docs/specs/game/engine/render-kit.md#materials
+  // Stock `TSMesh::setMaterial` (`vendor/Torque-Marble-Blast-Gold/engine/ts/tsMesh.cc:776-852`):
+  // translucent, additive and subtractive DTS flags set GL blend state and disable depth writes.
+  test('maps DTS material flags and fractional object visibility to stock blend state', () => {
+    const translucent = new MeshBasicNodeMaterial();
+    translucent.userData = { dts: { dtsFlagNames: ['translucent'] } };
+    applyDtsMaterialFlags(translucent);
+    expect(translucent.transparent).toBe(true);
+    expect(translucent.depthWrite).toBe(false);
+    expect(translucent.blending).toBe(NormalBlending);
+
+    // Binary cutout (alphaMode MASK -> alphaTest > 0) stays opaque with depth writes.
+    const cutout = new MeshBasicNodeMaterial({ alphaTest: 0.5 });
+    cutout.userData = { dts: { dtsFlagNames: ['translucent'] } };
+    applyDtsMaterialFlags(cutout);
+    expect(cutout.transparent).toBe(false);
+    expect(cutout.depthWrite).toBe(true);
+
+    const additive = new MeshBasicNodeMaterial();
+    additive.userData = { dts: { dtsFlagNames: ['additive', 'translucent'] } };
+    applyDtsMaterialFlags(additive);
+    expect(additive.transparent).toBe(true);
+    expect(additive.depthWrite).toBe(false);
+    expect(additive.blending).toBe(AdditiveBlending);
+
+    const subtractive = new MeshBasicNodeMaterial();
+    subtractive.userData = { dts: { dtsFlagNames: ['subtractive'] } };
+    applyDtsMaterialFlags(subtractive);
+    expect(subtractive.transparent).toBe(true);
+    expect(subtractive.depthWrite).toBe(false);
+    expect(subtractive.blending).toBe(CustomBlending);
+    expect(subtractive.blendEquation).toBe(AddEquation);
+    expect(subtractive.blendSrc).toBe(ZeroFactor);
+    expect(subtractive.blendDst).toBe(OneMinusSrcColorFactor);
+
+    // Stock `MeshObjectInstance::render` (`tsShapeInstance.cc:1842-1905`) + `TSMesh::setFade` (`tsMesh.cc:1038-1048`):
+    // a mesh with default visibility in `(0.01, 0.99]` blends at that opacity without writing depth, while an opaque
+    // sibling sharing the same source material stays opaque.
+    const shared = new MeshBasicMaterial();
+    shared.userData = { dts: { dtsFlagNames: ['selfIlluminating'] } };
+    const fadedMesh = new Mesh<BoxGeometry, Material>(
+      new BoxGeometry(),
+      shared
+    );
+    fadedMesh.userData = { dtsVisibility: 0.2 };
+    const opaqueMesh = new Mesh<BoxGeometry, Material>(
+      new BoxGeometry(),
+      shared
+    );
+    const root = new Group();
+    root.add(fadedMesh, opaqueMesh);
+
+    const [fadedMat, opaqueMat] = convertNodeMaterials(root);
+    if (fadedMat === undefined || opaqueMat === undefined) {
+      throw new Error('missing converted materials');
+    }
+
+    expect(fadedMat).toBeInstanceOf(MeshBasicNodeMaterial);
+    expect(opaqueMat).toBeInstanceOf(MeshBasicNodeMaterial);
+    expect(fadedMesh.material).toBe(fadedMat);
+    expect(opaqueMesh.material).toBe(opaqueMat);
+    expect(fadedMat).not.toBe(opaqueMat);
+    expect(fadedMat.opacity).toBeCloseTo(0.2, 5);
+    expect(fadedMat.transparent).toBe(true);
+    expect(fadedMat.depthWrite).toBe(false);
+    expect(fadedMat.blending).toBe(NormalBlending);
+    expect(opaqueMat.opacity).toBe(1);
+    expect(opaqueMat.transparent).toBe(false);
+    expect(opaqueMat.depthWrite).toBe(true);
   });
 });

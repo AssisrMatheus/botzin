@@ -1,5 +1,8 @@
 import { materialColor } from 'three/tsl';
 import {
+  AddEquation,
+  AdditiveBlending,
+  CustomBlending,
   type Material,
   Mesh,
   MeshBasicMaterial,
@@ -9,7 +12,10 @@ import {
   type Node,
   type NodeBuilder,
   NodeMaterial,
-  type Object3D
+  NormalBlending,
+  type Object3D,
+  OneMinusSrcColorFactor,
+  ZeroFactor
 } from 'three/webgpu';
 
 import type { SceneLighting } from '../stack/scene-lighting.ts';
@@ -73,11 +79,88 @@ class ShapeMaterial extends MeshBasicNodeMaterial {
   }
 }
 
+/**
+ * Stock `TSShapeInstance::MeshObjectInstance::render` (`tsShapeInstance.cc:1868,1885`) fades any object whose
+ * visibility lies in `(0.01, 0.99]`, forcing `TSMaterialList::Translucent` (`tsMesh.cc:778-779,823-824,1038-1048`).
+ */
+const MIN_VISIBLE = 0.01;
+const OPAQUE_VISIBILITY = 0.99;
+
+/** Whether a converted DTS material carries a flag (`extras.dts.dtsFlagNames`, which glTF keeps in `userData`). */
+export const hasDtsFlag = (material: Material, flag: string) => {
+  const { dts } = material.userData as { dts?: { dtsFlagNames?: unknown } };
+
+  return Array.isArray(dts?.dtsFlagNames) && dts.dtsFlagNames.includes(flag);
+};
+
+/**
+ * Fractional default object visibility recorded on a converted DTS mesh node (`extras.dtsVisibility`), or `undefined`
+ * for opaque (`> 0.99`) and hidden (`<= 0.01`) objects.
+ */
+export const objectVisibilityOf = (object: Object3D) => {
+  const { dtsVisibility } = object.userData as { dtsVisibility?: unknown };
+
+  return typeof dtsVisibility === 'number' &&
+    dtsVisibility > MIN_VISIBLE &&
+    dtsVisibility <= OPAQUE_VISIBILITY
+    ? dtsVisibility
+    : undefined;
+};
+
+/**
+ * Applies stock `TSMesh::setMaterial` (`vendor/Torque-Marble-Blast-Gold/engine/ts/tsMesh.cc:776-852`) blend state from
+ * the converted DTS material flags and opacity: `additive` (`GL_SRC_ALPHA, GL_ONE`), `subtractive`
+ * (`GL_ZERO, GL_ONE_MINUS_SRC_COLOR`), `translucent` (`GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA`, keeping alpha-masked
+ * cutouts opaque with depth write), and faded opacity (`<= 0.99`). Every blended material disables depth writes
+ * (`tsMesh.cc:824`).
+ */
+// spec: docs/specs/game/engine/render-kit.md#materials
+export const applyDtsMaterialFlags = (
+  material: Material,
+  objectVisibility?: number
+) => {
+  const additive = hasDtsFlag(material, 'additive');
+  const subtractive = hasDtsFlag(material, 'subtractive');
+  const translucent = hasDtsFlag(material, 'translucent');
+
+  if (
+    objectVisibility !== undefined &&
+    objectVisibility > MIN_VISIBLE &&
+    objectVisibility <= OPAQUE_VISIBILITY &&
+    material.opacity > OPAQUE_VISIBILITY
+  ) {
+    material.opacity = objectVisibility;
+  }
+
+  const faded =
+    material.opacity > MIN_VISIBLE && material.opacity <= OPAQUE_VISIBILITY;
+
+  if (additive) {
+    material.transparent = true;
+    material.depthWrite = false;
+    material.blending = AdditiveBlending;
+  } else if (subtractive) {
+    material.transparent = true;
+    material.depthWrite = false;
+    material.blending = CustomBlending;
+    material.blendEquation = AddEquation;
+    material.blendSrc = ZeroFactor;
+    material.blendDst = OneMinusSrcColorFactor;
+  } else if ((translucent && material.alphaTest === 0) || faded) {
+    material.transparent = true;
+    material.depthWrite = false;
+    material.blending = NormalBlending;
+  } else if (material.transparent && material.alphaTest === 0) {
+    material.depthWrite = false;
+  }
+};
+
 /** Copies glTF properties into the matching node material while keeping the source textures shared. */
 export const createShapeNodeMaterial = (
   material: MeshBasicMaterial | MeshStandardMaterial,
   lighting: SceneLighting | undefined,
-  kind: ShapeKind
+  kind: ShapeKind,
+  objectVisibility?: number
 ) => {
   const node =
     material instanceof MeshBasicMaterial
@@ -87,6 +170,7 @@ export const createShapeNodeMaterial = (
         : new ShapeMaterial(lighting, kind);
   Object.assign(node, material);
   node.colorNode = materialColor;
+  applyDtsMaterialFlags(node, objectVisibility);
   if (node instanceof ShapeMaterial) trackReflectiveMaterial(node);
   // The detail fade masks every shape material (`detail-fade.ts`).
   maskDetailFade(node);
@@ -94,22 +178,44 @@ export const createShapeNodeMaterial = (
   return node;
 };
 
-/** Converts glTF standard materials once per shared material, preserving their properties and texture references. */
+/** Whether a glTF loader material still needs conversion to a scene node material. */
+const isConvertibleMaterial = (
+  material: Material
+): material is MeshBasicMaterial | MeshStandardMaterial =>
+  material instanceof MeshStandardMaterial ||
+  (material instanceof MeshBasicMaterial &&
+    !(material instanceof MeshBasicNodeMaterial));
+
+/**
+ * Converts glTF standard and unlit basic materials once per shared `(material, visibility)` pair, preserving their
+ * properties and texture references while applying stock DTS blend flags and default object visibility.
+ */
 export const convertNodeMaterials = (
   root: Object3D,
   lighting?: SceneLighting,
   kind: ShapeKind = 'static'
 ) => {
   const converted = new Map<
-    MeshStandardMaterial,
-    MeshBasicNodeMaterial | MeshStandardNodeMaterial
+    MeshBasicMaterial | MeshStandardMaterial,
+    Map<number, MeshBasicNodeMaterial | MeshStandardNodeMaterial>
   >();
+  const created: (MeshBasicNodeMaterial | MeshStandardNodeMaterial)[] = [];
   /** Uses the same property transfer as three.js's WebGPU NodeLibrary. */
-  const convert = (material: MeshStandardMaterial) => {
-    let node = converted.get(material);
+  const convert = (
+    material: MeshBasicMaterial | MeshStandardMaterial,
+    visibility: number | undefined
+  ) => {
+    const key = visibility ?? 1;
+    let byVis = converted.get(material);
+    if (byVis === undefined) {
+      byVis = new Map();
+      converted.set(material, byVis);
+    }
+    let node = byVis.get(key);
     if (node === undefined) {
-      node = createShapeNodeMaterial(material, lighting, kind);
-      converted.set(material, node);
+      node = createShapeNodeMaterial(material, lighting, kind, visibility);
+      byVis.set(key, node);
+      created.push(node);
     }
     return node;
   };
@@ -118,17 +224,18 @@ export const convertNodeMaterials = (
       // A three.js Mesh owns only Material instances, including any material array.
       const mesh = object as Mesh;
       const material = mesh.material;
+      const visibility = objectVisibilityOf(mesh);
       mesh.material = Array.isArray(material)
         ? material.map((item) =>
-            item instanceof MeshStandardMaterial ? convert(item) : item
+            isConvertibleMaterial(item) ? convert(item, visibility) : item
           )
-        : material instanceof MeshStandardMaterial
-          ? convert(material)
+        : isConvertibleMaterial(material)
+          ? convert(material, visibility)
           : material;
     }
   });
 
-  return [...converted.values()];
+  return created;
 };
 
 /**

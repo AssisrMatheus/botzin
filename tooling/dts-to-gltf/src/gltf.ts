@@ -47,6 +47,13 @@ const WRAP_CLAMP_TO_EDGE = 33071;
 /** Highest vertex index a 16-bit index accessor can address. */
 const MAX_UINT16_INDEX = 0xffff;
 
+/**
+ * Stock `TSShapeInstance::MeshObjectInstance::render` (`tsShapeInstance.cc:1868,1885`) skips objects at or below
+ * `0.01f` and calls `TSMesh::setFade(visible)` whenever `visible <= 0.99f` (`tsMesh.cc:778-779,1038-1048`).
+ */
+const MIN_VISIBLE = 0.01;
+const OPAQUE_VISIBILITY = 0.99;
+
 /** Joint influences per vertex glTF can carry in one `JOINTS_0` and `WEIGHTS_0` pair. */
 const MAX_INFLUENCES = 4;
 
@@ -277,6 +284,56 @@ export const buildDocument = async (
   const triangulated = tables.meshes.map((mesh) =>
     mesh ? triangulate(mesh) : undefined
   );
+  const objectOfMesh = new Map<number, { local: number; object: number }>();
+
+  tables.objects.forEach((object, objectIndex) => {
+    for (let local = 0; local < object.numMeshes; local++) {
+      objectOfMesh.set(object.startMeshIndex + local, {
+        local,
+        object: objectIndex
+      });
+    }
+  });
+
+  /** Finds the subshape an object belongs to. */
+  const subShapeOf = (objectIndex: number) =>
+    tables.subShapeFirstObject.findIndex(
+      (first, shapeIndex) =>
+        objectIndex >= first &&
+        objectIndex < first + (tables.subShapeNumObjects[shapeIndex] ?? 0)
+    );
+
+  // Stock `TSShapeInstance::animateVisibility` (`tsAnimate.cc:619`) seeds each object's visibility from
+  // `objectStates[i].vis`, and `MeshObjectInstance::render` (`tsShapeInstance.cc:1842-1905`) fades any object with
+  // `0.01 < vis <= 0.99` through `TSMesh::setFade`, which also forces `Translucent` (`tsMesh.cc:778-779,823-824`).
+  // When every visual user of a material slot shares one fractional default visibility, bake it into the glTF material;
+  // each faded mesh node also carries `extras.dtsVisibility` for shared slots.
+  // spec: docs/specs/game/engine/render-kit.md#materials
+  const materialVisibility = new Map<number, null | number>();
+
+  triangulated.forEach((groups, meshIndex) => {
+    if (!groups) return;
+    const owner = objectOfMesh.get(meshIndex);
+    const detail = owner
+      ? tables.details.find(
+          (entry) =>
+            entry.subShapeNum === subShapeOf(owner.object) &&
+            entry.objectDetailNum === owner.local
+        )
+      : undefined;
+    if (roleOf(detail?.name ?? '') !== 'visual') return;
+    const vis = owner ? (tables.objectStates[owner.object]?.vis ?? 1) : 1;
+    for (const materialIndex of groups.keys()) {
+      if (materialIndex === NO_MATERIAL) continue;
+      const existing = materialVisibility.get(materialIndex);
+      if (existing === undefined) {
+        materialVisibility.set(materialIndex, vis);
+      } else if (existing !== null && Math.abs(existing - vis) > 1e-4) {
+        materialVisibility.set(materialIndex, null);
+      }
+    }
+  });
+
   const usedMaterials = new Set(
     triangulated.flatMap((groups) => (groups ? [...groups.keys()] : []))
   );
@@ -289,15 +346,17 @@ export const buildDocument = async (
   const materials = new Map<number, Material>();
   const textureInfo = TEXTURE_FORMATS[options.format];
 
-  /** Writes one material with a base texture and the DTS slot's render flags. */
+  /** Writes one material with a base texture, the DTS slot's render flags and any uniform object fade. */
   const writeMaterial = async (
     name: string,
     flags: number,
-    file: string | undefined
+    file: string | undefined,
+    opacity = 1
   ) => {
+    const faded = opacity > MIN_VISIBLE && opacity <= OPAQUE_VISIBILITY;
     const material = document
       .createMaterial(name)
-      .setBaseColorFactor([1, 1, 1, 1])
+      .setBaseColorFactor([1, 1, 1, faded ? opacity : 1])
       .setMetallicFactor(0)
       .setRoughnessFactor(1);
     const translucent =
@@ -310,7 +369,7 @@ export const buildDocument = async (
       dtsFlags: flags
     };
 
-    material.setAlphaMode(translucent ? 'BLEND' : 'OPAQUE');
+    material.setAlphaMode(translucent || faded ? 'BLEND' : 'OPAQUE');
 
     if (flags & MATERIAL_FLAGS.selfIlluminating) {
       material.setExtension('KHR_materials_unlit', unlit.createUnlit());
@@ -335,6 +394,7 @@ export const buildDocument = async (
       // Binary coverage (e.g. scene/treeleafes.png) must participate in depth testing against water.
       if (
         translucent === MATERIAL_FLAGS.translucent &&
+        !faded &&
         cutoutTextures.has(file)
       ) {
         material.setAlphaMode('MASK');
@@ -361,11 +421,21 @@ export const buildDocument = async (
 
     const name = shape.materials.names[index] ?? `material${String(index)}`;
     const flags = shape.materials.flags[index] ?? 0;
+    const uniformVis = materialVisibility.get(index);
+    const opacity =
+      typeof uniformVis === 'number' &&
+      uniformVis > MIN_VISIBLE &&
+      uniformVis <= OPAQUE_VISIBILITY
+        ? uniformVis
+        : 1;
 
     if (!(flags & MATERIAL_FLAGS.iflMaterial)) {
       const file = finder.find(name);
       if (!file) missingTextures.push(name);
-      materials.set(index, (await writeMaterial(name, flags, file)).material);
+      materials.set(
+        index,
+        (await writeMaterial(name, flags, file, opacity)).material
+      );
       continue;
     }
 
@@ -380,7 +450,12 @@ export const buildDocument = async (
     const first = frames[0];
     const texture = first && finder.find(first.name);
     if (!texture) missingTextures.push(first?.name ?? ifl);
-    const { extras, material } = await writeMaterial(name, flags, texture);
+    const { extras, material } = await writeMaterial(
+      name,
+      flags,
+      texture,
+      opacity
+    );
     materials.set(index, material);
     extras.ifl = ifl;
 
@@ -392,7 +467,7 @@ export const buildDocument = async (
     for (const frame of frames.slice(1)) {
       const file = finder.find(frame.name);
       if (!file) missingTextures.push(frame.name);
-      await writeMaterial(frame.name, flags, file);
+      await writeMaterial(frame.name, flags, file, opacity);
     }
     material.setExtras({ dts: extras });
   }
@@ -428,24 +503,6 @@ export const buildDocument = async (
     document.createAccessor().setType(type).setArray(array).setBuffer(buffer);
 
   const objectNodes: Node[][] = tables.objects.map(() => []);
-  const objectOfMesh = new Map<number, { local: number; object: number }>();
-
-  tables.objects.forEach((object, objectIndex) => {
-    for (let local = 0; local < object.numMeshes; local++) {
-      objectOfMesh.set(object.startMeshIndex + local, {
-        local,
-        object: objectIndex
-      });
-    }
-  });
-
-  /** Finds the subshape an object belongs to. */
-  const subShapeOf = (objectIndex: number) =>
-    tables.subShapeFirstObject.findIndex(
-      (first, shapeIndex) =>
-        objectIndex >= first &&
-        objectIndex < first + (tables.subShapeNumObjects[shapeIndex] ?? 0)
-    );
 
   tables.meshes.forEach((mesh, meshIndex) => {
     const groups = triangulated[meshIndex];
@@ -612,6 +669,9 @@ export const buildDocument = async (
       return;
     }
 
+    const defaultVis = owner
+      ? (tables.objectStates[owner.object]?.vis ?? 1)
+      : 1;
     const meshNode = document
       .createNode(`${label}-${detailName}`)
       .setMesh(glMesh)
@@ -620,6 +680,9 @@ export const buildDocument = async (
         dtsDetailSize: detail?.size ?? 0,
         dtsMesh: meshIndex,
         dtsObject: owner?.object ?? -1,
+        ...(defaultVis > MIN_VISIBLE && defaultVis <= OPAQUE_VISIBILITY
+          ? { dtsVisibility: defaultVis }
+          : {}),
         role: roleOf(detailName)
       });
     const parent =

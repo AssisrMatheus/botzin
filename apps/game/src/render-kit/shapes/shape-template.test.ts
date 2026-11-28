@@ -389,6 +389,66 @@ describe('a shape template over the GPU content cache (T-390)', () => {
     cache.flush();
     expect(disposals.toSorted()).toEqual([0, 1, 2]);
   });
+
+  // spec: docs/specs/game/engine/render-kit.md#materials
+  // Stock `TSShapeInstance::MeshObjectInstance::render` (`tsShapeInstance.cc:1842-1905`) fades any object whose
+  // default visibility is in `(0.01, 0.99]` (e.g. `wall.dts` `SORT:wall` with `vis = 0.2f`), forcing `Translucent`
+  // (`tsMesh.cc:778-779,823-824,1038-1048`) on every IFL frame without writing depth.
+  test('faded IFL shapes keep translucency, opacity and depthWrite=false across all frames', async () => {
+    const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
+    const frames = Array.from(
+      { length: 2 },
+      () =>
+        new MeshBasicMaterial({
+          depthWrite: false,
+          map: new DataTexture(new Uint8Array(16), 2, 2),
+          opacity: 0.2,
+          transparent: true
+        })
+    );
+    const [first, second] = frames;
+    if (!first || !second) throw new Error('missing test frames');
+    const mesh = new Mesh(new BoxGeometry(), first);
+    mesh.userData = { dtsVisibility: 0.2 };
+    const scene = new Group();
+    scene.add(mesh);
+    const clip = Object.assign(new AnimationClip('ambient', 2 / 30, []), {
+      userData: { dts: { iflNodes: [0], toolBegin: 0 } }
+    });
+    const template = await loadItemModel(
+      '/faded-wall.glb',
+      KTX,
+      lightingOf('match'),
+      cache,
+      () =>
+        Promise.resolve({
+          ...sourceOf([]),
+          /** Returns the ambient IFL clip. */
+          clip: (name) => (name === clip.name ? clip : undefined),
+          ifl: new Map([
+            [first, { frames, index: 0, offTimes: [1 / 30, 2 / 30] }]
+          ]),
+          scene
+        })
+    );
+
+    const wall = template.create();
+    const frame0 = materialOf(wall.holder);
+    expect(frame0).toBeInstanceOf(MeshBasicNodeMaterial);
+    expect(frame0.transparent).toBe(true);
+    expect(frame0.depthWrite).toBe(false);
+    expect(frame0.opacity).toBeCloseTo(0.2, 5);
+
+    wall.sampler?.apply(new Float64Array([1.5 / 30]));
+    const frame1 = materialOf(wall.holder);
+    expect(frame1).not.toBe(frame0);
+    expect(frame1.transparent).toBe(true);
+    expect(frame1.depthWrite).toBe(false);
+    expect(frame1.opacity).toBeCloseTo(0.2, 5);
+
+    template.dispose();
+    cache.flush();
+  });
   // bin:0x4a89bf..0x4a8a24: a drone's thread plays `ambient`, else `active` (the second generation's shapes have only `active`).
   test('a drone loops `ambient`, else `active`, and nothing without either', async () => {
     const cache = createGpuContentCache({ budgetBytes: 1_000_000 });
