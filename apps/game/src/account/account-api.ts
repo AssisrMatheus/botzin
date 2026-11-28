@@ -10,7 +10,7 @@ export type AccountFields = Readonly<Record<string, string>>;
 
 /** One answer of the account service. */
 export type AccountResult<T> =
-  | { readonly kind: 'error'; readonly code: string; readonly status: number }
+  | { readonly code: string; readonly kind: 'error'; readonly status: number }
   | { readonly kind: 'offline' }
   | { readonly kind: 'ok'; readonly value: T }
   | { readonly kind: 'throttled'; readonly retryAfter: number }

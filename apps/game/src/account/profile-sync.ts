@@ -7,14 +7,14 @@
  */
 import type { AccountApi, AccountFields } from './account-api.ts';
 
+/** Which profile fields belong to the account (the account core's rule). */
+export type SyncedField = (field: string) => boolean;
+
 /** The part of `Storage` the sync uses (`localStorage` in the page, a map in tests). */
 export type SyncStorage = Pick<
   Storage,
   'getItem' | 'key' | 'length' | 'removeItem' | 'setItem'
 >;
-
-/** Which profile fields belong to the account (the account core's rule). */
-export type SyncedField = (field: string) => boolean;
 
 /** The username of the account this browser is logged in to; absent for a guest. */
 export const ACCOUNT_USER_KEY = 'botzin.account.v1.user';
@@ -95,7 +95,9 @@ export const applyAccountFields = (
   synced: SyncedField
 ) => {
   const prefix = profilePrefix(profileId);
-  for (const field of Object.keys(readProfileFields(storage, profileId, synced)))
+  for (const field of Object.keys(
+    readProfileFields(storage, profileId, synced)
+  ))
     if (!Object.hasOwn(fields, field)) write(storage, prefix + field, null);
   for (const [field, value] of Object.entries(fields))
     if (synced(field)) write(storage, prefix + field, value);
@@ -173,6 +175,11 @@ export type BootAccount =
  * account's fields. A session the service refuses turns the browser back into a guest; a service that does not
  * answer in time leaves the local copy.
  * @param options the client, storage, leased profile, field rule and time limit
+ * @param options.api the account client
+ * @param options.profileId the leased profile id
+ * @param options.storage the profile storage
+ * @param options.synced the account core's field rule
+ * @param options.timeoutMs how long each request may take
  * @returns the account state for the menu
  */
 export const bootAccount = async (options: {
@@ -204,6 +211,12 @@ export const bootAccount = async (options: {
 /**
  * Follows local writes while logged in and sends them, gathered, as PATCH requests.
  * @param options the client, storage, leased profile, field rule, write subscription and the session-ended callback
+ * @param options.api the account client
+ * @param options.onSignedOut called when the service ends the session
+ * @param options.profileId the leased profile id
+ * @param options.storage the profile storage
+ * @param options.subscribe subscribes to profile writes
+ * @param options.synced the account core's field rule
  * @returns the stop function
  */
 export const followProfileWrites = (options: {
@@ -252,11 +265,11 @@ export const followProfileWrites = (options: {
   const online = () => {
     schedule();
   };
-  globalThis.addEventListener?.('online', online);
+  globalThis.addEventListener('online', online);
   if (dirtyFields(storage).size) schedule();
   return () => {
     unsubscribe();
     clearTimeout(timer);
-    globalThis.removeEventListener?.('online', online);
+    globalThis.removeEventListener('online', online);
   };
 };

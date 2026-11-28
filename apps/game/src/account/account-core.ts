@@ -1,9 +1,9 @@
 // spec: docs/specs/networking/accounts.md#credentials
-import wasmUrl from '@botzin/account/botzin_account.wasm?url';
 import {
   type AccountWasm,
   loadAccountWasm
 } from '@botzin/account/account-wasm';
+import wasmUrl from '@botzin/account/botzin_account.wasm?url';
 
 /** The Rust account core's rules, as the shell calls them (`@botzin/account`, T-508). */
 export type AccountCore = {
@@ -41,8 +41,11 @@ export const loadAccountCore = async (
       const result = wasm.deriveClientKey(username, password);
       return result.ok ? result.key : '';
     },
+    /** Asks the core whether a field belongs to the account. */
     syncedField: (field) => wasm.isSyncedField(field),
+    /** Checks a password against the core rule. */
     validPassword: (password) => wasm.validatePassword(password).ok,
+    /** Checks a username against the core rule. */
     validUsername: (username) => wasm.validateUsername(username).ok
   };
 };

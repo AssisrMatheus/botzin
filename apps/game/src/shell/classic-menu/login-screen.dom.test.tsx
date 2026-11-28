@@ -7,8 +7,8 @@ import {
 import { loadClassicMenuWasm } from '@botzin/classic-menu/classic-menu-wasm';
 import { render, setupUser } from '@botzin/ui-testing/render';
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { createSignal } from 'solid-js';
 import { readFileSync } from 'node:fs';
+import { createSignal } from 'solid-js';
 
 import type { AccountSession } from '../../account/account-session.ts';
 import type { MenuNavigation } from '../../pages/_menu-navigation.ts';
@@ -218,19 +218,6 @@ const stubDirectory = (rooms: Rooms = []) => {
   );
 };
 
-/** Waits until a predicate holds for an asynchronous DOM or directory update. */
-const waitFor = async (
-  predicate: () => boolean,
-  label: string,
-  attempts = 200
-) => {
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 15));
-  }
-  throw new Error(`Timed out waiting for: ${label}`);
-};
-
 /** Mounts the menu over a fresh directory and returns what the tests drive. */
 const mount = async (
   options: { account?: AccountSession; startOnLogin?: boolean } = {}
@@ -263,25 +250,30 @@ const mount = async (
   return { exit, rooms, ui, user };
 };
 
-
 /** A fake account session: a guest, or a member, against a service that answers or not. */
 const fakeAccount = (user: string | undefined, online: boolean) => {
   const [current, setCurrent] = createSignal(user);
   const calls: string[] = [];
   const account = {
+    /** Answers the configured service state. */
     health: () => Promise.resolve(online),
+    /** Records the attempt and refuses it. */
     login: (name: string) => {
       calls.push(`login ${name}`);
       return Promise.resolve({ kind: 'failed', reason: 'wrong' } as const);
     },
+    /** Records the logout and makes the player a guest. */
     logout: () => {
       calls.push('logout');
       setCurrent(undefined);
       return Promise.resolve(true);
     },
+    /** Accepts the new account. */
     register: () => Promise.resolve({ kind: 'ok' } as const),
+    /** Stops nothing in the fake. */
     stop: () => undefined,
     user: current,
+    /** Applies the length rules. */
     valid: (name: string, password: string) =>
       name.length >= 3 && password.length >= 8
   } satisfies AccountSession;
@@ -309,8 +301,14 @@ test('a wrong password shows the error and stays on the login screen', async () 
   const { account, calls } = fakeAccount(undefined, true);
   const { ui, user } = await mount({ account, startOnLogin: true });
   try {
-    await user.type(ui.getByLabelText('LOGIN', { selector: 'input' }), 'ze_botz');
-    await user.type(ui.getByLabelText('PASS', { selector: 'input' }), 'correct horse');
+    await user.type(
+      ui.getByLabelText('LOGIN', { selector: 'input' }),
+      'ze_botz'
+    );
+    await user.type(
+      ui.getByLabelText('PASS', { selector: 'input' }),
+      'correct horse'
+    );
     await user.click(ui.getByRole('button', { name: 'LOGIN' }));
     await ui.findByText('Wrong username or password.');
     expect(calls).toEqual(['login ze_botz']);

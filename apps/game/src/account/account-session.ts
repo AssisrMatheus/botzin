@@ -24,12 +24,7 @@ const GUEST_CHOSEN_KEY = 'botzin.account.v1.guest';
 
 /** Why a login or register attempt failed, for a localized message. */
 export type AccountFailure =
-  | 'invalid'
-  | 'offline'
-  | 'taken'
-  | 'throttled'
-  | 'unknown'
-  | 'wrong';
+  'invalid' | 'offline' | 'taken' | 'throttled' | 'unknown' | 'wrong';
 
 /** The outcome of a login or register attempt. */
 export type AccountOutcome =
@@ -63,6 +58,12 @@ export const chooseGuest = (session: Pick<Storage, 'setItem'>) => {
 /**
  * Creates the account session for one leased profile.
  * @param options the client, the core, the storage, the profile, the boot result and the page reload
+ * @param options.api the account client
+ * @param options.core the Rust account core
+ * @param options.initial what the boot found
+ * @param options.profileId the leased profile id
+ * @param options.reload reloads the page after a login
+ * @param options.storage the profile storage
  * @returns the logged-in username signal and the flows
  */
 export const createAccountSession = (options: {
@@ -80,7 +81,9 @@ export const createAccountSession = (options: {
   const stop = followProfileWrites({
     api,
     /** The service ended the session: the player is a guest again. */
-    onSignedOut: () => setUser(undefined),
+    onSignedOut: () => {
+      setUser(undefined);
+    },
     profileId,
     storage,
     subscribe: onPlayerKeyWrite,
@@ -120,7 +123,12 @@ export const createAccountSession = (options: {
       const key = core.deriveKey(username, password);
       const result = await api.login(username, key, remember);
       if (result.kind !== 'ok') return failure(result);
-      applyAccountFields(storage, profileId, result.value.fields, core.syncedField);
+      applyAccountFields(
+        storage,
+        profileId,
+        result.value.fields,
+        core.syncedField
+      );
       setLoggedInUser(storage, result.value.user);
       options.reload();
       return { kind: 'ok' };

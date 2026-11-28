@@ -1,10 +1,9 @@
 import { createSignal, onSettled, Show, untrack } from 'solid-js';
 
+import type { AccountSession } from '../account/account-session.ts';
 import type { PageParams } from './_page-params.ts';
 
 import { m } from '../../__generated__/paraglide/messages.js';
-import type { AccountSession } from '../account/account-session.ts';
-
 import { guestChosen } from '../account/account-session.ts';
 import { startAccount } from '../account/start-account.ts';
 import { lookupLaunch, savedRoom } from '../classic-network/client.ts';

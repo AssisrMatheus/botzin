@@ -26,6 +26,9 @@ const failureText = (reason: AccountFailure) =>
 /**
  * The login screen with its state.
  * @param props the account session (absent when the account core failed to load), the art folder and the guest exit
+ * @param props.account the account session, absent when the account core failed to load
+ * @param props.artUrl the login art
+ * @param props.onGuest leaves the screen as a guest
  * @returns the screen
  */
 export function LoginContainer(props: {
@@ -73,7 +76,11 @@ export function LoginContainer(props: {
     setBusy(true);
     setFailure('');
     try {
-      const outcome = await account[kind](username.trim(), password, remember());
+      const outcome = await account[kind](
+        username.trim(),
+        password,
+        remember()
+      );
       if (outcome.kind === 'failed') {
         if (outcome.reason === 'offline') setOnline(false);
         setFailure(failureText(outcome.reason));

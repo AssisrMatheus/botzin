@@ -448,9 +448,12 @@ test('sealed early departures stay in independent storage values until all seats
 // spec: docs/specs/networking/accounts.md#routes
 describe('account routes', () => {
   const namespace = {
+    /** Every Durable Object answers the same placeholder. */
     get: () => ({
+      /** Answers a placeholder instead of the directory. */
       fetch: () => Promise.resolve(new Response('directory'))
     }),
+    /** Uses the name itself as the object id. */
     idFromName: (name: string) => name
   };
   test('forward to the account worker when it is bound', async () => {
@@ -459,6 +462,7 @@ describe('account routes', () => {
       new Request('https://botzin.test/api/account/health'),
       {
         ACCOUNTS: {
+          /** Records the forwarded path and answers like the account worker. */
           fetch: (request) => {
             seen.push(new URL(request.url).pathname);
             return Promise.resolve(Response.json({ ok: true }));

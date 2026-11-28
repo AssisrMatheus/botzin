@@ -17,9 +17,6 @@ import {
   NicknameEditor
 } from '@botzin/ui/menu';
 import { MessagesContext } from '@botzin/ui/messages';
-
-import type { AccountSession } from '../../account/account-session.ts';
-
 import { GameRoot } from '@botzin/ui/root';
 import { TextField } from '@botzin/ui/text-field';
 import { getHotkeyManager } from '@tanstack/hotkeys';
@@ -37,6 +34,7 @@ import {
   untrack
 } from 'solid-js';
 
+import type { AccountSession } from '../../account/account-session.ts';
 import type { MenuNavigation } from '../../pages/_menu-navigation.ts';
 import type { PageParams } from '../../pages/_page-params.ts';
 import type { GameBus } from '../game-bus.ts';
@@ -44,6 +42,7 @@ import type { MenuControl } from './layout.ts';
 import type { MenuData } from './model.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
+import { chooseGuest } from '../../account/account-session.ts';
 import {
   readPendingExit,
   requestPendingExit,
@@ -74,8 +73,10 @@ import {
 } from './GraphicsBenchmark.tsx';
 import { InventoryPane } from './InventoryPane.tsx';
 import { bindLocalAvatar } from './local-avatar.ts';
+import { LoginContainer } from './LoginContainer.tsx';
 import { ClassicMatchContext } from './match-context.ts';
 import { MatchResults } from './MatchResults.tsx';
+import { menuArtRoot } from './menu-assets.ts';
 import { mountMenuAudio } from './menu-audio.ts';
 import {
   menuValue,
@@ -100,9 +101,6 @@ import {
 } from './round-history.ts';
 import { SandboxPanel } from './SandboxPanel.tsx';
 import { ServerList } from './ServerCard.tsx';
-import { chooseGuest } from '../../account/account-session.ts';
-import { LoginContainer } from './LoginContainer.tsx';
-import { menuArtRoot } from './menu-assets.ts';
 import { menuSession } from './session.ts';
 import { controlShown } from './visible.ts';
 
@@ -868,8 +866,6 @@ export function MenuContainer(props: {
   );
   /** The Rust snapshot and acknowledged directory values feed the original control names. */
   const bindings: MenuBindings = {
-    /** A guest has no account session (or no account service at all). */
-    guest: () => props.account?.user() === undefined,
     /** Serializes a click against pending room requests. */
     activate(clicked) {
       if (
@@ -1115,6 +1111,8 @@ export function MenuContainer(props: {
         );
       return null;
     },
+    /** A guest has no account session (or no account service at all). */
+    guest: () => props.account?.user() === undefined,
     /** Clicking a volume bar sets that percentage. */
     setMeter: auxiliary.setMeter,
     /** Checks the selected tab and the original parent visibility. */
@@ -1140,6 +1138,7 @@ export function MenuContainer(props: {
     if (account.user() !== undefined)
       return {
         label: m.account_log_out(),
+        /** Runs the account action. */
         onClick: () => {
           void request(async () => {
             if (!(await account.logout())) setMessage(m.account_unknown());
@@ -1149,6 +1148,7 @@ export function MenuContainer(props: {
     if (session.room() || match()) return undefined;
     return {
       label: m.account_log_in(),
+      /** Runs the account action. */
       onClick: () => {
         setDialog('');
         apply(MenuAction.OpenLogin);

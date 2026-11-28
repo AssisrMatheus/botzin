@@ -120,7 +120,7 @@ jobs:
           cp -R originals/game/base work/assets
           tar --zstd -xf originals/release/browser-inputs.tar.zst
           pnpm exec turbo run generate
-          pnpm --filter @botzin/classic-menu --filter @botzin/sim --filter @botzin/movie --filter @botzin/terrain run build
+          pnpm --filter @botzin/account --filter @botzin/classic-menu --filter @botzin/sim --filter @botzin/movie --filter @botzin/terrain run build
           previous=()
           if [[ -d "$RUNNER_TEMP/previous" ]]; then previous=(--previous "$RUNNER_TEMP/previous"); fi
           pnpm --filter @botzin/game run stage:release "$BOTZIN_VERSION" "${previous[@]}"
