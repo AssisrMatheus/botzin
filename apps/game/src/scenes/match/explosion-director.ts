@@ -495,7 +495,7 @@ export const createExplosionDirector = ({
     }
   };
 
-  /** Ends every explosion (a match restart). */
+  /** Ends every explosion and resets the counter (a match restart or warm-up stage teardown, T-504). */
   const clear = () => {
     for (
       let instanceAt = 0, instanceCount = pool.length;
@@ -512,6 +512,7 @@ export const createExplosionDirector = ({
     }
 
     tickMs = 0;
+    spawned = 0;
   };
 
   /** How many explosions were created, for the tests and the Inspector. */

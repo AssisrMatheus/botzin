@@ -60,7 +60,8 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
 
 - **Roster.** `rosterOf` takes the room's `setup.clients`: the distinct `botDef`s and the union of the clients' `items`.
   Only those are staged, not the game's.
-- **The row.** One synthetic snapshot, never a sim tick (tick -1, nothing followed), and its events, in a row along the
+- **The row.** One synthetic snapshot, never a sim tick (tick -1, negative entity ids so they never collide with real
+  match entities already placed, nothing followed), and its events, in a row along the
   X axis, four metres apart: one bot per distinct `botDef`, each weapon mounted on a bot (more bots of the first
   definitions carry the weapons beyond the definitions' count), one projectile of each weapon in flight in front of it,
   one care package item per `ITEM_BLOW_UPS` entry (the booby trap; the port's sim has no other care package item yet) at the row's end. Events: an
@@ -77,7 +78,8 @@ sim starts (`warm-up-stage.ts`, `warm-up-camera.ts`).
   effects' reveal (`effects.warm`), the cannon kits aged `STAGE_STEP_MS` (48 ms) after each through `stageAdvance` (the
   world emitters and the decals are not aged), then the GPU queue is awaited.
 - **Teardown, always (a `finally`).** The HUD feedback is cleared, the cannon kits return to the baseline (`stageEnd`: the
-  trigger queue is cleared, every pool, layer, flash light and shake is reset), the render-side random state is put back
+  trigger queue is cleared, every pool, layer, flash light, shake, debris render object and the explosion-created counter
+  is reset), the render-side random state is put back
   (the TypeScript generator of the explosion, debris, splash and shake rules by `renderRandom`; the particle layers' own
   generators are reseeded by the layer reset, which is their state before play, since the stage runs before any effect),
   the driver releases the row (`driver.clear`) and the camera pose is restored. Nothing the stage added stays in the scene.

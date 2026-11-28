@@ -118,11 +118,16 @@ export const createShapeDebris = (
     advance(ms: number) {
       for (const set of sets) set.rule.advance(ms);
     },
-    /** Releases the instances and private materials at restart. */
+    /** Releases the instances, their render objects and private materials at restart (T-504). */
     clear() {
       for (const set of sets) {
         for (const part of set.parts) {
           part.fade.dispose();
+          part.holder.traverse((node) => {
+            if ('isMesh' in node) {
+              node.dispatchEvent({ type: 'dispose' } as never);
+            }
+          });
           part.holder.removeFromParent();
         }
         set.dispose();

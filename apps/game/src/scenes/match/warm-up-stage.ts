@@ -106,10 +106,11 @@ export const buildStage = (
   const { botDefs, weapons } = roster;
   const botCount =
     botDefs.length === 0 ? 0 : Math.max(botDefs.length, weapons.length);
-  let nextId = 1;
+  // Negative ids so staged entities never collide with real match entities (1..N) placed before the stage runs (T-504).
+  let nextId = -100;
   let nextEvent = 1;
   /** A fresh entity id. */
-  const claim = () => nextId++;
+  const claim = () => nextId--;
   /** A fresh event id. */
   const note = (event: EventView['event']) => eventOf(nextEvent++, event);
   const bots: { at: Vec3; defId: string; id: number }[] = [];

@@ -87,6 +87,18 @@ describe('the SingleCannon explosion at the moment it explodes', () => {
     expect(log.shakes).toEqual([{ duration: 0.5, radius: 10 }]);
   });
 
+  test('T-504: clear resets live explosions and the created counter', () => {
+    const { director } = setup();
+
+    director.spawn('SingleCannonExplosion', [10, 20, 30], [0, 0, 1], 1);
+    expect(director.created()).toBe(3);
+    expect(director.live()).toBe(3);
+
+    director.clear();
+    expect(director.created()).toBe(0);
+    expect(director.live()).toBe(0);
+  });
+
   test('launches 6 +- 2 debris at 1 +- 0.5 m/s, from half a metre above the point', () => {
     for (const seed of [1, 7, 99, 12_345]) {
       const { director, log } = setup(seed);

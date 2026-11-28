@@ -458,7 +458,9 @@ export const createNameplates = (
     vec4(2, 2, 2, 1)
   );
   barMaterial.fragmentNode = vec4(barColour.mul(barAlpha), barAlpha);
-  let barMesh = new Mesh(quadGeometry(emptyBuffers()), barMaterial);
+  const barMesh = new Mesh(quadGeometry(emptyBuffers()), barMaterial);
+  barMesh.frustumCulled = false;
+  barMesh.renderOrder = -1;
 
   const nameTexture = new CanvasTexture();
   nameTexture.generateMipmaps = false;
@@ -476,16 +478,11 @@ export const createNameplates = (
     coverage
   );
 
-  /** A fresh mesh lets the renderer release the previous layout's geometry. */
-  const makeGlyphMesh = (geometry: BufferGeometry) => {
-    const mesh = new Mesh(geometry, glyphMaterial);
-
-    mesh.frustumCulled = false;
-    mesh.visible = false;
-
-    return mesh;
-  };
-  let glyphMesh = makeGlyphMesh(new BufferGeometry());
+  // One bar mesh and one glyph mesh live for the match; swapping `.geometry` and disposing the old one frees its GPU
+  // attributes while keeping the same RenderObject (and its uniform buffers and pipeline) across roster changes (T-504).
+  const glyphMesh = new Mesh(quadGeometry(emptyBuffers()), glyphMaterial);
+  glyphMesh.frustumCulled = false;
+  glyphMesh.visible = false;
 
   overlayScene.add(glyphMesh);
   let namesDirty = true;
@@ -496,12 +493,12 @@ export const createNameplates = (
     rosterDirty = false;
 
     namesDirty = true;
-    barMesh.removeFromParent();
-    barMesh.geometry.dispose();
-    barMesh = new Mesh(barBatchGeometry(bySlot), barMaterial);
-    barMesh.frustumCulled = false;
-    barMesh.renderOrder = -1;
-    overlayScene.add(barMesh);
+    const previous = barMesh.geometry;
+    barMesh.geometry = barBatchGeometry(bySlot);
+    previous.dispose();
+    if (barMesh.parent !== overlayScene) {
+      overlayScene.add(barMesh);
+    }
   };
 
   // Scratch values for the per-frame work: nothing is allocated in `update`.
@@ -802,19 +799,19 @@ export const createNameplates = (
       nameTexture.dispose();
       nameTexture.image = canvas;
       nameTexture.needsUpdate = true;
-      glyphMesh.removeFromParent();
-      glyphMesh.geometry.dispose();
-      glyphMesh = makeGlyphMesh(
-        nameBatchGeometry(
-          rows,
-          canvas.width,
-          canvas.height,
-          scale,
-          font.metrics.baseline - font.metrics.height - SHADOW,
-          bySlot
-        )
+      const previous = glyphMesh.geometry;
+      glyphMesh.geometry = nameBatchGeometry(
+        rows,
+        canvas.width,
+        canvas.height,
+        scale,
+        font.metrics.baseline - font.metrics.height - SHADOW,
+        bySlot
       );
-      overlayScene.add(glyphMesh);
+      previous.dispose();
+      if (glyphMesh.parent !== overlayScene) {
+        overlayScene.add(glyphMesh);
+      }
       namesDirty = false;
       nameScale = scale;
       overlayDirty = true;

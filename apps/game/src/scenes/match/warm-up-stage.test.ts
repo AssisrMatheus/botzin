@@ -111,6 +111,8 @@ describe('the row', () => {
     expect(events.every((entry) => entry.confirmed)).toBe(true);
     expect(snapshot.tick).toBeLessThan(0);
     expect(snapshot.camera.follow).toBeNull();
+    // T-504: negative entity ids never collide with real match entities (1..N) placed before the stage.
+    expect(snapshot.entities.every((entity) => entity.id < 0)).toBe(true);
   });
 
   test('every blown-up bot is a bot of the row', () => {

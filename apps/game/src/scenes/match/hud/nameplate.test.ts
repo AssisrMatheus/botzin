@@ -483,4 +483,53 @@ describe('the plates at the canvas HUD zoom (T-420)', () => {
 
     expect(new Set(big.grid)).toEqual(new Set([box]));
   });
+
+  test('T-504: roster changes reuse the same bar mesh and dispose the replaced geometry instead of leaking render objects', async () => {
+    const { createNameplates } = await import('./nameplate.ts');
+    const { BufferGeometry, Mesh, Object3D, PerspectiveCamera, Scene } =
+      await import('three/webgpu');
+    const font = await syntheticFont();
+    const plates = createNameplates(font, () => false);
+    const scene = new Scene();
+    const anchor = new Object3D();
+    const camera = new PerspectiveCamera();
+
+    scene.add(anchor);
+    const added = spyOn(Scene.prototype, 'add');
+    const disposed = spyOn(BufferGeometry.prototype, 'dispose');
+
+    try {
+      plates.set('bot-1', {
+        anchor,
+        health: 1,
+        opacity: 1,
+        team: 1,
+        text: 'A'
+      });
+      plates.update(camera, 1280, 720);
+      plates.remove('bot-1');
+      plates.update(camera, 1280, 720);
+      plates.set('bot-2', {
+        anchor,
+        health: 1,
+        opacity: 1,
+        team: 1,
+        text: 'A'
+      });
+      plates.update(camera, 1280, 720);
+
+      const addedMeshes = added.mock.calls
+        .flat()
+        .filter(
+          (child): child is InstanceType<typeof Mesh> => child instanceof Mesh
+        );
+
+      expect(addedMeshes).toHaveLength(1);
+      expect(disposed.mock.calls.length).toBeGreaterThanOrEqual(3);
+    } finally {
+      added.mockRestore();
+      disposed.mockRestore();
+      plates.dispose();
+    }
+  });
 });
