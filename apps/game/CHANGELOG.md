@@ -1,5 +1,12 @@
 # @botzin/game
 
+## 2026.11.28-1.0.7
+
+### Patch Changes
+
+- Publish main commit `fb716913e4d230433b53a281f400687770e8055a`.
+- fb71691: Laptop touchpads work in a match. A two-finger swipe turns the camera directly, and a pinch zooms the camera instead of the page. A mouse wheel still changes weapons.
+
 ## 2026.11.27-23.31.19
 
 ### Patch Changes
