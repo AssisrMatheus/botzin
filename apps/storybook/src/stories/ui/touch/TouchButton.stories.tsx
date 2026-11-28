@@ -14,7 +14,7 @@ const STAGE = {
 const meta = preview.meta({
   args: { kind: 'fire' as const, shown: true },
   argTypes: {
-    kind: { control: 'inline-radio', options: ['fire', 'menu'] },
+    kind: { control: 'inline-radio', options: ['cancel', 'fire', 'menu'] },
     shown: { control: 'boolean' }
   },
   component: TouchButton,
@@ -29,6 +29,9 @@ const meta = preview.meta({
 
 /** FIRE at rest: the bullseye ring at idle opacity, shown on this client's own active turn. */
 export const Fire = meta.story({});
+
+/** CANCEL: the ring with a cross, shown on the left while FIRE is held; a press drops the charge. */
+export const Cancel = meta.story({ args: { kind: 'cancel' } });
 
 /** MENU: the three-bar square, always shown in a match. */
 export const Menu = meta.story({ args: { kind: 'menu' } });

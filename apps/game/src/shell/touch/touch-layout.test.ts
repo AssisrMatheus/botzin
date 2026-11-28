@@ -48,6 +48,9 @@ describe('touchLayout: design section 6 values', () => {
     expect(rect(closed, ZONE.fire)).toEqual([756, 828, 148, 220]);
     expect(rect(closed, ZONE.move)).toEqual([0, 338, 52, 281]);
     expect(rect(open, ZONE.move)).toEqual([0, 338, 157, 281]);
+    // CANCEL mirrors FIRE on the left; the open list pushes it down inside Z-MOVE's rows.
+    expect(rect(closed, ZONE.cancel)).toEqual([16, 88, 148, 220]);
+    expect(rect(open, ZONE.cancel)).toEqual([16, 88, 165, 237]);
   });
 
   test('667x375 (s 0.625, L 83.5)', () => {
@@ -96,6 +99,7 @@ describe('touchLayout: design section 6 values', () => {
 const ELEMENTS: readonly (readonly [string, ZoneId])[] = [
   ['MENU', ZONE.menu],
   ['FIRE hit', ZONE.fireHit],
+  ['CANCEL hit', ZONE.cancelHit],
   ['Z-MOVE', ZONE.move],
   ['radar', ZONE.radar],
   ['wind', ZONE.wind],
@@ -161,6 +165,8 @@ describe('touchLayout: nothing overlaps (owner rule)', () => {
         for (const [nameA, a] of ELEMENTS) {
           for (const [nameB, b] of ELEMENTS) {
             if (a >= b || (HUD_ONLY.has(a) && HUD_ONLY.has(b))) continue;
+            // CANCEL sits inside Z-MOVE's rows on purpose: it shows only while FIRE is held, when no stick can start.
+            if (a === ZONE.move && b === ZONE.cancelHit) continue;
             if (overlap(layout, a, b)) clashes.push(`${nameA} / ${nameB}`);
           }
         }
@@ -176,6 +182,13 @@ describe('touchLayout: nothing overlaps (owner rule)', () => {
         const moveHeight =
           (layout[ZONE.move * 4 + 3] ?? 0) - (layout[ZONE.move * 4 + 2] ?? 0);
         expect(moveHeight).toBeGreaterThanOrEqual(112);
+        // CANCEL's hit square stays inside Z-MOVE's rows (below the list, above the chat log).
+        expect(layout[ZONE.cancelHit * 4 + 2] ?? 0).toBeGreaterThanOrEqual(
+          layout[ZONE.move * 4 + 2] ?? 0
+        );
+        expect(layout[ZONE.cancelHit * 4 + 3] ?? 0).toBeLessThanOrEqual(
+          layout[ZONE.move * 4 + 3] ?? 0
+        );
         // Z-MOVE ends before MENU and FIRE start.
         expect(layout[ZONE.move * 4 + 1] ?? 0).toBeLessThan(
           Math.min(layout[ZONE.menu * 4] ?? 0, layout[ZONE.fireHit * 4] ?? 0)

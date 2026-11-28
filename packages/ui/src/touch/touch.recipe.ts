@@ -39,6 +39,7 @@ export const touchButtonRecipe = cva({
   variants: {
     ...baseVariants,
     kind: {
+      cancel: 'size-(--game-touch-cancel-size)',
       fire: 'size-(--game-touch-fire-size)',
       menu: 'size-(--game-touch-menu-size)'
     }

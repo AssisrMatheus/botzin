@@ -28,6 +28,11 @@ export type TouchControls = {
   readonly nextBot: () => void;
   /** Releases the stick, the trigger, free look and the camera latches. */
   readonly reset: () => void;
+  /**
+   * Holds or lets go of the first-person scope (`setFirstPerson`, the held `E`); letting go restores the camera the
+   * scope replaced (a pinch's rung).
+   */
+  readonly scope: (on: boolean) => void;
   /** Opens or closes the player list (touch-only starts it closed). */
   readonly setPlayerList: (open: boolean) => void;
   /** `togglePlayerList` (`F2`). */

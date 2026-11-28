@@ -2,7 +2,7 @@
 // The in-match touch layer of a touch-only device (design sections 3, 6 and 8): one absolutely placed root over the
 // stage, under the HUD, that takes every finger. The recogniser (`pointers.ts`) turns the fingers into the controls'
 // touch entries, reached through the port (`touch-port.ts`); this container owns the DOM side: the listeners (one set,
-// made once), the floating stick, FIRE and MENU from `@botzin/ui/touch`, the rotate hint on a phone held upright, and
+// made once), the floating stick (the `touch.stick` lever), FIRE, CANCEL and MENU from `@botzin/ui/touch`, the rotate hint on a phone held upright, and
 // the HUD taps (player list, trajectory, chat, tray). Signals change only when the turn starts
 // or ends, the stage changes size, the list opens or closes, or a finger lands on the stick; a move writes no signal
 // and no DOM but the knob's transform, once per frame. `Game.tsx` loads this module only on a touch-only device.
@@ -44,6 +44,12 @@ import { tuningOf } from './touch-tuning.ts';
 
 /** The slot pitch and width of the tray, in frame units (`inventory.recipe.ts`). */
 const SLOT_WIDTH = 34;
+
+/**
+ * The longest a cancel walks the bot back waiting for the charge to empty, in ms. Past it the trigger is let go anyway,
+ * so a bot that cannot move (against a wall) fires rather than holding the trigger for ever.
+ */
+const CANCEL_TIMEOUT_MS = 600;
 
 /**
  * A rectangle of the layout as an inline style.
@@ -98,6 +104,53 @@ export function TouchLayerContainer(props: {
   const [stage, setStage] = createSignal<readonly [number, number]>([0, 0]);
   const [version, setVersion] = createSignal(0);
   const [stickShown, setStickShown] = createSignal(false);
+  // FIRE is held: CANCEL shows on the left.
+  const [firing, setFiring] = createSignal(false);
+  // spec: docs/specs/ui/touch.md#cancel
+  // A cancel in progress: [0] 1 while it walks the bot, [1] 1 once a charge was seen, [2] its deadline in ms.
+  const cancelState = new Float64Array(3);
+  let stopCancel: (() => void) | undefined;
+
+  /**
+   * Ends a cancel: the bot stops and, when asked, the trigger is let go (the charge is empty by then, so it fires
+   * nothing; past the deadline it may fire).
+   * @param release let go of the trigger
+   */
+  const endCancel = (release: boolean) => {
+    if (cancelState[0] !== 1) return;
+    cancelState[0] = 0;
+    stopCancel?.();
+    stopCancel = undefined;
+    const controls = port.current();
+    controls?.axes(0, 0);
+    if (release) controls?.fire(false);
+  };
+
+  /** One tick of a cancel: a charge seen and then emptied, or the deadline, lets go of the trigger. */
+  const cancelTick = () => {
+    const { power } = bus.live;
+    if (power > 0) cancelState[1] = 1;
+    if (
+      (power === 0 && cancelState[1] === 1) ||
+      performance.now() >= (cancelState[2] ?? 0)
+    )
+      endCancel(true);
+  };
+
+  /**
+   * CANCEL: the sim's only cancel is moving (`image.rs` Power to Moving empties the charge), so the bot walks back with
+   * the trigger still held until the charge reads empty, then the trigger is let go; letting it go first would fire.
+   */
+  const cancel = () => {
+    const controls = port.current();
+    if (controls === null || cancelState[0] === 1) return;
+    controls.scope(false);
+    cancelState[0] = 1;
+    cancelState[1] = bus.live.power > 0 ? 1 : 0;
+    cancelState[2] = performance.now() + CANCEL_TIMEOUT_MS;
+    controls.axes(0, -1);
+    stopCancel = bus.subscribeLive(cancelTick);
+  };
   const layout = new Float32Array(LAYOUT_FLOATS);
   // The stage's page offset, read on a resize only: a move never measures the DOM.
   const origin = new Float32Array(2);
@@ -162,10 +215,22 @@ export function TouchLayerContainer(props: {
   const sink: TouchSink = {
     /** Forwards the stick output. */
     axes: (x, y) => port.current()?.axes(x, y),
-    /** Forwards the trigger. */
-    fire: (down) => port.current()?.fire(down),
-    /** Marks FIRE pressed. */
+    /** Drops the charge (CANCEL while FIRE is held). */
+    cancel,
+    /** Forwards the trigger; holding it aims down the sight, as the held `E`. */
+    fire: (down) => {
+      const controls = port.current();
+      if (down) {
+        controls?.scope(true);
+        controls?.fire(true);
+      } else {
+        controls?.fire(false);
+        controls?.scope(false);
+      }
+    },
+    /** Marks FIRE pressed and shows CANCEL while it is. */
     firePressed: (on) => {
+      setFiring(on);
       fireButton?.toggleAttribute('data-pressed', on);
       if (on && typeof navigator.vibrate === 'function') navigator.vibrate(10);
     },
@@ -271,9 +336,13 @@ export function TouchLayerContainer(props: {
       relayout();
     }
   );
-  createEffect(ownTurn, (mine) => {
-    recognizer.setFlags(mine, mine);
-  });
+  createEffect(
+    () => [ownTurn(), version()] as const,
+    ([mine]) => {
+      recognizer.setFlags(mine, mine, mine && tuning.stick);
+      if (!mine) endCancel(true);
+    }
+  );
   createEffect(rotate, (upright) => {
     if (upright) recognizer.reset();
   });
@@ -477,6 +546,7 @@ export function TouchLayerContainer(props: {
       element.removeEventListener('pointercancel', onUp);
       element.removeEventListener('lostpointercapture', onUp);
       recognizer.reset();
+      endCancel(false);
       // The layer went away mid-match (a mouse was paired): the controls drop the camera latches a pinch set (blimp,
       // first person) along with the stick and the trigger, as the gamepad switch above does.
       port.current()?.reset();
@@ -515,6 +585,11 @@ export function TouchLayerContainer(props: {
             kind="fire"
             shown={ownTurn()}
             style={place(ZONE.fire)}
+          />
+          <TouchButton
+            kind="cancel"
+            shown={firing()}
+            style={place(ZONE.cancel)}
           />
           <TouchButton
             kind="menu"

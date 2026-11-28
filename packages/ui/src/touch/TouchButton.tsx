@@ -1,6 +1,6 @@
 // spec: docs/specs/ui/touch.md#art-and-motion
-// FIRE and MENU, the only two buttons of the touch layer (design section 3: a release ends the turn, so FIRE must be
-// deliberate; Escape has no on-screen element). Kenney's lineLight bullseye ring and three-bar square at idle opacity;
+// FIRE, CANCEL and MENU, the touch layer's buttons (design section 3: a release ends the turn, so FIRE must be
+// deliberate; CANCEL shows only while FIRE is held; Escape has no on-screen element). Kenney's lineLight bullseye ring and three-bar square at idle opacity;
 // the container marks the button `data-pressed` while a finger holds it (active opacity and the press scale, in CSS).
 // `shown` fades the wrapper in (`--game-touch-duration-fade-in`) and out (`--game-touch-duration-fade-out`); a hidden
 // button is out of the accessibility tree and takes no pointer at once, while its fade finishes.
@@ -17,6 +17,13 @@ import { TOUCH_MOTION } from './touch.motion.ts';
 import { touchButtonParts, touchButtonRecipe } from './touch.recipe.ts';
 import { TouchIcon } from './TouchIcon.tsx';
 
+/** Each kind's accessible name. */
+const LABELS = {
+  cancel: 'touch_cancel_label',
+  fire: 'touch_fire_label',
+  menu: 'touch_menu_label'
+} as const;
+
 /** Props of `TouchButton`. */
 export type TouchButtonProps = Omit<
   ElementProps<'div'>,
@@ -26,8 +33,8 @@ export type TouchButtonProps = Omit<
     /** Receives the native button, which the container marks `data-pressed`. */
     readonly buttonRef?: (element: HTMLButtonElement) => void;
     /** Which button: its art, size and name. */
-    readonly kind: 'fire' | 'menu';
-    /** The accessible name; `touch_fire_label` or `touch_menu_label` when left out. */
+    readonly kind: 'cancel' | 'fire' | 'menu';
+    /** The accessible name; `touch_cancel_label`, `touch_fire_label` or `touch_menu_label` when left out. */
     readonly label?: string;
     /** The click (MENU acts on it; FIRE is held through the layer's pointers). */
     readonly onClick?: JSX.EventHandler<HTMLButtonElement, MouseEvent>;
@@ -90,12 +97,7 @@ export function TouchButton(props: TouchButtonProps) {
       }}
     >
       <button
-        aria-label={resolveText(
-          messages,
-          props.kind === 'fire' ? 'touch_fire_label' : 'touch_menu_label',
-          {},
-          props.label
-        )}
+        aria-label={resolveText(messages, LABELS[props.kind], {}, props.label)}
         class={touchButtonParts.button}
         onClick={(event) => props.onClick?.(event)}
         ref={(element: HTMLButtonElement) => {
@@ -103,10 +105,7 @@ export function TouchButton(props: TouchButtonProps) {
         }}
         type="button"
       >
-        <TouchIcon
-          class={touchButtonParts.icon}
-          name={props.kind === 'fire' ? 'fire' : 'menu'}
-        />
+        <TouchIcon class={touchButtonParts.icon} name={props.kind} />
       </button>
     </div>
   );

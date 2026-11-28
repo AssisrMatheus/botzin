@@ -438,6 +438,25 @@ describe('touch seam (design section 9, check 1)', () => {
     expect(back).toEqual([9, 18, 45, 90, 'third', 'blimp', 'blimp', 'blimp']);
   });
 
+  // spec: docs/specs/ui/touch.md#gestures
+  test('the scope (FIRE held) is the held e: first person while held, the pinched camera back on release', () => {
+    const controls = createControls();
+    controls.touch.scope(true);
+    expect(controls.view().firstPerson).toBe(true);
+    controls.touch.scope(false);
+    expect(controls.view().firstPerson).toBe(false);
+    controls.touch.zoom(-1);
+    expect(controls.view().blimp).toBe(true);
+    controls.touch.scope(true);
+    expect(controls.view().blimp).toBe(false);
+    expect(controls.view().firstPerson).toBe(true);
+    // A second press while held changes nothing it would restore.
+    controls.touch.scope(true);
+    controls.touch.scope(false);
+    expect(controls.view().blimp).toBe(true);
+    expect(controls.view().firstPerson).toBe(false);
+  });
+
   test('jump is one tapped press; equip, cycle and nextBot send their slots once', () => {
     const controls = createControls({ trayCount: 3 });
     controls.touch.jump();

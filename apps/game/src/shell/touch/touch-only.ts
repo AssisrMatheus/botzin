@@ -15,6 +15,8 @@ import {
   useContext
 } from 'solid-js';
 
+import { browserOrientationLock, keepFullscreen } from './fullscreen.ts';
+
 /** The media queries of the rule, in the order `isTouchOnly` reads them. */
 export const TOUCH_QUERIES = {
   /** The primary pointer is coarse and cannot hover. */
@@ -32,6 +34,11 @@ export const TOUCH_ONLY_ATTRIBUTE = 'data-touch-only';
 export type TouchEnvironment = {
   /** Where the iOS page-pinch events are refused (`document`). */
   readonly events: EventTarget;
+  /**
+   * Starts keeping the page full screen while touch-only (`fullscreen.ts` `keepFullscreen`); returns the function that
+   * stops it. A test leaves it out.
+   */
+  readonly keepFullscreen?: () => () => void;
   /** `window.matchMedia`. */
   readonly matchMedia: (query: string) => MediaQueryList;
   /** `navigator.maxTouchPoints`. */
@@ -86,6 +93,12 @@ export const browserEnvironment = (): TouchEnvironment | undefined =>
     ? undefined
     : {
         events: document,
+        /**
+         * Keeps this page full screen while touch-only.
+         * @returns the function that stops it
+         */
+        keepFullscreen: () =>
+          keepFullscreen(document, browserOrientationLock()),
         matchMedia:
           typeof window.matchMedia === 'function'
             ? (query) => window.matchMedia(query)
@@ -135,6 +148,7 @@ export const createTouchOnly = (
   let holding = false;
   let disposed = false;
   const lists: MediaQueryList[] = [];
+  let stopFullscreen: (() => void) | undefined;
 
   /** Reads the rule (or the override) again and moves the attribute and the gesture guard with it. */
   const update = () => {
@@ -147,9 +161,13 @@ export const createTouchOnly = (
       if (next) {
         env.events.addEventListener('gesturestart', refuseGesture);
         env.events.addEventListener('gesturechange', refuseGesture);
+        // spec: docs/specs/ui/touch.md#fullscreen
+        stopFullscreen = env.keepFullscreen?.();
       } else {
         env.events.removeEventListener('gesturestart', refuseGesture);
         env.events.removeEventListener('gesturechange', refuseGesture);
+        stopFullscreen?.();
+        stopFullscreen = undefined;
       }
     }
     setTouchOnly(next);
@@ -180,6 +198,8 @@ export const createTouchOnly = (
       holdAttribute(env.root, -1);
       env.events.removeEventListener('gesturestart', refuseGesture);
       env.events.removeEventListener('gesturechange', refuseGesture);
+      stopFullscreen?.();
+      stopFullscreen = undefined;
     }
     disposed = true;
   };

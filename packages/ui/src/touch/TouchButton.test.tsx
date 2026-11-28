@@ -105,6 +105,6 @@ describe('TouchButton', () => {
       await checkServerRendering(
         new URL('TouchButton.cases.tsx', import.meta.url)
       )
-    ).toEqual(['fire', 'hidden', 'menu']);
+    ).toEqual(['cancel', 'fire', 'hidden', 'menu']);
   });
 });

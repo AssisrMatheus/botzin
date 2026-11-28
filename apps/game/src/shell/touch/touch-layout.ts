@@ -17,6 +17,10 @@ export const ZONE = {
   aim: 10,
   /** The bottom bars, full width: no gesture starts there unless a tap zone above claims it. */
   bottom: 13,
+  /** CANCEL's drawn square (72 px), on the left while FIRE is held. */
+  cancel: 14,
+  /** CANCEL's hit square (88 px), centred on the drawn one. */
+  cancelHit: 15,
   /** The chat log: a tap opens chat to all, a long press to the team. */
   chat: 7,
   /** FIRE's drawn square (72 px). */
@@ -31,7 +35,7 @@ export const ZONE = {
   leaderboard: 11,
   /** MENU (44 px), left of the radar. */
   menu: 4,
-  /** The floating stick's zone: the left 40% of the free canvas, above the chat log, below the list. */
+  /** The floating stick's zone (the `touch.stick` lever; off by default): the left 40% of the free canvas, above the chat log, below the list. */
   move: 0,
   /** The canvas radar. */
   radar: 5,
@@ -47,7 +51,7 @@ export const ZONE = {
 export type ZoneId = (typeof ZONE)[keyof typeof ZONE];
 
 /** How many zones the layout holds. */
-export const ZONE_COUNT = 14;
+export const ZONE_COUNT = 16;
 
 /** The floats one layout takes. */
 export const LAYOUT_FLOATS = ZONE_COUNT * 4;
@@ -271,13 +275,35 @@ export const touchLayout = (
   put(out, ZONE.free, 0, stageWidth, freeTop, freeBottom);
   const moveTop =
     Math.max(freeTop, playerListOpen ? leaderboardBottom : 0) + sizes.gap;
+  const moveBottom = row(chat[1]) - sizes.gap;
+  put(out, ZONE.move, 0, stageWidth * sizes.stickShare, moveTop, moveBottom);
+
+  // CANCEL mirrors FIRE on the left (the same size and inset), at FIRE's height, kept inside Z-MOVE's rows so it never
+  // meets the open list or the chat log.
+  const cancelHitSize = fireHit;
+  const cancelX = sizes.rightInset + fireSize / 2;
+  const cancelY =
+    moveBottom - moveTop >= cancelHitSize
+      ? Math.min(
+          moveBottom - cancelHitSize / 2,
+          Math.max(moveTop + cancelHitSize / 2, fireY)
+        )
+      : (moveTop + moveBottom) / 2;
   put(
     out,
-    ZONE.move,
-    0,
-    stageWidth * sizes.stickShare,
-    moveTop,
-    row(chat[1]) - sizes.gap
+    ZONE.cancel,
+    cancelX - fireSize / 2,
+    cancelX + fireSize / 2,
+    cancelY - fireSize / 2,
+    cancelY + fireSize / 2
+  );
+  put(
+    out,
+    ZONE.cancelHit,
+    cancelX - cancelHitSize / 2,
+    cancelX + cancelHitSize / 2,
+    cancelY - cancelHitSize / 2,
+    cancelY + cancelHitSize / 2
   );
   return out;
 };

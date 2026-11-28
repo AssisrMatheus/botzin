@@ -1,8 +1,8 @@
 // spec: docs/specs/ui/touch.md#gestures
 // The touch gesture recogniser: a pure state machine over typed arrays. The layer feeds it each pointer's id, stage
 // position and time; it decides what the pointer is by the zone it landed in (`touch-layout.ts`) and drives a sink: the
-// floating stick (left of the free canvas, only on this client's own active turn), one-finger look everywhere else on the
-// free canvas, FIRE held and released, a double tap to jump, a pinch along the zoom ladder, a two-finger pan for free
+// floating stick (left of the free canvas, on this client's own active turn, only with the `touch.stick` lever), one-finger
+// look everywhere else on the free canvas, FIRE held and released, CANCEL while FIRE is held, a double tap to jump, a pinch along the zoom ladder, a two-finger pan for free
 // look, and taps, swipes and long presses on the HUD's own boxes. Four fixed pointer slots, no `Map`, no object per
 // event: a move does arithmetic and calls the sink, nothing else (owner rule: no allocation and no signal write per
 // `pointermove`).
@@ -81,6 +81,8 @@ export const DEFAULT_RECOGNIZER: Readonly<RecognizerConfig> = {
 export type TouchSink = {
   /** The stick's output on the 1/16 lattice: x right, y forward. */
   readonly axes: (x: number, y: number) => void;
+  /** CANCEL was pressed while FIRE was held: FIRE's finger is let go without a release; the layer drops the charge. */
+  readonly cancel: () => void;
   /** Holds or releases the trigger. */
   readonly fire: (down: boolean) => void;
   /** FIRE's pressed look. */
@@ -150,8 +152,8 @@ export const createRecognizer = (
   const pair = new Float64Array(8);
   pair[1] = -1;
   pair[2] = -1;
-  // [0] FIRE shown, [1] stick enabled (own active turn).
-  const flags = new Uint8Array(2);
+  // [0] FIRE shown, [1] own active turn (the double tap jumps), [2] stick enabled.
+  const flags = new Uint8Array(3);
   // The stick: [2], [3] the anchor its output is measured from (the thumb's first point).
   const stick = new Float32Array(4);
 
@@ -167,7 +169,17 @@ export const createRecognizer = (
   };
 
   /**
-   * The zone a press lands in, by priority: MENU, FIRE (when shown), the canvas controls, the HUD's tap boxes, the
+   * The slot whose finger holds FIRE.
+   * @returns the slot, or -1
+   */
+  const fireSlot = () => {
+    for (let slot = 0; slot < SLOTS; slot += 1)
+      if (ids[slot] !== -1 && roles[slot] === ROLE.fire) return slot;
+    return -1;
+  };
+
+  /**
+   * The zone a press lands in, by priority: MENU, CANCEL (while FIRE is held), FIRE (when shown), the canvas controls, the HUD's tap boxes, the
    * bars, the stick's zone (when enabled), then the free canvas.
    * @param x the stage x
    * @param y the stage y
@@ -175,6 +187,8 @@ export const createRecognizer = (
    */
   const zoneAt = (x: number, y: number): ZoneId => {
     if (inZone(layout, ZONE.menu, x, y)) return ZONE.menu;
+    if (fireSlot() !== -1 && inZone(layout, ZONE.cancelHit, x, y))
+      return ZONE.cancelHit;
     if (flags[0] === 1 && inZone(layout, ZONE.fireHit, x, y))
       return ZONE.fireHit;
     if (inZone(layout, ZONE.radar, x, y)) return ZONE.radar;
@@ -186,7 +200,7 @@ export const createRecognizer = (
     if (inZone(layout, ZONE.aim, x, y)) return ZONE.aim;
     if (inZone(layout, ZONE.top, x, y)) return ZONE.top;
     if (inZone(layout, ZONE.bottom, x, y)) return ZONE.bottom;
-    if (flags[1] === 1 && inZone(layout, ZONE.move, x, y)) return ZONE.move;
+    if (flags[2] === 1 && inZone(layout, ZONE.move, x, y)) return ZONE.move;
     return ZONE.free;
   };
 
@@ -351,6 +365,12 @@ export const createRecognizer = (
       } else if (role === ROLE.fire) {
         sink.firePressed(true);
         sink.fire(true);
+      } else if (zone === ZONE.cancelHit) {
+        // FIRE's finger stops acting without a release (a release would fire); the layer drops the charge.
+        const fire = fireSlot();
+        if (fire !== -1) roles[fire] = ROLE.ignore;
+        sink.firePressed(false);
+        sink.cancel();
       } else if (role === ROLE.look) {
         const other = otherLook(slot);
         if (other !== -1 && pair[1] === -1) {
@@ -478,14 +498,21 @@ export const createRecognizer = (
       lastTap[0] = Number.NEGATIVE_INFINITY;
     },
     /**
-     * The layer's state changed: whether FIRE shows and whether the stick is enabled (this client's own active turn).
-     * A stick held when the turn ends is released.
+     * The layer's state changed: whether FIRE shows, whether this is the client's own active turn (the double tap
+     * jumps) and whether the stick may appear (the `touch.stick` lever on the own turn). A stick held when it goes is
+     * released.
      * @param fireShown FIRE shows
-     * @param stickEnabled the stick may appear
+     * @param ownTurn the double tap jumps
+     * @param stickEnabled the stick may appear (default: on the own turn)
      */
-    setFlags: (fireShown: boolean, stickEnabled: boolean) => {
+    setFlags: (
+      fireShown: boolean,
+      ownTurn: boolean,
+      stickEnabled = ownTurn
+    ) => {
       flags[0] = fireShown ? 1 : 0;
-      flags[1] = stickEnabled ? 1 : 0;
+      flags[1] = ownTurn ? 1 : 0;
+      flags[2] = stickEnabled ? 1 : 0;
       for (let slot = 0; slot < SLOTS; slot += 1) {
         if (ids[slot] === -1) continue;
         if (

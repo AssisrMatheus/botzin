@@ -121,6 +121,7 @@ export type UiMessageInputs = {
   readonly port_lobby_veto_empty: Record<string, never>;
   readonly port_lobby_veto_remaining: { readonly remaining: string };
   readonly touch_aria_layer: Record<string, never>;
+  readonly touch_cancel_label: Record<string, never>;
   readonly touch_fire_label: Record<string, never>;
   readonly touch_menu_label: Record<string, never>;
   readonly touch_rotate_body: Record<string, never>;
@@ -243,6 +244,7 @@ export const UI_MESSAGE_PLACEHOLDERS: {
   port_lobby_veto_empty: [],
   port_lobby_veto_remaining: ['remaining'],
   touch_aria_layer: [],
+  touch_cancel_label: [],
   touch_fire_label: [],
   touch_menu_label: [],
   touch_rotate_body: [],

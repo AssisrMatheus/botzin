@@ -190,6 +190,10 @@ export const createControls = ({
   let fireHolders = 0;
   // Whether free look is held by a device's latch (touch: two fingers; pad: LT), so its reset releases only that.
   const freeLatch = new Uint8Array(2);
+  // The touch scope (FIRE held aims down the sight, as the held `E`): [0] held, [1] and [2] the first-person and blimp
+  // latches it replaced, restored when it lets go.
+  // spec: docs/specs/ui/touch.md#gestures
+  const scopeLatch = new Uint8Array(3);
 
   /** Plays gesture `n` (1 to 10): `commandToServer('playGr', n)` (`game.cs:1175`); other numbers are ignored. */
   const gesture = (n: number) => {
@@ -532,8 +536,28 @@ export const createControls = ({
     reset: () => {
       releaseDevice(axes, latch);
       holdTrigger(holder, false);
+      scopeLatch[0] = 0;
       blimp = false;
       firstPerson = false;
+    },
+    /**
+     * Holds or lets go of the first-person scope, as the held `E` (`setFirstPerson`, `default.bind.cs:253-264`); letting
+     * go restores the first-person and blimp latches it replaced.
+     * @param on held
+     */
+    scope: (on: boolean) => {
+      if (on === (scopeLatch[0] === 1) || (on && !scopeActive())) return;
+      if (on) {
+        scopeLatch[0] = 1;
+        scopeLatch[1] = firstPerson ? 1 : 0;
+        scopeLatch[2] = blimp ? 1 : 0;
+        firstPerson = true;
+        blimp = false;
+      } else {
+        scopeLatch[0] = 0;
+        firstPerson = scopeLatch[1] === 1;
+        blimp = scopeLatch[2] === 1;
+      }
     },
     /**
      * Sets the player list open or closed: a touch-only device starts it closed (design section 10, OPEN 2).

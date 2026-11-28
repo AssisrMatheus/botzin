@@ -3,6 +3,8 @@
 import { TouchButton } from './TouchButton.tsx';
 
 export default {
+  /** CANCEL, shown while FIRE is held. */
+  cancel: () => <TouchButton kind="cancel" />,
   /** FIRE, shown. */
   fire: () => <TouchButton kind="fire" />,
   /** FIRE out of turn: hidden. */

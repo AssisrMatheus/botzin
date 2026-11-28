@@ -19,6 +19,8 @@ export type TouchTuning = {
   onChange: (() => void) | undefined;
   /** The recogniser's thresholds, read on every event. */
   readonly recognizer: RecognizerConfig;
+  /** `touch.stick`: whether the floating move stick appears on the own turn (off: the left side looks too). */
+  stick: boolean;
 };
 
 /**
@@ -31,7 +33,8 @@ export const createTouchTuning = (): TouchTuning => ({
   force: 'device',
   idleOpacity: 0.35,
   onChange: undefined,
-  recognizer: { ...DEFAULT_RECOGNIZER }
+  recognizer: { ...DEFAULT_RECOGNIZER },
+  stick: false
 });
 
 /** One mount's tuning, made by whichever of the touch layer and the touch levers loads first. */

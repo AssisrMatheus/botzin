@@ -47,6 +47,6 @@ describe('TouchIcon', () => {
       await checkServerRendering(
         new URL('TouchIcon.cases.tsx', import.meta.url)
       )
-    ).toEqual(['fire', 'menu', 'rotate', 'stickBase', 'stickKnob']);
+    ).toEqual(['cancel', 'fire', 'menu', 'rotate', 'stickBase', 'stickKnob']);
   });
 });

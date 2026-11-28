@@ -46,6 +46,7 @@ const recordingControls = () => {
     look: entry('look'),
     nextBot: entry('nextBot'),
     reset: entry('reset'),
+    scope: entry('scope'),
     setPlayerList: entry('setPlayerList'),
     togglePlayerList: entry('togglePlayerList'),
     toggleTrajectory: entry('toggleTrajectory'),
@@ -82,9 +83,15 @@ const touch = (
 /**
  * Mounts the layer on an 844x390 stage, with the controls attached.
  * @param escape what MENU calls, or null for a match page without the menu (no `ClassicMatchContext`)
+ * @param stick the `touch.stick` lever: the floating move stick on the own turn (off by default)
  * @returns the bus, the layer and the recorded calls
  */
-const mount = (escape: (() => void) | null = () => undefined) => {
+const mount = (
+  escape: (() => void) | null = () => undefined,
+  stick = false
+) => {
+  const tuning = createTouchTuning();
+  tuning.stick = stick;
   const modeListeners: ((next: InputMode, previous: InputMode) => void)[] = [];
   const inputMode = {
     /**
@@ -120,7 +127,7 @@ const mount = (escape: (() => void) | null = () => undefined) => {
       bus={bus}
       inputMode={inputMode}
       port={port}
-      tuning={{ current: createTouchTuning() }}
+      tuning={{ current: tuning }}
     />
   );
   const view = renderHud(() => (
@@ -218,7 +225,7 @@ describe('TouchLayerContainer', () => {
   });
 
   test('the turn ending releases a held FIRE and stick (mutation X3)', () => {
-    const { bus, calls, layer } = mount();
+    const { bus, calls, layer } = mount(undefined, true);
     touch(layer, 'pointerdown', 1, 150, 160);
     touch(layer, 'pointermove', 1, 230, 160);
     touch(layer, 'pointerdown', 2, 792, 184);
@@ -233,7 +240,7 @@ describe('TouchLayerContainer', () => {
 
   // spec: docs/specs/ui/touch.md#the-touch-layer
   test('unmounting mid-match releases the stick and FIRE and resets the controls (mutation X2, latches)', () => {
-    const { calls, layer, view } = mount();
+    const { calls, layer, view } = mount(undefined, true);
     touch(layer, 'pointerdown', 1, 150, 160);
     touch(layer, 'pointermove', 1, 230, 160);
     touch(layer, 'pointerdown', 2, 792, 184);
@@ -246,7 +253,7 @@ describe('TouchLayerContainer', () => {
   });
 
   test('touch pointers reach the controls: a stick, a held FIRE and a tap on the score bar', () => {
-    const { calls, layer } = mount();
+    const { calls, layer } = mount(undefined, true);
     calls.length = 0;
     touch(layer, 'pointerdown', 1, 150, 160);
     touch(layer, 'pointermove', 1, 230, 160);
@@ -262,9 +269,63 @@ describe('TouchLayerContainer', () => {
     settleTweens();
   });
 
+  // spec: docs/specs/ui/touch.md#gestures
+  test('without the stick lever the left side looks; holding FIRE aims down the sight and shows CANCEL', () => {
+    const { calls, layer } = mount();
+    calls.length = 0;
+    touch(layer, 'pointerdown', 1, 150, 160);
+    touch(layer, 'pointermove', 1, 230, 160);
+    touch(layer, 'pointerup', 1, 230, 160);
+    expect(calls.some((call) => call.startsWith('axes'))).toBe(false);
+    expect(calls.some((call) => call.startsWith('look'))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Cancel shot' })).toBeNull();
+    calls.length = 0;
+    touch(layer, 'pointerdown', 2, 792, 184);
+    flush();
+    expect(calls).toEqual(['scope(true)', 'fire(true)']);
+    expect(screen.getByRole('button', { name: 'Cancel shot' })).toBeDefined();
+    touch(layer, 'pointerup', 2, 792, 184);
+    flush();
+    expect(calls).toEqual([
+      'scope(true)',
+      'fire(true)',
+      'fire(false)',
+      'scope(false)'
+    ]);
+    expect(screen.queryByRole('button', { name: 'Cancel shot' })).toBeNull();
+    settleTweens();
+  });
+
+  // spec: docs/specs/ui/touch.md#cancel
+  test('CANCEL walks the bot back with the trigger held until the charge empties, then lets it go; FIRE lifts silently', () => {
+    const { bus, calls, layer } = mount();
+    bus.dispatch({ match: matchAt({ power: 0.4 }), type: 'match/update' });
+    touch(layer, 'pointerdown', 2, 792, 184);
+    calls.length = 0;
+    // CANCEL mirrors FIRE on the left: 16..88 x 148..220 at 844x390.
+    touch(layer, 'pointerdown', 3, 52, 184);
+    touch(layer, 'pointerup', 3, 52, 184);
+    expect(calls).toEqual(['scope(false)', 'axes(0,-1)']);
+    // Still charging: the walk goes on, the trigger stays held.
+    bus.dispatch({ match: matchAt({ power: 0.45 }), type: 'match/update' });
+    expect(calls).toEqual(['scope(false)', 'axes(0,-1)']);
+    // The charge emptied (Power left for Moving): the bot stops, the trigger goes.
+    bus.dispatch({ match: matchAt({ power: 0 }), type: 'match/update' });
+    expect(calls).toEqual([
+      'scope(false)',
+      'axes(0,-1)',
+      'axes(0,0)',
+      'fire(false)'
+    ]);
+    calls.length = 0;
+    touch(layer, 'pointerup', 2, 792, 184);
+    expect(calls).toEqual([]);
+    settleTweens();
+  });
+
   // spec: docs/specs/ui/gamepad.md#input-mode
   test('the pad being used releases every finger the layer holds, at once', () => {
-    const { calls, layer, switchMode } = mount();
+    const { calls, layer, switchMode } = mount(undefined, true);
     touch(layer, 'pointerdown', 1, 150, 160);
     touch(layer, 'pointermove', 1, 230, 160);
     calls.length = 0;

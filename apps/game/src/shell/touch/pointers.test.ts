@@ -15,6 +15,8 @@ const recordingSink = () => {
     axes: (x, y) => {
       axes.push([x, y]);
     },
+    /** Drops the charge. */
+    cancel: () => calls.push('cancel'),
     /** Forwards the trigger. */
     fire: (down) => calls.push(`fire ${String(down)}`),
     /** Marks FIRE pressed. */
@@ -136,6 +138,20 @@ describe('look, jump, pinch', () => {
     expect(looks.at(-1)).toEqual([5, -2]);
   });
 
+  test('with the stick off (the default layer), the own turn looks in Z-MOVE and still jumps on a double tap', () => {
+    const { calls, looks, recognizer } = setup();
+    recognizer.setFlags(true, true, false);
+    recognizer.down(1, STICK.x, STICK.y, 0);
+    recognizer.move(1, STICK.x + 20, STICK.y);
+    recognizer.up(1, STICK.x + 20, STICK.y, 100);
+    expect(looks).toEqual([[10, 0]]);
+    expect(calls.some((call) => call.startsWith('stick show'))).toBe(false);
+    recognizer.down(2, STICK.x, STICK.y, 1000);
+    recognizer.up(2, STICK.x, STICK.y, 1050);
+    recognizer.down(3, STICK.x, STICK.y, 1200);
+    expect(calls).toContain('jump');
+  });
+
   test('out of turn the stick zone looks too (orbit camera)', () => {
     const { looks, recognizer } = setup();
     recognizer.setFlags(false, false);
@@ -196,6 +212,37 @@ describe('look, jump, pinch', () => {
 });
 
 describe('FIRE and the HUD boxes', () => {
+  test('CANCEL while FIRE is held lets FIRE go without a release; without FIRE held the spot is canvas', () => {
+    const { calls, layout, looks, recognizer } = setup();
+    const at = ZONE.cancel * 4;
+    const x = ((layout[at] ?? 0) + (layout[at + 1] ?? 0)) / 2;
+    const y = ((layout[at + 2] ?? 0) + (layout[at + 3] ?? 0)) / 2;
+    recognizer.setFlags(true, true, false);
+    recognizer.down(1, 792, 184, 0);
+    recognizer.down(2, x, y, 500);
+    expect(calls).toEqual([
+      'pressed true',
+      'fire true',
+      'pressed false',
+      'cancel'
+    ]);
+    recognizer.up(2, x, y, 600);
+    recognizer.up(1, 792, 184, 700);
+    // No `fire false`: lifting FIRE's finger after a cancel does not shoot.
+    expect(calls).toEqual([
+      'pressed true',
+      'fire true',
+      'pressed false',
+      'cancel'
+    ]);
+    calls.length = 0;
+    recognizer.down(3, x, y, 1000);
+    recognizer.move(3, x + 20, y);
+    recognizer.up(3, x + 20, y, 1100);
+    expect(calls).toEqual([]);
+    expect(looks).toEqual([[10, 0]]);
+  });
+
   test('FIRE holds on press and releases on lift anywhere; hidden FIRE is canvas', () => {
     const { calls, recognizer } = setup();
     recognizer.down(1, 792, 184, 0);

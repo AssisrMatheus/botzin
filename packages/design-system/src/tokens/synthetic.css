@@ -177,6 +177,7 @@
     --game-touch-stick-size: var(--game-size-finger-pad);
     --game-touch-knob-size: var(--game-size-finger-knob);
     --game-touch-fire-size: var(--game-size-finger-target);
+    --game-touch-cancel-size: var(--game-size-finger-target);
     --game-touch-menu-size: var(--game-size-finger-min);
     --game-touch-gap: var(--game-space-finger-gap);
     --game-touch-duration-press: var(--game-duration-press);

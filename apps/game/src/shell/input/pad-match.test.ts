@@ -26,6 +26,7 @@ const createFakePad = () => {
     look: record('look'),
     nextBot: record('nextBot'),
     reset: record('reset'),
+    scope: record('scope'),
     setPlayerList: record('setPlayerList'),
     toggleFirstPerson: record('toggleFirstPerson'),
     togglePlayerList: record('togglePlayerList'),
