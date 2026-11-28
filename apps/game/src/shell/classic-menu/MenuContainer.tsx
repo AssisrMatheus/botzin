@@ -86,7 +86,8 @@ import { optionLeverGroups, setOptionLever } from './option-levers.ts';
 import {
   CreateRoomSandboxToggle,
   renderRoomVisual,
-  RoomModeFlag
+  RoomModeFlag,
+  RoomShareButton
 } from './RoomVisuals.tsx';
 import {
   confirmedResult,
@@ -1199,17 +1200,12 @@ export function MenuContainer(props: {
                 <RoomModeFlag mode={session.room()?.mode} />
                 <Show when={!state().overlay && !dialog() && session.room()}>
                   {(room) => (
-                    <Button
-                      class="absolute top-470 right-20"
-                      data-share-lobby=""
+                    <RoomShareButton
                       disabled={busy()}
                       onClick={() => {
                         void request(() => shareLobby(room()));
                       }}
-                      size="sm"
-                    >
-                      {m.menu_share()}
-                    </Button>
+                    />
                   )}
                 </Show>
               </Show>

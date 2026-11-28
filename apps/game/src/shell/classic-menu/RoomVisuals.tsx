@@ -9,6 +9,7 @@ import {
   RoomBotPreview as UiRoomBotPreview,
   RoomMissionBanner as UiRoomMissionBanner,
   RoomModeFlag as UiRoomModeFlag,
+  RoomShareButton as UiRoomShareButton,
   RoomTeamRoster as UiRoomTeamRoster
 } from '@botzin/ui/menu/room';
 import { createEffect, createMemo, createSignal, onSettled } from 'solid-js';
@@ -208,6 +209,20 @@ export function RoomMissionBanner(props: RoomVisualsProps) {
 /** Renders the immutable sandbox mode flag in the classic room lobby header. */
 export function RoomModeFlag(props: { readonly mode?: RoomMode }) {
   return <UiRoomModeFlag label={m.menu_sandbox_mode()} mode={props.mode} />;
+}
+
+/** Renders the Share icon button at the right end of the room name. */
+export function RoomShareButton(props: {
+  readonly disabled?: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <UiRoomShareButton
+      disabled={props.disabled}
+      label={m.menu_share()}
+      onClick={props.onClick}
+    />
+  );
 }
 
 /** Renders the original `GameLobbyPlayerBtn` cards inside one team column (`gamelobby.cs:243-294`, `dynamicObjectsGui.gui:13-129`). */

@@ -101,7 +101,14 @@ export const roomStatRecipe = cva({
 
 /** Sandbox mode status badge in the room lobby header bar (`GuiBotzin01hTextProfile`: Tahoma Bold 10). */
 export const roomModeFlagRecipe = cva({
-  base: 'classic-lobby-mode pointer-events-none absolute top-167 right-19 box-border inline-flex h-16 max-w-132 items-center overflow-hidden rounded-[2px] border border-solid border-amber-900 bg-amber-500 px-6 font-game-heading text-[10px] leading-none font-bold tracking-[0.4px] text-ellipsis whitespace-nowrap text-game-fg-default uppercase',
+  base: 'classic-lobby-mode pointer-events-none absolute top-167 right-39 box-border inline-flex h-16 max-w-132 items-center overflow-hidden rounded-[2px] border border-solid border-amber-900 bg-amber-500 px-6 font-game-heading text-[10px] leading-none font-bold tracking-[0.4px] text-ellipsis whitespace-nowrap text-game-fg-default uppercase',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});
+
+/** Share icon button at the right end of the room name strip (`GameLobbyServerName`, 18 high, strip edge x = 783). */
+export const roomShareButtonRecipe = cva({
+  base: 'classic-lobby-share pointer-events-auto absolute top-166 right-17 box-border block size-18 cursor-pointer appearance-none border-0 bg-transparent p-0 text-game-fg-default hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-40',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });

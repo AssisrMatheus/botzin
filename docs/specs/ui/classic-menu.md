@@ -54,7 +54,7 @@ The Credits control opens the original localized list from `base/client/dynamicT
 
 ## Lobby invites
 
-Any seated player can use **Share** in the pre-match lobby. The clipboard link opens the room's directory listing on the same client, simulation and channel. A fresh browser creates its usual guest profile and joins an open room directly. A locked room asks for its password. The link contains only public listing information. If clipboard access fails, the player can select and copy the displayed link. A browser already holding a seat resumes it and explains when the invite targets another room.
+Any seated player can use **Share**, an icon button drawn in the room name's dotted style at the right end of the room name in the pre-match lobby (its accessible name is the localized "Share"; the sandbox badge sits just left of it). The clipboard link opens the room's directory listing on the same client, simulation and channel. A fresh browser creates its usual guest profile and joins an open room directly. A locked room asks for its password. The link contains only public listing information. If clipboard access fails, the player can select and copy the displayed link. A browser already holding a seat resumes it and explains when the invite targets another room.
 
 ## Match return
 
@@ -127,6 +127,7 @@ touch chunk (`shell/touch/menu-touch.ts`) only on a touch-only device.
 - `apps/game/src/shell/classic-menu/menu-audio.dom.test.tsx` checks playback, gain and button event routing.
 - `tooling/asset-pack/src/menu_layout.rs` extracts the control trees.
 - `tooling/asset-pack/src/menu_text.rs` resolves the Help and Credits rows per locale.
+- `packages/ui/src/menu/room/RoomShareButton.tsx` draws the dot-matrix Share icon button beside the room name.
 - `packages/ui/src/menu/CreditsList.tsx` draws, selects and scrolls the Credits list.
 - `apps/game/src/shell/classic-menu/precision-row.ts` injects the port-only Precision row into the Misc panel.
 - `apps/game/src/shell/classic-menu/credits.ts` gives the Credits scroll from the original scripts.

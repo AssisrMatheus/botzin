@@ -12,6 +12,7 @@ export {
   roomReadyRecipe,
   roomRosterRecipe,
   roomSandboxToggleRecipe,
+  roomShareButtonRecipe,
   roomStatRecipe,
   type RoomStatKey
 } from './room.recipe.ts';
@@ -25,6 +26,10 @@ export {
   type RoomFlagMode,
   type RoomModeFlagProps
 } from './RoomModeFlag.tsx';
+export {
+  RoomShareButton,
+  type RoomShareButtonProps
+} from './RoomShareButton.tsx';
 export {
   RoomTeamRoster,
   type RoomRosterPlayer,
