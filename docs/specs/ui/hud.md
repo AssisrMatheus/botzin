@@ -255,6 +255,13 @@ release that has no glyph atlas, the digits are the vector role. The clock's uni
 Measured reason (T-422): the vector Ozone faces cannot rasterise the cache's dots (best lab fits 230 of 612 ink pixels
 off for Ozone 38), while the cache's glyphs are the reference crops pixel for pixel.
 
+The atlas draws white glyphs on opaque black cells, and `GlyphText` masks with `mask-mode: luminance`. WebKit, and so
+every iOS browser, masks by alpha instead, which painted every glyph cell as a solid box (the red and white Score boxes
+and the black clock digits on an iPhone, 2026-11-28). The page therefore rewrites each glyph sheet once at load
+(`ui-bundle.ts` `alphaMaskUrl`, through `UiBundleIo.maskSheet`) into white with the luminance in its alpha. Such a sheet
+masks the same in both modes, since a luminance mask is luminance times alpha. A failed rewrite keeps the sheet's own
+URL.
+
 ## Icons
 
 `@botzin/ui/atlases` `AtlasesContext`: the app hands its per-context atlases down once (`general`, `weapons`; manifest

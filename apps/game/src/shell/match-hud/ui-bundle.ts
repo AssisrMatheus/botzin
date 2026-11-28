@@ -46,6 +46,11 @@ export type UiBundleIo = {
   /** The assets base as an absolute URL (the folder holding one folder per assets version). */
   readonly base: string;
   readonly fetch: (url: string) => Promise<Response>;
+  /**
+   * Rewrites a glyph sheet into an alpha mask and returns its new URL (the page's `alphaMaskUrl`); a test leaves it out
+   * and keeps the sheets' own URLs.
+   */
+  readonly maskSheet?: (url: string) => Promise<string>;
   /** The assets version the build pins. */
   readonly version: string;
 };
@@ -170,9 +175,84 @@ export const loadUiBundle = async (
       : parseGlyphAtlas(glyphText, new URL(ATLAS_DIR, manifestUrl).href);
   return {
     general,
-    glyphs: fonts === undefined || fonts instanceof Error ? new Map() : fonts,
+    glyphs:
+      fonts === undefined || fonts instanceof Error
+        ? new Map()
+        : await maskedFonts(fonts, io.maskSheet),
     weapons
   };
+};
+
+/**
+ * The fonts with each sheet rewritten once by `mask` (fonts of one atlas share its image).
+ * @param fonts the parsed fonts
+ * @param mask the rewrite, or undefined to keep the sheets
+ * @returns the fonts
+ */
+const maskedFonts = async (
+  fonts: ReadonlyMap<string, GlyphFont>,
+  mask: ((url: string) => Promise<string>) | undefined
+): Promise<ReadonlyMap<string, GlyphFont>> => {
+  if (mask === undefined) return fonts;
+  const urls = new Map<string, Promise<string>>();
+  const out = new Map<string, GlyphFont>();
+  for (const [stem, font] of fonts) {
+    const sheets = await Promise.all(
+      font.sheets.map(async (sheet) => {
+        let pending = urls.get(sheet.url);
+        if (pending === undefined) {
+          pending = mask(sheet.url);
+          urls.set(sheet.url, pending);
+        }
+        return { ...sheet, url: await pending };
+      })
+    );
+    out.set(stem, { metrics: font.metrics, sheets });
+  }
+  return out;
+};
+
+// spec: docs/specs/ui/hud.md#digit-glyphs
+/**
+ * Rewrites a glyph sheet (white glyphs on an opaque black cell) as white with the glyph's luminance in its alpha, and
+ * returns an object URL of the result. GlyphText masks with `mask-mode: luminance`, which WebKit (every iOS browser)
+ * ignores: it masks by alpha, and the opaque cells painted as solid boxes. The rewritten sheet masks the same in both
+ * modes (a luminance mask is luminance times alpha). Runs once per sheet at load; any failure keeps the original URL.
+ * @param url the sheet's URL
+ * @returns the rewritten sheet's object URL, or `url`
+ */
+export const alphaMaskUrl = async (url: string): Promise<string> => {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return url;
+    const bitmap = await createImageBitmap(await response.blob());
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (context === null) return url;
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const { data } = image;
+    for (let at = 0; at < data.length; at += 4) {
+      const luminance =
+        0.2126 * (data[at] ?? 0) +
+        0.7152 * (data[at + 1] ?? 0) +
+        0.0722 * (data[at + 2] ?? 0);
+      data[at] = 255;
+      data[at + 1] = 255;
+      data[at + 2] = 255;
+      data[at + 3] = Math.round((luminance * (data[at + 3] ?? 0)) / 255);
+    }
+    context.putImageData(image, 0, 0);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, 'image/png');
+    });
+    return blob === null ? url : URL.createObjectURL(blob);
+  } catch {
+    return url;
+  }
 };
 
 /** The page's one load of the bundle. */
@@ -193,6 +273,7 @@ export const pageUiBundleIo = (pageUrl: string): UiBundleIo => ({
    * @returns the response
    */
   fetch: (url) => fetch(url),
+  maskSheet: alphaMaskUrl,
   version: BUILD_RELEASE.assets
 });
 

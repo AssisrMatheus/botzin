@@ -119,6 +119,30 @@ describe('loadUiBundle', () => {
     expect(asked[0]).toBe(`${BASE}${VERSION}/index.json`);
   });
 
+  test('the page rewrites each glyph sheet once into an alpha mask (WebKit ignores mask-mode: luminance)', async () => {
+    const { io } = release({ glyphs: GLYPHS });
+    const masked: string[] = [];
+    const bundle = await loadUiBundle({
+      ...io,
+      /**
+       * Records the sheet and names its rewrite.
+       * @param url the sheet
+       * @returns the rewritten URL
+       */
+      maskSheet: (url) => {
+        masked.push(url);
+        return Promise.resolve(`blob:${url}`);
+      }
+    });
+    if (bundle instanceof Error) throw bundle;
+    const folder = `${BASE}${VERSION}/ui/atlases/client/ui/atlas/`;
+    expect(masked).toEqual([`${folder}glyphs.webp`]);
+    expect(bundle.glyphs.get('Ozone_24')?.sheets[0]?.url).toBe(
+      `blob:${folder}glyphs.webp`
+    );
+    expect(bundle.glyphs.get('Ozone_24')?.metrics.chars[0]?.x).toBe(4);
+  });
+
   test('a file whose size differs from its manifest, or a missing glyph atlas, leaves only that piece out', async () => {
     const { io } = release({ general: ATLAS, weapons: ATLAS }, (manifest) => {
       manifest.files['client/ui/atlas/general.json'] = {
