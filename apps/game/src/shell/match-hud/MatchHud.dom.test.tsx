@@ -80,9 +80,10 @@ describe('MatchHud', () => {
       expect(box.style.height).toBe('1318px');
       expect(box.style.left).toBe('0px');
       const scale = 1445 / 800;
+      // The test DOM keeps an inline style's pixels to three decimals (729.689 for 729.68858...), so two decimals.
       expect(Number.parseFloat(layer?.style.height ?? '0')).toBeCloseTo(
         1318 / scale,
-        6
+        2
       );
     }
     view.unmount();
