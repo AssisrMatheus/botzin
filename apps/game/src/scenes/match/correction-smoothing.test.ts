@@ -86,6 +86,16 @@ describe('rollback correction smoothing (T-516)', () => {
     expect(state.offsetX).toBeLessThan(0.01);
   });
 
+  test('a same-tick correction weighs the prev and curr changes by the frame fraction', () => {
+    const state = new Correction();
+    const before = draw(state, 10, at(9), at(10), 0.25);
+    // Only curr moved (by 2): at a quarter of the tick the frame drew a quarter of that change.
+    const after = draw(state, 10, at(9), at(8), 0.25);
+
+    expect(after.x).toBeCloseTo(before.x, 12);
+    expect(state.offsetX).toBeCloseTo(0.5, 12);
+  });
+
   test('a correction one tick on compares the old curr with the new prev, the same tick on both timelines', () => {
     const state = new Correction();
 
@@ -112,7 +122,8 @@ describe('rollback correction smoothing (T-516)', () => {
     const gap = new Correction();
 
     draw(gap, 7, at(6), at(7), 0.5);
-    draw(gap, 9, at(1), at(2), 0.5);
+    // Within snapDistance, so only the gap itself can clear it (tick 9 has no pose at a tick shared with tick 7).
+    draw(gap, 9, at(7.5), at(8.5), 0.5);
     expect(offsets(gap)).toEqual([0, 0, 0, 0, 0]);
 
     const off = new Correction();
