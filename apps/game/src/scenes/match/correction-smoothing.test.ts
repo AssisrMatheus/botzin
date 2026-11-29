@@ -113,6 +113,15 @@ describe('rollback correction smoothing (T-516)', () => {
     expect(state.offsetYaw).toBeCloseTo(6.2 - 2 * Math.PI, 12);
   });
 
+  test('a next-tick yaw correction across the 0/2π wrap takes the short arc', () => {
+    const state = new Correction();
+
+    // The sim keeps yaw in 0..2π: tick 4 was drawn at 6.25, the corrected timeline has it at 0.02.
+    draw(state, 4, at(0, 6.2), at(0, 6.25), 0.9);
+    draw(state, 5, at(0, 0.02), at(0, 0.07), 0.1);
+    expect(state.offsetYaw).toBeCloseTo(6.25 - 0.02 - 2 * Math.PI, 12);
+  });
+
   test('a first snapshot, a gap of two ticks, tau 0 and a correction past snapDistance all snap', () => {
     const first = new Correction();
 

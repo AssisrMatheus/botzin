@@ -5,6 +5,7 @@
 One note per session, named `YYYY-MM-DD-<topic>.md`: what was done, what's next, what's uncertain. Read the latest
 one before starting work.
 
+[Rollback correction smoothing](2026-11-28-rollback-correction-smoothing.md) covers T-516: corrections that slide instead of snapping, and the high-ping test knobs.
 [Account reset and Turnstile](2026-11-28-account-reset-turnstile.md) covers the live account service, reset e-mails and Turnstile.
 [Optional accounts](2026-11-28-optional-accounts.md) covers the login screen, guest play and account-owned profiles.
 [Player attributes](2026-11-28-player-attributes.md) covers player-owned attributes with a fixed, server-validated budget.

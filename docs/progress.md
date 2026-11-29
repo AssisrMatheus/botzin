@@ -387,3 +387,9 @@ push` copies a checked release into each app's git-ignored `public/assets/`; eac
   the batched validator, the independent reviews of ADRs 0050 to 0056, and the look items in T-450 "Milestone state".
 - 2026-11-21: **T-480 done.** Iceland snow tracks live sim wind in Classic and modern. GPU readback passed through a wind reversal on the RTX 3070.
 - 2026-11-21: **T-481 done.** Modern snow releases wind-carried powder on exposed terrain. RTX 3070 contact, occlusion, tuning and restart checks passed.
+- 2026-11-28: **T-516 done.** Rollback corrections slide instead of snapping: the match driver keeps a display-only
+  offset per entity, found by comparing each snapshot's poses with the ones last drawn, and fades it over about 100 ms
+  (ADR 0006; `netSmoothing` levers `tauMs`, `snapDistance`). No sim, snapshot or WASM change. `?lag=` gains
+  `?jitter=` and `?loss=`. Recorded real-sim frames at 300 ms round trip: 120 jerky frames raw, 34 smoothed.
+  Validator `work/t-516/validator.md` (FAIL on one untested yaw path, fixed and the mutant killed). No two-browser
+  match was run.

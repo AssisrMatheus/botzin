@@ -3,7 +3,7 @@
 - **Goal:** G1, G4
 - **Agent:** re-analyst
 - **Oracle:** `pnpm --filter @botzin/game exec bun test src/scenes/match/correction-smoothing.test.ts src/scenes/match/net/net-link.test.ts src/pages/_page-params.test.ts src/scenes/match/match-params.test.ts` passes, and its high-ping replay case (recorded sim frames, `correction-smoothing.fixture.txt`) shows the jerky-frame count with smoothing at most half the raw count at 300 ms round trip
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-066 (rollback session), ADR 0006
 
 ## Objective
@@ -13,15 +13,15 @@ When a rollback moves an entity, the renderer slides it from where it was drawn 
 
 ## Done when
 
-- [ ] A rollback that changes an entity's pose at the tick last drawn (same tick, or the tick before the new one) adds
+- [x] A rollback that changes an entity's pose at the tick last drawn (same tick, or the tick before the new one) adds
       the difference to a per-entity display offset that decays as `exp(-dt / tauMs)`; the drawn pose on the
       correction frame equals the pose drawn before the correction.
-- [ ] Without a rollback the offset is exactly zero (solo, local and LAN matches draw as before).
-- [ ] A correction larger than `snapDistance`, a gap of two or more ticks, a new entity and `tauMs = 0` snap.
-- [ ] The offset never reaches the simulation (driver-only state; no sim, snapshot layout or WASM change).
-- [ ] `tauMs` and `snapDistance` are levers in a `netSmoothing` group (INV-LEVERS-001), bound with the match.
-- [ ] The `?lag=` test knob gains `?jitter=<ms>` and `?loss=<0..1>` (rollback frames only) to try high ping in a browser.
-- [ ] No per-frame allocation on the place path (fields on `EntityObject`, set at construction).
+- [x] Without a rollback the offset is exactly zero (solo, local and LAN matches draw as before).
+- [x] A correction larger than `snapDistance`, a gap of two or more ticks, a new entity and `tauMs = 0` snap.
+- [x] The offset never reaches the simulation (driver-only state; no sim, snapshot layout or WASM change).
+- [x] `tauMs` and `snapDistance` are levers in a `netSmoothing` group (INV-LEVERS-001), bound with the match.
+- [x] The `?lag=` test knob gains `?jitter=<ms>` and `?loss=<0..1>` (rollback frames only) to try high ping in a browser.
+- [x] No per-frame allocation on the place path (fields on `EntityObject`, set at construction).
 
 ## Notes / evidence
 
@@ -65,3 +65,24 @@ src/scenes/match/net/net-link.test.ts src/pages/_page-params.test.ts src/scenes/
   `resolve.test.ts`, `cargo clippy -p botzin-sim --tests` clean, `pnpm --filter @botzin/game typecheck` clean.
 - **Not run:** a two-browser match with `?lag=150&jitter=40&loss=0.01` (unit and recorded-frame checks only).
 - **State:** READY FOR VALIDATION.
+
+### Validator (2026-11-28, Claude Opus 5.5 re-architect, two passes)
+
+- Pass 1 ended without a report; before it stopped it found two surviving hand mutants (gap snap masked by
+  `snapDistance`; same-tick weights only tested at alpha 0.5). Fixed in `9f6f3e37` (tests only).
+- Pass 2 (`work/t-516/validator.md`): oracle PASS (51 tests), `driver`/`resolve` 144 PASS, fixture regenerates
+  byte-identical, every Done-when item PASS against the code, oracle change accepted. Mutation list
+  (`work/t-516/oracle/mutants.json`, 18, drawn before the pass): 17 killed, M10 (next-tick yaw without the short arc)
+  survived. VERDICT: FAIL on M10 alone.
+
+### Attempt 2 (2026-11-28, main loop)
+
+- Added a next-tick yaw test across the 0/2π wrap (the sim keeps yaw in `0..2π`, `player_physics.rs:116-122`). M10
+  applied by hand now fails it; source restored. Correction smoothing test: 10 pass.
+- Minor findings left as they are: `Correction`'s offset fields change field representation (small integer to double)
+  once, at a match's first rollback (one time, not per frame; `EntityObject` keeps one map, T-419). ADR 0006 says "the
+  snapshot flags it"; the spec records that the renderer compares poses instead.
+- Mutation tool notes from the validator (worktree baseline needs `--link apps/game/__generated__ --link patches`;
+  relative list/out paths resolve from `tooling/mutate/`; absolute `--file` paths mutate the main tree) are in the
+  handoff.
+- **State:** DONE (oracle PASS; the validator's one FAIL cause, M10, is now killed).
