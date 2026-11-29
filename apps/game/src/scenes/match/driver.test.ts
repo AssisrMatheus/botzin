@@ -1530,3 +1530,40 @@ describe('non-effects projectile shapes', () => {
     driver.dispose();
   });
 });
+
+// spec: docs/specs/game/scenes/match.md#correction-smoothing
+describe('rollback correction smoothing (T-516)', () => {
+  test('a rollback at the drawn tick keeps the holder in place, and the step fades the offset', () => {
+    const { driver, holders } = setup();
+
+    // Tick 5 drawn half way from x 2 to x 4: x 3.
+    driver.place(snapshotOf(5, [entityOf(1, 'bot', {}, 4)]));
+    expect(holders[0]?.position.x).toBeCloseTo(3, 12);
+    // A rollback moves tick 5 back by 1 (x 1 to 3, drawn at 2): the holder stays at 3.
+    driver.place(snapshotOf(5, [entityOf(1, 'bot', {}, 3)]));
+    expect(holders[0]?.position.x).toBeCloseTo(3, 12);
+    // One tau later the offset of 1 is e^-1.
+    driver.stepTime.seconds = 0.1;
+    driver.step();
+    driver.place(snapshotOf(5, [entityOf(1, 'bot', {}, 3)]));
+    expect(holders[0]?.position.x).toBeCloseTo(2 + Math.exp(-1), 12);
+  });
+
+  test('without a rollback the next tick draws the plain blend', () => {
+    const { driver, holders } = setup();
+
+    driver.place(snapshotOf(5, [entityOf(1, 'bot', {}, 4)]));
+    // Tick 6: prev is tick 5's curr (x 4), so nothing was corrected.
+    driver.place(
+      snapshotOf(6, [
+        entityOf(
+          1,
+          'bot',
+          { prev: { pitch: 0.5, position: [4, 6, 8], yaw: 1 } },
+          6
+        )
+      ])
+    );
+    expect(holders[0]?.position.x).toBeCloseTo(5, 12);
+  });
+});

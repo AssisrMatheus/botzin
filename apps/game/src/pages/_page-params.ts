@@ -222,6 +222,8 @@ const debugOf = (query: URLSearchParams): MatchDebugParams => ({
   inspector: query.has('inspector'),
   interiorHazeOnly: query.has('interiorhazeonly'),
   labels: query.has('labels'),
+  lagJitterMs: Number(query.get('jitter') ?? 0),
+  lagLoss: Number(query.get('loss') ?? 0),
   lagMs: Number(query.get('lag') ?? 0),
   leak: query.get('leak'),
   performance: query.has('debug'),

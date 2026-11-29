@@ -25,6 +25,7 @@ import { skyBansParams } from '../../render-kit/stack/sky-params.ts';
 import { missionWallParams } from '../../render-kit/world/mission-area-wall-params.ts';
 import { cameraParams } from '../../renderer/camera-params.ts';
 import { lightningParams } from '../../renderer/lightning-params.ts';
+import { netSmoothingParams } from './correction-params.ts';
 import { effectsParams } from './data/effects-params.ts';
 import { radarParams } from './hud/radar-params.ts';
 import { trajectoryAidParams } from './hud/trajectory-aid-params.ts';
@@ -134,7 +135,8 @@ describe('the match binds its lever groups with the scene', () => {
       'grade',
       'lens',
       'radar',
-      'detailFade'
+      'detailFade',
+      'netSmoothing'
     ]);
 
     for (const path of [
@@ -154,7 +156,9 @@ describe('the match binds its lever groups with the scene', () => {
       'lens.motionSamples',
       'radar.show',
       'detailFade.enabled',
-      'detailFade.seconds'
+      'detailFade.seconds',
+      'netSmoothing.tauMs',
+      'netSmoothing.snapDistance'
     ]) {
       expect(paths).toContain(path);
     }
@@ -172,6 +176,7 @@ describe('the match binds its lever groups with the scene', () => {
       lightning: lightningParams,
       look: modernLookParams,
       missionAreaWall: missionWallParams,
+      netSmoothing: netSmoothingParams,
       radar: radarParams,
       skyBans: skyBansParams,
       skyClouds: skyCloudParams,

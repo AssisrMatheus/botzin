@@ -163,21 +163,22 @@ render stack with every setting at `classic`; it changes nothing until a lever o
 `?match&map=&seed=&seed2=&bots=&roster=&difficulty=&items=&scenario=&sim=`, `&host`, `&relay=` and the `#r=<room>&s=<secret>`
 fragment, plus the knobs and switches of `debug`:
 
-| `debug` field         | URL                             | Is                                                          |
-| --------------------- | ------------------------------- | ----------------------------------------------------------- |
-| `script`, `aim`       | `script=fire`, `aim=enemy`      | fire by script; turn towards the other bot and bracket      |
-| `idle`, `shots`       | `idle=`, `shots=`               | own turns left to the turn clock; shots the script fires    |
-| `lagMs`               | `lag=`                          | milliseconds every outgoing network message is held back    |
-| `clock`               | `clock=manual`                  | the page steps time itself                                  |
-| `performance`         | `debug`                         | the debug session: performance marks and the switches below |
-| `inspector`, `labels` | `inspector`, `labels`           | the three.js Inspector; the debug labels from the start     |
-| `camera`, `pose`      | `camera=`, `pose=`              | a frozen dev camera or pose, as the text each parser takes  |
-| `preset`              | `preset=`                       | the graphics preset the page asks for                       |
-| `leak`                | `leak=<kind>`                   | plant a known leak for the restart and allocation controls  |
-| `fogStart`            | `fogstart=<distance>`           | where the haze starts                                       |
-| `fullTerrain`         | `terrainlod=off`                | the terrain at full detail everywhere                       |
-| `interiorHazeOnly`    | `interiorhazeonly`              | interiors black under the haze (a readout)                  |
-| `skyCloudPreview`     | `levers=` (`skyClouds.preview`) | cloud layers to load before the lever registry installs     |
+| `debug` field            | URL                             | Is                                                                                                                     |
+| ------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `script`, `aim`          | `script=fire`, `aim=enemy`      | fire by script; turn towards the other bot and bracket                                                                 |
+| `idle`, `shots`          | `idle=`, `shots=`               | own turns left to the turn clock; shots the script fires                                                               |
+| `lagMs`                  | `lag=`                          | milliseconds every received rollback frame is held back                                                                |
+| `lagJitterMs`, `lagLoss` | `jitter=`, `loss=`              | extra uniform hold `0..jitter` ms per held frame (frames reorder); fraction of rollback frames dropped, 0 to 1 (T-516) |
+| `clock`                  | `clock=manual`                  | the page steps time itself                                                                                             |
+| `performance`            | `debug`                         | the debug session: performance marks and the switches below                                                            |
+| `inspector`, `labels`    | `inspector`, `labels`           | the three.js Inspector; the debug labels from the start                                                                |
+| `camera`, `pose`         | `camera=`, `pose=`              | a frozen dev camera or pose, as the text each parser takes                                                             |
+| `preset`                 | `preset=`                       | the graphics preset the page asks for                                                                                  |
+| `leak`                   | `leak=<kind>`                   | plant a known leak for the restart and allocation controls                                                             |
+| `fogStart`               | `fogstart=<distance>`           | where the haze starts                                                                                                  |
+| `fullTerrain`            | `terrainlod=off`                | the terrain at full detail everywhere                                                                                  |
+| `interiorHazeOnly`       | `interiorhazeonly`              | interiors black under the haze (a readout)                                                                             |
+| `skyCloudPreview`        | `levers=` (`skyClouds.preview`) | cloud layers to load before the lever registry installs                                                                |
 
 A classic room's match URL adds `&roster=&turn=&wind=` (plus `&slot=` and the `#r=<room>&s=<secret>` fragment for multiplayer rooms). `roster` is the admitted seats’ kits in connection order, each `{ botDef, items, team, name }`, where `name` is the guest's room nickname (`classic-network/client.ts`). No match URL carries attributes: each seat's allocation comes from the room snapshot and the local player's from the Avatar profile ([Player attributes](../player-attributes.md#where-a-match-gets-them)). A lone classic room owner launches a local one-client match with a one-seat `roster` and no room fragment or `slot`; networked rooms still require at least two seats. The setup document passes each entry's `name` as its client's `name`; the sim plays that client under it in place of the offline `Player` connect argument, and the uniqueness rule still applies (`start_match_named`, `packages/sim/src/setup.rs`).
 The roster supplies a name for every seat or uses the offline defaults for every seat. A name must be trimmed, 1 to 32 characters long and free of control characters (`isRoster`, `sim/match-setup.ts`); any other roster is refused. A direct `?match` has no roster and keeps `Player`, `Player.1`.
@@ -210,7 +211,7 @@ scene): `resolve` reads no URL. In order:
 
 1. **Narrow.** Every field is checked by one rule: types, a map that is a plain stem, 1 or 2 bots, a known
    difficulty, at least one item key of letters and digits, a seed of two `u32` values, whole non-negative `idle`,
-   `shots` and `skyCloudPreview`, a finite non-negative `lagMs`, a finite `fogStart` or none, text or none for
+   `shots` and `skyCloudPreview`, a finite non-negative `lagMs` and `lagJitterMs`, a `lagLoss` from 0 to 1, a finite `fogStart` or none, text or none for
    `camera`, `pose`, `preset` and `leak`, booleans for the switches. A value that fails is a `MatchInputError` naming
    the field; it is never replaced by a default. A number the URL did not hold as a number is refused here, not at the
    first tick.
@@ -472,6 +473,35 @@ entity alone, so equal snapshots give equal choices; a sequence starts when its 
 and is not restarted while the state holds; a weapon or state the table does not know plays nothing. The mapping is
 `scenes/match/data/image-animation-table.ts`.
 
+## Correction smoothing
+
+`scenes/match/correction-smoothing.ts` (T-516) draws a rollback's correction as a slide, not a snap, as
+[ADR 0006](../../../adr/0006-p2p-model-listen-server.md#3-where-each-part-runs) asks. Each `EntityObject` holds a
+`Correction`: the `prev` and `curr` poses of the snapshot it last saw, that snapshot's tick, and a display offset
+(position, yaw, pitch). The offset is presentation only; it lives on the driver's object and never reaches the
+simulation (INV-PLATFORM-007).
+
+- **Finding a correction.** The simulation's `prev` is its real state one tick earlier (`packages/sim/src/render.rs`),
+  so without a rollback a snapshot of the same tick repeats the last one and a snapshot one tick on has a `prev` equal
+  to the `curr` last seen, bit for bit. Any difference is a correction, and no snapshot flag is needed (the layout's
+  `corrected` bit stays `false`). Same tick: the correction is `lerp(old - new)` of both poses at the frame's blend
+  fraction, so the frame draws what it drew before. One tick on: old `curr` minus new `prev`, the same tick on the two
+  timelines. Yaw takes the short arc.
+- **Place.** `place` notes each entity's poses and adds the offset to its blended pose before the transform is
+  written, so the holder, the drones, the projectile shape and the local lights all move with it. Things that read the
+  snapshot itself (audio, the camera rig's angles, the HUD) draw the simulation's place.
+- **Step.** `step` decays every offset by `exp(-dt / tauMs)` over the frame's seconds.
+- **Snaps.** The first snapshot of an entity, a gap of two or more ticks (no old pose at a common tick), `tauMs = 0` and
+  an offset longer than `snapDistance` world units (a respawn or teleport a rollback moved) clear the offset. A snap
+  past `snapDistance` counts in `Correction.snaps`.
+- **Levers.** The `netSmoothing` group (`scenes/match/correction-params.ts`, scope `presentation`): `tauMs`, default
+  100 (ADR 0006's "about 100 ms"), and `snapDistance`, default 5 units (a bot walks under 4 units in the 8-tick rollback
+  window).
+- **Oracle.** `correction-smoothing.test.ts` replays `correction-smoothing.fixture.txt`, frames peer 0 drew of the
+  remote bot over a 300 ms round trip with jitter and loss, written by the ignored sim test
+  `packages/sim/src/net/correction_fixture_tests.rs`. Smoothing at least halves the frames whose drawn velocity changes
+  by more than 0.05 units (120 to 34 when written).
+
 ## The HUD
 
 `scenes/match/hud.ts` (`createHud`, T-388) owns what the match draws over the frame and what feeds the HUD: the world
@@ -599,6 +629,8 @@ a touchpad's pan and the pad's right stick and D-pad all pass through `mouseAmou
 - `apps/game/src/scenes/match/net/pending-exit.ts` the stored explicit exit: intent, offered departure, acknowledgement
 - `apps/game/src/scenes/match/net/team-link.ts` the team link's seats: announcements, takeover by a newer page, departed seats
 - `packages/sim/src/net/resume.rs` the hand-over format, merged by `NetSession::merge_resume` in `packages/sim/src/net/session.rs`
+- `apps/game/src/scenes/match/correction-smoothing.ts`, `correction-params.ts` the rollback correction smoothing and its `netSmoothing` levers (T-516)
+- `packages/sim/src/net/correction_fixture_tests.rs` the writer of the correction smoothing's recorded frames (T-516)
 - `apps/game/src/scenes/match/driver.ts` the match's entity driver: views on first sight, placement, the appeared and disappeared lists, the dev pose and the shape loads (T-382)
 - `apps/game/src/scenes/match/effect-triggers.ts` the match's effect triggers: the cannon's (wind, control object, trails, explosion and blow-up events), the footprint steps, the lightning wiring and ground ray, and the drive of the effect parts in one order (T-386)
 - `apps/game/src/scenes/match/singlecannon-effects.ts` the cannon's effects built from the render kit's effect kits and the match's datablocks (T-386)

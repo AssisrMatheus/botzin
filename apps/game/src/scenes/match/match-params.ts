@@ -46,6 +46,7 @@ import {
   lightningLevers,
   lightningParams
 } from '../../renderer/lightning-params.ts';
+import { netSmoothingLevers, netSmoothingParams } from './correction-params.ts';
 import { effectsLevers, effectsParams } from './data/effects-params.ts';
 import { radarLevers, radarParams } from './hud/radar-params.ts';
 import {
@@ -71,7 +72,8 @@ export const MATCH_LEVER_GROUPS: readonly string[] = [
   gradeLevers.name,
   lensLevers.name,
   radarLevers.name,
-  detailFadeLevers.name
+  detailFadeLevers.name,
+  netSmoothingLevers.name
 ];
 
 /** T-457: the lens look values; the lens stages read `lensParams` each frame (also bound by the feature scenes). */
@@ -208,5 +210,10 @@ export const bindMatchLevers = (binder: EngineLevers) => [
   binder.bind(detailFadeLevers, {
     enabled: cell(detailFadeParams, 'enabled'),
     seconds: cell(detailFadeParams, 'seconds')
+  }),
+  // T-516: the rollback correction smoothing; the match driver reads `netSmoothingParams` each frame.
+  binder.bind(netSmoothingLevers, {
+    snapDistance: cell(netSmoothingParams, 'snapDistance'),
+    tauMs: cell(netSmoothingParams, 'tauMs')
   })
 ];

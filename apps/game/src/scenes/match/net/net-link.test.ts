@@ -85,3 +85,50 @@ test('a new peer replaces a silent opponent (its reloaded page), and is ignored 
   await first.close();
   await reloaded.close();
 });
+
+// T-516: the high-ping test knob drops a fraction of rollback frames and holds each for `lag` plus a uniform jitter.
+test('the lag knob drops frames at the loss rate and holds each for lag plus jitter, so frames reorder', async () => {
+  const hub = createMemoryHub();
+  const received: number[] = [];
+  // Draws in call order: frame 1 kept (0.9 >= loss) with jitter 0.75, frame 2 dropped (0.1 < loss), frame 3 kept
+  // with jitter 0, so frame 3 (held 100 ms) overtakes frame 1 (held 130 ms).
+  const draws = [0.9, 0.75, 0.1, 0.9, 0];
+  const link = createNetLink({
+    lagJitterMs: 40,
+    lagLoss: 0.2,
+    lagMs: 100,
+    /** Ignores failures. */
+    onFailure: () => undefined,
+    /** Ignores the join. */
+    onJoin: () => undefined,
+    /** Ignores the leave. */
+    onLeave: () => undefined,
+    /** Records each delivered frame's first byte. */
+    onMessage: (frame) => {
+      received.push(frame[0] ?? -1);
+    },
+    /** The scripted random draws. */
+    random: () => draws.shift() ?? 0,
+    slot: 0,
+    transport: hub.join('local')
+  });
+  const opponent = hub.join('opponent');
+
+  await Promise.resolve();
+  for (const id of [1, 2, 3]) {
+    opponent.send('local', 'unreliable', Uint8Array.of(id));
+  }
+  await Bun.sleep(115);
+  expect(received).toEqual([3]);
+  await Bun.sleep(40);
+  expect(received).toEqual([3, 1]);
+  expect(link.stats()).toMatchObject({
+    lagJitterMs: 40,
+    lagLoss: 0.2,
+    lagMs: 100,
+    received: 3
+  });
+
+  await link.dispose();
+  await opponent.close();
+});

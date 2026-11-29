@@ -37,6 +37,8 @@ const PARAMS: MatchParams = {
     inspector: false,
     interiorHazeOnly: false,
     labels: false,
+    lagJitterMs: 0,
+    lagLoss: 0,
     lagMs: 0,
     leak: null,
     performance: false,
@@ -691,6 +693,21 @@ describe('resolveMatch: malformed input', () => {
       'lag just below zero',
       withPart({ debug: { ...debug, lagMs: -0.5 } }),
       'lagMs'
+    ],
+    [
+      'jitter negative',
+      withPart({ debug: { ...debug, lagJitterMs: -1 } }),
+      'lagJitterMs'
+    ],
+    [
+      'loss above one',
+      withPart({ debug: { ...debug, lagLoss: 1.5 } }),
+      'lagLoss'
+    ],
+    [
+      'loss NaN',
+      withPart({ debug: { ...debug, lagLoss: Number.NaN } }),
+      'lagLoss'
     ],
     ['idle NaN', withPart({ debug: { ...debug, idle: Number.NaN } }), 'idle'],
     ['idle negative', withPart({ debug: { ...debug, idle: -1 } }), 'idle'],

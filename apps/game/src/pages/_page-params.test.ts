@@ -19,6 +19,8 @@ const DEBUG_OFF = {
   inspector: false,
   interiorHazeOnly: false,
   labels: false,
+  lagJitterMs: 0,
+  lagLoss: 0,
   lagMs: 0,
   leak: null,
   performance: false,
@@ -99,13 +101,16 @@ describe('matchParamsFromUrl', () => {
 
   test('every test knob is read from its own parameter', () => {
     expect(
-      of('?match&aim=enemy&clock=manual&idle=2&lag=120&script=fire&shots=3')
-        .debug
+      of(
+        '?match&aim=enemy&clock=manual&idle=2&lag=120&jitter=40&loss=0.03&script=fire&shots=3'
+      ).debug
     ).toEqual({
       ...DEBUG_OFF,
       aim: true,
       clock: 'manual',
       idle: 2,
+      lagJitterMs: 40,
+      lagLoss: 0.03,
       lagMs: 120,
       script: true,
       shots: 3

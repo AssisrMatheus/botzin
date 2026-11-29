@@ -51,6 +51,13 @@ import {
 import { pulsingLightIntensity } from '../../render-kit/stack/features/local-lights/pool.ts';
 import { markFogOrigin } from '../../render-kit/stack/world-fog-shapes.ts';
 import { SYNC_ALPHA, SYNC_PITCH } from './animation-driver.ts';
+import { netSmoothingParams } from './correction-params.ts';
+import {
+  applyCorrection,
+  Correction,
+  decayCorrection,
+  noteSnapshot
+} from './correction-smoothing.ts';
 import {
   projectileShapeOf,
   weaponImageOf
@@ -225,6 +232,8 @@ type ProjectileView = PooledView & { ball: Mesh | undefined };
 export class EntityObject {
   /** A bot's animator. */
   animator: EntityAnimator | undefined;
+  /** The rollback correction's display offset and the poses it was last drawn between (T-516), made with the object. */
+  correction = new Correction();
   /** A bot's drones, its enabled slots following it (`drones.ts`); `undefined` for a bot with no mounts. */
   drones: BotDrones | undefined = undefined;
   /** Per-instance materials during a scripted player fade. */
@@ -979,6 +988,17 @@ export const createMatchDriver = <Bot extends DriverBot>(
       presentationAlpha[0] = snapshot.alpha;
 
       const pose = blendPoseInto(poseScratch, entity.prev, entity.curr);
+
+      // A rollback that moved the entity slides it to its corrected place instead of snapping (T-516).
+      noteSnapshot(
+        object.correction,
+        snapshot.tick,
+        entity.prev,
+        entity.curr,
+        poseScratch,
+        netSmoothingParams
+      );
+      applyCorrection(object.correction, pose);
       transformCells[TRANSFORM_X] = pose.position[0];
       transformCells[TRANSFORM_Y] = pose.position[1];
       transformCells[TRANSFORM_Z] = pose.position[2];
@@ -1115,6 +1135,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
   /** Advances one entity's animator, projectile clips and mixer by the step cell's seconds. */
   const stepEntity = ({
     animator,
+    correction,
     drones,
     itemSampler,
     itemTime,
@@ -1122,6 +1143,7 @@ export const createMatchDriver = <Bot extends DriverBot>(
     projectileInstance
   }: EntityObject) => {
     animator?.updateFrom(stepTime);
+    decayCorrection(correction, stepTime, netSmoothingParams);
     drones?.advance(stepTime.seconds);
     projectileInstance?.advance(stepTime.seconds);
     mixer?.update(stepTime.seconds);

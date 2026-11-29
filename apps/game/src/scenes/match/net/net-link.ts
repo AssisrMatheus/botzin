@@ -34,9 +34,13 @@ export const byeFrame = (bytes: Uint8Array) => encode({ b: bytes, k: 'bye' });
 /**
  * Connects a transport to a rollback match. The peer with the lower transport id plays client 0, the other client 1,
  * which both sides compute from the two ids alone, so no message is needed to agree. `lagMs` delays every received
- * frame (a test knob that makes rollbacks happen on a fast link, never a game setting).
+ * frame (a test knob that makes rollbacks happen on a fast link, never a game setting); `lagJitterMs` adds a uniform
+ * `0..lagJitterMs` to each frame's hold, so frames arrive out of order, and `lagLoss` drops that fraction of them
+ * (T-516: a high-ping link in a browser).
  */
 export const createNetLink = ({
+  lagJitterMs = 0,
+  lagLoss = 0,
   lagMs = 0,
   now = () => performance.now(),
   onDeparture,
@@ -47,10 +51,15 @@ export const createNetLink = ({
   onMessage,
   onReliable,
   onResume,
+  random = Math.random,
   seat,
   slot: assignedSlot,
   transport
 }: {
+  /** Extra uniform hold per rollback frame, `0..lagJitterMs` milliseconds (a test knob, T-516). */
+  readonly lagJitterMs?: number;
+  /** Fraction of rollback frames dropped, 0 to 1 (a test knob, T-516). */
+  readonly lagLoss?: number;
   readonly lagMs?: number;
   /** The clock for the last-received time, in ms (a test seam; the page's `performance.now`). */
   readonly now?: () => number;
@@ -85,6 +94,8 @@ export const createNetLink = ({
    * frame, `resume-transfer.ts`); such frames never reach `onReliable`.
    */
   readonly onResume?: (part: unknown, slot?: number) => void;
+  /** The random source of the jitter and loss knobs, 0 to 1 (a test seam; the page's `Math.random`). */
+  readonly random?: () => number;
   readonly seat?: MatchSeat;
   /** The classic directory's fixed seat over the two-peer link. */
   readonly slot?: number | undefined;
@@ -206,7 +217,13 @@ export const createNetLink = ({
 
     counters.received += 1;
 
-    if (lagMs <= 0) {
+    if (lagLoss > 0 && random() < lagLoss) {
+      return;
+    }
+
+    const hold = lagJitterMs > 0 ? lagMs + random() * lagJitterMs : lagMs;
+
+    if (hold <= 0) {
       onMessage(frame, slot);
 
       return;
@@ -215,7 +232,7 @@ export const createNetLink = ({
     const timer = setTimeout(() => {
       timers.delete(timer);
       onMessage(frame, slot);
-    }, lagMs);
+    }, hold);
 
     timers.add(timer);
   });
@@ -317,7 +334,7 @@ export const createNetLink = ({
   };
 
   /** Counters for the test seam. */
-  const stats = () => ({ ...counters, lagMs });
+  const stats = () => ({ ...counters, lagJitterMs, lagLoss, lagMs });
 
   /** The seats joined on this link: the team slots, or the one implicit opponent (`undefined`). */
   const seated = (): readonly (number | undefined)[] =>

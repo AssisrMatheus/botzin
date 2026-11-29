@@ -58,6 +58,8 @@ const DEBUG_OFF: MatchData['params']['debug'] = {
   inspector: false,
   interiorHazeOnly: false,
   labels: false,
+  lagJitterMs: 0,
+  lagLoss: 0,
   lagMs: 0,
   leak: null,
   performance: false,

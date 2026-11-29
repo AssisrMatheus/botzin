@@ -25,6 +25,8 @@ pub use error::NetError;
 pub use session::{Env, NetSession, NetStats, Stall, StepOutcome};
 
 #[cfg(test)]
+mod correction_fixture_tests;
+#[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
 mod resume_tests;

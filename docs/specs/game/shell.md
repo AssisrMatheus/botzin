@@ -418,7 +418,8 @@ so there is no loop. Channel volume: `$SimAudioType` is channel 2, `$pref::Audio
 local match). `?match&host` makes a fresh room and rewrites the address bar to the shareable URL without `host`; the
 other player opens that URL. The room id and secret travel only in the fragment (INV-NET-003); a fragment that is
 present but unusable is an error, never a silent local match. `scenes/match/net/room.ts` chooses; `?lag=<ms>` delays every
-received frame (a test knob, never a game setting).
+received rollback frame, `?jitter=<ms>` adds a uniform `0..jitter` ms to each frame's hold (so frames reorder) and
+`?loss=<0..1>` drops that fraction of them (test knobs for a high-ping link, never game settings; T-516).
 
 ```text
 page A                                                                 page B

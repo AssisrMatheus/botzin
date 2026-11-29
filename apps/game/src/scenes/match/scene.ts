@@ -291,7 +291,7 @@ export const composeMatch = async (
   const benchmark = data.benchmark === true;
   const { map } = data.params;
   const { seed } = data.params.setup;
-  const { aim, idle, lagMs, shots } = data.params.debug;
+  const { aim, idle, lagJitterMs, lagLoss, lagMs, shots } = data.params.debug;
   // The scripted fire exists in debug builds only: a production build holds no scripted input (T-392, Q17).
   const script = DEBUG_BUILD && data.params.debug.script;
   const debugParams = data.params.debug;
@@ -1315,6 +1315,8 @@ export const composeMatch = async (
           ...(teamSeat === undefined
             ? { slot: assignedSlot }
             : { seat: teamSeat }),
+          lagJitterMs,
+          lagLoss,
           lagMs,
           onReliable: hud.receive,
           transport: admit?.(raw) ?? raw

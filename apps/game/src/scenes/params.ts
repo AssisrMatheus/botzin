@@ -48,7 +48,11 @@ export type MatchDebugParams = {
   readonly interiorHazeOnly: boolean;
   /** `?labels`: show the debug labels from the start. */
   readonly labels: boolean;
-  /** `?lag=`: milliseconds every outgoing network message is held back. */
+  /** `?jitter=`: extra uniform milliseconds, `0..jitter`, each held rollback frame waits (T-516). */
+  readonly lagJitterMs: number;
+  /** `?loss=`: fraction of rollback frames dropped, 0 to 1 (T-516). */
+  readonly lagLoss: number;
+  /** `?lag=`: milliseconds every received rollback frame is held back. */
   readonly lagMs: number;
   /** `?leak=<kind>`: plant a known leak for the restart and allocation controls; null plants none. */
   readonly leak: null | string;

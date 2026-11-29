@@ -155,6 +155,7 @@ const readDebug = (value: unknown): MatchDebugParams | MatchInputError => {
     value;
   const { camera, leak, pose, preset } = value;
   const { clock, fogStart, idle, lagMs, shots, skyCloudPreview } = value;
+  const { lagJitterMs, lagLoss } = value;
 
   if (
     typeof aim !== 'boolean' ||
@@ -209,6 +210,26 @@ const readDebug = (value: unknown): MatchDebugParams | MatchInputError => {
     return new MatchInputError('debug.lagMs', 'must be 0 or more milliseconds');
   }
 
+  if (
+    typeof lagJitterMs !== 'number' ||
+    !Number.isFinite(lagJitterMs) ||
+    lagJitterMs < 0
+  ) {
+    return new MatchInputError(
+      'debug.lagJitterMs',
+      'must be 0 or more milliseconds'
+    );
+  }
+
+  if (
+    typeof lagLoss !== 'number' ||
+    !Number.isFinite(lagLoss) ||
+    lagLoss < 0 ||
+    lagLoss > 1
+  ) {
+    return new MatchInputError('debug.lagLoss', 'must be 0 to 1');
+  }
+
   const devScene = readDevScene(value.devScene);
 
   if (devScene instanceof MatchInputError) return devScene;
@@ -224,6 +245,8 @@ const readDebug = (value: unknown): MatchDebugParams | MatchInputError => {
     inspector,
     interiorHazeOnly,
     labels,
+    lagJitterMs,
+    lagLoss,
     lagMs,
     leak,
     performance: value.performance,
