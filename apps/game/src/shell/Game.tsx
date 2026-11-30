@@ -487,7 +487,8 @@ export const Game = (props: {
               botHudShown(
                 match.phase,
                 match.turnClient,
-                state.net?.client ?? null
+                state.net?.client ?? null,
+                state.localSeats
               )
             );
           },

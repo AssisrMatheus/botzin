@@ -327,6 +327,11 @@ active-match record, the room id (null for a local match) and the versions the r
   `match/abandoned`, which clears the record and the checkpoint; a plain `dispose` (a page torn down) keeps both, so a
   reload resumes the match.
 
+**CPU seats** ([`cpu-players.md`](../cpu-players.md#in-the-match-shell)). The body passes `people`, the number of
+people in the setup: the departures that end the match ("every other seat left") count people only, never a CPU seat.
+The link's seat count and the driver's peers are the people's client ids too, and a lone person with CPU seats plays a
+local match.
+
 A failed connection attempt (a refused version included, which the version gate reports through the same callback)
 shows `failed` only while waiting; the link and the pump keep running, as before, so a later join still starts the match.
 

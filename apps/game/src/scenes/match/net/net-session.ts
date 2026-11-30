@@ -122,6 +122,11 @@ export type MatchNetOptions = {
    * test seam; the window's `pagehide` and the document's `visibilitychange`).
    */
   readonly pageHidden?: (hidden: () => void) => () => void;
+  /**
+   * How many people the match has: the seats that can depart. A CPU seat never departs and never counts here
+   * (spec: docs/specs/game/cpu-players.md#seat). Absent, every client of the match counts.
+   */
+  readonly people?: number;
   /** Tells the network panel (the bus's `net/update`). */
   readonly publish: (net: NetUpdate) => void;
   /** A number in [0, 1) for the reconnect jitter (a test seam; `Math.random`). */
@@ -318,6 +323,7 @@ export const createMatchNet = ({
   onDeparture,
   onExitReady,
   pageHidden = windowHidden,
+  people,
   publish,
   random = Math.random,
   roomId,
@@ -773,7 +779,7 @@ export const createMatchNet = ({
   /** Once every other seat left, the opponent left; otherwise a match that waited may go on. */
   function afterDepartures() {
     const state = store.getState();
-    const seats = loop.latest()?.hud.clients.length ?? 0;
+    const seats = people ?? loop.latest()?.hud.clients.length ?? 0;
 
     if (
       session !== undefined &&

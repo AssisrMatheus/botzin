@@ -14,7 +14,7 @@ import type {
   MatchSetupParams
 } from '../params.ts';
 import type { RoomChoice } from './net/room.ts';
-import type { MatchSetup } from './sim/match-setup.ts';
+import type { MatchRoster, MatchSetup } from './sim/match-setup.ts';
 
 import { isVersion } from '../../engine/versions/dated-version.ts';
 import {
@@ -84,6 +84,14 @@ export class MatchInputError extends Error {
     super(`match input: ${path} ${problem}`);
   }
 }
+
+/** How many people a roster seats: every entry but a CPU seat (spec: docs/specs/game/cpu-players.md#seat). */
+const peopleOf = (roster: MatchRoster) => {
+  let count = 0;
+  for (const entry of roster)
+    if (typeof entry === 'string' || entry.cpu === undefined) count += 1;
+  return count;
+};
 
 /** Whether `value` is a non-null object that is not an array. */
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -429,7 +437,9 @@ export const readMatchParams = (
     return setup;
   }
 
-  const seats = setup.roster?.length ?? 2;
+  // A room's link seats are its people; CPU seats follow them in the roster and have no peer, so a slot names a person
+  // (spec: docs/specs/game/cpu-players.md#seat). No check here needs a person: a roster of CPU seats only is a local match.
+  const seats = setup.roster === undefined ? 2 : peopleOf(setup.roster);
   if (room?.slot !== undefined && (seats < 2 || room.slot >= seats)) {
     return new MatchInputError(
       'room.slot',
@@ -444,7 +454,8 @@ export const readMatchParams = (
   }
   if (
     room !== null &&
-    setup.roster?.length === 1 &&
+    setup.roster !== undefined &&
+    seats < 2 &&
     typeof setup.roster[0] !== 'string'
   ) {
     return new MatchInputError(
@@ -523,7 +534,8 @@ export const resolveMatch = async (
   const soloClassicRoom =
     params.soloRoomSandbox === true &&
     room.kind === 'local' &&
-    params.setup.roster?.length === 1 &&
+    params.setup.roster !== undefined &&
+    peopleOf(params.setup.roster) === 1 &&
     typeof params.setup.roster[0] !== 'string';
 
   if (

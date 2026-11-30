@@ -71,6 +71,20 @@ describe('the bot HUD of a waiting player (HideInv)', () => {
     expect(botHudShown('active', 0, null)).toBe(true);
     expect(botHudShown('active', null, 1)).toBe(true);
   });
+
+  // spec: docs/specs/game/cpu-players.md#in-the-match-shell
+  test("a local match with CPU seats shows a CPU's turn as a remote player's, and the person's own as its own", () => {
+    // The lone person (client 0) against a CPU (client 1).
+    expect(botHudShown('active', 0, null, [0])).toBe(true);
+    expect(botHudShown('active', 1, null, [0])).toBe(false);
+    // CPUs only: the page watches, nothing is its own.
+    expect(botHudShown('active', 0, null, [])).toBe(false);
+    // No seats named: every client is local (hot seat), as before.
+    expect(botHudShown('active', 1, null, null)).toBe(true);
+    // A network match's own client wins over the local seats.
+    expect(botHudShown('active', 1, 1, [0])).toBe(true);
+    expect(botHudShown('flying', 0, null, [0])).toBe(false);
+  });
 });
 
 describe('the direction box text (GuiAngleHud axis 2, bin:0x4e2ea0)', () => {

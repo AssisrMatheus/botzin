@@ -46,6 +46,11 @@ export type GameAction =
     }
   | { readonly message: string; readonly type: 'versions/notice' }
   | { readonly net: NetHud; readonly type: 'net/update' }
+  /** The clients this page plays in a local match with CPU seats; null otherwise (see `GameState.localSeats`). */
+  | {
+      readonly seats: null | readonly number[];
+      readonly type: 'match/local-seats';
+    }
   | {
       readonly spectator: SpectatorHud;
       readonly type: 'spectator/view';
@@ -90,6 +95,13 @@ export type GameState = {
    */
   // spec: docs/specs/game/engine/engine-and-scene.md#the-ui-boundary
   readonly loading: null | number;
+  /**
+   * The clients this page plays in a local match with CPU seats: its people, in client order, or none when it only
+   * watches a match of CPUs. Null when a network match names this page's client (`net.client`) or one machine plays
+   * every client (hot seat): the bot HUD then follows the turn client as before
+   * (spec: docs/specs/game/cpu-players.md#in-the-match-shell).
+   */
+  readonly localSeats: null | readonly number[];
   /** The match HUD values, or null outside a match (the demo scene). */
   readonly match: MatchHud | null;
   /** Human-readable failure for `error` and `unsupported`. */
@@ -273,6 +285,7 @@ export type Viewport = {
 export const INITIAL_STATE = {
   backend: null,
   loading: null,
+  localSeats: null,
   match: null,
   message: '',
   net: null,
@@ -329,6 +342,10 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
         ...state,
         settings: { ...state.settings, paused: !state.settings.paused }
       };
+    case 'match/local-seats':
+      return sameSeats(state.localSeats, action.seats)
+        ? state
+        : { ...state, localSeats: action.seats };
     case 'match/update':
       // The values that change every tick (`LiveMatch`) are not state; the match is replaced only when a value the HUD
       // draws changed (`hud-same.ts matchSame`). `action.match` may be one object its sender reuses, so it is copied.
@@ -364,6 +381,14 @@ export const reduce = (state: GameState, action: GameAction): GameState => {
         : { ...state, viewport: action.viewport };
   }
 };
+
+/** Whether two local-seat lists hold the same clients in the same order (null only equals null). */
+const sameSeats = (a: null | readonly number[], b: null | readonly number[]) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.length === b.length &&
+    a.every((seat, index) => seat === b[index]));
 
 /** Compares two viewports field by field, so a repeated measurement is not a change. */
 const sameViewport = (a: Viewport, b: Viewport) =>

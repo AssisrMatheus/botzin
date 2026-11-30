@@ -45,6 +45,8 @@ const fixture = (
     readonly initial?: Readonly<Record<string, string>>;
     /** Runs inside the loop's `advance`, as a sim error or a desync does. */
     readonly onAdvance?: () => void;
+    /** How many people the match has (its CPU seats left out). */
+    readonly people?: number;
     readonly roomId?: null | string;
     /** The room seat the device plays (a leave before the first join names it). */
     readonly seat?: number;
@@ -262,6 +264,7 @@ const fixture = (
     /** No jitter: every delay is exact. */
     random: () => 0.5,
     roomId: options.roomId === undefined ? 'room-1' : options.roomId,
+    ...(options.people === undefined ? {} : { people: options.people }),
     ...(options.seat === undefined ? {} : { seat: options.seat }),
     /** A timer the test fires by hand. */
     schedule: (work, everyMs) => {
@@ -1791,6 +1794,25 @@ describe('createMatchNet: rooms of more than two seats', () => {
     run.connect();
     run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
     run.showPhase('playing', 10, 10, 2);
+    run
+      .handlers()
+      ?.onDeparture(
+        encode({ from: 0, inputs: [], k: 'bye', tick: 9, v: 1 }),
+        0
+      );
+
+    expect(run.net.state().net).toBe('left');
+  });
+
+  // spec: docs/specs/game/cpu-players.md#seat
+  test('CPU seats never depart: with two people and three CPUs, the other person leaving is the opponent leaving', () => {
+    const run = fixture({ people: 2 });
+
+    run.seat([0]);
+    run.connect();
+    run.handlers()?.onJoin({ clientId: 1, peer: 'p0' });
+    // Five clients in the match: the two people and three CPU seats.
+    run.showPhase('playing', 10, 10, 5);
     run
       .handlers()
       ?.onDeparture(

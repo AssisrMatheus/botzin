@@ -558,3 +558,31 @@ test('the host seats a CPU that every client sees and the launch roster lists it
     { cpu: 'novice', name: 'CPU 3 (Novice)', team: 2 }
   ]);
 });
+
+// spec: docs/specs/game/cpu-players.md#seat
+test('a lone host with a CPU launches a local match: no slot, no room fragment, the CPU after the host', async () => {
+  stubDirectoryFetch([]);
+  const host = createClassicNetwork({
+    href: 'https://botzin.test/en/',
+    storage: memoryStorage(),
+    versions: VERSIONS
+  });
+  await host.create('Cpu solo', '', 'Host', SETTINGS, HOST_KIT);
+  await host.profile(HOST_KIT);
+  await host.cpu(2, 'novice');
+  await host.ready(true);
+  const match = await host.start();
+  const url = new URL(match.matchUrl ?? '');
+  expect(url.hash).toBe('');
+  expect(url.searchParams.get('slot')).toBeNull();
+  const parsed = readPageParams(url);
+  expect(parsed.match?.room).toBeNull();
+  const roster = JSON.parse(url.searchParams.get('roster') ?? 'null') as {
+    cpu?: string;
+    team: number;
+  }[];
+  expect(roster.map(({ cpu, team }) => ({ cpu, team }))).toEqual([
+    { cpu: undefined, team: 1 },
+    { cpu: 'novice', team: 2 }
+  ]);
+});

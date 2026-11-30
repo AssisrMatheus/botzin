@@ -53,15 +53,26 @@ export const botControlled = (phase: TurnPhase) =>
  * object (`play-gui.md`, "HUD in flight"). A waiting client controls its Camera, so its tray, angles and weapon name
  * stay hidden: the bot HUD shows only for the turn client while the bot is controlled. There is no `ShowInv` command
  * (`grep ShowInv work/scripts/decompiled`: none). `localClient` is null when one machine plays every client (the
- * hot-seat and solo modes), where the HUD follows the turn client's view as before.
+ * hot-seat and solo modes), where the HUD follows the turn client's view as before. `localSeats` names the clients a
+ * local match with CPU seats lets this page play (the bus's `localSeats`: its people, none when it only watches CPUs),
+ * so a CPU's turn shows as a remote player's turn does (spec: docs/specs/game/cpu-players.md#in-the-match-shell).
+ * @param phase the turn phase
+ * @param turnClient the client holding the turn, or null
+ * @param localClient this machine's client in a network match, or null
+ * @param localSeats the clients this page plays in a local match with CPU seats, or null when it plays every client
+ * @returns whether the bot HUD shows
  */
 export const botHudShown = (
   phase: TurnPhase,
   turnClient: null | number,
-  localClient: null | number
+  localClient: null | number,
+  localSeats: null | readonly number[] = null
 ) =>
   botControlled(phase) &&
-  (localClient === null || turnClient === null || turnClient === localClient);
+  (turnClient === null ||
+    (localClient === null
+      ? localSeats === null || localSeats.includes(turnClient)
+      : turnClient === localClient));
 
 /**
  * The wind speed text: `mCeil(%ST * $SpeedUnit[$pref::speedUnit, factor] * 2.0)` with the default unit KM/H, factor 3.6

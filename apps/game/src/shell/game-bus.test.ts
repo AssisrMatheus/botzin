@@ -51,6 +51,26 @@ describe('reduce', () => {
   });
 });
 
+// spec: docs/specs/game/cpu-players.md#in-the-match-shell
+describe('the local seats of a match with CPU seats', () => {
+  test('are set, kept when the same list comes again, and cleared', () => {
+    const bus = createGameBus();
+    let changes = 0;
+    bus.subscribe(() => {
+      changes += 1;
+    });
+    expect(bus.getState().localSeats).toBeNull();
+    bus.dispatch({ seats: [0], type: 'match/local-seats' });
+    bus.dispatch({ seats: [0], type: 'match/local-seats' });
+    expect(bus.getState().localSeats).toEqual([0]);
+    bus.dispatch({ seats: [], type: 'match/local-seats' });
+    expect(bus.getState().localSeats).toEqual([]);
+    bus.dispatch({ seats: null, type: 'match/local-seats' });
+    expect(bus.getState().localSeats).toBeNull();
+    expect(changes).toBe(3);
+  });
+});
+
 describe('the bus connects the HUD side and the renderer side', () => {
   test('HUD actions reach the renderer port, and renderer state reaches the HUD selectors', () => {
     const bus = createGameBus();

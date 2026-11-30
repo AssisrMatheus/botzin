@@ -323,6 +323,70 @@ describe('resolveMatch: valid input', () => {
     ).toBeInstanceOf(MatchInputError);
   });
 
+  // spec: docs/specs/game/cpu-players.md#seat
+  test('CPU seats are no link seats: a lone person or CPUs only resolve to a local match, a slot names a person', async () => {
+    /** A roster seat of the MVP kit; `cpu` makes it a CPU seat. */
+    const seat = (team: number, cpu?: 'novice' | 'pro') => ({
+      attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+      botDef: 'Bot01Shape',
+      ...(cpu === undefined ? {} : { cpu }),
+      items: ['SingleCannon'],
+      team
+    });
+    const room = { fragment: '', host: true, relay: null };
+
+    // A lone person with a CPU: a local match, and a networked room is refused (one person has no peer).
+    const lone = [seat(1), seat(2, 'novice')];
+    const local = await resolved(
+      withPart({ setup: { ...PARAMS.setup, roster: lone } })
+    );
+    expect(local.room).toEqual({ kind: 'local' });
+    expect(local.transport).toBeUndefined();
+    expect(local.setup.clients.map(({ cpu, id }) => ({ cpu, id }))).toEqual([
+      { cpu: undefined, id: 0 },
+      { cpu: 'novice', id: 1 }
+    ]);
+    expect(
+      readMatchParams(
+        withPart({
+          room: { ...room, slot: 0 },
+          setup: { ...PARAMS.setup, roster: lone }
+        })
+      )
+    ).toBeInstanceOf(MatchInputError);
+
+    // CPU seats only (owner, 2026-11-30): nothing requires a person; the page watches a local match.
+    const cpus = await resolved(
+      withPart({
+        setup: { ...PARAMS.setup, roster: [seat(1, 'pro'), seat(2, 'novice')] }
+      })
+    );
+    expect(cpus.room).toEqual({ kind: 'local' });
+    expect(cpus.setup.clients.map(({ cpu }) => cpu)).toEqual(['pro', 'novice']);
+
+    // Two people and three CPUs: the people hold ids 0 and 1, the only slots a link may assign.
+    const mixed = [
+      seat(1),
+      seat(2),
+      seat(1, 'pro'),
+      seat(2, 'novice'),
+      seat(2, 'pro')
+    ];
+    const setup = { ...PARAMS.setup, roster: mixed };
+    const networked = await resolved(
+      withPart({ room: { ...room, slot: 1 }, setup })
+    );
+    expect(networked.room).toMatchObject({ kind: 'host' });
+    expect(
+      networked.setup.clients
+        .filter(({ cpu }) => cpu === undefined)
+        .map(({ id }) => id)
+    ).toEqual([0, 1]);
+    expect(
+      readMatchParams(withPart({ room: { ...room, slot: 2 }, setup }))
+    ).toBeInstanceOf(MatchInputError);
+  });
+
   test('every lobby choice reaches the setup document', async () => {
     const data = await resolved(
       withPart({

@@ -33,7 +33,12 @@ export const AimDirectionContainer = (props: { readonly bus: GameBus }) => {
 
     return (
       match === null ||
-      botHudShown(match.phase, match.turnClient, state.net?.client ?? null)
+      botHudShown(
+        match.phase,
+        match.turnClient,
+        state.net?.client ?? null,
+        state.localSeats
+      )
     );
   });
   let running: TweenHandle | undefined;

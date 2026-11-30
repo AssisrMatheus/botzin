@@ -48,6 +48,8 @@ export type PureClassicHudProps = {
   readonly localClient?: null | number | undefined;
   /** Whether the connection is local (never shows the lag icon, `serverConnection.cs:21-22`); the default is local. */
   readonly localConnection?: boolean | undefined;
+  /** The clients this page plays in a local match with CPU seats, or null when it plays every client (`botHudShown`). */
+  readonly localSeats?: null | readonly number[] | undefined;
   readonly match: MatchHud | null;
   /** The stage size the frame fits, in CSS pixels. */
   readonly stage: { readonly height: number; readonly width: number };
@@ -125,7 +127,12 @@ export const PureClassicHud = (props: PureClassicHudProps) => {
 
     return (
       match === null ||
-      botHudShown(match.phase, match.turnClient, props.localClient ?? null)
+      botHudShown(
+        match.phase,
+        match.turnClient,
+        props.localClient ?? null,
+        props.localSeats ?? null
+      )
     );
   });
   // The crosshair and, over a target, its health bar (`crosshairShown`, `crosshairBar`).

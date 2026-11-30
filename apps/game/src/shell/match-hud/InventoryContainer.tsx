@@ -44,7 +44,12 @@ export const InventoryContainer = (props: { readonly bus: GameBus }) => {
 
     return (
       match !== null &&
-      botHudShown(match.phase, match.turnClient, state.net?.client ?? null)
+      botHudShown(
+        match.phase,
+        match.turnClient,
+        state.net?.client ?? null,
+        state.localSeats
+      )
     );
   });
   const items = createMemo(() => inventoryItems(tray(), itemDescription));

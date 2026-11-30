@@ -188,6 +188,19 @@ describe('TouchLayerContainer', () => {
     settleTweens();
   });
 
+  // spec: docs/specs/game/cpu-players.md#in-the-match-shell
+  test("in a local match with a CPU, FIRE hides on the CPU's turn and shows on the person's", () => {
+    const { bus } = mount();
+    bus.dispatch({ seats: [0], type: 'match/local-seats' });
+    bus.dispatch({ match: matchAt({ turnClient: 1 }), type: 'match/update' });
+    flush();
+    expect(screen.queryByRole('button', { name: 'Fire' })).toBeNull();
+    bus.dispatch({ match: matchAt({ turnClient: 0 }), type: 'match/update' });
+    flush();
+    expect(screen.getByRole('button', { name: 'Fire' })).toBeDefined();
+    settleTweens();
+  });
+
   test('MENU calls the match Escape', () => {
     let escapes = 0;
     mount(() => {

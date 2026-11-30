@@ -22,11 +22,13 @@ export const ClassicHud = (props: { readonly bus: GameBus }) => {
     bus,
     (state) => state.net?.client ?? null
   );
+  const localSeats = createBusSignal(bus, (state) => state.localSeats);
 
   return (
     <PureClassicHud
       weaponsAtlas={atlases.weapons}
       localClient={localClient()}
+      localSeats={localSeats()}
       match={match()}
       stage={{ height: height(), width: width() }}
     />

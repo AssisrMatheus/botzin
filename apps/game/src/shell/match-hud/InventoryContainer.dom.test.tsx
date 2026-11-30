@@ -31,6 +31,21 @@ describe('InventoryContainer', () => {
     expect(screen.queryAllByRole('group')).toHaveLength(0);
   });
 
+  // spec: docs/specs/game/cpu-players.md#in-the-match-shell
+  test("in a local match with a CPU, the tray hides on the CPU's turn and shows again on the person's", () => {
+    const bus = busInMatch();
+    bus.dispatch({ seats: [0], type: 'match/local-seats' });
+    renderHud(() => <InventoryContainer bus={bus} />);
+    bus.dispatch({ match: matchAt({ turnClient: 1 }), type: 'match/update' });
+    flush();
+    expect(screen.queryAllByRole('group')).toHaveLength(0);
+    bus.dispatch({ match: matchAt({ turnClient: 0 }), type: 'match/update' });
+    flush();
+    expect(
+      screen.getByRole('group', { name: 'G1 SINGLE CANNON' })
+    ).toBeInTheDocument();
+  });
+
   test('the weapon name shows for its hold, then hides', () => {
     const bus = busInMatch();
     renderHud(() => <InventoryContainer bus={bus} />);

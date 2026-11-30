@@ -94,7 +94,12 @@ export function TouchLayerContainer(props: {
     return (
       match !== null &&
       match.phase === 'active' &&
-      botHudShown(match.phase, match.turnClient, state.net?.client ?? null)
+      botHudShown(
+        match.phase,
+        match.turnClient,
+        state.net?.client ?? null,
+        state.localSeats
+      )
     );
   });
   const listOpen = createBusSignal(

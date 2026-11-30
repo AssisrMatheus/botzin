@@ -59,6 +59,13 @@ import {
 } from './benchmark-bridge.ts';
 import { createMatchRig } from './camera-rig.ts';
 import { createControls } from './controls.ts';
+import {
+  localPersonOf,
+  localSeatsOf,
+  personIdsOf,
+  readCpuLoadouts,
+  withCpuLoadouts
+} from './cpu-seats.ts';
 import { playerHeights } from './data/bot-presentation.ts';
 import { droneMountsOf } from './data/drone-mounts.ts';
 import {
@@ -283,11 +290,16 @@ export const composeMatch = async (
       ? context.spectators.observer
       : undefined;
   const assignedSlot = data.params.room?.slot;
+  // The link's seats are the people only: a CPU seat has no peer, and a person's link slot is its client id
+  // (`cpu-seats.ts`; spec: docs/specs/game/cpu-players.md#seat).
+  const people = personIdsOf(setup);
   const teamSeat =
     assignedSlot !== undefined &&
     (setup.clients.length > 2 || isBotRoster(data.params.setup.roster))
-      ? { count: setup.clients.length, slot: assignedSlot }
+      ? { count: people.length, slot: assignedSlot }
       : undefined;
+  // The client this page plays in a local match with CPU seats (null: hot seat, or a match of CPUs only).
+  const localPerson = room.kind === 'local' ? localPersonOf(setup) : null;
   const benchmark = data.benchmark === true;
   const { map } = data.params;
   const { seed } = data.params.setup;
@@ -363,6 +375,21 @@ export const composeMatch = async (
     return fail(sim);
   }
 
+  // The loadouts the simulation rolled for the CPU seats: the shell draws them, never the roster's placeholder kit.
+  // spec: docs/specs/game/cpu-players.md#loadout
+  const loadouts = readCpuLoadouts(setup, () =>
+    sim.createSession({
+      content: contentText,
+      setup: JSON.stringify(setup),
+      shapes: shapeBlob,
+      terrain: terrainFile
+    })
+  );
+
+  if (loadouts instanceof Error) return fail(loadouts);
+  /** The setup the shell draws from: every seat with the kit it plays. */
+  const seats = withCpuLoadouts(setup, loadouts);
+
   // The match's shared cells: what changes after the pieces are built. The animation clock the water reads, in seconds, is
   // set once per frame so two draws in a test see the same water. Frame time lives in cells, not captured `let`s: a double
   // in a closure variable is a new heap number per write (T-340).
@@ -376,7 +403,7 @@ export const composeMatch = async (
   // The stack, the shadows, the map world, the bot model, the replicas, the scenery and the foliage (`scenes/match/world.ts`).
   const matchWorld = await modules.createMatchWorld({
     clock: cells.clock,
-    data,
+    data: seats === setup ? data : { ...data, setup: seats },
     debugPerformance,
     files,
     gpu: context.gpu,
@@ -486,6 +513,7 @@ export const composeMatch = async (
     /** Builds the input source of each start over the match's controls, look and script. */
     inputs: (trajectory) =>
       modules.createInputSource({
+        // The keyboard drives the people only; the simulation plays (and drops outside inputs for) a CPU seat.
         clientIds: modules.clientIdsOf(setup),
         controls,
         look: matchRig.routeLook,
@@ -571,7 +599,7 @@ export const composeMatch = async (
       },
       botExplosions: botBlowUps(
         content,
-        setup.clients.map((client) => client.botDef)
+        seats.clients.map((client) => client.botDef)
       ),
       castRay: rayCast,
       footTriggers,
@@ -604,7 +632,7 @@ export const composeMatch = async (
   // The weapons that deploy a shape on impact, by weapon id (the wall gun's `EnergyWall`), for the driver and the stage.
   const deployedShapes = deployedShapeUrls(content);
   // The room roster's bots and weapons, staged by the warm-up (T-503).
-  const stageRoster = rosterOf(setup.clients);
+  const stageRoster = rosterOf(seats.clients);
   const driver = modules.createMatchDriver<BotInstance>({
     /** The plain ball a projectile with no shape of its own is drawn as. */
     ball: () => new Mesh(projectileGeometry, projectileMaterial),
@@ -670,7 +698,7 @@ export const composeMatch = async (
     controls,
     holderOf: driver.holderOf,
     /** The client of this peer in a networked match. */
-    localClient: () => matchNet.localClient(),
+    localClient: () => matchNet.localClient() ?? localPerson,
     maxFrameMs: MAX_FRAME_MS,
     params: cameraParams,
     // The dev camera's parser exists in debug builds only (T-393).
@@ -682,7 +710,16 @@ export const composeMatch = async (
     },
     viewport: context.viewport
   });
-  disposer.add(matchRig.dispose);
+  // The seats this page plays in a local match with CPU seats, so the HUD shows a CPU's turn as a remote player's; the
+  // rig's release clears them with it (one scope entry).
+  bus.dispatch({
+    seats: localSeatsOf(setup, !observer && room.kind === 'local'),
+    type: 'match/local-seats'
+  });
+  disposer.add(() => {
+    matchRig.dispose();
+    bus.dispatch({ seats: null, type: 'match/local-seats' });
+  });
 
   // The mission's `ParticleEmitterNode`s (T-225), drawn from the datablocks in the content. Optional like the effects: a
   // missing particle texture or module leaves the map without them.
@@ -763,9 +800,7 @@ export const composeMatch = async (
         ...(teamSeat === undefined
           ? {}
           : {
-              peers: setup.clients
-                .map((client) => client.id)
-                .filter((id) => id !== clientId)
+              peers: people.filter((id) => id !== clientId)
             }),
         send,
         session
@@ -787,6 +822,8 @@ export const composeMatch = async (
     halted: () => manualClock || cells.paused,
     log,
     loop: simLoop,
+    // Only people depart: when every other person left, the opponent left, whatever CPU seats remain.
+    people: people.length,
     /** Tells the network panel. */
     publish: (net) => {
       bus.dispatch({ net, type: 'net/update' });
@@ -807,7 +844,7 @@ export const composeMatch = async (
     controls,
     local: room.kind === 'local',
     /** Supplies local client to the match layer. */
-    localClient: () => matchNet.localClient(),
+    localClient: () => matchNet.localClient() ?? localPerson,
     /** Supplies send reliable to the match layer. */
     sendReliable: (bytes, slot) =>
       matchNet.link()?.sendReliable(bytes, slot) ?? false,
@@ -982,6 +1019,7 @@ export const composeMatch = async (
         disposer.add(() => {
           void net.close();
         });
+        // A CPU seat's inputs are not in the history: every viewer recomputes them (cpu-players.md, "Seat").
         const clients = modules.clientIdsOf(setup);
         /** Sends local player frames to any connected spectators. */
         publishTick = () => {

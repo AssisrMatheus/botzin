@@ -15,6 +15,7 @@ import {
 
 import type { Scenario } from './scenario.ts';
 
+import { personIdsOf } from '../cpu-seats.ts';
 import { DEFAULT_BOTS_PER_PLAYER } from './bot-count.ts';
 import { DEFAULT_DIFFICULTY, missionTypeOf } from './difficulty.ts';
 import { DEFAULT_ITEMS } from './items.ts';
@@ -181,9 +182,11 @@ export type MatchSetup = {
   readonly type?: 'sandbox';
 };
 
-/** The client ids of a setup, in connection order. */
-export const clientIdsOf = (setup: MatchSetup) =>
-  setup.clients.map((client) => client.id);
+/**
+ * The client ids of a setup's people, in connection order: the seats a keyboard and the input history address. A CPU
+ * seat is left out: the simulation plays it and drops inputs from outside (spec: docs/specs/game/cpu-players.md#seat).
+ */
+export const clientIdsOf = (setup: MatchSetup) => personIdsOf(setup);
 
 /**
  * The hot-seat setup on `mapId` with the match `seed` (agreed before tick 0; any `u32` pair). `playersPerClient` is the

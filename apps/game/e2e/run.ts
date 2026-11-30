@@ -60,6 +60,7 @@ import { botsChecks } from './bots.ts';
 import { createBrowser } from './browser.ts';
 import { cameraFollowChecks, matchKeyboardChecks } from './camera-follow.ts';
 import { cameraChecks, cameraProductionChecks } from './camera.ts';
+import { cpuMatchChecks } from './cpu-match.ts';
 import { devCache } from './dev-cache.ts';
 import { aidPlacementChecks, difficultyChecks } from './difficulty.ts';
 import { effectsChecks } from './effects.ts';
@@ -987,6 +988,8 @@ const groups = (): Group[] => {
     ...dev('map-deadcolony', mapMatchChecks('deadcolony')),
     // T-235: `?map=swamp` (lightning, a live fog volume, water) plays a 2 clients x 2 bots match to a verdict.
     ...dev('map-swamp', mapMatchChecks('swamp')),
+    // T-522: a lone person with one CPU plays a local match in which the CPU takes a turn and fires.
+    ...dev('cpu-match', cpuMatchChecks),
     // T-150: SingleCannon's projectile, explosion, debris and pools.
     ...dev('effects', effectsChecks, { weight: 60 }),
     ...dev('swamp-player-water', swampPlayerWaterChecks),
