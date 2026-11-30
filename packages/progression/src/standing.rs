@@ -123,6 +123,31 @@ pub fn positions(sorted: &[RankEntry]) -> Vec<u32> {
     out
 }
 
+/// Positions for one page of the ranking.
+///
+/// `offset` is the number of rows before the page and `first_position` the position of the page's first row
+/// (one more than the accounts with strictly more points). Rows tied with the previous row share its position;
+/// any other row takes its overall row number.
+// spec: docs/adr/0062-ranked-points-and-progression.md#3-table
+#[must_use]
+pub fn page_positions(page: &[RankEntry], offset: u32, first_position: u32) -> Vec<u32> {
+    let mut out = Vec::with_capacity(page.len());
+    let mut previous: Option<(i64, u32)> = None;
+    for (index, entry) in page.iter().enumerate() {
+        let row = offset
+            .saturating_add(u32::try_from(index).unwrap_or(u32::MAX))
+            .saturating_add(1);
+        let position = match previous {
+            Some((points, position)) if points == entry.points => position,
+            None => first_position,
+            Some(_) => row,
+        };
+        previous = Some((entry.points, position));
+        out.push(position);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +252,9 @@ mod tests {
         );
         assert_eq!(positions(&rows), [1, 2, 2, 2, 5]);
         assert_eq!(positions(&[]), Vec::<u32>::new());
+        // A page starting inside a tie group keeps the group's position.
+        assert_eq!(page_positions(&rows[2..], 2, 2), [2, 2, 5]);
+        assert_eq!(page_positions(&rows[3..], 3, 2), [2, 5]);
+        assert_eq!(page_positions(&rows[4..], 4, 5), [5]);
     }
 }

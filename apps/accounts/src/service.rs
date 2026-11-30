@@ -30,6 +30,8 @@ use crate::store::{
 };
 use crate::turnstile::TurnstileVerifier;
 
+mod progression;
+
 /// Number of consecutive failed logins before a username is locked out.
 pub const MAX_FAILED_LOGINS: i64 = 5;
 
@@ -96,6 +98,10 @@ pub struct HttpRequest {
     pub cookie: Option<String>,
     /// Client IP address from `CF-Connecting-IP`, if present (forwarded to Turnstile `siteverify`).
     pub remote_ip: Option<String>,
+    /// Raw query string without the leading `?` (empty when there is none).
+    pub query: String,
+    /// Value of the `X-Botzin-Service-Secret` header, if present (internal progression routes only).
+    pub service_secret: Option<String>,
     /// Raw UTF-8 request body bytes.
     pub body: Vec<u8>,
 }
@@ -168,6 +174,8 @@ pub struct AccountService<E, C, R, T, M> {
     email: M,
     /// Public site origin for password-reset links (`ACCOUNT_SITE_URL`), or `None` to use the request origin.
     site_url: Option<String>,
+    /// Secret that authorises `/internal/progression/` calls and signs seat tickets; `None` disables them.
+    service_secret: Option<Vec<u8>>,
 }
 
 impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter>
@@ -192,7 +200,16 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             turnstile,
             email,
             site_url,
+            service_secret: None,
         }
+    }
+
+    /// Sets the service secret that authorises `/internal/progression/` calls and signs seat tickets
+    /// (`ACCOUNTS_SERVICE_SECRET`). Without it those routes answer 503.
+    #[must_use]
+    pub fn with_service_secret(mut self, secret: Option<Vec<u8>>) -> Self {
+        self.service_secret = secret;
+        self
     }
 
     /// Borrows the underlying store.
@@ -204,6 +221,10 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
     /// Dispatches one HTTP request under `/api/account/`.
     // spec: docs/specs/networking/accounts.md#routes
     pub async fn handle(&self, req: &HttpRequest) -> HttpResponse {
+        // Service-to-service calls carry the secret instead of a browser's origin, so they skip the CSRF check.
+        if req.path.starts_with(progression::INTERNAL_PREFIX) {
+            return self.handle_internal(req).await;
+        }
         if !matches!(req.method.as_str(), "GET" | "HEAD") && !is_same_origin(req) {
             return HttpResponse::error(403, "csrf_rejected");
         }
@@ -223,6 +244,8 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             ("POST", "/api/account/reset/check") => self.handle_reset_check(req).await,
             ("POST", "/api/account/reset") => self.handle_reset(req).await,
             ("PUT", "/api/account/email") => self.handle_put_email(req).await,
+            ("GET", "/api/account/progression") => self.handle_progression(req).await,
+            ("GET", "/api/account/ranking") => self.handle_ranking(req).await,
             _ => HttpResponse::error(404, "not_found"),
         }
     }
@@ -1046,6 +1069,8 @@ mod tests {
             sec_fetch_site: Some("same-origin".to_owned()),
             cookie,
             remote_ip: Some("203.0.113.42".to_owned()),
+            query: String::new(),
+            service_secret: None,
             body: body.to_vec(),
         }
     }
@@ -1174,6 +1199,25 @@ mod tests {
                 "profile_revision",
                 "created_at",
                 "email",
+                "committed_points",
+                "committed_credits",
+                "highest_level",
+                "points_reached_at",
+                "ranked_matches",
+            ]
+        );
+        assert_eq!(
+            exec.table_columns("match_awards").unwrap(),
+            vec![
+                "match_id",
+                "account_id",
+                "bonus",
+                "credits",
+                "state",
+                "match_ended_at",
+                "opponent_set_key",
+                "created_at",
+                "updated_at",
             ]
         );
         assert_eq!(
@@ -1209,6 +1253,8 @@ mod tests {
         );
     }
 
+    mod ledger_flow;
+
     /// Verifies pepper resolution requires `ACCOUNT_PEPPER` outside `ENVIRONMENT=development`.
     // spec: docs/specs/networking/accounts.md#credentials
     #[test]
@@ -1240,6 +1286,8 @@ mod tests {
             sec_fetch_site: None,
             cookie: None,
             remote_ip: None,
+            query: String::new(),
+            service_secret: None,
             body: Vec::new(),
         }));
         assert_eq!(health.status, 200);
@@ -1257,6 +1305,8 @@ mod tests {
             sec_fetch_site: None,
             cookie: None,
             remote_ip: None,
+            query: String::new(),
+            service_secret: None,
             body: Vec::new(),
         }));
         assert_eq!(missing_csrf.status, 403);
@@ -1270,6 +1320,8 @@ mod tests {
             sec_fetch_site: Some("cross-site".to_owned()),
             cookie: None,
             remote_ip: None,
+            query: String::new(),
+            service_secret: None,
             body: Vec::new(),
         }));
         assert_eq!(cross_origin.status, 403);
@@ -1283,6 +1335,8 @@ mod tests {
             sec_fetch_site: Some("same-origin".to_owned()),
             cookie: None,
             remote_ip: None,
+            query: String::new(),
+            service_secret: None,
             body: Vec::new(),
         }));
         assert_eq!(sfs_only.status, 204);

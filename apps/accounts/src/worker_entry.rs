@@ -11,7 +11,7 @@ use worker::wasm_bindgen::{JsCast as _, JsValue};
 use worker::{Context, Date, Env, Headers, Request, Response, event};
 
 use crate::adapter_d1::D1Executor;
-use crate::crypto::resolve_pepper;
+use crate::crypto::{resolve_pepper, resolve_service_secret};
 use crate::email::source::select_email_adapter_from_env;
 use crate::service::{AccountService, Clock, Entropy, HttpRequest, HttpResponse};
 use crate::store::SqlAccountStore;
@@ -65,6 +65,7 @@ fn start() {
 pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<Response> {
     let url = req.url()?;
     let path = url.path().to_owned();
+    let query = url.query().unwrap_or_default().to_owned();
     let request_origin = url.origin().ascii_serialization();
     let method = req.method().to_string();
 
@@ -117,6 +118,7 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<
     let sec_fetch_site = headers.get("Sec-Fetch-Site").ok().flatten();
     let cookie = headers.get("Cookie").ok().flatten();
     let remote_ip = headers.get("CF-Connecting-IP").ok().flatten();
+    let service_secret = headers.get("X-Botzin-Service-Secret").ok().flatten();
     // A GET or HEAD has no body; reading one would wait for a stream that never ends.
     let body = if matches!(method.as_str(), "GET" | "HEAD") {
         Vec::new()
@@ -132,6 +134,8 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<
         sec_fetch_site,
         cookie,
         remote_ip,
+        query,
+        service_secret,
         body,
     };
 
@@ -141,6 +145,13 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<
         .map(|s| s.to_string());
     let site_url = env.var("ACCOUNT_SITE_URL").ok().map(|v| v.to_string());
 
+    let service_secret = resolve_service_secret(
+        env.secret("ACCOUNTS_SERVICE_SECRET")
+            .ok()
+            .map(|s| s.to_string())
+            .as_deref(),
+        environment.as_deref(),
+    );
     let service = AccountService::new(
         SqlAccountStore::new(D1Executor::new(db)),
         pepper,
@@ -149,7 +160,8 @@ pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> worker::Result<
         WorkerTurnstile::from_secret(turnstile_secret),
         select_email_adapter_from_env(&env),
         site_url,
-    );
+    )
+    .with_service_secret(service_secret);
     let http_resp = service.handle(&http_req).await;
     to_worker_response(http_resp)
 }

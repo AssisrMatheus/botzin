@@ -127,9 +127,62 @@ at most 64 KiB; a profile holds at most 64 fields and 512 KiB.
 - **Changes** while logged in are sent as PATCH, field by field, last write wins.
 - **Log out** ends the session; the local copy stays as a guest profile.
 
+## Progression
+
+ADR 0062 owns the rules (`packages/progression`); this worker stores them. `match_awards` is the award ledger (one
+row per match and account: `bonus`, `credits`, `state` `pending|committed|rolled_back`, the match end time and the
+sorted account set of the match, joined by `|`, for the 24 hour decay rule). `accounts` carries the committed
+totals: `committed_points`, `committed_credits`, `highest_level` (never lowered), `points_reached_at` (end time of
+the committed match that last changed the points; first ranking tie-break) and `ranked_matches`. The room gate, the
+badge, the level and the ranking read only these. The client-written profile fields `points`, `level` and `credits`
+are never read for gating or ranking.
+
+**Lifecycle.** The directory writes a match's awards **pending** at the verdict; a `MatchValidator` re-simulates and
+**commits** them with its own values, or **rolls them back**. A pending award is idempotent per (match, account). A
+commit applies once: it replaces the pending values, adds them to the totals, recomputes the level with
+`level_for(points, highest_level)` and moves `points_reached_at` only when the points change; a repeat gets
+`already_committed`. A committed award is never changed or reverted; a rollback only drops pending rows; a commit
+after a rollback gets `rolled_back` and applies nothing. A pending row the commit leaves out is rolled back. Commits
+for one account are assumed serial (one account plays one match at a time); the totals change by relative SQL
+updates, so points and credits stay exact even if two commits overlap.
+
+**Internal routes** (`POST`, JSON, camelCase, under `/internal/progression/`, never under `/api/account/` so the
+directory's `/api/account/*` forwarding cannot reach them). Each needs the header `X-Botzin-Service-Secret`, equal to
+the secret `ACCOUNTS_SERVICE_SECRET`: 401 without or with a wrong value, 503 when the worker has no secret (only
+`ENVIRONMENT=development` falls back to a fixed development secret). They skip the browser origin check.
+
+| Route           | Body                                                                                              | Answer                                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `award-pending` | `{ matchId, endedAt, awards: [{ accountId, bonus, credits }] }`                                   | 200 `{ matchId, awards: [{ accountId, bonus, credits, state }] }`, the match's rows after the call; 404 `unknown_account`                                                                                   |
+| `commit`        | same body, the validator's values                                                                 | 200 `{ matchId, results: [{ accountId, outcome }] }`, `outcome` `committed`, `already_committed` or `rolled_back`                                                                                           |
+| `rollback`      | `{ matchId }`                                                                                     | 200 `{ matchId, rolledBack }` (pending rows dropped)                                                                                                                                                        |
+| `decay-index`   | `{ matchId, endedAt, accountIds }`                                                                | 200 `{ matchId, decayIndex: { accountId: n } }`: earlier pending or committed gains (`bonus > 0`) by the identical account set that ended in the 24 hours before `endedAt`; the match itself is not counted |
+| `seat-ticket`   | `{ accountId }` or `{ cookie }` (the player's raw `Cookie` header; the session picks the account) | 200 `{ ticket, expiresAt, accountId, level, patent, rank }`; 401, 404                                                                                                                                       |
+
+`matchId` is 1 to 64 characters of `A-Za-z0-9._-`; `awards` holds 1 to 8 distinct accounts; `credits` is not negative.
+Errors are `{ "error": "<code>" }` (`invalid_json`, `invalid_request`, `unknown_account`, `database_error`).
+
+**Seat ticket.** `<payload>.<mac>`, both base64url without padding. `payload` is the JSON
+`{ "v": 1, "account", "level", "patent", "rank" (null when unranked), "exp" (unix seconds) }`. `mac` is
+`HMAC-SHA256(key, <payload text as sent>)` with `key = HMAC-SHA256(ACCOUNTS_SERVICE_SECRET, "botzin-seat-ticket-v1")`.
+It lives 300 seconds. The directory verifies it with the same secret (`apps/accounts/src/ticket.rs`
+`verify_seat_ticket` is the reference) and enforces the room gate with `level`; a guest joins as level 1.
+
+**Public routes.** Both answer with `Cache-Control: no-store`.
+
+| Route                  | Answer                                                                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET progression`      | 200 `{ points, credits, pendingPoints, pendingCredits, patent, level, rank }` (committed totals, the pending sum, `rank` null when unranked) or 401 |
+| `GET ranking?offset=N` | 200 `{ offset, pageSize: 50, total, entries: [{ position, username, points, patent, level }] }`; committed points only, live; 400 `invalid_offset`  |
+
+The ranking lists accounts with a committed match, by points, then `points_reached_at`, then creation time. Accounts
+with equal points share a position (1, 1, 3); a page starting inside a tie repeats it. Points have no floor; the
+client shows `max(0, points)`.
+
 ## Covers
 
 - `packages/account/`
+- `packages/progression/` holds the rules the ledger applies.
 - `apps/accounts/`
 - `packages/email-templates/` authors the reset e-mail and renders it into `apps/accounts/src/email/templates/generated/`.
 - `apps/game/src/account/` holds the account client, the boot sync and the write following;

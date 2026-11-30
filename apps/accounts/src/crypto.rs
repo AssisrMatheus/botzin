@@ -86,6 +86,31 @@ fn hmac_sha256_parts(key: &[u8], parts: &[&[u8]]) -> [u8; PASSWORD_HASH_LEN] {
     outer.finalize().into()
 }
 
+/// Computes RFC 2104 `HMAC-SHA256(key, parts...)` for the seat ticket and other server-signed values.
+// spec: docs/specs/networking/accounts.md#progression
+#[must_use]
+pub fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; PASSWORD_HASH_LEN] {
+    hmac_sha256_parts(key, parts)
+}
+
+/// Fixed development service secret used ONLY when `ENVIRONMENT=development` and `ACCOUNTS_SERVICE_SECRET` is unset.
+const DEV_SERVICE_SECRET: &[u8] = b"botzin-dev-service-secret-do-not-use-in-production";
+
+/// Resolves the secret that authorises internal progression routes and signs seat tickets
+/// (`ACCOUNTS_SERVICE_SECRET`), with the same development fallback as [`resolve_pepper`].
+///
+/// Returns `None` when it is unset outside development; the internal routes then answer 503.
+// spec: docs/specs/networking/accounts.md#progression
+#[must_use]
+pub fn resolve_service_secret(secret: Option<&str>, environment: Option<&str>) -> Option<Vec<u8>> {
+    if let Some(value) = secret
+        && !value.is_empty()
+    {
+        return Some(value.as_bytes().to_vec());
+    }
+    (environment == Some(DEV_ENVIRONMENT)).then(|| DEV_SERVICE_SECRET.to_vec())
+}
+
 /// Computes `HMAC-SHA256(pepper, user_salt || client_key)`.
 // spec: docs/specs/networking/accounts.md#credentials
 #[must_use]

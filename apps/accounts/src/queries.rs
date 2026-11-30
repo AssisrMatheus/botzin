@@ -4,6 +4,8 @@
 //! is constructed here using [`SqliteQueryBuilder`].
 //! spec: docs/specs/networking/accounts.md
 
+pub mod ledger;
+
 use sea_query::{Expr, ExprTrait as _, Iden, OnConflict, Query, SqliteQueryBuilder, Values};
 
 /// A built parameterized SQL statement (`?` placeholders in order).

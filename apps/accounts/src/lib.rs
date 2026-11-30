@@ -12,10 +12,12 @@ mod adapter_d1;
 pub mod adapter_rusqlite;
 pub mod crypto;
 pub mod email;
+pub mod ledger;
 pub mod queries;
 pub mod service;
 pub mod session;
 pub mod store;
+pub mod ticket;
 pub mod turnstile;
 #[cfg(target_arch = "wasm32")]
 pub mod worker_entry;
