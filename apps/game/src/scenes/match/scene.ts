@@ -1419,7 +1419,10 @@ export const composeMatch = async (
       await modules.gpuIdle(renderer);
     },
     ...(debugSeam === undefined ? {} : { graphics: debugSeam.graphics }),
-    ...(DEBUG_BUILD
+    // Bound in a local match only: a networked match has no local session to tune, and a lever read there throws, which
+    // stopped every networked debug match from starting.
+    // spec: docs/specs/game/cpu-players.md#difficulties
+    ...(DEBUG_BUILD && room.kind === 'local'
       ? {
           cpuTuning: {
             /** The tables in force; a match without a local session has none. */
