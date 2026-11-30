@@ -162,6 +162,8 @@ const loadLaunch = (
  * @param match.observer whether this page watches instead of playing
  * @param match.people the human seats' client ids
  * @param match.setup the match setup's seats and type
+ * @param match.setup.clients the seats; a CPU seat names its difficulty in `cpu`
+ * @param match.setup.type `sandbox` for a sandbox match
  * @returns whether the ranked side runs
  */
 export const rankedEligible = (match: {
