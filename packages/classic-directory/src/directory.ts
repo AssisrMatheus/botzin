@@ -23,6 +23,11 @@ import {
 import { type Guest, guestRequest } from './contacts.ts';
 import { guestId } from './guest-id.ts';
 import { guestName } from './nickname.ts';
+import {
+  roomAllowed,
+  type SeatClaims,
+  verifySeatTicket
+} from './seat-ticket.ts';
 
 /** Slots 0–3 retain original channel histories. Slot 4 holds global lobby chat. */
 export type Channels = ChatLine[][];
@@ -52,6 +57,8 @@ export type Rooms = Room[];
 type Fields = Record<string, unknown>;
 /** One admission, with a private bearer token scoped to this directory room. */
 type Member = Omit<RoomProfile, 'attributes'> & {
+  /** Account id from a verified seat ticket; absent for guests (ADR 0062, T-527). */
+  account?: string;
   /** Absent in rooms stored before attributes existed; read through the default. */
   attributes?: Attributes;
   /** A departed seat remains in the active round roster until every remaining player returns. */
@@ -59,8 +66,14 @@ type Member = Omit<RoomProfile, 'attributes'> & {
   departureTick?: number;
   detached?: true;
   keyEnvelope?: string;
+  /** Committed level from the ticket, 1 to 3; absent means a guest, level 1. */
+  level?: number;
   nickname: string;
+  /** Patente badge from the ticket; absent for guests. */
+  patent?: number;
   publicKey: string;
+  /** Ranking position at admission; absent for guests and unranked accounts. */
+  rank?: number;
   ready: boolean;
   returned: boolean;
   seen: number;
@@ -183,10 +196,19 @@ const memberOf = (
   fields: Fields,
   now: number,
   team: number,
-  settings: RoomSettings
+  settings: RoomSettings,
+  identity: null | SeatClaims
 ): Member => {
   const session = sessionOf(fields.session);
   return {
+    ...(identity
+      ? {
+          account: identity.account,
+          level: identity.level,
+          patent: identity.patent,
+          ...(identity.rank === null ? {} : { rank: identity.rank })
+        }
+      : {}),
     ...(fields.profile === undefined
       ? {
           attributes: copyAttributes(DEFAULT_ATTRIBUTES),
@@ -323,7 +345,17 @@ const snapshot = (room: Room, self: Member): DirectorySnapshot => ({
   mode: roomModeOf(room.mode),
   name: room.name,
   players: room.players.map(
-    ({ attributes, botDef, items, nickname, publicKey, ready, team }) => ({
+    ({
+      attributes,
+      botDef,
+      items,
+      nickname,
+      patent,
+      publicKey,
+      rank,
+      ready,
+      team
+    }) => ({
       // Rooms stored before attributes existed carry none: fill the default.
       attributes: isAttributes(attributes)
         ? copyAttributes(attributes)
@@ -331,7 +363,9 @@ const snapshot = (room: Room, self: Member): DirectorySnapshot => ({
       botDef,
       items,
       nickname,
+      ...(patent === undefined ? {} : { patent }),
       publicKey,
+      ...(rank === undefined ? {} : { rank }),
       ready,
       team
     })
@@ -376,13 +410,17 @@ export const roomExpiresAt = (room: Room) =>
     0
   );
 
+/** Error of a create or join the account's level does not allow (ADR 0062); the client shows its level notice. */
+export const LEVEL_RESTRICTED = 'level_restricted';
+
 /** Runs one directory operation atomically against a bounded shard. */
 const dispatch = (
   rooms: Rooms,
   fields: Fields,
   now: number,
   channels: ChatLine[][],
-  guests: Guest[]
+  guests: Guest[],
+  identity: null | SeatClaims
 ) => {
   const version = fields.versions as Fields | null;
   if (!version) return invalid();
@@ -439,11 +477,15 @@ const dispatch = (
     if (name.length < 2) return invalid();
     const mode = modeOf(fields.mode);
     const settings = settingsOf(fields.settings);
+    // spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate
+    if (!roomAllowed(settings.channel, identity?.level ?? 1))
+      throw new Error(LEVEL_RESTRICTED);
     const self = memberOf(
       fields,
       now,
       fields.multi === true ? joinTeam({ players: [] }) : 1,
-      settings
+      settings,
+      identity
     );
     releaseOtherReleaseSeats(rooms, self, versions);
     if (hasActiveSeat(rooms, self)) throw new Error('Leave current room first');
@@ -482,7 +524,10 @@ const dispatch = (
       fields.verifier !== room.verifier
     )
       throw new Error('Admission refused');
-    const self = memberOf(fields, now, joinTeam(room), room.settings);
+    // spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate
+    if (!roomAllowed(room.settings.channel, identity?.level ?? 1))
+      throw new Error(LEVEL_RESTRICTED);
+    const self = memberOf(fields, now, joinTeam(room), room.settings, identity);
     if (
       room.players.some(
         (member) =>
@@ -675,7 +720,9 @@ export type Transaction = (
 // INV-NET-004
 export const directoryRequest = async (
   request: Request,
-  transaction: Transaction
+  transaction: Transaction,
+  /** Seat-ticket secret (`ACCOUNTS_SERVICE_SECRET`); without it every client is a guest. */
+  ticketSecret?: string
 ) => {
   /** Encodes a directory result and prevents intermediary caching. */
   const reply = (value: unknown, status: number) =>
@@ -724,9 +771,19 @@ export const directoryRequest = async (
         ? { session: fields.session }
         : {})
     };
+    // Only a ticket the accounts worker signed gives an identity; any other claim in the payload is ignored, and an
+    // unverifiable ticket makes the player a guest (never blocks play, ADR 0062 "Offline").
+    const identity =
+      fields.op === 'create' || fields.op === 'join'
+        ? await verifySeatTicket(
+            ticketSecret,
+            fields.ticket,
+            Math.floor(Date.now() / 1000)
+          )
+        : null;
     const result = await transaction(
       (rooms, channels, guests = []) =>
-        dispatch(rooms, fields, Date.now(), channels, guests),
+        dispatch(rooms, fields, Date.now(), channels, guests, identity),
       scope
     );
     return reply(result, 200);

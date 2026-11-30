@@ -12,6 +12,29 @@ A guest joins by listing ID, nickname and optional password. Password admission 
 
 **CPU seats** ([CPU players](../game/cpu-players.md#rooms), ADR 0061). A multi-seat room carries `cpus: { team, difficulty }[]` in its snapshot (`novice`, `advanced` or `pro`), in the order the host added them. Only the host sends the `cpu` operation, before the round starts: with `team` and `difficulty` it adds one, with `index` and `difficulty` it changes the one at that list index, and with `index` and a null `difficulty` it removes it. A team takes any number of CPUs while its players and CPUs together stay within five; a full team answers `Team is full`, an unknown index `No such CPU`, a guest `Only the room host can change the CPUs`. A CPU is always ready and has no public key and no launch envelope, so the envelope list still matches the players. Players and CPUs both count for the listing's participant count, the room capacity of ten, the team capacity, join balancing and the equal-teams check of `start`. A change clears the host's ready vote. CPUs stay with the room across rematches and leaving guests. The launch roster the client builds lists the players, then every CPU by team and list order with `cpu: <difficulty>` and the name `CPU <list position> (<Difficulty>)`, so one difficulty twice gives distinct names. Original settings and roster rules are documented in [the original lobby flow](../../research/original-lobby-flow.md).
 
+## Account identity and the level gate
+
+ADR 0062 section 5, `T-527`. A signed-in player's seat is bound to the account by a **seat ticket** the accounts worker
+signs ([format](accounts.md#progression)); the directory never trusts the browser's own account, level, patente or
+ranking. The session cookie is scoped to `/api/account`, so the directory never sees it: before `create` and `join` the
+client fetches `GET /api/account/seat-ticket` (answered by the account worker through the directory's `ACCOUNTS`
+forwarding; 401 signed out, 404 or an error when accounts are not deployed) and sends the result as the frame field
+`ticket`. The directory Durable Object verifies it with WebCrypto (`packages/classic-directory/src/seat-ticket.ts`,
+the port of `verify_seat_ticket`, tested against tickets the Rust signer produced) using the secret
+`ACCOUNTS_SERVICE_SECRET` (`wrangler secret put ACCOUNTS_SERVICE_SECRET` on **both** workers, the same value).
+
+- **Verified ticket.** The member carries `account`, `level`, `patent` and `rank` (stored with the room; `rank` absent
+  when unranked). The snapshot exposes only `patent` and `rank` per player for the room cards; account ids and levels
+  stay server-side, where the match-end award writer (`T-528`) reads them.
+- **Guest.** No ticket, or a forged, expired, malformed, other-secret ticket, or a directory without the secret, or an
+  accounts worker that is down or erroring (so the client has no ticket): the member joins as a guest, level 1, no
+  patente, rank or account, and earns no awards. Play is never blocked (ADR 0062 "Offline"). A ticket is not
+  single-use; it lives 300 seconds and only ever claims its own account's committed standing.
+- **Gate.** `create` and `join` are refused with the error `level_restricted` when `!room_allowed(channel, level)`:
+  rule `channel >= level` for channels 1 to 3, channel 888 exempt (`roomAllowed`, mirroring `room_allowed` in
+  `packages/progression/src/standing.rs`). `create` checks the requested channel, `join` the room's. A guest is level 1,
+  so never restricted. The client shows the existing `ActionStatus.LevelRestricted` notice for that error.
+
 ## Global lobby chat
 
 Global lobby chat reuses the Classic channel lobby's existing bottom blue transcript (`ServerLobbyChatList`), input
@@ -56,7 +79,7 @@ Outside the free camera a spectator's match looks and behaves like a player's: t
 - `apps/game/src/scenes/match/spectator-view.ts` handles the spectator camera and trajectory settings.
 - `apps/game/src/pages/_spectator-link.ts` creates and reads match invitations.
 - `packages/sim/src/net/solo.rs` records a local host's inputs for late joiners.
-- `packages/classic-directory/src/` handles admission and room commands, CPU seats included (`cpu.test.ts`).
+- `packages/classic-directory/src/` handles admission and room commands, CPU seats included (`cpu.test.ts`), and the seat ticket and level gate (`seat-ticket.ts`, `identity.test.ts`).
 - `apps/classic-directory/src/worker.ts` persists directory updates.
 - `packages/transport/src/classic-room.ts` defines the public wire fields.
 - `apps/game/src/classic-network/` connects the menu to the directory and assembles match URLs.

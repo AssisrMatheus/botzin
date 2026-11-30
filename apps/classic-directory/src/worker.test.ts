@@ -104,17 +104,23 @@ const createStore = () => {
 };
 
 /** A fresh shard with a typed call helper. */
-const createShard = (store = createStore()) => {
+const createShard = (
+  store = createStore(),
+  env: { ACCOUNTS_SERVICE_SECRET?: string } = {}
+) => {
   let initialized: Promise<unknown>;
-  const directory = new ClassicDirectory({
-    /** Holds requests until startup migration finishes. */
-    blockConcurrencyWhile: (work) => {
-      const started = work();
-      initialized = started;
-      return started;
+  const directory = new ClassicDirectory(
+    {
+      /** Holds requests until startup migration finishes. */
+      blockConcurrencyWhile: (work) => {
+        const started = work();
+        initialized = started;
+        return started;
+      },
+      storage: { transaction: store.transaction }
     },
-    storage: { transaction: store.transaction }
-  });
+    env
+  );
   /** Posts one MessagePack directory frame and decodes the reply. */
   const call = async (fields: Record<string, unknown>) => {
     await initialized;
@@ -530,5 +536,106 @@ describe('clearing global chat', () => {
     expect(
       (await createShard(shard.store).call({ op: 'globalMessages' })).value
     ).toMatchObject([{ nickname: 'Ana', text: 'new' }]);
+  });
+});
+
+// spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate
+describe('account identity from a seat ticket', () => {
+  const SECRET = 'worker-test-secret';
+  const encoder = new TextEncoder();
+  /** Unpadded base64url. */
+  const b64 = (bytes: Uint8Array) =>
+    btoa(String.fromCharCode(...bytes))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replaceAll('=', '');
+  /** HMAC-SHA256. */
+  const hmac = async (
+    key: Uint8Array<ArrayBuffer>,
+    data: Uint8Array<ArrayBuffer>
+  ) =>
+    new Uint8Array(
+      await crypto.subtle.sign(
+        'HMAC',
+        await crypto.subtle.importKey(
+          'raw',
+          key,
+          { hash: 'SHA-256', name: 'HMAC' },
+          false,
+          ['sign']
+        ),
+        data
+      )
+    );
+  /** A ticket signed as the accounts worker signs it. */
+  const ticket = async (level: number) => {
+    const payload = b64(
+      encoder.encode(
+        JSON.stringify({
+          account: 'acc-1',
+          exp: Math.floor(Date.now() / 1000) + 300,
+          level,
+          patent: 3,
+          rank: 5,
+          v: 1
+        })
+      )
+    );
+    const key = await hmac(
+      encoder.encode(SECRET),
+      encoder.encode('botzin-seat-ticket-v1')
+    );
+    return payload + '.' + b64(await hmac(key, encoder.encode(payload)));
+  };
+  const host = player('a', 'Ana');
+
+  test('the shard verifies the ticket with its secret and stores the identity', async () => {
+    const shard = createShard(createStore(), {
+      ACCOUNTS_SERVICE_SECRET: SECRET
+    });
+    const created = await shard.call({
+      ...host,
+      id: roomId('1'),
+      name: 'Ranked room',
+      op: 'create',
+      settings: { ...SETTINGS, channel: 2 },
+      ticket: await ticket(2),
+      verifier: ''
+    });
+    expect(created.status).toBe(200);
+    expect(created.value).toMatchObject({ players: [{ patent: 3, rank: 5 }] });
+    const stored = shard.store.data.get('room/' + roomId('1')) as {
+      players: object[];
+    };
+    expect(stored.players[0]).toMatchObject({ account: 'acc-1', level: 2 });
+    // The same account may not open channel 1: refused by the directory itself.
+    const refused = await shard.call({
+      ...player('b', 'Bia'),
+      id: roomId('2'),
+      name: 'Too low',
+      op: 'create',
+      settings: SETTINGS,
+      ticket: await ticket(2),
+      verifier: ''
+    });
+    expect(refused.value).toBe('level_restricted');
+  });
+
+  test('without the secret (accounts not configured) the same request seats a guest', async () => {
+    const shard = createShard();
+    const created = await shard.call({
+      ...host,
+      id: roomId('3'),
+      name: 'Guest room',
+      op: 'create',
+      settings: SETTINGS,
+      ticket: await ticket(3),
+      verifier: ''
+    });
+    expect(created.status).toBe(200);
+    const stored = shard.store.data.get('room/' + roomId('3')) as {
+      players: object[];
+    };
+    expect(stored.players[0]).not.toHaveProperty('account');
   });
 });

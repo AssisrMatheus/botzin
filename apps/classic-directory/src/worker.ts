@@ -122,7 +122,9 @@ export class ClassicDirectory {
     private readonly state: {
       blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T>;
       storage: { transaction<T>(work: (tx: Store) => Promise<T>): Promise<T> };
-    }
+    },
+    /** `ACCOUNTS_SERVICE_SECRET` verifies seat tickets (`wrangler secret put`); unset makes every player a guest. */
+    private readonly env: { ACCOUNTS_SERVICE_SECRET?: string } = {}
   ) {
     void state.blockConcurrencyWhile(async () => {
       // Previous releases kept dormant rooms and a per-profile seat index indefinitely.
@@ -163,78 +165,81 @@ export class ClassicDirectory {
         await tx.delete('chat/4');
         return new Response(null, { status: 204 });
       });
-    return directoryRequest(request, (change, scope) =>
-      this.state.storage.transaction(async (tx) => {
-        const stored = await tx.list<Room>({ prefix: 'room/' });
-        const chats = await tx.list<Channels[number]>({ prefix: 'chat/' });
-        const mail = await tx.list<Guest>({ prefix: 'guest/' });
-        const guests = [...mail.values()];
-        const rooms = [...stored.values()];
-        const channels = Array.from(
-          { length: 5 },
-          (_, index) => chats.get('chat/' + String(index)) ?? []
-        );
-        // Bounded keys fit individually within Durable Object storage's per-value limit.
-        const previous = new Map(
-          [...stored, ...chats, ...mail].map(([key, value]) => [
-            key,
-            JSON.stringify(value)
-          ])
-        );
-        // The small roster metadata tracks blob keys without reading ciphertexts from unrelated games.
-        const priorDepartures = new Set<string>();
-        const loadedDepartures = new Map<string, string>();
-        for (const room of rooms) {
-          if (!room.launch) continue;
-          for (const [slot, player] of room.players.entries()) {
-            if (player.departureTick === undefined) continue;
-            const key = departureKey(room, slot);
-            priorDepartures.add(key);
-            if (room.id !== scope.id) continue;
-            const sealed = await tx.get<string>(key);
-            if (sealed !== undefined) {
-              player.departureSeal = sealed;
-              loadedDepartures.set(key, sealed);
+    return directoryRequest(
+      request,
+      (change, scope) =>
+        this.state.storage.transaction(async (tx) => {
+          const stored = await tx.list<Room>({ prefix: 'room/' });
+          const chats = await tx.list<Channels[number]>({ prefix: 'chat/' });
+          const mail = await tx.list<Guest>({ prefix: 'guest/' });
+          const guests = [...mail.values()];
+          const rooms = [...stored.values()];
+          const channels = Array.from(
+            { length: 5 },
+            (_, index) => chats.get('chat/' + String(index)) ?? []
+          );
+          // Bounded keys fit individually within Durable Object storage's per-value limit.
+          const previous = new Map(
+            [...stored, ...chats, ...mail].map(([key, value]) => [
+              key,
+              JSON.stringify(value)
+            ])
+          );
+          // The small roster metadata tracks blob keys without reading ciphertexts from unrelated games.
+          const priorDepartures = new Set<string>();
+          const loadedDepartures = new Map<string, string>();
+          for (const room of rooms) {
+            if (!room.launch) continue;
+            for (const [slot, player] of room.players.entries()) {
+              if (player.departureTick === undefined) continue;
+              const key = departureKey(room, slot);
+              priorDepartures.add(key);
+              if (room.id !== scope.id) continue;
+              const sealed = await tx.get<string>(key);
+              if (sealed !== undefined) {
+                player.departureSeal = sealed;
+                loadedDepartures.set(key, sealed);
+              }
             }
           }
-        }
-        const result = change(rooms, channels, guests);
-        const current = new Map<
-          string,
-          Channels[number] | Guest | Room | string
-        >();
-        await scheduleExpiry(tx, rooms);
-        const retainedDepartures = new Set<string>();
-        for (const room of rooms) {
-          const players = [];
-          for (const [
-            slot,
-            { departureSeal, ...player }
-          ] of room.players.entries()) {
-            players.push(player);
-            if (!room.launch || player.departureTick === undefined) continue;
-            const key = departureKey(room, slot);
-            retainedDepartures.add(key);
-            if (departureSeal && loadedDepartures.get(key) !== departureSeal)
-              await tx.put(key, departureSeal);
+          const result = change(rooms, channels, guests);
+          const current = new Map<
+            string,
+            Channels[number] | Guest | Room | string
+          >();
+          await scheduleExpiry(tx, rooms);
+          const retainedDepartures = new Set<string>();
+          for (const room of rooms) {
+            const players = [];
+            for (const [
+              slot,
+              { departureSeal, ...player }
+            ] of room.players.entries()) {
+              players.push(player);
+              if (!room.launch || player.departureTick === undefined) continue;
+              const key = departureKey(room, slot);
+              retainedDepartures.add(key);
+              if (departureSeal && loadedDepartures.get(key) !== departureSeal)
+                await tx.put(key, departureSeal);
+            }
+            current.set('room/' + room.id, {
+              ...room,
+              players
+            });
           }
-          current.set('room/' + room.id, {
-            ...room,
-            players
-          });
-        }
-        for (const guest of guests) current.set('guest/' + guest.id, guest);
-        for (const [index, lines] of channels.entries())
-          if (lines.length) current.set('chat/' + String(index), lines);
-        for (const [key, value] of current)
-          if (previous.get(key) !== JSON.stringify(value))
-            await tx.put(key, value);
-        for (const key of previous.keys())
-          if (!current.has(key)) await tx.delete(key);
-        for (const key of priorDepartures)
-          if (!retainedDepartures.has(key)) await tx.delete(key);
-        return result;
-      })
+          for (const guest of guests) current.set('guest/' + guest.id, guest);
+          for (const [index, lines] of channels.entries())
+            if (lines.length) current.set('chat/' + String(index), lines);
+          for (const [key, value] of current)
+            if (previous.get(key) !== JSON.stringify(value))
+              await tx.put(key, value);
+          for (const key of previous.keys())
+            if (!current.has(key)) await tx.delete(key);
+          for (const key of priorDepartures)
+            if (!retainedDepartures.has(key)) await tx.delete(key);
+          return result;
+        }),
+      this.env.ACCOUNTS_SERVICE_SECRET
     );
   }
 }

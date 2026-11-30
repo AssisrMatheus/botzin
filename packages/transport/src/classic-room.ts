@@ -73,7 +73,11 @@ export type DirectorySnapshot = {
   nextLaunch?: string;
   players: (RoomProfile & {
     nickname: string;
+    /** Patente badge of a signed-in seat (1 to 9); absent for guests (ADR 0062). */
+    patent?: number;
     publicKey: string;
+    /** Ranking position when the account was seated; absent for guests and unranked accounts. */
+    rank?: number;
     ready: boolean;
   })[];
   /** Other seats are still finishing this round; waiting players cannot edit the next round yet. */
