@@ -7,7 +7,12 @@
 //! - **input change runs**, per client: `(tick, input)` written only when the input differs from the previous
 //!   confirmed tick's (a held button or a still stick costs nothing);
 //! - **chunks**, one per [`CHUNK_TICKS`] confirmed ticks, and a final one at the last tick when it is not a multiple: the tick, the state hash, and each client's running
-//!   `SHA-256` over every input confirmed so far, in a fixed encoding ([`digest_input`]).
+//!   `SHA-256` over every input confirmed so far, in a fixed encoding ([`digest_input`]);
+//! - **chunk signatures** (T-526, ADR 0020 follow-up E, INV-NET-007), when the header names the seats: each human
+//!   seat's Ed25519 signature of its own digest at every checkpoint ([`super::integrity::chunk_message`]). The local
+//!   seat signs as it records ([`Recorder::set_signer`]); every other seat's signature arrives over the network and is
+//!   verified before it is kept ([`Recorder::add_signature`]). CPU seats are not replay clients and sign nothing
+//!   (ADR 0061).
 //!
 //! Recording is allocation-free after [`Recorder::new`]: both buffers are reserved up front from [`ReplayLimits`],
 //! and a match that outgrows them stops recording (see [`Recorder::capped_at`]) instead of growing. Export
@@ -18,14 +23,17 @@
 //! { format, version,
 //!   header: { build: { sim, content, terrain, shapes },
 //!             versions: { sim, client, assets },   // opaque release ids (versions.md, "Carrying the versions")
-//!             start: { setup, seed: [a, b], tickMs, clients: [id, id] },
+//!             start: { setup, seed: [a, b], tickMs, clients: [id, id],
+//!                      seats: [ { key, account | nil, level, commit, reveal } ... ] },  // [] when unsigned
 //!             end: { tick, reason, capped } },
-//!   signatures: nil,                    // row E (ADR 0020) fills this
+//!   signatures: { scheme: "ed25519", matchId } | nil,   // nil when the header names no seats
 //!   inputs: [ [run ...], [run ...] ],   // per client, ascending id; run = [tick, x, y, z, yaw, pitch, flags, equip | nil]
-//!   chunks: [ [tick, hash, [digest, digest], nil] ... ] }  // the last slot is the chunk signature, row E
+//!   chunks: [ [tick, hash, [digest, digest], [signature | nil, ...] | nil] ... ] }  // signatures in client order
 //! ```
 //!
-//! `flags` is `fire | jump << 1`. A client's input before its first run is neutral.
+//! `flags` is `fire | jump << 1`. A client's input before its first run is neutral. `key`, `commit`, `reveal`,
+//! `matchId` and the digests are binary (32 bytes), a signature 64 bytes; `account` is the seat's account id (a
+//! guest has none) and `level` its committed level (1 to 3) at launch (ADR 0062, Decision 2).
 
 use botzin_codec_rs::{Value, encode};
 use botzin_game_schema::input::ClientInput;
@@ -33,14 +41,20 @@ use rmpv::Value as Wire;
 use sha2::{Digest, Sha256};
 
 use super::error::NetError;
+use super::integrity::{
+    KEY_BYTES, NONCE_BYTES, SIGNATURE_BYTES, SeatSigner, chunk_message, start_digest, verify,
+};
 use super::session::HASH_EVERY;
 
 /// The replay format name.
 pub const FORMAT: &str = "botzin-replay";
-/// The replay format version. Version 2 added `header.versions`; version 1 replays are refused, never read with a
-/// default (versions.md, "Carrying the versions").
+/// The replay format version. Version 2 added `header.versions`; version 3 added `header.start.seats`, the root
+/// `signatures` and the chunk signatures (T-526). Older replays are refused, never read with a default (versions.md,
+/// "Carrying the versions").
 // spec: docs/specs/release/versions.md#carrying-the-versions
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
+/// The signature scheme a signed replay names in its root `signatures`.
+pub const SIGNATURE_SCHEME: &str = "ed25519";
 /// Confirmed ticks per chunk (the checkpoint interval of ADR 0006).
 pub const CHUNK_TICKS: u32 = HASH_EVERY;
 
@@ -66,6 +80,22 @@ impl ReplayVersions {
     }
 }
 
+/// One human seat of a ranked match's start record (ADR 0020 Decision 3.1, ADR 0062 Decision 2), in client order.
+// INV-NET-007, INV-NET-009, ADR 0062
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplaySeat {
+    /// The seat's per-match Ed25519 public key.
+    pub key: [u8; KEY_BYTES],
+    /// The seat's account id; `None` for a guest. Binding it to the key is the room's seat ticket (T-527).
+    pub account: Option<String>,
+    /// The seat's committed level (1 to 3) when the match launched.
+    pub level: u8,
+    /// The seat's commitment, `SHA-256(reveal)`, exchanged before launch.
+    pub commitment: [u8; 32],
+    /// The seat's nonce, revealed once every commitment was known.
+    pub reveal: [u8; NONCE_BYTES],
+}
+
 /// The facts about the match a validator needs and the session cannot know: which build and documents played it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayHeader {
@@ -85,6 +115,25 @@ pub struct ReplayHeader {
     pub seed: [u32; 2],
     /// Milliseconds per tick.
     pub tick_ms: u32,
+    /// The human seats, in client order, with their keys and commit-reveal; empty for an unsigned (casual) replay.
+    pub seats: Vec<ReplaySeat>,
+}
+
+/// Why a seat's chunk signature was not kept ([`Recorder::add_signature`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignatureError {
+    /// The replay names no seats, so it carries no signatures.
+    Unsigned,
+    /// The client is not a seat of the replay.
+    UnknownSeat,
+    /// This peer has not confirmed that checkpoint yet: keep the signature and offer it again later.
+    NotConfirmed,
+    /// No checkpoint is at that tick (it is neither a whole chunk nor the last recorded tick), or recording stopped.
+    NoChunk,
+    /// The signature does not verify against the seat's key and the inputs this peer confirmed for it: a forger
+    /// changed a frame, or the seat sent inputs it did not sign (ADR 0020 Decision 3.3). A ranked match stops as
+    /// disputed.
+    Forged,
 }
 
 /// The size the recorder reserves; a match that needs more stops recording.
@@ -180,6 +229,18 @@ pub struct Recorder {
     last_hash: u64,
     /// The tick that did not fit, once recording stopped.
     capped: Option<u32>,
+    /// The match id every chunk signature signs ([`start_digest`]).
+    match_id: [u8; 32],
+    /// The number of seats that sign: the clients when the header names them all, else 0.
+    signing: usize,
+    /// The local seat's index and signer, once set.
+    signer: Option<(usize, SeatSigner)>,
+    /// Each whole chunk's signatures, `chunk * signing + seat`, reserved up front.
+    signatures: Vec<Option<[u8; SIGNATURE_BYTES]>>,
+    /// The tick of the tail checkpoint the `tail` signatures sign.
+    tail_tick: u32,
+    /// The tail checkpoint's signatures, one per seat.
+    tail: Vec<Option<[u8; SIGNATURE_BYTES]>>,
 }
 
 impl Recorder {
@@ -188,8 +249,19 @@ impl Recorder {
     pub fn new(header: ReplayHeader, ids: impl AsRef<[u8]>, limits: ReplayLimits) -> Self {
         let chunks = usize::try_from(limits.max_ticks / CHUNK_TICKS).unwrap_or(0) + 1;
         let ids = ids.as_ref();
+        let signing = if header.seats.len() == ids.len() {
+            header.seats.len()
+        } else {
+            0
+        };
 
         Self {
+            match_id: start_digest(&header, ids),
+            signing,
+            signer: None,
+            signatures: vec![None; chunks * signing],
+            tail_tick: 0,
+            tail: vec![None; signing],
             header,
             ids: ids.to_vec(),
             limits,
@@ -263,10 +335,191 @@ impl Recorder {
             digest_input(digest, tick, input);
         }
         if tick.is_multiple_of(CHUNK_TICKS) {
-            self.chunks.push(self.checkpoint(tick, hash));
+            let chunk = self.checkpoint(tick, hash);
+            let index = self.chunks.len();
+
+            self.chunks.push(chunk);
+            // The local seat signs its own digest as the checkpoint is confirmed (INV-NET-007): once per chunk, on
+            // the confirmed path only, never during a rollback.
+            if let Some(signature) = self.sign_own(&chunk)
+                && let Some((seat, _)) = &self.signer
+                && let Some(slot) = self.signatures.get_mut(index * self.signing + seat)
+            {
+                *slot = Some(signature);
+            }
         }
         self.recorded = tick;
         self.last_hash = hash;
+    }
+
+    /// The match id the chunk signatures sign ([`start_digest`] of the header and clients).
+    #[must_use]
+    pub const fn match_id(&self) -> &[u8; 32] {
+        &self.match_id
+    }
+
+    /// Sets the local seat's signer from its per-match secret. Its public key must be the header's key for `client`.
+    /// Call it before the first tick is recorded; from then on every checkpoint is signed as it is recorded.
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Setup`] when the replay is unsigned, `client` is not a seat, the key differs from the header's,
+    /// or a tick is already recorded.
+    // INV-NET-007
+    pub fn set_signer(&mut self, client: u8, secret: &[u8; 32]) -> Result<(), NetError> {
+        if self.recorded != 0 {
+            return Err(NetError::Setup(
+                "the seat signer must be set before the first tick",
+            ));
+        }
+        let seat = self
+            .seat_of(client)
+            .ok_or(NetError::Setup("the signer is not a seat of the replay"))?;
+        let signer = SeatSigner::new(secret);
+
+        if self.header.seats.get(seat).map(|seat| seat.key) != Some(signer.public_key()) {
+            return Err(NetError::Setup(
+                "the signer's key is not the seat's key in the header",
+            ));
+        }
+        self.signer = Some((seat, signer));
+        Ok(())
+    }
+
+    /// The seat index of `client`, when the replay is signed and `client` is one of its seats.
+    fn seat_of(&self, client: u8) -> Option<usize> {
+        (self.signing != 0)
+            .then(|| self.ids.iter().position(|id| *id == client))
+            .flatten()
+    }
+
+    /// The local seat's signature of `chunk`, when a signer is set.
+    fn sign_own(&self, chunk: &Chunk) -> Option<[u8; SIGNATURE_BYTES]> {
+        let (seat, signer) = self.signer.as_ref()?;
+        let client = *self.ids.get(*seat)?;
+        let digest = chunk.digests.get(*seat)?;
+
+        Some(signer.sign(&chunk_message(
+            &self.match_id,
+            chunk.tick,
+            client,
+            digest,
+            chunk.hash,
+        )))
+    }
+
+    /// The checkpoint at `tick`: a whole chunk, or the tail at the last recorded tick.
+    fn chunk_at(&self, tick: u32) -> Result<Chunk, SignatureError> {
+        if tick > self.recorded || tick == 0 {
+            return Err(SignatureError::NotConfirmed);
+        }
+        if tick.is_multiple_of(CHUNK_TICKS) {
+            let index = usize::try_from(tick / CHUNK_TICKS - 1).unwrap_or(usize::MAX);
+
+            return self
+                .chunks
+                .get(index)
+                .copied()
+                .filter(|chunk| chunk.tick == tick)
+                .ok_or(SignatureError::NoChunk);
+        }
+        if tick == self.recorded {
+            return Ok(self.checkpoint(tick, self.last_hash));
+        }
+        Err(SignatureError::NoChunk)
+    }
+
+    /// The slot that keeps seat `seat`'s signature of the checkpoint at `tick`, making the tail slots `tick`'s.
+    fn slot(&mut self, seat: usize, tick: u32) -> Option<&mut Option<[u8; SIGNATURE_BYTES]>> {
+        if tick.is_multiple_of(CHUNK_TICKS) {
+            let index = usize::try_from(tick / CHUNK_TICKS - 1).ok()?;
+
+            return self.signatures.get_mut(index * self.signing + seat);
+        }
+        if self.tail_tick != tick {
+            self.tail.fill(None);
+            self.tail_tick = tick;
+        }
+        self.tail.get_mut(seat)
+    }
+
+    /// Signs the tail checkpoint (the last recorded tick, when it is not a whole chunk) with the local seat's key, so
+    /// a replay that ends there carries the local signature; returns that tick. A whole chunk is already signed.
+    /// Call it once the match has ended (the verdict tick is confirmed) and send the signature to the other seats.
+    ///
+    /// # Errors
+    ///
+    /// [`SignatureError::Unsigned`] without a signer, or [`SignatureError::NotConfirmed`] before the first tick.
+    pub fn sign_end(&mut self) -> Result<u32, SignatureError> {
+        let tick = self.recorded;
+        let chunk = self.chunk_at(tick)?;
+        let signature = self.sign_own(&chunk).ok_or(SignatureError::Unsigned)?;
+        let seat = self.signer.as_ref().map_or(0, |(seat, _)| *seat);
+
+        if let Some(slot) = self.slot(seat, tick) {
+            *slot = Some(signature);
+        }
+        Ok(tick)
+    }
+
+    /// Seat `client`'s signature of the checkpoint at `tick`, when this recorder holds it (its own, or one
+    /// [`Self::add_signature`] kept).
+    #[must_use]
+    pub fn signature(&self, client: u8, tick: u32) -> Option<[u8; SIGNATURE_BYTES]> {
+        let seat = self.seat_of(client)?;
+
+        if tick.is_multiple_of(CHUNK_TICKS) {
+            let index = usize::try_from(tick / CHUNK_TICKS).ok()?.checked_sub(1)?;
+
+            return self
+                .signatures
+                .get(index * self.signing + seat)
+                .copied()
+                .flatten();
+        }
+        (self.tail_tick == tick && tick != 0)
+            .then(|| self.tail.get(seat).copied().flatten())
+            .flatten()
+    }
+
+    /// Verifies another seat's signature of the checkpoint at `tick` against its header key and the inputs this
+    /// peer confirmed for it, and keeps it for the export (ADR 0020, Decision 3.3).
+    ///
+    /// # Errors
+    ///
+    /// The [`SignatureError`]; [`SignatureError::Forged`] means the ranked match is disputed.
+    // INV-NET-007
+    pub fn add_signature(
+        &mut self,
+        client: u8,
+        tick: u32,
+        signature: &[u8; SIGNATURE_BYTES],
+    ) -> Result<(), SignatureError> {
+        if self.signing == 0 {
+            return Err(SignatureError::Unsigned);
+        }
+        let seat = self.seat_of(client).ok_or(SignatureError::UnknownSeat)?;
+
+        if self.capped.is_some_and(|capped| tick >= capped) {
+            return Err(SignatureError::NoChunk);
+        }
+        let chunk = self.chunk_at(tick)?;
+        let key = self
+            .header
+            .seats
+            .get(seat)
+            .map(|seat| seat.key)
+            .ok_or(SignatureError::UnknownSeat)?;
+        let digest = chunk.digests.get(seat).ok_or(SignatureError::UnknownSeat)?;
+        let message = chunk_message(&self.match_id, tick, client, digest, chunk.hash);
+
+        if !verify(&key, &message, signature) {
+            return Err(SignatureError::Forged);
+        }
+        if let Some(slot) = self.slot(seat, tick) {
+            *slot = Some(*signature);
+        }
+        Ok(())
     }
 
     /// Captures the running digest of each player at a confirmed tick.
@@ -326,6 +579,32 @@ impl Recorder {
                         key("clients"),
                         Value::Array(self.ids.iter().map(|id| uint(u64::from(*id))).collect()),
                     ),
+                    (
+                        key("seats"),
+                        Value::Array(
+                            header
+                                .seats
+                                .iter()
+                                .map(|seat| {
+                                    Value::Object(vec![
+                                        (key("key"), Value::ArrayBuffer(seat.key.to_vec())),
+                                        (
+                                            key("account"),
+                                            seat.account
+                                                .as_deref()
+                                                .map_or(Value::Plain(Wire::Nil), text),
+                                        ),
+                                        (key("level"), uint(u64::from(seat.level))),
+                                        (
+                                            key("commit"),
+                                            Value::ArrayBuffer(seat.commitment.to_vec()),
+                                        ),
+                                        (key("reveal"), Value::ArrayBuffer(seat.reveal.to_vec())),
+                                    ])
+                                })
+                                .collect(),
+                        ),
+                    ),
                 ]),
             ),
             (
@@ -348,6 +627,9 @@ impl Recorder {
     ///
     /// [`NetError::Message`] when an input float is not finite or the value does not encode.
     pub fn export(&self, end_tick: u32, reason: &str) -> Result<Vec<u8>, NetError> {
+        if !self.header.seats.is_empty() && self.signing == 0 {
+            return Err(NetError::Message("replay seats do not match its clients"));
+        }
         // A checkpoint attests inputs and state, so a replay ends on one: at the last recorded tick (a final
         // checkpoint is written for the partial chunk) or, when cut earlier, at the last whole chunk.
         let end = match end_tick.min(self.recorded) {
@@ -401,6 +683,22 @@ impl Recorder {
             .take_while(|chunk| chunk.tick <= end)
             .chain(tail.as_ref())
             .map(|chunk| {
+                let signatures = if self.signing == 0 {
+                    Value::Plain(Wire::Nil)
+                } else {
+                    Value::Array(
+                        self.ids
+                            .iter()
+                            .map(|client| {
+                                self.signature(*client, chunk.tick)
+                                    .map_or(Value::Plain(Wire::Nil), |signature| {
+                                        Value::ArrayBuffer(signature.to_vec())
+                                    })
+                            })
+                            .collect(),
+                    )
+                };
+
                 Value::Array(vec![
                     uint(u64::from(chunk.tick)),
                     uint(chunk.hash),
@@ -413,15 +711,23 @@ impl Recorder {
                             .map(digest)
                             .collect(),
                     ),
-                    Value::Plain(Wire::Nil),
+                    signatures,
                 ])
             })
             .collect();
+        let signatures = if self.signing == 0 {
+            Value::Plain(Wire::Nil)
+        } else {
+            Value::Object(vec![
+                (key("scheme"), text(SIGNATURE_SCHEME)),
+                (key("matchId"), Value::ArrayBuffer(self.match_id.to_vec())),
+            ])
+        };
         let root = Value::Object(vec![
             (key("format"), text(FORMAT)),
             (key("version"), uint(u64::from(VERSION))),
             (key("header"), self.header_value(end, reason)),
-            (key("signatures"), Value::Plain(Wire::Nil)),
+            (key("signatures"), signatures),
             (key("inputs"), Value::Array(inputs)),
             (key("chunks"), Value::Array(chunks)),
         ]);

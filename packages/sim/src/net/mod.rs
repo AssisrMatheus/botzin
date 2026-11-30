@@ -3,6 +3,8 @@
 //! - [`session`]: [`NetSession`], the rollback session: stamps local inputs, predicts the remote client's by
 //!   repeating its last input, re-simulates when a late input differs, confirms ticks and hashes them.
 //! - [`delay`]: the adaptive input-delay controller of ADR 0010.
+//! - [`integrity`]: per-match Ed25519 seat keys, chunk signatures and the commit-reveal seed of ranked matches
+//!   (T-526, ADR 0020 follow-ups E and F).
 //! - [`replay`]: the recorder of confirmed inputs and chunk hashes, exported as `MessagePack` (T-134, ADR 0020).
 //! - [`message`]: the `MessagePack` envelope peers exchange; each frame in it is a `TickInputs` from
 //!   `botzin-input-codec`.
@@ -15,6 +17,7 @@
 
 pub mod delay;
 pub mod error;
+pub mod integrity;
 pub mod message;
 pub mod replay;
 pub mod resume;

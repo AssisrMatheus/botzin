@@ -2,12 +2,17 @@
 //! inputs through an [`Engine`] and compares every checkpoint.
 //!
 //! 1. The file decodes ([`crate::replay`]); the recording did not hit a cap; it carries no signature this
-//!    validator cannot check.
+//!    validator cannot check (signatures without seat keys).
 //! 2. The sim build and the three documents it names are the ones this validator holds, and the held documents
 //!    are intact ([`Manifest`]).
 //! 3. The header agrees with the setup (the seed, the client ids) and with the sim (`tickMs`).
 //! 4. The recorded runs and checkpoints are well formed.
-//! 5. Tick by tick: apply the recorded inputs, step the sim, extend each client's running digest, and at every
+//! 5. A signed replay (T-526; ADR 0020 Decision 4 steps 2 and 3, follow-ups E and F): every reveal hashes to its
+//!    commitment and the seed is theirs (INV-NET-009); the seat keys are valid and distinct; the match id is the
+//!    start record's; and every checkpoint carries each seat's Ed25519 signature of its recorded digest and the
+//!    recorded state hash (INV-NET-007). The seed is checked first because it is cheaper than the signatures. A
+//!    ranked validation ([`validate_ranked`]) refuses an unsigned replay.
+//! 6. Tick by tick: apply the recorded inputs, step the sim, extend each client's running digest, and at every
 //!    checkpoint compare the digests (client order) and then the state hash. The first difference is the verdict
 //!    and the checkpoint's tick: inputs and state are only attested at checkpoints, so a change is found at the
 //!    first checkpoint at or after it.
@@ -16,6 +21,9 @@
 //! the stack, and a checkpoint finalises a clone of each context on the stack.
 
 use botzin_game_schema::input::ClientInput;
+use botzin_sim::net::integrity::{
+    SeedError, check_seed, chunk_message, key_is_valid, start_digest, verify,
+};
 use botzin_sim::net::replay::{CHUNK_TICKS, digest_input, neutral};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -23,7 +31,7 @@ use sha2::{Digest, Sha256};
 use crate::docs::{Documents, Manifest, sha256_hex};
 use crate::engine::Engine;
 use crate::releases::Release;
-use crate::replay::{Replay, Run, decode_replay};
+use crate::replay::{Replay, Run, Signatures, decode_replay};
 use crate::verdict::{DocKind, Reason, Verdict};
 
 /// The seed and the client ids of a setup document, the only fields the header must agree with.
@@ -44,6 +52,9 @@ struct SetupFacts {
 struct SetupClient {
     /// Client id.
     id: u8,
+    /// A CPU seat's difficulty: the sim plays it, so it is not a replay client and signs nothing (ADR 0061).
+    #[serde(default)]
+    cpu: Option<serde_json::Value>,
 }
 
 /// A verdict that fails at `tick`.
@@ -61,7 +72,10 @@ fn pre_checks<E: Engine>(
     if replay.capped {
         return Err(Reason::Capped);
     }
-    if replay.signed || replay.chunks.iter().any(|chunk| chunk.signed) {
+    if replay.seats.is_empty()
+        && (replay.signatures != Signatures::Absent
+            || replay.chunks.iter().any(|chunk| chunk.signed))
+    {
         return Err(Reason::SignaturesUnverifiable);
     }
     if replay.sim_build != engine.build_id() {
@@ -91,7 +105,12 @@ fn pre_checks<E: Engine>(
     if setup.seed != replay.seed {
         return Err(Reason::HeaderMismatch("seed"));
     }
-    let mut ids: Vec<u8> = setup.clients.iter().map(|client| client.id).collect();
+    let mut ids: Vec<u8> = setup
+        .clients
+        .iter()
+        .filter(|client| client.cpu.as_ref().is_none_or(serde_json::Value::is_null))
+        .map(|client| client.id)
+        .collect();
 
     ids.sort_unstable();
     if ids != replay.clients {
@@ -131,6 +150,98 @@ fn shape_checks(replay: &Replay) -> Result<(), Reason> {
             .any(|(chunk, number)| chunk.tick != number.saturating_mul(CHUNK_TICKS).min(end))
     {
         return Err(Reason::Malformed("checkpoints are not one per chunk"));
+    }
+    Ok(())
+}
+
+/// A signed replay's commit-reveal, keys, match id and chunk signatures (INV-NET-007, INV-NET-009): the first
+/// failure and its tick (0 before the first checkpoint, else the checkpoint's). An unsigned replay passes; whether
+/// it may count is the caller's ([`validate_ranked`]).
+// INV-NET-007, INV-NET-009, ADR 0020
+fn integrity_checks(replay: &Replay) -> Result<(), Verdict> {
+    let seats = &replay.seats;
+
+    if seats.is_empty() {
+        return Ok(());
+    }
+    // Cheapest first: one SHA-256 per seat and one for the seed, before any signature.
+    match check_seed(seats, replay.seed) {
+        Ok(()) => {}
+        Err(SeedError::Reveal(index)) => {
+            let client = replay.clients.get(index).copied().unwrap_or(u8::MAX);
+
+            return Err(invalid(0, Reason::CommitmentMismatch { client }));
+        }
+        Err(SeedError::Seed) => return Err(invalid(0, Reason::SeedMismatch)),
+    }
+    for (index, seat) in seats.iter().enumerate() {
+        if !key_is_valid(&seat.key)
+            || seats
+                .iter()
+                .skip(index + 1)
+                .any(|other| other.key == seat.key)
+        {
+            return Err(invalid(0, Reason::HeaderMismatch("seat keys")));
+        }
+    }
+    let match_id = start_digest(&replay.header(), &replay.clients);
+
+    match replay.signatures {
+        Signatures::Ed25519 { match_id: named } if named == match_id => {}
+        Signatures::Ed25519 { .. } => return Err(invalid(0, Reason::HeaderMismatch("match id"))),
+        Signatures::Absent | Signatures::Unreadable => {
+            return Err(invalid(0, Reason::Malformed("signatures")));
+        }
+    }
+    for chunk in &replay.chunks {
+        for (seat, ((client, digest), signature)) in replay
+            .clients
+            .iter()
+            .zip(&chunk.digests)
+            .zip(&chunk.signatures)
+            .enumerate()
+        {
+            let Some(signature) = signature else {
+                return Err(invalid(
+                    chunk.tick,
+                    Reason::MissingSignature { client: *client },
+                ));
+            };
+            let message = chunk_message(&match_id, chunk.tick, *client, digest, chunk.hash);
+            let key = seats.get(seat).map_or([0; 32], |seat| seat.key);
+
+            if verify(&key, &message, signature) {
+                continue;
+            }
+            // Signed by another seat's key: over this seat's slot, or over the other seat's own digest moved here.
+            let foreign = seats
+                .iter()
+                .zip(replay.clients.iter().zip(&chunk.digests))
+                .filter(|(other, _)| other.key != key)
+                .find(|(other, (signer, signer_digest))| {
+                    verify(&other.key, &message, signature)
+                        || verify(
+                            &other.key,
+                            &chunk_message(
+                                &match_id,
+                                chunk.tick,
+                                **signer,
+                                signer_digest,
+                                chunk.hash,
+                            ),
+                            signature,
+                        )
+                });
+            let reason = match foreign {
+                Some((_, (signer, _))) => Reason::WrongSigner {
+                    client: *client,
+                    signer: *signer,
+                },
+                None => Reason::BadSignature { client: *client },
+            };
+
+            return Err(invalid(chunk.tick, reason));
+        }
     }
     Ok(())
 }
@@ -261,6 +372,9 @@ pub fn validate_with_releases<E: Engine>(
     if let Err(reason) = shape_checks(&replay) {
         return invalid(0, reason);
     }
+    if let Err(verdict) = integrity_checks(&replay) {
+        return verdict;
+    }
     if let Err(code) = engine.create(docs, replay.setup.as_bytes()) {
         return invalid(0, Reason::StartRefused(code));
     }
@@ -268,8 +382,47 @@ pub fn validate_with_releases<E: Engine>(
         return invalid(0, Reason::HeaderMismatch("tickMs"));
     }
     match resimulate(engine, &replay) {
-        Ok(()) => Verdict::Valid(engine.outcome(replay.end_tick)),
+        Ok(()) => Verdict::Valid(outcome(engine, &replay)),
         Err(verdict) => verdict,
+    }
+}
+
+/// The engine's outcome with what the signed header adds: whether the replay is signed (it passed
+/// [`integrity_checks`]), and each seat's account and committed level (ADR 0062, Decision 2).
+fn outcome<E: Engine>(engine: &mut E, replay: &Replay) -> crate::verdict::Outcome {
+    let mut outcome = engine.outcome(replay.end_tick);
+
+    outcome.signed = !replay.seats.is_empty();
+    for facts in &mut outcome.seats {
+        let seat = replay
+            .clients
+            .iter()
+            .position(|client| *client == facts.client)
+            .and_then(|index| replay.seats.get(index));
+
+        if let Some(seat) = seat {
+            facts.account.clone_from(&seat.account);
+            facts.level = seat.level;
+        }
+    }
+    outcome
+}
+
+/// [`validate_with_releases`] for a ranked match: a replay that is valid but unsigned is refused with
+/// [`Reason::Unsigned`], because only a player may author that player's inputs (INV-NET-007) and no single party may
+/// choose the seed (INV-NET-009).
+// INV-NET-007, INV-NET-009, ADR 0062
+pub fn validate_ranked<E: Engine>(
+    engine: &mut E,
+    manifest: &Manifest,
+    docs: &Documents<'_>,
+    replay_bytes: &[u8],
+    releases: &[Release],
+    selected: Option<&Release>,
+) -> Verdict {
+    match validate_with_releases(engine, manifest, docs, replay_bytes, releases, selected) {
+        Verdict::Valid(outcome) if !outcome.signed => invalid(0, Reason::Unsigned),
+        verdict => verdict,
     }
 }
 
@@ -391,6 +544,7 @@ mod release_tests {
                 final_hash: 123,
                 winner_team: None,
                 scores: vec![],
+                ..crate::verdict::Outcome::default()
             }
         }
     }
@@ -425,6 +579,7 @@ mod release_tests {
             setup: setup.into(),
             seed: [2, 3],
             tick_ms: 32,
+            seats: Vec::new(),
         };
         let mut recorder = Recorder::new(
             header,

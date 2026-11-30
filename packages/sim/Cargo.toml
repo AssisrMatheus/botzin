@@ -24,6 +24,7 @@ sha2 = "0.10.9"
 serde_json = "1.0.154"
 libm = "0.2.16"
 thiserror = "2.0.21"
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 
 [dev-dependencies]
 allocation-counter = "0.8.1"

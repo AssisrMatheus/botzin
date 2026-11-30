@@ -6,7 +6,10 @@
 
 use botzin_codec_rs::{Value, decode};
 use botzin_game_schema::input::ClientInput;
-use botzin_sim::net::replay::{FORMAT, ReplayVersions, VERSION};
+use botzin_sim::net::integrity::{KEY_BYTES, NONCE_BYTES, SIGNATURE_BYTES};
+use botzin_sim::net::replay::{
+    FORMAT, ReplayHeader, ReplaySeat, ReplayVersions, SIGNATURE_SCHEME, VERSION,
+};
 use rmpv::Value as Wire;
 
 /// One input change: the input a client has from `tick` on.
@@ -27,8 +30,24 @@ pub struct Chunk {
     pub hash: u64,
     /// Each client's running inputs digest, in client order.
     pub digests: [[u8; 32]; 2],
-    /// Whether the chunk carries a signature (row E; the slot is empty today).
+    /// Whether the chunk's signature slot is not empty.
     pub signed: bool,
+    /// Each seat's signature of the chunk, in client order (`None` when missing or not 64 bytes).
+    pub signatures: [Option<[u8; SIGNATURE_BYTES]>; 2],
+}
+
+/// The root `signatures` section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signatures {
+    /// `nil`: an unsigned replay.
+    Absent,
+    /// `{ scheme: "ed25519", matchId }`.
+    Ed25519 {
+        /// The match id the chunk signatures sign.
+        match_id: [u8; 32],
+    },
+    /// Anything else.
+    Unreadable,
 }
 
 /// A decoded replay.
@@ -58,12 +77,32 @@ pub struct Replay {
     pub reason: String,
     /// Recording stopped at a cap.
     pub capped: bool,
-    /// The replay carries a signature section.
-    pub signed: bool,
+    /// The human seats with their keys and commit-reveal, in client order; empty for an unsigned replay.
+    pub seats: Vec<ReplaySeat>,
+    /// The root signature section.
+    pub signatures: Signatures,
     /// Input runs per client, ascending by tick.
     pub runs: [Vec<Run>; 2],
     /// Checkpoints, ascending by tick.
     pub chunks: Vec<Chunk>,
+}
+
+impl Replay {
+    /// The start record as the recorder held it, for [`botzin_sim::net::integrity::start_digest`].
+    #[must_use]
+    pub fn header(&self) -> ReplayHeader {
+        ReplayHeader {
+            sim_build: self.sim_build.clone(),
+            content_sha256: self.content.clone(),
+            terrain_sha256: self.terrain.clone(),
+            shapes_sha256: self.shapes.clone(),
+            versions: self.versions.clone(),
+            setup: self.setup.clone(),
+            seed: self.seed,
+            tick_ms: self.tick_ms,
+            seats: self.seats.clone(),
+        }
+    }
 }
 
 /// The value of key `name` of an odinlite object that has exactly `names` as keys.
@@ -196,12 +235,82 @@ fn chunk(value: &Value) -> Result<Chunk, &'static str> {
         _ => Err(WHAT),
     };
 
+    // A slot that is not two signatures leaves both missing; the validator names the seat whose one is missing.
+    let one = |value: &Value| match value {
+        Value::ArrayBuffer(bytes) => <[u8; SIGNATURE_BYTES]>::try_from(bytes.as_slice()).ok(),
+        _ => None,
+    };
+    let signatures = match signature {
+        Value::Array(list) => match list.as_slice() {
+            [first, second] => [one(first), one(second)],
+            _ => [None, None],
+        },
+        _ => [None, None],
+    };
+
     Ok(Chunk {
         tick: small(tick, WHAT)?,
         hash: uint(hash, WHAT)?,
         digests: [digest(first)?, digest(second)?],
         signed: !matches!(signature, Value::Plain(Wire::Nil)),
+        signatures,
     })
+}
+
+/// `N` bytes of a binary value.
+fn bytes<const N: usize>(value: &Value, what: &'static str) -> Result<[u8; N], &'static str> {
+    match value {
+        Value::ArrayBuffer(bytes) => <[u8; N]>::try_from(bytes.as_slice()).map_err(|_| what),
+        _ => Err(what),
+    }
+}
+
+/// One seat of the start record: key, account (a non-empty id or nil), level 1 to 3, commitment and reveal.
+// ADR 0062
+fn seat(value: &Value) -> Result<ReplaySeat, &'static str> {
+    const WHAT: &str = "seat";
+    let [key, account, level, commit, reveal] =
+        fields(value, ["key", "account", "level", "commit", "reveal"], WHAT)?;
+    let level: u8 = small(level, WHAT)?;
+
+    if !(1..=3).contains(&level) {
+        return Err("seat level");
+    }
+    Ok(ReplaySeat {
+        key: bytes::<KEY_BYTES>(key, WHAT)?,
+        account: match account {
+            Value::Plain(Wire::Nil) => None,
+            other => {
+                let id = text(other, "seat account")?;
+
+                if id.is_empty() {
+                    return Err("seat account");
+                }
+                Some(id.to_owned())
+            }
+        },
+        level,
+        commitment: bytes::<32>(commit, WHAT)?,
+        reveal: bytes::<NONCE_BYTES>(reveal, WHAT)?,
+    })
+}
+
+/// The root `signatures` section.
+fn signatures(value: &Value) -> Signatures {
+    if matches!(value, Value::Plain(Wire::Nil)) {
+        return Signatures::Absent;
+    }
+    let Ok([scheme, match_id]) = fields(value, ["scheme", "matchId"], "signatures") else {
+        return Signatures::Unreadable;
+    };
+
+    match (
+        text(scheme, "signatures"),
+        bytes::<32>(match_id, "signatures"),
+    ) {
+        (Ok(SIGNATURE_SCHEME), Ok(match_id)) => Signatures::Ed25519 { match_id },
+        _ => Signatures::Unreadable,
+    }
 }
 
 /// Decodes a replay.
@@ -211,7 +320,7 @@ fn chunk(value: &Value) -> Result<Chunk, &'static str> {
 /// The part of the file that is not a replay of this format and version.
 pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
     let root = decode(bytes).map_err(|_| "MessagePack")?;
-    let [format, version, header, signatures, inputs, chunks] = fields(
+    let [format, version, header, signatures_value, inputs, chunks] = fields(
         &root,
         [
             "format",
@@ -249,8 +358,19 @@ pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
     }
     let [sim, content, terrain, shapes] =
         fields(build, ["sim", "content", "terrain", "shapes"], "build")?;
-    let [setup, seed, tick_ms, clients] =
-        fields(start, ["setup", "seed", "tickMs", "clients"], "start")?;
+    let [setup, seed, tick_ms, clients, seats] = fields(
+        start,
+        ["setup", "seed", "tickMs", "clients", "seats"],
+        "start",
+    )?;
+    let seats = items(seats, "seats")?
+        .iter()
+        .map(seat)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if !seats.is_empty() && seats.len() != 2 {
+        return Err("seats: one per client");
+    }
     let [end_tick, reason, capped] = fields(end, ["tick", "reason", "capped"], "end")?;
     let [seed_a, seed_b] = items(seed, "seed")? else {
         return Err("seed");
@@ -285,7 +405,8 @@ pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
             Value::Plain(Wire::Boolean(flag)) => *flag,
             _ => return Err("capped"),
         },
-        signed: !matches!(signatures, Value::Plain(Wire::Nil)),
+        seats,
+        signatures: signatures(signatures_value),
         runs: [runs_of(runs_a, ids[0])?, runs_of(runs_b, ids[1])?],
         chunks: items(chunks, "chunks")?
             .iter()

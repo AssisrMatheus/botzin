@@ -14,7 +14,7 @@ use botzin_game_schema::input::{ClientInput, TickInputs};
 use botzin_sim::ffi::Session;
 
 use crate::docs::Documents;
-use crate::verdict::Outcome;
+use crate::verdict::{Outcome, SeatFacts};
 
 /// The build id of the sim compiled into this validator: the `SHA-256` of the shipped `botzin_sim.wasm`, computed
 /// by `build.rs` (`unset` when `packages/sim/dist/botzin_sim.wasm` did not exist, which no replay names).
@@ -57,6 +57,8 @@ pub struct NativeEngine {
     session: Option<Session>,
     /// The inputs of the next tick, reused every tick.
     scratch: TickInputs,
+    /// One bit per client id that was the turn's `FireClient` on some re-simulated tick (ADR 0062, Decision 1).
+    fired: [u64; 4],
 }
 
 impl core::fmt::Debug for NativeEngine {
@@ -91,6 +93,7 @@ impl NativeEngine {
                 tick: 0,
                 inputs: vec![neutral(0), neutral(1)],
             },
+            fired: [0; 4],
         }
     }
 
@@ -114,6 +117,7 @@ impl Engine for NativeEngine {
         match session.error() {
             0 => {
                 self.session = Some(session);
+                self.fired = [0; 4];
                 Ok(())
             }
             code => Err(code),
@@ -136,7 +140,16 @@ impl Engine for NativeEngine {
             *slot = *input;
         }
         match session.replay_step(&self.scratch) {
-            0 => Ok(()),
+            0 => {
+                // A seat fired when it became the turn's `FireClient` (`turn::on_start_fire`); read every tick so
+                // a shot whose turn ends in the same tick is still seen. Allocates nothing.
+                if let Some(id) = session.state().and_then(|state| state.turn.fire_client)
+                    && let Some(word) = self.fired.get_mut(usize::from(id / 64))
+                {
+                    *word |= 1 << (id % 64);
+                }
+                Ok(())
+            }
             code => Err(code),
         }
     }
@@ -146,10 +159,16 @@ impl Engine for NativeEngine {
         self.session.as_ref().map_or(0, Session::state_hash)
     }
 
-    /// The winner and the scores of the final state.
+    /// The winner, the scores and each human seat's end-of-match values of the final state.
+    // ADR 0062
     fn outcome(&mut self, ticks: u32) -> Outcome {
         let final_hash = self.state_hash();
         let state = self.session.as_ref().and_then(Session::state);
+        let fired = |id: u8| {
+            self.fired
+                .get(usize::from(id / 64))
+                .is_some_and(|word| word & (1 << (id % 64)) != 0)
+        };
 
         Outcome {
             ticks,
@@ -160,6 +179,25 @@ impl Engine for NativeEngine {
                     .clients
                     .iter()
                     .map(|client| (client.id, client.score))
+                    .collect()
+            }),
+            signed: false,
+            round: state.map_or(0, |state| state.turn.round_num),
+            bots_per_client: state.map_or(0, |state| state.settings.players_per_client),
+            seats: state.map_or_else(Vec::new, |state| {
+                botzin_sim::report::end_report(state)
+                    .into_iter()
+                    .filter(|report| !report.cpu)
+                    .map(|report| SeatFacts {
+                        client: report.client,
+                        account: None,
+                        level: 0,
+                        kills: report.kills,
+                        alive: report.alive,
+                        dropped: report.dropped,
+                        won: report.won,
+                        fired: fired(report.client),
+                    })
                     .collect()
             }),
         }

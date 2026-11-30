@@ -16,13 +16,15 @@ Only confirmed ticks, in order, once each. A confirmed tick's inputs are real an
 message loss cannot make two peers record different bytes.
 
 ```text
-{ format: "botzin-replay", version: 1,
+{ format: "botzin-replay", version: 3,                      // 2 added versions, 3 the seats and signatures (T-526)
   header: { build: { sim, content, terrain, shapes },        // hashes the shell passes in (ReplayHeader)
-            start: { setup, seed: [a, b], tickMs, clients: [id, id] },
+            versions: { sim, client, assets },
+            start: { setup, seed: [a, b], tickMs, clients: [id, id],
+                     seats: [ { key, account | nil, level, commit, reveal } ... ] },  // [] when unsigned
             end:   { tick, reason, capped } },
-  signatures: nil,                                           // row E
+  signatures: { scheme: "ed25519", matchId } | nil,          // nil when the header names no seats
   inputs: [ [run ...], [run ...] ],                          // per client, ascending id
-  chunks: [ [tick, hash, [digest0, digest1], nil] ... ] }    // last slot: chunk signature, row E
+  chunks: [ [tick, hash, [digest0, digest1], [sig0 | nil, sig1 | nil] | nil] ... ] }
 run   = [tick, x, y, z, yaw, pitch, flags, equip | nil]      // flags = fire | jump << 1
 ```
 
@@ -58,10 +60,38 @@ Cap proposal for row G: `max_ticks` 65 536 (about 35 minutes, the session's hash
 about 180 KB; with `max_runs` 20 000 per client (about 28 B per run when nothing is integral) the file stays under
 1 MiB uncompressed, the cap ADR 0020 floats.
 
-## Not done here
+## Signatures and seed (T-526)
 
-Signatures (row E) have empty slots. The shell-side wiring (FFI export, passing hashes of the documents) and the
-validator (row C) are later tasks; `ReplayHeader` is what the shell fills in.
+ADR 0020 follow-ups E and F, INV-NET-007, INV-NET-009. Code: `packages/sim/src/net/integrity.rs` (keys, messages,
+commit-reveal), the recorder (`Recorder::set_signer`, `add_signature`, `sign_end`, `signature`), the C-ABI in
+`packages/sim/src/ffi/replay.rs`, and the validator's `integrity_checks` (`packages/validator/src/validate.rs`).
+
+- **Seats.** `header.start.seats` lists the human seats in client order (CPU seats are not replay clients and sign
+  nothing, ADR 0061): the per-match Ed25519 public key (32 B), the account id (nil for a guest; binding it to the key is
+  the room's seat ticket, T-527), the committed level 1 to 3 at launch (ADR 0062, Decision 2), the commitment and the
+  revealed nonce (32 B each).
+- **Seed.** `commit = SHA-256(nonce)`; `seed` = the first 8 bytes of `SHA-256(nonce_0 ‖ nonce_1 ‖ …)` in seat order,
+  as two little-endian `u32` words. Recording refuses a header whose seed is not the seats' commit-reveal.
+- **Match id.** `SHA-256` over a length-prefixed encoding of the whole start record (`"botzin-start/1"`, the build and
+  document hashes, the versions, the setup, the seed, `tickMs`, the client ids and every seat field). The root
+  `signatures.matchId` names it; the validator recomputes it, so any header edit is caught.
+- **Chunk signature.** Each seat signs, at every checkpoint, `"botzin-chunk/1" ‖ matchId ‖ tick u32 LE ‖ client u8 ‖
+digest ‖ hash u64 LE` (91 bytes). The digest is the seat's running SHA-256 from tick 1, so it chains every chunk to all
+  earlier ones (ADR 0020's `prevDigest` is folded into it). Ed25519 is deterministic: both peers export the same bytes.
+- **Flow.** The local seat signs each whole chunk as it is confirmed (on the confirmed path only, never in a rollback);
+  the shell sends it to the other seats, whose recorder verifies it against that seat's key and the inputs it confirmed
+  before keeping it (`Forged` means a forwarder changed a frame or the seat sent inputs it did not sign: the ranked match
+  is disputed). After the verdict each seat signs the tail checkpoint (`sign_end`) and the seats exchange those too.
+- **Validator order.** Capped; signatures without seats (`SignaturesUnverifiable`); build and documents; setup;
+  shape; then for a signed replay: commit-reveal (`CommitmentMismatch`, `SeedMismatch`, cheaper than any signature),
+  keys valid and distinct, match id, then every chunk's signatures (`MissingSignature`, `WrongSigner` when another
+  seat's key made it, `BadSignature`); then the re-simulation, where an input that is not what its seat signed fails as
+  `DigestMismatch`. `validate_ranked` refuses a valid unsigned replay (`Unsigned`).
+- **Library.** `ed25519-dalek` 3.0 with `curve25519-dalek` 5.1 (no default features; `fast`, `zeroize`; 2.2 pulled `curve25519-dalek` 4.1.3, which cargo-deny refuses for RUSTSEC-2026-0620): builds for `wasm32-unknown-unknown`
+  without `getrandom` because the shell supplies the secret. Measured in the debug test build: 100 chunk signatures
+  inside 3 000 recorded ticks, 0 allocations per tick (`signing_a_chunk_allocates_nothing`).
+- **Size.** Each chunk grows by two 64-byte signatures (about 134 B with framing): about 84 KB more for a 10-minute
+  match (625 chunks). The row G cap of 65 536 ticks then bounds the chunk table at about 470 KB, still under 1 MiB.
 
 ## Final checkpoint (T-135)
 

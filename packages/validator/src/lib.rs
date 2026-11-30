@@ -22,5 +22,7 @@ pub mod entry;
 pub mod host;
 pub mod releases;
 pub mod replay;
+#[cfg(test)]
+mod signed_tests;
 pub mod validate;
 pub mod verdict;

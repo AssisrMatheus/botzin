@@ -261,6 +261,8 @@ impl Engine for WasmEngine {
             final_hash: self.state_hash(),
             winner_team: None,
             scores: Vec::new(),
+            // The shipped `.wasm` exports no state reader: no per-seat facts here.
+            ..Outcome::default()
         }
     }
 }

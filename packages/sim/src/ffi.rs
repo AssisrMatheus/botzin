@@ -19,6 +19,8 @@
 
 use core::ffi::c_void;
 
+pub mod replay;
+
 use botzin_game_schema::content::ContentPack;
 use botzin_game_schema::input::TickInputs;
 use botzin_game_schema::state::{MatchSettings, MatchState};

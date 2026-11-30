@@ -35,9 +35,36 @@ pub enum Reason {
     Malformed(&'static str),
     /// The replay stopped recording at a cap: it is not a whole match.
     Capped,
-    /// The replay carries signatures, which this validator cannot verify yet (ADR 0020 row E); it never accepts a
-    /// signature it did not check.
+    /// The replay carries signatures but its header names no seat keys to check them against; the validator never
+    /// accepts a signature it did not check.
     SignaturesUnverifiable,
+    /// A ranked validation of a replay that names no seats and carries no signatures (INV-NET-007).
+    Unsigned,
+    /// The seat's revealed nonce does not hash to its commitment (INV-NET-009).
+    CommitmentMismatch {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// Every reveal matches its commitment, but the header's seed is not the one they give (INV-NET-009).
+    SeedMismatch,
+    /// A seat's signature of a checkpoint is missing.
+    MissingSignature {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// A seat's signature of a checkpoint does not verify against its key, its recorded digest and the state hash
+    /// (INV-NET-007).
+    BadSignature {
+        /// The seat's client id.
+        client: u8,
+    },
+    /// A checkpoint in one seat's slot is signed with another seat's key (INV-NET-007).
+    WrongSigner {
+        /// The seat whose slot holds the signature.
+        client: u8,
+        /// The seat whose key made it.
+        signer: u8,
+    },
     /// The replay names a sim build other than the one this engine is.
     UnknownSimBuild,
     /// The replay names a release the validator does not hold.
@@ -74,14 +101,22 @@ pub enum Reason {
 }
 
 impl Reason {
-    /// A stable number for the WebAssembly entry: 1 malformed, 2 capped, 3 signatures, 4 sim build, 5 unknown
-    /// document, 6 corrupt document, 7 header, 8 start refused, 9 tick refused, 10 digest, 11 hash, 13 unknown sim release, 14 sim release mismatch.
+    /// A stable number for the WebAssembly entry: 1 malformed, 2 capped, 3 signatures without keys, 4 sim build,
+    /// 5 unknown document, 6 corrupt document, 7 header, 8 start refused, 9 tick refused, 10 digest, 11 hash,
+    /// 13 unknown sim release, 14 sim release mismatch, 15 unsigned, 16 commitment, 17 seed, 18 missing signature,
+    /// 19 bad signature, 20 wrong signer.
     #[must_use]
     pub const fn code(&self) -> u32 {
         match self {
             Self::Malformed(_) => 1,
             Self::Capped => 2,
             Self::SignaturesUnverifiable => 3,
+            Self::Unsigned => 15,
+            Self::CommitmentMismatch { .. } => 16,
+            Self::SeedMismatch => 17,
+            Self::MissingSignature { .. } => 18,
+            Self::BadSignature { .. } => 19,
+            Self::WrongSigner { .. } => 20,
             Self::UnknownSimBuild => 4,
             Self::UnknownSimRelease(_) => 13,
             Self::SimReleaseMismatch { .. } => 14,
@@ -102,7 +137,24 @@ impl fmt::Display for Reason {
         match self {
             Self::Malformed(part) => write!(out, "malformed replay: {part}"),
             Self::Capped => write!(out, "replay hit a recording cap"),
-            Self::SignaturesUnverifiable => write!(out, "replay carries signatures (unverifiable)"),
+            Self::SignaturesUnverifiable => {
+                write!(out, "replay carries signatures but names no seat keys")
+            }
+            Self::Unsigned => write!(out, "ranked replay is unsigned"),
+            Self::CommitmentMismatch { client } => {
+                write!(out, "seat {client}'s reveal does not match its commitment")
+            }
+            Self::SeedMismatch => write!(out, "seed is not the commit-reveal of the seats"),
+            Self::MissingSignature { client } => {
+                write!(out, "seat {client}'s chunk signature is missing")
+            }
+            Self::BadSignature { client } => write!(out, "seat {client}'s chunk signature is bad"),
+            Self::WrongSigner { client, signer } => {
+                write!(
+                    out,
+                    "seat {client}'s chunk is signed by seat {signer}'s key"
+                )
+            }
             Self::UnknownSimBuild => write!(out, "unknown sim build"),
             Self::UnknownSimRelease(name) => write!(out, "unknown sim release: {name}"),
             Self::SimReleaseMismatch { replay, selected } => write!(
@@ -128,8 +180,31 @@ impl fmt::Display for Reason {
     }
 }
 
+/// One human seat's values at the end of a valid match (ADR 0062, Decision 2): from the validator's own final
+/// state (`botzin_sim::report`), and the account and committed level from the signed header.
+// ADR 0062
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SeatFacts {
+    /// Client id.
+    pub client: u8,
+    /// The seat's account id from the signed header; `None` for a guest or an unsigned replay.
+    pub account: Option<String>,
+    /// The seat's committed level from the signed header; 0 for an unsigned replay.
+    pub level: u8,
+    /// Enemy bots killed (`numKills`).
+    pub kills: u32,
+    /// Own bots alive at the end (`numPlayers`).
+    pub alive: u32,
+    /// The seat left before the end (the sim moved it to the dropped clients).
+    pub dropped: bool,
+    /// The seat's team won.
+    pub won: bool,
+    /// The seat fired at least once (it was the turn's `FireClient` on some re-simulated tick).
+    pub fired: bool,
+}
+
 /// The result of a valid match, from the validator's own final state (ADR 0020 Decision 4, step 6).
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Outcome {
     /// Ticks re-simulated.
     pub ticks: u32,
@@ -139,6 +214,14 @@ pub struct Outcome {
     pub winner_team: Option<u8>,
     /// `(client id, score)` per client, when the engine can read its state; empty otherwise.
     pub scores: Vec<(u8, i32)>,
+    /// Every chunk was signed by its seat and the seed is the seats' commit-reveal (INV-NET-007, INV-NET-009).
+    pub signed: bool,
+    /// The round the match reached (`$Game::RoundNum`), when the engine can read its state; 0 otherwise.
+    pub round: u32,
+    /// Bots per client (`$Game::PlayersPerClient`), when the engine can read its state; 0 otherwise.
+    pub bots_per_client: u8,
+    /// Each human seat's values, ascending client id, when the engine can read its state; empty otherwise.
+    pub seats: Vec<SeatFacts>,
 }
 
 /// The verdict on a replay.
@@ -192,6 +275,24 @@ impl fmt::Display for Verdict {
                 for (client, score) in &outcome.scores {
                     write!(out, " score[{client}]={score}")?;
                 }
+                write!(
+                    out,
+                    " signed={} round={} bots={}",
+                    outcome.signed, outcome.round, outcome.bots_per_client
+                )?;
+                for seat in &outcome.seats {
+                    write!(
+                        out,
+                        " seat[{}]=kills:{},alive:{},dropped:{},won:{},fired:{},level:{}",
+                        seat.client,
+                        seat.kills,
+                        seat.alive,
+                        seat.dropped,
+                        seat.won,
+                        seat.fired,
+                        seat.level
+                    )?;
+                }
                 Ok(())
             }
             Self::Invalid { tick, reason } => write!(out, "INVALID tick={tick} {reason}"),
@@ -226,6 +327,15 @@ mod code_tests {
             Reason::HashMismatch {
                 recorded: 0,
                 simulated: 0,
+            },
+            Reason::Unsigned,
+            Reason::CommitmentMismatch { client: 0 },
+            Reason::SeedMismatch,
+            Reason::MissingSignature { client: 0 },
+            Reason::BadSignature { client: 0 },
+            Reason::WrongSigner {
+                client: 0,
+                signer: 1,
             },
         ];
         let mut codes: Vec<u32> = all.iter().map(Reason::code).collect();

@@ -432,3 +432,29 @@ Decision 3.4 said an equip input naming an absent tray slot is ignored. The orig
 (`script:base/server/game.cs:1185` → `Player::equipItem`, `script:base/server/player.cs:1436`), so the port does what
 the original does: an absent or out-of-range slot unequips. Legality means the sim reduces every input to an effect
 the original allows (INV-NET-008), never a behaviour the original does not have.
+
+## Amendment (2026-11-30, T-526): follow-ups E and F in the sim and the validator
+
+- **Status of E and F:** the sim, the replay and the validator sides are built (T-526); the shell wiring that draws
+  the secrets and nonces and carries the signatures between seats is T-528, and binding each seat key to the account's
+  seat ticket in the room is T-527. The relay test double and the start-record refusal in E's oracle, and F's "both
+  peers derive the same seed" over the network, land with T-528.
+- **Library (E):** `ed25519-dalek` 3.0 inside the WebAssembly module, not WebCrypto in the shell. Decision 3.5 allowed
+  either; the sim signing its own checkpoint keeps one implementation of the message, the digest and the verification
+  for the session, the recorder and the validator (which has no WebCrypto), and needs no asynchronous round trip per
+  chunk. It builds for `wasm32-unknown-unknown` without `getrandom` because the shell supplies each 32-byte secret.
+  Signing runs once per chunk on the confirmed path, never during a rollback, and a signed recorder still allocates
+  nothing per tick (T-125's rule). The secret lives in the module's memory, not in a non-extractable `CryptoKey`: the
+  key only proves that this seat authored its inputs, and the player who could read it is that seat.
+- **Chunk message:** `"botzin-chunk/1" ‖ matchId ‖ tick ‖ client ‖ runningDigest ‖ stateHash` (91 bytes). The running
+  digest already covers every input from tick 1, so it replaces Decision 3.3's `prevDigest` and `ownInputsDigest(t-29..t)`
+  pair. The match id is `SHA-256` of the whole start record (`net/integrity.rs`, `start_digest`), so every chunk
+  signature also attests the header the seat played under; there is no separate start-record signature.
+- **Seed (F):** as Decision 3.1, generalised to every human seat in ascending client id: the seed is the first 8 bytes of
+  `SHA-256(r_0 ‖ r_1 ‖ …)` read as two little-endian words; CPU seats commit nothing (ADR 0061).
+- **Start record:** the replay header's `start.seats` carries each human seat's key, account id (none for a guest),
+  committed level (ADR 0062, Decision 2), commitment and reveal.
+- **Validation order (Decision 4):** the seed is checked before the signatures because it is cheaper; each failure has
+  its own reason (`CommitmentMismatch`, `SeedMismatch`, `MissingSignature`, `BadSignature`, `WrongSigner`, and
+  `Unsigned` for a ranked validation of an unsigned replay). Format and flow: `research/replay-format.md`, "Signatures
+  and seed (T-526)".

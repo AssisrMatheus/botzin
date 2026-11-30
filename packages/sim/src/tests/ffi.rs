@@ -877,6 +877,7 @@ fn debug_commands_need_a_sandbox_session() {
                     setup: sandbox.clone(),
                     seed: [1, 2],
                     tick_ms: TICK_MS,
+                    seats: Vec::new(),
                 },
                 crate::net::replay::ReplayLimits {
                     max_ticks: 10,

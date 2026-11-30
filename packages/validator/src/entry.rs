@@ -11,7 +11,7 @@ use core::cell::RefCell;
 
 use crate::docs::{Documents, Manifest};
 use crate::engine::{BUILD_ID, NativeEngine};
-use crate::validate::validate;
+use crate::validate::{validate, validate_ranked};
 
 /// The code returned when the manifest does not parse.
 const MANIFEST: u32 = 12;
@@ -91,15 +91,72 @@ pub unsafe extern "C" fn botzin_validator_validate(
     replay_len: usize,
 ) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    let manifest = unsafe { input(manifest_ptr, manifest_len) };
+    unsafe {
+        run(
+            false,
+            [
+                (manifest_ptr, manifest_len),
+                (content_ptr, content_len),
+                (terrain_ptr, terrain_len),
+                (shapes_ptr, shapes_len),
+                (replay_ptr, replay_len),
+            ],
+        )
+    }
+}
+
+/// [`botzin_validator_validate`] for a ranked match (`crate::validate::validate_ranked`): a valid replay that is not
+/// signed by every seat, or whose seed is not the seats' commit-reveal, returns 15 (INV-NET-007, INV-NET-009). The
+/// report line of a valid replay carries the per-seat values ADR 0062 awards from.
+///
+/// # Safety
+/// As [`botzin_validator_validate`].
+// INV-NET-007, INV-NET-009, ADR 0062
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_validator_validate_ranked(
+    manifest_ptr: *const u8,
+    manifest_len: usize,
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    shapes_ptr: *const u8,
+    shapes_len: usize,
+    replay_ptr: *const u8,
+    replay_len: usize,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    let content = unsafe { input(content_ptr, content_len) };
+    unsafe {
+        run(
+            true,
+            [
+                (manifest_ptr, manifest_len),
+                (content_ptr, content_len),
+                (terrain_ptr, terrain_len),
+                (shapes_ptr, shapes_len),
+                (replay_ptr, replay_len),
+            ],
+        )
+    }
+}
+
+/// Validates the manifest, documents and replay the host passed (in that order), keeps the tick and the report
+/// line, and returns the code.
+///
+/// # Safety
+/// Each pointer must address its length of readable bytes, or the length must be zero.
+#[expect(
+    unsafe_code,
+    reason = "unsafe helper at the FFI boundary: it rebuilds references from the host's pointers"
+)]
+unsafe fn run(ranked: bool, buffers: [(*const u8, usize); 5]) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    let terrain = unsafe { input(terrain_ptr, terrain_len) };
-    // SAFETY: forwarded from this function's contract.
-    let shapes = unsafe { input(shapes_ptr, shapes_len) };
-    // SAFETY: forwarded from this function's contract.
-    let replay = unsafe { input(replay_ptr, replay_len) };
+    let [manifest, content, terrain, shapes, replay] =
+        buffers.map(|(ptr, len)| unsafe { input(ptr, len) });
     let (code, tick, line) = match Manifest::parse(manifest) {
         Ok(manifest) => {
             let docs = Documents {
@@ -107,8 +164,12 @@ pub unsafe extern "C" fn botzin_validator_validate(
                 terrain,
                 shapes,
             };
-            let verdict = validate(&mut NativeEngine::embedded(), &manifest, &docs, replay);
-
+            let mut engine = NativeEngine::embedded();
+            let verdict = if ranked {
+                validate_ranked(&mut engine, &manifest, &docs, replay, &[], None)
+            } else {
+                validate(&mut engine, &manifest, &docs, replay)
+            };
             (verdict.code(), verdict.tick(), verdict.to_string())
         }
         Err(error) => (MANIFEST, 0, format!("INVALID tick=0 manifest: {error}")),

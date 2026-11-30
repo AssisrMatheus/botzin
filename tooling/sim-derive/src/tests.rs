@@ -339,6 +339,7 @@ impl Engine for Stub<'_> {
             final_hash: 0,
             winner_team: None,
             scores: Vec::new(),
+            ..Outcome::default()
         }
     }
 }

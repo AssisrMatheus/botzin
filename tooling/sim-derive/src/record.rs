@@ -375,6 +375,8 @@ fn header(
         setup: setup_json(map_id, seed),
         seed,
         tick_ms,
+        // The T-135 fixtures are unsigned replays; signed ones are T-526's (the validator's `signed` outcome).
+        seats: Vec::new(),
     }
 }
 

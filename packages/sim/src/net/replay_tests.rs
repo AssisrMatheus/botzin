@@ -9,7 +9,9 @@ use rmpv::Value as Wire;
 use sha2::{Digest, Sha256};
 
 use super::replay::{CHUNK_TICKS, ReplayHeader, ReplayVersions, digest_input, neutral};
-use super::tests::{FLIGHT, Fixture, TICK_MS, Wire as Link, fixture, run_with};
+use super::tests::{
+    FLIGHT, Fixture, TICK_MS, Wire as Link, fixture, run_with, run_with_setup, sample,
+};
 use crate::hash::state_hash;
 use crate::tests::tick_with_compat as tick_with;
 use crate::tick::active_client;
@@ -29,6 +31,7 @@ pub(super) fn header() -> ReplayHeader {
         setup: "{}".to_owned(),
         seed: [2, 3],
         tick_ms: TICK_MS,
+        seats: Vec::new(),
     }
 }
 
@@ -402,8 +405,9 @@ fn the_header_carries_the_three_versions_as_the_caller_named_them() {
     assert_eq!(text("sim"), Value::Plain(Wire::from("sim-rel")));
     assert_eq!(text("client"), Value::Plain(Wire::from("client-1")));
     assert_eq!(text("assets"), Value::Plain(Wire::from("assets-1")));
-    assert_eq!(*field(&root, "version"), Value::Plain(Wire::from(2_u64)));
-    assert_eq!(super::replay::VERSION, 2);
+    // Version 2 introduced the versions; version 3 (T-526) added the seats and signatures beside them.
+    assert_eq!(*field(&root, "version"), Value::Plain(Wire::from(3_u64)));
+    assert_eq!(super::replay::VERSION, 3);
 }
 
 /// A header that leaves any of the three versions empty is refused when recording starts.
@@ -430,4 +434,406 @@ fn recording_refuses_a_header_that_names_no_version() {
         assert!(peer.start_recording(header, limits).is_err(), "{blank}");
         assert!(peer.recorder().is_none());
     }
+}
+
+/// The per-match secrets and nonces of the two seats in the signed tests (the shell draws them at random).
+const SECRETS: [[u8; 32]; 2] = [[0x11; 32], [0x22; 32]];
+/// The seats' commit-reveal nonces.
+const NONCES: [[u8; 32]; 2] = [[0x33; 32], [0x44; 32]];
+
+/// A signed header: both seats with their keys, a guest at level 1 and an account at level 2, and the seed of their
+/// commit-reveal (T-526).
+pub(super) fn signed_header() -> ReplayHeader {
+    use super::integrity::{commitment, public_key, seed_from_reveals};
+    use super::replay::ReplaySeat;
+
+    let mut header = header();
+
+    header.seats = vec![
+        ReplaySeat {
+            key: public_key(&SECRETS[0]),
+            account: None,
+            level: 1,
+            commitment: commitment(&NONCES[0]),
+            reveal: NONCES[0],
+        },
+        ReplaySeat {
+            key: public_key(&SECRETS[1]),
+            account: Some("acc-1".to_owned()),
+            level: 2,
+            commitment: commitment(&NONCES[1]),
+            reveal: NONCES[1],
+        },
+    ];
+    header.seed = seed_from_reveals(&NONCES);
+    header
+}
+
+/// Two peers over a bad link, each recording a signed replay and signing its own chunks; then each passes its
+/// signatures (every whole chunk and the tail) to the other, as the shell does over the network.
+fn signed_run(fixture: &Fixture, target: u32) -> super::tests::Run {
+    let limits = super::replay::ReplayLimits {
+        max_ticks: target,
+        max_runs: usize::try_from(target).unwrap(),
+    };
+    let mut link = Link::new(40, 20, 2);
+    let mut run = run_with_setup(
+        fixture,
+        &mut link,
+        target,
+        [0, 7],
+        &mut |_, client, state| sample(client, state, true),
+        &mut |index, peer| {
+            peer.start_recording(signed_header(), limits).unwrap();
+            peer.recorder_mut()
+                .unwrap()
+                .set_signer(u8::try_from(index).unwrap(), &SECRETS[index])
+                .unwrap();
+        },
+    );
+
+    for peer in &mut run.peers {
+        let end = peer.recorder_mut().unwrap().sign_end().unwrap();
+
+        assert_eq!(end, target);
+    }
+    let ticks: Vec<u32> = (1..=target)
+        .filter(|tick| tick.is_multiple_of(CHUNK_TICKS) || *tick == target)
+        .collect();
+
+    for (from, to) in [(0_usize, 1_usize), (1, 0)] {
+        let client = u8::try_from(from).unwrap();
+
+        for tick in &ticks {
+            let signature = run.peers[from]
+                .recorder()
+                .unwrap()
+                .signature(client, *tick)
+                .unwrap();
+
+            run.peers[to]
+                .recorder_mut()
+                .unwrap()
+                .add_signature(client, *tick, &signature)
+                .unwrap();
+        }
+    }
+    run
+}
+
+#[test]
+/// T-526 (INV-NET-007, ADR 0020 follow-up E): both peers of a signed match export byte-equal replays whose every
+/// checkpoint carries both seats' signatures; each verifies against its seat's header key over the recorded digest
+/// and hash; the root names the scheme and the match id, and the header carries the seats as the caller named them.
+fn signed_peers_export_byte_equal_fully_signed_replays() {
+    use super::integrity::{chunk_message, start_digest, verify};
+
+    let fixture = fixture();
+    let target = 1_234;
+    let run = signed_run(&fixture, target);
+    let [a, b] = &run.peers;
+    let bytes = a.export_replay(target, "limit").unwrap();
+
+    assert_eq!(bytes, b.export_replay(target, "limit").unwrap());
+    let root = decode(&bytes).unwrap();
+    let header = signed_header();
+    let match_id = start_digest(&header, &[0, 1]);
+    let signatures = field(&root, "signatures");
+
+    assert_eq!(
+        *field(signatures, "scheme"),
+        Value::Plain(Wire::from("ed25519"))
+    );
+    assert_eq!(
+        *field(signatures, "matchId"),
+        Value::ArrayBuffer(match_id.to_vec())
+    );
+    assert_eq!(a.recorder().unwrap().match_id(), &match_id);
+    let seats = items(field(field(field(&root, "header"), "start"), "seats"));
+
+    assert_eq!(seats.len(), 2);
+    for (seat, expected) in seats.iter().zip(&header.seats) {
+        assert_eq!(
+            *field(seat, "key"),
+            Value::ArrayBuffer(expected.key.to_vec())
+        );
+        assert_eq!(
+            *field(seat, "level"),
+            Value::Plain(Wire::from(u64::from(expected.level)))
+        );
+        assert_eq!(
+            *field(seat, "reveal"),
+            Value::ArrayBuffer(expected.reveal.to_vec())
+        );
+    }
+    assert_eq!(*field(&seats[0], "account"), Value::Plain(Wire::Nil));
+    assert_eq!(
+        *field(&seats[1], "account"),
+        Value::Plain(Wire::from("acc-1"))
+    );
+    let chunks = items(field(&root, "chunks"));
+
+    assert_eq!(
+        chunks.len(),
+        usize::try_from(target / CHUNK_TICKS + 1).unwrap()
+    );
+    for chunk in chunks {
+        let [tick, hash, digests, signatures] = items(chunk) else {
+            panic!("a chunk has four slots");
+        };
+        let tick = u32::try_from(uint(tick)).unwrap();
+
+        for (seat, (digest, signature)) in items(digests).iter().zip(items(signatures)).enumerate()
+        {
+            let (Value::ArrayBuffer(digest), Value::ArrayBuffer(signature)) = (digest, signature)
+            else {
+                panic!("chunk {tick}: seat {seat} is not signed");
+            };
+            let message = chunk_message(
+                &match_id,
+                tick,
+                u8::try_from(seat).unwrap(),
+                digest.as_slice().try_into().unwrap(),
+                uint(hash),
+            );
+            let signature: [u8; 64] = signature.as_slice().try_into().unwrap();
+
+            assert!(
+                verify(&header.seats[seat].key, &message, &signature),
+                "chunk {tick} seat {seat}"
+            );
+            assert!(
+                !verify(&header.seats[1 - seat].key, &message, &signature),
+                "chunk {tick} seat {seat}"
+            );
+        }
+    }
+}
+
+#[test]
+/// T-526 (INV-NET-007, ADR 0020 Decision 3.3): a peer keeps another seat's chunk signature only when it verifies
+/// against that seat's key and the inputs it confirmed: one flipped byte, a signature of another chunk, the other
+/// seat's own signature offered in this seat's name, and one by a key outside the match are each refused as
+/// forged; a chunk not confirmed yet is reported as such, and an unsigned replay keeps no signatures.
+fn a_forged_chunk_signature_is_refused() {
+    use super::integrity::{SeatSigner, chunk_message};
+    use super::replay::SignatureError;
+
+    let fixture = fixture();
+    let run = signed_run(&fixture, 240);
+    let [a, b] = run.peers;
+    let mut b = b;
+    let own = a.recorder().unwrap().signature(0, 30).unwrap();
+    let later = a.recorder().unwrap().signature(0, 60).unwrap();
+    let theirs = b.recorder().unwrap().signature(1, 30).unwrap();
+    let recorder = b.recorder_mut().unwrap();
+    let mut flipped = own;
+
+    flipped[9] ^= 0x01;
+    assert_eq!(recorder.add_signature(0, 30, &own), Ok(()));
+    assert_eq!(
+        recorder.add_signature(0, 30, &flipped),
+        Err(SignatureError::Forged)
+    );
+    assert_eq!(
+        recorder.add_signature(0, 30, &later),
+        Err(SignatureError::Forged)
+    );
+    assert_eq!(
+        recorder.add_signature(1, 30, &own),
+        Err(SignatureError::Forged)
+    );
+    assert_eq!(
+        recorder.add_signature(0, 30, &theirs),
+        Err(SignatureError::Forged)
+    );
+    // A stranger's key signing seat 0's exact message.
+    let stranger = SeatSigner::new(&[0x55; 32]);
+    let (digest, hash) = {
+        let root = decode(&a.export_replay(240, "limit").unwrap()).unwrap();
+        let chunk = items(&items(field(&root, "chunks"))[0]);
+        let Value::ArrayBuffer(digest) = &items(&chunk[2])[0] else {
+            panic!("digest");
+        };
+
+        (
+            <[u8; 32]>::try_from(digest.as_slice()).unwrap(),
+            uint(&chunk[1]),
+        )
+    };
+    let message = chunk_message(recorder.match_id(), 30, 0, &digest, hash);
+
+    assert_eq!(
+        recorder.add_signature(0, 30, &stranger.sign(&message)),
+        Err(SignatureError::Forged)
+    );
+    assert_eq!(
+        recorder.add_signature(0, 270, &own),
+        Err(SignatureError::NotConfirmed)
+    );
+    assert_eq!(
+        recorder.add_signature(0, 31, &own),
+        Err(SignatureError::NoChunk)
+    );
+    assert_eq!(
+        recorder.add_signature(7, 30, &own),
+        Err(SignatureError::UnknownSeat)
+    );
+
+    // An unsigned recording keeps nothing.
+    let mut plain = super::replay::Recorder::new(
+        header(),
+        [0, 1],
+        super::replay::ReplayLimits {
+            max_ticks: 30,
+            max_runs: 30,
+        },
+    );
+
+    plain.record(1, 0, &[neutral(0), neutral(1)]);
+    assert_eq!(
+        plain.add_signature(0, 1, &own),
+        Err(SignatureError::Unsigned)
+    );
+}
+
+#[test]
+/// T-526 (INV-NET-009, ADR 0020 Decision 3.1): the seed is the first 8 bytes of `SHA-256(r_0 ‖ r_1)` as two
+/// little-endian words, in seat order; a commitment is `SHA-256(r)`; recording refuses a header whose seed is not
+/// the seats' commit-reveal, a reveal that does not match its commitment, a shared or invalid key, a level outside
+/// 1 to 3, an empty account id, or seats that are not one per client; and a signer whose key is not its seat's.
+fn the_seed_is_the_commit_reveal_and_recording_checks_the_seats() {
+    use super::integrity::{commitment, public_key, seed_from_reveals};
+
+    let mut whole = Sha256::new();
+
+    whole.update(NONCES[0]);
+    whole.update(NONCES[1]);
+    let bytes: [u8; 32] = whole.finalize().into();
+
+    assert_eq!(
+        seed_from_reveals(&NONCES),
+        [
+            u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
+            u32::from_le_bytes(bytes[4..8].try_into().unwrap()),
+        ]
+    );
+    assert_ne!(
+        seed_from_reveals(&NONCES),
+        seed_from_reveals(&[NONCES[1], NONCES[0]])
+    );
+    assert_eq!(
+        commitment(&NONCES[0]),
+        <[u8; 32]>::from(Sha256::digest(NONCES[0]))
+    );
+
+    let fixture = fixture();
+    let limits = super::replay::ReplayLimits {
+        max_ticks: 10,
+        max_runs: 10,
+    };
+    let refuse = |edit: &dyn Fn(&mut ReplayHeader), why: &str| {
+        let mut header = signed_header();
+
+        edit(&mut header);
+        let mut peer = super::session::NetSession::new(&fixture.initial, 0, TICK_MS).unwrap();
+
+        assert!(peer.start_recording(header, limits).is_err(), "{why}");
+        assert!(peer.recorder().is_none(), "{why}");
+    };
+
+    refuse(&|header| header.seed[0] ^= 1, "seed");
+    refuse(&|header| header.seats[1].reveal[0] ^= 1, "reveal");
+    refuse(&|header| header.seats[1].commitment[0] ^= 1, "commitment");
+    refuse(
+        &|header| header.seats[1].key = header.seats[0].key,
+        "shared key",
+    );
+    refuse(&|header| header.seats[1].key = [0; 32], "small-order key");
+    refuse(&|header| header.seats[0].level = 0, "level 0");
+    refuse(&|header| header.seats[0].level = 4, "level 4");
+    refuse(
+        &|header| header.seats[0].account = Some(String::new()),
+        "empty account",
+    );
+    refuse(&|header| header.seats.truncate(1), "one seat");
+
+    let mut peer = super::session::NetSession::new(&fixture.initial, 0, TICK_MS).unwrap();
+
+    peer.start_recording(signed_header(), limits).unwrap();
+    let recorder = peer.recorder_mut().unwrap();
+
+    assert!(
+        recorder.set_signer(0, &SECRETS[1]).is_err(),
+        "seat 1's secret"
+    );
+    assert!(recorder.set_signer(2, &SECRETS[0]).is_err(), "not a seat");
+    assert!(recorder.set_signer(0, &SECRETS[0]).is_ok());
+    assert_eq!(public_key(&SECRETS[0]), signed_header().seats[0].key);
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+#[expect(
+    clippy::print_stdout,
+    reason = "the test reports the measured cost per chunk"
+)]
+/// T-526 (ADR 0020 Decision 3.5): a signed recorder still allocates nothing per tick, signing included, and the
+/// cost of one sign-and-verify pair is reported.
+fn signing_a_chunk_allocates_nothing() {
+    use super::integrity::{chunk_message, verify};
+    use super::replay::{Recorder, ReplayLimits};
+
+    let ticks = 3_000_u32;
+    let mut recorder = Recorder::new(
+        signed_header(),
+        [0, 1],
+        ReplayLimits {
+            max_ticks: ticks,
+            max_runs: 4_000,
+        },
+    );
+
+    recorder.set_signer(0, &SECRETS[0]).unwrap();
+    let mut allocations = 0;
+    let started = std::time::Instant::now();
+
+    for tick in 1..=ticks {
+        let inputs = [
+            ClientInput {
+                fire: tick % 40 < 10,
+                ..neutral(0)
+            },
+            neutral(1),
+        ];
+        let measured =
+            allocation_counter::measure(|| recorder.record(tick, u64::from(tick), &inputs));
+
+        allocations += measured.count_total;
+    }
+    let elapsed = started.elapsed();
+
+    assert_eq!(allocations, 0);
+    let chunks = ticks / CHUNK_TICKS;
+
+    for chunk in 1..=chunks {
+        assert!(
+            recorder.signature(0, chunk * CHUNK_TICKS).is_some(),
+            "chunk {chunk}"
+        );
+        assert!(
+            recorder.signature(1, chunk * CHUNK_TICKS).is_none(),
+            "chunk {chunk}"
+        );
+    }
+    let signature = recorder.signature(0, CHUNK_TICKS).unwrap();
+    let message = chunk_message(recorder.match_id(), 1, 0, &[0; 32], 0);
+    let verified = std::time::Instant::now();
+    let _ = verify(&signed_header().seats[0].key, &message, &signature);
+
+    println!(
+        "signed recorder: {allocations} allocations over {ticks} ticks, {chunks} chunks signed in {elapsed:?} \
+         (with recording), one verify {:?}",
+        verified.elapsed()
+    );
 }

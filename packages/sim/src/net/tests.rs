@@ -196,6 +196,19 @@ pub(super) fn run_with(
     phase: [u32; 2],
     sampler: &mut dyn FnMut(usize, u8, &MatchState) -> ClientInput,
 ) -> Run {
+    run_with_setup(fixture, wire, target, phase, sampler, &mut |_, _| {})
+}
+
+/// Like [`run_with`], and `setup` gets each peer (its index and session) once its recording started, before the
+/// first tick: to restart the recording with another header or set its signer (T-526).
+pub(super) fn run_with_setup(
+    fixture: &Fixture,
+    wire: &mut Wire,
+    target: u32,
+    phase: [u32; 2],
+    sampler: &mut dyn FnMut(usize, u8, &MatchState) -> ClientInput,
+    setup: &mut dyn FnMut(usize, &mut NetSession),
+) -> Run {
     let mut peers = [
         NetSession::new(&fixture.initial, 0, TICK_MS).unwrap(),
         NetSession::new(&fixture.initial, 1, TICK_MS).unwrap(),
@@ -215,6 +228,9 @@ pub(super) fn run_with(
             },
         )
         .unwrap();
+    }
+    for (index, peer) in peers.iter_mut().enumerate() {
+        setup(index, peer);
     }
     while now
         < target

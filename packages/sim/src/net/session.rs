@@ -807,6 +807,7 @@ impl NetSession {
                 "a replay header must name its sim, client and assets versions",
             ));
         }
+        check_seats(&header, self.order.len())?;
         self.recorder = Some(Recorder::new(header, &self.order, limits));
 
         Ok(())
@@ -816,6 +817,12 @@ impl NetSession {
     #[must_use]
     pub const fn recorder(&self) -> Option<&Recorder> {
         self.recorder.as_ref()
+    }
+
+    /// The recorder, mutably, when recording: to set the local seat's signer and keep the other seats' chunk
+    /// signatures ([`Recorder::set_signer`], [`Recorder::add_signature`], [`Recorder::sign_end`]).
+    pub const fn recorder_mut(&mut self) -> Option<&mut Recorder> {
+        self.recorder.as_mut()
     }
 
     /// Exports the replay up to `end_tick` (clamped to the last confirmed tick) as `MessagePack`.
@@ -2058,4 +2065,49 @@ fn commands_at(commands: &[(u32, DebugCommand)], tick: u32) -> &[(u32, DebugComm
     let end = commands.partition_point(|(at, _)| *at <= tick);
 
     commands.get(start..end).unwrap_or_default()
+}
+
+/// A signed header's seats agree with the session: one per human client, valid and distinct keys, a committed level
+/// of 1 to 3, a non-empty account id when there is one, and a commit-reveal that gives the header's seed. An
+/// unsigned header (no seats) passes.
+///
+/// # Errors
+///
+/// [`NetError::Setup`] naming the first failure.
+// INV-NET-007, INV-NET-009, ADR 0062
+fn check_seats(header: &ReplayHeader, clients: usize) -> Result<(), NetError> {
+    use super::integrity::{check_seed, key_is_valid};
+
+    let seats = &header.seats;
+
+    if seats.is_empty() {
+        return Ok(());
+    }
+    if seats.len() != clients {
+        return Err(NetError::Setup(
+            "a signed replay names one seat per human client",
+        ));
+    }
+    for (index, seat) in seats.iter().enumerate() {
+        if !key_is_valid(&seat.key) {
+            return Err(NetError::Setup(
+                "a seat key is not a valid Ed25519 public key",
+            ));
+        }
+        if seats
+            .iter()
+            .skip(index + 1)
+            .any(|other| other.key == seat.key)
+        {
+            return Err(NetError::Setup("two seats share a key"));
+        }
+        if !(1..=3).contains(&seat.level) {
+            return Err(NetError::Setup("a seat's committed level is not 1 to 3"));
+        }
+        if seat.account.as_deref() == Some("") {
+            return Err(NetError::Setup("a seat's account id is empty"));
+        }
+    }
+    check_seed(seats, header.seed)
+        .map_err(|_| NetError::Setup("the seed is not the commit-reveal of the seats"))
 }
