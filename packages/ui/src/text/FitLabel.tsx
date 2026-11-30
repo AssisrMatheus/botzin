@@ -5,7 +5,7 @@ import { onSettled } from 'solid-js';
 
 /** A localized caption in a fixed-width slot, measured in the control's inherited font. */
 export type FitLabelProps = {
-  readonly align?: 'center' | 'left';
+  readonly align?: 'center' | 'left' | 'right';
   readonly text: JSX.Element;
 };
 
@@ -53,7 +53,9 @@ export function FitLabel(props: FitLabelProps) {
         class={
           props.align === 'left'
             ? 'w-max origin-left justify-self-start whitespace-nowrap'
-            : 'w-max origin-center justify-self-center whitespace-nowrap'
+            : props.align === 'right'
+              ? 'w-max origin-right justify-self-end whitespace-nowrap'
+              : 'w-max origin-center justify-self-center whitespace-nowrap'
         }
         ref={(node) => {
           line = node;

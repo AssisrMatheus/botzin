@@ -123,6 +123,9 @@ const PadMenu = lazy(() => import('../pad-menu/PadMenuContainer.tsx'), {
   export: 'PadMenuContainer'
 });
 
+/** Points one Avatar attribute arrow click moves; Shift-click moves one (owner, 2026-11-30). */
+const ATTRIBUTE_CLICK_STEP = 10;
+
 /** Checks whether an action edits host-owned room settings in the lobby. */
 const isRoomSettingAction = (key: Action) =>
   key >= MenuAction.LobbySelectMission && key <= MenuAction.LobbyToggleWind;
@@ -653,7 +656,7 @@ export function MenuContainer(props: {
     }
   };
   /** Dispatches input from named and unnamed original controls. */
-  const activate = async (c: MenuControl) => {
+  const activate = async (c: MenuControl, shift = false) => {
     if (c.name === 'PlayerNick') {
       setDraftNick(nick());
       setRenameError('');
@@ -783,6 +786,17 @@ export function MenuContainer(props: {
       await toggleReady();
       return;
     }
+    if (key === MenuAction.AvatarChangeAttr) {
+      // spec: docs/specs/game/player-attributes.md#avatar-screen
+      // One click moves ten points, Shift-click one; a step stops early at the floor, the cap or an empty pool.
+      if (!apply(key, a, b)) return;
+      const steps = shift ? 1 : ATTRIBUTE_CLICK_STEP;
+      for (let step = 1; step < steps; step++)
+        if (controller.dispatch(key, a, b) !== 0) break;
+      saveProfile();
+      setState(controller.snapshot());
+      return;
+    }
     if (key === MenuAction.LeaveLobby) await session.leave();
     if (!apply(key, a, b)) return;
     if (key === MenuAction.OpenServerList)
@@ -879,7 +893,7 @@ export function MenuContainer(props: {
   /** The Rust snapshot and acknowledged directory values feed the original control names. */
   const bindings: MenuBindings = {
     /** Serializes a click against pending room requests. */
-    activate(clicked) {
+    activate(clicked, shift) {
       if (
         clicked.name === 'ServerLobbyChatEdit' ||
         clicked.fields.command === 'ServerLobbyChatEdit.sendMsg();'
@@ -908,7 +922,7 @@ export function MenuContainer(props: {
       }
       const leaving = action?.[0] === MenuAction.LeaveLobby;
       if (leaving) queuedSettings = null;
-      void request(() => untrack(() => activate(c)), {
+      void request(() => untrack(() => activate(c, shift)), {
         ignoreSettingsError: leaving
       });
     },

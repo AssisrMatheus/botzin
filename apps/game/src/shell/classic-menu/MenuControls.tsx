@@ -29,7 +29,8 @@ import { withoutUpdateButton } from './server-list-bar.ts';
 
 /** The shell supplies state-dependent values; a control is passive until the user acts on it. */
 export type MenuBindings = {
-  readonly activate: (control: MenuControl) => void;
+  /** `shift`: the Shift key was held, which turns an attribute arrow's step of ten into one point. */
+  readonly activate: (control: MenuControl, shift?: boolean) => void;
   readonly active: (control: MenuControl) => boolean;
   readonly change: (name: string, value: string) => void;
   readonly checked: (control: MenuControl) => boolean;
@@ -44,6 +45,9 @@ export type MenuBindings = {
   ) => boolean;
   readonly text: (control: MenuControl) => string;
 };
+
+/** The Avatar screen's attribute numbers (`avatarMenuGui.gui`: `STVal`, `STValxp`, …), right-aligned GuiBotzin04. */
+const avatarStatValue = /^(?:HT|ST|SP|IQ|DX)Val(?:xp)?$/u;
 
 /** The bitmap sheet and offset are supplied by the loaded menu asset pack. */
 const lobbyIcon =
@@ -205,8 +209,8 @@ export function MenuControls(props: {
             data-pad-back={padBack(c)}
             direction={direction}
             disabled={!props.bindings.active(c)}
-            onClick={() => {
-              props.bindings.activate(c);
+            onClick={(event: MouseEvent) => {
+              props.bindings.activate(c, event.shiftKey);
             }}
           />
         );
@@ -382,6 +386,10 @@ export function MenuControls(props: {
               align={c.fields.profile?.includes('Center') ? 'center' : 'left'}
               text={props.bindings.text(c)}
             />
+          ) : props.file === 'avatarMenuGui.gui' &&
+            avatarStatValue.test(c.name) ? (
+            // The 21 px points column cut three-digit values to an ellipsis; scale them to fit instead.
+            <FitLabel align="right" text={props.bindings.text(c)} />
           ) : (
             props.bindings.text(c)
           )}

@@ -33,6 +33,9 @@ minus 50) and the attribute's total; the gauge shows the total. "Points availabl
 
 - Lowering an attribute returns a point to the pool; it stops at the floor.
 - Raising an attribute takes a point from the pool; it stops at the cap or when the pool is empty.
+- One arrow click moves ten points, and a Shift-click moves one (port-only, owner 2026-11-30). A ten-point step that
+  meets the floor, the cap or an empty pool stops there.
+- The points and total columns scale three-digit values down to fit their slots instead of cutting them short.
 - Changing the bot changes no attribute.
 - The player cannot leave the Avatar screen while points remain unplaced; the menu reports why.
 - The saved profile stores the allocation. A saved allocation that is out of range or does not add up to the budget is
