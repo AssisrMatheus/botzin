@@ -1,5 +1,14 @@
 # @botzin/ui
 
+## 2026.11.30-17.59.34
+
+### Patch Changes
+
+- 87c6a8f: The Add CPU card now turns into the Novice, Advanced and Pro rows in place, usable with the mouse, and its caption sits where a player's name does.
+- Publish main commit `87c6a8ff4a28a11a6f66a73f79c0cdad20e44692`.
+- Updated dependencies
+  - @botzin/design-system@2026.11.30-17.59.34
+
 ## 2026.11.30-16.55.12
 
 ### Minor Changes
