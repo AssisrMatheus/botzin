@@ -1,5 +1,13 @@
 # @botzin/ui
 
+## 2026.11.30-18.40.25
+
+### Patch Changes
+
+- 91bdb0b: The Avatar screen's attribute arrows now move ten points per click, or one with Shift held, and three-digit attribute numbers shrink to fit instead of ending in "...".
+- 41e96ad: A long message in the match's top-bar news panel now wraps to a second line before it ends in "...".
+- Publish main commit `41e96adda3356f266588b63327104bf881d6aef5`.
+
 ## 2026.11.30-17.59.34
 
 ### Patch Changes
