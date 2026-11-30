@@ -1,7 +1,8 @@
 // The two print dialogs of `playGui` (`centerPrintDlg`, `bottomPrintDlg`, `script:base/client/ui/playGui.gui:59-116`),
 // drawn in Impact Bold Italic 80 (`CenterPrintTextProfile`, `customProfiles.cs:82-86`), the `.fnf` bitmap font whose
-// sheets carry their own yellow-to-orange colour (white modulation, `fontColor 255 255 255`). Dev only, like the other
-// original fonts (INV-ORIGINALS-002): production keeps the text for readers and draws no glyphs.
+// sheets carry their own yellow-to-orange colour (white modulation, `fontColor 255 255 255`). The font comes from the
+// build's game files, as the other HUD fonts do (`gui-text.tsx`), so released builds draw the glyphs too.
+// spec: docs/specs/game/shell.md#the-match-hud
 import { createMemo, createSignal, For, Show } from 'solid-js';
 
 import { gameFileUrl } from '../../engine/assets/game-files.ts';
@@ -16,7 +17,7 @@ const FONT = 'Impact_Bold_Italic_80';
 /** The font, requested once. */
 let loading: Promise<FnfFont | undefined> | undefined;
 
-/** Fetches and parses the `.fnf` from the dev server. */
+/** Fetches and parses the `.fnf` from the build's game files. */
 const loadFont = async () => {
   const response = await fetch(gameFileUrl(`gui-font/${FONT}.fnf`));
 
@@ -28,17 +29,15 @@ const loadFont = async () => {
   return font instanceof Error ? undefined : font;
 };
 
-/** The loaded font as a signal: undefined until it loads (and always outside the dev server). */
+/** The loaded font as a signal: undefined until it loads. */
 const createPrintFont = () => {
   const [font, setFont] = createSignal<FnfFont | undefined>();
 
-  if (import.meta.env.DEV) {
-    loading ??= loadFont().catch(() => undefined);
-    void loading.then((loaded) => {
-      // A write after the HUD is gone changes a signal nothing reads any more.
-      setFont(loaded);
-    });
-  }
+  loading ??= loadFont().catch(() => undefined);
+  void loading.then((loaded) => {
+    // A write after the HUD is gone changes a signal nothing reads any more.
+    setFont(loaded);
+  });
 
   return font;
 };
