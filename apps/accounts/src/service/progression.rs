@@ -508,7 +508,16 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             }
             _ => return Ok(HttpResponse::error(400, "invalid_request")),
         };
-        let Some(row) = self.store.progression(&account_id).await? else {
+        self.signed_ticket(&account_id, secret).await
+    }
+
+    /// Signs the committed standing of `account_id` as a seat ticket answer; 404 for an unknown account.
+    async fn signed_ticket(
+        &self,
+        account_id: &str,
+        secret: &[u8],
+    ) -> Result<HttpResponse, StoreError> {
+        let Some(row) = self.store.progression(account_id).await? else {
             return Ok(HttpResponse::error(404, "unknown_account"));
         };
         let rank = self.rank_of(&row).await?;
@@ -531,7 +540,25 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                 patent: claims.patent,
                 rank,
             },
-        ))
+        )
+        .with_header("Cache-Control", "no-store".to_owned()))
+    }
+
+    /// `GET /api/account/seat-ticket`: the signed-in caller's own seat ticket for the room directory (`T-527`).
+    ///
+    /// The session cookie is scoped to `/api/account`, so the browser fetches the ticket here and hands it to the
+    /// directory, which verifies it. 401 without a session, 503 when the worker has no service secret.
+    // spec: docs/specs/networking/accounts.md#progression
+    pub(super) async fn handle_seat_ticket(&self, req: &HttpRequest) -> HttpResponse {
+        let Some(secret) = self.service_secret.as_deref() else {
+            return HttpResponse::error(503, "internal_disabled");
+        };
+        let Some(auth) = self.authenticate(req).await else {
+            return HttpResponse::error(401, "unauthorized");
+        };
+        self.signed_ticket(&auth.account.id, secret)
+            .await
+            .unwrap_or_else(|_| HttpResponse::error(500, "database_error"))
     }
 
     /// `GET /api/account/progression`: the caller's committed totals, pending sum, patente, level and rank.

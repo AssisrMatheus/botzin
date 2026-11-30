@@ -165,7 +165,7 @@ Errors are `{ "error": "<code>" }` (`invalid_json`, `invalid_request`, `unknown_
 **Seat ticket.** `<payload>.<mac>`, both base64url without padding. `payload` is the JSON
 `{ "v": 1, "account", "level", "patent", "rank" (null when unranked), "exp" (unix seconds) }`. `mac` is
 `HMAC-SHA256(key, <payload text as sent>)` with `key = HMAC-SHA256(ACCOUNTS_SERVICE_SECRET, "botzin-seat-ticket-v1")`.
-It lives 300 seconds. The directory verifies it with the same secret (`apps/accounts/src/ticket.rs`
+It lives 300 seconds. The browser gets its own ticket from the public `GET /api/account/seat-ticket` (session cookie; 401 signed out, 503 without the service secret; `T-527`), because the cookie's `Path=/api/account` keeps it away from the directory. The directory verifies it with the same secret (`apps/accounts/src/ticket.rs`
 `verify_seat_ticket` is the reference) and enforces the room gate with `level`; a guest joins as level 1.
 
 **Public routes.** Both answer with `Cache-Control: no-store`.

@@ -502,6 +502,49 @@ fn seat_ticket_verifies_and_expires() {
     assert_eq!(missing.status, 404);
 }
 
+/// The public seat-ticket route signs the signed-in caller's own standing and refuses the rest (`T-527`).
+#[test]
+fn public_seat_ticket_route_serves_the_session_account() {
+    let clock = FakeClock::new(T0);
+    let svc = service(&clock);
+    let (alpha, cookie) = account(&svc, "alpha");
+    commit_one(&svc, "m1", T0, &alpha, 600);
+
+    let get = |cookie: Option<&str>| {
+        block_on(svc.handle(&make_req(
+            "GET",
+            "/api/account/seat-ticket",
+            cookie.map(str::to_owned),
+            b"",
+        )))
+    };
+    let resp = get(Some(&cookie));
+    assert_eq!(resp.status, 200);
+    let answer: Value = serde_json::from_slice(&resp.body).unwrap();
+    let claims = verify_seat_ticket(SECRET, answer["ticket"].as_str().unwrap(), T0 + 1).unwrap();
+    assert_eq!(
+        (
+            claims.account.as_str(),
+            claims.level,
+            claims.patent,
+            claims.rank
+        ),
+        (alpha.as_str(), 2, 4, Some(1))
+    );
+    assert_eq!(get(None).status, 401);
+
+    // A worker without the service secret cannot sign tickets.
+    let bare = make_service(&clock).unwrap();
+    let (_, bare_cookie) = account(&bare, "gamma");
+    let resp = block_on(bare.handle(&make_req(
+        "GET",
+        "/api/account/seat-ticket",
+        Some(bare_cookie),
+        b"",
+    )));
+    assert_eq!(resp.status, 503);
+}
+
 /// The decay index counts earlier gains by the identical account set inside 24 hours.
 #[test]
 fn decay_index_counts_identical_sets_in_the_window() {

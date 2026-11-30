@@ -245,6 +245,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             ("POST", "/api/account/reset") => self.handle_reset(req).await,
             ("PUT", "/api/account/email") => self.handle_put_email(req).await,
             ("GET", "/api/account/progression") => self.handle_progression(req).await,
+            ("GET", "/api/account/seat-ticket") => self.handle_seat_ticket(req).await,
             ("GET", "/api/account/ranking") => self.handle_ranking(req).await,
             _ => HttpResponse::error(404, "not_found"),
         }
