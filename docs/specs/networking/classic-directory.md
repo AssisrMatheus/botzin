@@ -66,7 +66,7 @@ An installed window and a browser tab share this lease. Opening a new window tra
 Independent browser profiles can play together. Creation and admission also check a digest of the session identity
 in the directory transaction. Leaving the room releases its seat.
 
-Directory membership and the private key persist in the browser profile across refresh and tab transfer. While disconnected the room or match displays a reconnect message in place of its bulletin. Completing the round returns players to their waiting room. An explicit departure in a larger match keeps the remaining seats in their original positions until the round finishes. A returning browser can replay a pending acknowledgement after a disconnection. The room keeps its identity, immutable play mode, host settings, roster and equipment. A fresh vote from each member starts a new round with a new secret.
+Directory membership and the private key persist in the browser profile across refresh and tab transfer. While disconnected the room or match displays a reconnect message in place of its bulletin. Completing the round returns players to their waiting room. An explicit departure in a larger match, or in any round that counts (no CPU seat, more than one player: its report may award points, T-528), keeps every seat in its original position and the room launched until the round finishes: a seat returns first (`rematch`, with its departure tick) and may then leave, which only detaches it; one return never reopens or deletes the room under a seat still playing. The room reopens without the departed seats once every attached seat returned, a counted round's report deletes it, and otherwise it expires with the last attached heartbeat. A returning browser can replay a pending acknowledgement after a disconnection. The room keeps its identity, immutable play mode, host settings, roster and equipment. A fresh vote from each member starts a new round with a new secret.
 
 ## Live spectators
 
@@ -94,18 +94,24 @@ The client half and the exact body are [`match-report.md`](match-report.md#the-f
 is advisory and never used; the match end time the awards carry is the directory's clock at the first report.
 
 - **Counted or not (`counts`, `packages/classic-directory/src/finish.ts`).** A report from a member of a launched round
-  with no CPU seat and more than one player ends a counted match: its first report deletes the room in the same
+  with no CPU seat and more than one player ends a counted round: its first report deletes the room in the same
   transaction (the players are back on the room list; a later `poll` or `rematch` answers HTTP 400 with the MessagePack
-  string `Room expired`, as for any deleted room) and the match is remembered for 120 s under `finished/<matchId>` (the
-  seats' tokens, who reported, whether it is ranked, and the pending awards once written). A report from a round with a
-  CPU seat or a single player changes nothing: the room stays for the next round, and the answer is empty.
-- **Ranked or not (`rankedSeats`).** A counted match awards only with a channel of 1, 2 or 3 (888 keeps its own rules and
+  string `Room expired`, as for any deleted room) and the round is remembered for 120 s under `finished/<room>-<launch>`
+  (the room, its launch, the round's channel, bots and seats from the seat tickets, the seats' tokens, who reported, the
+  match id once a report ranked it, and the pending awards once written). It is found again by the room id and a member
+  token, never by the match id a client names. A seat that left the round before the verdict stays in it (see
+  [Match handoff and return](#match-handoff-and-return)), so the seat still playing reports the round with the departed
+  seat dropped; only a member still attached may send the first report. A report from a round with a CPU seat or a
+  single player changes nothing: the room stays for the next round, and the answer is empty.
+- **Ranked or not (`rankedSeats`).** A counted round awards only with a channel of 1, 2 or 3 (888 keeps its own rules and
   awards nothing), exactly two players (the validator re-simulates two clients: team matches of people award nothing),
   the claim's `botsPerClient` equal to the room's bots, one claimed entry per seat, at least one account seat, and a
   replay signed for this `matchId` whose clients are the room slots in order (the client id is the room slot) and whose
   seats carry exactly each member's account and level from the verified seat ticket (a guest: no account, level 1).
   The header's account and level are self-declared, so a mismatch voids the awards. The validator checks the signatures
-  that bind them. An unranked counted match deletes its room and answers empty.
+  that bind them. A report the directory cannot rank awards nothing and answers empty, but it does not settle the round:
+  while no report ranked it, another seat's rankable report ranks it (a seat's own unrankable report never keeps the other
+  seat's from awarding).
 - **The first ranked report**, outside the transaction: accounts `decay-index` for the account seats; the awards from
   the reporting seat's claim through `botzin_progression::award` (`@botzin/progression-wasm`; optimistic: verdict
   reached, round 2 reached and every seat fired are assumed, the re-simulation decides); a fresh `MatchValidator` named
@@ -113,9 +119,13 @@ is advisory and never used; the match end time the awards carry is the directory
   and the number of seats that may report); then accounts `award-pending`. Any failure stops there and the answer is
   empty: accounts down means no validator and no awards; the validator down means no awards; `award-pending` failing
   voids the started validator (`/void`) so it rolls back. The room is deleted in every case, because the round is over.
-- **Later reports** of the same match (another seat's token among the remembered ones) are forwarded to the same
-  validator (`/report`) for the dropped-disagreement void rule and answered with the pending awards already written; a
-  seat reporting twice changes nothing; a token of no seat of the match gets `Membership expired`.
+- **Later reports** of a ranked round are forwarded to its validator (`/report`) only when the report's `matchId` and its
+  replay's `signatures.matchId` both name the round's match: a replay of another match, valid or not, is ignored, so a
+  seat cannot void the match with one of its other matches. They are answered with the pending awards already written; a
+  seat reporting twice changes nothing; a token of no seat of the round gets `Membership expired`.
+- **Limit.** The directory cannot recompute a replay's match id or tie a header's per-match seat keys to the room's
+  members (the keys are exchanged peer to peer at launch), so the first rankable report names the round's validator
+  unverified; the validator then decides from the signatures (open in T-528, Attempt 3).
 - **Services.** The directory worker reaches the account worker over its `ACCOUNTS` service binding (JSON,
   `/internal/progression/*`) and the validator worker over its `VALIDATOR` service binding (MessagePack, `/start`,
   `/report`, `/void`), both with the header `X-Botzin-Service-Secret: <ACCOUNTS_SERVICE_SECRET>`. Without either binding

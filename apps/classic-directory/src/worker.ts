@@ -8,6 +8,7 @@ import {
 } from '@botzin/classic-directory/directory';
 import {
   FINISH_WINDOW_MS,
+  finishedKey,
   type FinishedMatch,
   sweepFinished
 } from '@botzin/classic-directory/finish';
@@ -261,8 +262,7 @@ export class ClassicDirectory {
             });
           }
           for (const guest of guests) current.set('guest/' + guest.id, guest);
-          for (const match of finished)
-            current.set('finished/' + match.matchId, match);
+          for (const match of finished) current.set(finishedKey(match), match);
           for (const [index, lines] of channels.entries())
             if (lines.length) current.set('chat/' + String(index), lines);
           for (const [key, value] of current)

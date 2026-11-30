@@ -775,7 +775,10 @@ describe('match report (T-528)', () => {
       ]
     });
     expect(shard.keys('room/')).toEqual([]);
-    expect(shard.keys('finished/')).toEqual(['finished/' + MATCH]);
+    // The round is kept by its room and launch, never by the match id a client names.
+    const keys = shard.keys('finished/');
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(new RegExp(`^finished/${id}-[0-9a-f]{32}$`, 'u'));
     expect(
       services.accounts.map(({ route, secret }) => [route, secret])
     ).toEqual([

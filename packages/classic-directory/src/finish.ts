@@ -29,19 +29,27 @@ export type ClaimSeat = {
   won: boolean;
 };
 
-/** A match whose room was deleted, kept for the other seats' reports. */
+/** A round whose room a report deleted, kept for the other seats' reports. */
 export type FinishedMatch = {
   /** When the first report arrived (ms). */
   at: number;
   /** The match end time the awards carry: the server's clock at the first report (unix seconds). */
   endedAt: number;
-  matchId: string;
+  /** The round's launch: with `room`, what names the round. */
+  launch: string;
+  /**
+   * The match id the round's validator is named by, from the first report that ranked it; `null` while no report did
+   * (every report so far was unrankable), so another seat's report may still rank the round.
+   */
+  matchId: null | string;
   /** The pending awards once written; absent while they are being written or when none were. */
   pending?: PendingAward[];
-  /** The match may award: its reports go to a validator. */
-  ranked: boolean;
   /** Seats (client ids) that reported. */
   reported: number[];
+  /** The deleted room's id. */
+  room: string;
+  /** What ranking a report of the round needs from the deleted room. */
+  round: FinishRound;
   /** Each seat's member token, by client id (the room slot). */
   tokens: string[];
 };
@@ -78,6 +86,13 @@ export type FinishReport = {
   replay: Uint8Array;
   room: string;
   token: string;
+};
+
+/** What ranking a report needs from a launched round's room: its settings and seats from the verified seat tickets. */
+export type FinishRound = {
+  bots: number;
+  channel: number;
+  seats: RankedSeat[];
 };
 
 /** The services a report reaches; each may fail, and a failure only means no awards. */
@@ -291,39 +306,45 @@ export const counts = (room: Room) =>
 /** The validator re-simulates two clients only (`packages/validator`, `Replay.clients`): team matches award nothing. */
 const VALIDATED_PLAYERS = 2;
 
+/** The round of a launched room as ranking reads it: its settings and its seats from the verified seat tickets. */
+export const roundOf = (room: Room): FinishRound => ({
+  bots: room.settings.bots,
+  channel: room.settings.channel,
+  seats: room.players.map((member, seat) => ({
+    account: member.account ?? null,
+    level: member.level ?? 1,
+    seat,
+    team: member.team
+  }))
+});
+
 /**
- * The human seats of a counted match that may award points: a ranked channel (1 to 3), exactly two players (what the
+ * The human seats of a counted round that may award points: a ranked channel (1 to 3), exactly two players (what the
  * validator re-simulates), a signed replay of this match whose clients are the room's slots and whose seats carry exactly
  * the room members' accounts and levels from their verified seat tickets (the header's are self-declared: a mismatch
  * awards nothing), one claimed entry per seat, the room's bot count, and at least one account. `null` otherwise.
  */
 // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
 export const rankedSeats = (
-  room: Room,
+  round: FinishRound,
   report: FinishReport
 ): null | RankedSeat[] => {
+  const { seats } = round;
   if (
-    !counts(room) ||
-    room.players.length !== VALIDATED_PLAYERS ||
-    !RANKED_CHANNELS.has(room.settings.channel) ||
-    report.claim.botsPerClient !== room.settings.bots
+    seats.length !== VALIDATED_PLAYERS ||
+    !RANKED_CHANNELS.has(round.channel) ||
+    report.claim.botsPerClient !== round.bots
   )
     return null;
   const facts = replayFacts(report.replay);
   if (facts === null) return null;
   if (
     facts.matchId !== report.matchId ||
-    facts.clients.length !== room.players.length ||
-    facts.seats.length !== room.players.length ||
+    facts.clients.length !== seats.length ||
+    facts.seats.length !== seats.length ||
     facts.clients.some((client, index) => client !== index)
   )
     return null;
-  const seats = room.players.map((member, seat) => ({
-    account: member.account ?? null,
-    level: member.level ?? 1,
-    seat,
-    team: member.team
-  }));
   const claimed = new Set(report.claim.seats.map(({ seat }) => seat));
   if (
     claimed.size !== seats.length ||
@@ -347,12 +368,62 @@ export const sweepFinished = (finished: FinishedMatch[], now: number) => {
   while (finished.length > MAX_FINISHED) finished.shift();
 };
 
+/** The plan that starts a round's awards from `report`, the first report that ranked it. */
+const firstPlan = (
+  match: FinishedMatch,
+  report: FinishReport,
+  seat: number,
+  seats: RankedSeat[]
+): FinishPlan => ({
+  bots: match.round.bots,
+  channel: match.round.channel,
+  claim: report.claim.seats,
+  endedAt: match.endedAt,
+  kind: 'first',
+  matchId: report.matchId,
+  replay: report.replay,
+  seat,
+  seats
+});
+
 /**
- * Decides a report inside the directory transaction. The first report of a counted match deletes its room (the players
- * return to the room list; a later `poll` or `rematch` answers `Room expired`) and remembers the match for the other
- * seats; it starts the awards only when the match is ranked. A later report of the same match is accepted from another
- * of its seats. A report of a round that does not count (a CPU seat, a single player) changes nothing, so the room stays
- * for the next round.
+ * A report of a round whose room an earlier report deleted. Once a report ranked the round, only a replay of that match
+ * (the report's match id and the replay header's) reaches its validator: a replay of another match, valid or not, is
+ * ignored, so a seat cannot void the match with one of its other matches. While no report ranked the round, a rankable
+ * report of another seat ranks it: a seat's own unrankable report never keeps the other seat's from awarding.
+ */
+// spec: docs/specs/networking/classic-directory.md#match-report-and-awards
+const laterReport = (
+  match: FinishedMatch,
+  report: FinishReport
+): FinishPlan => {
+  const seat = match.tokens.indexOf(report.token);
+  const repeat: FinishPlan = { kind: 'repeat', pending: match.pending ?? [] };
+  if (match.reported.includes(seat)) return repeat;
+  match.reported.push(seat);
+  if (match.matchId !== null)
+    return report.matchId === match.matchId &&
+      replayFacts(report.replay)?.matchId === match.matchId
+      ? {
+          kind: 'later',
+          matchId: match.matchId,
+          pending: match.pending ?? [],
+          replay: report.replay,
+          seat
+        }
+      : repeat;
+  const seats = rankedSeats(match.round, report);
+  if (!seats) return repeat;
+  match.matchId = report.matchId;
+  return firstPlan(match, report, seat, seats);
+};
+
+/**
+ * Decides a report inside the directory transaction. The first report of a counted round deletes its room (the players
+ * return to the room list; a later `poll` or `rematch` answers `Room expired`) and remembers the round for the other
+ * seats, by room and member token, never by the match id a client names; it starts the awards only when the report
+ * ranks the round. The other seats' reports go through `laterReport`. A report of a round that does not count (a CPU
+ * seat, a single player) changes nothing, so the room stays for the next round.
  */
 // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
 export const claimFinish = (
@@ -362,52 +433,37 @@ export const claimFinish = (
   now: number
 ): FinishPlan => {
   sweepFinished(finished, now);
-  const known = finished.find((match) => match.matchId === report.matchId);
-  if (known) {
-    const seat = known.tokens.indexOf(report.token);
-    if (seat < 0) throw new Error('Membership expired');
-    if (known.reported.includes(seat) || !known.ranked)
-      return { kind: 'repeat', pending: known.pending ?? [] };
-    known.reported.push(seat);
-    return {
-      kind: 'later',
-      matchId: known.matchId,
-      pending: known.pending ?? [],
-      replay: report.replay,
-      seat
-    };
-  }
+  const known = finished.find(
+    (match) => match.room === report.room && match.tokens.includes(report.token)
+  );
+  if (known) return laterReport(known, report);
   const room = rooms.find((entry) => entry.id === report.room);
   if (!room) throw new Error('Room expired');
   const seat = room.players.findIndex(
     (member) => !member.detached && member.token === report.token
   );
   if (seat < 0) throw new Error('Membership expired');
-  if (!counts(room)) return { kind: 'none' };
-  const seats = rankedSeats(room, report);
-  const endedAt = Math.floor(now / 1000);
+  if (room.launch === null || !counts(room)) return { kind: 'none' };
+  const round = roundOf(room);
+  const seats = rankedSeats(round, report);
   rooms.splice(rooms.indexOf(room), 1);
-  finished.push({
+  const match: FinishedMatch = {
     at: now,
-    endedAt,
-    matchId: report.matchId,
-    ranked: seats !== null,
+    endedAt: Math.floor(now / 1000),
+    launch: room.launch,
+    matchId: seats ? report.matchId : null,
     reported: [seat],
+    room: room.id,
+    round,
     tokens: room.players.map(({ token }) => token)
-  });
-  if (!seats) return { kind: 'none' };
-  return {
-    bots: room.settings.bots,
-    channel: room.settings.channel,
-    claim: report.claim.seats,
-    endedAt,
-    kind: 'first',
-    matchId: report.matchId,
-    replay: report.replay,
-    seat,
-    seats
   };
+  finished.push(match);
+  return seats ? firstPlan(match, report, seat, seats) : { kind: 'none' };
 };
+
+/** The storage key of a finished round (`apps/classic-directory`): its room and launch. */
+export const finishedKey = (match: Pick<FinishedMatch, 'launch' | 'room'>) =>
+  `finished/${match.room}-${match.launch}`;
 
 /**
  * Carries out a report's plan outside the transaction and returns the pending awards to answer with. For the first

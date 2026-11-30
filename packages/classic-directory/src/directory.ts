@@ -23,6 +23,7 @@ import {
 import { type Guest, guestRequest } from './contacts.ts';
 import {
   claimFinish,
+  counts,
   type FinishedMatch,
   finishReport,
   type FinishServices,
@@ -88,6 +89,17 @@ type Member = Omit<RoomProfile, 'attributes'> & {
   token: string;
 };
 
+/**
+ * Whether a launched round holds its room and its departed members until every seat returns: a round of more than two
+ * seats, or a round that counts (no CPU seat, more than one player: its report may award points, T-528). A seat that
+ * returns or leaves mid-round then never reopens or deletes the room under the others, so the seat still playing reports
+ * the round with the departed seat dropped; the room goes at that report, at the last return, or when the heartbeats
+ * of every attached member expire.
+ */
+// spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
+const holdsRound = (room: Room) =>
+  room.launch !== null &&
+  ((room.multi === true && room.players.length > 2) || counts(room));
 /** Rejects malformed input without echoing credentials. */
 const invalid = (): never => {
   throw new Error('Invalid directory request');
@@ -178,7 +190,7 @@ const releaseOtherReleaseSeats = (
     if (!room || room.versions === versions) continue;
     const at = room.players.findIndex((member) => sameSeat(member, candidate));
     if (at < 0) continue;
-    if (room.multi && room.launch && room.players.length > 2) {
+    if (holdsRound(room)) {
       const member = room.players[at];
       if (member?.returned) {
         member.detached = true;
@@ -617,7 +629,7 @@ const dispatch = (
       break;
     }
     case 'leave':
-      if (room.multi && room.launch && room.players.length > 2) {
+      if (holdsRound(room)) {
         if (!self.returned)
           throw new Error('Return from the current round first');
         self.detached = true;
@@ -661,7 +673,7 @@ const dispatch = (
       break;
     case 'rematch':
       if (room.launch && fields.launch === room.launch) {
-        if (!room.multi || room.players.length <= 2) reopen(room);
+        if (!holdsRound(room)) reopen(room);
         else if (!self.returned) {
           if (fields.tick === undefined && fields.sealed !== undefined)
             return invalid();

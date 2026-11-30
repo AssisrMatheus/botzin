@@ -293,10 +293,160 @@ describe('finish', () => {
 
   test('a quit sends nothing: leaving or returning from a launched round calls no service', async () => {
     await launch();
+    const launchId = rooms[0]?.launch;
+    await call({ id: ROOM, launch: launchId, op: 'rematch', token: WHITE });
     await call({ id: ROOM, op: 'leave', token: WHITE });
+    // The last seat's return reopens the room without the departed seat; its host's leave then deletes it.
+    await call({ id: ROOM, launch: launchId, op: 'rematch', token: RED });
+    expect(rooms[0]).toMatchObject({ launch: null, players: [{ token: RED }] });
     await call({ id: ROOM, op: 'leave', token: RED });
+    expect(rooms).toEqual([]);
     expect(world.calls).toEqual([]);
     expect(finished).toEqual([]);
+  });
+
+  test('a seat that leaves mid-round keeps the round for the other seat: its report drops the leaver and then deletes the room', async () => {
+    // The leaver's loss (ADR 0062 `dropped`: -12 times its loss multiplier, no credits) must not be dodged by leaving.
+    for (const [leaver, stayer, expected] of [
+      [
+        WHITE,
+        RED,
+        [
+          // Red won with its bot alive: (10 + 4) times the gain multiplier of a level-2 opponent, 2.
+          { bonus: 28, credits: 60, seat: 0 },
+          // White (level 2) dropped: -12 times min(room 2, level 2).
+          { bonus: -24, credits: 0, seat: 1 }
+        ]
+      ],
+      [
+        RED,
+        WHITE,
+        [
+          // Red (level 1, the host) dropped: -12 times min(room 2, level 1).
+          { bonus: -12, credits: 0, seat: 0 },
+          { bonus: 14, credits: 30, seat: 1 }
+        ]
+      ]
+    ] as const) {
+      rooms = [];
+      finished = [];
+      world = services();
+      await launch();
+      const launchId = rooms[0]?.launch;
+      // The leaver's client returns to the room with its departure tick (`match/left-round`), then leaves it.
+      expect(
+        (
+          await call({
+            id: ROOM,
+            launch: launchId,
+            op: 'rematch',
+            tick: 900,
+            token: leaver
+          })
+        ).value
+      ).toMatchObject({ launch: null, roundActive: true });
+      // One return does not reopen a round that counts: the other seat is still playing it.
+      expect(rooms[0]?.launch).toBe(launchId);
+      expect((await call({ id: ROOM, op: 'leave', token: leaver })).value).toBe(
+        null
+      );
+      expect(rooms).toHaveLength(1);
+      expect(rooms[0]?.launch).toBe(launchId);
+      // The seat still playing reaches the verdict and reports it.
+      const seatOf = leaver === RED ? 0 : 1;
+      const answer = await call({
+        ...report(stayer),
+        claim: {
+          botsPerClient: 1,
+          seats: [0, 1].map((seat) => ({
+            alive: seat === seatOf ? 0 : 1,
+            dropped: seat === seatOf,
+            kills: 0,
+            seat,
+            won: seat !== seatOf
+          }))
+        }
+      });
+      expect({ leaver, value: answer.value }).toEqual({
+        leaver,
+        value: { ok: true, pending: expected }
+      });
+      expect(world.calls).toEqual([
+        'decay-index',
+        'validator start',
+        'award-pending'
+      ]);
+      expect(rooms).toEqual([]);
+    }
+  });
+
+  test("a seat's own unrankable report never keeps the other seat's report from ranking the round", async () => {
+    await launch();
+    // Red reports first with a replay the directory cannot rank (unsigned): the room goes, nothing is awarded yet.
+    const unsigned = replay(
+      [
+        { account: 'acc-red', level: 1 },
+        { account: 'acc-white', level: 2 }
+      ],
+      null
+    );
+    expect((await call(report(RED, unsigned))).value).toEqual({
+      ok: true,
+      pending: []
+    });
+    expect(rooms).toEqual([]);
+    expect(world.calls).toEqual([]);
+    // White's rankable report of the same round then starts the awards.
+    expect((await call(report(WHITE))).value).toEqual({
+      ok: true,
+      pending: [
+        { bonus: -8, credits: 20, seat: 0 },
+        { bonus: 22, credits: 46, seat: 1 }
+      ]
+    });
+    expect(world.calls).toEqual([
+      'decay-index',
+      'validator start',
+      'award-pending'
+    ]);
+    expect(world.starts[0]).toMatchObject({ matchId: MATCH, seat: 1 });
+  });
+
+  test('a later report carrying a replay of another match never reaches the validator', async () => {
+    const OTHER = 'cd'.repeat(32);
+    const seats = [
+      { account: 'acc-red', level: 1 },
+      { account: 'acc-white', level: 2 }
+    ];
+    for (const [name, matchId] of [
+      // The report names the match, the replay is of another one.
+      ['replay of another match', MATCH],
+      // Report and replay both name another match.
+      ['report of another match', OTHER]
+    ] as const) {
+      rooms = [];
+      finished = [];
+      world = services();
+      await launch();
+      await call(report(WHITE));
+      expect(world.calls).toEqual([
+        'decay-index',
+        'validator start',
+        'award-pending'
+      ]);
+      const answer = await call({
+        ...report(RED, replay(seats, OTHER)),
+        matchId
+      });
+      expect({ name, value: answer.value }).toMatchObject({
+        name,
+        value: { ok: true, pending: [{ seat: 0 }, { seat: 1 }] }
+      });
+      expect({ calls: world.calls.slice(3), name }).toEqual({
+        calls: [],
+        name
+      });
+    }
   });
 
   test('accounts down: the room is still deleted, no awards and no validator', async () => {
