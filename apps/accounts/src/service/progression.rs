@@ -203,7 +203,7 @@ struct ProgressionAnswer {
     level: u8,
     /// Ranking position, `null` when the account has no committed match.
     rank: Option<u32>,
-    /// Ranked accounts in all, InfoGui's `TotalRK` (`script:base/client/ui/InfoGui.gui:311`).
+    /// Ranked accounts in all, `InfoGui`'s `TotalRK` (`script:base/client/ui/InfoGui.gui:311`).
     total: i64,
 }
 

@@ -248,3 +248,52 @@ test('create and join below the ticket level are refused with level_restricted w
   expect((await join(roomId, {})).status).toBe(200);
   expect(rooms.find((room) => room.id === roomId)?.players).toHaveLength(2);
 });
+
+// spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate (ADR 0062, T-523 validator:
+// the `settings` op moved a room below its members' levels)
+test('a channel change below any seated member level is refused, and the room keeps its channel', async () => {
+  const { call, rooms } = setup();
+  const id = 'f'.repeat(32);
+  const host = {
+    nickname: 'Veteran',
+    publicKey: '04' + 'fe'.repeat(64),
+    token: 'fe'.repeat(32)
+  };
+  /** Room settings for `channel`. */
+  const settings = (channel: number) => ({
+    bots: 1,
+    channel,
+    map: 'world_1',
+    turnSeconds: 21,
+    wind: true
+  });
+  const created = await call({
+    ...host,
+    id,
+    multi: true,
+    name: 'Room',
+    op: 'create',
+    settings: settings(3),
+    ticket: await mint({ account: 'acc-v', level: 3, patent: 7, rank: 1 }),
+    verifier: ''
+  });
+  expect(created.status).toBe(200);
+  for (const channel of [1, 2]) {
+    const moved = await call({
+      id,
+      op: 'settings',
+      settings: settings(channel),
+      token: host.token
+    });
+    expect(moved.status).toBe(400);
+    expect(moved.value).toBe('level_restricted');
+  }
+  expect(rooms.find((room) => room.id === id)?.settings.channel).toBe(3);
+  const allowed = await call({
+    id,
+    op: 'settings',
+    settings: { ...settings(3), turnSeconds: 15 },
+    token: host.token
+  });
+  expect(allowed.status).toBe(200);
+});

@@ -39,6 +39,9 @@ the port of `verify_seat_ticket`, tested against tickets the Rust signer produce
   token, match id, claim and signed replay; the client half (the request, its pending answer and the seat identity the
   ranked header names) is [`match-report.md`](match-report.md#the-finish-request) (T-528).
 
+The gate holds for the room's whole life: a `settings` change whose channel refuses any seated member's level answers
+`level_restricted` and leaves the room unchanged, and `start` re-checks every member before launching (T-523 validator).
+
 ## Global lobby chat
 
 Global lobby chat reuses the Classic channel lobby's existing bottom blue transcript (`ServerLobbyChatList`), input

@@ -420,6 +420,15 @@ export const roomExpiresAt = (room: Room) =>
 /** Error of a create or join the account's level does not allow (ADR 0062); the client shows its level notice. */
 export const LEVEL_RESTRICTED = 'level_restricted';
 
+/**
+ * Whether every seated member's verified level (a guest's is 1) may play in `channel` (ADR 0062: `room >= level`).
+ * @param room the room
+ * @param channel the channel to check
+ * @returns whether the gate admits them all
+ */
+const everyMemberAllowed = (room: Room, channel: number) =>
+  room.players.every((member) => roomAllowed(channel, member.level ?? 1));
+
 /** Runs one directory operation atomically against a bounded shard. */
 const dispatch = (
   rooms: Rooms,
@@ -695,11 +704,17 @@ const dispatch = (
     case 'say':
       appendLine(room.messages, self.nickname, fields.text);
       break;
-    case 'settings':
+    case 'settings': {
       if (!host || room.launch || fields.mode !== undefined) return invalid();
-      room.settings = settingsOf(fields.settings);
+      const next = settingsOf(fields.settings);
+      // spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate
+      // A channel change re-checks every seated member, so a host cannot move a room below a member's level.
+      if (!everyMemberAllowed(room, next.channel))
+        throw new Error(LEVEL_RESTRICTED);
+      room.settings = next;
       for (const member of room.players) member.ready = false;
       break;
+    }
     // spec: docs/specs/networking/classic-directory.md#directory-and-room-membership
     case 'start':
       if (
@@ -711,6 +726,9 @@ const dispatch = (
         throw new Error('All players must be ready');
       if (seatCount(room) > 1 && teamCount(room, 1) !== teamCount(room, 2))
         throw new Error('Choose opposing teams');
+      // Defence in depth: no round launches with a member whose level the room's channel refuses.
+      if (!everyMemberAllowed(room, room.settings.channel))
+        throw new Error(LEVEL_RESTRICTED);
       launchRound(room, fields);
       break;
     default:
