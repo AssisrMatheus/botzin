@@ -46,6 +46,9 @@ const PLAYERS: readonly RoomRosterPlayer[] = [
   }
 ];
 
+/** Ignores the activation. */
+const noop = () => undefined;
+
 const meta = preview.meta({
   args: {
     cardArtSrc: CARD_ART,
@@ -64,3 +67,61 @@ const meta = preview.meta({
 
 /** Team column showing host and ready guest player cards. */
 export const Default = meta.story({});
+
+/** A team without a CPU and with a free slot: the host sees the Add CPU card under its players. */
+export const WithAddCpu = meta.story({
+  args: {
+    addCpu: {
+      label: 'Add CPU',
+      onSelect: noop,
+      options: [
+        { label: 'Novice', value: 'novice' },
+        { label: 'Advanced', value: 'advanced' },
+        { label: 'Pro', value: 'pro' }
+      ]
+    }
+  }
+});
+
+/** A CPU row as the host sees it: ready, named by its difficulty, with the remove control. */
+export const WithCpuRow = meta.story({
+  args: {
+    players: [
+      ...PLAYERS,
+      {
+        cpu: true,
+        dx: 0,
+        host: false,
+        ht: 0,
+        iq: 0,
+        nickname: 'CPU (Pro)',
+        rankArtSrc: RANK_ART,
+        ranking: '',
+        ready: true,
+        remove: { label: 'Remove CPU', onRemove: noop },
+        st: 0
+      }
+    ]
+  }
+});
+
+/** A CPU row as a guest sees it: no remove control. */
+export const WithCpuRowAsGuest = meta.story({
+  args: {
+    players: [
+      ...PLAYERS,
+      {
+        cpu: true,
+        dx: 0,
+        host: false,
+        ht: 0,
+        iq: 0,
+        nickname: 'CPU (Novice)',
+        rankArtSrc: RANK_ART,
+        ranking: '',
+        ready: true,
+        st: 0
+      }
+    ]
+  }
+});

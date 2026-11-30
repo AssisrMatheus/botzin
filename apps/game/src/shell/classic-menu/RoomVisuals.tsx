@@ -2,6 +2,12 @@
 import type { MenuSnapshot } from '@botzin/classic-menu/classic-menu-wasm';
 import type { JSX } from '@solidjs/web';
 
+import {
+  CPU_DIFFICULTIES,
+  type CpuDifficulty,
+  isCpuDifficulty,
+  ROOM_TEAM_CAPACITY
+} from '@botzin/transport/classic-room';
 import { Checkbox } from '@botzin/ui/checkbox';
 import {
   type RoomRosterPlayer,
@@ -29,6 +35,11 @@ import {
 
 /** Live room state passed from `MenuContainer` into the room visual renderers. */
 export type RoomVisualsProps = {
+  /** The host's CPU commands; absent where the room cannot change them. */
+  readonly cpu?: {
+    readonly add: (team: 1 | 2, difficulty: CpuDifficulty) => void;
+    readonly remove: (index: number) => void;
+  };
   readonly data: MenuData;
   readonly room: () => null | RoomSnapshot;
   readonly state: () => MenuSnapshot;
@@ -67,16 +78,32 @@ const playerStats = (
   };
 };
 
-/** Builds the ordered roster rows for one team column (`1` = red, `2` = white). */
+/** The localized name of a CPU difficulty. */
+const difficultyLabel = (difficulty: CpuDifficulty) =>
+  ({
+    advanced: m.menu_cpu_advanced,
+    novice: m.menu_cpu_novice,
+    pro: m.menu_cpu_pro
+  })[difficulty]();
+
+/** Whether the room's host may change CPUs now: waiting in the room, before a round or while others finish one. */
+const hostCanChangeCpus = (room: RoomSnapshot) =>
+  room.host && room.phase === 'room' && room.roundActive !== true;
+
+/**
+ * Builds the ordered roster rows for one team column (`1` = red, `2` = white): its players, then its CPUs in list
+ * order. The host's rows carry the remove control.
+ */
 const teamRosterRows = (
   data: MenuData,
   state: MenuSnapshot,
   room: null | RoomSnapshot,
-  team: 1 | 2
+  team: 1 | 2,
+  cpu: RoomVisualsProps['cpu']
 ): readonly RoomRosterPlayer[] => {
   if (!room) return [];
   const localIndex = room.slot;
-  return room.players.flatMap((player, index) => {
+  const players = room.players.flatMap((player, index) => {
     if (player.team !== team) return [];
     const stats = playerStats(data, state, player.botDef, index === localIndex);
     return [
@@ -90,6 +117,41 @@ const teamRosterRows = (
       }
     ];
   });
+  const removable = cpu !== undefined && hostCanChangeCpus(room);
+  const cpus = room.cpus.flatMap((seat, index) =>
+    seat.team === team
+      ? [
+          {
+            cpu: true,
+            dx: 0,
+            host: false,
+            ht: 0,
+            iq: 0,
+            // Named by its difficulty and numbered per room so rows of one difficulty differ.
+            nickname: m.menu_cpu_name({
+              difficulty: difficultyLabel(seat.difficulty),
+              number: index + 1
+            }),
+            rankArtSrc: `${data.artRoot}/lobby/level_01.png`,
+            ranking: '',
+            ready: true,
+            ...(removable
+              ? {
+                  remove: {
+                    label: m.menu_cpu_remove(),
+                    /** Removes this CPU. */
+                    onRemove: () => {
+                      cpu.remove(index);
+                    }
+                  }
+                }
+              : {}),
+            st: 0
+          }
+        ]
+      : []
+  );
+  return [...players, ...cpus];
 };
 
 /** Renders the room-creation sandbox mode checkbox inside the lower-left slot of CreateGameDlg. */
@@ -234,9 +296,37 @@ export function RoomTeamRoster(
     `${props.data.artRoot}/lobby/${props.team === 1 ? 'tv01_n' : 'tb01_n'}.png`;
   /** Filters and enriches the current team's roster rows. */
   const rows = () =>
-    teamRosterRows(props.data, props.state(), props.room(), props.team);
+    teamRosterRows(
+      props.data,
+      props.state(),
+      props.room(),
+      props.team,
+      props.cpu
+    );
+  /** The host's Add CPU card: only while the team has a free slot (players and CPUs fill `ROOM_TEAM_CAPACITY`). */
+  const addCpu = () => {
+    const room = props.room();
+    const cpu = props.cpu;
+    if (!room || !cpu || !hostCanChangeCpus(room)) return undefined;
+    const seats =
+      room.players.filter((player) => player.team === props.team).length +
+      room.cpus.filter((seat) => seat.team === props.team).length;
+    if (seats >= ROOM_TEAM_CAPACITY) return undefined;
+    return {
+      label: m.menu_cpu_add(),
+      /** Adds a CPU of the chosen difficulty to this team. */
+      onSelect: (value: string) => {
+        if (isCpuDifficulty(value)) cpu.add(props.team, value);
+      },
+      options: CPU_DIFFICULTIES.map((value) => ({
+        label: difficultyLabel(value),
+        value
+      }))
+    };
+  };
   return (
     <UiRoomTeamRoster
+      addCpu={addCpu()}
       cardArtSrc={cardArt()}
       players={rows()}
       readyArtSrc={`${props.data.artRoot}/lobby/ready.png`}
@@ -265,6 +355,7 @@ export const renderRoomVisual = (
     return (
       <RoomTeamRoster
         data={props.data}
+        cpu={props.cpu}
         room={props.room}
         state={props.state}
         team={control.name === 'GameLobbyTeam0Group' ? 1 : 2}

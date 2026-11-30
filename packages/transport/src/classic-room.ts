@@ -17,8 +17,46 @@ export const isRoomMode = (raw: unknown): raw is RoomMode =>
 export const roomModeOf = (raw: unknown): RoomMode =>
   raw === 'sandbox' ? 'sandbox' : 'normal';
 
+/** CPU difficulties a host can seat, in menu order (ADR 0061, `docs/specs/game/cpu-players.md`). */
+export const CPU_DIFFICULTIES = ['novice', 'advanced', 'pro'] as const;
+
+/** Difficulty of a CPU seat; the simulation's `CpuDifficulty`. */
+export type CpuDifficulty = (typeof CPU_DIFFICULTIES)[number];
+
+/** Checks a wire value is a CPU difficulty. */
+export const isCpuDifficulty = (raw: unknown): raw is CpuDifficulty =>
+  raw === 'novice' || raw === 'advanced' || raw === 'pro';
+
+/** A CPU seat of a room: always ready, with no key; a team holds as many as it has free slots. */
+export type RoomCpu = { difficulty: CpuDifficulty; team: 1 | 2 };
+
+/**
+ * Orders a room's CPU seats as the launch roster lists them, after the players: team 1, then team 2, each in list order.
+ * @param cpus the room's CPU seats, in the order the host added them
+ * @returns the seats with their list index, sorted
+ */
+// spec: docs/specs/game/cpu-players.md#rooms
+export const cpuSeatOrder = (
+  cpus: readonly RoomCpu[]
+): (RoomCpu & { index: number })[] =>
+  cpus
+    .map((cpu, index) => ({ ...cpu, index }))
+    .toSorted((a, b) => a.team - b.team || a.index - b.index);
+
+/**
+ * The name a CPU seat plays under, numbered per room in list order so no two share one (`CPU 2 (Pro)`).
+ * @param index the CPU's position in the room's list
+ * @param difficulty its difficulty
+ * @returns the display name
+ */
+// spec: docs/specs/game/cpu-players.md#rooms
+export const cpuSeatName = (index: number, difficulty: CpuDifficulty) =>
+  `CPU ${String(index + 1)} (${difficulty.charAt(0).toUpperCase()}${difficulty.slice(1)})`;
+
 /** Member-only directory reply. No member's bearer credential is exposed. */
 export type DirectorySnapshot = {
+  /** CPU seats added by the host, at most one per team; absent from older directories. */
+  cpus?: RoomCpu[];
   /** Explicit early round departures, indexed by the unchanged launch roster. */
   departures?: { sealed?: string; slot: number; tick: number }[];
   host: boolean;
@@ -45,7 +83,7 @@ export type DirectorySnapshot = {
   slot: number;
 };
 
-/** Maximum admitted humans per team and room. */
+/** Maximum seats per team and room, players and CPUs together. */
 export const ROOM_TEAM_CAPACITY = 5;
 export const ROOM_CAPACITY = ROOM_TEAM_CAPACITY * 2;
 

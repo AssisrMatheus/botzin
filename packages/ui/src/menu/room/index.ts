@@ -1,7 +1,13 @@
 export {
+  roomAddCpuBgRecipe,
+  roomAddCpuLabelRecipe,
+  roomAddCpuRecipe,
   roomBotCanvasRecipe,
   roomBotImageRecipe,
   roomBotViewRecipe,
+  roomCpuMenuItemRecipe,
+  roomCpuMenuRecipe,
+  roomCpuRemoveRecipe,
   roomMissionBannerRecipe,
   roomModeFlagRecipe,
   roomNameRecipe,
@@ -16,6 +22,11 @@ export {
   roomStatRecipe,
   type RoomStatKey
 } from './room.recipe.ts';
+export {
+  RoomAddCpu,
+  type RoomAddCpuOption,
+  type RoomAddCpuProps
+} from './RoomAddCpu.tsx';
 export { RoomBotPreview, type RoomBotPreviewProps } from './RoomBotPreview.tsx';
 export {
   RoomMissionBanner,

@@ -54,3 +54,32 @@ export const roomFixturePlayers: readonly RoomRosterPlayer[] = [
     st: 110
   }
 ];
+
+/** Ignores an event in fixtures and stories. */
+export const roomNoop = () => undefined;
+
+/** Fixture CPU row as the host sees it, with its remove control. */
+export const roomFixtureCpu: RoomRosterPlayer = {
+  cpu: true,
+  dx: 0,
+  host: false,
+  ht: 0,
+  iq: 0,
+  nickname: 'CPU (Pro)',
+  rankArtSrc: roomRankArt,
+  ranking: '',
+  ready: true,
+  remove: { label: 'Remove CPU', onRemove: roomNoop },
+  st: 0
+};
+
+/** Fixture Add CPU card data with the three difficulties. */
+export const roomFixtureAddCpu = {
+  label: 'Add CPU',
+  onSelect: roomNoop,
+  options: [
+    { label: 'Novice', value: 'novice' },
+    { label: 'Advanced', value: 'advanced' },
+    { label: 'Pro', value: 'pro' }
+  ]
+} as const;

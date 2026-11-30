@@ -54,6 +54,8 @@ const NETWORK_ERROR_MESSAGES = {
   'Missing match peer': m.menu_error_missing_match_peer,
   'Missing room seat': m.menu_error_room_state_incomplete,
   'Missing room settings': m.menu_error_room_state_incomplete,
+  'No CPU on that team': m.menu_error_cpu_none,
+  'Only the room host can change the CPUs': m.menu_error_cpu_host_only,
   'Only the room host can remove the other waiting player':
     m.menu_error_kick_unavailable,
   'Origin refused': m.menu_error_invalid_request,

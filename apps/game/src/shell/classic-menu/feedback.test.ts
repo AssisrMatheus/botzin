@@ -53,6 +53,8 @@ const NETWORK_ERRORS = [
   'Missing match peer',
   'Missing room seat',
   'Missing room settings',
+  'No CPU on that team',
+  'Only the room host can change the CPUs',
   'Only the room host can remove the other waiting player',
   'Origin refused',
   'Request too large',

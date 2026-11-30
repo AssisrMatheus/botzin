@@ -70,6 +70,24 @@ describe('hotSeatSetup', () => {
       for (const client of clients) expect(client).not.toHaveProperty('name');
   });
 
+  // spec: docs/specs/game/cpu-players.md#rooms
+  test('a CPU seat carries its difficulty and no attributes, after the players', () => {
+    const cpu = { ...kit(2, 'CPU 1 (Pro)'), cpu: 'pro' as const };
+    const roster = [kit(1, 'Host'), cpu];
+    expect(isRoster(roster)).toBe(true);
+    expect(isRoster([kit(1), { ...kit(2), cpu: 'expert' }])).toBe(false);
+    expect(clientsOf(roster)[1]).toEqual({
+      botDef: 'Bot01Shape',
+      cpu: 'pro',
+      id: 1,
+      isAdmin: false,
+      items: ['SingleCannon'],
+      name: 'CPU 1 (Pro)',
+      team: 2
+    });
+    expect(clientsOf(roster)[0]).not.toHaveProperty('cpu');
+  });
+
   // spec: docs/specs/game/scenes/match.md#params
   test('a one-seat classic room roster produces one client on its chosen team while one bot key still equips two hot-seat clients', () => {
     const solo = [kit(2, 'SoloPilot')];

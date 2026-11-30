@@ -37,6 +37,10 @@ The private local input is the original client GUI directory. Run `pnpm --filter
 
 `CreateGameDlg` includes a localized Sandbox mode toggle (`Sandbox mode` / `Modo sandbox`, unchecked by default on each open) in its lower-left bevel slot. Rooms created in Sandbox mode display a localized visual badge on their channel listing card (`ServerCard`) and in the pre-match lobby header (`GameLobbyGui`) for both host and guest across rounds. Normal rooms omit the badge.
 
+## CPU seats in the room
+
+[CPU players](../game/cpu-players.md#room-screen) (ADR 0061). Under each team's players and CPU rows, the host sees the **Add CPU** card while that team has a free slot (players and CPUs together fewer than five). It has the size and art of a player card, dimmed like an empty slot, with the label `Add CPU` and no other text. A click opens a menu of **Novice**, **Advanced** and **Pro**; choosing one adds a CPU to that team (`RoomAddCpu` in `packages/ui/src/menu/room/`, wired by `RoomVisuals.tsx` and `MenuContainer.tsx`). A CPU row is a player card named `CPU <n> (<difficulty>)`, numbered per room in list order, always ready, with no stats; the host's row has a `×` remove control (`Remove CPU`). Guests see the rows and never the card or the control, and nobody sees either while a round is running. No instruction text or glyph legend is drawn. The start check is the directory's: CPUs count for the equal-teams rule, and the local Start button still needs only the host's own ready state and valid loadout (`can_start` reads the local seat alone).
+
 ## Menu audio
 
 The guest menu streams the original `bgm/theme.ogg` on the music channel. It retries playback on user activation when browser autoplay is blocked. Navigation between screens preserves the loop. Entering a match releases the soundtrack to the match, and returning to the menu restarts the theme. The original selects the alternate G2 theme only after a MASE promotional login (`base/main.cs:4`, `base/mase.cs:465`, `base/client/ui/mainMenuGui.gui:117–120`).

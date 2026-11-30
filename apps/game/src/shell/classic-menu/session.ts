@@ -3,6 +3,7 @@ import { createSignal, onCleanup } from 'solid-js';
 
 import {
   type ChatLine,
+  type CpuDifficulty,
   createClassicNetwork,
   type RoomListing,
   type RoomMode,
@@ -207,6 +208,14 @@ export function menuSession(
       void refresh();
       if (value !== null) void refreshGlobalChat();
     },
+    /** Host only: seats one more CPU on a team. */
+    cpu: (team: 1 | 2, difficulty: CpuDifficulty) =>
+      update(client.cpu(team, difficulty)),
+    /** Host only: changes the difficulty of the CPU at `index`. */
+    cpuChange: (index: number, difficulty: CpuDifficulty) =>
+      update(client.cpuChange(index, difficulty)),
+    /** Host only: removes the CPU at `index`. */
+    cpuRemove: (index: number) => update(client.cpuRemove(index)),
     /** Creates an original-style named room. */
     create: (
       name: string,

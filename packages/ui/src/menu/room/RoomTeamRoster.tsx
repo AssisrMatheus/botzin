@@ -7,6 +7,7 @@ import type { PresetThemeProps } from '../../lib/variants.ts';
 
 import { FitLabel } from '../../text/FitLabel.tsx';
 import {
+  roomCpuRemoveRecipe,
   roomNameRecipe,
   roomPlayerBgRecipe,
   roomPlayerRecipe,
@@ -17,9 +18,12 @@ import {
   type RoomStatKey,
   roomStatRecipe
 } from './room.recipe.ts';
+import { RoomAddCpu, type RoomAddCpuProps } from './RoomAddCpu.tsx';
 
 /** Pure presentation data for one player card in a team roster column. */
 export type RoomRosterPlayer = {
+  /** A CPU seat: always ready, shows no stats; the simulation rolls its kit. */
+  readonly cpu?: boolean;
   readonly dx: number;
   readonly host: boolean;
   readonly ht: number;
@@ -28,11 +32,20 @@ export type RoomRosterPlayer = {
   readonly rankArtSrc: string;
   readonly ranking: string;
   readonly ready: boolean;
+  /** The host's remove control for a CPU row; absent for everyone else. */
+  readonly remove?: {
+    /** Localized accessible name of the control. */
+    readonly label: string;
+    /** Called when the host activates it. */
+    readonly onRemove: () => void;
+  };
   readonly st: number;
 };
 
 /** Props of `RoomTeamRoster`. */
 export type RoomTeamRosterProps = PresetThemeProps & {
+  /** The host's Add CPU card under the players; absent unless the team has no CPU and a free slot. */
+  readonly addCpu?: Omit<RoomAddCpuProps, 'cardArtSrc' | 'preset' | 'theme'>;
   /** Team card background artwork URL (`tv01_n` red or `tb01_n` white). */
   readonly cardArtSrc: string;
   /** Extra classes for the roster column container. */
@@ -66,6 +79,7 @@ export function RoomTeamRoster(props: RoomTeamRosterProps) {
               preset: props.preset,
               theme: props.theme
             })}
+            data-cpu={row().cpu ? 'true' : undefined}
             data-ready={row().ready ? 'true' : 'false'}
           >
             <img
@@ -116,33 +130,70 @@ export function RoomTeamRoster(props: RoomTeamRosterProps) {
             >
               {row().ranking}
             </span>
-            <RoomStatSlot
-              preset={props.preset}
-              stat="ht"
-              theme={props.theme}
-              value={row().ht}
-            />
-            <RoomStatSlot
-              preset={props.preset}
-              stat="st"
-              theme={props.theme}
-              value={row().st}
-            />
-            <RoomStatSlot
-              preset={props.preset}
-              stat="iq"
-              theme={props.theme}
-              value={row().iq}
-            />
-            <RoomStatSlot
-              preset={props.preset}
-              stat="dx"
-              theme={props.theme}
-              value={row().dx}
-            />
+            <Show
+              when={row().cpu}
+              fallback={
+                <>
+                  <RoomStatSlot
+                    preset={props.preset}
+                    stat="ht"
+                    theme={props.theme}
+                    value={row().ht}
+                  />
+                  <RoomStatSlot
+                    preset={props.preset}
+                    stat="st"
+                    theme={props.theme}
+                    value={row().st}
+                  />
+                  <RoomStatSlot
+                    preset={props.preset}
+                    stat="iq"
+                    theme={props.theme}
+                    value={row().iq}
+                  />
+                  <RoomStatSlot
+                    preset={props.preset}
+                    stat="dx"
+                    theme={props.theme}
+                    value={row().dx}
+                  />
+                </>
+              }
+            >
+              <Show when={row().remove}>
+                {(remove) => (
+                  <button
+                    aria-label={remove().label}
+                    class={roomCpuRemoveRecipe({
+                      preset: props.preset,
+                      theme: props.theme
+                    })}
+                    data-remove-cpu=""
+                    onClick={() => {
+                      remove().onRemove();
+                    }}
+                    title={remove().label}
+                    type="button"
+                  >
+                    ×
+                  </button>
+                )}
+              </Show>
+            </Show>
           </div>
         )}
       </For>
+      <Show when={props.addCpu}>
+        {(addCpu) => (
+          <RoomAddCpu
+            {...addCpu()}
+            cardArtSrc={props.cardArtSrc}
+            preset={props.preset}
+            theme={props.theme}
+          />
+        )}
+      </Show>
     </div>
   );
 }

@@ -2,7 +2,11 @@ import { decode, encode } from '@botzin/codec/msgpack';
 import {
   type ChatLine,
   type ClassicVersions,
+  type CpuDifficulty,
+  cpuSeatName,
+  cpuSeatOrder,
   type DirectorySnapshot,
+  type RoomCpu,
   type RoomListing,
   type RoomMode,
   roomModeOf,
@@ -26,12 +30,22 @@ export {
   readPendingExit,
   requestPendingExit
 } from '../scenes/match/net/pending-exit.ts';
-export type { ChatLine, RoomListing, RoomMode, RoomProfile, RoomSettings };
+export type {
+  ChatLine,
+  CpuDifficulty,
+  RoomCpu,
+  RoomListing,
+  RoomMode,
+  RoomProfile,
+  RoomSettings
+};
 /** Roster, settings and an optional URL computed locally after host start. */
 export type RoomSnapshot = Omit<
   DirectorySnapshot,
-  'departures' | 'launch' | 'players'
+  'cpus' | 'departures' | 'launch' | 'players'
 > & {
+  /** CPU seats of the room, at most one per team (ADR 0061). */
+  cpus: RoomCpu[];
   departures?: Departure[];
   matchUrl: null | string;
   phase: 'playing' | 'room';
@@ -120,6 +134,7 @@ const matchUrlOf = async (
       : requestedRelay;
   const settings = state.settings;
   const mode = roomModeOf(state.mode);
+  const named = state.players.every((player) => isPlayerName(player.nickname));
   url.search = new URLSearchParams({
     ...(url.searchParams.has('version') ? { version: versions.client } : {}),
     bots: String(settings.bots),
@@ -136,14 +151,26 @@ const matchUrlOf = async (
     // A nickname the sim would refuse leaves both players with the offline name rather than failing the match.
     roster: JSON.stringify(
       // Attributes are never a URL param: the match page takes them from the room snapshot (T-506).
-      state.players.map(({ botDef, items, nickname, team }) => ({
-        botDef,
-        items,
-        ...(state.players.every((player) => isPlayerName(player.nickname))
-          ? { name: nickname }
-          : {}),
-        team
-      }))
+      [
+        ...state.players.map(({ botDef, items, nickname, team }) => ({
+          botDef,
+          items,
+          ...(named ? { name: nickname } : {}),
+          team
+        })),
+        // CPU seats follow the players in team order; the simulation rolls their loadout and overwrites these.
+        // spec: docs/specs/game/cpu-players.md#rooms
+        ...cpuSeatOrder(state.cpus ?? []).map(
+          ({ difficulty, index, team }) => ({
+            botDef: settings.channel === 888 ? 'BotG201Shape' : 'Bot01Shape',
+            cpu: difficulty,
+            items:
+              settings.channel === 888 ? ['AssaultPistol'] : ['SingleCannon'],
+            ...(named ? { name: cpuSeatName(index, difficulty) } : {}),
+            team
+          })
+        )
+      ]
     ),
     seed: String(Number.parseInt(state.launch.slice(0, 8), 16)),
     seed2: String(Number.parseInt(state.launch.slice(8, 16), 16)),
@@ -279,7 +306,7 @@ export const createClassicNetwork = ({
         (player) => player.publicKey === own.publicKey
       )
     };
-    const { departures, launch, players, ...room } = result;
+    const { cpus, departures, launch, players, ...room } = result;
     if (lastState?.launch !== launch) departed.clear();
     if (lastState?.launch !== launch || !roundUrl)
       roundUrl = launch ? await matchUrlOf(href, versions, own, result) : null;
@@ -311,6 +338,7 @@ export const createClassicNetwork = ({
     }
     const view: RoomSnapshot = {
       ...room,
+      cpus: cpus ?? [],
       ...(departed.size ? { departures: [...departed.values()] } : {}),
       matchUrl,
       phase: launch ? 'playing' : 'room',
@@ -405,6 +433,15 @@ export const createClassicNetwork = ({
     /** Sends a public message using the local guest nickname. */
     channelSay: async (channel: number, nickname: string, text: string) =>
       (await request('channelSay', { channel, nickname, text })) as ChatLine[],
+    /** Host only: seats one more CPU on a team that has a free slot. */
+    cpu: (team: 1 | 2, difficulty: CpuDifficulty) =>
+      ordered(() => command('cpu', { difficulty, team })),
+    /** Host only: changes the difficulty of the CPU at `index` in the room's list. */
+    cpuChange: (index: number, difficulty: CpuDifficulty) =>
+      ordered(() => command('cpu', { difficulty, index })),
+    /** Host only: removes the CPU at `index` in the room's list. */
+    cpuRemove: (index: number) =>
+      ordered(() => command('cpu', { difficulty: null, index })),
     /** Opens a named room as host. */
     create: (
       name: string,

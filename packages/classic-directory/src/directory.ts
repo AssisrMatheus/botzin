@@ -3,13 +3,16 @@ import {
   type Attributes,
   type ChatLine,
   copyAttributes,
+  type CpuDifficulty,
   DEFAULT_ATTRIBUTES,
   type DirectorySnapshot,
   isAttributes,
+  isCpuDifficulty,
   isRoomMode,
   isRoomProfile,
   ROOM_CAPACITY,
   ROOM_TEAM_CAPACITY,
+  type RoomCpu,
   type RoomMode,
   roomModeOf,
   type RoomProfile,
@@ -25,6 +28,8 @@ import { guestName } from './nickname.ts';
 export type Channels = ChatLine[][];
 /** Stored on the directory shard. Match key material stays with the peers. */
 export type Room = {
+  /** CPU seats the host added, in the order added, while their team has a free slot; kept through rounds and host changes (ADR 0061). */
+  cpus?: RoomCpu[];
   id: string;
   launch: null | string;
   /** A room-wide transport choice retained through rematches. */
@@ -205,12 +210,16 @@ const memberOf = (
     token: hex(fields.token, 64)
   };
 };
-/** Counts current members on one team. */
-const teamCount = (room: Pick<Room, 'players'>, team: number) =>
-  room.players.filter((member) => member.team === team).length;
+/** Counts the seats of one team: its players and its CPU. */
+const teamCount = (room: Pick<Room, 'cpus' | 'players'>, team: number) =>
+  room.players.filter((member) => member.team === team).length +
+  (room.cpus ?? []).filter((cpu) => cpu.team === team).length;
+/** Counts every seat of a room, players and CPUs. */
+const seatCount = (room: Pick<Room, 'cpus' | 'players'>) =>
+  room.players.length + (room.cpus?.length ?? 0);
 
 /** Balances new admissions, choosing randomly when both teams have the same population. */
-const joinTeam = (room: Pick<Room, 'players'>) => {
+const joinTeam = (room: Pick<Room, 'cpus' | 'players'>) => {
   const red = teamCount(room, 1);
   const white = teamCount(room, 2);
   return red === white
@@ -280,6 +289,10 @@ const launchRound = (room: Room, fields: Fields) => {
 
 /** The member-only snapshot omits admission credentials. */
 const snapshot = (room: Room, self: Member): DirectorySnapshot => ({
+  cpus: (room.cpus ?? []).map(({ difficulty, team }) => ({
+    difficulty,
+    team
+  })),
   ...(room.managedRelay ? { managedRelay: true } : {}),
   ...(room.multi && room.launch
     ? {
@@ -408,15 +421,15 @@ const dispatch = (
           room.settings.channel === fields.channel &&
           !room.launch
       )
-      .map(({ id, mode, multi, name, players, settings, verifier }) => ({
-        ...(multi ? { capacity: ROOM_CAPACITY } : {}),
-        channel: settings.channel,
-        count: players.length,
-        id,
-        locked: verifier !== '',
-        mode: roomModeOf(mode),
-        name,
-        settings
+      .map((room) => ({
+        ...(room.multi ? { capacity: ROOM_CAPACITY } : {}),
+        channel: room.settings.channel,
+        count: seatCount(room),
+        id: room.id,
+        locked: room.verifier !== '',
+        mode: roomModeOf(room.mode),
+        name: room.name,
+        settings: room.settings
       }));
   const id = hex(fields.id, 32);
   if (fields.op === 'create') {
@@ -465,7 +478,7 @@ const dispatch = (
     if (
       room.launch ||
       (room.multi && fields.multi !== true) ||
-      room.players.length >= (room.multi ? ROOM_CAPACITY : 2) ||
+      seatCount(room) >= (room.multi ? ROOM_CAPACITY : 2) ||
       fields.verifier !== room.verifier
     )
       throw new Error('Admission refused');
@@ -489,6 +502,40 @@ const dispatch = (
   self.seen = now;
   const host = self === room.players[0];
   switch (fields.op) {
+    // spec: docs/specs/game/cpu-players.md#rooms
+    case 'cpu': {
+      // Add: `team` and `difficulty`. Change: `index` and `difficulty`. Remove: `index` and a null `difficulty`.
+      const { difficulty, index, team } = fields;
+      const adding = index === undefined || index === null;
+      if (
+        !room.multi ||
+        room.launch ||
+        (adding
+          ? (team !== 1 && team !== 2) || !isCpuDifficulty(difficulty)
+          : !Number.isSafeInteger(index) ||
+            (difficulty !== null && !isCpuDifficulty(difficulty)))
+      )
+        return invalid();
+      if (!host) throw new Error('Only the room host can change the CPUs');
+      const cpus = room.cpus ?? [];
+      if (adding) {
+        if (teamCount(room, team as number) >= ROOM_TEAM_CAPACITY)
+          throw new Error('Team is full');
+        cpus.push({
+          difficulty: difficulty as CpuDifficulty,
+          team: team as 1 | 2
+        });
+      } else {
+        const current = cpus[index as number];
+        if (!current) throw new Error('No such CPU');
+        if (difficulty === null) cpus.splice(index as number, 1);
+        else current.difficulty = difficulty as CpuDifficulty;
+      }
+      if (cpus.length === 0) delete room.cpus;
+      else room.cpus = cpus;
+      self.ready = false;
+      break;
+    }
     case 'kick': {
       const slot = fields.slot ?? (room.players.length === 2 ? 1 : undefined);
       if (
@@ -610,7 +657,7 @@ const dispatch = (
         room.players.some((member) => !member.ready)
       )
         throw new Error('All players must be ready');
-      if (room.players.length > 1 && teamCount(room, 1) !== teamCount(room, 2))
+      if (seatCount(room) > 1 && teamCount(room, 1) !== teamCount(room, 2))
         throw new Error('Choose opposing teams');
       launchRound(room, fields);
       break;

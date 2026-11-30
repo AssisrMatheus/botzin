@@ -3,8 +3,10 @@
 // simulation validates them against the content (`packages/sim/src/setup.rs`).
 import {
   type Attributes,
+  type CpuDifficulty,
   DEFAULT_ATTRIBUTES,
   isAttributes,
+  isCpuDifficulty,
   isRoomProfile,
   ROOM_CAPACITY,
   ROOM_TEAM_CAPACITY,
@@ -28,6 +30,8 @@ export const MAX_PLAYER_NAME_CHARS = 32;
 // spec: docs/specs/game/player-attributes.md#validation
 export type RosterEntry = Omit<RoomProfile, 'attributes'> & {
   readonly attributes?: Attributes;
+  /** Set on a CPU seat of the room: the simulation plays it and rolls its loadout (ADR 0061). */
+  readonly cpu?: CpuDifficulty;
   readonly name?: string;
 };
 
@@ -70,6 +74,8 @@ export const isRoster = (raw: unknown): raw is readonly RosterEntry[] => {
     )
       return false;
   }
+  if (raw.some((entry) => 'cpu' in entry && !isCpuDifficulty(entry.cpu)))
+    return false;
   const names = raw.map((entry: object) =>
     'name' in entry ? entry.name : undefined
   );
@@ -101,6 +107,7 @@ export const urlRosterKits = (
   return kits.map((entry) => ({
     botDef: entry.botDef,
     items: entry.items,
+    ...(entry.cpu === undefined ? {} : { cpu: entry.cpu }),
     ...(entry.name === undefined ? {} : { name: entry.name }),
     team: entry.team
   }));
@@ -147,9 +154,11 @@ const roomAttributes = (entry: RosterEntry): Attributes => {
 /** Matches `Setup` in `packages/sim/src/ffi.rs` (camelCase, no unknown keys). */
 export type MatchSetup = {
   readonly clients: readonly {
-    /** The player's ST, DX, IQ and HT; absent means the default, which AI bots always use (`docs/specs/game/player-attributes.md`). */
+    /** The player's ST, DX, IQ and HT; absent means the default; the simulation rolls a CPU seat's own (`docs/specs/game/player-attributes.md`). */
     readonly attributes?: Attributes;
     readonly botDef: string;
+    /** A CPU seat's difficulty: the simulation plays it and overwrites its bot, items and attributes (ADR 0061). */
+    readonly cpu?: CpuDifficulty;
     readonly id: number;
     readonly isAdmin: boolean;
     readonly items: readonly string[];
@@ -223,7 +232,11 @@ export const hotSeatSetup = (
           }
         : {
             // A room player's allocation comes from the room snapshot, validated by `isRoster`; never a default.
-            ...attributesEntry(roomAttributes(entry)),
+            // A CPU seat has none: the simulation rolls it (spec: docs/specs/game/cpu-players.md#rooms).
+            ...(entry.cpu === undefined
+              ? attributesEntry(roomAttributes(entry))
+              : {}),
+            ...(entry.cpu === undefined ? {} : { cpu: entry.cpu }),
             botDef: entry.botDef,
             items: entry.items,
             ...(entry.name === undefined ? {} : { name: entry.name }),

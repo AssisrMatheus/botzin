@@ -512,3 +512,49 @@ describe('lone classic room owner solo start and return', () => {
     }
   );
 });
+
+// spec: docs/specs/game/cpu-players.md#rooms
+test('the host seats a CPU that every client sees and the launch roster lists it after the players', async () => {
+  stubDirectoryFetch([]);
+  /** Creates a browser adapter with an independent admission identity. */
+  const newTab = () =>
+    createClassicNetwork({
+      href: 'https://botzin.test/en/',
+      storage: memoryStorage(),
+      versions: VERSIONS
+    });
+  const host = newTab();
+  const guest = newTab();
+  const created = await host.create('Cpu room', '', 'Host', SETTINGS, HOST_KIT);
+  await guest.join(created.id, '', 'Guest', GUEST_KIT);
+  // A created or joined seat starts on a balanced random team; the kit's team is set by the profile call.
+  await host.profile(HOST_KIT);
+  await guest.profile(GUEST_KIT);
+  expect(
+    await guest.cpu(2, 'pro').catch((error: unknown) => error)
+  ).toBeInstanceOf(Error);
+  expect((await host.cpu(2, 'novice')).cpus).toEqual([
+    { difficulty: 'novice', team: 2 }
+  ]);
+  const changed = await host.cpuChange(0, 'pro');
+  expect((await guest.poll())?.cpus).toEqual(changed.cpus);
+  await host.cpu(1, 'advanced');
+  await host.cpu(1, 'novice');
+  await host.cpuRemove(2);
+  await host.cpu(2, 'novice');
+  await host.cpu(1, 'advanced');
+  await host.ready(true);
+  await guest.ready(true);
+  const match = await host.start();
+  const roster = JSON.parse(
+    new URL(match.matchUrl ?? '').searchParams.get('roster') ?? 'null'
+  ) as { cpu?: string; name?: string; team: number }[];
+  expect(roster.map(({ cpu, name, team }) => ({ cpu, name, team }))).toEqual([
+    { cpu: undefined, name: 'Host', team: 1 },
+    { cpu: undefined, name: 'Guest', team: 2 },
+    { cpu: 'advanced', name: 'CPU 2 (Advanced)', team: 1 },
+    { cpu: 'advanced', name: 'CPU 4 (Advanced)', team: 1 },
+    { cpu: 'pro', name: 'CPU 1 (Pro)', team: 2 },
+    { cpu: 'novice', name: 'CPU 3 (Novice)', team: 2 }
+  ]);
+});

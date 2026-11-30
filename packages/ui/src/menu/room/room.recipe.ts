@@ -119,3 +119,45 @@ export const roomSandboxToggleRecipe = cva({
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
+
+/** The Add CPU card: an empty player slot (`GameLobbyPlayerBtn` size) under a team's players, a menu trigger. */
+export const roomAddCpuRecipe = cva({
+  base: 'classic-room-add-cpu pointer-events-auto relative box-border block h-42 w-163 flex-[0_0_42px] cursor-pointer appearance-none overflow-hidden border-0 bg-transparent p-0 text-game-fg-default hover:brightness-125 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current focus-visible:outline-solid',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});
+
+/** The Add CPU card's empty-slot backdrop: the team card art, dimmed as an unoccupied slot. */
+export const roomAddCpuBgRecipe = cva({
+  base: 'classic-room-add-cpu-bg pointer-events-none absolute inset-0 block h-42 w-163 opacity-40',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});
+
+/** The Add CPU card's caption, in the player name face. */
+export const roomAddCpuLabelRecipe = cva({
+  base: 'classic-room-add-cpu-label absolute top-13 left-19 h-16 w-141 overflow-hidden font-game-heading text-[12px] leading-[16px] font-bold text-ellipsis whitespace-nowrap',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});
+
+/** The popup of difficulties opened by the Add CPU card. */
+export const roomCpuMenuRecipe = cva({
+  base: 'classic-room-cpu-menu z-(--game-z-popup) box-border min-w-(--anchor-width) overflow-y-auto rounded-none border-(length:--game-border-width-hairline) border-solid border-game-display-rim bg-game-button-face p-1 text-game-fg-default shadow-game-bevel-raised outline-none',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});
+
+/** One difficulty of the Add CPU popup. */
+export const roomCpuMenuItemRecipe = cva({
+  base: 'classic-room-cpu-menu-item relative flex cursor-pointer items-center rounded-none px-2 py-1 typo-body text-game-fg-default outline-none select-none data-highlighted:bg-game-display-rim data-highlighted:text-game-fg-inverse',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});
+
+/** The host's remove control on a CPU row, where a player card shows its stats. */
+export const roomCpuRemoveRecipe = cva({
+  base: 'classic-room-cpu-remove pointer-events-auto absolute top-24 left-143 box-border block size-15 cursor-pointer appearance-none border-0 bg-transparent p-0 text-center font-game-heading text-[12px] leading-[15px] font-bold text-game-fg-default hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current focus-visible:outline-solid',
+  defaultVariants: { preset: 'classic', theme: 'original' },
+  variants: baseVariants
+});

@@ -3,7 +3,7 @@ import {
   loadClassicMenuWasm,
   MenuAction
 } from '@botzin/classic-menu/classic-menu-wasm';
-import { flush, render } from '@botzin/ui-testing/render';
+import { flush, render, screen, setupUser } from '@botzin/ui-testing/render';
 import { afterEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createSignal } from 'solid-js';
@@ -120,6 +120,7 @@ test('renderRoomVisual renders mission banner, team roster cards with ready badg
   /** Supplies the fixed menu snapshot for this room fixture. */
   const state = () => snapshot;
   const [room, setRoom] = createSignal<null | RoomSnapshot>({
+    cpus: [],
     host: true,
     id: 'room-1',
     matchUrl: null,
@@ -230,6 +231,119 @@ test('renderRoomVisual renders mission banner, team roster cards with ready badg
         ?.querySelector('.classic-room-ready')
         ?.getAttribute('src')
     ).toBe('/__dev/menu-art/en/lobby/ready.png');
+  } finally {
+    view.unmount();
+    menu.dispose();
+  }
+});
+
+// spec: docs/specs/game/cpu-players.md#room-screen
+test('the host sees CPU rows and an Add CPU card under every team with a free slot; guests see rows only', async () => {
+  const data = await loadFixture('en');
+  const menu = data.module.createMenu();
+  const snapshot = menu.snapshot();
+  /** Supplies the fixed menu snapshot for this room fixture. */
+  const state = () => snapshot;
+  /** One waiting player on `team`. */
+  const seat = (nickname: string, team: number) => ({
+    attributes: { dx: 100, ht: 100, iq: 100, st: 100 },
+    botDef: 'Bot01Shape',
+    items: ['AssaultRifle'],
+    nickname,
+    ready: false,
+    team
+  });
+  const base: RoomSnapshot = {
+    cpus: [
+      { difficulty: 'pro', team: 2 },
+      { difficulty: 'pro', team: 2 },
+      { difficulty: 'novice', team: 1 }
+    ],
+    host: true,
+    id: 'room-1',
+    matchUrl: null,
+    messages: [],
+    mode: 'normal',
+    name: 'BOTZIN SERVER',
+    phase: 'room',
+    players: [seat('tester', 1), seat('guest', 2)],
+    settings: {
+      bots: 1,
+      channel: 1,
+      map: 'world_1',
+      turnSeconds: 15,
+      wind: true
+    },
+    slot: 0
+  };
+  const added: [number, string][] = [];
+  const removed: number[] = [];
+  const cpu = {
+    /** Records an add. */
+    add: (team: 1 | 2, difficulty: string) => {
+      added.push([team, difficulty]);
+    },
+    /** Records a removal. */
+    remove: (index: number) => {
+      removed.push(index);
+    }
+  };
+  const [room, setRoom] = createSignal<null | RoomSnapshot>(base);
+  const props = { cpu, data, room, state };
+  const view = render(() => (
+    <div>
+      {renderRoomVisual(control('GameLobbyTeam0Group'), props)}
+      {renderRoomVisual(control('GameLobbyTeam1Group'), props)}
+    </div>
+  ));
+  try {
+    const names = [
+      ...view.container.querySelectorAll('.classic-room-name')
+    ].map((name) => name.textContent);
+    expect(names).toEqual([
+      '@ tester',
+      'CPU 3 (Novice)',
+      'guest',
+      'CPU 1 (Pro)',
+      'CPU 2 (Pro)'
+    ]);
+    expect(
+      view.container.querySelectorAll('.classic-room-add-cpu')
+    ).toHaveLength(2);
+    const user = setupUser();
+    const removes =
+      view.container.querySelectorAll<HTMLButtonElement>('[data-remove-cpu]');
+    expect(removes).toHaveLength(3);
+    removes[2]?.click();
+    expect(removed).toEqual([1]);
+    const cards = screen.getAllByRole('button', { name: 'Add CPU' });
+    expect(cards).toHaveLength(2);
+    await user.click(cards.at(1) ?? document.body);
+    await user.click(screen.getByRole('menuitem', { name: 'Advanced' }));
+    flush();
+    expect(added).toEqual([[2, 'advanced']]);
+
+    // A full team has no card; a guest has none and no remove control.
+    setRoom({
+      ...base,
+      cpus: [
+        { difficulty: 'pro', team: 2 },
+        { difficulty: 'pro', team: 2 },
+        { difficulty: 'pro', team: 2 },
+        { difficulty: 'pro', team: 2 }
+      ]
+    });
+    flush();
+    expect(
+      view.container.querySelectorAll('.classic-room-add-cpu')
+    ).toHaveLength(1);
+    setRoom({ ...base, host: false });
+    flush();
+    expect(view.container.querySelector('.classic-room-add-cpu')).toBeNull();
+    expect(view.container.querySelector('[data-remove-cpu]')).toBeNull();
+    expect(
+      view.container.querySelectorAll('.classic-room-player')
+    ).toHaveLength(5);
   } finally {
     view.unmount();
     menu.dispose();

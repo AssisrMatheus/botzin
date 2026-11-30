@@ -5,7 +5,10 @@ import {
   MenuOverlay,
   MenuScreen
 } from '@botzin/classic-menu/classic-menu-wasm';
-import { ROOM_TEAM_CAPACITY } from '@botzin/transport/classic-room';
+import {
+  DEFAULT_ATTRIBUTES,
+  ROOM_TEAM_CAPACITY
+} from '@botzin/transport/classic-room';
 import { watchStage } from '@botzin/ui-behaviours/scale';
 import { Button } from '@botzin/ui/button';
 import {
@@ -315,7 +318,11 @@ export function MenuContainer(props: {
       if (!apply(MenuAction.MatchLaunchConfirmed)) return;
       // Each seat's allocation comes from the room snapshot, in roster order; the URL carries none (T-506).
       const url = navigation.play(href, {
-        seats: room.players.map((player) => player.attributes)
+        seats: [
+          ...room.players.map((player) => player.attributes),
+          // CPU seats follow the players; the simulation rolls theirs (spec: cpu-players.md#rooms).
+          ...room.cpus.map(() => DEFAULT_ATTRIBUTES)
+        ]
       });
       const launch = new URLSearchParams(url.hash.slice(1)).get('r');
       exitRequested =
@@ -1007,6 +1014,16 @@ export function MenuContainer(props: {
       const content = auxiliary.content(c);
       if (content !== undefined) return content;
       const visual = renderRoomVisual(c, {
+        cpu: {
+          /** Seats one more CPU on `team`. */
+          add: (team, difficulty) => {
+            void untrack(() => request(() => session.cpu(team, difficulty)));
+          },
+          /** Removes the CPU at `index` in the room's list. */
+          remove: (index) => {
+            void untrack(() => request(() => session.cpuRemove(index)));
+          }
+        },
         data,
         room: displayedRoom,
         state
