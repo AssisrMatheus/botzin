@@ -266,7 +266,7 @@ test('the host sees CPU rows and an Add CPU card under every team with a free sl
     mode: 'normal',
     name: 'BOTZIN SERVER',
     phase: 'room',
-    players: [seat('tester', 1), seat('guest', 2)],
+    players: [{ ...seat('tester', 1), patent: 7, rank: 3 }, seat('guest', 2)],
     settings: {
       bots: 1,
       channel: 1,
@@ -310,19 +310,24 @@ test('the host sees CPU rows and an Add CPU card under every team with a free sl
     expect(
       view.container.querySelectorAll('.classic-room-add-cpu')
     ).toHaveLength(2);
-    // spec: ADR 0062 (CPU badges by difficulty: Novice level_01, Pro level_09)
+    // spec: ADR 0062 (a seat's patente from its ticket, a guest level_01; CPU badges Novice level_01, Pro level_09)
     const badges = [
       ...view.container.querySelectorAll<HTMLImageElement>(
         '.classic-room-player img[src*="/lobby/level_0"]'
       )
     ].map((img) => img.getAttribute('src')?.replace(/^.*\/lobby\//, ''));
     expect(badges).toEqual([
-      'level_01.png',
+      'level_07.png',
       'level_01.png',
       'level_01.png',
       'level_09.png',
       'level_09.png'
     ]);
+    expect(
+      [...view.container.querySelectorAll('.classic-room-ranking')].map(
+        (cell) => cell.textContent
+      )
+    ).toEqual(['3', '', '0', '', '']);
     const user = setupUser();
     const removes =
       view.container.querySelectorAll<HTMLButtonElement>('[data-remove-cpu]');

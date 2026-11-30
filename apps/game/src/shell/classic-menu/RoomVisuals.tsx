@@ -97,6 +97,12 @@ const CPU_PATENT: Readonly<Record<CpuDifficulty, number>> = {
   pro: 9
 };
 
+/** The badge a player card shows: the seat's patente (1..9), the first badge for a guest or an unknown value. */
+const patentBadge = (patent: number | undefined) =>
+  patent !== undefined && Number.isInteger(patent) && patent >= 1 && patent <= 9
+    ? patent
+    : 1;
+
 /** Whether the room's host may change CPUs now: waiting in the room, before a round or while others finish one. */
 const hostCanChangeCpus = (room: RoomSnapshot) =>
   room.host && room.phase === 'room' && room.roundActive !== true;
@@ -122,8 +128,9 @@ const teamRosterRows = (
         ...stats,
         host: index === 0,
         nickname: player.nickname,
-        rankArtSrc: `${data.artRoot}/lobby/level_01.png`,
-        ranking: '0',
+        // `gamelobby.cs:261,266`: the ranking number and `level_0<patent>`; ADR 0062 standing from the seat ticket.
+        rankArtSrc: `${data.artRoot}/lobby/level_0${String(patentBadge(player.patent))}.png`,
+        ranking: String(player.rank ?? 0),
         ready: player.ready
       }
     ];

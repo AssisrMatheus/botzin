@@ -51,7 +51,11 @@ export type RoomSnapshot = Omit<
   phase: 'playing' | 'room';
   players: (RoomProfile & {
     nickname: string;
+    /** Patente badge (1 to 9) the directory took from the seat ticket; absent for guests (ADR 0062). */
+    patent?: number;
     publicKey?: string;
+    /** Ranking position when seated; absent for guests and unranked accounts (ADR 0062). */
+    rank?: number;
     ready: boolean;
   })[];
 };
@@ -369,12 +373,24 @@ export const createClassicNetwork = ({
       matchUrl,
       phase: launch ? 'playing' : 'room',
       players: players.map(
-        ({ attributes, botDef, items, nickname, publicKey, ready, team }) => ({
+        ({
           attributes,
           botDef,
           items,
           nickname,
+          patent,
           publicKey,
+          rank,
+          ready,
+          team
+        }) => ({
+          attributes,
+          botDef,
+          items,
+          nickname,
+          ...(patent === undefined ? {} : { patent }),
+          publicKey,
+          ...(rank === undefined ? {} : { rank }),
           ready,
           team
         })
