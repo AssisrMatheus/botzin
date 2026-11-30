@@ -137,3 +137,46 @@ human seat has an account for awards (guests get nothing but the match still cou
   and `begin` alone may exceed it (`HYPOTHESIS`: strictness on DO alarms unmeasured). The sim has no state export, so an
   evicted isolate restarts from tick 0. One validator build is held (older builds → `UnknownSimBuild`, INV-NET-010).
   Staging the documents into `work/cloudflare-site/validation` belongs in the release flow (not wired here).
+
+### Attempt 3 (2026-11-30, re-analyst, Opus): integrity fixes from the T-523 batch validator
+
+- **Built (`ff8540f6`, accounts):** `a_stale_lower_level_never_lowers_the_stored_level` pins `MAX(highest_level, ?)`
+  (M6b: fails with the guard replaced by the plain value).
+- **Built (`98657920`, directory):** a counted round (no CPU seat, more than one player) now holds its room like a
+  ten-seat round (`holdsRound`): a seat's `rematch` (the client's mid-match exit, `match/left-round`) or `leave` only
+  marks it returned or detached, so the seat still playing reports the round with the leaver dropped; the room reopens
+  once every attached seat returned, is deleted by the report, or expires with the last attached heartbeat. A finished
+  round is found by room and member token (`finished/<room>-<launch>`), never by the client's match id; a later report
+  reaches the validator only when its `matchId` and its replay's `signatures.matchId` both name the round's match; an
+  unrankable first report no longer settles the round (another seat's rankable report ranks it).
+- **Built (`a7423b19`, MatchValidator):** `/start` and `/report` refuse a replay of another match (400
+  `other_match`), and a stored one is invalid at `open`. `decide` validates every collected replay; any valid one may
+  prove the match, invalid ones are ignored, only "none valid" rolls back; the longest valid replay decides (a seat
+  cannot cut its replay short of the verdict); valid replays that disagree on who dropped still void. ADR 0062
+  section 4 step 3 and `match-validator.md` "Deciding" amended; `classic-directory.md` updated.
+- **Oracle:** `packages/classic-directory` `bun test` 44 passed (new: leave mid-round then finish, both leavers: white
+  dropped -24 at level 2, red dropped -12 at level 1, room deleted after; an unrankable first report then a rankable
+  one awards; a later report with a replay of another match, or naming another match, reaches no validator; the three
+  fail on the old code). `apps/classic-directory` `bun test` 18 passed. `apps/match-validator` `bun test` 17 passed
+  (new: a tampered first report beside a valid one commits the re-simulated values with the real wasm; another match
+  refused at `/start` and `/report` and invalid when stored; the longest valid replay decides; no verdict, a CPU seat,
+  round 1, a seat that never fired → rollback, which fails under the M5a and M14 mutations; the first three fail on
+  the old code). `cargo test -p botzin-accounts` 29 passed; `cargo test -p botzin-validator` 19 passed (unchanged crate). This
+  worktree's fixtures were regenerated (`pnpm fixtures`) from its own sim wasm; the validator wasm must be built after
+  the sim wasm (it embeds the sim hash; built first it reports `unset` and every replay is `UnknownSimBuild`).
+- **Open (needs an architecture decision, not fixed here):**
+  1. The directory cannot tie a replay header's per-match seat keys to the room's members (the keys go peer to peer at
+     launch). A seat can fabricate a whole signed match (both keys its own) with the right accounts, levels, channel and
+     bots, report it first, and the round ranks with that match id; the honest report of the real match is then ignored.
+     Proposed fix: each seat registers its per-match public key with the directory at launch (a `rank-key` op on the
+     launched round), and `rankedSeats` requires the header's keys to equal the registered ones; then only the real
+     match can validate, and the directory may forward every report of the round to the validator.
+  2. Same root: a header with the real accounts and a garbage `signatures.matchId` reported first names the round's
+     validator; that replay fails validation, and the honest report (the real match id) is ignored, so the loser
+     dodges. Closed by item 1, or by the directory recomputing the start digest.
+  3. `HYPOTHESIS`: a leaver's own replay may end before its departure lands in it (`export_replay` keeps only the
+     departures inside the replay), so its `dropped` is false; reported by a malicious leaver, the dropped sets disagree
+     and the match is void (a dodge of the -12). Check what the leaver's export holds; if so, compare dropped facts only
+     where both replays cover the departure tick.
+  4. Behaviour change to review: in a counted two-seat round, the first seat to return now waits in the room
+     (`roundActive`) until the other returns or the report deletes the room, as in ten-seat rounds.
