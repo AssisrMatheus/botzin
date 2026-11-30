@@ -106,6 +106,11 @@ export type MapLook = Readonly<{
   sunGain: number;
   /** The sun colour's distance from its own luminance, scaled (1 = the mission's hue as is). */
   sunSaturation: number;
+  /**
+   * Multiplies the gameplay wind's strength in the Modern foliage sway only (`world/foliage-wind.ts`; 1 = the wind as
+   * the simulation rolls it). Visual only: the simulation's wind is unchanged.
+   */
+  windSway: number;
   /** How much the zenith keeps the horizon's (the mission's) hue (1) instead of the atmosphere's blue (0). */
   zenithHue: number;
   /** The zenith's brightness against the anchored horizon's (1 = the atmosphere's). */
@@ -149,6 +154,7 @@ export const DEFAULT_MAP_LOOK: MapLook = {
   sunElevation: Number.NaN,
   sunGain: 2,
   sunSaturation: 1.05,
+  windSway: 1,
   zenithHue: 0,
   zenithShade: 1
 };
@@ -291,7 +297,9 @@ export const MAP_LOOKS: Readonly<
     sunAzimuth: 0,
     sunElevation: 28,
     sunGain: 1.85,
-    sunSaturation: 0.4
+    sunSaturation: 0.4,
+    // The storm's trees bend at twice the rolled wind, for the storm's drama (owner, 2026-11-30); visual only.
+    windSway: 2
   },
   // Sun-baked desert canyon (`world_1.mis`: sun (0.7, 0.7, 0.6), fog (0.82, 0.82, 0.82), `water2`).
   // ADR 0057: the mission's sun (azimuth 240, elevation 25) leaves the sink's slope facing away; from azimuth 120 at
@@ -534,6 +542,7 @@ export const activeLook: ActiveLook = {
   sunGain: 0,
   sunSaturation: 0,
   version: 0,
+  windSway: 1,
   zenithHue: 0,
   zenithShade: 0
 };
@@ -578,6 +587,7 @@ const resolve = () => {
   activeLook.sunGain = row.sunGain * p.sunGain;
   activeLook.sunSaturation = row.sunSaturation * p.sunSaturation;
   activeLook.classicSkyBox = row.classicSkyBox;
+  activeLook.windSway = row.windSway;
   activeLook.zenithHue = row.zenithHue;
   activeLook.zenithShade = row.zenithShade * p.zenithShade;
   activeLook.version += 1;

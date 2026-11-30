@@ -33,6 +33,7 @@ import {
   weatherLookLevers
 } from '../render-kit/stack/sky-look.ts';
 import { skyBansLevers } from '../render-kit/stack/sky-params.ts';
+import { foliageWindLevers } from '../render-kit/world/foliage-wind.ts';
 import { missionWallLevers } from '../render-kit/world/mission-area-wall-params.ts';
 import { cameraLevers } from '../renderer/camera-params.ts';
 import { lightningLevers } from '../renderer/lightning-params.ts';
@@ -72,6 +73,7 @@ export const optionCatalog: readonly LeverGroup[] = [
   weatherLookLevers,
   skyBansLevers,
   missionWallLevers,
+  foliageWindLevers,
   cameraLevers,
   lightningLevers,
   effectsLevers,

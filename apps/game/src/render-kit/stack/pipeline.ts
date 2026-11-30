@@ -33,6 +33,7 @@ import type { LightingContribution } from './lighting-contributions.ts';
 import type { SceneLighting } from './scene-lighting.ts';
 import type { LayerFogUniforms } from './world-fog-layers-node.ts';
 
+import { stepFoliageWind } from '../world/foliage-wind.ts';
 import {
   createDynamicResolution,
   inspectorGpuSample
@@ -849,6 +850,11 @@ export const createPipeline = ({
       prePass?.drawNow(renderer);
       // The sky and clouds advance before the scene pass reads them (T-460): bakes on a change, one cube face.
       clouds?.frame(skyFrame);
+      // The Modern foliage sway follows the drawn wind (`world/foliage-wind.ts`); any Classic-only frame keeps it still.
+      stepFoliageWind(
+        skyFrame,
+        clouds !== undefined || !sameFrame(frame, CLASSIC_FRAME)
+      );
       // The sky SH's projections, polled for the ambient's probe rebake (T-450 wave-B fix; `skyShRuns` above).
       skyShPoll += 1;
       if (clouds !== undefined && skyShPoll >= SKY_SH_POLL_FRAMES) {

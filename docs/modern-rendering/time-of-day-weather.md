@@ -930,6 +930,27 @@ An exact critically damped spring was compared (`holden-2021`): its distance int
 sum matched it at 30, 60 and 144 fps (33.0544 over 10 s toward speed 7 with a 4 s half-life; `check.ts` section 3), but
 a vector spring slows through zero on a reversal, which `easeWind` avoids. `easeWind` stays.
 
+### 6.1 Foliage sway
+
+Owner request (2026-11-30): under Modern, the maps' foliage and trees sway lightly with the gameplay wind, along its
+direction and by its strength, on the GPU and for the eye only. The original draws them still (the stock
+`fxFoliageReplicator` billboards and `TSStatic` shapes have no sway), so Classic keeps every vertex where the original
+puts it: the sway's strength is 0 on any frame whose setup is Classic and that has no Modern sky.
+
+- **What sways.** The `fxFoliageReplicator` billboards (world_1's grass, world_3's kelp) and the tree statics
+  (`tree.dts`, `palmtree.dts`, `alientree.dts`). Rocks and every other shape stay still.
+- **The wind.** The HUD's `windDirection` and `windSpeed` through the pipeline's sky frame, the same values the clouds
+  read. Strength is `calm + (1 - calm) * windSpeed / 7 * windSway`: 7 is the top of the original's roll
+  (`updateWind`, `getRandom("1", "7")`, `base/server/game.cs:1497`), `calm` keeps a light idle breeze with no wind, and
+  `windSway` is the map's look row (`reference-frame.md` "Look calibration"; swamp's storm doubles it). Direction and
+  strength ease over `foliageWind.ease` seconds, so a new roll turns the plants instead of snapping them.
+- **The bend.** In the world, by the square of the vertex's height share of the plant, so the foot stays planted: a
+  steady downwind lean plus a flutter whose crest travels downwind (`wavelength`) with a per-plant phase; the tip sinks
+  by `d^2 / 2h` so a bent plant does not stretch. A tree's height is its shape's bounding height, and its mesh origin
+  is taken as its foot (`HYPOTHESIS`). The shadow and pre-pass draws take the same `positionNode`.
+- **Levers.** The `foliageWind` group (`calm`, `ease`, `lean`, `flutter`, `frequency`, `wavelength`, `grassBend`,
+  `treeBend`), all look values.
+
 ## 7. Settings and parameters
 
 The sky state is simulation state (D1) and weather is the map's (D8); neither is a quality setting. Quality uses
@@ -1108,6 +1129,7 @@ reduction, the rain simulation and the flash map; `references.md` gains this pag
 
 ## Covers
 
+- `apps/game/src/render-kit/world/foliage-wind.ts` the Modern foliage and tree sway with the gameplay wind (6.1).
 - `apps/game/src/scenes/match/world/snow-powder.ts` draws the Modern snow landings.
 
 - `apps/game/src/scenes/match/world/snow-wind.ts` integrates match wind between draws.

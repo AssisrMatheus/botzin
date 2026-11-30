@@ -15,6 +15,7 @@ import { defineLevers } from '@botzin/levers/schema';
 import type { EngineLevers } from '../../engine/engine.ts';
 import type { GraphicsSettings } from './graphics-settings.ts';
 
+import { foliageWindLevers, foliageWindTuning } from '../world/foliage-wind.ts';
 import {
   ambientLevers,
   type AmbientTuning
@@ -552,7 +553,29 @@ export const bindGraphicsLevers = (
     ) as Parameters<typeof binder.bind<typeof emissiveLevers.spec>>[1]
   );
 
+  // The `foliageWind` group: the Modern foliage sway's look values, read each frame by its uniforms; reset on unbind.
+  Object.assign(foliageWindTuning, foliageWindLevers.defaults);
+  const unbindFoliageWind = binder.bind(
+    foliageWindLevers,
+    Object.fromEntries(
+      Object.keys(foliageWindLevers.spec).map((key) => [
+        key,
+        {
+          /** The value now. */
+          read: () => foliageWindTuning[key as keyof typeof foliageWindTuning],
+          /** Writes the value; the sway reads it on the next frame. */
+          write: (value: unknown) => {
+            foliageWindTuning[key as keyof typeof foliageWindTuning] =
+              Number(value);
+          }
+        }
+      ])
+    ) as Parameters<typeof binder.bind<typeof foliageWindLevers.spec>>[1]
+  );
+
   return () => {
+    unbindFoliageWind();
+    Object.assign(foliageWindTuning, foliageWindLevers.defaults);
     unbindParticles();
     Object.assign(particleTuning, particleLevers.defaults);
     unbindEmissive();

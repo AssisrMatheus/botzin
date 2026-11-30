@@ -312,7 +312,7 @@ rock `7.8°` / lava `4.3°` / sky `3.9°`, `world_3` water `1.8°`, `swamp` stor
 
 ## Covers
 
-- `apps/game/src/render-kit/stack/modern-look.ts` the per-map look rows, the `look` levers and the resolved look
+- `apps/game/src/render-kit/stack/modern-look.ts` the per-map look rows, the `look` levers and the resolved look (`windSway`: the foliage sway's wind scale, swamp 2; `time-of-day-weather.md` 6.1)
 - `apps/game/src/render-kit/stack/scene-lighting.ts` the real-time sun colour, direction (ADR 0057) and the hemisphere level from the look
 - `apps/game/src/render-kit/stack/features/output-transform.ts` the Modern Neutral output stage and bounded per-map procedural 32x32x32 display LUT
 - `apps/game/src/render-kit/stack/features/tone-params.ts` the `tone` and `grade` levers, grade clamps and `neutralTone`/`modernTone` CPU twins

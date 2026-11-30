@@ -32,6 +32,7 @@ import type { FoliageItem, TerrainGround } from './foliage-placement.ts';
 import type { FoliageReplicator } from './map-environment.ts';
 
 import { placeFoliageWasm } from './foliage-wasm.ts';
+import { foliageBillboardSway } from './foliage-wind.ts';
 import { WORLD_1_FOLIAGE } from './world-foliage.ts';
 
 /** Builds the instanced billboard mesh for placed items and the foliage texture. */
@@ -83,9 +84,13 @@ export const createFoliageMesh = (
 
   material.map = map;
   material.colorNode = materialColor;
+  const height = positionGeometry.y.mul(size.y);
+
+  // The Modern sway (`foliage-wind.ts`): the item's top leans with the wind, its foot stays; zero under Classic.
   material.positionNode = offset
     .add(right.mul(positionGeometry.x.mul(size.x).mul(size.z)))
-    .add(vec3(0, 1, 0).mul(positionGeometry.y.mul(size.y)));
+    .add(vec3(0, 1, 0).mul(height))
+    .add(foliageBillboardSway(offset, height, size.y));
   // ItemAlpha (`fxFoliageReplicator.cc:1546`): 1, fading to 0 over `FadeOutRegion` below `ViewClosest` and over
   // `FadeInRegion` beyond `ViewDistance`; outside both regions it is 0 or less and the item is not drawn.
   const distance = offset.sub(cameraPosition).length();

@@ -48,6 +48,7 @@ import {
 } from '../shapes/static-detail.ts';
 import { type HazeAt, markFogOrigin } from '../stack/world-fog-shapes.ts';
 import { worldFogHaze } from '../stack/world-fog.ts';
+import { applyTreeSway, isSwayingStatic } from './foliage-wind.ts';
 import { WORLD_DETAIL_HEIGHT } from './world-view-cells.ts';
 
 /** `TSStatic::prepRenderImage` raises a distance under 0.01 to 0.01 before fogging it (`bin:0x4e0720`, `tsStatic.cc:172`). */
@@ -413,6 +414,8 @@ export const loadStatics = async (
     const header = readShapeHeader(bytes);
     if (header instanceof Error) return header;
     convertNodeMaterials(gltf.scene, lighting);
+    // The trees sway with the wind under Modern (`foliage-wind.ts`); every static of the shape shares the materials.
+    if (isSwayingStatic(shape)) applyTreeSway(gltf.scene);
     shapes.set(shape, {
       header,
       model: gltf.scene,
