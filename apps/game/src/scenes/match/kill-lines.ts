@@ -147,10 +147,16 @@ export const killLines = (
     }
 
     const self = killerClient === event.victimClient;
+    // The hazard lines name the pusher (`%impulseClient`), every other line the killing hit's damager
+    // (`%obj.lastDmg[client]`, `game.cs:880-881`, `:914`). An environment hit (a kill trigger, a liquid, the mission
+    // area) has no source client, so outside the hazard types it is the suicide line even when someone pushed the bot:
+    // the Islands kill trigger has no damage type (`Islands.mis:836-842`).
+    const hazard = hit.damageType in HAZARDS;
     const line = killLine({
       amount: hit.amount,
       damageType: hit.damageType,
-      killer: self ? null : killer,
+      killer:
+        self || (!hazard && hit.damageKind === 'environment') ? null : killer,
       radius: hit.damageKind === 'radius',
       victim
     });

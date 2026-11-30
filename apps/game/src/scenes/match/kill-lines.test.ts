@@ -108,3 +108,43 @@ test('killed events pair with the bot damage and become lines; unknown kind or v
     'Ana becomes bored with life!'
   ]);
 });
+
+test('an environment death outside the hazard types ignores the pusher: Islands water prints the suicide line (game.cs:880-881, :946)', () => {
+  /** An event view. */
+  const view = (event: EventView['event'], id: number): EventView => ({
+    confirmed: true,
+    event,
+    id,
+    tick: 1
+  });
+  const room = {
+    /** The client's name, or none. */
+    clientName: (client: number) => (client === 0 ? 'Ana' : 'Beto')
+  };
+  /** An environment hit of `damageType` on bot 1, then its death credited to the pusher Ana. */
+  const death = (damageType: string, id: number) => [
+    view(
+      {
+        amount: 9999,
+        botId: 1,
+        damageKind: 'environment',
+        damageType,
+        kind: 'damaged'
+      },
+      id
+    ),
+    view({ botId: 1, killerClient: 0, kind: 'killed', victimClient: 1 }, id + 1)
+  ];
+
+  expect(
+    killLines(
+      [...death('', 1), ...death('DeepWater', 3), ...death('MissionArea', 5)],
+      room,
+      () => 99
+    )
+  ).toEqual([
+    'Beto becomes bored with life!',
+    'Ana sent Beto to take a bath!',
+    'Beto bravely runs away!'
+  ]);
+});
