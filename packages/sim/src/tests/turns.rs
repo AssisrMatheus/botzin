@@ -526,3 +526,34 @@ fn a_bot_mounted_at_the_start_is_ready_after_nineteen_ticks() {
             .all(|bot| bot.image.state == ImageStateName::Ready)
     );
 }
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// Port rule (owner, 2026-11-30, `docs/specs/game/engine/camera-rigs.md#the-ready-stage`): `nextTurn` levels the
+/// aim of the turn client's bots and leaves the other clients' aim alone.
+fn next_turn_levels_the_turn_clients_aim() {
+    let mut sim = Sim::new(&[1, 2], [7, 8]);
+
+    sim.run_to(5000);
+    for bot in &mut sim.state.bots {
+        bot.pitch = 1.2;
+        bot.eye_angles = Some([0.5, 1.0]);
+    }
+    let first = sim.turn_client();
+    let mut ms = 5000;
+
+    while sim.state.turn.turn_num == 1 {
+        ms += TICK_MS;
+        sim.run_to(ms);
+    }
+    let next = sim.turn_client();
+
+    assert_ne!(next, first);
+    for bot in &sim.state.bots {
+        if bot.client_id == next {
+            assert_eq!((bot.pitch, bot.eye_angles), (0.0, None));
+        } else {
+            assert_eq!(bot.pitch.to_bits(), 1.2_f32.to_bits());
+        }
+    }
+}

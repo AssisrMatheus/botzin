@@ -1094,7 +1094,7 @@ describe('the match rig (T-385)', () => {
   );
 
   // spec: docs/specs/game/engine/camera-rigs.md#the-ready-stage
-  test('the ready stage frames the bot level from behind and takes no look, free look, blimp or first person', () => {
+  test('the ready stage frames the levelled bot from behind and takes no look, free look, blimp or first person', () => {
     const { camera, holders, rig, view } = build();
     const holder = botHolder();
     const aimed = { ...bot, curr: { ...bot.curr, pitch: 1.2 } };
@@ -1119,7 +1119,9 @@ describe('the match rig (T-385)', () => {
 
     expect(blimp()).toBe(1);
 
-    const ready = snapshotOf(1, [aimed], 'starting', 1, 0, 2);
+    // `nextTurn` levelled the aim (`turn.rs` `level_aim`).
+    const levelled = { ...bot, curr: { ...bot.curr, pitch: 0 } };
+    const ready = snapshotOf(1, [levelled], 'starting', 1, 0, 2);
 
     view.firstPerson = true;
     view.freeLook = true;
@@ -1143,15 +1145,16 @@ describe('the match rig (T-385)', () => {
     expect(forward.y).toBeCloseTo(0, 9);
     expect(forward.z).toBeCloseTo(-Math.cos(0.5), 9);
 
-    // `startTurn`: the eye goes back half way to the kept aim each tick.
+    // `startTurn`: the mouse aims again from the level aim.
     view.blimp = false;
     view.firstPerson = false;
     view.freeLook = false;
-    rig.routeLook(snapshotOf(1, [aimed], 'active', 1, 0, 2), {
-      pitch: 0,
-      yaw: 0
-    });
-    expect(rig.state.eyeElevation(1)).toBeCloseTo(1.2 * params.headDecay, 9);
+    expect(
+      rig.routeLook(snapshotOf(1, [levelled], 'active', 1, 0, 2), {
+        pitch: 0.3,
+        yaw: 0.4
+      })
+    ).toEqual({ pitch: 0.3, yaw: 0.4 });
   });
 
   test('the orbit blends its turn at the snapshot fraction', () => {

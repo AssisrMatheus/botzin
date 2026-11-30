@@ -52,10 +52,10 @@ horizontal FOV when recomputing the projection for a new viewport.
 ## The ready stage
 
 From `nextTurn` to `startTurn` (phase `starting`, while "Get Ready" and the round line show), the simulation locks the
-turn client's bots. The match rig takes no input in that stage either: `routeLook` passes no mouse look, free look,
-blimp or first person, and the chase camera frames the bot from behind at a level eye, with no blimp lift, as on the
-first turn, whatever aim the bot kept from its last turn. Once the turn starts, the eye returns to the bot's aim by the
-normal head decay. This is a port rule (owner, 2026-11-30), presentation only: the simulation and its aim are unchanged.
+turn client's bots and levels their aim (`turn.rs` `level_aim`), so every turn starts with the aim of the first turn.
+The match rig takes no input in that stage either: `routeLook` passes no mouse look, free look, blimp or first person,
+and a new chase attachment starts with no blimp lift, so the camera sits level behind the bot. Both are port rules
+(owner, 2026-11-30); the original keeps each bot's aim from its last turn.
 
 ## Rigs
 
@@ -76,4 +76,5 @@ prefixed group (`customize.turntable`). Groups follow the active scene ([scene-l
 ## Covers
 
 - `apps/game/src/scenes/match/camera-rig.ts` the match rig and the camera's rules
+- `packages/sim/src/turn.rs` `level_aim`, the ready stage's level aim
 - `apps/game/src/renderer/camera-look.ts` `lookCameraAt`, the rig's allocation-free `lookAt`

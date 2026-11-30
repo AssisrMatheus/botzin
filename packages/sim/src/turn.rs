@@ -83,6 +83,20 @@ pub fn lock_players(state: &mut MatchState, client_id: u8, locked: bool) {
     }
 }
 
+/// Port rule (owner, 2026-11-30; `docs/specs/game/engine/camera-rigs.md#the-ready-stage`): `nextTurn` levels the
+/// aim of the turn client's bots, so every turn starts with the aim and the camera of the first turn. The original
+/// keeps each bot's aim pitch (`Player+0x834`) from its last turn; `place` gives a new bot the same level aim.
+pub fn level_aim(state: &mut MatchState, client_id: u8) {
+    for bot in state
+        .bots
+        .iter_mut()
+        .filter(|bot| bot.client_id == client_id)
+    {
+        bot.pitch = 0.0;
+        bot.eye_angles = None;
+    }
+}
+
 /// `isClientTurn` (`script:base/server/game.cs:359 "isEventPending($Game::TurnSchedule) &&
 /// $Game::TurnClient == %client"`).
 #[must_use]
@@ -173,6 +187,7 @@ pub(crate) fn next_turn_for(
         crate::respawn::add_player(state, ctx, now, client_id)?;
     }
     lock_players(state, client_id, true);
+    level_aim(state, client_id);
     state.schedules.start_turn = Some(deadline(now, rules.delays_ms.turn_start)?);
     let delay = state
         .settings

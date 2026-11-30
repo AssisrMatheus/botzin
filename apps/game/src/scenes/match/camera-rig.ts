@@ -898,8 +898,7 @@ export const createMatchRig = (deps: MatchRigDeps) => {
     if (mode === 'bot') {
       rigState.id = id;
       rigState.kind = 'bot';
-      // The ready stage frames the bot level from behind, as the first turn does, whatever aim the bot kept.
-      rigState.pitch = readyStage(snapshot) ? 0 : (entity?.curr.pitch ?? 0);
+      rigState.pitch = entity?.curr.pitch ?? 0;
 
       return rigState;
     }
