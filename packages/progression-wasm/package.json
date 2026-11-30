@@ -1,0 +1,29 @@
+{
+  "description": "The ADR 0062 award table of botzin-progression as a small WebAssembly module and its TypeScript loader, for the directory and validator workers (T-528)",
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/rust-gate": "workspace:*",
+    "@types/bun": "^1.3.14",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  },
+  "exports": {
+    "./award": {
+      "import": "./src/award.ts",
+      "types": "./src/award.ts"
+    },
+    "./botzin_progression_wasm.wasm": "./dist/botzin_progression_wasm.wasm"
+  },
+  "name": "@botzin/progression-wasm",
+  "private": true,
+  "scripts": {
+    "build": "rust-gate build-wasm",
+    "lint": "rust-gate lint && bun lint --no-script --max-warnings 0",
+    "lint:fix": "rust-gate format && bun lint --no-script --fix --max-warnings 0",
+    "test": "rust-gate test && bun test src",
+    "typecheck": "rust-gate typecheck && tsc --noEmit"
+  },
+  "sideEffects": false,
+  "type": "module",
+  "version": "2026.11.30-16.55.12"
+}
