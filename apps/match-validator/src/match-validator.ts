@@ -1,9 +1,9 @@
-import type {
-  PendingAward,
-  RankedSeat,
-  ValidatorStart
+import {
+  type PendingAward,
+  type RankedSeat,
+  replayFacts,
+  type ValidatorStart
 } from '@botzin/classic-directory/finish';
-
 import { decode } from '@botzin/codec/msgpack';
 import { award } from '@botzin/progression-wasm/award';
 import progressionWasm from '@botzin/progression-wasm/botzin_progression_wasm.wasm';
@@ -78,7 +78,13 @@ export type Storage = {
 
 /** What happens once the replays are re-simulated. */
 type Decision =
-  { disagree: boolean; kind: 'award' } | { kind: 'rollback'; reason: string };
+  | {
+      disagree: boolean;
+      kind: 'award';
+      /** The stored replay whose outcome awards (absent in a decision stored before T-528 attempt 3: the first). */
+      primary?: number;
+    }
+  | { kind: 'rollback'; reason: string };
 
 /** A replay's verdict as kept between alarms. */
 type Kept = { code: number; outcome: null | Outcome; report: string };
@@ -129,6 +135,15 @@ const answer = (status: number, body: unknown = null) =>
 /** Reads a stored replay field: a binary value. */
 const replayOf = (value: unknown) =>
   value instanceof Uint8Array && value.byteLength > 0 ? value : null;
+
+/**
+ * Whether `replay`'s signed header names `matchId` (`signatures.matchId`, which the validator checks against the start
+ * record and every checkpoint signature): only a replay of this object's match is kept or validated, so a seat cannot
+ * void the match with a valid replay of another of its matches.
+ */
+// spec: docs/specs/networking/match-validator.md#lifecycle
+const ofMatch = (replay: Uint8Array, matchId: string) =>
+  replayFacts(replay)?.matchId === matchId;
 
 /** The validator of one match. */
 export class MatchValidator {
@@ -254,8 +269,8 @@ export class MatchValidator {
   }
 
   /** Awards from the primary replay's outcome, or `null` when it awards nothing. */
-  private async awards(meta: Meta, disagree: boolean) {
-    const outcome = meta.verdicts[0]?.outcome;
+  private async awards(meta: Meta, disagree: boolean, primary: number) {
+    const outcome = meta.verdicts[primary]?.outcome;
     if (!outcome) return null;
     const accountIds = outcome.seats.flatMap(({ account }) =>
       account === null ? [] : [account]
@@ -302,12 +317,31 @@ export class MatchValidator {
         }));
   }
 
-  /** What to do once every stored replay has a verdict. */
+  /**
+   * What to do once every stored replay has a verdict. Any replay that validates may prove the match: a seat's own
+   * invalid replay (tampered, cut, of no known build) is ignored and never voids what another seat's valid replay proves;
+   * only when none validates is the match rolled back. Among the valid ones the longest decides (the most ticks, the
+   * earliest stored on a tie): each carries every seat's checkpoint signatures, so a seat cannot cut its own replay short
+   * of the verdict to make it award nothing. Valid replays that disagree on who dropped void the match (ADR 0062
+   * section 1).
+   */
+  // spec: docs/specs/networking/match-validator.md#lifecycle
   private decide(meta: Meta): Decision {
-    const [primary, ...others] = meta.verdicts;
-    const outcome = primary?.code === 0 ? primary.outcome : null;
-    if (!outcome)
-      return { kind: 'rollback', reason: primary?.report ?? 'no verdict' };
+    const valid = meta.verdicts.flatMap(({ code, outcome }, index) =>
+      code === 0 && outcome ? [{ index, outcome }] : []
+    );
+    const [first] = valid;
+    if (!first)
+      return {
+        kind: 'rollback',
+        reason: meta.verdicts[0]?.report ?? 'no verdict'
+      };
+    const primary = valid.reduce(
+      (best, entry) =>
+        entry.outcome.ticks > best.outcome.ticks ? entry : best,
+      first
+    );
+    const outcome = primary.outcome;
     // The signed header must carry the accounts and levels the room seated (the directory's seat tickets).
     /** The seats as `[seat, account, level]`, comparable as text. */
     const seated = (
@@ -330,13 +364,10 @@ export class MatchValidator {
     const dropped = (seats: Outcome['seats']) =>
       JSON.stringify(seats.map(({ client, dropped: gone }) => [client, gone]));
     // ADR 0062 section 1: valid replays of one match that disagree on who dropped void it.
-    const disagree = others.some(
-      (other) =>
-        other.code === 0 &&
-        other.outcome !== null &&
-        dropped(other.outcome.seats) !== dropped(outcome.seats)
+    const disagree = valid.some(
+      (other) => dropped(other.outcome.seats) !== dropped(outcome.seats)
     );
-    return { disagree, kind: 'award' };
+    return { disagree, kind: 'award', primary: primary.index };
   }
 
   /** Deletes everything this object stored, alarm included. */
@@ -364,6 +395,13 @@ export class MatchValidator {
         code: 1,
         outcome: null,
         report: 'INVALID tick=0 malformed replay',
+        tick: 0
+      };
+    if (!ofMatch(replay, meta.matchId))
+      return {
+        code: 1,
+        outcome: null,
+        report: 'INVALID tick=0 replay of another match',
         tick: 0
       };
     if (build.sim !== sim.build)
@@ -401,6 +439,8 @@ export class MatchValidator {
       !meta.seats.some(({ seat }) => seat === body.seat)
     )
       return answer(400, { error: 'invalid_request' });
+    if (!ofMatch(replay, meta.matchId))
+      return answer(400, { error: 'other_match' });
     if (meta.phase !== 'collecting' || meta.reports.includes(body.seat))
       return answer(200, { kept: false });
     await storage.put(`replay/${String(meta.reports.length)}`, replay);
@@ -418,7 +458,7 @@ export class MatchValidator {
     try {
       const awards =
         decision.kind === 'award'
-          ? await this.awards(meta, decision.disagree)
+          ? await this.awards(meta, decision.disagree, decision.primary ?? 0)
           : null;
       if (awards)
         await this.accounts('commit', {
@@ -449,6 +489,8 @@ export class MatchValidator {
       typeof body.seat !== 'number'
     )
       return answer(400, { error: 'invalid_request' });
+    if (!ofMatch(replay, body.matchId))
+      return answer(400, { error: 'other_match' });
     const now = Date.now();
     const meta: Meta = {
       channel: body.channel,

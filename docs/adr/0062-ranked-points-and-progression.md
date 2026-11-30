@@ -78,9 +78,11 @@ level 3 after about 107 more, badge 9 after about 190 more.
    and the next step starts at once (`setAlarm(now)`), in the same instance or, after an eviction, in a fresh one
    resumed from that state. A 10-minute match is about 68 steps per replay; the free plan's 100 000 rows written per
    day (two per step) allow about 350 such matches a day ([match validator](../specs/networking/match-validator.md#requests-per-match)). It
-   computes the awards from its own final state with `packages/progression`, and asks the accounts
-   worker to **commit** them, replacing the pending values, or to **roll back** on an invalid verdict. It then deletes
-   its storage.
+   validates every replay the seats submitted for the match (a replay of another match is refused), and any one that
+   validates may prove it: a seat's own invalid replay never voids what another seat's valid replay proves (amended
+   T-528, 2026-11-30). It computes the awards from the final state of the longest valid replay with
+   `packages/progression`, and asks the accounts worker to **commit** them, replacing the pending values, or to **roll
+   back** when no replay validates or the valid ones disagree on who dropped. It then deletes its storage.
 4. The UI shows `committed (+pending)`. Ranking, badge, level and the room gate read committed values only.
 
 ### 5. Where the rules run

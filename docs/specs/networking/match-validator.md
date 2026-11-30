@@ -16,13 +16,16 @@ request is a `POST` with a MessagePack body and the header `X-Botzin-Service-Sec
 (401 without or with another value, compared in constant time; 503 when the worker has no secret). The body's
 `matchId` (1 to 64 of `A-Za-z0-9._-`, else 400) names the Durable Object (`idFromName`).
 
-| Route     | Body                                                                  | Answer                                                    |
-| --------- | --------------------------------------------------------------------- | --------------------------------------------------------- |
-| `/start`  | `{ matchId, endedAt, channel, expectedReports, seat, seats, replay }` | 202, or 409 when this match already started               |
-| `/report` | `{ matchId, seat, replay }`: another seat's replay of the match       | 200 `{ kept }` (false once collecting ended), 404 unknown |
-| `/void`   | `{ matchId }`: the directory could not write the pending awards       | 200, 404 unknown                                          |
+| Route     | Body                                                                  | Answer                                                                       |
+| --------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `/start`  | `{ matchId, endedAt, channel, expectedReports, seat, seats, replay }` | 202, 409 when this match already started, 400 `other_match`                  |
+| `/report` | `{ matchId, seat, replay }`: another seat's replay of the match       | 200 `{ kept }` (false once collecting ended), 404 unknown, 400 `other_match` |
+| `/void`   | `{ matchId }`: the directory could not write the pending awards       | 200, 404 unknown                                                             |
 
 `seats` are the room's seats as the directory seated them from the seat tickets: `{ seat, account | null, level, team }`.
+Every replay is bound to the object's match: one whose header `signatures.matchId` (lower-case hex) is not the match id
+is refused with 400 `other_match` and never stored, and a stored one that names another match is invalid when
+validated, so a seat cannot void the match with a valid replay of another of its matches.
 
 ## Lifecycle
 
@@ -34,12 +37,16 @@ request is a `POST` with a MessagePack body and the header `X-Botzin-Service-Sec
    documents are fetched by hash ([Documents](#documents)) and the replay is re-simulated
    ([Re-simulation](#re-simulation)) with the ranked rules (`validate_ranked`: signatures, commit-reveal seed, every
    checkpoint), in steps, each persisting the validator's whole state in `meta.state`.
-3. **Deciding.** The first replay decides: invalid means roll back. Its outcome's seats must carry exactly the
-   directory's accounts and levels, else roll back. Another seat's valid replay whose seats disagree on who dropped voids
-   the match (ADR 0062 section 1); an invalid other replay is ignored. Otherwise the awards come from
-   `botzin_progression::award` (`@botzin/progression-wasm`) over the re-simulated facts: verdict reached (a winning
-   team), round 2 reached, every human seat fired, no CPU seat, the room channel, the bots per client, each seat's team,
-   kills, alive, dropped, won and signed level, and the decay index from accounts `decay-index`.
+3. **Deciding.** Every replay collected for the match is validated, and any one that validates may prove it: a seat's
+   own invalid replay (tampered, cut, of an unknown build) is ignored and never voids what another seat's valid replay
+   proves; only when none validates is the match rolled back. Among the valid replays the longest (the most re-simulated
+   ticks; the earliest stored on a tie) decides, because each carries every seat's checkpoint signatures: a seat cannot
+   cut its own replay short of the verdict so that it awards nothing. Its outcome's seats must carry exactly the
+   directory's accounts and levels, else roll back. Valid replays that disagree on who dropped void the match (ADR 0062
+   section 1). Otherwise the awards come from `botzin_progression::award` (`@botzin/progression-wasm`) over the
+   re-simulated facts: verdict reached (a winning team), round 2 reached, every human seat fired, no CPU seat, the room
+   channel, the bots per client, each seat's team, kills, alive, dropped, won and signed level, and the decay index from
+   accounts `decay-index`.
 4. **Settling.** Accounts `commit` with those awards (they replace the pending values), or `rollback` when nothing is
    awarded or the match is invalid or void. Then the object deletes all its storage and its alarm.
 
@@ -156,8 +163,9 @@ free limit, which no longer applies).
 ## Covers
 
 - `apps/match-validator/` is the worker and the `MatchValidator` Durable Object (`match-validator.test.ts`: commit,
-  tampered, timeout, void, eviction before every step, a state that cannot be resumed, retry, seats, the void rule,
-  stepping without waiting, the worker's secret and routing); `scripts/fixtures.ts` writes its fixtures.
+  tampered, timeout, void, eviction before every step, a state that cannot be resumed, retry, seats, the void rule, a
+  tampered first report beside a valid one, a replay of another match, the longest valid replay, the re-simulated
+  eligibility facts, stepping without waiting, the worker's secret and routing); `scripts/fixtures.ts` writes its fixtures.
 - `packages/validator/src/validate.rs` (`Validation`), `packages/validator/src/entry.rs` (the stepped exports),
   `packages/validator/src/sha.rs` (the resumable SHA-256) and `packages/validator/src/engine.rs` (`export_state`,
   `import_state`).

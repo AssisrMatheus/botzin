@@ -87,6 +87,106 @@ const tampered = (replay: Uint8Array) => {
   return encode(root);
 };
 
+/** The sim build a replay names. */
+const buildOf = (replay: Uint8Array) => {
+  const decoded = decode(replay);
+  if (decoded instanceof Error) throw decoded;
+  return (decoded.value as { header: { build: { sim: string } } }).header.build
+    .sim;
+};
+
+/** `replay` with an extra root field: decodable, the same match, another length (the fake re-simulator keys on it). */
+const padded = (replay: Uint8Array, padding: string) => {
+  const decoded = decode(replay);
+  if (decoded instanceof Error) throw decoded;
+  return encode({ ...(decoded.value as Record<string, unknown>), padding });
+};
+
+/** `replay` signed for another match id (its first byte flipped), at another length. */
+const ofAnotherMatch = (replay: Uint8Array) => {
+  const decoded = decode(replay);
+  if (decoded instanceof Error) throw decoded;
+  const root = decoded.value as {
+    signatures: { matchId: ArrayBuffer; scheme: string };
+  };
+  const matchId = new Uint8Array(root.signatures.matchId).slice();
+  matchId[0] = (matchId[0] ?? 0) ^ 0xff;
+  return encode({
+    ...root,
+    padding: 'another match',
+    signatures: { ...root.signatures, matchId: matchId.buffer }
+  });
+};
+
+/** Another seat's replay of the same match. */
+const OTHER_SEAT = padded(SIGNED, 'other seat');
+/** A replay of another match between the same seats. */
+const ANOTHER_MATCH = ofAnotherMatch(SIGNED);
+
+/** A valid verdict for the fake re-simulator: white wins in round 3, both seats fired, no drop, no CPU seat. */
+const outcomeOf = ({
+  cpuSeats = 0,
+  dropped = false,
+  fired = true,
+  round = 3,
+  ticks = 90,
+  winnerTeam = 2
+}: {
+  cpuSeats?: number;
+  dropped?: boolean;
+  fired?: boolean;
+  round?: number;
+  ticks?: number;
+  winnerTeam?: null | number;
+} = {}): Verdict => ({
+  code: 0,
+  outcome: {
+    botsPerClient: 1,
+    cpuSeats,
+    finalHash: '0',
+    round,
+    seats: SEATS.map(({ account, level, seat, team }) => ({
+      account,
+      alive: 1,
+      client: seat,
+      dropped: seat === 0 && dropped,
+      fired,
+      kills: 0,
+      level,
+      team,
+      won: seat === 1
+    })),
+    signed: true,
+    ticks,
+    winnerTeam
+  },
+  report: 'VALID',
+  tick: ticks
+});
+
+/** A re-simulator that answers, at its first step, the verdict mapped to each replay's length. */
+const fake = (verdicts: Map<number, Verdict>) => (): Resimulator => {
+  let pending: null | Verdict = null;
+  return {
+    build: buildOf(SIGNED),
+    /** Nothing is ever resumed: every step answers at once. */
+    export: () => new Uint8Array(0),
+    /** Starts a ranked validation; the verdict comes at the first step. */
+    open: (_documents, replay) => {
+      pending = verdicts.get(replay.length) ?? null;
+      return null;
+    },
+    /** Never re-simulating. */
+    simulating: () => false,
+    /** One unit per step. */
+    spent: () => 1,
+    /** The verdict mapped to the replay. */
+    step: () => pending,
+    /** The last tick simulated. */
+    tick: () => 90
+  };
+};
+
 /** An in-memory Durable Object storage with one alarm. */
 const createStorage = () => {
   const data = new Map<string, unknown>();
@@ -522,64 +622,8 @@ describe('MatchValidator', () => {
   });
 
   test('replays that disagree on who dropped void the match; an invalid other replay does not', async () => {
-    /** A re-simulator that answers a fixed outcome per replay length: dropped seat 0 for the 1-byte-longer one. */
-    const outcomeOf = (dropped: boolean): Verdict => ({
-      code: 0,
-      outcome: {
-        botsPerClient: 1,
-        cpuSeats: 0,
-        finalHash: '0',
-        round: 3,
-        seats: SEATS.map(({ account, level, seat, team }) => ({
-          account,
-          alive: 1,
-          client: seat,
-          dropped: seat === 0 && dropped,
-          fired: true,
-          kills: 0,
-          level,
-          team,
-          won: seat === 1
-        })),
-        signed: true,
-        ticks: 90,
-        winnerTeam: 2
-      },
-      report: 'VALID',
-      tick: 90
-    });
-    /** A re-simulator that answers the verdict mapped to each replay's length. */
-    const fake = (verdicts: Map<number, Verdict>) => (): Resimulator => {
-      let pending: null | Verdict = null;
-      return {
-        build: buildOf(SIGNED),
-        /** Nothing is ever resumed: every step answers at once. */
-        export: () => new Uint8Array(0),
-        /** Starts a ranked validation; the verdict comes at the first step. */
-        open: (_documents, replay) => {
-          pending = verdicts.get(replay.length) ?? null;
-          return null;
-        },
-        /** Never re-simulating. */
-        simulating: () => false,
-        /** One unit per step. */
-        spent: () => 1,
-        /** The verdict mapped to the replay. */
-        step: () => pending,
-        /** The last tick simulated. */
-        tick: () => 90
-      };
-    };
-    // Another seat's replay of the same match: decodable, a different length (the fake keys on it).
-    const decodedSigned = decode(SIGNED);
-    if (decodedSigned instanceof Error) throw decodedSigned;
-    const other = encode({
-      ...(decodedSigned.value as Record<string, unknown>),
-      padding: 'other seat'
-    });
-    expect(other.length).not.toBe(SIGNED.length);
     for (const [name, second, expected] of [
-      ['disagree', outcomeOf(true), 'rollback'],
+      ['disagree', outcomeOf({ dropped: true }), 'rollback'],
       [
         'invalid other',
         { code: 11, outcome: null, report: 'INVALID', tick: 30 },
@@ -595,15 +639,15 @@ describe('MatchValidator', () => {
         { COLLECT_MS: '1' },
         fake(
           new Map([
-            [other.length, second],
-            [SIGNED.length, outcomeOf(false)]
+            [OTHER_SEAT.length, second],
+            [SIGNED.length, outcomeOf()]
           ])
         )
       );
       await start(validator);
       await post(validator, 'report', {
         matchId: MATCH,
-        replay: other,
+        replay: OTHER_SEAT,
         seat: 0
       });
       await drain(store, validator);
@@ -613,15 +657,117 @@ describe('MatchValidator', () => {
       });
     }
   });
-});
 
-/** The sim build a replay names. */
-const buildOf = (replay: Uint8Array) => {
-  const decoded = decode(replay);
-  if (decoded instanceof Error) throw decoded;
-  return (decoded.value as { header: { build: { sim: string } } }).header.build
-    .sim;
-};
+  test("a seat's tampered replay reported first never voids the match the other seat's valid replay proves: the re-simulated values are committed", async () => {
+    const validator = createValidator(store, accounts, assets, {
+      STEP_TICKS: '100000000'
+    });
+    // The losing seat races to report first with one changed byte.
+    expect(await start(validator, tampered(SIGNED))).toBe(202);
+    expect(
+      await post(validator, 'report', {
+        matchId: MATCH,
+        replay: SIGNED,
+        seat: 0
+      })
+    ).toBe(200);
+    await drain(store, validator);
+    expect(accounts.routes()).toEqual(['decay-index', 'commit']);
+    expect(accounts.calls.at(-1)?.body).toEqual({
+      awards: COMMITTED,
+      endedAt: Math.floor(T0 / 1000),
+      matchId: MATCH
+    });
+    expect(store.data.size).toBe(0);
+  });
+
+  test('a replay of another match is refused at /start and /report and never validated, so it cannot void the match', async () => {
+    // A replay of another match: valid for the fake re-simulator, and it disagrees on who dropped.
+    const verdicts = new Map([
+      [ANOTHER_MATCH.length, outcomeOf({ dropped: true })],
+      [SIGNED.length, outcomeOf()]
+    ]);
+    const validator = createValidator(
+      store,
+      accounts,
+      assets,
+      { COLLECT_MS: '1' },
+      fake(verdicts)
+    );
+    expect(await start(validator, ANOTHER_MATCH)).toBe(400);
+    expect(store.data.size).toBe(0);
+    expect(await start(validator)).toBe(202);
+    expect(
+      await post(validator, 'report', {
+        matchId: MATCH,
+        replay: ANOTHER_MATCH,
+        seat: 0
+      })
+    ).toBe(400);
+    expect(store.data.has('replay/1')).toBe(false);
+    // A replay of another match already stored (an older object) is invalid when validated, never a voter.
+    const meta = store.data.get('meta') as { reports: number[] };
+    meta.reports.push(0);
+    store.data.set('replay/1', ANOTHER_MATCH);
+    setSystemTime(new Date(T0 + 1));
+    await drain(store, validator);
+    expect(accounts.calls.at(-1)?.route).toBe('commit');
+  });
+
+  test('the longest valid replay decides: a seat cannot cut its own replay short of the verdict to award nothing', async () => {
+    const validator = createValidator(
+      store,
+      accounts,
+      assets,
+      { COLLECT_MS: '1' },
+      fake(
+        new Map([
+          [OTHER_SEAT.length, outcomeOf()],
+          // The first report: valid, cut before the verdict.
+          [SIGNED.length, outcomeOf({ ticks: 60, winnerTeam: null })]
+        ])
+      )
+    );
+    await start(validator);
+    await post(validator, 'report', {
+      matchId: MATCH,
+      replay: OTHER_SEAT,
+      seat: 0
+    });
+    await drain(store, validator);
+    expect(accounts.calls.at(-1)?.route).toBe('commit');
+  });
+
+  test('the re-simulated facts gate the award: no verdict, a CPU seat, round 1 or a seat that never fired award nothing', async () => {
+    for (const [name, verdict, expected] of [
+      ['eligible', outcomeOf(), 'commit'],
+      // M5a: `verdictReached` comes from the winning team.
+      ['no verdict', outcomeOf({ winnerTeam: null }), 'rollback'],
+      // M14: `hasCpuSeat` comes from the CPU seats.
+      ['a CPU seat', outcomeOf({ cpuSeats: 1 }), 'rollback'],
+      ['round 1', outcomeOf({ round: 1 }), 'rollback'],
+      ['a seat never fired', outcomeOf({ fired: false }), 'rollback']
+    ] as const) {
+      store = createStorage();
+      accounts = createAccounts();
+      const validator = createValidator(
+        store,
+        accounts,
+        assets,
+        { COLLECT_MS: '1' },
+        fake(new Map([[SIGNED.length, verdict]]))
+      );
+      await start(validator);
+      setSystemTime(new Date(T0 + 1));
+      await drain(store, validator);
+      setSystemTime(new Date(T0));
+      expect({ name, route: accounts.calls.at(-1)?.route }).toEqual({
+        name,
+        route: expected
+      });
+    }
+  });
+});
 
 describe('worker', () => {
   /** A namespace that records which object each request reached. */
