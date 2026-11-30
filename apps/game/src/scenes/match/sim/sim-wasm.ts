@@ -15,6 +15,26 @@ import {
 /** One confirmed tick's state hash, as 16 lower-case hex digits. */
 export type ConfirmedHash = { readonly hash: string; readonly tick: number };
 
+/**
+ * A CPU seat's loadout as the simulation rolled it at the start (`packages/sim/src/cpu/loadout.rs`, ADR 0061): the shell
+ * shows it in the warm-up stage and never rolls one itself (spec: cpu-players.md, "Loadout").
+ */
+export type CpuLoadout = {
+  readonly attributes: {
+    readonly dx: number;
+    readonly ht: number;
+    readonly iq: number;
+    readonly st: number;
+  };
+  readonly botDef: string;
+  readonly clientId: number;
+  readonly difficulty: CpuLoadoutDifficulty;
+  readonly items: readonly string[];
+};
+
+/** A CPU seat's difficulty, as the setup document and the simulation name it (ADR 0061). */
+export type CpuLoadoutDifficulty = 'advanced' | 'novice' | 'pro';
+
 /** The outcome of the latest sandbox command processed by a simulation tick. */
 export type DebugOutcome = {
   readonly applied: boolean;
@@ -44,6 +64,36 @@ export type NetStats = {
  * the tick after that (spec: match.md, "Reconnecting").
  */
 export type SeatDeparture = { readonly seat: number; readonly tick: number };
+
+/** Whether `value` is a number. */
+const isNumber = (value: unknown): value is number => typeof value === 'number';
+
+/** The fields of a JSON object, or undefined for anything else. */
+const fieldsOf = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? { ...value }
+    : undefined;
+
+/** Whether `value` is one rolled CPU loadout of the simulation's JSON. */
+const isCpuLoadout = (value: unknown): value is CpuLoadout => {
+  const entry = fieldsOf(value);
+  const attributes = fieldsOf(entry?.attributes);
+  const items: unknown = entry?.items;
+  const difficulty: unknown = entry?.difficulty;
+
+  return (
+    entry !== undefined &&
+    attributes !== undefined &&
+    isNumber(entry.clientId) &&
+    typeof entry.botDef === 'string' &&
+    (difficulty === 'novice' ||
+      difficulty === 'advanced' ||
+      difficulty === 'pro') &&
+    Array.isArray(items) &&
+    items.every((item: unknown) => typeof item === 'string') &&
+    ['st', 'dx', 'iq', 'ht'].every((key) => isNumber(attributes[key]))
+  );
+};
 
 /** Floats per sample of the trajectory aid's path (`SAMPLE_FLOATS` in `packages/sim/src/trajectory.rs`). */
 export const PATH_SAMPLE_FLOATS = 8;
@@ -640,6 +690,28 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       ).slice();
     };
 
+    /**
+     * The CPU seats' loadouts the simulation rolled at the start (`botzin_sim_cpu_loadouts_*`, ADR 0061), in client
+     * order; empty without CPU seats. Called once for the warm-up stage.
+     */
+    const cpuLoadouts = (): readonly CpuLoadout[] => {
+      const length = must('botzin_sim_cpu_loadouts_len', handle);
+
+      if (length === 0) {
+        return [];
+      }
+      const text = new TextDecoder().decode(
+        new Uint8Array(
+          memory.buffer,
+          must('botzin_sim_cpu_loadouts_ptr', handle),
+          length
+        )
+      );
+      const parsed: unknown = JSON.parse(text);
+
+      return Array.isArray(parsed) ? parsed.filter(isCpuLoadout) : [];
+    };
+
     /** Releases the match. The session must not be used afterwards. */
     const free = () => {
       invoke('botzin_sim_free', handle);
@@ -651,6 +723,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       castRayNormal,
       castTerrainRay,
       castTerrainRayNormal,
+      cpuLoadouts,
       frame,
       frameAt,
       frameBytes,

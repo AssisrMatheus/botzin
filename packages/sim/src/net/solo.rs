@@ -53,9 +53,8 @@ impl SoloHistory {
     /// A history of a run that starts at `initial`.
     #[must_use]
     pub fn new(initial: &MatchState) -> Self {
-        let mut order: Vec<u8> = initial.clients.iter().map(|client| client.id).collect();
-
-        order.sort_unstable();
+        // People only: a CPU seat's inputs are the simulation's own on every replay (ADR 0061).
+        let order = crate::cpu::human_ids(initial);
         let share = RUNS / order.len().max(1);
 
         Self {

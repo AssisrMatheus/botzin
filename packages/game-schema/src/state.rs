@@ -98,6 +98,11 @@ pub struct MatchState {
     /// Sandbox client selected on subsequent turns. Ordinary matches omit this field from their state hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loop_turn_client: Option<u8>,
+    /// What each CPU seat remembers between ticks (ADR 0061), one entry per CPU client in client-id order. Empty, and
+    /// then neither serialised nor hashed, in a match without one.
+    // spec: docs/specs/game/cpu-players.md#determinism
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cpus: Vec<CpuState>,
 }
 
 /// A scenario's wind (T-164): not a rule of the original. From turn `from_turn` on (`0`: from the match start) the wind
@@ -292,6 +297,233 @@ pub struct WindState {
     pub direction: Vec3,
     /// Speed, 0 or `wind.minSpeed..=wind.maxSpeed`; the wind velocity is `direction × speed`.
     pub speed: u8,
+}
+
+/// How well a CPU seat plays (ADR 0061). The room and the setup document name it `novice`, `advanced` or `pro`.
+// spec: docs/specs/game/cpu-players.md#seat
+#[derive(
+    Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum CpuDifficulty {
+    /// Generation 1 equipment, no wind, a rough guess corrected shot by shot.
+    Novice,
+    /// Generation 1 equipment, an estimated wind, a coarse simulated search.
+    Advanced,
+    /// Generation 1 or 2 equipment, the exact wind, a fine simulated search.
+    Pro,
+}
+
+/// The memory of one CPU seat (ADR 0061): everything it keeps between ticks, so a snapshot and a rollback carry it.
+/// The decision tree writes [`CpuState::plan`] and [`CpuState::shot`]; the executor turns the plan into one input
+/// per tick and reports progress here.
+// spec: docs/specs/game/cpu-players.md#decision-and-execution
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuState {
+    /// The client the seat plays.
+    pub client_id: u8,
+    /// Its difficulty.
+    pub difficulty: CpuDifficulty,
+    /// Draws taken from the seat's decision stream (`cpu_decision`, keyed by the match seed and the seat).
+    pub draws: u32,
+    /// The tick at which the current plan is decided again even if it has not finished.
+    pub next_decision_tick: u32,
+    /// The `$Game::TurnNum` the plan, the shot and the search belong to; a new turn clears them.
+    pub turn_num: u32,
+    /// What the seat is doing.
+    pub plan: CpuPlan,
+    /// The shot the seat settled on this turn, once the search found one.
+    pub shot: Option<CpuShot>,
+    /// The shot search in progress, spread over the think ticks.
+    pub search: CpuSearch,
+    /// The seat released a shot this turn.
+    pub fired: bool,
+    /// The shot in flight the seat watches to learn its miss.
+    pub watch: Option<CpuWatch>,
+    /// Where the previous shot landed relative to its target (impact minus target), when it is known.
+    pub last_miss: Option<Vec3>,
+    /// What the seat means to do over several turns, when anything (owner, 2026-11-30).
+    // spec: docs/specs/game/cpu-players.md#intentions-across-turns
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intention: Option<CpuIntention>,
+}
+
+/// A CPU seat's goal that one turn cannot finish (owner, 2026-11-30): reach a care package or a firing spot, close on an
+/// enemy, push one toward an edge. It persists across turns and is re-checked against the present before it continues.
+// spec: docs/specs/game/cpu-players.md#intentions-across-turns
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuIntention {
+    /// What kind of goal it is.
+    pub kind: CpuIntentionKind,
+    /// What it is about.
+    pub subject: CpuSubject,
+    /// The bot that carries it out.
+    pub carrier: u32,
+    /// The tick it was formed.
+    pub formed_tick: u32,
+    /// The `$Game::TurnNum` it was formed in.
+    pub formed_turn: u32,
+    /// The world as it was when the intention was formed or last refreshed.
+    pub record: CpuIntentionRecord,
+}
+
+/// The kinds of [`CpuIntention`].
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CpuIntentionKind {
+    /// Walk the carrier to a field item (a care package).
+    ReachItem,
+    /// Walk the carrier to a point (a firing spot).
+    ReachPoint,
+    /// Bring the carrier closer to an enemy bot (walking or teleporting).
+    CloseOnEnemy,
+    /// Push an enemy bot toward a fall or a kill volume, shot after shot.
+    PushEnemy,
+}
+
+/// What a [`CpuIntention`] is about.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(
+    deny_unknown_fields,
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
+pub enum CpuSubject {
+    /// A bot, by entity id.
+    Bot {
+        /// The bot's entity id.
+        id: u32,
+    },
+    /// A field item, by entity id.
+    Item {
+        /// The item's entity id.
+        id: u32,
+    },
+    /// A point in the world.
+    Point {
+        /// The point.
+        position: Vec3,
+    },
+}
+
+/// What the world looked like when a [`CpuIntention`] was formed or last refreshed.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuIntentionRecord {
+    /// The subject's position.
+    pub subject_position: Vec3,
+    /// The subject's hit points (a bot's; 0 for an item or a point).
+    pub subject_health: f32,
+    /// The carrier's position.
+    pub carrier_position: Vec3,
+}
+
+/// A CPU seat's plan: the decision tree's output, executed one tick at a time (ADR 0061, Decision 4).
+// spec: docs/specs/game/cpu-players.md#decision-and-execution
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(
+    deny_unknown_fields,
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
+pub enum CpuPlan {
+    /// Nothing planned: the next tick decides.
+    Idle,
+    /// Think until `until_tick`, running the shot search on each tick.
+    Think {
+        /// The first tick at which thinking may end.
+        until_tick: u32,
+    },
+    /// Walk towards a point on the ground, giving up at `deadline_tick`.
+    Walk {
+        /// The destination, world `x, y`.
+        to: [f32; 2],
+        /// The last tick of the walk.
+        deadline_tick: u32,
+    },
+    /// Switch to the next bot (`tabPlayers`).
+    SwitchBot,
+    /// Equip a tray slot.
+    Equip {
+        /// The tray slot.
+        slot: u8,
+    },
+    /// Turn the bot to a heading and an elevation, at the difficulty's turn rate.
+    Aim {
+        /// Target heading, radians, as `BotState::yaw` stores it.
+        yaw: f32,
+        /// Target elevation, radians, as `BotState::pitch` stores it.
+        pitch: f32,
+    },
+    /// Hold the trigger until the charge reaches `power`, then release it.
+    Charge {
+        /// Target charge, `0..=1`.
+        power: f32,
+    },
+    /// Play a gesture.
+    Gesture {
+        /// Gesture number, 1 to 10.
+        number: u8,
+    },
+    /// Do nothing until `until_tick`.
+    Wait {
+        /// The tick the wait ends.
+        until_tick: u32,
+    },
+}
+
+/// A shot a CPU seat can take: the weapon slot, the aim, the charge and what the trace predicted.
+// spec: docs/specs/game/cpu-players.md#decision-and-execution
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuShot {
+    /// The bot aimed at.
+    pub target_bot: u32,
+    /// The tray slot of the weapon.
+    pub slot: u8,
+    /// Heading, radians.
+    pub yaw: f32,
+    /// Elevation, radians.
+    pub pitch: f32,
+    /// Charge, `0..=1`.
+    pub power: f32,
+    /// The search's score of the shot (higher is better).
+    pub score: f32,
+    /// The predicted impact point.
+    pub impact: Vec3,
+}
+
+/// The shot search of the current turn: which candidate comes next and the best one so far.
+// spec: docs/specs/game/cpu-players.md#decision-and-execution
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuSearch {
+    /// The bot searched for, or 0 before a search starts.
+    pub target_bot: u32,
+    /// The tray slot of the searched weapon.
+    pub slot: u8,
+    /// The next candidate index.
+    pub next: u16,
+    /// The number of candidates; the search is done when `next` reaches it.
+    pub total: u16,
+    /// The best candidate traced so far.
+    pub best: Option<CpuShot>,
+}
+
+/// A projectile a CPU seat watches until it lands, to learn its miss.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuWatch {
+    /// The projectile's entity id, once it is known.
+    pub projectile: Option<u32>,
+    /// The target's position when the shot was released.
+    pub target: Vec3,
+    /// The projectile's last position seen.
+    pub last: Vec3,
 }
 
 /// One client (a player's connection).
@@ -781,7 +1013,8 @@ state_clone!(MatchState {
         bots,
         projectiles,
         items,
-        walls
+        walls,
+        cpus
     ],
 });
 

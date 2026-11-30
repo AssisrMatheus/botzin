@@ -71,6 +71,24 @@ fn item() -> FieldItemState {
     }
 }
 
+/// A CPU seat's memory (ADR 0061).
+fn cpu_seat() -> crate::state::CpuState {
+    crate::state::CpuState {
+        client_id: 1,
+        difficulty: crate::state::CpuDifficulty::Pro,
+        draws: 3,
+        next_decision_tick: 40,
+        turn_num: 2,
+        plan: crate::state::CpuPlan::Wait { until_tick: 50 },
+        shot: None,
+        search: crate::state::CpuSearch::default(),
+        fired: false,
+        watch: None,
+        last_miss: Some([1.0, 0.0, 0.0]),
+        intention: None,
+    }
+}
+
 /// A recorded hit.
 fn hit() -> LastDamage {
     LastDamage {
@@ -110,6 +128,7 @@ fn match_state_clone_copies_every_field() {
         next_entity_id => |s| s.next_entity_id += 1,
         loop_turn_client => |s| toggle(&mut s.loop_turn_client, 1),
         scenario_wind => |s| toggle(&mut s.scenario_wind, WindHold { direction: [1.0, 0.0, 0.0], speed: 3, from_turn: 2 }),
+        cpus => |s| s.cpus.push(cpu_seat()),
     });
 
     assert_each_field_copied(&state, edits);

@@ -522,11 +522,15 @@ impl NetSession {
         tick_ms: u32,
         least: usize,
     ) -> Result<Self, NetError> {
-        let mut order: Vec<_> = initial.clients.iter().map(|client| client.id).collect();
-        order.sort_unstable();
-        if !(least..=MAX_ROOM_CLIENTS).contains(&order.len())
-            || !order.contains(&local)
-            || order.windows(2).any(|pair| pair.first() == pair.last())
+        let mut every: Vec<_> = initial.clients.iter().map(|client| client.id).collect();
+        every.sort_unstable();
+        // A CPU seat is not a stream of the session: the simulation computes its inputs on every peer, so the session
+        // never waits for, sends or predicts them (ADR 0061). Only people are in `order`.
+        // spec: docs/specs/game/cpu-players.md#seat
+        let order = crate::cpu::human_ids(initial);
+        if !(least..=MAX_ROOM_CLIENTS).contains(&every.len())
+            || !(order.contains(&local) || (local == OBSERVER && order.is_empty()))
+            || every.windows(2).any(|pair| pair.first() == pair.last())
         {
             return Err(NetError::Setup(
                 "a room needs two to ten distinct clients including the local player",
@@ -534,7 +538,7 @@ impl NetSession {
         }
         let window = usize::try_from(WINDOW).unwrap_or(8);
         let ahead = usize::try_from(MAX_AHEAD).unwrap_or(256);
-        let clients = order.len();
+        let clients = order.len().max(1);
         let runs = HISTORY_RUNS / clients;
 
         Ok(Self {
@@ -633,30 +637,28 @@ impl NetSession {
         tick_ms: u32,
         sandbox: bool,
     ) -> Result<Self, NetError> {
-        let first = initial
-            .clients
-            .iter()
-            .map(|client| client.id)
-            .min()
-            .ok_or(NetError::Setup("a room needs at least one client"))?;
-        let mut session = Self::seated(initial, first, tick_ms, 1)?;
+        // The lowest person's seat, or none in a match of CPU seats only (every input is then the simulation's own).
+        let first = crate::cpu::human_ids(initial).first().copied();
+        let mut session = Self::seated(initial, first.unwrap_or(OBSERVER), tick_ms, 1)?;
         let ahead = usize::try_from(MAX_AHEAD).unwrap_or(256);
 
         // The seat the session was built around becomes one more remote peer, first in client order.
-        session.peers.insert(
-            0,
-            PeerStream {
-                id: first,
-                inputs: TickInputMap::with_capacity(ahead + 2),
-                contiguous: initial.tick,
-                ack: initial.tick,
-                presence: Presence::Here,
-                last_sent: None,
-                hashes: PendingHashes::new(),
-                seq: 0,
-                commands: Vec::new(),
-            },
-        );
+        if let Some(first) = first {
+            session.peers.insert(
+                0,
+                PeerStream {
+                    id: first,
+                    inputs: TickInputMap::with_capacity(ahead + 2),
+                    contiguous: initial.tick,
+                    ack: initial.tick,
+                    presence: Presence::Here,
+                    last_sent: None,
+                    hashes: PendingHashes::new(),
+                    seq: 0,
+                    commands: Vec::new(),
+                },
+            );
+        }
         session.local = OBSERVER;
         if sandbox {
             session.salt = SANDBOX_SALT;

@@ -108,10 +108,16 @@ struct ClientDocument {
     team: u8,
     /// The client that started the match.
     is_admin: bool,
-    /// Bot definition key.
+    /// Bot definition key. A CPU seat may leave it out: its loadout is rolled.
+    #[serde(default)]
     bot_def: String,
-    /// Item keys.
+    /// Item keys. A CPU seat may leave them out: its loadout is rolled.
+    #[serde(default)]
     items: Vec<String>,
+    /// A CPU seat's difficulty (`"novice"`, `"advanced"` or `"pro"`, ADR 0061). Absent: a person.
+    // spec: docs/specs/game/cpu-players.md#seat
+    #[serde(default)]
+    cpu: Option<botzin_game_schema::state::CpuDifficulty>,
     /// The player's own attributes (`{"st","dx","iq","ht"}`). Absent: the default allocation.
     #[serde(default)]
     attributes: botzin_game_schema::common::Attributes,
@@ -219,6 +225,9 @@ struct Run {
     input_scratch: TickInputs,
     /// What the run played, as the data a rollback match exchanges, for an observer ([`crate::net::solo`]).
     history: SoloHistory,
+    /// The CPU seats' rolled loadouts as JSON ([`crate::cpu::loadout::Loadout`] list), written once at the start for
+    /// the shell's warm-up stage ([`botzin_sim_cpu_loadouts_ptr`]).
+    cpu_loadouts: Vec<u8>,
 }
 
 /// Floats in the ray block: the segment `x0, y0, z0, x1, y1, z1`, then `t, nx, ny, nz` ([`botzin_sim_cast_ray_into`]).
@@ -306,13 +315,20 @@ fn build_terrain(
 }
 
 /// The setup document's clients as the sim takes them, and the room names they carry (in connection order; a client
-/// without one is left out, so a partly named setup is refused by [`start_match_named`]).
+/// without one is left out, so a partly named setup is refused by [`start_match_named`]). When the people are named, a
+/// CPU seat without a name is named after its difficulty ([`cpu_name`]).
 fn client_setups(documents: Vec<ClientDocument>) -> (Vec<ClientSetup>, Vec<String>) {
+    let any_named = documents.iter().any(|client| client.name.is_some());
     let mut names = Vec::new();
     let clients = documents
         .into_iter()
         .map(|client| {
-            names.extend(client.name);
+            let name = match (client.name, client.cpu) {
+                (None, Some(difficulty)) if any_named => Some(cpu_name(difficulty).to_owned()),
+                (name, _) => name,
+            };
+
+            names.extend(name);
             ClientSetup {
                 id: client.id,
                 team: client.team,
@@ -320,11 +336,22 @@ fn client_setups(documents: Vec<ClientDocument>) -> (Vec<ClientSetup>, Vec<Strin
                 base_attributes: client.attributes,
                 bot_def: client.bot_def,
                 items: client.items,
+                cpu: client.cpu,
             }
         })
         .collect();
 
     (clients, names)
+}
+
+/// The name of an unnamed CPU seat in a named room: its difficulty (spec, "Rooms": a CPU row is named after it).
+// spec: docs/specs/game/cpu-players.md#rooms
+const fn cpu_name(difficulty: botzin_game_schema::state::CpuDifficulty) -> &'static str {
+    match difficulty {
+        botzin_game_schema::state::CpuDifficulty::Novice => "CPU Novice",
+        botzin_game_schema::state::CpuDifficulty::Advanced => "CPU Advanced",
+        botzin_game_schema::state::CpuDifficulty::Pro => "CPU Pro",
+    }
 }
 
 /// Builds the match from the documents; the failure is the code to report. `shapes` is the optional blob of
@@ -420,6 +447,8 @@ fn build(content: &[u8], terrain: &[u8], setup: &[u8], shapes: &[u8]) -> Result<
             inputs: Vec::with_capacity(crate::input_block::MAX_CLIENTS),
         },
         history: SoloHistory::new(&initial_state),
+        cpu_loadouts: serde_json::to_vec(&crate::cpu::loadout::of_state(&initial_state))
+            .unwrap_or_default(),
     };
 
     for event in events {
@@ -1759,6 +1788,14 @@ impl Session {
     #[must_use]
     pub fn replicas(&self) -> &[f32] {
         self.run.as_ref().map_or(&[], |run| run.replicas.as_slice())
+    }
+
+    /// The CPU seats' rolled loadouts as JSON (`[]` without CPU seats, empty for a failed session).
+    #[must_use]
+    pub fn cpu_loadouts(&self) -> &[u8] {
+        self.run
+            .as_ref()
+            .map_or(&[], |run| run.cpu_loadouts.as_slice())
     }
 
     /// Milliseconds per tick of the content, 0 for a failed session.
@@ -3226,4 +3263,38 @@ pub unsafe extern "C" fn botzin_lightning_emit(
     );
 
     u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+/// The byte length of the CPU seats' rolled loadouts ([`botzin_sim_cpu_loadouts_ptr`]), 0 for a null or failed handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+// spec: docs/specs/game/cpu-players.md#loadout
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cpu_loadouts_len(handle: *mut c_void) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(0, |found| {
+        u32::try_from(found.cpu_loadouts().len()).unwrap_or(0)
+    })
+}
+
+/// The address of the CPU seats' rolled loadouts: UTF-8 JSON, one `{clientId, difficulty, botDef, items, attributes}`
+/// per CPU seat in client order, written once at the start so the shell shows them in the warm-up stage (it never rolls
+/// one itself). Null for a null handle; valid until the session is freed.
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`] or [`botzin_net_create`].
+// spec: docs/specs/game/cpu-players.md#loadout
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cpu_loadouts_ptr(handle: *mut c_void) -> *const u8 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(core::ptr::null(), |found| found.cpu_loadouts().as_ptr())
 }

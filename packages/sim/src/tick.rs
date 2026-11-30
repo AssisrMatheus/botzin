@@ -436,7 +436,12 @@ pub struct TickBuffers {
     explosion: ExplosionScratch,
     /// Movement collision workspace.
     collision: CollisionScratch,
+    /// The tick's inputs with the CPU seats' own ([`crate::cpu::merge_inputs`]).
+    cpu_inputs: TickInputs,
 }
+
+/// Room for one input per client of the largest room, so merging the CPU seats' inputs allocates nothing.
+const MERGED_INPUTS: usize = 16;
 
 impl TickBuffers {
     /// Returns the text of an event a caller moved out of [`TickBuffers::events`] to the pool, as the next tick does for
@@ -464,6 +469,10 @@ impl TickBuffers {
             blocked: Vec::with_capacity(spawn_count),
             explosion: ExplosionScratch::new(capacity),
             collision: CollisionScratch::new(capacity),
+            cpu_inputs: TickInputs {
+                tick: 0,
+                inputs: Vec::with_capacity(MERGED_INPUTS),
+            },
         }
     }
 }
@@ -574,6 +583,7 @@ pub fn tick_with(
         blocked,
         explosion,
         collision,
+        cpu_inputs,
     } = buffers;
     let next = state.tick.checked_add(1).ok_or(SimError::TimeOverflow)?;
 
@@ -583,6 +593,14 @@ pub fn tick_with(
             got: inputs.tick,
         });
     }
+    // The CPU seats play from the state the tick starts with; outside inputs for them are dropped (ADR 0061).
+    // spec: docs/specs/game/cpu-players.md#seat
+    let inputs: &TickInputs = if state.cpus.is_empty() {
+        inputs
+    } else {
+        crate::cpu::merge_inputs(content, state, world, inputs, next, cpu_inputs);
+        cpu_inputs
+    };
     let now = next
         .checked_mul(content.ruleset.tick_ms)
         .ok_or(SimError::TimeOverflow)?;

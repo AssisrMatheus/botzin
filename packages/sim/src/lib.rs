@@ -19,6 +19,7 @@ pub mod aim;
 pub mod ballistics;
 mod collide;
 mod combat_feedback;
+pub mod cpu;
 pub mod damage;
 pub mod damage_model;
 pub mod debug_commands;

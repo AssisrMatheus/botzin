@@ -5,7 +5,9 @@ use botzin_game_schema::common::Vec3;
 use botzin_game_schema::content::{ContentPack, ImageDef};
 use botzin_game_schema::state::{ActionPlayback, BotState, MatchState, MuzzleSample};
 
-use crate::flight::{ProjectileWorld, aim_vector, mounted_segment, place_muzzle};
+use crate::flight::{
+    ProjectileWorld, aim_vector, mounted_segment, mounted_segment_at, place_muzzle,
+};
 use crate::fmath::{add, add_scaled, dot, scale, sub};
 use crate::world::WorldQuery;
 
@@ -90,6 +92,40 @@ pub(crate) fn sample(
         vector = corrected(hit, eye, sight, point).unwrap_or(vector);
     }
     MuzzleSample { point, vector }
+}
+
+/// [`sample`] for the shooter turned to `yaw` and aimed at `pitch` (a hypothetical shot, ADR 0061): the same
+/// retraction cast, with the plain muzzle vector (no first-person correction).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the sample's inputs plus the hypothetical aim"
+)]
+pub(crate) fn sample_aimed(
+    content: &ContentPack,
+    state: &MatchState,
+    world: &dyn WorldQuery,
+    shooter: &BotState,
+    image: &ImageDef,
+    playback: &ActionPlayback,
+    yaw: f32,
+    pitch: f32,
+) -> MuzzleSample {
+    let cast = ProjectileWorld {
+        world,
+        state,
+        content,
+        owner: Some(shooter.id),
+        hit: std::cell::Cell::new(None),
+        wall_hit: std::cell::Cell::new(false),
+    };
+    let rig = content.player_rig(&shooter.def_id);
+    let [mount, muzzle] = mounted_segment_at(rig, shooter, yaw, pitch, image, playback);
+    let point = aim_hit(&cast, mount, muzzle).unwrap_or(muzzle);
+
+    MuzzleSample {
+        point,
+        vector: aim_vector(yaw, pitch),
+    }
 }
 
 #[cfg(test)]

@@ -6,8 +6,8 @@ use std::cmp::Ordering;
 use botzin_game_schema::common::Attributes;
 use botzin_game_schema::content::ContentPack;
 use botzin_game_schema::state::{
-    ClientState, MatchLimits, MatchSettings, MatchState, RngState, RunStage, Schedules, TurnPhase,
-    TurnState, WindState,
+    ClientState, CpuDifficulty, MatchLimits, MatchSettings, MatchState, RngState, RunStage,
+    Schedules, TurnPhase, TurnState, WindState,
 };
 use botzin_log::Value;
 
@@ -67,6 +67,10 @@ pub struct ClientSetup {
     /// Enabled items, keys in `ContentPack.weapons` or `ContentPack.drones` (the original's client item table holds
     /// both, `script:base/server/gamelobby.cs:264`).
     pub items: Vec<String>,
+    /// A CPU seat's difficulty (ADR 0061): the simulation plays it and rolls its bot, items and attributes at the
+    /// start, replacing the three fields above. `None` is a person.
+    // spec: docs/specs/game/cpu-players.md#seat
+    pub cpu: Option<CpuDifficulty>,
 }
 
 /// What the lobby decided.
@@ -458,6 +462,7 @@ fn initial_state(
         next_entity_id: 1,
         scenario_wind: None,
         loop_turn_client: None,
+        cpus: Vec::new(),
     })
 }
 
@@ -545,6 +550,21 @@ pub fn start_match_named(
         None => config,
     };
 
+    // The CPU seats' loadouts, rolled before the lobby rules check them (ADR 0061, Decision 7).
+    let rolled;
+    let clients = if clients.iter().any(|client| client.cpu.is_some()) {
+        rolled = crate::cpu::loadout::apply(
+            content,
+            config.seed,
+            crate::aim::server_generation(config.settings.mission_type),
+            clients,
+        )?
+        .0;
+        &rolled[..]
+    } else {
+        clients
+    };
+
     validate(content, config, clients)?;
     if let Some(scenario) = scenario {
         let ids: Vec<u8> = clients.iter().map(|client| client.id).collect();
@@ -565,6 +585,8 @@ pub fn start_match_named(
 
     let playing_order = build_playing_order(&mut rng_state, clients);
     let mut state = initial_state(content, config, clients, rng_state, playing_order, names)?;
+
+    state.cpus = crate::cpu::seats(clients);
     let mut ctx = Ctx::new(content, world, 0);
 
     // `initSpawning`: roll the team mix, then spawn each playing client's bots

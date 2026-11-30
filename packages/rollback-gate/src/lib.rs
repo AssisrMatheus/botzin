@@ -136,6 +136,7 @@ impl Fixture {
                 },
                 bot_def: "Bot01Shape".to_owned(),
                 items: vec!["SingleCannon".to_owned()],
+                cpu: None,
             })
             .collect::<Vec<_>>();
         let (initial, _) = start_match(&content, &world, &config, &clients)?;

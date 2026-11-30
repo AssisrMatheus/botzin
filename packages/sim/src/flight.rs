@@ -151,11 +151,24 @@ pub(crate) fn mounted_segment(
     image: &botzin_game_schema::content::ImageDef,
     playback: &ActionPlayback,
 ) -> [Vec3; 2] {
+    mounted_segment_at(rig, shooter, shooter.yaw, shooter.pitch, image, playback)
+}
+
+/// [`mounted_segment`] for the shooter turned to `yaw` and aimed at `pitch` instead of its own heading and elevation
+/// (a hypothetical shot, ADR 0061).
+pub(crate) fn mounted_segment_at(
+    rig: Option<&botzin_game_schema::player_rig::PlayerRig>,
+    shooter: &botzin_game_schema::state::BotState,
+    yaw: f32,
+    pitch: f32,
+    image: &botzin_game_schema::content::ImageDef,
+    playback: &ActionPlayback,
+) -> [Vec3; 2] {
     let offsets = muzzle_rig::mount_and_muzzle_offsets(
         rig,
         &shooter.def_id,
         shooter.action.pose,
-        -shooter.pitch,
+        -pitch,
         f64::from(playback.position),
         image.mount_point,
         if shooter.image.at_reload_socket {
@@ -164,7 +177,7 @@ pub(crate) fn mounted_segment(
             image.muzzle_point
         },
     );
-    offsets.map(|offset| place_muzzle(shooter.position, shooter.yaw, offset))
+    offsets.map(|offset| place_muzzle(shooter.position, yaw, offset))
 }
 
 /// [`muzzle_point`] for a bot whose player pressed the weapon key: `serverCmdEquipItem` (`script:base/server/game.cs:1190`)

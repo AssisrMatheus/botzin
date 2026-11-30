@@ -7,7 +7,7 @@
 ## Context
 
 The original has no computer opponent (`docs/research/game-rules.md`, "no computer opponent"). The owner wants seats a
-room host can add, one per team, that play by themselves at three difficulties, visibly, "as if there was another real
+room host can add, as many per team as it has free slots, that play by themselves at three difficulties, visibly, "as if there was another real
 player, just controlled by the simulation", and asked for a behaviour-tree architecture after the one in the sibling
 project odinlite (`../odinlite-game/docs/specs/game/simulation/actors-and-behavior-trees.md`), deterministic.
 
@@ -57,7 +57,7 @@ difficulty as an error scale on firing; Isaksen et al. (CIG 2017) on modelling d
 7. **Loadouts are rolled by the simulation at match start** from the match seed on their own RNG streams, so every
    peer derives the same bot, items and attributes between "start" and the first tick. Novice and Advanced get
    generation 1 equipment only; Pro may get generation 2.
-8. **Rooms carry CPU seats beside players** (`cpus` in the directory snapshot, at most one per team, host-only), not
+8. **Rooms carry CPU seats beside players** (`cpus` in the directory snapshot, any number per team while a slot is free, host-only), not
    as fake players: a CPU has no public key, is always ready, counts for capacity and team balance, and gets no launch
    key envelope.
 

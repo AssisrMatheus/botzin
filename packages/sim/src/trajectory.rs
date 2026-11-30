@@ -34,11 +34,15 @@
 //! Not modelled: the water drag and buoyancy a step box overlapping a water or zone object adds (`0x4e7aaa..0x4e7adf`, a
 //! container callback at `bin:0x4e7140` that Ghidra has no function for; `world_1`'s shots end at the water surface).
 
-use botzin_game_schema::content::ContentPack;
-use botzin_game_schema::state::{Life, MatchState};
+use botzin_game_schema::common::Vec3;
+use botzin_game_schema::content::{ContentPack, WeaponDef};
+use botzin_game_schema::state::{Life, MatchState, MuzzleSample};
 
 use crate::access::{bot, client, turn_client_id};
 use crate::ballistics::{MissionBounds, ProjectileState, TickEnvironment, ballistic_tick};
+use crate::damage_model::{
+    WorldBox, dist_scale, explosion_coverage, impulse_vector, script_number,
+};
 use crate::flight::{
     DRAG, GRAVITY_REDUCTION, GRAVITY_SCALE, ProjectileWorld, START_BACK, mission_bounds,
     wind_vector,
@@ -104,16 +108,18 @@ fn launch(content: &ContentPack, state: &MatchState, world: &dyn WorldQuery) -> 
         .and_then(|owner| owner.player)
         .and_then(|id| bot(state, id))?;
     let weapon = content.weapons.get(shooter.mounted_weapon.as_deref()?)?;
-    let def = &weapon.projectile;
     // The charge only: the original draws the aid while the trigger is held and nothing from the release on (T-172, original
     // frames `work/t-172/cap1/play.mkv` 11.65-12.05 s and the stop after the release, `work/t-172/cap/stops.json` A1: the
     // fallback `ShapeBase +0x744` of `0x4e790c..0x4e7934` reads 0.0 after a shot, so it never carries the last shot's power).
     let power = shooter.image.power;
 
-    if shooter.life != Life::Alive || !def.is_ballistic || power.is_nan() || power < MIN_POWER {
+    if shooter.life != Life::Alive
+        || !weapon.projectile.is_ballistic
+        || power.is_nan()
+        || power < MIN_POWER
+    {
         return None;
     }
-    let tick_ms = content.ruleset.tick_ms.max(1);
     let shot = crate::muzzle_aim::sample(
         content,
         state,
@@ -122,12 +128,31 @@ fn launch(content: &ContentPack, state: &MatchState, world: &dyn WorldQuery) -> 
         &weapon.image,
         &shooter.action_playback,
     );
+
+    Some(launch_from(
+        content, state, shooter.id, weapon, shot, power, None,
+    ))
+}
+
+/// Step 2 and 3 from a muzzle sample: the start state, the environment and the limits of a shot of `weapon` at
+/// charge `power`. `wind` replaces the match's wind when given (a CPU's estimate).
+fn launch_from(
+    content: &ContentPack,
+    state: &MatchState,
+    shooter: u32,
+    weapon: &WeaponDef,
+    shot: MuzzleSample,
+    power: f32,
+    wind: Option<Vec3>,
+) -> Launch {
+    let def = &weapon.projectile;
+    let tick_ms = content.ruleset.tick_ms.max(1);
     let point = shot.point;
     let front = shot.vector;
     let speed = def.muzzle_velocity * power;
 
-    Some(Launch {
-        shooter: shooter.id,
+    Launch {
+        shooter,
         start: ProjectileState {
             position: [
                 point[0] + front[0] * -START_BACK,
@@ -141,7 +166,7 @@ fn launch(content: &ContentPack, state: &MatchState, world: &dyn WorldQuery) -> 
             gravity_scale: GRAVITY_SCALE,
             gravity_reduction: GRAVITY_REDUCTION,
             wind_modifier: def.wind_mod,
-            wind: wind_vector(&state.wind),
+            wind: wind.unwrap_or_else(|| wind_vector(&state.wind)),
             drag: DRAG,
         },
         lifetime: def.lifetime_ms / tick_ms,
@@ -151,7 +176,7 @@ fn launch(content: &ContentPack, state: &MatchState, world: &dyn WorldQuery) -> 
             .maps
             .get(&state.map_id)
             .map(|map| mission_bounds(&map.mission_area)),
-    })
+    }
 }
 
 /// Traces the path of the turn client's controlled bot into `out`, which it clears first: [`SAMPLE_FLOATS`] floats per
@@ -188,32 +213,10 @@ pub fn trace_path_end(
     let Some(shot) = launch(content, state, world) else {
         return 0;
     };
-    let map = content.maps.get(&state.map_id);
-    let mut flying = shot.start;
-    let mut last_sample = flying.position;
+    let mut last_sample = shot.start.position;
     let mut total = 0.0_f32;
     let mut count = 0_usize;
-    let mut step = 0_u32;
-
-    while step < shot.lifetime {
-        // `0x4e7a4a..0x4e7a91`: outside the mission area the step counter jumps to the last 32 steps.
-        if shot
-            .area
-            .is_some_and(|bounds| !bounds.contains(flying.position))
-            && step < shot.lifetime.wrapping_sub(32)
-        {
-            step = shot.lifetime.wrapping_sub(32);
-        }
-        let previous = flying.position;
-        // `bin:0x4e81c8` queries `WaterObjectType | PhysicalZoneObjectType` (`0x800010`) and `bin:0x4e70b0` multiplies
-        // the step's gravity scale by each active overlapping `PhysicalZone::mGravityMod` (`bin:0x4e7aed`, T-239).
-        let mut environment = shot.environment;
-
-        if let Some(map) = map {
-            environment.gravity_scale =
-                crate::hazard::physical_zone_gravity_mod(map, flying.position);
-        }
-        flying = ballistic_tick(flying, environment);
+    let landing = fly(content, state, world, &shot, |flying| {
         let chord = length(difference(flying.position, last_sample));
 
         if chord > sample_threshold(count) {
@@ -242,6 +245,89 @@ pub fn trace_path_end(
                 count += 1;
             }
         }
+    });
+    if let Some(hit) = landing.hit {
+        total += length(difference(hit.point, last_sample));
+        *end = [
+            1.0,
+            hit.point[0],
+            hit.point[1],
+            hit.point[2],
+            hit.normal[0],
+            hit.normal[1],
+            hit.normal[2],
+            0.0,
+        ];
+    }
+    if count == 0 || total <= 0.0 {
+        // No dot to draw, but the end marker is independent of the samples: the original's hit branch records the spot's point
+        // and normal on its own and the spot is drawn after an empty dot loop (`0x4e8456..0x4e84d4`, T-172 original frame:
+        // a short shot shows the marker and no dot).
+        out.clear();
+        return 0;
+    }
+    for fraction in out.iter_mut().skip(FRACTION).step_by(SAMPLE_FLOATS) {
+        *fraction /= total;
+    }
+    count
+}
+
+/// Where a traced flight ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Landing {
+    /// The armed hit that ended it, when one did.
+    pub hit: Option<LandingHit>,
+    /// The last position of the projectile (the hit step's own position when it hit).
+    pub last: Vec3,
+}
+
+/// The armed hit that ends a flight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LandingHit {
+    /// Where the segment cast hit.
+    pub point: Vec3,
+    /// The surface normal there.
+    pub normal: Vec3,
+    /// The bot hit directly, when the nearest hit was a player box.
+    pub bot: Option<u32>,
+}
+
+/// Steps 3 to 5 of the routine, shared by the trajectory aid and the CPU's shot prediction (ADR 0061): up to
+/// `lifetime` projectile ticks from `shot.start`, each with the mission-area jump, the physical zones' gravity, the
+/// projectile's own tick, then `on_step` with the new state, then the segment cast (a bounce before arming, the end
+/// after it).
+// spec: docs/specs/game/cpu-players.md#decision-and-execution
+fn fly(
+    content: &ContentPack,
+    state: &MatchState,
+    world: &dyn WorldQuery,
+    shot: &Launch,
+    mut on_step: impl FnMut(&ProjectileState),
+) -> Landing {
+    let map = content.maps.get(&state.map_id);
+    let mut flying = shot.start;
+    let mut step = 0_u32;
+
+    while step < shot.lifetime {
+        // `0x4e7a4a..0x4e7a91`: outside the mission area the step counter jumps to the last 32 steps.
+        if shot
+            .area
+            .is_some_and(|bounds| !bounds.contains(flying.position))
+            && step < shot.lifetime.wrapping_sub(32)
+        {
+            step = shot.lifetime.wrapping_sub(32);
+        }
+        let previous = flying.position;
+        // `bin:0x4e81c8` queries `WaterObjectType | PhysicalZoneObjectType` (`0x800010`) and `bin:0x4e70b0` multiplies
+        // the step's gravity scale by each active overlapping `PhysicalZone::mGravityMod` (`bin:0x4e7aed`, T-239).
+        let mut environment = shot.environment;
+
+        if let Some(map) = map {
+            environment.gravity_scale =
+                crate::hazard::physical_zone_gravity_mod(map, flying.position);
+        }
+        flying = ballistic_tick(flying, environment);
+        on_step(&flying);
         let cast = ProjectileWorld {
             world,
             state,
@@ -262,30 +348,188 @@ pub fn trace_path_end(
                 );
             }
         } else if let Some(hit) = cast.cast_hit(previous, flying.position) {
-            total += length(difference(hit.point, last_sample));
-            *end = [
-                1.0,
-                hit.point[0],
-                hit.point[1],
-                hit.point[2],
-                hit.normal[0],
-                hit.normal[1],
-                hit.normal[2],
-                0.0,
-            ];
-            break;
+            return Landing {
+                hit: Some(LandingHit {
+                    point: hit.point,
+                    normal: hit.normal,
+                    bot: cast.hit.get(),
+                }),
+                last: flying.position,
+            };
         }
         step += 1;
     }
-    if count == 0 || total <= 0.0 {
-        // No dot to draw, but the end marker is independent of the samples: the original's hit branch records the spot's point
-        // and normal on its own and the spot is drawn after an empty dot loop (`0x4e8456..0x4e84d4`, T-172 original frame:
-        // a short shot shows the marker and no dot).
-        out.clear();
-        return 0;
+    Landing {
+        hit: None,
+        last: flying.position,
     }
-    for fraction in out.iter_mut().skip(FRACTION).step_by(SAMPLE_FLOATS) {
-        *fraction /= total;
+}
+
+/// The most bots a [`ShotPrediction`] reports.
+pub const MAX_PREDICTED_BOTS: usize = 32;
+
+/// A hypothetical shot: who fires what, where and how hard (ADR 0061).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotQuery<'a> {
+    /// The shooter's entity id.
+    pub bot: u32,
+    /// The weapon, a key in `ContentPack.weapons` (it need not be mounted).
+    pub weapon: &'a str,
+    /// Heading, radians, as `BotState::yaw` stores it.
+    pub yaw: f32,
+    /// Elevation, radians, as `BotState::pitch` stores it.
+    pub pitch: f32,
+    /// Charge, `0..=1`.
+    pub power: f32,
+    /// A wind velocity to use instead of the match's (a CPU's estimate).
+    pub wind: Option<Vec3>,
+}
+
+/// What a hypothetical shot does to one bot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BotEffect {
+    /// The bot.
+    pub bot: u32,
+    /// The damage argument it would receive: the direct damage when hit directly plus the radius damage at its
+    /// distance and coverage, before armour, `STMod` and drones.
+    pub damage: f32,
+    /// The radius impulse it would receive.
+    pub impulse: Vec3,
+}
+
+/// The outcome of [`predict_shot`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotPrediction {
+    /// Where the flight ended and what it hit.
+    pub landing: Landing,
+    /// The bots the impact reaches, in state order; the first `count` are valid.
+    pub effects: [BotEffect; MAX_PREDICTED_BOTS],
+    /// Valid entries of `effects`.
+    pub count: usize,
+}
+
+impl Default for ShotPrediction {
+    fn default() -> Self {
+        Self {
+            landing: Landing {
+                hit: None,
+                last: [0.0; 3],
+            },
+            effects: [BotEffect::default(); MAX_PREDICTED_BOTS],
+            count: 0,
+        }
     }
-    count
+}
+
+impl ShotPrediction {
+    /// The reached bots.
+    #[must_use]
+    pub fn effects(&self) -> &[BotEffect] {
+        self.effects.get(..self.count).unwrap_or(&[])
+    }
+}
+
+/// Traces a hypothetical shot with the projectile's own tick, wind and drag (`fly`, the trajectory aid's loop) and
+/// reports the impact point, the damage and the impulse on each bot it reaches (`radiusDamage`'s falloff and
+/// coverage, [`crate::damage_model`]). `None` when the shooter is not alive or the weapon has no ballistic
+/// projectile. Writes into `out` and allocates nothing.
+///
+/// The muzzle is the shooter's at the queried aim in its current action pose, without the first-person correction
+/// (`muzzle_aim::sample_aimed`); a weapon that is not mounted uses its own image's mount and muzzle nodes.
+// spec: docs/specs/game/cpu-players.md#decision-and-execution
+pub fn predict_shot(
+    content: &ContentPack,
+    state: &MatchState,
+    world: &dyn WorldQuery,
+    query: &ShotQuery<'_>,
+    out: &mut ShotPrediction,
+) -> Option<()> {
+    out.count = 0;
+    let shooter = bot(state, query.bot)?;
+    let weapon = content.weapons.get(query.weapon)?;
+    let def = &weapon.projectile;
+
+    if shooter.life != Life::Alive || !def.is_ballistic || !query.power.is_finite() {
+        return None;
+    }
+    let sample = crate::muzzle_aim::sample_aimed(
+        content,
+        state,
+        world,
+        shooter,
+        &weapon.image,
+        &shooter.action_playback,
+        query.yaw,
+        query.pitch,
+    );
+    let shot = launch_from(
+        content,
+        state,
+        shooter.id,
+        weapon,
+        sample,
+        query.power.clamp(0.0, 1.0),
+        query.wind,
+    );
+
+    out.landing = fly(content, state, world, &shot, |_| {});
+    let Some(hit) = out.landing.hit else {
+        return Some(());
+    };
+    // The explosion's dispatched position is the hit point plus `0.1` along the normal (`damage_model::Explosion`).
+    let position = crate::fmath::add_scaled(hit.point, hit.normal, 0.1);
+    let radius = def.damage_radius;
+
+    for target in &state.bots {
+        if target.life == Life::Parked {
+            continue;
+        }
+        let Some(target_def) = content.bots.get(&target.def_id) else {
+            continue;
+        };
+        let size = target_def.armor.bounding_box;
+        let found = WorldBox::player_yawed(target.position, size, target.yaw);
+        let direct = if hit.bot == Some(target.id) {
+            def.direct_damage
+        } else {
+            0.0
+        };
+        let mut radius_damage = 0.0_f32;
+        let mut impulse = [0.0_f32; 3];
+
+        if found.within_search_radius(position, radius) {
+            let coverage = explosion_coverage(position, found.center(), |from, to| {
+                world.cast_coverage(from, to).is_some()
+                    || crate::engineering::wall_ray(state, content, from, to).is_some()
+            });
+            if coverage != 0.0 {
+                let scale = dist_scale(f64::from(found.radius_dist(position)), f64::from(radius));
+                let argument =
+                    script_number(f64::from(def.radius_damage) * f64::from(coverage) * scale);
+
+                radius_damage = crate::collide::store(argument.max(0.0));
+                if def.radius_impulse != 0.0 {
+                    impulse = impulse_vector(
+                        found.center(),
+                        position,
+                        script_number(f64::from(def.radius_impulse) * scale),
+                    );
+                }
+            }
+        }
+        let pushed = impulse.iter().any(|component| *component != 0.0);
+
+        if direct == 0.0 && radius_damage == 0.0 && !pushed {
+            continue;
+        }
+        if let Some(slot) = out.effects.get_mut(out.count) {
+            *slot = BotEffect {
+                bot: target.id,
+                damage: direct + radius_damage,
+                impulse,
+            };
+            out.count += 1;
+        }
+    }
+    Some(())
 }

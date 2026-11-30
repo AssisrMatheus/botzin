@@ -23,6 +23,13 @@
       "description": "The content pack this state runs against.",
       "type": "string"
     },
+    "cpus": {
+      "description": "What each CPU seat remembers between ticks (ADR 0061), one entry per CPU client in client-id order. Empty, and\nthen neither serialised nor hashed, in a match without one.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CpuState"
+      }
+    },
     "items": {
       "description": "Field items on the map; `$Game::NumItems` is the length (T-145).",
       "type": "array",
@@ -763,6 +770,602 @@
         "bots",
         "parkedBots"
       ]
+    },
+    "CpuDifficulty": {
+      "description": "How well a CPU seat plays (ADR 0061). The room and the setup document name it `novice`, `advanced` or `pro`.",
+      "oneOf": [
+        {
+          "description": "Generation 1 equipment, no wind, a rough guess corrected shot by shot.",
+          "type": "string",
+          "const": "novice"
+        },
+        {
+          "description": "Generation 1 equipment, an estimated wind, a coarse simulated search.",
+          "type": "string",
+          "const": "advanced"
+        },
+        {
+          "description": "Generation 1 or 2 equipment, the exact wind, a fine simulated search.",
+          "type": "string",
+          "const": "pro"
+        }
+      ]
+    },
+    "CpuIntention": {
+      "description": "A CPU seat's goal that one turn cannot finish (owner, 2026-11-30): reach a care package or a firing spot, close on an\nenemy, push one toward an edge. It persists across turns and is re-checked against the present before it continues.",
+      "type": "object",
+      "properties": {
+        "carrier": {
+          "description": "The bot that carries it out.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "formedTick": {
+          "description": "The tick it was formed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "formedTurn": {
+          "description": "The `$Game::TurnNum` it was formed in.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "kind": {
+          "description": "What kind of goal it is.",
+          "$ref": "#/$defs/CpuIntentionKind"
+        },
+        "record": {
+          "description": "The world as it was when the intention was formed or last refreshed.",
+          "$ref": "#/$defs/CpuIntentionRecord"
+        },
+        "subject": {
+          "description": "What it is about.",
+          "$ref": "#/$defs/CpuSubject"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "subject",
+        "carrier",
+        "formedTick",
+        "formedTurn",
+        "record"
+      ]
+    },
+    "CpuIntentionKind": {
+      "description": "The kinds of [`CpuIntention`].",
+      "oneOf": [
+        {
+          "description": "Walk the carrier to a field item (a care package).",
+          "type": "string",
+          "const": "reachItem"
+        },
+        {
+          "description": "Walk the carrier to a point (a firing spot).",
+          "type": "string",
+          "const": "reachPoint"
+        },
+        {
+          "description": "Bring the carrier closer to an enemy bot (walking or teleporting).",
+          "type": "string",
+          "const": "closeOnEnemy"
+        },
+        {
+          "description": "Push an enemy bot toward a fall or a kill volume, shot after shot.",
+          "type": "string",
+          "const": "pushEnemy"
+        }
+      ]
+    },
+    "CpuIntentionRecord": {
+      "description": "What the world looked like when a [`CpuIntention`] was formed or last refreshed.",
+      "type": "object",
+      "properties": {
+        "carrierPosition": {
+          "description": "The carrier's position.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "subjectHealth": {
+          "description": "The subject's hit points (a bot's; 0 for an item or a point).",
+          "type": "number",
+          "format": "float"
+        },
+        "subjectPosition": {
+          "description": "The subject's position.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": ["subjectPosition", "subjectHealth", "carrierPosition"]
+    },
+    "CpuPlan": {
+      "description": "A CPU seat's plan: the decision tree's output, executed one tick at a time (ADR 0061, Decision 4).",
+      "oneOf": [
+        {
+          "description": "Nothing planned: the next tick decides.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "idle"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "description": "Think until `until_tick`, running the shot search on each tick.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "think"
+            },
+            "untilTick": {
+              "description": "The first tick at which thinking may end.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "untilTick"]
+        },
+        {
+          "description": "Walk towards a point on the ground, giving up at `deadline_tick`.",
+          "type": "object",
+          "properties": {
+            "deadlineTick": {
+              "description": "The last tick of the walk.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "walk"
+            },
+            "to": {
+              "description": "The destination, world `x, y`.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "to", "deadlineTick"]
+        },
+        {
+          "description": "Switch to the next bot (`tabPlayers`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "switchBot"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind"]
+        },
+        {
+          "description": "Equip a tray slot.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "equip"
+            },
+            "slot": {
+              "description": "The tray slot.",
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "slot"]
+        },
+        {
+          "description": "Turn the bot to a heading and an elevation, at the difficulty's turn rate.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "aim"
+            },
+            "pitch": {
+              "description": "Target elevation, radians, as `BotState::pitch` stores it.",
+              "type": "number",
+              "format": "float"
+            },
+            "yaw": {
+              "description": "Target heading, radians, as `BotState::yaw` stores it.",
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "yaw", "pitch"]
+        },
+        {
+          "description": "Hold the trigger until the charge reaches `power`, then release it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "charge"
+            },
+            "power": {
+              "description": "Target charge, `0..=1`.",
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "power"]
+        },
+        {
+          "description": "Play a gesture.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "gesture"
+            },
+            "number": {
+              "description": "Gesture number, 1 to 10.",
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "number"]
+        },
+        {
+          "description": "Do nothing until `until_tick`.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "wait"
+            },
+            "untilTick": {
+              "description": "The tick the wait ends.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "untilTick"]
+        }
+      ]
+    },
+    "CpuSearch": {
+      "description": "The shot search of the current turn: which candidate comes next and the best one so far.",
+      "type": "object",
+      "properties": {
+        "best": {
+          "description": "The best candidate traced so far.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuShot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next": {
+          "description": "The next candidate index.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "slot": {
+          "description": "The tray slot of the searched weapon.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "targetBot": {
+          "description": "The bot searched for, or 0 before a search starts.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "total": {
+          "description": "The number of candidates; the search is done when `next` reaches it.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["targetBot", "slot", "next", "total"]
+    },
+    "CpuShot": {
+      "description": "A shot a CPU seat can take: the weapon slot, the aim, the charge and what the trace predicted.",
+      "type": "object",
+      "properties": {
+        "impact": {
+          "description": "The predicted impact point.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "pitch": {
+          "description": "Elevation, radians.",
+          "type": "number",
+          "format": "float"
+        },
+        "power": {
+          "description": "Charge, `0..=1`.",
+          "type": "number",
+          "format": "float"
+        },
+        "score": {
+          "description": "The search's score of the shot (higher is better).",
+          "type": "number",
+          "format": "float"
+        },
+        "slot": {
+          "description": "The tray slot of the weapon.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "targetBot": {
+          "description": "The bot aimed at.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "yaw": {
+          "description": "Heading, radians.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "targetBot",
+        "slot",
+        "yaw",
+        "pitch",
+        "power",
+        "score",
+        "impact"
+      ]
+    },
+    "CpuState": {
+      "description": "The memory of one CPU seat (ADR 0061): everything it keeps between ticks, so a snapshot and a rollback carry it.\nThe decision tree writes [`CpuState::plan`] and [`CpuState::shot`]; the executor turns the plan into one input\nper tick and reports progress here.",
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "description": "The client the seat plays.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "difficulty": {
+          "description": "Its difficulty.",
+          "$ref": "#/$defs/CpuDifficulty"
+        },
+        "draws": {
+          "description": "Draws taken from the seat's decision stream (`cpu_decision`, keyed by the match seed and the seat).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "fired": {
+          "description": "The seat released a shot this turn.",
+          "type": "boolean"
+        },
+        "intention": {
+          "description": "What the seat means to do over several turns, when anything (owner, 2026-11-30).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuIntention"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastMiss": {
+          "description": "Where the previous shot landed relative to its target (impact minus target), when it is known.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "nextDecisionTick": {
+          "description": "The tick at which the current plan is decided again even if it has not finished.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "plan": {
+          "description": "What the seat is doing.",
+          "$ref": "#/$defs/CpuPlan"
+        },
+        "search": {
+          "description": "The shot search in progress, spread over the think ticks.",
+          "$ref": "#/$defs/CpuSearch"
+        },
+        "shot": {
+          "description": "The shot the seat settled on this turn, once the search found one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuShot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "turnNum": {
+          "description": "The `$Game::TurnNum` the plan, the shot and the search belong to; a new turn clears them.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "watch": {
+          "description": "The shot in flight the seat watches to learn its miss.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuWatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "clientId",
+        "difficulty",
+        "draws",
+        "nextDecisionTick",
+        "turnNum",
+        "plan",
+        "search",
+        "fired"
+      ]
+    },
+    "CpuSubject": {
+      "description": "What a [`CpuIntention`] is about.",
+      "oneOf": [
+        {
+          "description": "A bot, by entity id.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The bot's entity id.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "bot"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id"]
+        },
+        {
+          "description": "A field item, by entity id.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "description": "The item's entity id.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "item"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "id"]
+        },
+        {
+          "description": "A point in the world.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "point"
+            },
+            "position": {
+              "description": "The point.",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": ["kind", "position"]
+        }
+      ]
+    },
+    "CpuWatch": {
+      "description": "A projectile a CPU seat watches until it lands, to learn its miss.",
+      "type": "object",
+      "properties": {
+        "last": {
+          "description": "The projectile's last position seen.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "projectile": {
+          "description": "The projectile's entity id, once it is known.",
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "target": {
+          "description": "The target's position when the shot was released.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": ["target", "last"]
     },
     "DamageDisplay": {
       "description": "Server-side state of the bot's damage text schedule.",

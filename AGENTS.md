@@ -271,6 +271,14 @@ and per-frame CPU loops. A CPU path needs a measured reason ([`docs/best-practic
   sense to refactor. Give pools and GPU resources owners and cleanup paths; tasks adding them check memory and pool
   sizes return to baseline after a match restart ([memory rules](docs/best-practices/threejs.md#memory-leaks-and-object-pools)).
 
+## CPU players
+
+CPU-controlled seats play through a deterministic behaviour tree inside the simulation (`packages/sim/src/cpu/`,
+ADR 0061, [`docs/specs/game/cpu-players.md`](docs/specs/game/cpu-players.md)). **A task that adds or changes a gameplay
+feature (a weapon, item, drone, bot, hazard or rule) checks whether the CPU needs a new or updated rule to use it or
+react to it**, and follows the spec's ["When the game gains a feature"](docs/specs/game/cpu-players.md#when-the-game-gains-a-feature)
+list in the same task; when no rule is needed, the task says why.
+
 ## Levers (dev and debug)
 
 Tunable parameters are exposed as grouped levers in development and debug builds only, which agents read and set through debug console commands (never by clicking panels), and which a production build does not contain (INV-LEVERS-001, INV-LEVERS-002; [`docs/architecture/levers.md`](docs/architecture/levers.md)).

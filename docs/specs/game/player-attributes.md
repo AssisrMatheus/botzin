@@ -3,8 +3,8 @@
 > **Status:** Built (owner decision, 2026-11-28).
 
 A player's four attributes (`ST`, `DX`, `IQ`, `HT`) belong to the player, not to the bot. The player sets them on the
-Avatar screen. The selected bot changes only how the player looks: it adds nothing to the attributes. AI bots play with
-the default allocation.
+Avatar screen. The selected bot changes only how the player looks: it adds nothing to the attributes. A CPU seat's attributes are
+rolled by the simulation within the same budget ([CPU players](cpu-players.md#loadout)).
 
 This departs from the original, where a client's attribute is the account's base plus the bot datablock's
 (`script:base/server/clientConnection.cs:189 "%client.ST = %client.BaseST + %botType.ST"`) and the Avatar screen adds
@@ -19,7 +19,8 @@ simulation.
 - Each attribute stays within **50..=200** (`ATTRIBUTE_MIN`, `ATTRIBUTE_MAX`). The cap is the original's per-attribute
   limit (`avatarMenuGui.gui:890,1004`). The floor keeps every modifier above zero, so `HTMod` never divides by zero and
   no bot is left without damage or speed.
-- The default allocation, for a new player and for every AI bot, is 100 in each attribute.
+- The default allocation, for a new player, is 100 in each attribute. A CPU seat's allocation is rolled at
+  match start within the same budget and limits ([CPU players](cpu-players.md#loadout)).
 
 The constants live in `packages/game-schema/src/common.rs` (Rust, used by the simulation and the menu) and are mirrored
 in `packages/transport/src/classic-room.ts` (TypeScript, used by the room directory).

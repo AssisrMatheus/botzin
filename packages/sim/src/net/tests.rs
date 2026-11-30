@@ -68,6 +68,7 @@ pub(super) fn team_fixture(count: u8) -> Fixture {
             base_attributes: Attributes::DEFAULT,
             bot_def: "Bot01Shape".to_owned(),
             items: vec!["SingleCannon".to_owned()],
+            cpu: None,
         })
         .collect();
     let (initial, _) = start_match(&content, &world, &config, &clients).unwrap();
@@ -573,6 +574,84 @@ const PROFILES: [(&str, u32, u32, u32, [u32; 2]); 5] = [
     ("loss", 40, 30, 80, [5, 0]),
     ("skewed start", 20, 10, 20, [0, 700]),
 ];
+
+/// A room of two people (clients 0 and 1, one per team) and three CPU seats, two of them on team 1 (ADR 0061; owner,
+/// 2026-11-30: several CPUs per team).
+fn cpu_fixture() -> Fixture {
+    use botzin_game_schema::state::CpuDifficulty;
+
+    let content = content();
+    let map = &content.maps["world_1"];
+    let world = MissionAreaWorld::new(map.mission_area);
+    let config = MatchConfig {
+        map_id: "world_1".to_owned(),
+        settings: MatchSettings {
+            turn_time_ms: 15_000,
+            players_per_client: 1,
+            wind_enabled: true,
+            mission_type: 1,
+        },
+        seed: [4, 5],
+    };
+    let seats = [
+        (1, None),
+        (2, None),
+        (1, Some(CpuDifficulty::Pro)),
+        (1, Some(CpuDifficulty::Novice)),
+        (2, Some(CpuDifficulty::Advanced)),
+    ];
+    let clients: Vec<ClientSetup> = seats
+        .iter()
+        .zip(0_u8..)
+        .map(|((team, cpu), id)| ClientSetup {
+            id,
+            team: *team,
+            is_admin: id == 0,
+            base_attributes: Attributes::DEFAULT,
+            bot_def: "Bot01Shape".to_owned(),
+            items: vec!["SingleCannon".to_owned()],
+            cpu: *cpu,
+        })
+        .collect();
+    let (initial, _) = start_match(&content, &world, &config, &clients).unwrap();
+
+    Fixture {
+        content,
+        world,
+        initial,
+    }
+}
+
+#[test]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+/// ADR 0061 (`docs/specs/game/cpu-players.md`, "Seat" and "Determinism"): two peers with CPU seats over a bad link
+/// confirm every tick with equal hashes, equal to a straight replay of the people's confirmed inputs. The session
+/// never sends, waits for or predicts a CPU seat: no CPU input is confirmed or exchanged, yet the CPUs play.
+fn peers_with_cpu_seats_agree_and_never_exchange_their_inputs() {
+    let fixture = cpu_fixture();
+    let target = 2400;
+    let mut wire = Wire::new(64, 40, 30);
+    let run = run(&fixture, &mut wire, target, [0, 150], false);
+
+    assert_agree(&fixture, &run, target);
+    let [a, b] = &run.peers;
+
+    for confirmed in &a.confirmed_log {
+        assert!(
+            confirmed.inputs.iter().all(|input| input.client_id < 2),
+            "a CPU seat's input was confirmed at tick {}",
+            confirmed.tick
+        );
+    }
+    assert!(
+        a.stats().rollbacks + b.stats().rollbacks > 0,
+        "no rollback happened"
+    );
+    assert!(
+        a.state().cpus.iter().any(|cpu| cpu.draws > 0),
+        "no CPU settled a shot"
+    );
+}
 
 #[test]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

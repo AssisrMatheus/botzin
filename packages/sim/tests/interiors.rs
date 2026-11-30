@@ -578,6 +578,7 @@ fn bots_stand_on_the_interiors_of_metalworld_2() -> Check<()> {
             base_attributes: Attributes::DEFAULT,
             bot_def: "Bot01Shape".to_owned(),
             items: vec!["SingleCannon".to_owned()],
+            cpu: None,
         })
         .collect();
 

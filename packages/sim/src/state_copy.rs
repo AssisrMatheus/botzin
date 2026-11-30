@@ -101,6 +101,7 @@ impl StateCopier {
             next_entity_id,
             scenario_wind,
             loop_turn_client,
+            cpus,
         } = into;
 
         *schema_version = from.schema_version;
@@ -135,6 +136,7 @@ impl StateCopier {
         *next_entity_id = from.next_entity_id;
         *loop_turn_client = from.loop_turn_client;
         *scenario_wind = from.scenario_wind;
+        cpus.clone_from(&from.cpus);
     }
 }
 

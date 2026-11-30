@@ -72,6 +72,7 @@ fn play(content: &ContentPack, world: &TerrainWorld, seed: [u32; 2]) -> Check<Ru
             base_attributes: Attributes::DEFAULT,
             bot_def: "Bot01Shape".to_owned(),
             items: vec!["SingleCannon".to_owned()],
+            cpu: None,
         })
         .collect();
     let config = MatchConfig {

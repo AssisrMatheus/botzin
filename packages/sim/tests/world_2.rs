@@ -191,6 +191,7 @@ fn clients() -> Vec<ClientSetup> {
             base_attributes: Attributes::DEFAULT,
             bot_def: "Bot01Shape".to_owned(),
             items: vec!["SingleCannon".to_owned()],
+            cpu: None,
         },
         ClientSetup {
             id: 1,
@@ -199,6 +200,7 @@ fn clients() -> Vec<ClientSetup> {
             base_attributes: Attributes::DEFAULT,
             bot_def: "Bot01Shape".to_owned(),
             items: vec!["SingleCannon".to_owned()],
+            cpu: None,
         },
     ]
 }
