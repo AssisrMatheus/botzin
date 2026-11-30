@@ -3,11 +3,22 @@ import type { ChatLine } from '@botzin/transport/classic-room';
 
 import { decode, encode } from '@botzin/codec/msgpack';
 import { award } from '@botzin/progression-wasm/award';
-import { beforeEach, describe, expect, test } from 'bun:test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test
+} from 'bun:test';
 
 import type { Guest } from './contacts.ts';
 
-import { directoryRequest, type Rooms } from './directory.ts';
+import {
+  directoryRequest,
+  RANK_KEY_WINDOW_MS,
+  type Rooms
+} from './directory.ts';
 import {
   type FinishedMatch,
   type FinishServices,
@@ -38,10 +49,15 @@ const idBytes = (hex: string) =>
   Uint8Array.from(hex.match(/../gu) ?? [], (pair) => Number.parseInt(pair, 16))
     .buffer;
 
+/** Each seat's per-match public key and seed commitment, as the seats register them at launch (hex). */
+const KEYS = ['11'.repeat(32), '22'.repeat(32)];
+const COMMITS = ['33'.repeat(32), '44'.repeat(32)];
+
 /** A replay with just the header fields the directory reads (the validator checks everything else). */
 const replay = (
   seats: { account: null | string; level: number }[],
-  matchId: null | string = MATCH
+  matchId: null | string = MATCH,
+  keys: readonly string[] = KEYS
 ) =>
   encode({
     chunks: [],
@@ -49,7 +65,11 @@ const replay = (
     header: {
       start: {
         clients: seats.map((_, index) => index),
-        seats: seats.map((seat) => ({ ...seat, key: new ArrayBuffer(32) }))
+        seats: seats.map((seat, index) => ({
+          ...seat,
+          commit: idBytes(COMMITS[index] ?? COMMITS[0] ?? ''),
+          key: idBytes(keys[index] ?? keys[0] ?? '')
+        }))
       }
     },
     inputs: [],
@@ -134,11 +154,31 @@ const ROOM = 'c'.repeat(32);
 const RED = 'd'.repeat(64);
 const WHITE = 'e'.repeat(64);
 
-/** A launched two-player room on `channel`: red (acc-red, level 1) hosts, white joins with `whiteAccount`. */
+/** Registers the per-match key, commitment and match id of the seat holding `token` (`rankKey`). */
+const registerKey = (token: string, seat: number, matchId = MATCH) =>
+  call({
+    commit: COMMITS[seat],
+    id: ROOM,
+    key: KEYS[seat],
+    launch: rooms.find((room) => room.id === ROOM)?.launch,
+    matchId,
+    op: 'rankKey',
+    token
+  });
+
+/**
+ * A launched two-player room on `channel`: red (acc-red, level 1) hosts, white joins with `whiteAccount`; the seats in
+ * `register` register their keys for the round (both by default).
+ */
 const launch = async ({
   channel = 2,
+  register = [RED, WHITE],
   whiteAccount = 'acc-white'
-}: { channel?: number; whiteAccount?: null | string } = {}) => {
+}: {
+  channel?: number;
+  register?: readonly string[];
+  whiteAccount?: null | string;
+} = {}) => {
   /** A fixed 130-hex public key. */
   const publicKey = (seed: string) => seed.repeat(130);
   const settings = {
@@ -183,6 +223,8 @@ const launch = async ({
   // The room puts each player on a random team; the test reads them back.
   const started = await call({ id: ROOM, op: 'start', token: RED });
   expect(started.status).toBe(200);
+  for (const token of register)
+    expect((await registerKey(token, token === RED ? 0 : 1)).status).toBe(200);
   return rooms
     .find((room) => room.id === ROOM)
     ?.players.map(({ team }) => team);
@@ -215,6 +257,10 @@ beforeEach(() => {
   rooms = [];
   finished = [];
   world = services();
+});
+
+afterEach(() => {
+  setSystemTime();
 });
 
 describe('finish', () => {
@@ -261,6 +307,7 @@ describe('finish', () => {
     expect(world.starts[0]).toMatchObject({
       channel: 2,
       expectedReports: 2,
+      keys: KEYS,
       matchId: MATCH,
       seat: 1,
       seats: [
@@ -289,6 +336,141 @@ describe('finish', () => {
     expect(world.calls).toHaveLength(4);
     // A token of no seat of the match is refused.
     expect((await call(report('f'.repeat(64)))).status).toBe(400);
+  });
+
+  test('a match one seat fabricated with keys of its own never ranks the round; the real match still does', async () => {
+    await launch();
+    const seats = [
+      { account: 'acc-red', level: 1 },
+      { account: 'acc-white', level: 2 }
+    ];
+    // White signs a whole match alone (both keys its own) with the right accounts, levels and the registered match id,
+    // and reports it first: no seat ever registered those keys, so nothing ranks.
+    const forged = replay(seats, MATCH, ['55'.repeat(32), '66'.repeat(32)]);
+    expect((await call(report(WHITE, forged))).value).toEqual({
+      ok: true,
+      pending: []
+    });
+    expect(world.calls).toEqual([]);
+    expect(rooms).toEqual([]);
+    // Red's report of the real match then ranks the round, its validator bound to the registered keys.
+    expect((await call(report(RED))).value).toMatchObject({
+      ok: true,
+      pending: [{ seat: 0 }, { seat: 1 }]
+    });
+    expect(world.calls).toEqual([
+      'decay-index',
+      'validator start',
+      'award-pending'
+    ]);
+    expect(world.starts[0]).toMatchObject({
+      keys: KEYS,
+      matchId: MATCH,
+      seat: 0
+    });
+  });
+
+  test('a replay with the real seats and another match id reported first never names the round match', async () => {
+    const OTHER = 'cd'.repeat(32);
+    await launch();
+    const seats = [
+      { account: 'acc-red', level: 1 },
+      { account: 'acc-white', level: 2 }
+    ];
+    // Red (losing) reports first a replay with the registered keys and accounts but a garbled match id.
+    expect(
+      (await call({ ...report(RED, replay(seats, OTHER)), matchId: OTHER }))
+        .value
+    ).toEqual({ ok: true, pending: [] });
+    expect(world.calls).toEqual([]);
+    // White's honest report names the registered match and ranks the round.
+    expect((await call(report(WHITE))).value).toMatchObject({
+      ok: true,
+      pending: [{ seat: 0 }, { seat: 1 }]
+    });
+    expect(world.starts[0]).toMatchObject({ matchId: MATCH, seat: 1 });
+  });
+
+  test('a round a seat did not register for, or whose seats registered different match ids, is unranked', async () => {
+    for (const [name, setup] of [
+      ['white never registered', { register: [RED] }],
+      ['no seat registered', { register: [] }]
+    ] as const) {
+      rooms = [];
+      finished = [];
+      world = services();
+      await launch(setup);
+      expect({ name, value: (await call(report(RED))).value }).toEqual({
+        name,
+        value: { ok: true, pending: [] }
+      });
+      expect({ calls: world.calls, name }).toEqual({ calls: [], name });
+      expect({ name, value: (await call(report(WHITE))).value }).toEqual({
+        name,
+        value: { ok: true, pending: [] }
+      });
+      expect({ calls: world.calls, name }).toEqual({ calls: [], name });
+    }
+    rooms = [];
+    finished = [];
+    world = services();
+    await launch({ register: [RED] });
+    expect((await registerKey(WHITE, 1, 'cd'.repeat(32))).status).toBe(200);
+    expect((await call(report(WHITE))).value).toEqual({
+      ok: true,
+      pending: []
+    });
+    expect(world.calls).toEqual([]);
+  });
+
+  test('a seat registers its key once, for the current round, within the window after the first registration', async () => {
+    const start = Date.now();
+    setSystemTime(start);
+    await launch({ register: [RED] });
+    // The same registration again is accepted; another key, commitment or match id is refused.
+    expect((await registerKey(RED, 0)).value).toEqual({ registered: true });
+    expect((await registerKey(RED, 1)).value).toBe(
+      'Ranked key already registered'
+    );
+    expect((await registerKey(RED, 0, 'cd'.repeat(32))).value).toBe(
+      'Ranked key already registered'
+    );
+    // Another round's launch is refused.
+    expect(
+      (
+        await call({
+          commit: COMMITS[1],
+          id: ROOM,
+          key: KEYS[1],
+          launch: 'f'.repeat(32),
+          matchId: MATCH,
+          op: 'rankKey',
+          token: WHITE
+        })
+      ).status
+    ).toBe(400);
+    // Past the window after red's registration, white can no longer register: the round stays unranked.
+    setSystemTime(start + RANK_KEY_WINDOW_MS + 1);
+    expect((await registerKey(WHITE, 1)).value).toBe(
+      'Ranked registration closed'
+    );
+    expect(rooms[0]?.players[1]?.rankKey).toBeUndefined();
+    expect((await call(report(RED))).value).toEqual({ ok: true, pending: [] });
+    expect(world.calls).toEqual([]);
+  });
+
+  test('a seat that returned from the round cannot register, and a new round starts with no keys', async () => {
+    await launch({ register: [RED] });
+    const launchId = rooms[0]?.launch;
+    await call({ id: ROOM, launch: launchId, op: 'rematch', token: WHITE });
+    expect((await registerKey(WHITE, 1)).status).toBe(400);
+    await call({ id: ROOM, launch: launchId, op: 'rematch', token: RED });
+    // Both returned: the room reopened and forgot the round's keys.
+    expect(rooms[0]?.launch).toBeNull();
+    expect(rooms[0]?.players.map(({ rankKey }) => rankKey)).toEqual([
+      undefined,
+      undefined
+    ]);
   });
 
   test('a quit sends nothing: leaving or returning from a launched round calls no service', async () => {

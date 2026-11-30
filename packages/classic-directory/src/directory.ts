@@ -82,12 +82,28 @@ type Member = Omit<RoomProfile, 'attributes'> & {
   publicKey: string;
   /** Ranking position at admission; absent for guests and unranked accounts. */
   rank?: number;
+  /**
+   * The per-match key, seed commitment and match id this seat registered for the launched round (`rankKey`, T-528);
+   * absent until it registers. Final once set; cleared when the room reopens.
+   */
+  rankKey?: RankKey;
   ready: boolean;
   returned: boolean;
   seen: number;
   session?: string;
   token: string;
 };
+
+/** A seat's registration of its per-match key for the launched round (lower-case hex), and when it arrived (ms). */
+type RankKey = { at: number; commit: string; key: string; matchId: string };
+
+/**
+ * How long after the round's first registration the other seats may still register theirs (ms). Every seat derives its
+ * key and the match id when the commit-reveal settles, at the same moment give or take a round trip, and registers then,
+ * before tick 0; a seat that holds its registration back to decide once the match is going its way finds it closed.
+ */
+// spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+export const RANK_KEY_WINDOW_MS = 30_000;
 
 /**
  * Whether a launched round holds its room and its departed members until every seat returns: a round of more than two
@@ -283,6 +299,7 @@ const reopen = (room: Room) => {
     player.ready = false;
     player.returned = false;
     delete player.keyEnvelope;
+    delete player.rankKey;
     delete player.departureTick;
     delete player.departureSeal;
   }
@@ -290,6 +307,8 @@ const reopen = (room: Room) => {
 
 /** Checks sealed per-peer key material against the admitted roster before launching. */
 const launchRound = (room: Room, fields: Fields) => {
+  // A new round starts with no registered keys (a key of an earlier round never ranks this one).
+  for (const player of room.players) delete player.rankKey;
   if (
     !room.multi &&
     fields.launch === undefined &&
@@ -440,6 +459,48 @@ export const LEVEL_RESTRICTED = 'level_restricted';
  */
 const everyMemberAllowed = (room: Room, channel: number) =>
   room.players.every((member) => roomAllowed(channel, member.level ?? 1));
+
+/**
+ * Registers the seat's per-match public key, seed commitment and match id for the launched round (`rankKey`, T-528;
+ * INV-NET-007, INV-NET-009). Only a seat of a launched round that counts and that has not returned; the round must be
+ * the room's current launch. A registration is final: the same values again are accepted, others refused. The other
+ * seats may register within `RANK_KEY_WINDOW_MS` of the first. Answers whether the registration is held; a round that
+ * does not count holds none.
+ */
+// spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+const registerRankKey = (
+  room: Room,
+  self: Member,
+  fields: Fields,
+  now: number
+) => {
+  if (room.launch === null || fields.launch !== room.launch || self.returned)
+    return invalid();
+  const entry = {
+    commit: hex(fields.commit, 64),
+    key: hex(fields.key, 64),
+    matchId: hex(fields.matchId, 64)
+  };
+  if (!counts(room)) return { registered: false };
+  const known = self.rankKey;
+  if (known) {
+    if (
+      known.commit !== entry.commit ||
+      known.key !== entry.key ||
+      known.matchId !== entry.matchId
+    )
+      throw new Error('Ranked key already registered');
+    return { registered: true };
+  }
+  const opened = room.players.reduce(
+    (first, member) => Math.min(first, member.rankKey?.at ?? Infinity),
+    Infinity
+  );
+  if (now > opened + RANK_KEY_WINDOW_MS)
+    throw new Error('Ranked registration closed');
+  self.rankKey = { at: now, ...entry };
+  return { registered: true };
+};
 
 /** Runs one directory operation atomically against a bounded shard. */
 const dispatch = (
@@ -656,6 +717,9 @@ const dispatch = (
       self.botDef = fields.profile.botDef;
       self.items = fields.profile.items;
       break;
+    // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+    case 'rankKey':
+      return registerRankKey(room, self, fields, now);
     case 'ready':
       if (room.launch || typeof fields.ready !== 'boolean') return invalid();
       if (

@@ -61,6 +61,8 @@ export type FinishPlan =
       channel: number;
       claim: ClaimSeat[];
       endedAt: number;
+      /** Each seat's registered per-match public key, in seat order. */
+      keys: string[];
       kind: 'first';
       matchId: string;
       replay: Uint8Array;
@@ -88,10 +90,16 @@ export type FinishReport = {
   token: string;
 };
 
-/** What ranking a report needs from a launched round's room: its settings and seats from the verified seat tickets. */
+/**
+ * What ranking a report needs from a launched round's room: its settings, its seats from the verified seat tickets, and
+ * the per-match keys every seat registered (`rankKey`) with the match id they agreed on; `keys` and `matchId` are
+ * `null` when a seat did not register or the seats registered different match ids (the round is then unranked).
+ */
 export type FinishRound = {
   bots: number;
   channel: number;
+  keys: null | RegisteredKey[];
+  matchId: null | string;
   seats: RankedSeat[];
 };
 
@@ -142,6 +150,12 @@ export type RankedSeat = {
   team: number;
 };
 
+/**
+ * A seat's per-match Ed25519 public key and seed commitment (INV-NET-007, INV-NET-009) as the seat registered them with
+ * the directory at launch (`rankKey`), lower-case hex: what binds a replay header's seats to the room's members.
+ */
+export type RegisteredKey = { commit: string; key: string };
+
 /** What a ranked first report starts in the validator. */
 export type ValidatorStart = {
   /** The room's channel: ADR 0062 `room`. */
@@ -149,6 +163,8 @@ export type ValidatorStart = {
   endedAt: number;
   /** Human seats that may still report (every seat of the room). */
   expectedReports: number;
+  /** Each seat's registered per-match public key (hex), in seat order: a replay whose header keys differ is refused. */
+  keys: string[];
   matchId: string;
   replay: Uint8Array;
   seat: number;
@@ -243,9 +259,15 @@ const hexOf = (bytes: ArrayBuffer) =>
     byte.toString(16).padStart(2, '0')
   ).join('');
 
-/** What the directory reads from a replay's header: its match id and the seats it was signed for. */
-type ReplayFacts = {
+/** What the directory and the validator read from a replay's header: its match id and the seats it was signed for. */
+export type ReplayFacts = {
   clients: number[];
+  /** Each seat's seed commitment, lower-case hex (`''` when absent). */
+  commits: string[];
+  /** The departures the replay records, `[client, last]` (`header.end.departures`; T-528). */
+  departures: [number, number][];
+  /** Each seat's per-match public key, lower-case hex (`''` when absent). */
+  keys: string[];
   /** Lower-case hex of `signatures.matchId`; `null` for an unsigned replay. */
   matchId: null | string;
   seats: { account: null | string; level: number }[];
@@ -261,11 +283,13 @@ export const replayFacts = (replay: Uint8Array): null | ReplayFacts => {
   if (decoded instanceof Error) return null;
   const root = decoded.value as null | {
     header?: {
+      end?: { departures?: unknown };
       start?: { clients?: unknown; seats?: unknown };
     };
     signatures?: unknown;
   };
   const start = root?.header?.start;
+  const departures = root?.header?.end?.departures;
   const signatures = root?.signatures as
     null | undefined | { matchId?: unknown };
   if (
@@ -275,15 +299,29 @@ export const replayFacts = (replay: Uint8Array): null | ReplayFacts => {
     !start.clients.every((id) => Number.isInteger(id))
   )
     return null;
-  const seats = start.seats.map((seat: unknown) => {
-    const { account, level } = (seat ?? {}) as Record<string, unknown>;
-    return {
-      account: typeof account === 'string' ? account : null,
-      level: typeof level === 'number' ? level : 0
-    };
-  });
+  const fields = start.seats.map(
+    (seat: unknown) => (seat ?? {}) as Record<string, unknown>
+  );
+  /** A 32-byte binary field as hex, else `''`. */
+  const bytes = (value: unknown) =>
+    value instanceof ArrayBuffer && value.byteLength === 32 ? hexOf(value) : '';
+  const seats = fields.map(({ account, level }) => ({
+    account: typeof account === 'string' ? account : null,
+    level: typeof level === 'number' ? level : 0
+  }));
   return {
     clients: start.clients as number[],
+    commits: fields.map(({ commit }) => bytes(commit)),
+    departures: Array.isArray(departures)
+      ? departures.flatMap((entry: unknown) =>
+          Array.isArray(entry) &&
+          entry.length === 2 &&
+          entry.every((value) => Number.isInteger(value))
+            ? [[entry[0] as number, entry[1] as number] as [number, number]]
+            : []
+        )
+      : [],
+    keys: fields.map(({ key }) => bytes(key)),
     matchId:
       signatures && signatures.matchId instanceof ArrayBuffer
         ? hexOf(signatures.matchId)
@@ -306,23 +344,62 @@ export const counts = (room: Room) =>
 /** The validator re-simulates two clients only (`packages/validator`, `Replay.clients`): team matches award nothing. */
 const VALIDATED_PLAYERS = 2;
 
-/** The round of a launched room as ranking reads it: its settings and its seats from the verified seat tickets. */
-export const roundOf = (room: Room): FinishRound => ({
-  bots: room.settings.bots,
-  channel: room.settings.channel,
-  seats: room.players.map((member, seat) => ({
-    account: member.account ?? null,
-    level: member.level ?? 1,
-    seat,
-    team: member.team
-  }))
-});
+/**
+ * The round of a launched room as ranking reads it: its settings, its seats from the verified seat tickets, and the keys
+ * and match id its seats registered. The match id is the round's only when every seat registered the same one: a seat
+ * that did not register could be impersonated by the other (both keys its own), so the round is then unranked (ADR 0062
+ * "Offline": no awards, play goes on).
+ */
+// spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+export const roundOf = (room: Room): FinishRound => {
+  const registered = room.players.map(({ rankKey }) => rankKey);
+  const [first] = registered;
+  const agreed =
+    first !== undefined &&
+    registered.every((entry) => entry?.matchId === first.matchId);
+  return {
+    bots: room.settings.bots,
+    channel: room.settings.channel,
+    keys: agreed
+      ? registered.map((entry) => ({
+          commit: entry?.commit ?? '',
+          key: entry?.key ?? ''
+        }))
+      : null,
+    matchId: agreed ? first.matchId : null,
+    seats: room.players.map((member, seat) => ({
+      account: member.account ?? null,
+      level: member.level ?? 1,
+      seat,
+      team: member.team
+    }))
+  };
+};
+
+/**
+ * Whether a replay's header is of the round's match: its `signatures.matchId` is the match id every seat registered, and
+ * each seat's key and commitment are the ones that seat registered. Only the seats themselves hold the secrets of those
+ * keys, so no seat can stand in for the other with a match it fabricated.
+ */
+// spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+const ofRound = (round: FinishRound, facts: null | ReplayFacts) =>
+  facts !== null &&
+  round.keys !== null &&
+  round.matchId !== null &&
+  facts.matchId === round.matchId &&
+  facts.keys.length === round.keys.length &&
+  round.keys.every(
+    ({ commit, key }, seat) =>
+      facts.keys[seat] === key && facts.commits[seat] === commit
+  );
 
 /**
  * The human seats of a counted round that may award points: a ranked channel (1 to 3), exactly two players (what the
- * validator re-simulates), a signed replay of this match whose clients are the room's slots and whose seats carry exactly
- * the room members' accounts and levels from their verified seat tickets (the header's are self-declared: a mismatch
- * awards nothing), one claimed entry per seat, the room's bot count, and at least one account. `null` otherwise.
+ * validator re-simulates), a signed replay of the match every seat registered (its match id, and each seat's registered
+ * key and commitment: a replay any one seat could make alone is refused) whose clients are the room's slots and whose
+ * seats carry exactly the room members' accounts and levels from their verified seat tickets (the header's are
+ * self-declared: a mismatch awards nothing), one claimed entry per seat, the room's bot count, and at least one account.
+ * `null` otherwise.
  */
 // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
 export const rankedSeats = (
@@ -337,7 +414,7 @@ export const rankedSeats = (
   )
     return null;
   const facts = replayFacts(report.replay);
-  if (facts === null) return null;
+  if (facts === null || !ofRound(round, facts)) return null;
   if (
     facts.matchId !== report.matchId ||
     facts.clients.length !== seats.length ||
@@ -379,6 +456,7 @@ const firstPlan = (
   channel: match.round.channel,
   claim: report.claim.seats,
   endedAt: match.endedAt,
+  keys: (match.round.keys ?? []).map(({ key }) => key),
   kind: 'first',
   matchId: report.matchId,
   replay: report.replay,
@@ -387,10 +465,11 @@ const firstPlan = (
 });
 
 /**
- * A report of a round whose room an earlier report deleted. Once a report ranked the round, only a replay of that match
- * (the report's match id and the replay header's) reaches its validator: a replay of another match, valid or not, is
- * ignored, so a seat cannot void the match with one of its other matches. While no report ranked the round, a rankable
- * report of another seat ranks it: a seat's own unrankable report never keeps the other seat's from awarding.
+ * A report of a round whose room an earlier report deleted. Once a report ranked the round, only a replay of the
+ * registered match (the report's match id, the replay header's and its registered keys) reaches its validator: a replay
+ * of another match, valid or not, is ignored, so a seat cannot void the match with one of its other matches. While no
+ * report ranked the round, a rankable report of another seat ranks it: a seat's own unrankable report (a fabricated or
+ * garbled replay included) never keeps the other seat's from awarding.
  */
 // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
 const laterReport = (
@@ -403,7 +482,7 @@ const laterReport = (
   match.reported.push(seat);
   if (match.matchId !== null)
     return report.matchId === match.matchId &&
-      replayFacts(report.replay)?.matchId === match.matchId
+      ofRound(match.round, replayFacts(report.replay))
       ? {
           kind: 'later',
           matchId: match.matchId,
@@ -528,6 +607,7 @@ export const settleFinish = async (
       channel: plan.channel,
       endedAt: plan.endedAt,
       expectedReports: plan.seats.length,
+      keys: plan.keys,
       matchId: plan.matchId,
       replay: plan.replay,
       seat: plan.seat,

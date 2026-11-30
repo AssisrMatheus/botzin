@@ -78,6 +78,31 @@ Spectators run the match locally from its setup, the ordinary reconnect handover
 
 Outside the free camera a spectator's match looks and behaves like a player's: the match camera mirrors the turn player's (the spectator has no local client, so it gets the own-turn chase, projectile orbit and care-package views), and the player's own controls (mouse look, Q blimp, Z free look, E first person, R zoom) are attached view-only: the camera's mouse look runs once per presented tick and its result is discarded, so nothing reaches the simulation or the transport. Spectators press C to switch between the match camera and a free camera (the match camera keeps advancing underneath; leaving cuts back to it, and a care-package focus still shows the match camera). In the free camera the player controls are detached: W/A/S/D fly, E or Space rise, Q or Shift sink, the mouse turns (pointer lock on a click, a drag as the fallback), Digit1..0 orbit team A's bots 1..10 and Shift+Digit1..0 team B's until Escape (which that press swallows, so the menu stays closed). T toggles their local trajectory preview, which starts enabled at every difficulty. These preferences affect only the spectator's renderer.
 
+## Ranked key registration
+
+ADR 0020 Decision 3, INV-NET-007, INV-NET-009, ADR 0062 section 4, `T-528`. The per-match Ed25519 keys and seed
+commitments are exchanged peer to peer at launch ([`match-report.md`](match-report.md#commit-reveal-at-launch)), so
+without more the directory could not tell the room's real match from one a single seat signed alone with two keys of
+its own. Each human seat therefore registers, once its recording starts and before tick 0, one MessagePack frame on the
+directory transport with its member token:
+
+    { op: 'rankKey', id, token, launch, key, commit, matchId }      // key, commit, matchId: 64 lower-case hex
+
+- **Accepted** (`registerRankKey`, `packages/classic-directory/src/directory.ts`) from an attached seat of the room's
+  current launched round (`launch` is the room's launch) that has not returned. The answer is `{ registered: true }`;
+  in a round that does not count (a CPU seat, a single player) `{ registered: false }` and nothing is held.
+- **Final.** The same values again are accepted; any other key, commitment or match id answers
+  `Ranked key already registered`. A new launch and a reopened room forget every registration.
+- **Window.** Every seat derives its key and the match id when the commit-reveal settles, at the same moment give or
+  take a round trip, so the other seats may register up to `RANK_KEY_WINDOW_MS` (30 s) after the round's first
+  registration; later answers `Ranked registration closed`. A seat cannot hold its registration back and opt in once
+  the match goes its way.
+- **The round's match** (`roundOf`, `packages/classic-directory/src/finish.ts`) is the match id every seat registered,
+  with each seat's key and commitment. A seat that never registered, or seats that registered different match ids,
+  leave the round unranked: no awards for anyone, because an unbound seat could be impersonated by the other (ADR 0062
+  "Offline": play is never blocked). The client never waits on the registration (a 10 s request timeout, then
+  nothing).
+
 ## Match report and awards
 
 ADR 0062 section 4 steps 1 and 2, ADR 0020 Decision 4, `T-528` (this is the server half; the client half is `T-528a`).
@@ -97,8 +122,8 @@ is advisory and never used; the match end time the awards carry is the directory
   with no CPU seat and more than one player ends a counted round: its first report deletes the room in the same
   transaction (the players are back on the room list; a later `poll` or `rematch` answers HTTP 400 with the MessagePack
   string `Room expired`, as for any deleted room) and the round is remembered for 120 s under `finished/<room>-<launch>`
-  (the room, its launch, the round's channel, bots and seats from the seat tickets, the seats' tokens, who reported, the
-  match id once a report ranked it, and the pending awards once written). It is found again by the room id and a member
+  (the room, its launch, the round's channel, bots and seats from the seat tickets, the registered keys and match id,
+  the seats' tokens, who reported, the match id once a report ranked it, and the pending awards once written). It is found again by the room id and a member
   token, never by the match id a client names. A seat that left the round before the verdict stays in it (see
   [Match handoff and return](#match-handoff-and-return)), so the seat still playing reports the round with the departed
   seat dropped; only a member still attached may send the first report. A report from a round with a CPU seat or a
@@ -106,26 +131,29 @@ is advisory and never used; the match end time the awards carry is the directory
 - **Ranked or not (`rankedSeats`).** A counted round awards only with a channel of 1, 2 or 3 (888 keeps its own rules and
   awards nothing), exactly two players (the validator re-simulates two clients: team matches of people award nothing),
   the claim's `botsPerClient` equal to the room's bots, one claimed entry per seat, at least one account seat, and a
-  replay signed for this `matchId` whose clients are the room slots in order (the client id is the room slot) and whose
+  replay of the registered match ([Ranked key registration](#ranked-key-registration)): its `signatures.matchId` and
+  the report's `matchId` are the registered match id, and each header seat carries exactly the key and commitment that
+  seat registered, so no seat can report a match it signed alone. Its clients are the room slots in order (the client id is the room slot) and whose
   seats carry exactly each member's account and level from the verified seat ticket (a guest: no account, level 1).
   The header's account and level are self-declared, so a mismatch voids the awards. The validator checks the signatures
   that bind them. A report the directory cannot rank awards nothing and answers empty, but it does not settle the round:
   while no report ranked it, another seat's rankable report ranks it (a seat's own unrankable report never keeps the other
-  seat's from awarding).
+  seat's from awarding). Because the round's match id comes from the registrations, a first report with a garbled match
+  id or a fabricated match never names the round's validator.
 - **The first ranked report**, outside the transaction: accounts `decay-index` for the account seats; the awards from
   the reporting seat's claim through `botzin_progression::award` (`@botzin/progression-wasm`; optimistic: verdict
   reached, round 2 reached and every seat fired are assumed, the re-simulation decides); a fresh `MatchValidator` named
-  by the match id (`/start` with the replay, the room channel, the seats with accounts, levels and teams, the end time
-  and the number of seats that may report); then accounts `award-pending`. Any failure stops there and the answer is
+  by the match id (`/start` with the replay, the room channel, the seats with accounts, levels and teams, each seat's
+  registered key, the end time and the number of seats that may report); then accounts `award-pending`. Any failure stops there and the answer is
   empty: accounts down means no validator and no awards; the validator down means no awards; `award-pending` failing
   voids the started validator (`/void`) so it rolls back. The room is deleted in every case, because the round is over.
 - **Later reports** of a ranked round are forwarded to its validator (`/report`) only when the report's `matchId` and its
-  replay's `signatures.matchId` both name the round's match: a replay of another match, valid or not, is ignored, so a
+  replay's `signatures.matchId` both name the registered match and the replay's header keys and commitments are the
+  registered ones: a replay of another match, valid or not, is ignored, so a
   seat cannot void the match with one of its other matches. They are answered with the pending awards already written; a
   seat reporting twice changes nothing; a token of no seat of the round gets `Membership expired`.
-- **Limit.** The directory cannot recompute a replay's match id or tie a header's per-match seat keys to the room's
-  members (the keys are exchanged peer to peer at launch), so the first rankable report names the round's validator
-  unverified; the validator then decides from the signatures (open in T-528, Attempt 3).
+- **Limit.** The directory does not recompute a replay's match id from its start record; it compares the header with
+  the registrations, and the validator recomputes the match id and checks every signature against the registered keys.
 - **Services.** The directory worker reaches the account worker over its `ACCOUNTS` service binding (JSON,
   `/internal/progression/*`) and the validator worker over its `VALIDATOR` service binding (MessagePack, `/start`,
   `/report`, `/void`), both with the header `X-Botzin-Service-Secret: <ACCOUNTS_SERVICE_SECRET>`. Without either binding

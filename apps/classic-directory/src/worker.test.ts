@@ -692,6 +692,15 @@ describe('match report (T-528)', () => {
     return { accounts, env, validator };
   };
 
+  /** Each seat's per-match key and seed commitment (hex), registered at launch and carried by the replay header. */
+  const KEYS = ['11'.repeat(32), '22'.repeat(32)] as const;
+  const COMMITS = ['33'.repeat(32), '44'.repeat(32)] as const;
+  /** The bytes of a hex string. */
+  const bytesOf = (hex: string) =>
+    Uint8Array.from(hex.match(/../gu) ?? [], (pair) =>
+      Number.parseInt(pair, 16)
+    ).buffer;
+
   /** A replay carrying the header fields the directory checks. */
   const replay = () =>
     encode({
@@ -699,8 +708,18 @@ describe('match report (T-528)', () => {
         start: {
           clients: [0, 1],
           seats: [
-            { account: 'acc-red', level: 1 },
-            { account: 'acc-white', level: 2 }
+            {
+              account: 'acc-red',
+              commit: bytesOf(COMMITS[0]),
+              key: bytesOf(KEYS[0]),
+              level: 1
+            },
+            {
+              account: 'acc-white',
+              commit: bytesOf(COMMITS[1]),
+              key: bytesOf(KEYS[1]),
+              level: 2
+            }
           ]
         }
       },
@@ -710,7 +729,7 @@ describe('match report (T-528)', () => {
       }
     });
 
-  /** Seats red and white with their tickets and launches the round. */
+  /** Seats red and white with their tickets, launches the round, and registers both seats' keys (`rankKey`). */
   const launched = async (shard: ReturnType<typeof createShard>) => {
     const red = player('1', 'Red');
     const white = player('2', 'White');
@@ -739,7 +758,22 @@ describe('match report (T-528)', () => {
         settings: RANKED,
         token: who.token
       });
-    await shard.call({ id, op: 'start', token: red.token });
+    const started = await shard.call({ id, op: 'start', token: red.token });
+    const { launch } = started.value as { launch: string };
+    for (const [seat, who] of [red, white].entries())
+      expect(
+        (
+          await shard.call({
+            commit: COMMITS[seat],
+            id,
+            key: KEYS[seat],
+            launch,
+            matchId: MATCH,
+            op: 'rankKey',
+            token: who.token
+          })
+        ).value
+      ).toEqual({ registered: true });
     return { id, red, white };
   };
 
@@ -791,6 +825,7 @@ describe('match report (T-528)', () => {
     expect(services.validator[0]?.body).toMatchObject({
       channel: 2,
       expectedReports: 2,
+      keys: [...KEYS],
       matchId: MATCH,
       seat: 1
     });
