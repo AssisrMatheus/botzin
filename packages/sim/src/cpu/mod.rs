@@ -16,14 +16,20 @@ pub mod intention;
 pub mod loadout;
 pub mod perception;
 pub mod plan;
+pub mod roles;
 pub mod search;
+pub mod tuning;
 
 #[cfg(test)]
+mod behaviours;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tournament;
 
 use botzin_game_schema::content::ContentPack;
 use botzin_game_schema::input::{ClientInput, TickInputs};
-use botzin_game_schema::state::{CpuPlan, CpuSearch, CpuState, MatchState};
+use botzin_game_schema::state::{CpuAdjust, CpuPlan, CpuSearch, CpuState, MatchState};
 use botzin_log::Value;
 
 use crate::world::WorldQuery;
@@ -86,6 +92,7 @@ pub(crate) fn seats(clients: &[crate::setup::ClientSetup]) -> Vec<CpuState> {
                 watch: None,
                 last_miss: None,
                 intention: None,
+                tactics: botzin_game_schema::state::CpuTactics::default(),
             })
         })
         .collect();
@@ -148,18 +155,28 @@ fn step_seat(
     Some(input)
 }
 
-/// Updates what the seat knows from the state: a new turn clears the turn's plan, shot and search, and a watched shot
-/// that landed becomes the last miss.
+/// Updates what the seat knows from the state: a new turn clears the turn's plan, shot, search, course and tables;
+/// a kill of its client since the last look is one to celebrate; a watched shot that landed becomes the last miss
+/// and folds into the bracketing correction ([`bracket`]).
 fn observe(state: &MatchState, cpu: &mut CpuState) {
     if cpu.turn_num != state.turn.turn_num {
         cpu.turn_num = state.turn.turn_num;
         cpu.shot = None;
         cpu.search = CpuSearch::default();
         cpu.fired = false;
+        cpu.tactics.course = None;
+        cpu.tactics.walled = false;
+        cpu.tactics.reach = Default::default();
         if !matches!(cpu.plan, CpuPlan::Wait { .. }) {
             cpu.plan = CpuPlan::Idle;
         }
     }
+    let kills = crate::access::client(state, cpu.client_id).map_or(0, |owner| owner.kills);
+
+    if kills > cpu.tactics.kills_seen {
+        cpu.tactics.celebrate = true;
+    }
+    cpu.tactics.kills_seen = kills;
     let Some(mut watch) = cpu.watch else {
         return;
     };
@@ -171,27 +188,68 @@ fn observe(state: &MatchState, cpu: &mut CpuState) {
             .filter(|shot| shot.owner_client == cpu.client_id)
             .max_by_key(|shot| shot.id),
     };
-
-    match projectile {
+    let landed = match projectile {
         Some(shot) if shot.exploded_at_ms.is_none() => {
             watch.projectile = Some(shot.id);
             watch.last = shot.position;
             cpu.watch = Some(watch);
+            None
         }
-        Some(shot) => {
-            cpu.last_miss = Some(crate::fmath::sub(shot.position, watch.target));
-            cpu.watch = None;
-        }
-        None if watch.projectile.is_some() => {
-            cpu.last_miss = Some(crate::fmath::sub(watch.last, watch.target));
-            cpu.watch = None;
-        }
+        Some(shot) => Some(shot.position),
+        None if watch.projectile.is_some() => Some(watch.last),
         // Not launched yet: the image fires a little after the release. A turn that ends without one drops it.
         None if state.turn.fire_client.is_none() && cpu.turn_num != state.turn.turn_num => {
             cpu.watch = None;
+            None
         }
-        None => {}
+        None => None,
+    };
+
+    if let Some(point) = landed {
+        cpu.last_miss = Some(crate::fmath::sub(point, watch.target));
+        cpu.watch = None;
+        bracket(state, cpu, &watch, point);
     }
+}
+
+/// Folds a landed shot into the seat's bracketing correction (spec "Difficulties": a guess corrected shot by shot):
+/// the miss along and across the line of fire, times the tuning's gain, moves the offset of the next shot at the same
+/// target from about the same spots; a new target or a moved shooter or target starts a new correction.
+// spec: docs/specs/game/cpu-players.md#difficulties
+fn bracket(
+    state: &MatchState,
+    cpu: &mut CpuState,
+    watch: &botzin_game_schema::state::CpuWatch,
+    point: botzin_game_schema::common::Vec3,
+) {
+    if watch.target_bot == 0 {
+        return;
+    }
+    let gain = tuning::tuning(cpu.difficulty).bracket_gain;
+    let target_now =
+        crate::access::bot(state, watch.target_bot).map_or(watch.target, |found| found.position);
+    let [dx, dy] = search::direction(search::heading_to(watch.origin, watch.target));
+    let mx = point[0] - watch.target[0];
+    let my = point[1] - watch.target[1];
+    let along = mx * dx + my * dy;
+    let lateral = mx * -dy + my * dx;
+    let same = cpu.tactics.adjust.filter(|adjust| {
+        adjust.target_bot == watch.target_bot
+            && search::flat_distance(adjust.origin, watch.origin) <= 3.0
+            && search::flat_distance(adjust.target, target_now) <= 3.0
+    });
+    let (base_along, base_lateral, shots) = same.map_or((0.0, 0.0, 0), |adjust| {
+        (adjust.along, adjust.lateral, adjust.shots)
+    });
+
+    cpu.tactics.adjust = Some(CpuAdjust {
+        target_bot: watch.target_bot,
+        origin: watch.origin,
+        target: target_now,
+        along: base_along - along * gain,
+        lateral: base_lateral - lateral * gain,
+        shots: shots.saturating_add(1),
+    });
 }
 
 /// Whether the seat decides this tick: its plan finished, its self-scheduled decision is due, or it is acting while

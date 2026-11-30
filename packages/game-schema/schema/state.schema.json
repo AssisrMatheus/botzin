@@ -771,6 +771,154 @@
         "parkedBots"
       ]
     },
+    "CpuAdjust": {
+      "description": "A bracketing correction: where the seat's last shots at one target landed, folded into an offset of the wanted\nimpact point (spec \"Difficulties\": a guess corrected shot by shot).",
+      "type": "object",
+      "properties": {
+        "along": {
+          "description": "The offset along the line of fire to add to the wanted distance (negative: shorter).",
+          "type": "number",
+          "format": "float"
+        },
+        "lateral": {
+          "description": "The offset across the line of fire, to the shooter's left positive.",
+          "type": "number",
+          "format": "float"
+        },
+        "origin": {
+          "description": "The shooter's position when the correction was learnt.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "shots": {
+          "description": "Shots folded in.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "target": {
+          "description": "The target's position then.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "targetBot": {
+          "description": "The target.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["targetBot", "origin", "target", "along", "lateral", "shots"]
+    },
+    "CpuCandidate": {
+      "description": "A scored (goal, weapon, shot) candidate, or a walk.",
+      "type": "object",
+      "properties": {
+        "goal": {
+          "description": "The goal.",
+          "$ref": "#/$defs/CpuGoalSpec"
+        },
+        "impact": {
+          "description": "The predicted impact point (a walk's destination).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "pitch": {
+          "description": "Elevation, radians.",
+          "type": "number",
+          "format": "float"
+        },
+        "power": {
+          "description": "Charge, `0..=1`.",
+          "type": "number",
+          "format": "float"
+        },
+        "score": {
+          "description": "The score (higher is better).",
+          "type": "number",
+          "format": "float"
+        },
+        "shooter": {
+          "description": "The own bot that acts.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "slot": {
+          "description": "The tray slot of the weapon (`u8::MAX`: a walk).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "ticks": {
+          "description": "The estimated ticks to carry it out.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "yaw": {
+          "description": "Heading, radians.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "goal",
+        "shooter",
+        "slot",
+        "yaw",
+        "pitch",
+        "power",
+        "impact",
+        "score",
+        "ticks"
+      ]
+    },
+    "CpuCourse": {
+      "description": "The candidate a CPU seat chose and how far it carried it out.",
+      "type": "object",
+      "properties": {
+        "deadlineTick": {
+          "description": "The last tick of its walk, or of the whole course.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hesitated": {
+          "description": "The seat already paused once before charging.",
+          "type": "boolean"
+        },
+        "pick": {
+          "description": "The chosen candidate.",
+          "$ref": "#/$defs/CpuCandidate"
+        },
+        "walking": {
+          "description": "The course's walk started.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["pick", "deadlineTick", "hesitated", "walking"]
+    },
     "CpuDifficulty": {
       "description": "How well a CPU seat plays (ADR 0061). The room and the setup document name it `novice`, `advanced` or `pro`.",
       "oneOf": [
@@ -790,6 +938,82 @@
           "const": "pro"
         }
       ]
+    },
+    "CpuGoal": {
+      "description": "What a CPU goal is for (spec \"Choosing a weapon and where to shoot\").",
+      "oneOf": [
+        {
+          "description": "Damage an enemy.",
+          "type": "string",
+          "const": "hit"
+        },
+        {
+          "description": "Kill a weak enemy.",
+          "type": "string",
+          "const": "finish"
+        },
+        {
+          "description": "Land beside an enemy so the blast pushes it into a fall, a kill volume or out of the mission area.",
+          "type": "string",
+          "const": "knockOff"
+        },
+        {
+          "description": "Put a wall between a threat and a wounded own bot (the turn goes on).",
+          "type": "string",
+          "const": "wall"
+        },
+        {
+          "description": "Teleport an own bot to a spot (closer to the enemy, or out of danger).",
+          "type": "string",
+          "const": "teleport"
+        },
+        {
+          "description": "Walk to a field item (a care package).",
+          "type": "string",
+          "const": "package"
+        },
+        {
+          "description": "Walk away from an edge or a kill volume.",
+          "type": "string",
+          "const": "escape"
+        },
+        {
+          "description": "Walk toward an enemy for a line of fire.",
+          "type": "string",
+          "const": "approach"
+        },
+        {
+          "description": "Leave a decoy.",
+          "type": "string",
+          "const": "decoy"
+        }
+      ]
+    },
+    "CpuGoalSpec": {
+      "description": "A goal the situation offers: its kind, what it is about and the impact point it wants.",
+      "type": "object",
+      "properties": {
+        "goal": {
+          "description": "The kind.",
+          "$ref": "#/$defs/CpuGoal"
+        },
+        "point": {
+          "description": "The wanted impact point (or the walk's destination).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "subject": {
+          "description": "What it is about.",
+          "$ref": "#/$defs/CpuSubject"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["goal", "subject", "point"]
     },
     "CpuIntention": {
       "description": "A CPU seat's goal that one turn cannot finish (owner, 2026-11-30): reach a care package or a firing spot, close on an\nenemy, push one toward an edge. It persists across turns and is re-checked against the present before it continues.",
@@ -1064,43 +1288,69 @@
         }
       ]
     },
-    "CpuSearch": {
-      "description": "The shot search of the current turn: which candidate comes next and the best one so far.",
+    "CpuReachTable": {
+      "description": "Where each tray weapon of one own bot lands, at power steps of 5 for a few pitches, along one heading (owner,\n2026-11-30; spec \"Choosing a weapon and where to shoot\").",
       "type": "object",
       "properties": {
-        "best": {
-          "description": "The best candidate traced so far.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CpuShot"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "bot": {
+          "description": "The bot the table is for (0: unused).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         },
-        "next": {
-          "description": "The next candidate index.",
+        "built": {
+          "description": "Cells traced so far, in row-major order.",
           "type": "integer",
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0
         },
-        "slot": {
-          "description": "The tray slot of the searched weapon.",
-          "type": "integer",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0
+        "heading": {
+          "description": "The heading under study, radians, as `BotState::yaw` stores it.",
+          "type": "number",
+          "format": "float"
         },
-        "targetBot": {
-          "description": "The bot searched for, or 0 before a search starts.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
+        "origin": {
+          "description": "Its position when the table was built.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "ranges": {
+          "description": "The landing distance along the heading of each cell, tenths of a unit ([`CPU_REACH_NONE`]: no landing).",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            },
+            "maxItems": 21,
+            "minItems": 21
+          },
+          "maxItems": 12,
+          "minItems": 12
+        },
+        "slots": {
+          "description": "The tray slot of each weapon's rows (`u8::MAX`: no weapon); rows `3 w .. 3 w + 3` are weapon `w`.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
         },
         "total": {
-          "description": "The number of candidates; the search is done when `next` reaches it.",
+          "description": "Cells to trace.",
           "type": "integer",
           "format": "uint16",
           "maximum": 65535,
@@ -1108,7 +1358,120 @@
         }
       },
       "additionalProperties": false,
-      "required": ["targetBot", "slot", "next", "total"]
+      "required": [
+        "bot",
+        "origin",
+        "heading",
+        "slots",
+        "built",
+        "total",
+        "ranges"
+      ]
+    },
+    "CpuSearch": {
+      "description": "The shot search of the current turn: which candidate comes next and the best one so far.",
+      "type": "object",
+      "properties": {
+        "goals": {
+          "description": "The goals listed for the evaluation, in order.",
+          "type": "array",
+          "default": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CpuGoalSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 12,
+          "minItems": 12
+        },
+        "next": {
+          "description": "Work items done in the phase (table cells traced, or goal candidates evaluated).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "options": {
+          "description": "The best candidate of each goal kind ([`CpuGoal`] order).",
+          "type": "array",
+          "default": [null, null, null, null, null, null, null, null, null],
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CpuCandidate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 9,
+          "minItems": 9
+        },
+        "phase": {
+          "description": "The phase.",
+          "$ref": "#/$defs/CpuSearchPhase",
+          "default": "idle"
+        },
+        "targetBot": {
+          "description": "The bot whose heading the reach tables study, or 0 before a search starts.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "total": {
+          "description": "Work items of the phase.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["targetBot", "next", "total"]
+    },
+    "CpuSearchPhase": {
+      "description": "How far a CPU seat's evaluation went.",
+      "oneOf": [
+        {
+          "description": "Nothing started this turn.",
+          "type": "string",
+          "const": "idle"
+        },
+        {
+          "description": "Building the reach tables.",
+          "type": "string",
+          "const": "table"
+        },
+        {
+          "description": "Evaluating the goals' candidates.",
+          "type": "string",
+          "const": "goals"
+        },
+        {
+          "description": "Every candidate evaluated.",
+          "type": "string",
+          "const": "done"
+        }
+      ]
     },
     "CpuShot": {
       "description": "A shot a CPU seat can take: the weapon slot, the aim, the charge and what the trace predicted.",
@@ -1240,6 +1603,10 @@
             }
           ]
         },
+        "tactics": {
+          "description": "What the seat's trees keep for the turn and between turns beyond the plan (T-521): the reach tables, the\nchosen course, the bracketing correction and the kill count it reacts to.",
+          "$ref": "#/$defs/CpuTactics"
+        },
         "turnNum": {
           "description": "The `$Game::TurnNum` the plan, the shot and the search belong to; a new turn clears them.",
           "type": "integer",
@@ -1333,6 +1700,203 @@
         }
       ]
     },
+    "CpuTactics": {
+      "description": "What a CPU seat remembers for its trees beyond the plan (T-521; ADR 0061).",
+      "type": "object",
+      "properties": {
+        "adjust": {
+          "description": "The bracketing correction learnt from the last shots at one target.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuAdjust"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "celebrate": {
+          "description": "The seat made a kill it has not celebrated yet (a gesture after a kill).",
+          "type": "boolean",
+          "default": false
+        },
+        "course": {
+          "description": "The candidate the seat chose this turn and is carrying out.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuCourse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "killsSeen": {
+          "description": "The client's kills the seat has already reacted to.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "reach": {
+          "description": "The turn's reach tables, one per own bot.",
+          "type": "array",
+          "default": [
+            {
+              "bot": 0,
+              "built": 0,
+              "heading": 0.0,
+              "origin": [0.0, 0.0, 0.0],
+              "ranges": [
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ]
+              ],
+              "slots": [255, 255, 255, 255],
+              "total": 0
+            },
+            {
+              "bot": 0,
+              "built": 0,
+              "heading": 0.0,
+              "origin": [0.0, 0.0, 0.0],
+              "ranges": [
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ],
+                [
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535,
+                  65535, 65535, 65535
+                ]
+              ],
+              "slots": [255, 255, 255, 255],
+              "total": 0
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/CpuReachTable"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "walled": {
+          "description": "The seat placed a wall this turn.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
     "CpuWatch": {
       "description": "A projectile a CPU seat watches until it lands, to learn its miss.",
       "type": "object",
@@ -1340,6 +1904,17 @@
         "last": {
           "description": "The projectile's last position seen.",
           "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "origin": {
+          "description": "The shooter's position at the release.",
+          "type": "array",
+          "default": [0.0, 0.0, 0.0],
           "items": {
             "type": "number",
             "format": "float"
@@ -1362,6 +1937,13 @@
           },
           "maxItems": 3,
           "minItems": 3
+        },
+        "targetBot": {
+          "description": "The bot aimed at (0: unknown).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
         }
       },
       "additionalProperties": false,

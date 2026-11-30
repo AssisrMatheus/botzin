@@ -93,9 +93,10 @@ pub fn is_damaging(weapon: &WeaponDef) -> bool {
 }
 
 /// Rolls the loadout of CPU seat `client_id`. `room_generation` is `$Server::Generation`
-/// ([`crate::aim::server_generation`], 0 for every generation). Equipment must be legal in the room: when the
-/// difficulty's generations and the room's have no bot in common (a Novice seat in the G2 room), the room's
-/// generation alone decides.
+/// ([`crate::aim::server_generation`], 0 for every generation). The difficulty's generations hold in every room
+/// (owner, 2026-11-30): the room's generation only narrows a draw (a Pro seat in the G2 room rolls generation 2), and
+/// where it shares no bot with the difficulty (a Novice or Advanced seat in the G2 room) the seat keeps its own
+/// generation and plays at that disadvantage ([`crate::setup`] admits a CPU seat's rolled loadout in any room).
 ///
 /// # Errors
 ///
@@ -120,7 +121,7 @@ pub fn roll(
         if any_strict_bot {
             strict(generation)
         } else {
-            room(generation)
+            difficulty_allows(difficulty, generation)
         }
     };
     let bots: Vec<(&String, u8)> = content

@@ -86,6 +86,7 @@ fn cpu_seat() -> crate::state::CpuState {
         watch: None,
         last_miss: Some([1.0, 0.0, 0.0]),
         intention: None,
+        tactics: crate::state::CpuTactics::default(),
     }
 }
 

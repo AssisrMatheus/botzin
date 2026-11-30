@@ -107,6 +107,27 @@ pub fn charge_ticks(power: f32, weapon: &WeaponDef, tick_ms: u32) -> u32 {
     walk_ticks(power.clamp(0.0, 1.0), per_tick).saturating_add(1)
 }
 
+/// The charge one tick of holding adds: `powerRate × TickSec` (`image::update`, `bin:0x4d51f0`).
+#[must_use]
+pub fn charge_step(weapon: &WeaponDef, tick_ms: u32) -> f32 {
+    weapon.image.power_rate * (f32::from(u16::try_from(tick_ms).unwrap_or(u16::MAX)) / 1000.0)
+}
+
+/// The charge a release actually fires nearest to `power`: the image adds one step per tick held, the release tick
+/// included (`image::update` adds the step before the trigger-up transition copies the charge), so a shot fires at a
+/// whole number of steps, at least one.
+#[must_use]
+pub fn charge_lattice(power: f32, weapon: &WeaponDef, tick_ms: u32) -> f32 {
+    let step = charge_step(weapon, tick_ms);
+
+    if step <= 0.0 {
+        return 1.0;
+    }
+    let steps = (power.clamp(0.0, 1.0) / step).round().max(1.0);
+
+    (steps * step).min(1.0)
+}
+
 /// The estimated ticks `plan` takes for seat `cpu` from tick `now`, from the seat's controlled bot (0 when it has
 /// none and the step needs one).
 // spec: docs/specs/game/cpu-players.md#turn-time

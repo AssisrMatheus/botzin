@@ -333,6 +333,9 @@ fn validate(
 /// $Server::Generation)"`, the generation of the room, [`crate::aim::server_generation`]). Dropped items are not an
 /// error, as in the original. A client whose selected bot is dropped has no bot type to play (`HYPOTHESIS`: the original
 /// leaves `numBotTypes` 0 and the match cannot start for it), so that setup is refused.
+///
+/// A CPU seat is not filtered: its loadout was rolled for the room by its difficulty's rule, which keeps a Novice or
+/// Advanced seat at generation 1 in every room (owner, 2026-11-30; not a rule of the original, which has no CPU).
 fn generation_filtered(
     content: &ContentPack,
     config: &MatchConfig,
@@ -349,6 +352,10 @@ fn generation_filtered(
                 .get(&client.bot_def)
                 .ok_or_else(|| SimError::UnknownBot(client.bot_def.clone()))?;
 
+            // spec: docs/specs/game/cpu-players.md#loadout
+            if client.cpu.is_some() {
+                return Ok(client.clone());
+            }
             if !allowed(bot.generation) {
                 return Err(SimError::Setup(
                     "a client's bot is not of the room's generation",

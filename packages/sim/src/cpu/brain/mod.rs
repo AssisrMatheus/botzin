@@ -1,18 +1,18 @@
 //! The CPU's trees: one per difficulty, built once ([`tree`]), over the decision context [`Brain`] (ADR 0061).
 //!
 //! A decision ticks the seat's tree with a fresh [`Blackboard`] and the seat's [`Draft`]; the tree writes the plan,
-//! the settled shot and the search into the draft, and [`Draft::apply`] stores them in the seat's memory. Leaves are
-//! plain functions in [`leaves`]; a tree is a [`Spec`] in its own module ([`baseline`]), so adding a
-//! leaf or a tree is adding a function.
+//! the settled shot, the search and the course into the draft, and [`Draft::apply`] stores them in the seat's
+//! memory. Leaves are plain functions in [`leaves`]; the three trees are [`Spec`]s in [`trees`], built from the same
+//! shared subtrees, so adding a leaf or a behaviour is adding a function and naming it in a tree.
 
-pub mod baseline;
 pub mod leaves;
+pub mod trees;
 
 use std::sync::OnceLock;
 
 use botzin_game_schema::state::{
     CpuDifficulty, CpuIntention, CpuIntentionKind, CpuPlan, CpuSearch, CpuShot, CpuState,
-    CpuSubject,
+    CpuSubject, CpuTactics,
 };
 
 use super::bt::{Context, Family, Spec, Status, Tree};
@@ -36,6 +36,9 @@ pub struct Draft {
     /// when a branch is rejected).
     // spec: docs/specs/game/cpu-players.md#intentions-across-turns
     pub intention: Option<CpuIntention>,
+    /// The tactics memory: the course, the bracketing correction, the celebration flag (the reach tables ride along
+    /// unchanged; only the executor writes them).
+    pub tactics: CpuTactics,
 }
 
 impl Draft {
@@ -49,6 +52,7 @@ impl Draft {
             next_decision_tick: cpu.next_decision_tick,
             draws: cpu.draws,
             intention: cpu.intention,
+            tactics: cpu.tactics,
         }
     }
 
@@ -59,6 +63,7 @@ impl Draft {
         cpu.search = self.search;
         cpu.draws = self.draws;
         cpu.intention = self.intention;
+        cpu.tactics = self.tactics;
         cpu.next_decision_tick = if self.next_decision_tick > tick {
             self.next_decision_tick
         } else {
@@ -223,12 +228,17 @@ pub fn scored(
 /// The trees, built on first use.
 static TREES: OnceLock<[CpuTree; 3]> = OnceLock::new();
 
-/// The tree of `difficulty`. Until T-521 the three difficulties share the baseline tree ([`baseline::spec`]); what
-/// differs between them is perception and tuning.
+/// The tree of `difficulty` ([`trees::novice`], [`trees::advanced`], [`trees::pro`]).
 // spec: docs/specs/game/cpu-players.md#difficulties
 #[must_use]
 pub fn tree(difficulty: CpuDifficulty) -> &'static CpuTree {
-    let trees = TREES.get_or_init(|| [baseline::build(), baseline::build(), baseline::build()]);
+    let trees = TREES.get_or_init(|| {
+        [
+            trees::build(trees::novice()),
+            trees::build(trees::advanced()),
+            trees::build(trees::pro()),
+        ]
+    });
     let [novice, advanced, pro] = trees;
 
     match difficulty {

@@ -20,18 +20,18 @@ use crate::tick::{TickBuffers, tick_with};
 use crate::world::{CollisionFace, FlatWorld, WorldHit, WorldQuery};
 
 /// The MVP content fixture.
-const CONTENT: &str = include_str!("../../../game-schema/fixtures/content.mvp.json");
+pub(super) const CONTENT: &str = include_str!("../../../game-schema/fixtures/content.mvp.json");
 
 /// The parsed content.
-fn content() -> ContentPack {
+pub(super) fn content() -> ContentPack {
     serde_json::from_str(CONTENT).unwrap()
 }
 
 /// A seat of a test match: its team and, for a CPU seat, its difficulty.
-type Seat = (u8, Option<CpuDifficulty>);
+pub(super) type Seat = (u8, Option<CpuDifficulty>);
 
 /// The lobby of a test match on `world_1` in room `mission_type`.
-fn config(seed: [u32; 2], mission_type: u16) -> MatchConfig {
+pub(super) fn config(seed: [u32; 2], mission_type: u16) -> MatchConfig {
     MatchConfig {
         map_id: "world_1".to_owned(),
         settings: MatchSettings {
@@ -45,7 +45,7 @@ fn config(seed: [u32; 2], mission_type: u16) -> MatchConfig {
 }
 
 /// The setups of `seats`, with ids `0..`.
-fn setups(seats: &[Seat]) -> Vec<ClientSetup> {
+pub(super) fn setups(seats: &[Seat]) -> Vec<ClientSetup> {
     seats
         .iter()
         .enumerate()
@@ -63,11 +63,11 @@ fn setups(seats: &[Seat]) -> Vec<ClientSetup> {
 
 /// The ground's height: above `world_1`'s kill volume (top `23.0627 + 20`, `world_1.mis:904..906`) and water (about 43), below
 /// its lowest spawn sphere (66.9).
-const GROUND_Z: f32 = 50.0;
+pub(super) const GROUND_Z: f32 = 50.0;
 
 /// A flat solid ground: bots stand, walk and turn on it (collision faces), shots hit it (the plane of a
 /// [`FlatWorld`]).
-struct Ground(FlatWorld);
+pub(super) struct Ground(pub(super) FlatWorld);
 
 impl WorldQuery for Ground {
     /// Two triangles around the queried box.
@@ -111,20 +111,20 @@ impl WorldQuery for Ground {
 }
 
 /// A running test match over a flat solid ground with real ballistic flight.
-struct Match {
+pub(super) struct Match {
     /// The content.
-    content: ContentPack,
+    pub(super) content: ContentPack,
     /// The world.
-    world: Ground,
+    pub(super) world: Ground,
     /// The state.
-    state: MatchState,
+    pub(super) state: MatchState,
     /// Tick scratch.
-    buffers: TickBuffers,
+    pub(super) buffers: TickBuffers,
 }
 
 impl Match {
     /// A match of `seats` with `seed`.
-    fn new(seats: &[Seat], seed: [u32; 2]) -> Self {
+    pub(super) fn new(seats: &[Seat], seed: [u32; 2]) -> Self {
         let content = content();
         let world = Ground(FlatWorld::new(
             content.maps["world_1"].mission_area,
@@ -169,7 +169,7 @@ impl Match {
     }
 
     /// One tick.
-    fn step(&mut self, cpu_noise: bool) {
+    pub(super) fn step(&mut self, cpu_noise: bool) {
         let inputs = self.inputs(cpu_noise);
 
         tick_with(
@@ -184,7 +184,7 @@ impl Match {
     }
 
     /// The state hash after each of the next `ticks` ticks.
-    fn digests(&mut self, ticks: u32, cpu_noise: bool) -> Vec<u64> {
+    pub(super) fn digests(&mut self, ticks: u32, cpu_noise: bool) -> Vec<u64> {
         (0..ticks)
             .map(|_| {
                 self.step(cpu_noise);
@@ -255,18 +255,32 @@ fn loadouts_follow_the_rules_and_are_pure() {
 }
 
 #[test]
-/// Spec "Loadout": the room's generation wins: the G2 room rolls generation 2 even for a Novice seat, and a
-/// generation 1 room never gives Pro generation 2.
+/// Spec "Loadout" (owner, 2026-11-30): the difficulty's generations hold in every room: in the G2 room a Novice or
+/// Advanced seat still rolls generation 1 only and a Pro seat rolls generation 2; a generation 1 room never gives Pro
+/// generation 2.
 fn loadouts_respect_the_room_generation() {
     let content = content();
 
     for seed in 0..50_u32 {
-        let g2 = roll(&content, [seed, 1], 0, CpuDifficulty::Novice, 2).unwrap();
         let g1 = roll(&content, [seed, 1], 0, CpuDifficulty::Pro, 1).unwrap();
+        let pro_g2 = roll(&content, [seed, 1], 0, CpuDifficulty::Pro, 2).unwrap();
 
-        assert_eq!(content.bots[&g2.bot_def].generation, 2);
+        for difficulty in [CpuDifficulty::Novice, CpuDifficulty::Advanced] {
+            let g2 = roll(&content, [seed, 1], 0, difficulty, 2).unwrap();
+
+            assert_eq!(content.bots[&g2.bot_def].generation, 1, "{difficulty:?}");
+            assert!(
+                g2.items
+                    .iter()
+                    .all(|item| content.equipment_generation(item) == Some(1)),
+                "{difficulty:?} {:?}",
+                g2.items
+            );
+        }
+        assert_eq!(content.bots[&pro_g2.bot_def].generation, 2);
         assert!(
-            g2.items
+            pro_g2
+                .items
                 .iter()
                 .all(|item| content.equipment_generation(item) == Some(2))
         );
@@ -276,6 +290,47 @@ fn loadouts_respect_the_room_generation() {
                 .all(|item| content.equipment_generation(item) == Some(1))
         );
     }
+}
+
+#[test]
+/// Spec "Loadout" (owner, 2026-11-30): Novice and Advanced seats in the G2 room (mission type 888) keep their
+/// generation 1 loadout through `start_match` and the match reaches a verdict.
+fn generation_1_seats_play_in_the_g2_room() {
+    let seats = [
+        (1, Some(CpuDifficulty::Novice)),
+        (2, Some(CpuDifficulty::Advanced)),
+    ];
+    let content = content();
+    let world = Ground(FlatWorld::new(
+        content.maps["world_1"].mission_area,
+        GROUND_Z,
+    ));
+    let (state, _) =
+        start_match(&content, &world, &config([61, 62], 888), &setups(&seats)).unwrap();
+
+    for loadout in super::loadout::of_state(&state) {
+        assert_eq!(content.bots[&loadout.bot_def].generation, 1);
+        assert!(
+            loadout
+                .items
+                .iter()
+                .all(|item| content.equipment_generation(item) == Some(1)),
+            "{:?}",
+            loadout.items
+        );
+    }
+    let mut game = Match {
+        content,
+        world,
+        state,
+        buffers: TickBuffers::new(256, 64, 64),
+    };
+
+    while game.state.run_stage != RunStage::Over {
+        game.step(false);
+        assert!(game.state.tick < 60_000, "no verdict by tick 60000");
+    }
+    assert!(game.state.winner_team.is_some());
 }
 
 #[test]
@@ -580,7 +635,7 @@ fn the_prediction_and_the_trajectory_aid_agree() {
 }
 
 #[test]
-/// Spec "Behaviour-tree engine": the baseline tree builds, and every difficulty's tree is built once.
+/// Spec "Behaviour-tree engine": the three trees build, and every difficulty's tree is built once.
 fn the_trees_build_once() {
     let novice = brain::tree(CpuDifficulty::Novice);
 
@@ -591,11 +646,17 @@ fn the_trees_build_once() {
             .find("charge and release")
             .is_some()
     );
-    assert!(Tree::<CpuFamily>::build(brain::baseline::spec()).is_ok());
+    for spec in [
+        brain::trees::novice(),
+        brain::trees::advanced(),
+        brain::trees::pro(),
+    ] {
+        assert!(Tree::<CpuFamily>::build(spec).is_ok());
+    }
 }
 
 #[test]
-/// Spec "Decision and execution": the baseline tree plays legal turns: a CPU-only match fires shots and reaches a
+/// Spec "Decision and execution": the trees play legal turns: a CPU-only match fires shots and reaches a
 /// verdict, and every CPU input is on the `Move` lattice (no clamp event).
 fn a_cpu_only_match_reaches_a_verdict() {
     let mut game = Match::new(&DUEL, [71, 72]);
@@ -764,7 +825,10 @@ fn an_intention_continues_adapts_or_drops() {
 }
 
 /// A health pack resting at `position`.
-fn care_package(id: u32, position: [f32; 3]) -> botzin_game_schema::state::FieldItemState {
+pub(super) fn care_package(
+    id: u32,
+    position: [f32; 3],
+) -> botzin_game_schema::state::FieldItemState {
     botzin_game_schema::state::FieldItemState {
         id,
         created_at_ms: 0,
@@ -922,10 +986,15 @@ fn an_intention_lives_in_the_draft_and_survives_snapshots() {
     assert_eq!(serialised, snapshot);
     let straight = game.digests(800, false);
 
-    assert_eq!(
-        game.state.cpus[0].intention,
-        Some(intention),
-        "the baseline tree keeps it across turns"
+    // T-521: the trees re-check an intention at each turn and drop it when the world moved or a better opportunity
+    // wins the choice; whatever they kept is still about the same goal.
+    assert!(
+        game.state.cpus[0]
+            .intention
+            .is_none_or(|kept| kept.kind == intention.kind
+                && kept.subject == intention.subject
+                && kept.formed_tick == intention.formed_tick),
+        "an intention is kept, refreshed or dropped, never changed into another"
     );
     assert!(game.state.turn.turn_num > snapshot.turn.turn_num);
     for restored in [snapshot, serialised] {

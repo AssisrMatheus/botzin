@@ -347,6 +347,206 @@ pub struct CpuState {
     // spec: docs/specs/game/cpu-players.md#intentions-across-turns
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intention: Option<CpuIntention>,
+    /// What the seat's trees keep for the turn and between turns beyond the plan (T-521): the reach tables, the
+    /// chosen course, the bracketing correction and the kill count it reacts to.
+    // spec: docs/specs/game/cpu-players.md#choosing-a-weapon-and-where-to-shoot
+    #[serde(default, skip_serializing_if = "CpuTactics::is_empty")]
+    pub tactics: CpuTactics,
+}
+
+/// The most own bots a CPU seat keeps a reach table for.
+pub const CPU_REACH_BOTS: usize = 2;
+
+/// Rows of a reach table: four weapons of three pitches each.
+pub const CPU_REACH_ROWS: usize = 12;
+
+/// Cells of a reach-table row: power steps of 5, `0, 5, ... 100` (owner, 2026-11-30).
+pub const CPU_REACH_CELLS: usize = 21;
+
+/// A reach-table cell no shot reaches (the flight ended without an armed hit).
+pub const CPU_REACH_NONE: u16 = u16::MAX;
+
+/// The most goals a CPU seat lists for one evaluation.
+pub const CPU_MAX_GOALS: usize = 12;
+
+/// The goal kinds ([`CpuGoal`]), the length of [`CpuSearch::options`].
+pub const CPU_GOAL_KINDS: usize = 9;
+
+/// What a CPU seat remembers for its trees beyond the plan (T-521; ADR 0061).
+// spec: docs/specs/game/cpu-players.md#choosing-a-weapon-and-where-to-shoot
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuTactics {
+    /// The turn's reach tables, one per own bot.
+    #[serde(default)]
+    pub reach: [CpuReachTable; CPU_REACH_BOTS],
+    /// The candidate the seat chose this turn and is carrying out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub course: Option<CpuCourse>,
+    /// The bracketing correction learnt from the last shots at one target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjust: Option<CpuAdjust>,
+    /// The client's kills the seat has already reacted to.
+    #[serde(default)]
+    pub kills_seen: u32,
+    /// The seat made a kill it has not celebrated yet (a gesture after a kill).
+    #[serde(default)]
+    pub celebrate: bool,
+    /// The seat placed a wall this turn.
+    #[serde(default)]
+    pub walled: bool,
+}
+
+impl CpuTactics {
+    /// Whether nothing is kept (the field is then left out of the serialised state).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Where each tray weapon of one own bot lands, at power steps of 5 for a few pitches, along one heading (owner,
+/// 2026-11-30; spec "Choosing a weapon and where to shoot").
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuReachTable {
+    /// The bot the table is for (0: unused).
+    pub bot: u32,
+    /// Its position when the table was built.
+    pub origin: Vec3,
+    /// The heading under study, radians, as `BotState::yaw` stores it.
+    pub heading: f32,
+    /// The tray slot of each weapon's rows (`u8::MAX`: no weapon); rows `3 w .. 3 w + 3` are weapon `w`.
+    pub slots: [u8; 4],
+    /// Cells traced so far, in row-major order.
+    pub built: u16,
+    /// Cells to trace.
+    pub total: u16,
+    /// The landing distance along the heading of each cell, tenths of a unit ([`CPU_REACH_NONE`]: no landing).
+    pub ranges: [[u16; CPU_REACH_CELLS]; CPU_REACH_ROWS],
+}
+
+impl Default for CpuReachTable {
+    fn default() -> Self {
+        Self {
+            bot: 0,
+            origin: [0.0; 3],
+            heading: 0.0,
+            slots: [u8::MAX; 4],
+            built: 0,
+            total: 0,
+            ranges: [[CPU_REACH_NONE; CPU_REACH_CELLS]; CPU_REACH_ROWS],
+        }
+    }
+}
+
+/// What a CPU goal is for (spec "Choosing a weapon and where to shoot").
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CpuGoal {
+    /// Damage an enemy.
+    #[default]
+    Hit,
+    /// Kill a weak enemy.
+    Finish,
+    /// Land beside an enemy so the blast pushes it into a fall, a kill volume or out of the mission area.
+    KnockOff,
+    /// Put a wall between a threat and a wounded own bot (the turn goes on).
+    Wall,
+    /// Teleport an own bot to a spot (closer to the enemy, or out of danger).
+    Teleport,
+    /// Walk to a field item (a care package).
+    Package,
+    /// Walk away from an edge or a kill volume.
+    Escape,
+    /// Walk toward an enemy for a line of fire.
+    Approach,
+    /// Leave a decoy.
+    Decoy,
+}
+
+/// A goal the situation offers: its kind, what it is about and the impact point it wants.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuGoalSpec {
+    /// The kind.
+    pub goal: CpuGoal,
+    /// What it is about.
+    pub subject: CpuSubject,
+    /// The wanted impact point (or the walk's destination).
+    pub point: Vec3,
+}
+
+/// A scored (goal, weapon, shot) candidate, or a walk.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuCandidate {
+    /// The goal.
+    pub goal: CpuGoalSpec,
+    /// The own bot that acts.
+    pub shooter: u32,
+    /// The tray slot of the weapon (`u8::MAX`: a walk).
+    pub slot: u8,
+    /// Heading, radians.
+    pub yaw: f32,
+    /// Elevation, radians.
+    pub pitch: f32,
+    /// Charge, `0..=1`.
+    pub power: f32,
+    /// The predicted impact point (a walk's destination).
+    pub impact: Vec3,
+    /// The score (higher is better).
+    pub score: f32,
+    /// The estimated ticks to carry it out.
+    pub ticks: u32,
+}
+
+/// The candidate a CPU seat chose and how far it carried it out.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuCourse {
+    /// The chosen candidate.
+    pub pick: CpuCandidate,
+    /// The last tick of its walk, or of the whole course.
+    pub deadline_tick: u32,
+    /// The seat already paused once before charging.
+    pub hesitated: bool,
+    /// The course's walk started.
+    pub walking: bool,
+}
+
+/// A bracketing correction: where the seat's last shots at one target landed, folded into an offset of the wanted
+/// impact point (spec "Difficulties": a guess corrected shot by shot).
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CpuAdjust {
+    /// The target.
+    pub target_bot: u32,
+    /// The shooter's position when the correction was learnt.
+    pub origin: Vec3,
+    /// The target's position then.
+    pub target: Vec3,
+    /// The offset along the line of fire to add to the wanted distance (negative: shorter).
+    pub along: f32,
+    /// The offset across the line of fire, to the shooter's left positive.
+    pub lateral: f32,
+    /// Shots folded in.
+    pub shots: u8,
+}
+
+/// How far a CPU seat's evaluation went.
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CpuSearchPhase {
+    /// Nothing started this turn.
+    #[default]
+    Idle,
+    /// Building the reach tables.
+    Table,
+    /// Evaluating the goals' candidates.
+    Goals,
+    /// Every candidate evaluated.
+    Done,
 }
 
 /// A CPU seat's goal that one turn cannot finish (owner, 2026-11-30): reach a care package or a firing spot, close on an
@@ -502,16 +702,21 @@ pub struct CpuShot {
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CpuSearch {
-    /// The bot searched for, or 0 before a search starts.
+    /// The bot whose heading the reach tables study, or 0 before a search starts.
     pub target_bot: u32,
-    /// The tray slot of the searched weapon.
-    pub slot: u8,
-    /// The next candidate index.
+    /// The phase.
+    #[serde(default)]
+    pub phase: CpuSearchPhase,
+    /// Work items done in the phase (table cells traced, or goal candidates evaluated).
     pub next: u16,
-    /// The number of candidates; the search is done when `next` reaches it.
+    /// Work items of the phase.
     pub total: u16,
-    /// The best candidate traced so far.
-    pub best: Option<CpuShot>,
+    /// The goals listed for the evaluation, in order.
+    #[serde(default)]
+    pub goals: [Option<CpuGoalSpec>; CPU_MAX_GOALS],
+    /// The best candidate of each goal kind ([`CpuGoal`] order).
+    #[serde(default)]
+    pub options: [Option<CpuCandidate>; CPU_GOAL_KINDS],
 }
 
 /// A projectile a CPU seat watches until it lands, to learn its miss.
@@ -524,6 +729,12 @@ pub struct CpuWatch {
     pub target: Vec3,
     /// The projectile's last position seen.
     pub last: Vec3,
+    /// The bot aimed at (0: unknown).
+    #[serde(default)]
+    pub target_bot: u32,
+    /// The shooter's position at the release.
+    #[serde(default)]
+    pub origin: Vec3,
 }
 
 /// One client (a player's connection).

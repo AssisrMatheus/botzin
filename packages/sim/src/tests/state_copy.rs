@@ -113,6 +113,7 @@ fn cpu_seat() -> botzin_game_schema::state::CpuState {
         watch: None,
         last_miss: Some([1.0, 0.0, 0.0]),
         intention: None,
+        tactics: botzin_game_schema::state::CpuTactics::default(),
     }
 }
 

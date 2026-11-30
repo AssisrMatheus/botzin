@@ -3298,3 +3298,68 @@ pub unsafe extern "C" fn botzin_sim_cpu_loadouts_ptr(handle: *mut c_void) -> *co
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(core::ptr::null(), |found| found.cpu_loadouts().as_ptr())
 }
+
+/// Writes the CPU tuning tables in force (the `cpu` lever group, `crate::cpu::tuning::Tables`: UTF-8 JSON
+/// `{ "novice": {...}, "advanced": {...}, "pro": {...} }`) into this thread's buffer and returns its byte length;
+/// [`botzin_sim_cpu_tuning_ptr`] addresses it until the next call. Read by the shell's debug lever group only
+/// (INV-LEVERS-001); a production build never calls it.
+// spec: docs/specs/game/cpu-players.md#difficulties
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_sim_cpu_tuning_len() -> u32 {
+    u32::try_from(crate::cpu::tuning::write_json()).unwrap_or(0)
+}
+
+/// The address of the buffer [`botzin_sim_cpu_tuning_len`] wrote.
+// spec: docs/specs/game/cpu-players.md#difficulties
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_sim_cpu_tuning_ptr() -> *const u8 {
+    crate::cpu::tuning::json_ptr()
+}
+
+/// Sets the CPU tuning tables (the `cpu` lever group's write, the JSON [`botzin_sim_cpu_tuning_len`] reads) for the
+/// local match `handle`; with `len` 0 it restores the defaults. A lever never changes what a networked match reads
+/// (INV-LEVERS-001), so a rollback session refuses it. Returns 0 when set, 9 for no session, 12 for a rollback
+/// session, 1 when the bytes are not the tables' JSON, 2 when a value is out of its range (nothing is set then).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`]; the pointer must address `len` readable bytes, or
+/// the length must be zero.
+// spec: docs/specs/game/cpu-players.md#difficulties
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_cpu_tuning_set(
+    handle: *mut c_void,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: forwarded from this function's contract.
+    let Some(run) = unsafe { session(handle) }.and_then(|active| active.run.as_ref()) else {
+        return NO_SESSION;
+    };
+    if run.net.is_some() {
+        return WRONG_KIND;
+    }
+    // SAFETY: forwarded from this function's contract.
+    let bytes = unsafe { input(ptr, len) };
+
+    if bytes.is_empty() {
+        crate::cpu::tuning::set_override(None);
+        return 0;
+    }
+    match crate::cpu::tuning::set_from_json(bytes) {
+        Ok(()) => 0,
+        Err(crate::cpu::tuning::Refusal::Malformed) => CONTENT_JSON,
+        Err(crate::cpu::tuning::Refusal::OutOfRange(_)) => CONTENT_INVALID,
+    }
+}

@@ -9,104 +9,14 @@ use core::f32::consts::{PI, TAU};
 use botzin_game_schema::content::ContentPack;
 use botzin_game_schema::input::ClientInput;
 use botzin_game_schema::state::{
-    CpuDifficulty, CpuPlan, CpuState, CpuWatch, ImageStateName, MatchState,
+    CpuPlan, CpuSearchPhase, CpuState, CpuWatch, ImageStateName, MatchState,
 };
 
 use crate::access::bot;
 use crate::input_legality::angle;
 use crate::world::WorldQuery;
 
-use super::search::Grid;
-
-/// What a difficulty changes in the executor and the search. Lever-tunable values (spec, "Difficulties"), written
-/// back here.
-// spec: docs/specs/game/cpu-players.md#difficulties
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tuning {
-    /// The largest heading or elevation change per tick, radians.
-    pub turn_rate: f32,
-    /// The fraction of the remaining error turned per tick before the rate bound (ease-in).
-    pub ease: f32,
-    /// The fraction of a large turn aimed past the target before correcting (overshoot).
-    pub overshoot: f32,
-    /// Ticks of thinking before the first shot of a turn.
-    pub think_ticks: u32,
-    /// Extra thinking ticks drawn uniformly in `0..=think_jitter`.
-    pub think_jitter: u32,
-    /// Trajectory traces per think tick.
-    pub traces_per_tick: u32,
-    /// Largest heading and elevation error of a settled shot, radians.
-    pub aim_error: f32,
-    /// Largest charge error of a settled shot.
-    pub power_error: f32,
-    /// The shot search's grid.
-    pub grid: Grid,
-}
-
-/// The tuning of `difficulty`.
-// spec: docs/specs/game/cpu-players.md#difficulties
-#[must_use]
-pub const fn tuning(difficulty: CpuDifficulty) -> Tuning {
-    match difficulty {
-        CpuDifficulty::Novice => Tuning {
-            turn_rate: 0.04,
-            ease: 0.25,
-            overshoot: 0.15,
-            think_ticks: 60,
-            think_jitter: 60,
-            traces_per_tick: 4,
-            aim_error: 0.06,
-            power_error: 0.08,
-            grid: Grid {
-                yaw_steps: 1,
-                yaw_span: 0.0,
-                pitch_steps: 5,
-                pitch_min: 0.25,
-                pitch_max: 1.05,
-                power_steps: 6,
-                power_min: 0.35,
-            },
-        },
-        CpuDifficulty::Advanced => Tuning {
-            turn_rate: 0.06,
-            ease: 0.35,
-            overshoot: 0.08,
-            think_ticks: 35,
-            think_jitter: 30,
-            traces_per_tick: 6,
-            aim_error: 0.025,
-            power_error: 0.035,
-            grid: Grid {
-                yaw_steps: 3,
-                yaw_span: 0.12,
-                pitch_steps: 7,
-                pitch_min: 0.2,
-                pitch_max: 1.1,
-                power_steps: 7,
-                power_min: 0.3,
-            },
-        },
-        CpuDifficulty::Pro => Tuning {
-            turn_rate: 0.09,
-            ease: 0.5,
-            overshoot: 0.0,
-            think_ticks: 20,
-            think_jitter: 10,
-            traces_per_tick: 10,
-            aim_error: 0.008,
-            power_error: 0.012,
-            grid: Grid {
-                yaw_steps: 3,
-                yaw_span: 0.08,
-                pitch_steps: 9,
-                pitch_min: 0.15,
-                pitch_max: 1.15,
-                power_steps: 8,
-                power_min: 0.25,
-            },
-        },
-    }
-}
+pub use super::tuning::{Tuning, tuning};
 
 /// A neutral input for `client_id`.
 #[must_use]
@@ -168,15 +78,14 @@ pub(crate) fn execute(
             }
         }
         CpuPlan::Think { until_tick } => {
-            let _traced = super::search::step(
-                content,
-                state,
-                world,
-                cpu,
-                &tuning.grid,
-                tuning.traces_per_tick,
+            let _traced =
+                super::search::step(content, state, world, cpu, tick, tuning.traces_per_tick);
+            let searching = matches!(
+                cpu.search.phase,
+                CpuSearchPhase::Table | CpuSearchPhase::Goals
             );
-            if tick >= until_tick && cpu.search.next >= cpu.search.total {
+
+            if tick >= until_tick && !searching {
                 cpu.plan = CpuPlan::Idle;
             }
         }
@@ -232,33 +141,76 @@ pub(crate) fn execute(
                 cpu.plan = CpuPlan::Idle;
                 return input;
             };
+            // The release tick adds one more step before the charge is copied ([`super::plan::charge_lattice`]):
+            // release when that step lands nearest the wanted charge.
+            let step = own
+                .mounted_weapon
+                .as_deref()
+                .and_then(|key| content.weapons.get(key))
+                .map_or(0.0, |weapon| {
+                    super::plan::charge_step(weapon, content.ruleset.tick_ms)
+                });
+
             match own.image.state {
-                ImageStateName::Power if own.image.power >= power => {
+                ImageStateName::Power
+                    if own.image.power + step * 1.5 >= power || own.image.power >= 1.0 =>
+                {
                     // The release: `Power -> StartFire` on a trigger up.
-                    cpu.plan = CpuPlan::Idle;
-                    cpu.fired = true;
-                    cpu.watch = cpu.shot.and_then(|shot| {
-                        bot(state, shot.target_bot).map(|target| CpuWatch {
-                            projectile: None,
-                            target: target.position,
-                            last: target.position,
-                        })
-                    });
+                    released(content, state, cpu, own);
                 }
                 ImageStateName::Preactivate
                 | ImageStateName::Activate
                 | ImageStateName::Ready
                 | ImageStateName::Power
                 | ImageStateName::Moving => input.fire = true,
-                ImageStateName::StartFire
-                | ImageStateName::Fire
-                | ImageStateName::Reload
-                | ImageStateName::NoAmmo
-                | ImageStateName::DryFire => cpu.plan = CpuPlan::Idle,
+                // An uncharged image goes from `Ready` to the fire states while the trigger is held: that was the
+                // release.
+                ImageStateName::StartFire | ImageStateName::Fire => {
+                    released(content, state, cpu, own);
+                }
+                ImageStateName::Reload | ImageStateName::NoAmmo | ImageStateName::DryFire => {
+                    cpu.plan = CpuPlan::Idle;
+                }
             }
         }
     }
     input
+}
+
+/// Records a release of the mounted weapon: the plan is done; a weapon that ends the turn marks the turn fired, a
+/// wall marks it walled; a shot at a bot is watched to learn its miss.
+fn released(
+    content: &ContentPack,
+    state: &MatchState,
+    cpu: &mut CpuState,
+    own: &botzin_game_schema::state::BotState,
+) {
+    let weapon = own
+        .mounted_weapon
+        .as_deref()
+        .and_then(|key| content.weapons.get(key));
+    let role = weapon.map(super::roles::classify);
+
+    cpu.plan = CpuPlan::Idle;
+    if role.is_some_and(|found| found.keeps_turn) {
+        if role.is_some_and(|found| found.role == super::roles::Role::Wall) {
+            cpu.tactics.walled = true;
+        }
+    } else {
+        cpu.fired = true;
+    }
+    cpu.watch = cpu
+        .shot
+        .filter(|shot| shot.target_bot != 0)
+        .and_then(|shot| {
+            bot(state, shot.target_bot).map(|target| CpuWatch {
+                projectile: None,
+                target: shot.impact,
+                last: target.position,
+                target_bot: target.id,
+                origin: own.position,
+            })
+        });
 }
 
 /// The overshoot target of a turn from `from` to `to`: a large turn aims `overshoot` of it past the target, a small

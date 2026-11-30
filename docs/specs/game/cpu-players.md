@@ -16,6 +16,29 @@ A CPU player is a seat of a match that the simulation plays by itself. It is not
 - A setup document may leave out a CPU seat's `botDef`, `items` and `attributes` (the loadout replaces them). When the
   people of a setup are named, a CPU seat without a name takes `CPU Novice`, `CPU Advanced` or `CPU Pro`.
 - A match with a CPU seat is never ranked.
+- Nothing requires a person in a match. A room always has its host, so an all-CPU match does not arise from a room,
+  but no layer refuses one (owner, 2026-11-30): the simulation, a local match and the tests run rosters of CPU seats
+  only.
+
+## In the match shell
+
+- **Link seats are people.** The launch roster lists the people first, then the CPU seats, and a client's id is its
+  roster index, so the people hold client ids `0..people-1` and a person's link slot is its client id. The link's seat
+  count, the driver's peers, hand-overs, departures and the "everyone joined" gate count and address people only; no
+  link ever names a CPU's id. Every peer builds the same list from the same roster, so they agree with the simulation.
+  When every other person has left, the opponent left, whatever CPU seats remain.
+- **A lone person plays locally.** A room with one person and CPU seats launches a local match (no slot, no room
+  fragment). The keyboard drives the people's seats only (`clientIdsOf`), and the camera treats the lone person as the
+  local client. A roster of CPU seats only is a local match that the page watches.
+- **The local seats on the bus.** A local match with CPU seats puts its people's client ids on the bus
+  (`GameState.localSeats`; none for CPUs only, null for a hot seat or a network match, whose `net.client` names the
+  seat). `botHudShown` reads them, so during a CPU's turn the tray, the angle boxes, the crosshair and the touch FIRE
+  stay hidden as on a remote player's turn, and the turn owner's power and score stay visible; on a person's turn
+  they show. The same rule holds in a network match through `net.client`.
+- **Kits come from the simulation.** Before the world loads, the shell reads `cpuLoadouts()` from a throwaway session
+  of the launch setup and draws each CPU seat with that loadout (bot models, the warm-up stage, the blow-up table). It
+  never assumes a CPU's loadout from the room's generation or the roster's placeholder. The simulation still gets the
+  launch setup.
 
 ## Determinism
 
@@ -28,6 +51,8 @@ The CPU is a pure function of the match state. These rules have no exceptions:
 - Transcendental math goes through `dmath`; no iteration over an unordered collection; ties break by a stated order
   (lowest client id, then lowest bot index, then lowest candidate index).
 - Tracing and profiling never change an outcome: a run with tracing on is byte-identical to one with it off.
+- The `cpu` lever override is the one input outside the match state; it exists only in a local debug match, never in
+  a rollback session (INV-LEVERS-001).
 - The CPU acts only through `ClientInput`, reduced by the same legality rules as a person's (INV-NET-008).
 
 ## Behaviour-tree engine
@@ -68,6 +93,29 @@ The CPU is a pure function of the match state. These rules have no exceptions:
   projectile's own tick, wind and drag, and reports the impact point, the damage and the impulse on each bot nearby.
   The HUD trajectory aid and the CPU share it.
 - **Budget.** A fixed number of traces per tick; a search that needs more continues on the next think tick.
+
+## Choosing a weapon and where to shoot
+
+The CPU knows every weapon in its tray: what it is for and where it can land (owner, 2026-11-30).
+
+- **Weapon role, from the datablock.** Each tray weapon gets a role derived from its content values, never from its
+  name: damage (direct, splash radius, impulse), or engineering (teleport, wall, decoy, repair), plus ammo, whether it
+  is guided and what it deploys. A new weapon with the same fields is classified with no code change.
+- **Reach table.** Once per turn and per own bot, for each tray weapon, the CPU traces the shot toward the heading
+  under study at power steps of 5 (0, 5, ... 100) for a few pitches, with the real wind and drag. The table says
+  where each weapon lands at each power: which enemies, edges, packages and spots it can reach, and how flat or
+  lobbed the shot is. It is built within the per-tick trace budget over the think ticks and kept for the turn.
+- **Goals first, then shots.** The tree does not score every table cell. It lists the goals the situation offers,
+  each with a wanted impact point: hit this enemy, finish that weak one, land beside one so the blast pushes it into
+  a fall, put a wall between a threat and a wounded bot, teleport to that spot, reach a package. For each goal it
+  takes the weapons whose role fits and whose table reaches the point, refines the nearest table cell to the point
+  (a few extra traces between two power steps), and predicts the result: damage, impulse on every bot near the
+  impact, own and team harm, time cost.
+- **One choice.** The eligible (goal, weapon, shot) candidates are scored against the match state (who is ahead,
+  who is close to dying or falling, ammo left, turn time) and the utility selector makes one weighted draw.
+- **By difficulty.** Novice reads the table at coarse steps, skips the refinement and ignores wind in it, so its
+  first shot is a guess it corrects next turn. Advanced uses the table as specified and one refinement. Pro refines
+  to the exact landing and scores every goal with every fitting weapon on every own bot.
 
 ## Turn time
 
@@ -126,6 +174,54 @@ dropped.
 
 The values are lever-tunable in development (`cpu` lever group) and written back to source.
 
+### As built (T-521)
+
+- **One tuning table per difficulty** (`packages/sim/src/cpu/tuning.rs`): execution (turn rate, ease, overshoot,
+  thinking, aim and power error, hesitation, time margin), perception (wind weight and error, a range misjudgement
+  fixed per target), search (power stride, pitches, refinement traces, steady rows, every own bot) and tactics (the
+  goal families, the utility sharpness, every score weight). The `cpu` lever group
+  (`apps/game/src/debug/cpu-levers.ts`) reads and writes them through the debug exports `botzin_sim_cpu_tuning_len`,
+  `_ptr` and `_set`; the simulation keeps a lever override per thread, outside the match state, and refuses it for a
+  rollback session, so a networked match always reads the source values (INV-LEVERS-001).
+- **Three trees from shared subtrees** (`cpu/brain/trees.rs`): off turn (a gesture after a kill), after the shot, no
+  target, low clock, a finished walk or wall, the turn's plan (re-check the intention, list the goals, start the
+  search), thinking, the one weighted choice over the difficulty's goal families, and carrying out the course
+  (switch bot, walk, equip, settle, aim, hesitate, charge and release). The families each tree offers:
+
+  | Family    | Novice | Advanced | Pro | Wanted point                                                                      |
+  | --------- | ------ | -------- | --- | --------------------------------------------------------------------------------- |
+  | hit       | yes    | yes      | yes | the enemy (Novice: the nearest only)                                              |
+  | finish    |        | yes      | yes | an enemy one shot of the tray can kill                                            |
+  | knock-off |        |          | yes | 4 units beyond an enemy within 20 of a fall, away from it                         |
+  | wall      |        | yes      | yes | 5.5 units in front of a wounded bot, toward the primary enemy                     |
+  | teleport  |        | yes      | yes | 30 units short of the enemy (as far as the gun reaches), or 20 away from a hazard |
+  | package   | yes    | yes      | yes | the two nearest packages within 80 units on a safe path                           |
+  | escape    |        | yes      | yes | inland from a hazard within the edge margin                                       |
+  | approach  | yes    | yes      | yes | up to 70 units toward an enemy farther than 25                                    |
+  | decoy     |        |          | yes | (none: the decoy producer, when the bot is nearly dead)                           |
+
+- **Danger is probed, not measured horizontally.** A bot's distance to a fall is the nearest of eight headings at 1.5
+  to 36 units where the point is outside the mission area, over ground inside a kill volume's box, or more than 15
+  units below the bot. A walk is safe when no point on it, every 2 units, is such a hazard.
+- **Reach tables.** Three pitches (0.15, 0.5, 0.85 rad; Novice two, 0.3 and 0.75, and powers in steps of 10) and
+  powers 5 to 100 per traceable weapon (ballistic damage, teleport and wall weapons with ammunition; the first four of
+  the tray); an uncharged weapon fires at full power, so its one row steps the pitch from -0.2 to 1.0. Novice's table
+  ignores the wind, Advanced's uses its estimate, Pro's the exact wind. Guided and direct-fire weapons are never aimed.
+- **Refinement.** A shot fires at a whole number of charge steps (the release tick adds one, `plan::charge_lattice`), so
+  the search snaps powers to that lattice and the executor releases on the step nearest the wanted charge. Advanced
+  traces once and corrects the charge and heading from it; Pro corrects the charge first, then the elevation, until the
+  landing is within 0.4 units (at most 5 traces). Advanced and Pro read the row whose landing moves least per step of
+  charge (a steeper descent forgives aim error); Novice the flattest.
+- **Scores.** Damage to enemies (up to their health), a kill, an enemy pushed into a hazard (the impulse over the bot's
+  mass for 0.5 s), minus the same for the own team, the distance from the wanted point and the time share of the turn.
+  A wall adds the shot after it; a teleport costs 15 while its ammunition is two or fewer; a walk that leaves time for a
+  shot (and, for an approach, ends in reach) adds 0.8 of that shot. Teleport and approach are offered only when no shot
+  scores 8 or more (a teleport also when the bot is in danger). The utility weight is each family's share of the best
+  family's score raised to the tuning's sharpness (1, 2, 4).
+- **Bracketing.** A landed shot at a bot folds its miss, along and across the line of fire, times the tuning's gain
+  (0.7, 0.5, 0.25), into a correction of the wanted point of the next shot at the same target from about the same
+  spots.
+
 ## When the game gains a feature
 
 A CPU only uses what its trees know. A task that adds or changes something a player can use or must react to (a
@@ -149,9 +245,10 @@ gameplay feature that leaves this unanswered.
 Between the room's start and the first tick, `start_match` rolls each CPU seat's bot, items (weapons, engineering
 items, drones) and attributes from the match seed and the seat, on the `cpu_loadout` stream. Attributes sum to
 `ATTRIBUTE_BUDGET` within `ATTRIBUTE_MIN..=ATTRIBUTE_MAX`. Every roll has at least one weapon that damages. Novice and
-Advanced draw only generation 1 bots, weapons and drones; Pro draws from generations 1 and 2. A roll is always legal
-in the room: it keeps to the room's generation (`$Server::Generation`), and where the difficulty's generations and the
-room's share no bot (a Novice seat in the G2 room) the room's generation alone decides. The bot's payload capacity
+Advanced draw only generation 1 bots, weapons and drones; Pro draws from generations 1 and 2. The difficulty's
+rule holds in every room (owner, 2026-11-30): in the G2 room a Novice or Advanced seat still rolls generation 1
+equipment only and plays at that disadvantage; the room's generation narrows a Pro seat's draw (generation 2 in the
+G2 room), never widens anyone's. The bot's payload capacity
 bounds the weapons. Each seat's stream is keyed by its client id, so two seats of one difficulty roll differently. The
 shell reads the rolled loadout from the simulation for the warm-up stage (`botzin_sim_cpu_loadouts_ptr` and `_len`:
 JSON, one `{clientId, difficulty, botDef, items, attributes}` per CPU seat); it never rolls one itself.
@@ -179,4 +276,7 @@ ready; the host removes it from the row. Other players see CPU rows, never the A
 ## Covers
 
 - `packages/sim/src/cpu/`
+- `apps/game/src/debug/cpu-levers.ts`
+- `apps/game/src/scenes/match/cpu-seats.ts`
+- `apps/game/src/shell/hud/classic-text.ts`
 - `packages/ui/src/menu/room/RoomAddCpu.tsx`

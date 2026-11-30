@@ -33,10 +33,21 @@ pub struct BotView {
     pub health: f32,
     /// Hit points when undamaged (`maxDamage`).
     pub max_health: f32,
-    /// Horizontal distance to the nearest kill volume or mission-area edge (0 inside a kill volume or outside the area).
+    /// Distance to the nearest fall, kill volume or mission-area edge found by the edge probes ([`hazard_probe`];
+    /// `f32::MAX` when none is within reach of the probes).
     pub hazard_distance: f32,
+    /// The horizontal unit direction toward that hazard (zero when none was found).
+    pub hazard_dir: [f32; 2],
     /// Distance from the seat's controlled bot (0 when it has none).
     pub distance: f32,
+}
+
+impl BotView {
+    /// Whether the probes found a direction toward a hazard (a bot standing in one has none).
+    #[must_use]
+    pub fn hazard_ahead(&self) -> bool {
+        self.hazard_dir[0].abs() + self.hazard_dir[1].abs() > 0.5
+    }
 }
 
 /// One of the seat's own bots: its view plus its tray.
@@ -52,6 +63,77 @@ pub struct OwnBot {
     pub damaging: u16,
     /// The tray slot of the mounted weapon.
     pub mounted_slot: Option<u8>,
+    /// The tray weapons with ammunition and their roles, in slot order (the first [`MAX_TRAY_VIEW`]).
+    pub tray: Fixed<TrayWeapon, MAX_TRAY_VIEW>,
+}
+
+/// The most tray weapons the blackboard shows per bot.
+pub const MAX_TRAY_VIEW: usize = 6;
+
+/// One tray weapon of an own bot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrayWeapon {
+    /// Its tray slot.
+    pub slot: u8,
+    /// Its role ([`super::roles::classify`]).
+    pub role: super::roles::WeaponRole,
+    /// Ammunition left.
+    pub ammo: u16,
+    /// The image's `activate` time, ms (equipping it).
+    pub activate_ms: u32,
+    /// The image's charge rate per second.
+    pub power_rate: f32,
+}
+
+impl Default for TrayWeapon {
+    fn default() -> Self {
+        Self {
+            slot: u8::MAX,
+            role: super::roles::WeaponRole {
+                role: super::roles::Role::Inert,
+                harm: super::roles::Harm::default(),
+                guided: true,
+                charged: false,
+                deployed_faces: 0,
+                keeps_turn: false,
+            },
+            ammo: 0,
+            activate_ms: 0,
+            power_rate: 0.0,
+        }
+    }
+}
+
+impl OwnBot {
+    /// The first tray weapon of `role` with ammunition the CPU can use.
+    #[must_use]
+    pub fn weapon_of(&self, role: super::roles::Role) -> Option<TrayWeapon> {
+        self.tray
+            .as_slice()
+            .iter()
+            .find(|weapon| weapon.role.role == role && weapon.ammo > 0)
+            .copied()
+    }
+
+    /// The tray weapon in `slot`.
+    #[must_use]
+    pub fn weapon_in(&self, slot: u8) -> Option<TrayWeapon> {
+        self.tray
+            .as_slice()
+            .iter()
+            .find(|weapon| weapon.slot == slot)
+            .copied()
+    }
+
+    /// The bot's health share, `0..=1`.
+    #[must_use]
+    pub fn health_share(&self) -> f32 {
+        if self.view.max_health > 0.0 {
+            self.view.health / self.view.max_health
+        } else {
+            0.0
+        }
+    }
 }
 
 /// A fixed list of up to `N` items.
@@ -74,7 +156,7 @@ impl<T: Copy + Default, const N: usize> Default for Fixed<T, N> {
 
 impl<T: Copy + Default, const N: usize> Fixed<T, N> {
     /// Appends `item`; drops it when full.
-    fn push(&mut self, item: T) {
+    pub fn push(&mut self, item: T) {
         if let Some(slot) = self.items.get_mut(self.len) {
             *slot = item;
             self.len += 1;
@@ -85,6 +167,18 @@ impl<T: Copy + Default, const N: usize> Fixed<T, N> {
     #[must_use]
     pub fn as_slice(&self) -> &[T] {
         self.items.get(..self.len).unwrap_or(&[])
+    }
+
+    /// Whether the list is full.
+    #[must_use]
+    pub const fn is_full(&self) -> bool {
+        self.len >= N
+    }
+}
+
+impl<T: Copy + Default + PartialEq, const N: usize> PartialEq for Fixed<T, N> {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
     }
 }
 
@@ -114,24 +208,28 @@ pub struct Drones {
     pub shield: bool,
 }
 
-/// The shot search as the blackboard shows it: the target, how far the search went and the best shot.
+/// The shot search as the blackboard shows it: the subject of the reach tables, the phase, how far it went and the
+/// best candidate of each goal kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ShotCandidates {
-    /// The bot searched for (0 before a search).
+    /// The bot whose heading the tables study (0 before a search).
     pub target_bot: u32,
-    /// Candidates traced.
+    /// The phase.
+    pub phase: botzin_game_schema::state::CpuSearchPhase,
+    /// Work items done in the phase.
     pub traced: u16,
-    /// Candidates in the search.
+    /// Work items of the phase.
     pub total: u16,
-    /// The best one so far.
-    pub best: Option<botzin_game_schema::state::CpuShot>,
+    /// The best candidate of each goal kind.
+    pub options: [Option<botzin_game_schema::state::CpuCandidate>;
+        botzin_game_schema::state::CPU_GOAL_KINDS],
 }
 
 impl ShotCandidates {
-    /// Whether the search traced every candidate.
+    /// Whether the search evaluated every candidate.
     #[must_use]
-    pub const fn done(&self) -> bool {
-        self.total > 0 && self.traced >= self.total
+    pub fn done(&self) -> bool {
+        self.phase == botzin_game_schema::state::CpuSearchPhase::Done
     }
 }
 
@@ -254,6 +352,7 @@ impl<'a> Blackboard<'a> {
                 let mut slots = 0_u8;
                 let mut damaging = 0_u16;
                 let mut mounted_slot = None;
+                let mut tray = Fixed::default();
 
                 for (slot, key) in crate::tray::weapon_slots(self.content, found).enumerate() {
                     let index = u8::try_from(slot).unwrap_or(u8::MAX);
@@ -262,22 +361,26 @@ impl<'a> Blackboard<'a> {
                     if found.mounted_weapon.as_deref() == Some(key) {
                         mounted_slot = Some(index);
                     }
-                    let ammo = crate::image::ammo_item(key);
-                    let has_ammo = found
+                    let ammo_key = crate::image::ammo_item(key);
+                    let ammo = found
                         .inventory
                         .iter()
-                        .any(|held| held.item == ammo && held.count > 0);
+                        .find(|held| held.item == ammo_key)
+                        .map_or(0, |held| held.count);
+                    let Some(weapon) = self.content.weapons.get(key) else {
+                        continue;
+                    };
 
-                    if has_ammo
-                        && self
-                            .content
-                            .weapons
-                            .get(key)
-                            .is_some_and(super::loadout::is_damaging)
-                        && index < 16
-                    {
+                    if ammo > 0 && super::loadout::is_damaging(weapon) && index < 16 {
                         damaging |= 1 << index;
                     }
+                    tray.push(TrayWeapon {
+                        slot: index,
+                        role: super::roles::classify(weapon),
+                        ammo,
+                        activate_ms: weapon.image.activate_ms,
+                        power_rate: weapon.image.power_rate,
+                    });
                 }
                 list.push(OwnBot {
                     view,
@@ -285,6 +388,7 @@ impl<'a> Blackboard<'a> {
                     slots,
                     damaging,
                     mounted_slot,
+                    tray,
                 });
             }
             self.own = Some(list);
@@ -422,6 +526,45 @@ impl<'a> Blackboard<'a> {
         self.intention
     }
 
+    /// Whether a bot standing at `from` would be in danger over `point` ([`is_hazard`]).
+    #[must_use]
+    pub fn hazard_at(&self, from: Vec3, point: Vec3) -> bool {
+        is_hazard(
+            self.content,
+            self.state,
+            self.world,
+            from,
+            point[0],
+            point[1],
+        )
+    }
+
+    /// Whether the straight walk from `from` to `to` is safe: no point on it, sampled every [`PATH_STEP`] units, is a
+    /// hazard for a bot that walked there from the previous sample (no fall, no kill volume, no mission edge).
+    // spec: docs/specs/game/cpu-players.md#care-packages
+    #[must_use]
+    pub fn path_safe(&self, from: Vec3, to: Vec3) -> bool {
+        let length = crate::dmath::hypotf(to[0] - from[0], to[1] - from[1]);
+        let steps = (length / PATH_STEP).ceil().clamp(1.0, 200.0);
+        let mut previous = from;
+        let mut done = 0.0_f32;
+
+        while done < steps {
+            done += 1.0;
+            let t = done / steps;
+            let x = from[0] + (to[0] - from[0]) * t;
+            let y = from[1] + (to[1] - from[1]) * t;
+
+            if is_hazard(self.content, self.state, self.world, previous, x, y) {
+                return false;
+            }
+            let z = self.world.ground_height(x, y).unwrap_or(previous[2]);
+
+            previous = [x, y, z.max(previous[2] - FALL_DROP)];
+        }
+        true
+    }
+
     /// Slot: the full length of a turn in this room (`MatchSettings.turn_time_ms`).
     // spec: docs/specs/game/cpu-players.md#turn-time
     #[must_use]
@@ -454,14 +597,15 @@ impl<'a> Blackboard<'a> {
         self.cpu.last_miss
     }
 
-    /// Slot: the shot search and its best candidate (the traces run on the think ticks, [`super::search`]).
+    /// Slot: the shot search and its candidates (the traces run on the think ticks, [`super::search`]).
     #[must_use]
     pub const fn shot_candidates(&self) -> ShotCandidates {
         ShotCandidates {
             target_bot: self.cpu.search.target_bot,
+            phase: self.cpu.search.phase,
             traced: self.cpu.search.next,
             total: self.cpu.search.total,
-            best: self.cpu.search.best,
+            options: self.cpu.search.options,
         }
     }
 
@@ -498,6 +642,9 @@ impl<'a> Blackboard<'a> {
             .and_then(|id| crate::access::bot(self.state, id))
             .map(|own| own.position);
 
+        let (hazard_distance, hazard_dir) =
+            hazard_probe(self.content, self.state, self.world, found.position);
+
         BotView {
             id: found.id,
             client_id: found.client_id,
@@ -505,7 +652,8 @@ impl<'a> Blackboard<'a> {
             position: found.position,
             health: (max_health - found.damage).max(0.0),
             max_health,
-            hazard_distance: hazard_distance(self.content, self.state, found.position),
+            hazard_distance,
+            hazard_dir,
             distance: origin.map_or(0.0, |from| {
                 crate::fmath::length(crate::fmath::sub(found.position, from))
             }),
@@ -519,25 +667,87 @@ pub fn my_turn_active(state: &MatchState, seat: u8) -> bool {
     state.turn.phase == TurnPhase::Active && turn_client_id(state) == Some(seat)
 }
 
-/// The horizontal distance from `position` to the nearest kill volume or mission-area edge.
-fn hazard_distance(content: &ContentPack, state: &MatchState, position: Vec3) -> f32 {
+/// The probe distances of [`hazard_probe`], units.
+const PROBE_DISTANCES: [f32; 8] = [1.5, 3.0, 5.0, 8.0, 12.0, 18.0, 26.0, 36.0];
+
+/// The sampling step of [`Blackboard::path_safe`], units.
+pub const PATH_STEP: f32 = 2.0;
+
+/// The ground drop below a bot that counts as a fall, units.
+pub const FALL_DROP: f32 = 15.0;
+
+/// Whether a bot at `from` that ends up over `(x, y)` is in danger there: outside the mission area, over ground that
+/// lies within a kill volume's box (a fall into it), or above a drop of more than [`FALL_DROP`]. A world that cannot
+/// answer the ground height counts only the mission area.
+#[must_use]
+pub fn is_hazard(
+    content: &ContentPack,
+    state: &MatchState,
+    world: &dyn WorldQuery,
+    from: Vec3,
+    x: f32,
+    y: f32,
+) -> bool {
     let Some(map) = content.maps.get(&state.map_id) else {
-        return f32::MAX;
+        return false;
     };
-    let [x, y, w, h] = map.mission_area.area;
-    let [px, py, _] = position;
-    let mut nearest = (px - x)
-        .min(x + w - px)
-        .min(py - y)
-        .min(y + h - py)
-        .max(0.0);
+    let [ax, ay, aw, ah] = map.mission_area.area;
 
-    for volume in &map.kill_volumes {
-        let found = crate::hazard::kill_volume_box(volume);
-        let dx = (found.min[0] - px).max(px - found.max[0]).max(0.0);
-        let dy = (found.min[1] - py).max(py - found.max[1]).max(0.0);
-
-        nearest = nearest.min(crate::dmath::hypotf(dx, dy));
+    if x < ax || x > ax + aw || y < ay || y > ay + ah {
+        return true;
     }
-    nearest
+    let ground = world.ground_height(x, y);
+
+    if ground.is_some_and(|z| z < from[2] - FALL_DROP) {
+        return true;
+    }
+    map.kill_volumes.iter().any(|volume| {
+        let found = crate::hazard::kill_volume_box(volume);
+        let over = x >= found.min[0] && x <= found.max[0] && y >= found.min[1] && y <= found.max[1];
+
+        over && ground.is_some_and(|z| z <= found.max[2] + 1.0)
+    })
+}
+
+/// The edge probes (spec "Decision and execution": expensive work only behind slots): from `position`, eight
+/// headings at growing distances; the nearest probe point that [`is_hazard`] marks gives the distance and the unit
+/// direction to the hazard. `(f32::MAX, [0, 0])` when no probe finds one. Directions are tried in a fixed order, so
+/// ties keep the first.
+#[must_use]
+pub fn hazard_probe(
+    content: &ContentPack,
+    state: &MatchState,
+    world: &dyn WorldQuery,
+    position: Vec3,
+) -> (f32, [f32; 2]) {
+    const HEADINGS: [[f32; 2]; 8] = [
+        [1.0, 0.0],
+        [0.707_106_77, 0.707_106_77],
+        [0.0, 1.0],
+        [-0.707_106_77, 0.707_106_77],
+        [-1.0, 0.0],
+        [-0.707_106_77, -0.707_106_77],
+        [0.0, -1.0],
+        [0.707_106_77, -0.707_106_77],
+    ];
+    let [px, py, _] = position;
+
+    if is_hazard(content, state, world, position, px, py) {
+        return (0.0, [0.0; 2]);
+    }
+    for distance in PROBE_DISTANCES {
+        for [dx, dy] in HEADINGS {
+            if is_hazard(
+                content,
+                state,
+                world,
+                position,
+                px + dx * distance,
+                py + dy * distance,
+            ) {
+                return (distance, [dx, dy]);
+            }
+        }
+    }
+    (f32::MAX, [0.0; 2])
 }
