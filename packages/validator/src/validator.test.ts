@@ -27,13 +27,21 @@ type Exports = {
   readonly botzin_validator_build_len: () => number;
   readonly botzin_validator_build_ptr: () => number;
   readonly botzin_validator_dealloc: (pointer: number, length: number) => void;
+  readonly botzin_validator_export: () => number;
+  readonly botzin_validator_open: (...arguments_: number[]) => number;
   readonly botzin_validator_outcome_len: () => number;
   readonly botzin_validator_outcome_ptr: () => number;
   readonly botzin_validator_report_len: () => number;
   readonly botzin_validator_report_ptr: () => number;
+  readonly botzin_validator_spent: () => number;
+  readonly botzin_validator_state_len: () => number;
+  readonly botzin_validator_state_ptr: () => number;
   readonly botzin_validator_step: (budget: number) => number;
   readonly botzin_validator_tick: () => number;
   readonly botzin_validator_validate: (...arguments_: number[]) => number;
+  readonly botzin_validator_validate_ranked: (
+    ...arguments_: number[]
+  ) => number;
   readonly memory: WebAssembly.Memory;
 };
 
@@ -47,7 +55,8 @@ type Verdict = {
 const wasm = await file(
   'packages/validator/dist/botzin_validator.wasm'
 ).bytes();
-const { instance } = await WebAssembly.instantiate(wasm, {});
+const module = new WebAssembly.Module(wasm);
+const instance = new WebAssembly.Instance(module, {});
 const exported = instance.exports as unknown as Exports;
 
 /** Reads UTF-8 text out of the module's memory. */
@@ -60,7 +69,8 @@ const text = (pointer: number, length: number) =>
 const validate = (
   manifest: Uint8Array,
   documents: readonly Uint8Array[],
-  replay: Uint8Array
+  replay: Uint8Array,
+  ranked = false
 ): Verdict => {
   const buffers = [manifest, ...documents, replay].map((bytes) => {
     const pointer = exported.botzin_validator_alloc(bytes.length);
@@ -70,7 +80,11 @@ const validate = (
     return [pointer, bytes.length] as const;
   });
   const started = performance.now();
-  const code = exported.botzin_validator_validate(...buffers.flat());
+  const code = (
+    ranked
+      ? exported.botzin_validator_validate_ranked
+      : exported.botzin_validator_validate
+  )(...buffers.flat());
   const seconds = (performance.now() - started) / 1000;
 
   for (const [pointer, length] of buffers) {
@@ -131,6 +145,79 @@ const validateStepped = (
     ),
     steps,
     tick: exported.botzin_validator_tick()
+  };
+};
+
+/**
+ * Re-simulates `replay` with `open` and steps of at most `budget` units, exporting the whole state after every step
+ * (T-530). With `evict`, every step runs on a fresh instance of the module opened from the previous step's state, as a
+ * Durable Object whose isolate was evicted before every step. Returns the verdict and every persisted state as hex.
+ */
+const validateResumed = (
+  manifest: Uint8Array,
+  documents: readonly Uint8Array[],
+  replay: Uint8Array,
+  budget: number,
+  evict: boolean
+) => {
+  let module_ = new WebAssembly.Instance(module, {})
+    .exports as unknown as Exports;
+  /** Opens the validation on `module_`, from `state` when given. */
+  const open = (state: Uint8Array) => {
+    const buffers = [manifest, ...documents, replay, state].map((bytes) => {
+      const pointer = module_.botzin_validator_alloc(bytes.length);
+
+      new Uint8Array(module_.memory.buffer, pointer, bytes.length).set(bytes);
+
+      return [pointer, bytes.length] as const;
+    });
+    const opened = module_.botzin_validator_open(1, ...buffers.flat()) >>> 0;
+
+    for (const [pointer, length] of buffers) {
+      module_.botzin_validator_dealloc(pointer, length);
+    }
+
+    return opened;
+  };
+  const states: string[] = [];
+  let code = open(new Uint8Array(0));
+
+  while (code === RUNNING) {
+    code = module_.botzin_validator_step(budget) >>> 0;
+    expect(module_.botzin_validator_spent()).toBeGreaterThan(0);
+    if (code !== RUNNING) break;
+    expect(module_.botzin_validator_export()).toBe(0);
+    const state = new Uint8Array(
+      module_.memory.buffer,
+      module_.botzin_validator_state_ptr(),
+      module_.botzin_validator_state_len()
+    ).slice();
+
+    states.push(Buffer.from(state).toString('hex'));
+    if (evict) {
+      module_ = new WebAssembly.Instance(module, {})
+        .exports as unknown as Exports;
+      expect(open(state)).toBe(RUNNING);
+    }
+  }
+  /** Text out of the last instance. */
+  const read = (pointer: number, length: number) =>
+    new TextDecoder().decode(
+      new Uint8Array(module_.memory.buffer, pointer, length)
+    );
+
+  return {
+    code,
+    outcome: read(
+      module_.botzin_validator_outcome_ptr(),
+      module_.botzin_validator_outcome_len()
+    ),
+    report: read(
+      module_.botzin_validator_report_ptr(),
+      module_.botzin_validator_report_len()
+    ),
+    states,
+    tick: module_.botzin_validator_tick()
   };
 };
 
@@ -251,6 +338,70 @@ describe('the validator .wasm entry', () => {
         } else {
           expect(stepped.outcome).toBe('');
         }
+      }
+    }
+  });
+
+  // T-530: a Durable Object on Workers Free persists the validator's whole state after every step and resumes it on a
+  // fresh instance; evicted before every step, every fixture and tamper case still gives the one-shot ranked verdict,
+  // code, tick, report and outcome, and every persisted state is byte for byte the state of an instance that kept
+  // running.
+  test('a validation resumed from its exported state before every step gives the one-shot verdict', async () => {
+    const replays = [
+      ...['peer0.replay', 'peer1.replay'].map((name) => ({
+        corruption: null,
+        file: name
+      })),
+      ...cases
+    ];
+
+    for (const entry of replays) {
+      const documents = { ...DOCUMENTS };
+
+      if (entry.corruption !== null) {
+        const copy = new Uint8Array(documents[entry.corruption.doc] ?? []);
+        const at = entry.corruption.offset % copy.length;
+
+        copy[at] = (copy[at] ?? 0) ^ 1;
+        documents[entry.corruption.doc] = copy;
+      }
+      const replay = await file(`${FIXTURES}/${entry.file}`).bytes();
+      const docs = [
+        documents.content ?? content,
+        documents.terrain ?? terrain,
+        documents.shapes ?? shapes
+      ];
+      const ranked = validate(manifest, docs, replay, true);
+      const once = {
+        code: ranked.code,
+        outcome: text(
+          exported.botzin_validator_outcome_ptr(),
+          exported.botzin_validator_outcome_len()
+        ),
+        report: ranked.report,
+        tick: ranked.tick
+      };
+
+      for (const budget of [700, 1_200]) {
+        const kept = validateResumed(manifest, docs, replay, budget, false);
+        const resumed = validateResumed(manifest, docs, replay, budget, true);
+
+        for (const stepped of [kept, resumed]) {
+          expect({
+            code: stepped.code,
+            file: entry.file,
+            outcome: stepped.outcome,
+            report: stepped.report,
+            tick: stepped.tick
+          }).toEqual({
+            code: once.code,
+            file: entry.file,
+            outcome: once.outcome,
+            report: once.report,
+            tick: once.tick
+          });
+        }
+        expect(resumed.states).toEqual(kept.states);
       }
     }
   });

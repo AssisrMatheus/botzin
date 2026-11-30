@@ -6,10 +6,15 @@
 //! outcome: the return value (0 valid, else [`crate::verdict::Reason::code`], or 12 for a manifest that does not
 //! parse), [`botzin_validator_tick`], and the one-line report at [`botzin_validator_report_ptr`]. A session lives
 //! only inside one call; nothing is kept between calls except the last report.
+//!
+//! The stepped calls (T-528, T-530) spread one validation over many calls of bounded CPU:
+//! [`botzin_validator_open`] (fresh, or from a persisted state), [`botzin_validator_step`] with a budget of work units,
+//! and [`botzin_validator_export`] to persist the whole state between steps, so an instance that lost its memory
+//! resumes where the last step ended.
 
 use core::cell::RefCell;
 
-use crate::docs::{Documents, Manifest};
+use crate::docs::{Documents, HeldDocuments, Manifest};
 use crate::engine::{BUILD_ID, NativeEngine};
 use crate::validate::{Validation, validate, validate_ranked};
 use crate::verdict::Verdict;
@@ -20,6 +25,11 @@ const MANIFEST: u32 = 12;
 pub const NOT_STARTED: u32 = 21;
 /// The code the stepped calls return while ticks remain.
 pub const RUNNING: u32 = u32::MAX;
+/// The code [`botzin_validator_open`] returns when the persisted state cannot be resumed (the report line says why):
+/// the host starts the replay again without a state.
+pub const NOT_RESUMED: u32 = 22;
+/// The code [`botzin_validator_export`] returns when there is no state to write.
+pub const NO_STATE: u32 = 23;
 
 thread_local! {
     /// The last call's report line.
@@ -30,6 +40,10 @@ thread_local! {
     static OUTCOME: RefCell<String> = const { RefCell::new(String::new()) };
     /// The stepped validation in progress and its engine.
     static STEPPED: RefCell<Option<(NativeEngine, Validation)>> = const { RefCell::new(None) };
+    /// Units the last step spent.
+    static SPENT: RefCell<u32> = const { RefCell::new(0) };
+    /// The last state [`botzin_validator_export`] wrote.
+    static STATE: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Keeps a verdict's tick, report line and outcome for the host to read; returns its code.
@@ -274,8 +288,10 @@ pub unsafe extern "C" fn botzin_validator_begin(
     }
 }
 
-/// Simulates at most `budget` more ticks of the stepped validation: [`RUNNING`] while ticks remain, else the
-/// verdict's code (the validation then ends; read the tick, report and outcome), or [`NOT_STARTED`] when none runs.
+/// Does at most `budget` more units of work of the stepped validation (one unit is one re-simulated tick; the checks
+/// before the re-simulation and the creation of the match are counted in the same unit, `crate::validate`):
+/// [`RUNNING`] while work remains, else the verdict's code (the validation then ends; read the tick, report and
+/// outcome), or [`NOT_STARTED`] when none runs. [`botzin_validator_spent`] then gives the units spent.
 #[expect(
     unsafe_code,
     reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
@@ -287,6 +303,7 @@ pub extern "C" fn botzin_validator_step(budget: u32) -> u32 {
         let (engine, validation) = slot.as_mut()?;
         let verdict = validation.step(engine, budget);
 
+        SPENT.with(|cell| *cell.borrow_mut() = validation.spent());
         if verdict.is_some() {
             *slot = None;
         } else {
@@ -302,6 +319,154 @@ pub extern "C" fn botzin_validator_step(budget: u32) -> u32 {
         Some(None) => RUNNING,
         Some(Some(verdict)) => keep(&verdict),
     }
+}
+
+/// Units the last [`botzin_validator_step`] spent: at most its budget, except that a step always does its first
+/// piece of work.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_validator_spent() -> u32 {
+    SPENT.with(|cell| *cell.borrow())
+}
+
+/// 1 when the running validation has created its match (its next step re-simulates; a resume then recreated it),
+/// else 0.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_validator_simulating() -> u32 {
+    STEPPED.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map_or(0, |(_, validation)| u32::from(validation.simulating()))
+    })
+}
+
+/// Opens a stepped validation (T-530) over the manifest, documents and replay (the arguments of
+/// [`botzin_validator_begin`]), from the start when `state_len` is 0, else from a state [`botzin_validator_export`]
+/// wrote for the same replay and documents. A fresh open decodes the replay and makes the cheap header checks only;
+/// the document hashes, the signatures and the creation of the match run in [`botzin_validator_step`]s. A resume
+/// recreates the match when it was created and installs the persisted sim state. The validator keeps copies of the
+/// documents it still needs: the host may release its buffers. Returns [`RUNNING`]; on a fresh open, the verdict's
+/// code when a header check fails; [`NOT_RESUMED`] when the state cannot be resumed (start again without it). A
+/// validation already running is dropped.
+///
+/// # Safety
+/// As [`botzin_validator_validate`], with `state_ptr` addressing `state_len` readable bytes too.
+// ADR 0020, ADR 0062
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_validator_open(
+    ranked: u32,
+    manifest_ptr: *const u8,
+    manifest_len: usize,
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    shapes_ptr: *const u8,
+    shapes_len: usize,
+    replay_ptr: *const u8,
+    replay_len: usize,
+    state_ptr: *const u8,
+    state_len: usize,
+) -> u32 {
+    STEPPED.with(|cell| *cell.borrow_mut() = None);
+    SPENT.with(|cell| *cell.borrow_mut() = 0);
+    // SAFETY: forwarded from this function's contract.
+    let [manifest, content, terrain, shapes, replay, state] = [
+        (manifest_ptr, manifest_len),
+        (content_ptr, content_len),
+        (terrain_ptr, terrain_len),
+        (shapes_ptr, shapes_len),
+        (replay_ptr, replay_len),
+        (state_ptr, state_len),
+    ]
+    .map(|(ptr, len)| unsafe { input(ptr, len) });
+    let manifest = match Manifest::parse(manifest) {
+        Ok(manifest) => manifest,
+        Err(error) => return manifest_error(&error),
+    };
+    let docs = HeldDocuments::copy(&Documents {
+        content,
+        terrain,
+        shapes,
+    });
+    let mut engine = NativeEngine::embedded();
+    let opened = if state.is_empty() {
+        Validation::open(&engine, manifest, docs, replay, &[], None, ranked != 0)
+            .map_err(|verdict| keep(&verdict))
+    } else {
+        Validation::resume(&mut engine, manifest, docs, replay, state).map_err(|error| {
+            TICK.with(|cell| *cell.borrow_mut() = 0);
+            REPORT.with(|cell| *cell.borrow_mut() = format!("NOT RESUMED {error}"));
+            OUTCOME.with(|cell| cell.borrow_mut().clear());
+            NOT_RESUMED
+        })
+    };
+
+    match opened {
+        Ok(validation) => {
+            let tick = validation.tick();
+
+            TICK.with(|cell| *cell.borrow_mut() = tick);
+            STEPPED.with(|cell| *cell.borrow_mut() = Some((engine, validation)));
+            RUNNING
+        }
+        Err(code) => code,
+    }
+}
+
+/// Writes the running validation's whole resumable state (`crate::validate::Validation::export`) for the host to
+/// persist; read it at [`botzin_validator_state_ptr`]. Returns 0, or [`NO_STATE`] when no validation runs or the
+/// engine cannot write its state.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_validator_export() -> u32 {
+    STEPPED.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let Some((engine, validation)) = slot.as_mut() else {
+            return NO_STATE;
+        };
+
+        STATE.with(
+            |state| match validation.export(engine, &mut state.borrow_mut()) {
+                Ok(()) => 0,
+                Err(_) => NO_STATE,
+            },
+        )
+    })
+}
+
+/// The address of the state the last [`botzin_validator_export`] wrote; valid until the next export.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_validator_state_ptr() -> *const u8 {
+    STATE.with(|cell| cell.borrow().as_ptr())
+}
+
+/// The length of the state the last [`botzin_validator_export`] wrote.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_validator_state_len() -> usize {
+    STATE.with(|cell| cell.borrow().len())
 }
 
 /// The address of the last valid verdict's outcome JSON (UTF-8; empty after an invalid verdict); valid until the

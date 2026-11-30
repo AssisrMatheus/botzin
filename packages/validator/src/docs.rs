@@ -123,15 +123,64 @@ impl Documents<'_> {
     }
 }
 
-/// `SHA-256` of `bytes` as lower-case hex.
+/// The three documents, owned: a stepped validation keeps them between steps, because it hashes them a slice per step
+/// and creates the match in a later step (T-530).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct HeldDocuments {
+    /// The content pack.
+    pub content: Vec<u8>,
+    /// The derived terrain.
+    pub terrain: Vec<u8>,
+    /// The derived shape blob.
+    pub shapes: Vec<u8>,
+}
+
+impl HeldDocuments {
+    /// Copies of `docs`.
+    #[must_use]
+    pub fn copy(docs: &Documents<'_>) -> Self {
+        Self {
+            content: docs.content.to_vec(),
+            terrain: docs.terrain.to_vec(),
+            shapes: docs.shapes.to_vec(),
+        }
+    }
+
+    /// The document of `kind`.
+    #[must_use]
+    pub fn bytes(&self, kind: DocKind) -> &[u8] {
+        match kind {
+            DocKind::Content => &self.content,
+            DocKind::Terrain => &self.terrain,
+            DocKind::Shapes => &self.shapes,
+        }
+    }
+
+    /// The documents, borrowed.
+    #[must_use]
+    pub fn view(&self) -> Documents<'_> {
+        Documents {
+            content: &self.content,
+            terrain: &self.terrain,
+            shapes: &self.shapes,
+        }
+    }
+}
+
+/// Lower-case hex of a digest.
 #[must_use]
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut text = String::with_capacity(64);
+pub fn hex(digest: &[u8]) -> String {
+    let mut text = String::with_capacity(digest.len() * 2);
 
     for byte in digest {
         text.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
         text.push(char::from_digit(u32::from(byte & 15), 16).unwrap_or('0'));
     }
     text
+}
+
+/// `SHA-256` of `bytes` as lower-case hex.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
 }

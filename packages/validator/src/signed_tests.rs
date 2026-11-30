@@ -15,9 +15,9 @@ use botzin_sim::net::replay::{CHUNK_TICKS, neutral};
 use botzin_sim::tick::active_client;
 use rmpv::Value as Wire;
 
-use crate::docs::{Documents, Entry, Manifest, sha256_hex};
+use crate::docs::{Documents, Entry, HeldDocuments, Manifest, sha256_hex};
 use crate::engine::NativeEngine;
-use crate::validate::{Validation, validate, validate_ranked};
+use crate::validate::{ResumeError, Validation, validate, validate_ranked};
 use crate::verdict::{Outcome, Reason, Verdict};
 
 /// The MVP content document.
@@ -806,4 +806,231 @@ fn stepped_validation_matches_one_shot_validation() {
         }
     }
     assert!(matches!(check(replay, true), Verdict::Valid(_)));
+}
+
+/// Validates `replay` from [`Validation::open`] in steps of at most `budget` units over `terrain`, and returns the
+/// verdict and the state [`Validation::export`] wrote after every step that did not end it. With `evict`, every step
+/// runs on a fresh engine and a fresh [`Validation`] resumed from the previous step's state, as a Durable Object whose
+/// isolate was evicted before every step (T-530).
+fn check_open(
+    replay: &[u8],
+    ranked: bool,
+    budget: u32,
+    terrain: &[u8],
+    evict: bool,
+) -> (Verdict, Vec<Vec<u8>>) {
+    let manifest = holdings(&flat_terrain());
+    let docs = HeldDocuments {
+        content: CONTENT.to_vec(),
+        terrain: terrain.to_vec(),
+        shapes: Vec::new(),
+    };
+    let mut engine = NativeEngine::new(BUILD);
+    let mut validation = match Validation::open(
+        &engine,
+        manifest.clone(),
+        docs.clone(),
+        replay,
+        &[],
+        None,
+        ranked,
+    ) {
+        Ok(validation) => validation,
+        Err(verdict) => return (verdict, Vec::new()),
+    };
+    let mut states = Vec::new();
+
+    loop {
+        if let Some(verdict) = validation.step(&mut engine, budget) {
+            assert!(validation.export(&mut engine, &mut Vec::new()).is_err());
+            return (verdict, states);
+        }
+        assert!(validation.spent() >= 1, "a step always makes progress");
+        let mut state = Vec::new();
+
+        validation.export(&mut engine, &mut state).unwrap();
+        if evict {
+            engine = NativeEngine::new(BUILD);
+            validation =
+                Validation::resume(&mut engine, manifest.clone(), docs.clone(), replay, &state)
+                    .unwrap();
+            let mut again = Vec::new();
+
+            validation.export(&mut engine, &mut again).unwrap();
+            assert_eq!(
+                again, state,
+                "a resumed validation writes the state it read"
+            );
+        }
+        states.push(state);
+    }
+}
+
+#[test]
+/// T-530: a validation whose instance is evicted before every step, and resumed from the state the previous step
+/// persisted, gives exactly the one-shot verdict for the valid signed replay, a departure, every tampered form here
+/// and a corrupt document, at several budgets; the state it persists after each step is byte for byte the state of a
+/// validation that was never evicted; and a resume refuses a state of another replay or damaged bytes.
+// ADR 0062, INV-NET-006
+fn resumed_validation_matches_one_shot_validation() {
+    let played = play();
+    let replay = &played.replays[0];
+    let forged_input = edit(replay, |root| {
+        let flags = walk(root, &["inputs", "0", "0", "6"]);
+        let Value::Plain(Wire::Integer(bits)) = flags else {
+            panic!("flags");
+        };
+        *flags = Value::Plain(Wire::from(bits.as_u64().unwrap() ^ 2));
+    });
+    let forged_hash = edit(replay, |root| {
+        let hash = walk(root, &["chunks", "40", "1"]);
+        let Value::Plain(Wire::Integer(value)) = hash else {
+            panic!("hash");
+        };
+        *hash = Value::Plain(Wire::from(value.as_u64().unwrap() ^ 1));
+    });
+    let forged_signature = edit(replay, |root| {
+        let Value::ArrayBuffer(signature) = walk(root, &["chunks", "50", "3", "1"]) else {
+            panic!("signature");
+        };
+        signature[0] ^= 1;
+    });
+    let (departure, _, _) = play_departure(1_200);
+    let terrain = flat_terrain();
+    let mut corrupt = terrain.clone();
+
+    corrupt[100] ^= 1;
+    for (name, bytes, ranked, docs) in [
+        ("valid", replay.as_slice(), true, &terrain),
+        (
+            "valid with a departure",
+            departure.as_slice(),
+            true,
+            &terrain,
+        ),
+        ("forged input", &forged_input, true, &terrain),
+        ("forged hash", &forged_hash, true, &terrain),
+        ("forged signature", &forged_signature, true, &terrain),
+        ("corrupt terrain", replay.as_slice(), true, &corrupt),
+        ("not a replay", b"nope".as_slice(), true, &terrain),
+    ] {
+        let (one_shot, _) = check_open(bytes, ranked, u32::MAX, docs, false);
+
+        assert_eq!(
+            one_shot,
+            if docs == &terrain {
+                check(bytes, ranked)
+            } else {
+                corrupt_terrain()
+            },
+            "{name}: open and step to the end is one-shot validation"
+        );
+        for budget in [97, 1_000, 3_000] {
+            let (stepped, kept) = check_open(bytes, ranked, budget, docs, false);
+            let (resumed, persisted) = check_open(bytes, ranked, budget, docs, true);
+
+            assert_eq!(stepped, one_shot, "{name} at {budget} units per step");
+            assert_eq!(
+                resumed, one_shot,
+                "{name} evicted at {budget} units per step"
+            );
+            assert_eq!(kept, persisted, "{name}: equal states at {budget}");
+        }
+    }
+    assert!(matches!(check(replay, true), Verdict::Valid(_)));
+
+    // A state names its replay and its format; damaged bytes are refused, never stepped on.
+    let (_, states) = check_open(replay, true, 1_000, &terrain, false);
+    let state = states.last().unwrap();
+    let manifest = holdings(&terrain);
+    let docs = HeldDocuments {
+        content: CONTENT.to_vec(),
+        terrain: terrain.clone(),
+        shapes: Vec::new(),
+    };
+    let resume = |replay: &[u8], state: &[u8]| {
+        Validation::resume(
+            &mut NativeEngine::new(BUILD),
+            manifest.clone(),
+            docs.clone(),
+            replay,
+            state,
+        )
+        .map(|_| ())
+    };
+
+    assert_eq!(resume(replay, state), Ok(()));
+    assert!(matches!(
+        resume(&departure, state),
+        Err(ResumeError::State(_))
+    ));
+    assert!(matches!(
+        resume(replay, &state[..state.len() - 1]),
+        Err(ResumeError::Engine(_))
+    ));
+    assert!(matches!(
+        resume(replay, &state[1..]),
+        Err(ResumeError::State(_))
+    ));
+    let mut flipped = state.clone();
+    let last = flipped.len() - 1;
+
+    flipped[last] ^= 0x01;
+    assert!(resume(replay, &flipped).is_err());
+}
+
+/// The verdict of a replay whose terrain does not hash to the manifest's entry.
+const fn corrupt_terrain() -> Verdict {
+    Verdict::Invalid {
+        tick: 0,
+        reason: Reason::CorruptDocument(crate::verdict::DocKind::Terrain),
+    }
+}
+
+#[test]
+/// T-530: in the re-simulation a step spends exactly its budget in ticks (no waiting, no pacing: the work is bounded
+/// by the budget only), the checks spend at most theirs, and on a budget below its cost creating the match is a step
+/// of its own.
+// spec: docs/specs/networking/match-validator.md#re-simulation
+fn a_step_spends_its_whole_budget() {
+    let played = play();
+    let replay = &played.replays[0];
+    let terrain = flat_terrain();
+    let mut engine = NativeEngine::new(BUILD);
+    let mut validation = Validation::open(
+        &engine,
+        holdings(&terrain),
+        HeldDocuments {
+            content: CONTENT.to_vec(),
+            terrain,
+            shapes: Vec::new(),
+        },
+        replay,
+        &[],
+        None,
+        true,
+    )
+    .unwrap();
+    let budget = 250;
+
+    while !validation.simulating() {
+        assert!(validation.step(&mut engine, budget).is_none());
+        assert!(validation.spent() <= budget || validation.simulating());
+    }
+    assert_eq!(
+        validation.tick(),
+        0,
+        "the step that created the match simulated nothing"
+    );
+    while validation.tick() + budget < validation.end_tick() {
+        let before = validation.tick();
+
+        assert!(validation.step(&mut engine, budget).is_none());
+        assert_eq!(validation.tick(), before + budget);
+        assert_eq!(validation.spent(), budget);
+    }
+    assert!(matches!(
+        validation.step(&mut engine, budget),
+        Some(Verdict::Valid(_))
+    ));
 }

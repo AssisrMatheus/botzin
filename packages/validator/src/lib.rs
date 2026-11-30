@@ -11,6 +11,8 @@
 //! - [`docs`]: the derived documents (terrain heights, collision hulls, content) and the manifest that maps the
 //!   hashes a replay names to them. The validator never holds an original or converted file (INV-NET-010).
 //!
+//! - [`sha`]: a SHA-256 context that can be persisted, so a stepped validation resumes on a fresh instance (T-530).
+//!
 //! Findings: `docs/research/headless-resimulator.md`.
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,6 +24,7 @@ pub mod entry;
 pub mod host;
 pub mod releases;
 pub mod replay;
+pub mod sha;
 #[cfg(test)]
 mod signed_tests;
 pub mod validate;

@@ -1,6 +1,6 @@
 # Match validator
 
-> **Status:** Built (T-528, server half)
+> **Status:** Built (T-528, server half; T-530, stepped on the Workers Free CPU limit)
 
 ADR 0062 section 4 step 3, ADR 0020 Decision 4 and follow-up G, INV-NET-006, INV-NET-007, INV-NET-009, INV-NET-010.
 The `MatchValidator` is one Durable Object per ranked match, named by its match id, in its own worker
@@ -33,7 +33,7 @@ request is a `POST` with a MessagePack body and the header `X-Botzin-Service-Sec
    build other than the one `botzin_validator.wasm` embeds is invalid at once (`UnknownSimBuild`); otherwise the
    documents are fetched by hash ([Documents](#documents)) and the replay is re-simulated
    ([Re-simulation](#re-simulation)) with the ranked rules (`validate_ranked`: signatures, commit-reveal seed, every
-   checkpoint).
+   checkpoint), in steps, each persisting the validator's whole state in `meta.state`.
 3. **Deciding.** The first replay decides: invalid means roll back. Its outcome's seats must carry exactly the
    directory's accounts and levels, else roll back. Another seat's valid replay whose seats disagree on who dropped voids
    the match (ADR 0062 section 1); an invalid other replay is ignored. Otherwise the awards come from
@@ -53,26 +53,60 @@ timeout is only for a stuck object, never a pacing mechanism.
 ## Re-simulation
 
 The validator never plays in real time (owner, 2026-11-30). It re-simulates ticks back to back as fast as the sim runs,
-with no wall-clock pacing, sleeps or per-tick timers. Each request or alarm runs at most `STEP_TICKS` ticks, carried
-from one replay to the next, then persists the position (`meta.tick`) and, when ticks remain, sets the alarm to
-`Date.now()` so the next step starts at once. A short match finishes in one request.
+with no wall-clock pacing, sleeps or per-tick timers. The only reason to split the work is the CPU limit of one
+invocation: Workers Free gives 10 ms per request or alarm, Durable Object alarms included (Cloudflare Workers limits
+page, "CPU time", read 2026-11-30; 30 s is the Workers Paid default). The page adds that an isolate has "some built-in
+flexibility" for infrequent overruns and is terminated when it hits the limit consistently, so steady steps must stay
+under 10 ms; a rare longer one (a cold isolate, deadcolony's match creation) is tolerated.
 
-- **Sizing the step by CPU.** A Worker cannot read its own CPU time (its clocks stand still while it computes), so the
-  budget is a tick count from a measurement: about 21 µs per tick under Bun for the signed fixture, documents, checks,
-  signatures and both replays included (`match-validator.test.ts` prints it), so 20 s of CPU is about a million ticks.
-  `STEP_TICKS` is 600 000, a multiple of the 30-tick checkpoint, far above the replay cap of 65 536 ticks: every match
-  re-simulates in one step, and the stepping only matters if a mode ever outgrows that.
-- **Workers Free.** Cloudflare's limits page gives Workers Free 10 ms of CPU per invocation (Durable Objects share the
-  Workers limit; 30 s is the Workers Paid default). On that plan a 10-minute match (18 750 ticks, about 0.4 s) does not fit
-  one invocation, and `begin` alone (document hashes, every chunk signature, the match creation) can exceed 10 ms.
-  `STEP_TICKS` can be lowered with a `vars` change, but `begin` cannot be split. `HYPOTHESIS`: whether the free plan
-  enforces 10 ms strictly on Durable Object alarms is unmeasured.
-- **The sim state is not serialised.** `packages/validator` (`Validation::begin` and `step`, exported as
-  `botzin_validator_begin` and `botzin_validator_step`) keeps the match in the WebAssembly instance's memory between
-  steps; the sim has no state export to store. An instance that lost its memory (an evicted isolate) starts the replay
-  again from tick 0 (`meta.restarts`), with the same verdict by determinism. Stepping in any budget gives exactly the
-  one-shot verdict (`stepped_validation_matches_one_shot_validation`, the validator's Bun test).
+- **Work units.** `packages/validator` (`Validation`, exported as `botzin_validator_open`, `botzin_validator_step`,
+  `botzin_validator_spent`, `botzin_validator_export`) does every check one-shot validation makes, in the same order,
+  as work counted in units of one re-simulated tick, from their measured cost in `botzin_validator.wasm`: the
+  release, cap and build checks at `open` (about 1.2 to 1.6 ms); the three document hashes at 512 bytes per unit; the
+  header, shape and commit-reveal checks; every checkpoint's two Ed25519 signatures at 90 units; creating the match
+  (parsing the content pack and building the world) at 2 000 units; then one unit per tick. A step does at most its
+  budget of units, always at least its first piece of work, so every step makes progress; a piece that does not fit
+  what is left waits for the next step, so on the free budget creating the match is a step of its own.
+- **Sizing.** `STEP_TICKS` is 1 200 units. Measured in workerd (`wrangler dev`, the Workers runtime; wall time minus a
+  no-op request, an upper bound on CPU; `work/t-530/step-timing.md`): a tick is 3.5 to 3.7 µs, a 1 200-tick step
+  4.2 ms, 6.1 to 6.3 ms with `export`, `put` and `setAlarm`; a check step 4.2 to 5.1 ms; the step that creates the match
+  6.8 to 6.9 ms. That leaves 30% or more of the 10 ms. A cold isolate's first steps take 13 to 20 ms once. Creating the
+  match on deadcolony (1.7 MB of shapes) takes 12.6 to 14.2 ms in V8, over the limit, once per replay and once per
+  eviction; splitting the sim's creation would bring it under.
+- **Persisted state.** After every step that leaves work, the object stores the validator's whole state
+  (`Validation::export`, about 3.8 KB) in `meta.state` with `meta.tick`, in the same `put` as the rest of `meta`, then
+  sets the alarm to `Date.now()` so the next step starts at once. The state is byte-deterministic: the format, the
+  replay it belongs to (end tick, checkpoint count, last recorded state hash), the phase and its position, and in the
+  re-simulation both input cursors with their running SHA-256 contexts (`packages/validator/src/sha.rs`) and the
+  engine's state: the `fired` bits, the state hash and the sim's `MatchState` as `MessagePack` with named fields (the
+  whole rollback state, ADR 0006; `Session::replay_restore` installs it). Equal validations write equal bytes however
+  they were stepped or resumed.
+- **Eviction.** An instance without the running validation (a fresh isolate) fetches the documents again and calls
+  `open` with `meta.state`: in the re-simulation that recreates the match from the documents and the setup and installs
+  the persisted state, whose hash must match (7 to 8 ms in workerd), and that step does at most `RESUME_TICKS` (300)
+  more. `meta.resumes` counts them. A state the validator cannot resume (another replay, damaged bytes) is dropped and
+  the replay starts again from its beginning (`meta.restarts`). The document hashes are checked once per validation;
+  a document that changed between steps can only make a checkpoint differ, so it makes the replay invalid, never valid.
+- **Equivalence.** Stepping in any budget, with or without a resume before every step, gives exactly the one-shot
+  verdict and outcome (`resumed_validation_matches_one_shot_validation`, the validator's Bun test over every fixture
+  and tamper case, and the MatchValidator test with an instance evicted before every step).
 - One validator instance per object: two objects in one isolate never share a stepped match.
+
+### Requests per match
+
+Units per replay of `T` ticks are about `6 000 + 4T` (documents about 3 994, 7 362 on deadcolony; signatures about 3
+per tick; creation 2 000; the ticks), so about `(6 000 + 4T) / 1 200` steps. Each step is one Durable Object request
+(an alarm) and writes two rows (`meta`, `setAlarm`). With two replays validated:
+
+| Match                                | Ticks  | Steps per replay | DO requests | Rows written |
+| ------------------------------------ | ------ | ---------------- | ----------- | ------------ |
+| About 1 min 49 s (the T-528 fixture) | 3 402  | 17               | about 37    | about 80     |
+| 10 minutes                           | 18 750 | 68               | about 138   | about 285    |
+| The replay cap                       | 65 536 | 224              | about 450   | about 910    |
+
+Workers Free allows 100 000 Durable Object requests (alarms included) and 100 000 rows written per day (Durable Objects
+pricing page, read 2026-11-30). Rows written bind first: about 350 ten-minute ranked 1v1 matches a day, about 1 250 of
+the fixture's length. The DO requests allow about 720 ten-minute matches.
 
 ## Documents
 
@@ -92,13 +126,14 @@ failure is retried. The same layout can be published under the game site's `/val
 
 `wrangler.jsonc` `vars` (strings; a missing or non-positive value takes the default):
 
-| Var          | Default | Meaning                                                                    |
-| ------------ | ------- | -------------------------------------------------------------------------- |
-| `STEP_TICKS` | 600000  | Most ticks one request or alarm re-simulates (about 20 s of CPU, measured) |
-| `COLLECT_MS` | 15000   | How long the first report waits for the other seats' reports               |
-| `TIMEOUT_MS` | 600000  | The safety net: past it the awards roll back                               |
-| `RETRY_MS`   | 30000   | Wait before trying an unreachable account worker or asset again            |
-| `GIVE_UP_MS` | 3600000 | After the timeout, how long a failing rollback is still tried              |
+| Var            | Default | Meaning                                                                                                              |
+| -------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
+| `STEP_TICKS`   | 1200    | Most units of work (one unit is one re-simulated tick) one request or alarm does: about 4.2 ms, under the free 10 ms |
+| `RESUME_TICKS` | 300     | The step budget after an instance recreated the match from the persisted state (that costs 7 to 8 ms)                |
+| `COLLECT_MS`   | 15000   | How long the first report waits for the other seats' reports                                                         |
+| `TIMEOUT_MS`   | 600000  | The safety net: past it the awards roll back                                                                         |
+| `RETRY_MS`     | 30000   | Wait before trying an unreachable account worker or asset again                                                      |
+| `GIVE_UP_MS`   | 3600000 | After the timeout, how long a failing rollback is still tried                                                        |
 
 ## Deployment
 
@@ -109,17 +144,20 @@ failure is retried. The same layout can be published under the game site's `/val
 3. Deploy `botzin-match-validator` (its migration `v1` creates the `MatchValidator` SQLite class), then
    `botzin-classic-directory` (its `VALIDATOR` service binding needs the validator worker to exist).
 
-Bundle sizes (`wrangler deploy --dry-run --outdir`, 2026-11-30): `botzin-match-validator` 2 585.44 KiB, 864.52 KiB
-gzip (the 2.4 MB validator module and the 27 KB award module); `botzin-classic-directory` 189.14 KiB, 47.19 KiB gzip.
-Cloudflare removed the compressed size limit on 2026-09-04: only the uncompressed 64 MiB counts, on every plan (both are
-also under the former 3 MB free limit).
+Bundle sizes (`wrangler deploy --dry-run --outdir`, 2026-11-30): `botzin-match-validator` 3 896.64 KiB, 1 093.16 KiB
+gzip after T-530 (the 3.7 MiB validator module, which now decodes the sim's `MatchState`, and the 27 KB award module;
+2 585.44 KiB before); `botzin-classic-directory` 189.14 KiB, 47.19 KiB gzip. Cloudflare removed the compressed size
+limit on 2026-09-04: only the uncompressed 64 MiB counts, on every plan (the validator is now above the former 3 MB
+free limit, which no longer applies).
 
 ## Covers
 
 - `apps/match-validator/` is the worker and the `MatchValidator` Durable Object (`match-validator.test.ts`: commit,
-  tampered, timeout, void, eviction, retry, seats, the void rule, stepping without waiting, the worker's secret and
-  routing); `scripts/fixtures.ts` writes its fixtures.
-- `packages/validator/src/validate.rs` (`Validation`) and `packages/validator/src/entry.rs` (the stepped exports).
+  tampered, timeout, void, eviction before every step, a state that cannot be resumed, retry, seats, the void rule,
+  stepping without waiting, the worker's secret and routing); `scripts/fixtures.ts` writes its fixtures.
+- `packages/validator/src/validate.rs` (`Validation`), `packages/validator/src/entry.rs` (the stepped exports),
+  `packages/validator/src/sha.rs` (the resumable SHA-256) and `packages/validator/src/engine.rs` (`export_state`,
+  `import_state`).
 - `packages/progression-wasm/` is the award table the validator and the directory call.
 - `tooling/sim-derive/src/record.rs` (`record_signed_wasm`) writes the signed fixture; `tooling/sim-derive/src/cli.rs`
   (`stage`) the documents layout.

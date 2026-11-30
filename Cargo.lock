@@ -621,6 +621,7 @@ dependencies = [
  "botzin-input-codec",
  "botzin-log-rs",
  "botzin-sim",
+ "rmp-serde",
  "rmpv",
  "serde",
  "serde_json",

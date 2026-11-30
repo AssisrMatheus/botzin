@@ -54,6 +54,28 @@ pub trait Engine {
 
     /// The match result from the engine's own state, when it can read it.
     fn outcome(&mut self, ticks: u32) -> Outcome;
+
+    /// Appends everything the engine needs to go on from the latest tick on another instance (T-530): the sim state
+    /// and what the engine itself carries between ticks. Equal states write equal bytes.
+    ///
+    /// # Errors
+    ///
+    /// Why the state cannot be written; an engine that cannot persist its state says so (the default).
+    fn export_state(&mut self, out: &mut Vec<u8>) -> Result<(), &'static str> {
+        let _ = out;
+        Err("this engine cannot persist its state")
+    }
+
+    /// Replaces the latest state with one [`Engine::export_state`] wrote, on an engine created from the same documents
+    /// and setup (T-530).
+    ///
+    /// # Errors
+    ///
+    /// Why the bytes are not a state of this engine; the engine must then be dropped.
+    fn import_state(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        let _ = bytes;
+        Err("this engine cannot persist its state")
+    }
 }
 
 /// The sim linked into this binary.
@@ -230,7 +252,53 @@ impl Engine for NativeEngine {
             }),
         }
     }
+
+    /// The `fired` words and the state hash (little-endian), then the [`botzin_game_schema::state::MatchState`] as
+    /// `MessagePack` with named fields: self-describing, so the state's optional fields round-trip, and every float
+    /// is written with its exact bits. The state is the whole rollback state (ADR 0006), so a session created from the
+    /// same documents and setup and given it steps on exactly as this one would (T-530).
+    // ADR 0062
+    fn export_state(&mut self, out: &mut Vec<u8>) -> Result<(), &'static str> {
+        let session = self.session.as_ref().ok_or("no match")?;
+        let state = session.state().ok_or("no match")?;
+
+        for word in self.fired {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out.extend_from_slice(&session.state_hash().to_le_bytes());
+        rmp_serde::encode::write_named(out, state).map_err(|_| "the state does not encode")
+    }
+
+    /// Reads what [`Self::export_state`] wrote, installs the state ([`Session::replay_restore`]) and checks that its
+    /// hash is the one written with it.
+    fn import_state(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        let session = self.session.as_mut().ok_or("no match")?;
+        let (words, rest) = bytes.split_at_checked(STATE_HEAD).ok_or("short state")?;
+        let (words, _) = words.as_chunks::<8>();
+        let mut fired = [0_u64; 4];
+
+        for (word, chunk) in fired.iter_mut().zip(words) {
+            *word = u64::from_le_bytes(*chunk);
+        }
+        let hash = words
+            .get(4)
+            .map(|chunk| u64::from_le_bytes(*chunk))
+            .ok_or("short state")?;
+        let state = rmp_serde::from_slice(rest).map_err(|_| "the state does not decode")?;
+
+        if session.replay_restore(state) != 0 {
+            return Err("the session refused the state");
+        }
+        if session.state_hash() != hash {
+            return Err("the state hash differs");
+        }
+        self.fired = fired;
+        Ok(())
+    }
 }
+
+/// Bytes before the `MessagePack` state in [`NativeEngine`]'s exported state: four `fired` words and the state hash.
+const STATE_HEAD: usize = 4 * 8 + 8;
 
 /// The most bytes one tick's inputs take in [`encode_inputs`].
 pub const INPUT_BYTES: usize = 256;

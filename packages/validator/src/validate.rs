@@ -19,7 +19,10 @@
 //!    first checkpoint at or after it.
 //!
 //! The loop allocates nothing: input cursors, the current inputs and the two running SHA-256 contexts live on
-//! the stack, and a checkpoint finalises a clone of each context on the stack.
+//! the stack, and a checkpoint finalises a copy of each context on the stack.
+//!
+//! [`Validation`] runs these steps in pieces of bounded work and writes its whole state between pieces, so a host with
+//! a small CPU budget per call resumes it on a fresh instance (T-530).
 
 use botzin_game_schema::input::ClientInput;
 use botzin_sim::net::delay::{D_MAX, WINDOW};
@@ -28,12 +31,12 @@ use botzin_sim::net::integrity::{
 };
 use botzin_sim::net::replay::{CHUNK_TICKS, digest_input, neutral};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
-use crate::docs::{Documents, Manifest, sha256_hex};
+use crate::docs::{Documents, HeldDocuments, Manifest, hex};
 use crate::engine::Engine;
 use crate::releases::Release;
-use crate::replay::{Replay, Run, Signatures, decode_replay};
+use crate::replay::{Chunk, Replay, Run, Signatures, decode_replay};
+use crate::sha::ResumableSha256;
 use crate::verdict::{DocKind, Reason, Verdict};
 
 /// The seed and the client ids of a setup document, the only fields the header must agree with.
@@ -70,13 +73,9 @@ const fn invalid(tick: u32, reason: Reason) -> Verdict {
     Verdict::Invalid { tick, reason }
 }
 
-/// The checks that need no simulation; the first failure.
-fn pre_checks<E: Engine>(
-    engine: &E,
-    manifest: &Manifest,
-    docs: &Documents<'_>,
-    replay: &Replay,
-) -> Result<(), Reason> {
+/// The checks before the documents: the recording did not hit a cap, its signatures can be checked, and it names this
+/// sim build; the first failure.
+fn head_checks<E: Engine>(engine: &E, replay: &Replay) -> Result<(), Reason> {
     if replay.capped {
         return Err(Reason::Capped);
     }
@@ -89,21 +88,26 @@ fn pre_checks<E: Engine>(
     if replay.sim_build != engine.build_id() {
         return Err(Reason::UnknownSimBuild);
     }
-    for kind in DocKind::ALL {
-        let named = match kind {
-            DocKind::Content => &replay.content,
-            DocKind::Terrain => &replay.terrain,
-            DocKind::Shapes => &replay.shapes,
-        };
-        let entry = manifest.entry(kind);
+    Ok(())
+}
 
-        if *named != entry.source_sha256 {
-            return Err(Reason::UnknownDocument(kind));
-        }
-        if sha256_hex(docs.bytes(kind)) != entry.sha256 {
-            return Err(Reason::CorruptDocument(kind));
-        }
+/// The document the replay names for `kind` is the one the manifest holds.
+fn named_check(manifest: &Manifest, replay: &Replay, kind: DocKind) -> Result<(), Reason> {
+    let named = match kind {
+        DocKind::Content => &replay.content,
+        DocKind::Terrain => &replay.terrain,
+        DocKind::Shapes => &replay.shapes,
+    };
+
+    if *named == manifest.entry(kind).source_sha256 {
+        Ok(())
+    } else {
+        Err(Reason::UnknownDocument(kind))
     }
+}
+
+/// The header agrees with the setup: a normal match, the seed, the client ids.
+fn setup_checks(replay: &Replay) -> Result<(), Reason> {
     let setup: SetupFacts = serde_json::from_str(&replay.setup)
         .map_err(|_| Reason::HeaderMismatch("setup is not a match setup"))?;
 
@@ -200,15 +204,15 @@ fn departed_by(replay: &Replay, client: u8, tick: u32) -> bool {
         .any(|(id, last)| *id == client && tick > last.saturating_sub(DEPARTURE_GRACE))
 }
 
-/// A signed replay's commit-reveal, keys, match id and chunk signatures (INV-NET-007, INV-NET-009): the first
-/// failure and its tick (0 before the first checkpoint, else the checkpoint's). An unsigned replay passes; whether
-/// it may count is the caller's ([`validate_ranked`]).
+/// A signed replay's commit-reveal, keys and match id (INV-NET-007, INV-NET-009): the match id the chunk signatures
+/// sign, `None` for an unsigned replay (whether it may count is the caller's, [`validate_ranked`]), else the first
+/// failure at tick 0. The seed is checked first because it is cheaper than the signatures.
 // INV-NET-007, INV-NET-009, ADR 0020
-fn integrity_checks(replay: &Replay) -> Result<(), Verdict> {
+fn integrity_head(replay: &Replay) -> Result<Option<[u8; 32]>, Verdict> {
     let seats = &replay.seats;
 
     if seats.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     // Cheapest first: one SHA-256 per seat and one for the seed, before any signature.
     match check_seed(seats, replay.seed) {
@@ -233,64 +237,65 @@ fn integrity_checks(replay: &Replay) -> Result<(), Verdict> {
     let match_id = start_digest(&replay.header(), &replay.clients);
 
     match replay.signatures {
-        Signatures::Ed25519 { match_id: named } if named == match_id => {}
-        Signatures::Ed25519 { .. } => return Err(invalid(0, Reason::HeaderMismatch("match id"))),
+        Signatures::Ed25519 { match_id: named } if named == match_id => Ok(Some(match_id)),
+        Signatures::Ed25519 { .. } => Err(invalid(0, Reason::HeaderMismatch("match id"))),
         Signatures::Absent | Signatures::Unreadable => {
-            return Err(invalid(0, Reason::Malformed("signatures")));
+            Err(invalid(0, Reason::Malformed("signatures")))
         }
     }
-    for chunk in &replay.chunks {
-        for (seat, ((client, digest), signature)) in replay
-            .clients
-            .iter()
-            .zip(&chunk.digests)
-            .zip(&chunk.signatures)
-            .enumerate()
-        {
-            let Some(signature) = signature else {
-                if departed_by(replay, *client, chunk.tick) {
-                    continue;
-                }
-                return Err(invalid(
-                    chunk.tick,
-                    Reason::MissingSignature { client: *client },
-                ));
-            };
-            let message = chunk_message(&match_id, chunk.tick, *client, digest, chunk.hash);
-            let key = seats.get(seat).map_or([0; 32], |seat| seat.key);
+}
 
-            if verify(&key, &message, signature) {
+/// Every seat's Ed25519 signature of checkpoint `chunk`: of its recorded digest and the recorded state hash, under
+/// `match_id` (INV-NET-007); a departed seat may stop signing ([`DEPARTURE_GRACE`]). The failure at the checkpoint's
+/// tick.
+// INV-NET-007, ADR 0020
+fn chunk_signatures(replay: &Replay, match_id: &[u8; 32], chunk: &Chunk) -> Result<(), Verdict> {
+    let seats = &replay.seats;
+
+    for (seat, ((client, digest), signature)) in replay
+        .clients
+        .iter()
+        .zip(&chunk.digests)
+        .zip(&chunk.signatures)
+        .enumerate()
+    {
+        let Some(signature) = signature else {
+            if departed_by(replay, *client, chunk.tick) {
                 continue;
             }
-            // Signed by another seat's key: over this seat's slot, or over the other seat's own digest moved here.
-            let foreign = seats
-                .iter()
-                .zip(replay.clients.iter().zip(&chunk.digests))
-                .filter(|(other, _)| other.key != key)
-                .find(|(other, (signer, signer_digest))| {
-                    verify(&other.key, &message, signature)
-                        || verify(
-                            &other.key,
-                            &chunk_message(
-                                &match_id,
-                                chunk.tick,
-                                **signer,
-                                signer_digest,
-                                chunk.hash,
-                            ),
-                            signature,
-                        )
-                });
-            let reason = match foreign {
-                Some((_, (signer, _))) => Reason::WrongSigner {
-                    client: *client,
-                    signer: *signer,
-                },
-                None => Reason::BadSignature { client: *client },
-            };
+            return Err(invalid(
+                chunk.tick,
+                Reason::MissingSignature { client: *client },
+            ));
+        };
+        let message = chunk_message(match_id, chunk.tick, *client, digest, chunk.hash);
+        let key = seats.get(seat).map_or([0; 32], |seat| seat.key);
 
-            return Err(invalid(chunk.tick, reason));
+        if verify(&key, &message, signature) {
+            continue;
         }
+        // Signed by another seat's key: over this seat's slot, or over the other seat's own digest moved here.
+        let foreign = seats
+            .iter()
+            .zip(replay.clients.iter().zip(&chunk.digests))
+            .filter(|(other, _)| other.key != key)
+            .find(|(other, (signer, signer_digest))| {
+                verify(&other.key, &message, signature)
+                    || verify(
+                        &other.key,
+                        &chunk_message(match_id, chunk.tick, **signer, signer_digest, chunk.hash),
+                        signature,
+                    )
+            });
+        let reason = match foreign {
+            Some((_, (signer, _))) => Reason::WrongSigner {
+                client: *client,
+                signer: *signer,
+            },
+            None => Reason::BadSignature { client: *client },
+        };
+
+        return Err(invalid(chunk.tick, reason));
     }
     Ok(())
 }
@@ -303,17 +308,17 @@ struct Cursor {
     next: usize,
     /// The input in force.
     current: ClientInput,
-    /// The running digest over every input so far.
-    digest: Sha256,
+    /// The running digest over every input so far; persisted between steps ([`ResumableSha256`]).
+    digest: ResumableSha256,
 }
 
 impl Cursor {
     /// A cursor before tick 1: the client is neutral.
-    fn new(client_id: u8) -> Self {
+    const fn new(client_id: u8) -> Self {
         Self {
             next: 0,
             current: neutral(client_id),
-            digest: Sha256::new(),
+            digest: ResumableSha256::new(),
         }
     }
 
@@ -324,6 +329,30 @@ impl Cursor {
             self.next += 1;
         }
         digest_input(&mut self.digest, tick, &self.current);
+    }
+
+    /// Appends the run index and the digest; the input in force is the last run applied, so it is not written.
+    fn write(&self, out: &mut Vec<u8>) {
+        put_u32(out, u32::try_from(self.next).unwrap_or(u32::MAX));
+        self.digest.write(out);
+    }
+
+    /// Reads what [`Self::write`] wrote for client `client_id`, whose runs are `runs`.
+    fn read(reader: &mut Reader<'_>, client_id: u8, runs: &[Run]) -> Option<Self> {
+        let next = usize::try_from(reader.u32()?).ok()?;
+        let (digest, rest) = ResumableSha256::read(reader.rest)?;
+
+        reader.rest = rest;
+        let current = match next.checked_sub(1) {
+            None => neutral(client_id),
+            Some(last) => runs.get(last)?.input,
+        };
+
+        Some(Self {
+            next,
+            current,
+            digest,
+        })
     }
 }
 
@@ -340,7 +369,7 @@ struct Progress {
 
 impl Progress {
     /// Before tick 1 of `replay`.
-    fn new(replay: &Replay) -> Self {
+    const fn new(replay: &Replay) -> Self {
         let [first, second] = replay.clients;
 
         Self {
@@ -387,10 +416,7 @@ impl Progress {
                 ));
             };
             self.chunk += 1;
-            let digests: [[u8; 32]; 2] = [
-                first.digest.clone().finalize().into(),
-                second.digest.clone().finalize().into(),
-            ];
+            let digests: [[u8; 32]; 2] = [first.digest.digest(), second.digest.digest()];
 
             for ((recorded, computed), client) in
                 chunk.digests.iter().zip(&digests).zip(replay.clients)
@@ -413,6 +439,33 @@ impl Progress {
         }
         Ok(self.tick >= replay.end_tick)
     }
+
+    /// Appends the last tick, the next checkpoint and both cursors.
+    fn write(&self, out: &mut Vec<u8>) {
+        put_u32(out, self.tick);
+        put_u32(out, u32::try_from(self.chunk).unwrap_or(u32::MAX));
+        for cursor in &self.cursors {
+            cursor.write(out);
+        }
+    }
+
+    /// Reads what [`Self::write`] wrote for `replay`, or `None` when it does not fit the replay.
+    fn read(reader: &mut Reader<'_>, replay: &Replay) -> Option<Self> {
+        let tick = reader.u32()?;
+        let chunk = usize::try_from(reader.u32()?).ok()?;
+        let [first, second] = replay.clients;
+        let [first_runs, second_runs] = &replay.runs;
+        let cursors = [
+            Cursor::read(reader, first, first_runs)?,
+            Cursor::read(reader, second, second_runs)?,
+        ];
+
+        (tick <= replay.end_tick && chunk <= replay.chunks.len()).then_some(Self {
+            cursors,
+            chunk,
+            tick,
+        })
+    }
 }
 
 /// Replays `replay`'s inputs on `engine` (already created from the replay's setup) and compares every checkpoint:
@@ -427,27 +480,158 @@ pub fn resimulate<E: Engine>(engine: &mut E, replay: &Replay) -> Result<(), Verd
         .map(|_| ())
 }
 
-/// A re-simulation run in steps (T-528): [`Validation::begin`] makes every check that needs no simulation and
-/// starts the engine, then each [`Validation::step`] simulates at most a given number of ticks, so a host with a
-/// small CPU budget per call (a Durable Object alarm) can spread one match over many calls. The engine stays with
-/// the caller between steps. Stepping a replay to its end in any step sizes gives exactly the verdict
-/// [`validate_with_releases`] (or [`validate_ranked`]) gives in one call; that function is this type stepped once.
+/// Units one re-simulated tick costs: the unit of a step's budget (T-530). The checks before the re-simulation are
+/// counted in the same unit from their measured cost against a tick's, so one budget bounds a step's CPU whatever phase
+/// it runs (`work/t-530/step-timing.md`: a tick about 3.0 to 3.4 µs in `botzin_validator.wasm` under V8 and
+/// `JavaScriptCore`).
+// spec: docs/specs/networking/match-validator.md#re-simulation
+pub const TICK_UNITS: u32 = 1;
+
+/// Document bytes hashed per unit (T-530): SHA-256 in the validator's WebAssembly hashes 512 bytes in 1.8 to 2.8 µs.
+pub const DOCUMENT_BYTES_PER_UNIT: usize = 512;
+
+/// Units one checkpoint's signatures cost (T-530): its two Ed25519 verifications take 190 to 270 µs.
+pub const SIGNATURE_UNITS: u32 = 90;
+
+/// Units creating the match costs (T-530): parsing the content pack and building the world take 4.4 to 7 ms on the
+/// released maps but deadcolony (about 13 ms, its 1.7 MB of shapes), so on a small budget it is a step of its own.
+pub const CREATE_UNITS: u32 = 2000;
+
+/// Bytes that open a persisted [`Validation`] state ([`Validation::export`]).
+const STATE_MAGIC: &[u8; 4] = b"BZVS";
+
+/// The persisted state's format version.
+const STATE_VERSION: u8 = 1;
+
+/// The state hash the replay records at its last checkpoint (0 without one): with the end tick and the checkpoint
+/// count, what ties a persisted state to its replay.
+fn last_checkpoint_hash(replay: &Replay) -> u64 {
+    replay.chunks.last().map_or(0, |chunk| chunk.hash)
+}
+
+/// Appends a little-endian `u32`.
+fn put_u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+/// A cursor over persisted state bytes.
+struct Reader<'a> {
+    /// The bytes not read yet.
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    /// The next `count` bytes.
+    fn bytes(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (head, rest) = self.rest.split_at_checked(count)?;
+
+        self.rest = rest;
+        Some(head)
+    }
+
+    /// The next byte.
+    fn u8(&mut self) -> Option<u8> {
+        self.bytes(1)?.first().copied()
+    }
+
+    /// The next little-endian `u32`.
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.bytes(4)?.try_into().ok()?))
+    }
+}
+
+/// What a stepped validation does next.
+#[derive(Clone)]
+enum Phase {
+    /// Hashes document `kind` (an index into [`DocKind::ALL`]; 3 once all are checked) a slice per step; `None`
+    /// before the kind's name is checked.
+    Documents {
+        /// The document being checked.
+        kind: usize,
+        /// Its hash so far.
+        hasher: Option<ResumableSha256>,
+    },
+    /// Checks the signatures of checkpoint `chunk` and on.
+    Signatures {
+        /// The next checkpoint to check.
+        chunk: usize,
+    },
+    /// Creates the match: a step of its own.
+    Create,
+    /// Re-simulates.
+    Simulate,
+}
+
+impl Phase {
+    /// The tag written for the phase.
+    const fn tag(&self) -> u8 {
+        match self {
+            Self::Documents { .. } => 0,
+            Self::Signatures { .. } => 1,
+            Self::Create => 2,
+            Self::Simulate => 3,
+        }
+    }
+}
+
+/// Why a persisted state cannot be resumed (T-530); the host then starts the replay again from the beginning.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ResumeError {
+    /// The replay no longer decodes.
+    Replay(&'static str),
+    /// The bytes are not a state of this replay and this validator.
+    State(&'static str),
+    /// The engine could not recreate the match or take the state.
+    Engine(&'static str),
+}
+
+impl core::fmt::Display for ResumeError {
+    /// One line.
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Replay(part) => write!(out, "replay: {part}"),
+            Self::State(why) => write!(out, "state: {why}"),
+            Self::Engine(why) => write!(out, "engine: {why}"),
+        }
+    }
+}
+
+/// A re-simulation run in steps (T-528, T-530). [`Validation::open`] decodes the replay and makes the cheap header
+/// checks; each [`Validation::step`] then does at most a budget of work in units of one re-simulated tick: the
+/// document hashes, the checkpoint signatures, the creation of the match and the ticks, in the
+/// order one-shot validation makes them, so a host with a small CPU budget per call (a Durable Object alarm on Workers
+/// Free) spreads one match over many calls. Between steps [`Validation::export`] writes the whole resumable state
+/// (the phase, the cursors, the running digests and the engine's sim state) and [`Validation::resume`] goes on from
+/// it on a fresh engine and a fresh instance. Stepping a replay to its end in any step sizes, with or without a resume
+/// between steps, gives exactly the verdict [`validate_with_releases`] (or [`validate_ranked`]) gives in one call;
+/// that function is this type stepped to the end. The engine stays with the caller between steps.
 // ADR 0020, ADR 0062
 pub struct Validation {
     /// The decoded replay.
     replay: Replay,
+    /// The manifest the documents are checked against.
+    manifest: Manifest,
+    /// The documents, until the match is created.
+    docs: HeldDocuments,
+    /// What the next step does.
+    phase: Phase,
+    /// The match id the checkpoint signatures sign (signed replays, from the signatures phase on).
+    match_id: Option<[u8; 32]>,
     /// Where the re-simulation stands.
     progress: Progress,
     /// A ranked validation refuses a valid but unsigned replay ([`Reason::Unsigned`]).
     ranked: bool,
-    /// The invalid verdict, once a tick failed.
-    failed: Option<Verdict>,
+    /// The verdict, once reached.
+    verdict: Option<Verdict>,
+    /// Units the last step spent.
+    spent: u32,
 }
 
 impl core::fmt::Debug for Validation {
-    /// The ticks done and to do.
+    /// The phase and the ticks done and to do.
     fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         out.debug_struct("Validation")
+            .field("phase", &self.phase.tag())
             .field("tick", &self.progress.tick)
             .field("end_tick", &self.replay.end_tick)
             .field("ranked", &self.ranked)
@@ -455,17 +639,43 @@ impl core::fmt::Debug for Validation {
     }
 }
 
+/// A step's budget in units: what is left, and whether the step did any work yet (a step always does its first piece
+/// of work, so every step makes progress).
+struct Budget {
+    /// Units left.
+    left: u32,
+    /// Units spent.
+    spent: u32,
+}
+
+impl Budget {
+    /// Takes `cost` units when they are left, or when nothing was spent yet (then the budget is used up).
+    fn afford(&mut self, cost: u32) -> bool {
+        if cost <= self.left {
+            self.left -= cost;
+            self.spent = self.spent.saturating_add(cost);
+            true
+        } else if self.spent == 0 {
+            self.spent = self.left.max(1);
+            self.left = 0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 impl Validation {
-    /// Decodes `replay_bytes`, makes every check that needs no simulation (release, build, documents, header,
-    /// shape, signatures and seed) and creates the match on `engine`.
+    /// Decodes `replay_bytes` and makes the checks that come before the documents (release, cap, signability, build).
+    /// Nothing is hashed, verified or created yet: [`Self::step`] does that.
     ///
     /// # Errors
     ///
-    /// The invalid [`Verdict`] of the first check that fails; nothing is simulated then.
-    pub fn begin<E: Engine>(
-        engine: &mut E,
-        manifest: &Manifest,
-        docs: &Documents<'_>,
+    /// The invalid [`Verdict`] of the first check that fails.
+    pub fn open<E: Engine>(
+        engine: &E,
+        manifest: Manifest,
+        docs: HeldDocuments,
         replay_bytes: &[u8],
         releases: &[Release],
         selected: Option<&Release>,
@@ -481,30 +691,381 @@ impl Validation {
             selected,
         )
         .map_err(|reason| invalid(0, reason))?;
-        pre_checks(engine, manifest, docs, &replay).map_err(|reason| invalid(0, reason))?;
-        shape_checks(&replay).map_err(|reason| invalid(0, reason))?;
-        integrity_checks(&replay)?;
-        engine
-            .create(docs, replay.setup.as_bytes())
-            .map_err(|code| invalid(0, Reason::StartRefused(code)))?;
-        if engine.tick_ms() != replay.tick_ms {
-            return Err(invalid(0, Reason::HeaderMismatch("tickMs")));
-        }
+        head_checks(engine, &replay).map_err(|reason| invalid(0, reason))?;
         Ok(Self {
             progress: Progress::new(&replay),
             replay,
+            manifest,
+            docs,
+            phase: Phase::Documents {
+                kind: 0,
+                hasher: None,
+            },
+            match_id: None,
             ranked,
-            failed: None,
+            verdict: None,
+            spent: 0,
         })
     }
 
-    /// Simulates at most `budget` more ticks: `None` while ticks remain, else the verdict (from the engine's own final
-    /// state when valid). Call it again after a verdict and it returns the same verdict without stepping.
+    /// [`Self::open`], then every check and the creation of the match in one go: the validation is ready to
+    /// re-simulate.
+    ///
+    /// # Errors
+    ///
+    /// The invalid [`Verdict`] of the first check that fails; nothing is simulated then.
+    pub fn begin<E: Engine>(
+        engine: &mut E,
+        manifest: &Manifest,
+        docs: &Documents<'_>,
+        replay_bytes: &[u8],
+        releases: &[Release],
+        selected: Option<&Release>,
+        ranked: bool,
+    ) -> Result<Self, Verdict> {
+        let mut validation = Self::open(
+            engine,
+            manifest.clone(),
+            HeldDocuments::copy(docs),
+            replay_bytes,
+            releases,
+            selected,
+            ranked,
+        )?;
+
+        let mut budget = Budget {
+            left: u32::MAX,
+            spent: 0,
+        };
+
+        match validation.work(engine, &mut budget, false) {
+            Some(verdict) => Err(verdict),
+            None => Ok(validation),
+        }
+    }
+
+    /// Goes on from a state [`Self::export`] wrote for the same replay and documents, on `engine` (fresh): decodes the
+    /// replay and, when the match was already created, creates it again from the documents and installs the
+    /// persisted sim state (the engine checks its hash).
+    ///
+    /// # Errors
+    ///
+    /// Why the state cannot be resumed; start again with [`Self::open`].
+    pub fn resume<E: Engine>(
+        engine: &mut E,
+        manifest: Manifest,
+        docs: HeldDocuments,
+        replay_bytes: &[u8],
+        state: &[u8],
+    ) -> Result<Self, ResumeError> {
+        let replay = decode_replay(replay_bytes).map_err(ResumeError::Replay)?;
+        let bad = || ResumeError::State("not a state of this replay");
+        let mut reader = Reader { rest: state };
+
+        if reader.bytes(STATE_MAGIC.len()) != Some(STATE_MAGIC.as_slice())
+            || reader.u8() != Some(STATE_VERSION)
+        {
+            return Err(ResumeError::State("not a validation state"));
+        }
+        let ranked = reader.u8().ok_or_else(bad)? != 0;
+        let end_tick = reader.u32().ok_or_else(bad)?;
+        let chunks = reader.u32().ok_or_else(bad)?;
+        let last_hash = reader
+            .bytes(8)
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(u64::from_le_bytes)
+            .ok_or_else(bad)?;
+
+        if end_tick != replay.end_tick
+            || usize::try_from(chunks).ok() != Some(replay.chunks.len())
+            || last_hash != last_checkpoint_hash(&replay)
+        {
+            return Err(bad());
+        }
+        let phase = match reader.u8().ok_or_else(bad)? {
+            0 => {
+                let kind = usize::from(reader.u8().ok_or_else(bad)?);
+                let hasher = if reader.u8().ok_or_else(bad)? == 0 {
+                    None
+                } else {
+                    let (hasher, rest) = ResumableSha256::read(reader.rest).ok_or_else(bad)?;
+
+                    reader.rest = rest;
+                    Some(hasher)
+                };
+
+                if kind > DocKind::ALL.len() {
+                    return Err(bad());
+                }
+                Phase::Documents { kind, hasher }
+            }
+            1 => Phase::Signatures {
+                chunk: usize::try_from(reader.u32().ok_or_else(bad)?).map_err(|_| bad())?,
+            },
+            2 => Phase::Create,
+            3 => Phase::Simulate,
+            _ => return Err(bad()),
+        };
+        let match_id = match phase {
+            Phase::Documents { .. } => None,
+            _ => integrity_head(&replay).map_err(|_| bad())?,
+        };
+        let progress = match phase {
+            Phase::Simulate => Progress::read(&mut reader, &replay).ok_or_else(bad)?,
+            _ => Progress::new(&replay),
+        };
+
+        if matches!(phase, Phase::Simulate) {
+            engine
+                .create(&docs.view(), replay.setup.as_bytes())
+                .map_err(|_| ResumeError::Engine("the match does not start"))?;
+            engine
+                .import_state(reader.rest)
+                .map_err(ResumeError::Engine)?;
+        } else if !reader.rest.is_empty() {
+            return Err(bad());
+        }
+        let docs = if matches!(phase, Phase::Simulate) {
+            HeldDocuments::default()
+        } else {
+            docs
+        };
+
+        Ok(Self {
+            replay,
+            manifest,
+            docs,
+            phase,
+            match_id,
+            progress,
+            ranked,
+            verdict: None,
+            spent: 0,
+        })
+    }
+
+    /// Writes the whole resumable state into `out` (cleared first): the format, the replay it belongs to (its end
+    /// tick, checkpoint count and last recorded state hash), the phase and its position, and in the re-simulation the cursors, their running
+    /// digests and the engine's state. Equal validations write equal bytes, however they were stepped or resumed.
+    ///
+    /// # Errors
+    ///
+    /// The engine cannot write its state, or the validation already has its verdict (nothing to resume).
+    pub fn export<E: Engine>(&self, engine: &mut E, out: &mut Vec<u8>) -> Result<(), &'static str> {
+        if self.verdict.is_some() {
+            return Err("the validation is over");
+        }
+        out.clear();
+        out.extend_from_slice(STATE_MAGIC);
+        out.push(STATE_VERSION);
+        out.push(u8::from(self.ranked));
+        put_u32(out, self.replay.end_tick);
+        put_u32(
+            out,
+            u32::try_from(self.replay.chunks.len()).unwrap_or(u32::MAX),
+        );
+        out.extend_from_slice(&last_checkpoint_hash(&self.replay).to_le_bytes());
+        out.push(self.phase.tag());
+        match &self.phase {
+            Phase::Documents { kind, hasher } => {
+                out.push(u8::try_from(*kind).unwrap_or(u8::MAX));
+                match hasher {
+                    None => out.push(0),
+                    Some(hasher) => {
+                        out.push(1);
+                        hasher.write(out);
+                    }
+                }
+            }
+            Phase::Signatures { chunk } => put_u32(out, u32::try_from(*chunk).unwrap_or(u32::MAX)),
+            Phase::Create => {}
+            Phase::Simulate => {
+                self.progress.write(out);
+                engine.export_state(out)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Does at most `budget` units of work ([`TICK_UNITS`], [`DOCUMENT_BYTES_PER_UNIT`], [`SIGNATURE_UNITS`],
+    /// [`CREATE_UNITS`]; the first piece of work of a step is always done, so a step always makes progress, and a
+    /// piece that does not fit what is left waits for the next step): `None` while work remains, else the verdict (from the engine's own final state when valid). Call
+    /// it again after a verdict and it returns the same verdict without stepping.
     pub fn step<E: Engine>(&mut self, engine: &mut E, budget: u32) -> Option<Verdict> {
-        if let Some(verdict) = &self.failed {
+        if let Some(verdict) = &self.verdict {
+            self.spent = 0;
             return Some(verdict.clone());
         }
-        match self.progress.advance(engine, &self.replay, budget) {
+        let mut budget = Budget {
+            left: budget,
+            spent: 0,
+        };
+        let verdict = self.work(engine, &mut budget, true);
+
+        self.spent = budget.spent;
+        self.verdict.clone_from(&verdict);
+        verdict
+    }
+
+    /// The phases of one step; without `simulate` it stops where the re-simulation starts.
+    fn work<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        budget: &mut Budget,
+        simulate: bool,
+    ) -> Option<Verdict> {
+        loop {
+            let next = match &mut self.phase {
+                Phase::Documents { kind, hasher } => {
+                    let (kind, mut hasher) = (*kind, hasher.take());
+                    let next = self.documents(kind, &mut hasher, budget);
+
+                    if let (Phase::Documents { hasher: slot, .. }, Ok(None)) =
+                        (&mut self.phase, &next)
+                    {
+                        *slot = hasher;
+                    }
+                    next
+                }
+                Phase::Signatures { chunk } => {
+                    let start = *chunk;
+
+                    self.signatures(start, budget)
+                }
+                Phase::Create => self.create(engine, budget),
+                Phase::Simulate if simulate => return self.simulate(engine, budget),
+                Phase::Simulate => return None,
+            };
+
+            match next {
+                Ok(Some(phase)) => self.phase = phase,
+                Ok(None) => return None,
+                Err(verdict) => return Some(verdict),
+            }
+        }
+    }
+
+    /// Hashes document `kind` within the budget (the whole check sequence once all three hold): the next phase,
+    /// `None` when the budget ran out (`hasher` then holds the progress), or the failure.
+    fn documents(
+        &self,
+        kind: usize,
+        hasher: &mut Option<ResumableSha256>,
+        budget: &mut Budget,
+    ) -> Result<Option<Phase>, Verdict> {
+        let Some(&doc_kind) = DocKind::ALL.get(kind) else {
+            // Every document holds: the header, the shape and the start of the integrity checks.
+            setup_checks(&self.replay)
+                .and_then(|()| shape_checks(&self.replay))
+                .map_err(|reason| invalid(0, reason))?;
+            return Ok(Some(Phase::Signatures { chunk: 0 }));
+        };
+        if hasher.is_none() {
+            named_check(&self.manifest, &self.replay, doc_kind)
+                .map_err(|reason| invalid(0, reason))?;
+        }
+        let hasher = hasher.get_or_insert_with(ResumableSha256::new);
+        let bytes = self.docs.bytes(doc_kind);
+        let done = usize::try_from(hasher.length()).unwrap_or(usize::MAX);
+        let rest = bytes.get(done..).unwrap_or(&[]);
+
+        if !rest.is_empty() {
+            let units = rest.len().div_ceil(DOCUMENT_BYTES_PER_UNIT);
+            let affordable = usize::try_from(budget.left).unwrap_or(usize::MAX);
+            let take = if units <= affordable {
+                units
+            } else if budget.spent == 0 {
+                affordable.max(1)
+            } else {
+                affordable
+            };
+
+            if take == 0 {
+                return Ok(None);
+            }
+            let slice = rest
+                .get(..take.saturating_mul(DOCUMENT_BYTES_PER_UNIT).min(rest.len()))
+                .unwrap_or(rest);
+            let cost = u32::try_from(take).unwrap_or(u32::MAX);
+
+            hasher.feed(slice);
+            budget.left = budget.left.saturating_sub(cost);
+            budget.spent = budget.spent.saturating_add(cost);
+            if slice.len() < rest.len() {
+                return Ok(None);
+            }
+        }
+        if hex(&hasher.digest()) != self.manifest.entry(doc_kind).sha256 {
+            return Err(invalid(0, Reason::CorruptDocument(doc_kind)));
+        }
+        Ok(Some(Phase::Documents {
+            kind: kind + 1,
+            hasher: None,
+        }))
+    }
+
+    /// Checks the signatures of the checkpoints from `chunk` on within the budget (the commit-reveal, keys and match
+    /// id first): the next phase, `None` when the budget ran out (the phase then holds the next checkpoint), or the
+    /// failure.
+    fn signatures(&mut self, chunk: usize, budget: &mut Budget) -> Result<Option<Phase>, Verdict> {
+        if chunk == 0 && self.match_id.is_none() {
+            self.match_id = integrity_head(&self.replay)?;
+        }
+        let Some(match_id) = self.match_id else {
+            return Ok(Some(Phase::Create));
+        };
+        let mut next = chunk;
+
+        while let Some(checkpoint) = self.replay.chunks.get(next) {
+            if !budget.afford(SIGNATURE_UNITS) {
+                self.phase = Phase::Signatures { chunk: next };
+                return Ok(None);
+            }
+            chunk_signatures(&self.replay, &match_id, checkpoint)?;
+            next += 1;
+        }
+        Ok(Some(Phase::Create))
+    }
+
+    /// Creates the match when the budget affords it (the costliest single piece of work: on a small budget it gets a
+    /// step of its own): the next phase, `None` when it waits for the next step, or the failure.
+    fn create<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        budget: &mut Budget,
+    ) -> Result<Option<Phase>, Verdict> {
+        if !budget.afford(CREATE_UNITS) {
+            return Ok(None);
+        }
+        engine
+            .create(&self.docs.view(), self.replay.setup.as_bytes())
+            .map_err(|code| invalid(0, Reason::StartRefused(code)))?;
+        if engine.tick_ms() != self.replay.tick_ms {
+            return Err(invalid(0, Reason::HeaderMismatch("tickMs")));
+        }
+        // The match owns what it needs once created.
+        self.docs = HeldDocuments::default();
+        Ok(Some(Phase::Simulate))
+    }
+
+    /// Re-simulates the ticks the budget affords: `None` while ticks remain, else the verdict.
+    fn simulate<E: Engine>(&mut self, engine: &mut E, budget: &mut Budget) -> Option<Verdict> {
+        let ticks = if budget.left == 0 && budget.spent == 0 {
+            1
+        } else {
+            budget.left / TICK_UNITS
+        };
+
+        if ticks == 0 {
+            return None;
+        }
+        let before = self.progress.tick;
+        let done = self.progress.advance(engine, &self.replay, ticks);
+        let stepped = (self.progress.tick - before).saturating_mul(TICK_UNITS);
+
+        budget.left = budget.left.saturating_sub(stepped);
+        budget.spent = budget.spent.saturating_add(stepped.max(1));
+        match done {
             Ok(false) => None,
             Ok(true) => {
                 let outcome = outcome(engine, &self.replay);
@@ -515,12 +1076,20 @@ impl Validation {
                     Verdict::Valid(outcome)
                 })
             }
-            Err(verdict) => {
-                // A failed tick is final: the next call reports it again rather than stepping on.
-                self.failed = Some(verdict.clone());
-                Some(verdict)
-            }
+            Err(verdict) => Some(verdict),
         }
+    }
+
+    /// Units the last [`Self::step`] spent.
+    #[must_use]
+    pub const fn spent(&self) -> u32 {
+        self.spent
+    }
+
+    /// Whether the match is created and the next step re-simulates.
+    #[must_use]
+    pub const fn simulating(&self) -> bool {
+        matches!(self.phase, Phase::Simulate)
     }
 
     /// The last tick simulated.
@@ -567,7 +1136,7 @@ pub fn validate_with_releases<E: Engine>(
     )
 }
 
-/// [`Validation::begin`] and one step to the end.
+/// [`Validation::open`] and steps without a budget to the verdict.
 fn run_to_end<E: Engine>(
     engine: &mut E,
     manifest: &Manifest,
@@ -577,24 +1146,28 @@ fn run_to_end<E: Engine>(
     selected: Option<&Release>,
     ranked: bool,
 ) -> Verdict {
-    match Validation::begin(
+    let mut validation = match Validation::open(
         engine,
-        manifest,
-        docs,
+        manifest.clone(),
+        HeldDocuments::copy(docs),
         replay_bytes,
         releases,
         selected,
         ranked,
     ) {
-        Ok(mut validation) => validation
-            .step(engine, u32::MAX)
-            .unwrap_or_else(|| invalid(0, Reason::Malformed("the re-simulation did not end"))),
-        Err(verdict) => verdict,
+        Ok(validation) => validation,
+        Err(verdict) => return verdict,
+    };
+
+    loop {
+        if let Some(verdict) = validation.step(engine, u32::MAX) {
+            return verdict;
+        }
     }
 }
 
 /// The engine's outcome with what the signed header adds: whether the replay is signed (it passed
-/// [`integrity_checks`]), and each seat's account and committed level (ADR 0062, Decision 2).
+/// [`integrity_head`] and [`chunk_signatures`]), and each seat's account and committed level (ADR 0062, Decision 2).
 fn outcome<E: Engine>(engine: &mut E, replay: &Replay) -> crate::verdict::Outcome {
     let mut outcome = engine.outcome(replay.end_tick);
 
