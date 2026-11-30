@@ -1517,8 +1517,77 @@ identity, the gaps fell by half (`work/look-pass/g/attrib/`): the output was mos
 - **First try, not kept.** A coverage mark in the scene pass's alpha, read by the scene stage, missed the far surfaces
   (world_1's river, iceland's water) and caught unrelated shapes whose material writes alpha 0
   (`work/look-pass/g/mask/`).
-- **What it does not cover.** The surface is still fogged by the Modern fog (the Classic haze is held at 0 under it),
-  and what lies under a translucent surface is lit by the Modern model.
+- **What it does not cover.** What lies under a translucent surface is lit and fogged by the Modern model. (The
+  surface itself was still fogged by the Modern fog here; Part H, below, gives it the original's haze.)
+
+### The liquid surface keeps the original's haze (T-517 Part H)
+
+The original fogs a water block in its own last pass (pass 6, `SceneState::getHazeAndFog`, blended over the surface in
+the encoded domain; section "Material hooks" and `world/water.ts`). Under the Modern fog that haze was held at 0 and the
+layer fog fogged the surface instead, so an opaque surface did not look like the original: swamp's water lost its
+grey-blue veil (per channel 21 to 26 off), and the lava's Modern fog lifted its red (16 to 22).
+
+- **Rule.** At every Liquid quality level a Modern liquid surface (water, acid, lava) is fogged by the original's
+  haze, never by the Modern layer fog. What lies behind a translucent surface keeps the frame's own fog and light.
+- **Haze copy (`world-fog.ts` `liquidHazeAndFog`).** The same `getHazeAndFog` node on copies of the ramp and band
+  uniforms that `setClassicHaze` never holds at 0 (they follow `setFog` and the camera height like the originals). The
+  Classic shaders keep their own nodes, so Classic is unchanged.
+- **At the fragment (`world/water.ts` `ownHaze`).** `LiquidClassicNodes.ownHaze(point)` runs `waterBlockHazeNode` at
+  the hook's own flat scene point (`positionWorld.xz`; the node's new `position` option) and blends the fog colour over
+  the passes before pass 6 exactly as the Classic material does, returning the premultiplied colour, coverage and haze.
+  The Classic `haze` node reads `positionGeometry`, which on the camera-following grid (Medium and up) is the unit grid,
+  not the block: it gave a haze near 1 there whenever the Classic haze was live (`work/look-pass/h/attrib/`,
+  `volclassic`: swamp's water a flat fog-coloured sheet).
+- **The layer fog leaves the surface.** While a Modern hook is set the water material is marked `own-haze`
+  (`world-fog-layers-node.ts`): the layer fog node returns the colour unchanged (transmittance 1 for the emissive
+  attachment). Without a hook the mark is `fog`, as before.
+- **Colour hooks.** Water, acid and lava pass `ownHaze`'s colour and coverage through `classicSurfaceThroughOutput`
+  (Part G); the glint and lava's emissive fade with its haze.
+- **Measured** (`work/look-pass/h/r1/`, `h/diag/`; per-channel region max difference against the clean Classic frame,
+  `work/look-pass/g/tools/liquid.py`): swamp low 6.3, medium 15.2 to 16.7, high 7.9 to 8.7, ultra 6.6 (was 21 to 26);
+  world_4 lava low 4.5, medium 4.5 to 7.4, high 8.6 to 13.0, ultra 8.1 (was 16.5 to 22.5; the Classic reference moves
+  about 5 between runs with the scrolling texture, and `liquids.lavaGlow` 0 or bloom 0 move it by under 2).
+- **What is left, and why it is not the surface.** world_3's sea (0.4 opacity, no depth mask: 60 % of each pixel is
+  the seabed) is 14 to 37 off; with the Classic fog on the whole frame it is 10.9 and with the map fog's density at 0 it
+  is 34.9, so the seabed's Modern fog decides it. iceland's ice water is 41 to 44 off at every level, unmoved by the
+  fog, the grade, bloom or the lava glow: the shallow ice bed under it is lit by the Modern model (the snow beside it
+  is 18 darker too). swamp at Medium follows the Volumetrics level (Classic fog 8.5, the fog volume at High 7.9, the
+  march 15), and not the fog's density: the near shallow bed under the march. These are the frame's fog and terrain
+  light seen through the surface; a target measured on the region therefore needs the bed to match too (see T-517 Part
+  H's log for the proposed oracle rule).
+
+### Foam behind a lever (T-517 Part H)
+
+Owner (2026-11-29): "Keep it configurable but remove in favor of original effects for now." The T-482 cartoon shore
+and open-water foam (section "Foam") is restored from before T-517 behind `liquids.foam`, **off by default**:
+
+- `liquidPlan(setup, foam)` gives `foam: 'none'` unless the lever is on; on, Medium builds one pattern layer
+  (`single`), High and Ultra two (`layers`); Low and Classic none.
+- With the lever off nothing of the foam is built: no pattern texture, no bake, no foam uniforms written, no whitecap
+  history read and no foam node in the colour shader, so the default frame is the Part G/H surface exactly.
+- On, `liquids.ts` builds and bakes the pattern (`createFoamPattern`, 8 cells), writes the foam look levers and the map's
+  authored `openWaterFoam` and `shoreFoam` (`MAP_LOOKS.liquids`, restored), and the colour hook composites the foam over
+  the surface (premultiplied, coverage raised by its shape), fogged by the original's haze. Without the pre-pass depth
+  (no refraction since T-517) the water depth is the bed's metric depth alone.
+- A lever write rebuilds the level at the next frame boundary (`liquids.ts`, one boolean compare a frame).
+- Tests: `water-reference.test.ts` (off by default, the plan per level when on), `liquid-colour.test.ts` (the colour
+  node reads the pattern only with the lever on), `modern-look.test.ts` (the map's foam strengths).
+
+### Wave height (T-517 Part H)
+
+Owner (2026-11-29): "Keep it configurable but leave it similar to original for now." The one tunable is
+`liquids.heightScale` (default 1): it multiplies the whole Modern vertex displacement, the mission trains and the FFT
+cascades. No graphics setting carries a wave height (`liquidQuality.json` sets detail only), so none was added.
+
+- **The original's amplitude.** `Z = surfaceZ + (sin(0.05 X + t) + sin(0.05 Y + t)) x waveMagnitude / 4`
+  (`fluidQuadTree.cc:840`, `world/water.ts` `WAVE_FACTOR`): a crest of `waveMagnitude / 2` metres
+  (`LiquidSurface.waveAmplitude`). Missions: world_3 `waveMagnitude` 2 (1 m), iceland, world_1, world_5 and metalworld_2
+  1 (0.5 m), swamp 0, world_4's lava 1.
+- **The Modern default.** The mission trains' shares sum to 0.73 (`MISSION_WAVE_TRAINS` 0.36, 0.24, 0.13), so their
+  crest is 0.73 of the original's: 0.73 m on world_3, 0.37 m on the 0.5 m maps, 0 on swamp (its bank swash
+  `shoreWaveHeight` 0.06 m stays). The FFT cascades (JONSWAP, `windSpeed` 6 m/s, depth-faded at the shore) add on top;
+  their crest height was not measured (`HYPOTHESIS`: the same order). Lava's swell is `lavaWaveScale` 0.25 of its
+  trains' 0.64 m sum (0.16 m) against the original's 0.5 m.
 
 ### three.js r187 notes (found by T-461)
 
@@ -1619,4 +1688,6 @@ Each named compute node (`water spectrum`, `water fft rows`, `water fft columns`
 - `apps/game/src/render-kit/stack/features/liquids/water-reference.ts` the CPU reference of sections 1 to 4 and 11
 - `apps/game/src/render-kit/world/liquid-surface.ts` the liquid hook's types
 - `apps/game/src/render-kit/stack/features/liquid-output.ts` the liquid surfaces' pass through the inverse grade and curve (T-517 Part G)
+- `apps/game/src/render-kit/world/water.ts` the liquid surfaces' own haze pass, `ownHaze`, and the `own-haze` mark (T-517 Part H)
+- `apps/game/src/render-kit/stack/world-fog-water.ts` the water block haze node, read at a given point (T-517 Part H)
 - `apps/game/src/scenes/match/validation/features/liquids.ts` the liquids feature scene and its frame check

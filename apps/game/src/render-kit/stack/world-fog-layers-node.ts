@@ -69,6 +69,11 @@ export type ModernFogMark =
   | 'classic-only'
   /** Fogged by the scene's fog node while the Modern fog is on, though it fogs itself (or not at all) in Classic. */
   | 'fog'
+  /**
+   * Fogs itself with the original's haze at every level (a Modern liquid surface, T-517 Part H): the layer fog leaves
+   * its colour as it is.
+   */
+  | 'own-haze'
   /** The skybox: the fog of its ray out to the fog's range, times `skyAffect`. */
   | 'sky'
   /**
@@ -85,6 +90,7 @@ export const modernFogMarkOf = (
 
   return mark === 'classic-only' ||
     mark === 'fog' ||
+    mark === 'own-haze' ||
     mark === 'sky' ||
     mark === 'sky-backdrop'
     ? mark
@@ -376,6 +382,15 @@ export const layerFogNode = (
   const node = Fn((builder: { readonly material: Material }) => {
     const material = builder.material;
     const mark = modernFogMarkOf(material);
+
+    if (mark === 'own-haze') {
+      // T-517 Part H: a Modern liquid surface carries the original's haze in its colour; the layers add nothing.
+      // spec: docs/modern-rendering/water.md#the-liquid-surface-keeps-the-originals-haze-t-517-part-h
+      layerFogTransmittance.assign(float(1));
+
+      return output;
+    }
+
     const sky = mark === 'sky' || mark === 'sky-backdrop';
     const toPoint = positionWorld.sub(cameraPosition);
     const distance = toPoint.length();

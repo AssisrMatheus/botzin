@@ -74,9 +74,16 @@ export type MapLook = Readonly<{
   grade: MapGrade;
   /** Irradiance added from below (linear, down-facing normals): a bright or coloured ground's bounce (acid, lava). */
   groundBounce: LookRgb;
-  /** Authored Modern liquid presentation by map (T-482, foam removed in T-517 Part E). */
+  /**
+   * Authored Modern liquid presentation by map (T-482). The foam strengths are read only while the `liquids.foam` lever
+   * builds the foam (off by default since T-517 Part H, owner 2026-11-29: the original's effects only).
+   */
   // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
   liquids: Readonly<{
+    /** Offshore crest strength (T-482; only with `liquids.foam`). */
+    openWaterFoam: number;
+    /** Foam strength at a bank, independent of offshore crests (T-482; only with `liquids.foam`). */
+    shoreFoam: number;
     /** Minimum visual wave excursion at a bank, metres. */
     shoreWaveHeight: number;
   }>;
@@ -135,7 +142,7 @@ export const DEFAULT_MAP_LOOK: MapLook = {
     whiteBalance: [1.03, 0.99, 0.97]
   },
   groundBounce: [0, 0, 0],
-  liquids: { shoreWaveHeight: 0 },
+  liquids: { openWaterFoam: 0, shoreFoam: 1, shoreWaveHeight: 0 },
   outputSaturation: 1,
   probeGain: 1,
   sunAzimuth: Number.NaN,
@@ -198,7 +205,7 @@ export const MAP_LOOKS: Readonly<
       strength: 1,
       whiteBalance: [0.99, 0.99, 1.02]
     },
-    liquids: { shoreWaveHeight: 0.5 },
+    liquids: { openWaterFoam: 0.36, shoreFoam: 0.7, shoreWaveHeight: 0.5 },
     probeGain: 1,
     // ADR 0057: the mission's sun (`iceland.mis`: azimuth 20, elevation 15) grazes the sink's slope; from azimuth -70
     // at 40 degrees it lights the slope and lays the bot's shadow across it.
@@ -221,7 +228,7 @@ export const MAP_LOOKS: Readonly<
       strength: 1,
       whiteBalance: [1.01, 1.01, 0.98]
     },
-    liquids: { shoreWaveHeight: 1 },
+    liquids: { openWaterFoam: 1.2, shoreFoam: 0.84, shoreWaveHeight: 1 },
     sunGain: 2.1,
     sunSaturation: 1.25
   },
@@ -246,7 +253,7 @@ export const MAP_LOOKS: Readonly<
       whiteBalance: [0.99, 1.01, 0.99]
     },
     groundBounce: [0.025, 0.09, 0.03],
-    liquids: { shoreWaveHeight: 0 },
+    liquids: { openWaterFoam: 0, shoreFoam: 0, shoreWaveHeight: 0 },
     probeGain: 1,
     sunGain: 2.05,
     sunSaturation: 1.05,
@@ -278,7 +285,7 @@ export const MAP_LOOKS: Readonly<
       strength: 1,
       whiteBalance: [1.02, 0.97, 1.02]
     },
-    liquids: { shoreWaveHeight: 0.06 },
+    liquids: { openWaterFoam: 0, shoreFoam: 0.48, shoreWaveHeight: 0.06 },
     // ADR 0057: the mission's moon sits 10 degrees up in front of the sink's view (elevation 170 from azimuth 180);
     // raised to 28 on the same bearing it keeps the storm's low light and lays the bot's shadow toward the camera.
     sunAzimuth: 0,
@@ -303,7 +310,7 @@ export const MAP_LOOKS: Readonly<
       strength: 1,
       whiteBalance: [1.03, 0.99, 0.97]
     },
-    liquids: { shoreWaveHeight: 0.5 },
+    liquids: { openWaterFoam: 0, shoreFoam: 0.91, shoreWaveHeight: 0.5 },
     sunAzimuth: 120,
     sunElevation: 40,
     sunGain: 2,
@@ -338,7 +345,7 @@ export const MAP_LOOKS: Readonly<
       strength: 1,
       whiteBalance: [0.96, 1.01, 1.03]
     },
-    liquids: { shoreWaveHeight: 0 },
+    liquids: { openWaterFoam: 0.78, shoreFoam: 0, shoreWaveHeight: 0 },
     sunGain: 2,
     sunSaturation: 1.1
   },
@@ -357,7 +364,7 @@ export const MAP_LOOKS: Readonly<
       whiteBalance: [1.01, 1.01, 0.97]
     },
     groundBounce: [0.1, 0.035, 0],
-    liquids: { shoreWaveHeight: 0 },
+    liquids: { openWaterFoam: 0, shoreFoam: 0, shoreWaveHeight: 0 },
     // ADR 0057: the mission's bearing (`world_4.mis`: azimuth 120, elevation 19) raised to 35 degrees: the island's
     // casters throw readable shadows on the rock and the lava side stays in the low warm light.
     sunAzimuth: 120,
@@ -387,7 +394,7 @@ export const MAP_LOOKS: Readonly<
       strength: 1,
       whiteBalance: [1.02, 1, 0.98]
     },
-    liquids: { shoreWaveHeight: 0 },
+    liquids: { openWaterFoam: 0, shoreFoam: 0, shoreWaveHeight: 0 },
     probeGain: 1,
     sunAzimuth: 135,
     sunElevation: 38,

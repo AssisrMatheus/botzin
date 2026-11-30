@@ -172,7 +172,12 @@ The original lets the camera go under the water: stock `fluid::RunQuadTree` sets
 below the surface, the surface is then drawn from below, and `GameRenderFilters` lays a `(0.2, 0.6, 0.6)` quad at
 alpha 0.3 over the frame (`research/player-water.md`, T-184). Classic keeps that filter.
 
-Modern replaces that filter (owner, 2026-11-10) and follows the reference: **underwater is a different layer list**, switched on the same `EyeSubmerged`
+**Every level keeps the original's filter (owner, 2026-11-29, T-517 Part H: "Same as original"):** an eye under water
+shows the (0.2, 0.6, 0.6) quad at alpha 0.6 (`underwater-filter.ts`) at `classic` to `ultra`. This supersedes the
+2026-11-10 choice below as the default; the Modern medium stays available behind the `fog.modernUnderwater` lever (off by
+default), and `world-fog-layers.test.ts` pins the original filter and the lever's default.
+
+With `fog.modernUnderwater` on, Modern replaces that filter (owner, 2026-11-10) and follows the reference: **underwater is a different layer list**, switched on the same `EyeSubmerged`
 condition. In the reference it is one layer about 14 times denser than the park's, with a blue-green ambient
 (0.014, 0.134, 0.231) and a teal sun colour, its density growing with distance, its height relative to the camera
 (`research/capture-fog-volumetrics-underwater.md`, section 5). The port adds:
@@ -245,6 +250,10 @@ plan above, this section is the record.
   that clear colour takes the same `c x T + L` of its ray as the bans above it and the far ground beside it. With
   Clouds above `classic`, `@pmndrs/sky`'s ground half (73, 27, 0) drew under the horizon instead; marked `sky`, it takes
   the same fog. Measured: `work/gaps/before` against `work/gaps/after`.
+- **Liquid surfaces (T-517 Part H).** A water material carrying a Modern liquid hook is marked `own-haze`: it fogs
+  itself with the original's haze (`world-fog.ts` `liquidHazeAndFog`, never held at 0) and the layer node returns its
+  colour unchanged, at every evaluator ([`water.md`](water.md#the-liquid-surface-keeps-the-originals-haze-t-517-part-h)).
+  The Classic water (no hook) keeps the `fog` mark below.
 - **Blending.** Opaque, normal and source-alpha custom blending `c x T + L`; premultiplied (`ONE, ONE_MINUS_SRC_ALPHA`, the water) `c x T + L x alpha`; additive `c x T`; multiplicative `( c - 1 ) x T + 1`,
   read from the material when three builds its shader.
 - **Uniform group.** The layer uniforms are in three's render group. r187's `NodeMaterialObserver.needsRefresh` skips
@@ -252,7 +261,8 @@ plan above, this section is the record.
   stop changing, and the scene's fog node is not the material's, so a lever write never reached such a material
   (measured on the feature scene, T-455). The Classic fog's own uniforms are object-group uniforms and have the same
   gap for such materials (not changed here).
-- **Underwater.** `createUnderwaterSync( host, medium )`: with the layers drawn, water's flat filter stage is not added
+- **Underwater.** `createUnderwaterSync( host, medium )`: with the layers drawn and `fog.modernUnderwater` on (off by
+  default since T-517 Part H; `scenes/match/world.ts` passes it in `medium.active`), water's flat filter stage is not added
   and the fog's list switches to the underwater medium on the frame the eye's liquid changes (no blend, so no frame
   shows both: oracle 5); lava keeps its filter; Classic keeps the filter. The medium is the reference frame14486 layer
   (density 0.015 per metre, ambient (0.014, 0.134, 0.231), sun tint (0.16, 0.35, 0.47) at weight 3, `g` 0.6, growth
@@ -262,16 +272,17 @@ plan above, this section is the record.
 
 ### Levers (the `fog` group, `sky-look.ts`)
 
-| Lever                               | Default | Drives                                                 |
-| ----------------------------------- | ------- | ------------------------------------------------------ |
-| `fog.densityScale`                  | 1       | every map layer's density                              |
-| `fog.sunWeightScale`                | 1       | every map layer's sun weight (seed 0.25)               |
-| `fog.anisotropy`                    | 0.6     | every map layer's `g`                                  |
-| `fog.ceiling`, `fog.ceilingFalloff` | 0, 0    | the distance layer's ceiling (0 falloff: height-free)  |
-| `fog.skyAffect`                     | 0.35    | the far fog over the skybox above the horizon band     |
-| `fog.horizonBlend`                  | 0.2     | the ray height over which the sky eases to `skyAffect` |
-| `fog.marchSteps`                    | 12      | the march's steps                                      |
-| `fog.underwaterDensityScale`        | 1       | the underwater medium's density                        |
+| Lever                               | Default | Drives                                                                        |
+| ----------------------------------- | ------- | ----------------------------------------------------------------------------- |
+| `fog.densityScale`                  | 1       | every map layer's density                                                     |
+| `fog.sunWeightScale`                | 1       | every map layer's sun weight (seed 0.25)                                      |
+| `fog.anisotropy`                    | 0.6     | every map layer's `g`                                                         |
+| `fog.ceiling`, `fog.ceilingFalloff` | 0, 0    | the distance layer's ceiling (0 falloff: height-free)                         |
+| `fog.skyAffect`                     | 0.35    | the far fog over the skybox above the horizon band                            |
+| `fog.horizonBlend`                  | 0.2     | the ray height over which the sky eases to `skyAffect`                        |
+| `fog.marchSteps`                    | 12      | the march's steps                                                             |
+| `fog.modernUnderwater`              | off     | the Modern underwater medium in place of the original's filter (T-517 Part H) |
+| `fog.underwaterDensityScale`        | 1       | the underwater medium's density                                               |
 
 `fog.colour`, `fog.distanceScale` and `fog.visibleScale` move both models: the distance layer is reseeded from them.
 

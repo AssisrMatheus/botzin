@@ -27,6 +27,7 @@ import type { FrameInputs } from '../../frame-setup.ts';
 
 import { activeLook } from '../../modern-look.ts';
 import {
+  createFoamPattern,
   createRippleField,
   createWaveCascades,
   RIPPLE_STAMPS
@@ -48,6 +49,9 @@ import {
   createWaterGridGeometry,
   waterGridCentreSpacing
 } from './liquid-surface-nodes.ts';
+
+/** Cells per tile of the baked foam pattern (water.md lever `foamCells`, research/foam.md; T-482, restored T-517 Part H). */
+const FOAM_CELLS = 8;
 
 /** The metric depth texture's size (water.md "The metric depth texture": 512 x 512 half floats). */
 const BED_SIZE = 512;
@@ -150,6 +154,9 @@ const createInstance = (
       : createWaterGridGeometry(plan.gridQuads);
   const gridSnap =
     plan.gridQuads === null ? 1 : waterGridCentreSpacing(plan.gridQuads);
+  // T-517 Part H: the T-482 foam pattern exists only while `liquids.foam` builds the foam (plan.foam above 'none').
+  const foam = plan.foam === 'none' ? undefined : createFoamPattern(FOAM_CELLS);
+  let baked = false;
   const u = createLiquidUniforms();
   const spectrumLast: number[] = [];
 
@@ -168,6 +175,7 @@ const createInstance = (
             cascades,
             drift,
             ...(grid === undefined ? {} : { grid }),
+            ...(foam === undefined ? {} : { pattern: foam.pattern }),
             plan,
             ripples,
             u
@@ -205,6 +213,26 @@ const createInstance = (
     setIfChanged(u.waveGlint, tuning.waveGlint);
     setIfChanged(u.waveGlintRoughness, tuning.waveGlintRoughness);
     setIfChanged(u.waveSlopeShade, tuning.waveSlopeShade);
+    if (foam !== undefined) {
+      // T-482 foam (only while built, T-517 Part H): the look values and the map's authored strengths.
+      setIfChanged(u.foamBrightness, tuning.foamBrightness);
+      setIfChanged(u.foamCore, tuning.foamCore);
+      setIfChanged(u.foamEdge, tuning.foamEdge);
+      setIfChanged(u.foamScale, tuning.foamScale);
+      setIfChanged(u.foamShallowDepth, tuning.foamShallowDepth);
+      setIfChanged(u.foamShoreBand, tuning.foamShoreBand);
+      setIfChanged(u.foamShoreSpacing, tuning.foamShoreSpacing);
+      setIfChanged(u.foamStrandWidth, tuning.foamStrandWidth);
+      setIfChanged(u.foamStrength, tuning.foamStrength);
+      setIfChanged(
+        u.shoreFoam,
+        liquidLookValue(tuning.shoreFoam, activeLook.liquids.shoreFoam)
+      );
+      setIfChanged(
+        u.openWaterFoam,
+        liquidLookValue(tuning.openWaterFoam, activeLook.liquids.openWaterFoam)
+      );
+    }
     u.time.value = clock[0] ?? 0;
     setIfChanged(u.windCos, Math.cos(tuning.windAngle));
     setIfChanged(u.windSin, Math.sin(tuning.windAngle));
@@ -214,6 +242,9 @@ const createInstance = (
       .set(sun.color.r, sun.color.g, sun.color.b)
       .multiplyScalar(sun.intensity);
     setIfChanged(u.sunIntensity, Math.max(sun.intensity, 1e-3));
+    // The foam's ambient term (T-482): a quarter of the sun, as before T-517.
+    if (foam !== undefined)
+      u.ambient.value.copy(u.sunColour.value).multiplyScalar(0.25);
 
     if (grid !== undefined) {
       camera.getWorldPosition(at);
@@ -286,6 +317,7 @@ const createInstance = (
     dispose: () => {
       for (const part of parts) part.bed?.dispose();
       grid?.dispose();
+      foam?.dispose();
       cascades?.dispose();
       ripples?.dispose();
     },
@@ -305,6 +337,10 @@ const createInstance = (
 
       frames += 1;
       writeUniforms(dt);
+      if (foam !== undefined && !baked) {
+        foam.bake(renderer);
+        baked = true;
+      }
 
       if (cascades !== undefined) {
         if (spectrumChanged(liquidTuning, spectrumLast))
@@ -330,6 +366,7 @@ const createInstance = (
       (cascades === undefined ? 0 : 6) +
       (ripples === undefined ? 0 : 1) +
       (grid === undefined ? 0 : 1) +
+      (foam === undefined ? 0 : 1) +
       parts.filter((part) => part.bed !== undefined).length,
     /** Adds a ripple stamp (scene axes, metres); `false` without ripples or when the frame's stamps are full. */
     stamp: (x: number, z: number, radius: number, strength: number) =>
@@ -354,11 +391,14 @@ export const createLiquids = (
 ) => {
   let setup: LiquidSetup = CLASSIC_LIQUIDS;
   let instance: LiquidsInstance | undefined;
+  // The `liquids.foam` lever the instance was built with (T-517 Part H): a change rebuilds, at a frame boundary.
+  let builtFoam = liquidTuning.foam;
   let surfaces: readonly LiquidSurface[] = [];
 
   /** Builds `next` (or nothing for Classic) over the attached surfaces and retires the old instance. */
   const rebuild = (next: LiquidSetup) => {
-    const plan = liquidPlan(next);
+    builtFoam = liquidTuning.foam;
+    const plan = liquidPlan(next, builtFoam);
     const old = instance;
 
     // The old hooks come off first, so the new instance's hooks are the ones left on the materials.
@@ -404,6 +444,9 @@ export const createLiquids = (
     },
     /** The compute jobs and uniforms of the frame (before the scene pass). */
     frame: () => {
+      // A `liquids.foam` write builds or drops the foam nodes (a boolean compare a frame, nothing allocated).
+      if (liquidTuning.foam !== builtFoam && instance !== undefined)
+        rebuild(setup);
       instance?.frame();
     },
     /** Render resources the built level owns. */

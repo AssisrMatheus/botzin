@@ -163,6 +163,16 @@ test('the Modern sun: none in the look keeps the mission sun; a look sun lights 
 });
 
 // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+// spec: docs/modern-rendering/water.md#liquids-as-built-t-461
+test('selecting the sheltered map clears the exposed ocean foam', () => {
+  selectMapLook('Islands');
+  expect(activeLook.liquids.openWaterFoam).toBe(1.2);
+  selectMapLook('swamp');
+  expect(activeLook.liquids.openWaterFoam).toBe(0);
+  selectMapLook('world_1');
+  expect(activeLook.liquids.openWaterFoam).toBe(0);
+});
+
 test('selecting a map updates its shore wave height', () => {
   selectMapLook('Islands');
   expect(activeLook.liquids.shoreWaveHeight).toBe(1);

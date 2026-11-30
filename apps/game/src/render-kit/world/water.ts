@@ -426,6 +426,8 @@ export const createWater = ({
   // parabola between; the fog volume's percentage is 0 in world_1, so its bands add nothing. The original evaluates it
   // per vertex of its 8-square blocks (corners and centre) and interpolates (`world-fog-water.ts`, `bin:0x608e5b-0x608e90`),
   // which `waterBlockHazeNode` reproduces. The blend stays in the encoded domain, so the model's encoded colour is used.
+  // T-517 Part H: the passes before the haze, which the Modern liquid surfaces fog themselves with the original's haze.
+  const beforeHaze = blend;
   const haze = waterBlockHazeNode({
     /** The one fog model's whole haze for a vertex's distance and its height above the eye (`sFogZ = surfaceZ - eyeZ`). */
     haze: (distance, deltaZ) => scene.fog.hazeAndFog(distance, deltaZ),
@@ -522,12 +524,39 @@ export const createWater = ({
 
   material.positionNode = classicPosition;
 
+  /**
+   * The original's pass 6 at a flat scene point (T-517 Part H, water.md "The liquid surface keeps the original's haze"):
+   * the haze from the never-held copy of the fog model, blended over the passes before it in the encoded domain as the
+   * Classic material does, so a Modern surface is fogged as the original fogs it whatever the Volumetrics level.
+   */
+  const ownHaze = (point: Node<'vec2'>) => {
+    const pointHaze = waterBlockHazeNode({
+      /** The haze of the fog model copy Modern never zeroes. */
+      haze: (distance, deltaZ) => scene.fog.liquidHazeAndFog(distance, deltaZ),
+      origin: [region.x0 - FLUID_SPACE_OFFSET, region.y0 - FLUID_SPACE_OFFSET],
+      position: point,
+      squareSize: squareSize,
+      surfaceZ: region.surfaceZ
+    });
+    const hazed = over(beforeHaze, scene.fog.colorEncodedNode, pointHaze);
+    const hazedCoverage = hazed.behind.oneMinus();
+    const hazedDecoded = sRGBTransferEOTF(
+      hazed.colour.div(max(hazedCoverage, 0.0001)).clamp(0, 1)
+    ) as Node<'vec3'>;
+
+    return {
+      coverage: hazedCoverage,
+      haze: pointHaze,
+      premultiplied: hazedDecoded.mul(hazedCoverage)
+    };
+  };
   /** What a Modern liquid hook builds on (T-461, water.md section 7). */
   const classicNodes: LiquidClassicNodes = {
     coverage,
     eyeAbove,
     fogLinear,
     haze,
+    ownHaze,
     position: classicPosition,
     premultiplied,
     surface: sRGBTransferEOTF(
@@ -564,6 +593,9 @@ export const createWater = ({
       mesh.geometry = nextGeometry;
       mesh.frustumCulled = liquidHook?.geometry === undefined;
     }
+
+    // T-517 Part H: a Modern liquid fogs itself with the original's haze (`ownHaze`), so the layer fog leaves it as is.
+    markModernFog(material, liquidHook === undefined ? 'fog' : 'own-haze');
 
     if (
       colour !== material.colorNode ||

@@ -51,6 +51,7 @@ import {
   modernSunInto
 } from '../../render-kit/stack/modern-look.ts';
 import { createRenderStack } from '../../render-kit/stack/render-stack.ts';
+import { fogLookParams } from '../../render-kit/stack/sky-look.ts';
 import { fogColor } from '../../render-kit/stack/sky.ts';
 import { createFoliage } from '../../render-kit/world/foliage.ts';
 import {
@@ -816,10 +817,13 @@ export const createMatchWorld = async (
   });
 
   /** The underwater camera filter stage: the pipeline is touched only when the eye enters or leaves the water. */
-  // Under the Modern fog, water's flat filter becomes the fog's underwater layer list (T-455, fog.md "Underwater").
+  // The original's filter at every level (owner, 2026-11-29, T-517 Part H); the `fog.modernUnderwater` lever switches the
+  // Modern fog's underwater layer list in its place (T-455, fog.md "Underwater").
+  // spec: docs/modern-rendering/fog.md#underwater
   const underwaterFilter = createUnderwaterSync(pipeline, {
-    /** Whether the Modern layers draw the fog now (no allocation: read every frame). */
-    active: () => stack.fogModel() === 'layers',
+    /** Whether the Modern underwater medium replaces the filter now (no allocation: read every frame). */
+    active: () =>
+      fogLookParams.modernUnderwater && stack.fogModel() === 'layers',
     /** Switches the fog's layer list to the underwater medium, or back. */
     setSubmerged: (submerged) => {
       stack.fog.modern.setSubmerged(submerged);

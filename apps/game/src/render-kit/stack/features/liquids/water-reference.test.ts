@@ -263,6 +263,21 @@ describe('Liquid quality setup (water.md oracle 4, quality-tiers.md "Liquids")',
     expect(ultra.foam).toBe('none');
   });
 
+  // spec: docs/modern-rendering/water.md#foam-behind-a-lever-t-517-part-h
+  test('the T-482 foam is built only with the liquids.foam lever: off by default, one layer at medium, two above (T-517 Part H)', () => {
+    expect(liquidLevers.defaults.foam).toBe(false);
+
+    /** Builds the liquid plan of one level file with the foam lever on. */
+    const foamPlan = (level: string) =>
+      liquidPlan(liquidSetupOf(LEVELS[level] ?? {}), true);
+
+    expect(foamPlan('low').foam).toBe('none');
+    expect(foamPlan('medium').foam).toBe('single');
+    expect(foamPlan('high').foam).toBe('layers');
+    expect(foamPlan('ultra').foam).toBe('layers');
+    expect(liquidPlan(CLASSIC_LIQUIDS, true).foam).toBe('none');
+  });
+
   test('setups compare by value', () => {
     const a = liquidSetupOf(LEVELS.high ?? {});
     const b = liquidSetupOf({ ...LEVELS.high });

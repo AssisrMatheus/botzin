@@ -17,6 +17,15 @@ export type LiquidClassicNodes = {
   readonly fogLinear: Node<'vec3'>;
   /** The Classic block haze, 0..1 (0 under the Modern fog, which fogs the output itself). */
   readonly haze: Node<'float'>;
+  /**
+   * The original's haze pass at a flat scene `(x, z)` (T-517 Part H), never held at 0 by the Modern fog: the composed
+   * colour (linear, premultiplied) and coverage with the haze blended in as the original does, and the haze itself.
+   */
+  readonly ownHaze: (point: Node<'vec2'>) => {
+    readonly coverage: Node<'float'>;
+    readonly haze: Node<'float'>;
+    readonly premultiplied: Node<'vec3'>;
+  };
   /** The Classic vertex position (the original's waves and eye warp applied), scene axes. */
   readonly position: Node<'vec3'>;
   /** The Classic composed colour, linear, premultiplied by `coverage`. */

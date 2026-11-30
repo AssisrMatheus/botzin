@@ -5,6 +5,7 @@ import {
   FloatType,
   type Node,
   RedFormat,
+  StorageTexture,
   Vector2
 } from 'three/webgpu';
 
@@ -66,29 +67,50 @@ const reaches = (root: Node, target: Node) => {
   return false;
 };
 
-/** The Classic nodes a hook builds on, each a distinct stand-in. */
-const classicNodes = (): LiquidClassicNodes => ({
-  coverage: uniform(0.75),
-  eyeAbove: uniform(1),
-  fogLinear: vec3(0.5, 0.5, 0.5),
-  haze: float(0),
-  position: vec3(0, 0, 0),
-  premultiplied: uniform(vec3(0.2, 0.3, 0.4)),
-  surface: vec3(0.3, 0.4, 0.5)
-});
+/** The Classic nodes a hook builds on, each a distinct stand-in; `ownHaze` hands back its own stand-ins and counts calls. */
+const classicNodes = () => {
+  const hazed = {
+    coverage: uniform(0.8),
+    haze: uniform(0.1),
+    premultiplied: uniform(vec3(0.25, 0.35, 0.45))
+  };
+  const calls = { ownHaze: 0 };
+  const nodes: LiquidClassicNodes = {
+    coverage: uniform(0.75),
+    eyeAbove: uniform(1),
+    fogLinear: vec3(0.5, 0.5, 0.5),
+    haze: float(0),
+    /** Counts the calls and returns the hazed stand-in. */
+    ownHaze: () => {
+      calls.ownHaze += 1;
 
-/** A hook of one liquid kind at the `low` level (no cascades, ripples or grid). */
-const hookOf = (kind: LiquidKind) => {
+      return hazed;
+    },
+    position: vec3(0, 0, 0),
+    premultiplied: uniform(vec3(0.2, 0.3, 0.4)),
+    surface: vec3(0.3, 0.4, 0.5)
+  };
+
+  return { calls, hazed, nodes };
+};
+
+/** A hook of one liquid kind at the `low` level (no cascades, ripples or grid), or at `medium` with the foam pattern. */
+const hookOf = (
+  kind: LiquidKind,
+  pattern?: StorageTexture,
+  foam = pattern !== undefined
+) => {
   const bed = new DataTexture(new Float32Array(4), 2, 2, RedFormat, FloatType);
   const plan = liquidPlan(
     liquidSetupOf({
       'liquids.acidLava': 'modern',
       'water.fftSize': 64,
       'water.gridQuads': null,
-      'water.level': 'low',
+      'water.level': pattern === undefined ? 'low' : 'medium',
       'water.rippleWindow': 0,
       'water.waveCascades': 0
-    })
+    }),
+    foam
   );
 
   return createSurfaceHook(
@@ -109,6 +131,7 @@ const hookOf = (kind: LiquidKind) => {
       bed,
       cascades: undefined,
       drift: uniform(new Vector2()),
+      ...(pattern === undefined ? {} : { pattern }),
       plan,
       ripples: undefined,
       u: createLiquidUniforms()
@@ -117,14 +140,62 @@ const hookOf = (kind: LiquidKind) => {
 };
 
 // spec: docs/modern-rendering/water.md#surface-colour-through-the-modern-output-t-517-part-g
-describe('the Modern liquid colour is built from the Classic surface (T-517 Part G)', () => {
+// spec: docs/modern-rendering/water.md#the-liquid-surface-keeps-the-originals-haze-t-517-part-h
+describe('the Modern liquid colour is the Classic surface with the original haze (T-517 Parts G and H)', () => {
   for (const kind of ['water', 'acid', 'lava'] as const) {
-    test(`${kind}: the colour node reads the Classic premultiplied surface and its coverage`, () => {
-      const classic = classicNodes();
-      const colour = hookOf(kind).colour(classic, undefined);
+    test(`${kind}: the colour node reads the Classic surface and coverage after the original's haze pass`, () => {
+      const { calls, hazed, nodes } = classicNodes();
+      const colour = hookOf(kind).colour(nodes, undefined);
 
-      expect(reaches(colour, classic.premultiplied)).toBe(true);
-      expect(reaches(colour, classic.coverage)).toBe(true);
+      expect(reaches(colour, hazed.premultiplied)).toBe(true);
+      expect(reaches(colour, hazed.coverage)).toBe(true);
+      expect(calls.ownHaze).toBeGreaterThan(0);
+      // The held Classic haze (0 under the Modern fog) is not what fogs a Modern surface.
+      expect(reaches(colour, nodes.premultiplied)).toBe(false);
     });
   }
+});
+
+// spec: docs/modern-rendering/water.md#foam-behind-a-lever-t-517-part-h
+describe('the T-482 foam is behind the liquids.foam lever (T-517 Part H)', () => {
+  test('off (the default): the colour node never reads a foam pattern', () => {
+    const pattern = new StorageTexture(4, 4);
+    const { nodes } = classicNodes();
+    // The lever off: a pattern handed in is not read, so the default frame has no foam node at all.
+    const colour = hookOf('water', pattern, false).colour(nodes, undefined);
+    let read = false;
+    const seen = new Set<Node>();
+    const stack: Node[] = [colour];
+
+    while (stack.length > 0 && !read) {
+      const node = stack.pop();
+
+      if (node === undefined || seen.has(node)) continue;
+      seen.add(node);
+      read = (node as unknown as { value?: unknown }).value === pattern;
+      stack.push(...childrenOf(node));
+    }
+
+    expect(read).toBe(false);
+  });
+
+  test('on: the water colour node builds and reads the foam pattern', () => {
+    const pattern = new StorageTexture(4, 4);
+    const { nodes } = classicNodes();
+    const colour = hookOf('water', pattern).colour(nodes, undefined);
+    let read = false;
+    const seen = new Set<Node>();
+    const stack: Node[] = [colour];
+
+    while (stack.length > 0 && !read) {
+      const node = stack.pop();
+
+      if (node === undefined || seen.has(node)) continue;
+      seen.add(node);
+      read = (node as unknown as { value?: unknown }).value === pattern;
+      stack.push(...childrenOf(node));
+    }
+
+    expect(read).toBe(true);
+  });
 });

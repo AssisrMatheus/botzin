@@ -40,6 +40,7 @@ import {
   BufferGeometry,
   type DataTexture,
   type Node,
+  type StorageTexture,
   Vector2,
   Vector3
 } from 'three/webgpu';
@@ -122,13 +123,26 @@ export const createWaterGridGeometry = (quads: number) => {
 /** The uniforms every surface of a built level reads, written once a frame from the `liquids` tuning and the sun. */
 export const createLiquidUniforms = () => ({
   acidViscosity: uniform(0.45),
+  /** The foam's ambient light (T-482; written only while the foam is built). */
+  ambient: uniform(new Vector3(0.3, 0.32, 0.35)),
+  foamBrightness: uniform(1.6),
+  foamCore: uniform(0.15),
+  foamEdge: uniform(0.5),
+  foamScale: uniform(6),
+  foamShallowDepth: uniform(0.8),
+  foamShoreBand: uniform(4),
+  foamShoreSpacing: uniform(0.6),
+  foamStrandWidth: uniform(1.55),
+  foamStrength: uniform(1),
   /** Snapped camera `(x, z)` centre of the camera-following warped grid, scene axes (T-517 Part F). */
   gridCenter: uniform(new Vector2(0, 0)),
   heightScale: uniform(1),
   lavaGlow: uniform(1.4),
   lavaWaveScale: uniform(0.25),
   lowSlope: uniform(0.06),
+  openWaterFoam: uniform(0),
   roughnessBase: uniform(0.02),
+  shoreFoam: uniform(1),
   shoreWaveHeight: uniform(0.3),
   /** The sun's colour times its intensity, linear. */
   sunColour: uniform(new Vector3(1, 1, 1)),
@@ -155,9 +169,21 @@ export type SurfaceContext = {
   readonly drift: ReturnType<typeof uniform<'vec2'>>;
   /** Shared camera-following warped grid geometry (`medium`..`ultra` water/acid, T-517 Part F), or `undefined`. */
   readonly grid?: BufferGeometry;
+  /** The baked T-482 foam pattern, only while `liquids.foam` builds the foam (T-517 Part H). */
+  readonly pattern?: StorageTexture;
   readonly plan: LiquidPlan;
   readonly ripples: RippleField | undefined;
   readonly u: LiquidUniforms;
+};
+
+/** The bed depth texture's texels a side (`liquids.ts` `BED_SIZE`). */
+const BED_TEXELS = 512;
+
+/** A step whose ramp is at least `minimum` wide (and a pixel at any distance): soft foam edges (owner, 2026-11-20). */
+const softstep = (edge: Node<'float'>, x: Node<'float'>, minimum: number) => {
+  const w = max(fwidth(x).mul(0.7), minimum);
+
+  return smoothstep(edge.sub(w), edge.add(w), x);
 };
 
 /** Rotates a 2-vector by the angle whose cosine and sine are given. */
@@ -231,7 +257,9 @@ export const createSurfaceHook = (
   surface: LiquidSurface,
   context: SurfaceContext
 ): LiquidHook => {
-  const { bed, cascades, drift, grid, plan, ripples, u } = context;
+  const { bed, cascades, drift, grid, pattern, plan, ripples, u } = context;
+  // T-517 Part H: the T-482 foam nodes exist only while the `liquids.foam` lever builds them.
+  const foamOn = plan.foam !== 'none' && pattern !== undefined;
   const { region, waveAmplitude } = surface;
   const acid = surface.kind === 'acid';
   const murky = isMurkySurface(surface.name);
@@ -453,6 +481,7 @@ export const createSurfaceHook = (
   const surfaceAt = (xz: Node<'vec2'>) => {
     let slope: Node<'vec2'> = vec2(0, 0);
     let lost: Node<'float'> = float(0);
+    let whitecap: Node<'float'> = float(0);
 
     if (cascades === undefined) {
       // Low: four analytic trains along the wind (the cheap normal animation).
@@ -505,6 +534,11 @@ export const createSurfaceHook = (
 
         frame = frame.add(m.xy.mul(keep));
         lost = lost.add(m.z.add(m.w).mul(keep.oneMinus()));
+        // T-482 crest foam history (only while the foam is built, T-517 Part H).
+        if (foamOn)
+          whitecap = whitecap.add(
+            texture(cascades.displacement, at).depth(int(c)).w.mul(keep)
+          );
       });
       slope = rotate(frame, u.windCos, u.windSin);
     }
@@ -527,7 +561,151 @@ export const createSurfaceHook = (
         u.roughnessBase.add(pow(lost.mul(0.5).add(1e-8), 0.25)),
         0.02,
         1
-      )
+      ),
+      whitecap
+    };
+  };
+
+  /**
+   * The T-482 cartoon two-tone shore and open-water foam (water.md "Foam look and pattern"), restored from before T-517
+   * behind the `liquids.foam` lever (T-517 Part H; off by default): its colour and coverage at a scene xz. Without the
+   * pre-pass depth (no refraction since T-517) the water depth is the bed's metric depth alone. Built only while the
+   * foam is on.
+   */
+  // spec: docs/modern-rendering/water.md#foam-behind-a-lever-t-517-part-h
+  const foamAt = (
+    xz: Node<'vec2'>,
+    normal: Node<'vec3'>,
+    whitecap: Node<'float'>,
+    foamPattern: StorageTexture
+  ) => {
+    const at = waveFrame(xz).div(u.foamScale);
+    const fields =
+      plan.foam === 'layers'
+        ? max(
+            texture(foamPattern, at),
+            texture(foamPattern, at.mul(0.62).add(0.37))
+          )
+        : texture(foamPattern, at);
+    const bedMetres = texture(bed, bedUv(xz.x, xz.y)).r.max(0);
+    // The horizontal distance from the waterline, from the bed's depth and its slope (central differences of the bed
+    // depth texture, two of its texels apart and at least 1 m; owner, 2026-11-20).
+    const step = Math.max(
+      1,
+      (2 * Math.max(region.sizeX, region.sizeY)) / BED_TEXELS
+    );
+    /** The bed's depth `dx`, `dz` metres from this point. */
+    const bedAt = (dx: number, dz: number) =>
+      texture(bed, bedUv(xz.x.add(dx), xz.y.add(dz))).r;
+    const gradient = vec2(
+      bedAt(step, 0).sub(bedAt(-step, 0)),
+      bedAt(0, step).sub(bedAt(0, -step))
+    ).div(2 * step);
+    const slope = max(length(gradient), 0.005);
+    const waterDepth = bedMetres;
+    const fromShore = bedMetres.div(slope);
+    // Larger authored waves break farther out and in deeper water.
+    const surfReach = u.foamShoreBand.mul(1 + waveAmplitude * waveAmplitude);
+    const breakerDepth = u.foamShallowDepth.mul(
+      1 + 2.5 * waveAmplitude * waveAmplitude
+    );
+    const shore = smoothstep(0, surfReach, fromShore)
+      .oneMinus()
+      .mul(smoothstep(0, max(breakerDepth, 1e-3), waterDepth).oneMinus())
+      .mul(u.foamShallowDepth.greaterThan(0).select(1, 0));
+    // Bend the crest slightly along the bank: the baked cell walls in along-bank and across-bank coordinates.
+    const meander = texture(foamPattern, at.mul(0.37)).a;
+    const across = fromShore.div(surfReach);
+    const wash = across.sub(meander.mul(0.1).add(0.035));
+    const along = xz.div(u.foamScale).mul(0.42);
+    const cross = wash.mul(0.92).add(meander.mul(0.12)).add(u.time.mul(0.035));
+    const warpedCells = mix(
+      texture(foamPattern, vec2(along.y, cross)).a,
+      texture(foamPattern, vec2(along.x, cross)).a,
+      smoothstep(0.35, 0.75, gradient.y.abs().div(slope))
+    );
+    const weave = smoothstep(
+      0.07,
+      0.27,
+      abs(warpedCells.sub(0.54)).div(u.foamStrandWidth)
+    ).oneMinus();
+    const lip = smoothstep(0.01, 0.095, wash.abs().div(u.foamStrandWidth))
+      .oneMinus()
+      .mul(meander.mul(0.5).add(0.68));
+    const lace = weave
+      .mul(smoothstep(0.1, 0.88, across).oneMinus())
+      .mul(meander.mul(0.48).add(1.05));
+    const phase = waterDepth
+      .div(u.foamShoreSpacing)
+      .add(u.time.mul(0.15))
+      .add(meander);
+    const wisp =
+      plan.foam === 'layers'
+        ? softstep(float(0.72), cos(phase.mul(2 * Math.PI)), 0.15)
+            .mul(weave)
+            .mul(meander)
+            .mul(0.85)
+        : float(0);
+    // Larger breakers leave gaps between impact sites even at the cliff face.
+    const impact = texture(foamPattern, xz.div(13).add(u.time.mul(0.013))).r;
+    const impactCoverage = mix(
+      float(1),
+      smoothstep(0.42, 0.62, impact),
+      Math.min(1, Math.max(0, (waveAmplitude - 0.5) * 2))
+    );
+    const shoreField = max(lip, max(lace, wisp))
+      .add(fields.g.mul(0.45))
+      .mul(shore)
+      .mul(impactCoverage);
+    const grains = texture(
+      foamPattern,
+      waveFrame(xz)
+        .sub(vec2(u.time.mul(0.23), 0))
+        .div(5.3)
+    ).r;
+    const density = whitecap.add(grains.sub(0.5).mul(0.46));
+    const offshore = smoothstep(0.055, 0.22, density)
+      .mul(smoothstep(0.025, 0.085, whitecap))
+      .mul(smoothstep(0.5, 2, bedMetres));
+    // Sub-unit gains after thresholding, so a faint crest keeps its shape.
+    const bank = shoreField.mul(max(u.shoreFoam, 1));
+    const sea = offshore.mul(max(u.openWaterFoam, 1));
+    const field = max(
+      bank.mul(min(u.shoreFoam, 1)),
+      sea.mul(min(u.openWaterFoam, 1))
+    );
+    // Thinner, quieter wash as the added swell runs back down the bank.
+    const addedSwell = max(u.shoreWaveHeight.sub(waveAmplitude), 0).div(
+      max(u.shoreWaveHeight, 1e-3)
+    );
+    const retreat = cos(swashPhase(waveFrame(xz)))
+      .mul(0.5)
+      .add(0.5)
+      .mul(addedSwell);
+    const opacity = mix(
+      float(0.53),
+      float(0.86),
+      max(whitecap.mul(min(u.openWaterFoam, 1)), shore)
+    ).mul(float(1).sub(retreat.mul(0.13)));
+    const shape = max(
+      softstep(u.foamEdge, bank, 0.08).mul(min(u.shoreFoam, 1)),
+      smoothstep(0, u.foamEdge.mul(1.6), sea).mul(min(u.openWaterFoam, 1))
+    )
+      .mul(u.foamStrength)
+      .min(1)
+      .mul(opacity);
+    const core = softstep(u.foamEdge.add(u.foamCore), field, 0.08);
+    // Foam is a Lambert surface like the ground beside it (T-467, T-450 final validator fix: over the sun's intensity).
+    const light = u.ambient
+      .add(u.sunColour.mul(max(dot(normal, u.sunDirection), 0)))
+      .div(u.sunIntensity);
+    const lit = mix(vec3(0.6, 0.7, 0.74), vec3(0.96, 0.97, 0.98), core)
+      .mul(mix(light, vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), 0.55))
+      .mul(u.foamBrightness);
+
+    return {
+      colour: lit.div(max(max(lit.x, max(lit.y, lit.z)).div(0.95), 1)),
+      shape
     };
   };
 
@@ -539,12 +717,14 @@ export const createSurfaceHook = (
   const colour = (classic: LiquidClassicNodes) =>
     Fn(() => {
       const xz = positionWorld.xz;
-      const { normal, roughness } = surfaceAt(xz);
+      const { normal, roughness, whitecap } = surfaceAt(xz);
       const shade = slopeShadeOf(normal, u.sunDirection, u.waveSlopeShade);
+      // T-517 Part H: the original's haze pass at this point (never held by the Modern fog, which leaves the surface).
+      const own = classic.ownHaze(xz);
       // T-517 Part G: the Classic surface as the Modern curve and grade will show it as Classic does.
       const surface = classicSurfaceThroughOutput(
-        classic.premultiplied,
-        classic.coverage
+        own.premultiplied,
+        own.coverage
       );
       let outRgb: Node<'vec3'> = surface.mul(shade);
 
@@ -577,15 +757,28 @@ export const createSurfaceHook = (
         const glint = sunTint
           .mul(min(spec.mul(0.25), 1))
           .mul(u.waveGlint)
-          .mul(classic.haze.oneMinus())
-          .mul(classic.coverage);
+          .mul(own.haze.oneMinus())
+          .mul(own.coverage);
 
         outRgb = outRgb.add(glint);
       }
 
+      let outCoverage: Node<'float'> = own.coverage;
+
+      if (foamOn) {
+        // T-482 foam over the surface, fogged by the original's haze (T-517 Part H: only while `liquids.foam` is on).
+        const foam = foamAt(xz, normal, whitecap, pattern);
+        const foamColour = mix(foam.colour, classic.fogLinear, own.haze);
+
+        outRgb = outRgb
+          .mul(foam.shape.oneMinus())
+          .add(foamColour.mul(foam.shape));
+        outCoverage = own.coverage.mul(foam.shape.oneMinus()).add(foam.shape);
+      }
+
       return mix(
-        vec4(surface, classic.coverage),
-        vec4(outRgb, classic.coverage),
+        vec4(surface, own.coverage),
+        vec4(outRgb, outCoverage),
         classic.eyeAbove
       );
     })();
@@ -661,15 +854,17 @@ const lavaHook = (
     Fn(() => {
       const normal = swellNormalAt(positionWorld.xz);
       const shade = slopeShadeOf(normal, u.sunDirection, u.waveSlopeShade);
+      // T-517 Part H: the original's haze pass at this point (never held by the Modern fog, which leaves the surface).
+      const own = classic.ownHaze(positionWorld.xz);
       // T-517 Part G: the Classic surface as the Modern curve and grade will show it as Classic does.
       const surface = classicSurfaceThroughOutput(
-        classic.premultiplied,
-        classic.coverage
+        own.premultiplied,
+        own.coverage
       );
 
       return mix(
-        vec4(surface, classic.coverage),
-        vec4(surface.mul(shade), classic.coverage),
+        vec4(surface, own.coverage),
+        vec4(surface.mul(shade), own.coverage),
         classic.eyeAbove
       );
     })();
@@ -683,7 +878,7 @@ const lavaHook = (
       return classic.surface
         .mul(hot)
         .mul(u.lavaGlow)
-        .mul(classic.haze.oneMinus())
+        .mul(classic.ownHaze(positionWorld.xz).haze.oneMinus())
         .mul(classic.coverage);
     })();
 

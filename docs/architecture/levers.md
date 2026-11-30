@@ -183,6 +183,15 @@ scene adds `lightsScene.explode`, `lightsScene.explosionPhase` and `lightsScene.
 `frame.view` views `emissive` (the scene pass's emissive attachment), `localLights` (the light buffer) and
 `particleEmissive` (the additive particle pass's emissive attachment, bloom's second input).
 
+The group `liquids` (T-461, bound with `graphics`; `features/liquids/liquid-params.ts`) holds the liquids' look values
+no Liquid quality level sets. T-517 Part H (owner, 2026-11-29): `liquids.heightScale` (1) is the one wave-height
+tunable (the whole Modern vertex displacement; at 1 the mission trains' crest is 0.73 of the original's
+`waveMagnitude / 2`), and `liquids.foam` (off) builds the T-482 shore and open-water foam at Medium and up, a write
+rebuilding the level at the next frame
+([`modern-rendering/water.md`](../modern-rendering/water.md#foam-behind-a-lever-t-517-part-h)). The group `fog`
+(`stack/sky-look.ts`) gains `fog.modernUnderwater` (off): the Modern underwater medium in place of the original's
+filter ([`modern-rendering/fog.md`](../modern-rendering/fog.md#underwater)).
+
 ## Simulation debug commands (T-183)
 
 `window.botzin.sim` on a `?match&type=sandbox&debug` page of a dev or debug build (`apps/game/src/debug/sim-commands.ts`; T-184 and T-185

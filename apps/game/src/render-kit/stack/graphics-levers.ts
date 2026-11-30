@@ -384,13 +384,20 @@ export const bindGraphicsLevers = (
           read: () => liquidTuning[key as keyof LiquidTuning],
           /** Writes the value; the next frame reads it. */
           write: (value: unknown) => {
-            const tuning = liquidTuning as Record<string, number | string>;
+            const tuning = liquidTuning as Record<
+              string,
+              boolean | number | string
+            >;
+            const kind =
+              typeof liquidLevers.defaults[key as keyof LiquidTuning];
 
+            // T-517 Part H: `liquids.foam` is the group's one flag.
             tuning[key] =
-              typeof liquidLevers.defaults[key as keyof LiquidTuning] ===
-              'string'
+              kind === 'string'
                 ? String(value)
-                : Number(value);
+                : kind === 'boolean'
+                  ? value === true
+                  : Number(value);
           }
         }
       ])

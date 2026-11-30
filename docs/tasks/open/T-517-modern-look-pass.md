@@ -64,11 +64,16 @@ original at every level, the Modern difference in the waves only.
 
 ## Questions
 
-- 2026-11-29 (owner): world_3 under water is dark navy in Modern where Classic is a cyan haze; the Modern underwater
-  fog uses the colours chosen on 2026-11-10 (`world-fog-layers.test.ts`). Keep the original's cyan at every level, or
-  the 2026-11-10 fog?
-- 2026-11-29 (owner): wave height. Taller or shorter swells would read in a still but move the waterline.
-- 2026-11-29 (owner): does any shore or open-water foam (T-482) stay, given "surfaces the same as the original"?
+- **Answered (owner, 2026-11-29).** world_3 under water is dark navy in Modern where Classic is a cyan haze (the
+  2026-11-10 Modern underwater fog colours, pinned by `world-fog-layers.test.ts`): keep the original's cyan at every
+  level, or the 2026-11-10 fog? **Answer:** "Same as original." Built in Part H: the original's filter at every level,
+  the Modern medium behind `fog.modernUnderwater` (off).
+- **Answered (owner, 2026-11-29).** Wave height: taller or shorter swells would read in a still but move the
+  waterline. **Answer:** "Keep it configurable but leave it similar to original for now." Part H: `liquids.heightScale`
+  is the one tunable, default 1 unchanged (water.md "Wave height (T-517 Part H)").
+- **Answered (owner, 2026-11-29).** Does any shore or open-water foam (T-482) stay, given "surfaces the same as the
+  original"? **Answer:** "Keep it configurable but remove in favor of original effects for now." Part H: the T-482 foam
+  restored behind `liquids.foam`, off at every level.
 
 ## Attempt log
 
@@ -491,3 +496,94 @@ reference is the `classic` variant with `sink.projectile` and `sink.explosion` o
   water 43 and world_3 sea 24-27 per channel (Modern fog on the surface, Modern ground under it); world_3 under water
   (owner call above); world_4 lava 16-22 brighter red (its Modern glow); swamp medium fx shows a red explosion glow on
   the mud the Classic frame has in orange.
+
+### Part H (2026-11-29, Claude Opus)
+
+The owner's three answers, then the liquid region means against Classic. Frames and measures under
+`work/look-pass/h/` (real GPU `nvidia/ampere`, `high=false`, muted, 1280x720, `--poses bot,sky --no-triggers`, levers
+`sink.projectile`, `sink.explosion` false, `clouds.speed` 0, `clouds.evolvePeriod` 600; one boot per map with the
+levels as `--variants`; measure `work/look-pass/g/tools/liquid.py`, Part G's boxes, per-channel region max difference
+against that boot's clean `classic` variant).
+
+- **Changes per file:**
+  - `stack/world-fog.ts`: `liquidHazeAndFog`, the `getHazeAndFog` node on copies of the ramp and band uniforms that
+    `setClassicHaze` never holds at 0 (they follow `setFog` and the camera height); the node built by one factory
+    `hazeNodeOf`, the ramp by `rampNode`. Classic shaders keep their own nodes.
+  - `stack/world-fog-water.ts`: `waterBlockHazeNode` takes an optional flat scene `position` (default
+    `positionGeometry`, unchanged).
+  - `world/water.ts`: `ownHaze(point)` in the Classic nodes (pass 6 at the hook's point over the passes before it,
+    encoded blend as the Classic material); the material's fog mark is `own-haze` while a Modern hook is set, `fog`
+    otherwise. `world/liquid-surface.ts`: the `ownHaze` type.
+  - `stack/world-fog-layers-node.ts`: mark `own-haze`: the layer node returns the colour unchanged (transmittance 1).
+  - `features/liquids/liquid-surface-nodes.ts`: water, acid and lava colour from `ownHaze(positionWorld.xz)` through
+    `classicSurfaceThroughOutput`; glint and lava emissive fade with that haze; the T-482 foam restored from
+    `15607f96^` as `foamAt` (whitecap history, pattern, Lambert two-tone) and composited only when the plan has foam
+    and a pattern is handed in; foam uniforms back in `createLiquidUniforms`.
+  - `features/liquids/liquid-params.ts`: `liquids.foam` flag (off); `liquidPlan(setup, foam = false)` (`single` at
+    Medium, `layers` at High and Ultra, `none` otherwise or off); `heightScale` cite names it the wave-height tunable.
+  - `features/liquids/liquids.ts`: pattern created, baked, foam uniforms and the map's foam strengths written only
+    when the plan has foam; a `liquids.foam` write rebuilds at the next frame (one boolean compare).
+  - `stack/modern-look.ts`: `MAP_LOOKS.liquids.openWaterFoam`, `shoreFoam` restored (the pre-T-517 values).
+  - `stack/graphics-levers.ts`: the `liquids` binding writes the flag as a boolean.
+  - `stack/sky-look.ts`: `fog.modernUnderwater` (off). `scenes/match/world.ts`: the underwater medium is active only
+    with that lever, so every level shows the original's (0.2, 0.6, 0.6) filter.
+  - Tests: `world-fog-layers.test.ts` (new: the original filter and the lever off pin the default, 2026-11-10 pin
+    superseded; the medium test renamed opt-in), `liquid-colour.test.ts` (the colour reads `ownHaze`'s colour and
+    coverage, not the held Classic one; foam off reads no pattern, foam on builds and reads it),
+    `water-reference.test.ts` (foam plan per level), `modern-look.test.ts` (the restored foam-strength test).
+  - Docs: `water.md` "The liquid surface keeps the original's haze", "Foam behind a lever", "Wave height" (T-517 Part
+    H) and Covers (`world/water.ts`, `world-fog-water.ts`); `fog.md` "Underwater", the lever table and the `own-haze`
+    note; `architecture/levers.md` (`liquids.heightScale`, `liquids.foam`, `fog.modernUnderwater`);
+    `specs/game/scenes/validation.md` render-lever row.
+- **Causes per map** (attribution `h/attrib/` before the change, `h/diag/` after; variants Classic liquids, Classic
+  fog, no grade, no waves, fog density 0, lava glow 0, bloom 0):
+  - **swamp, world_4 lava (opaque surfaces): the fog over the surface.** The original fogs a water block in its own
+    pass 6; under the Modern fog that haze was held at 0 and the layer fog fogged the surface. Fixed by the rule
+    "a Modern liquid surface takes the original's haze". Found on the way: the Classic `haze` node reads
+    `positionGeometry`, which on the camera-following grid is the unit grid (a haze near 1 whenever the Classic haze
+    is live, `h/attrib` `volclassic`); `ownHaze` reads the fragment's point. Lava glow 0 and bloom 0 move the lava region
+    by under 2: not the cause.
+  - **world_3 sea: the seabed's Modern fog under the 0.4-opacity surface.** After the change: Classic fog on the whole
+    frame 10.9, map fog density 0 34.9, default 14 to 37. The surface is the original's; 60 % of each pixel is the seabed.
+  - **iceland: the Modern-lit ice bed under shallow water.** 41 to 44 at every level and unmoved by Classic liquids,
+    Classic fog, the grade, bloom or glow; the snow beside it is 18 darker than Classic too. Terrain light, not liquid.
+  - **swamp Medium: the near shallow bed under the march fog.** 15.2 to 16.7 at Medium (twice), against 8.5 with
+    Classic fog, 7.9 with the High fog volume, and 15.6 with the fog density at 0: the bed seen through the shallow
+    edge, as the march leaves it.
+  - **The pink-yellow band on world_3's sea** is in the Classic frame too (`h/r1-w3.jpg`, Classic crop top right, and the
+    Low crop), so it comes from the original surface's passes, which the Modern hook keeps (`HYPOTHESIS`: the
+    specular pass, `specularPower` 10, with the sun colour; not traced further). No change.
+- **Numbers** (per-channel region max difference against the same boot's Classic; target 10):
+
+  | Map (pose)          | Part G medium / ultra | low  | medium           | high       | ultra |
+  | ------------------- | --------------------- | ---- | ---------------- | ---------- | ----- |
+  | swamp (bot)         | 26.3 / 21.0           | 6.3  | 16.7, 15.4, 15.2 | 8.7, 7.9   | 6.6   |
+  | world_4 lava (bot)  | 16.5 / 22.5           | 4.5  | 7.4, 4.5, 5.9    | 13.0, 8.6  | 8.1   |
+  | world_3 sea (sky)   | 26.7 / 23.9           | 36.7 | 23.5, 23.7, 25.6 | 14.3, 11.6 | 28.3  |
+  | iceland water (bot) | 42.6 / 44.7           | 41.5 | 41.6, 42.8       | 42.4, 43.7 | 44.1  |
+
+  (several values: `h/r1/` then `h/diag/`; the Classic reference moves about 5 between boots with the scrolling
+  textures.) world_3 under water (`bot`, frame mean without the HUD, Classic 63, 142, 146): low 55, 138, 140, medium
+  57, 138, 136, ultra 58, 138, 135 (was navy; `fog.modernUnderwater` on gives 47, 81, 70).
+
+- **Checks:** `h/attrib/`, `h/r1/`, `h/diag/` each `PASS modern summary: 16/16 checks` (world_3, swamp, iceland,
+  world_4), 0 console and 0 WebGPU errors; all-classic `feature:caster` (`h/classic-caster/`, 1280x720) `PASS 3/3` and
+  byte-identical (`cmp` front, side, top) to `work/look-pass/a/classic-before/feature-caster/`; `bun test src/render-kit`
+  862/862; `tsc --noEmit` (apps/game) 0 errors; doc-links `PASS doc-links check: 8480 citations in 1945 files, 569 Covers
+entries, 0 broken`.
+- **Frames viewed:** `h/sheet-h.jpg` (Classic | medium | ultra: swamp, world_3 above and under water, iceland, lava),
+  `h/r1-swamp.jpg`, `h/r1-w4.jpg`, `h/r1-w3.jpg` (levels and the foam variant), `h/ice-crops.jpg`, `h/swamp-crops.jpg`,
+  `h/w3-crops.jpg`, `h/g-start.jpg`, `h/w3-start.jpg`. Swamp's water carries the original's grey-blue veil at every
+  level; world_3 under water is the original's cyan at medium and ultra; lava reads as Classic. Foam on (`foam`
+  variant) draws the shore wash on swamp and heavy open-water patches on world_3 (`openWaterFoam` 0.78), as T-482 had it.
+- **Left:** (1) world_3's sea, iceland's water and swamp at Medium miss the 10 target through what lies under the
+  surface (seabed fog, ice-bed light, the march on the shallow bed), not the surface. **Proposed oracle rule:** measure
+  the liquid surface's own share (an opaque surface's region, or a translucent surface against Classic with the same
+  bed, for example the `volumetricsQuality classic` variant), and judge the bed with the fog and terrain checks; or a
+  follow-up making the map fog of geometry under a liquid surface the original's haze too (a fog-model change, owner
+  call). (2) Lava `high` read 13.0 once and 8.6 in the next boot (texture phase). (3) The Classic water's own `haze`
+  node still reads `positionGeometry`; it only matters with Volumetrics `classic` and no Modern hook, where the mesh is
+  the Classic grid, so it is right there. (4) Specs covering changed files without an edit here (a commit needs
+  `Spec-unchanged`): `emissives.md` (layer node: the transmittance stays 1 on a liquid), `quality-tiers.md`
+  (`graphics-levers.ts`: boolean write only), `lighting-shadows.md` and `specs/game/scenes/match.md` (`world.ts`: the
+  underwater gate, specified in fog.md), `reference-frame.md` (`modern-look.ts`: foam strengths, specified in water.md).

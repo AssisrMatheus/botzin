@@ -198,13 +198,20 @@ export const waterBlockHazeNode = (options: {
     deltaZ: Node<'float'>
   ) => Node<'float'>;
   readonly origin: readonly [number, number];
+  /**
+   * The flat scene `(x, z)` the haze is read at; unset, the water grid's `positionGeometry`. A surface drawn on another
+   * mesh (the Modern camera-following grid, T-517 Part H) passes its own point, so the haze is the block's at that point.
+   */
+  readonly position?: Node<'vec2'>;
   readonly squareSize: number;
   readonly surfaceZ: number;
 }) => {
-  const { haze, origin, squareSize, surfaceZ } = options;
+  const { haze, origin, position, squareSize, surfaceZ } = options;
   const blockSize = squareSize * 8;
-  const gridX = positionGeometry.x;
-  const gridY = positionGeometry.z.negate();
+  const gridX = position === undefined ? positionGeometry.x : position.x;
+  const gridY = (
+    position === undefined ? positionGeometry.z : position.y
+  ).negate();
   const u = gridX.sub(origin[0]).div(blockSize);
   const v = gridY.sub(origin[1]).div(blockSize);
   const cellX = floor(u);

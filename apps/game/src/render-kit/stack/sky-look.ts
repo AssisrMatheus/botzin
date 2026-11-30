@@ -118,6 +118,10 @@ export const fogLookLevers = defineLevers(
       cite: "Modern fog: the per-fragment march's steps at `medium` (and `high`/`ultra` until the fog volume), 4 to 16 (fog.md 'Parameters'; T-455)",
       number: [12, 4, 16, 1]
     },
+    modernUnderwater: {
+      cite: "Modern fog: an eye under water switches the fog to the Modern underwater medium (the 2026-11-10 colours) instead of the original's (0.2, 0.6, 0.6) filter; off by default: the owner's 2026-11-29 answer keeps the original's underwater look at every level (fog.md 'Underwater'; T-517 Part H)",
+      flag: false
+    },
     skyAffect: {
       cite: "Modern fog: the far fog over the skybox, 0 to 1 (fog.md 'Sky', `godot-env` `fog_sky_affect`; low by default so the painted sky stays; T-455)",
       number: [0.35, 0, 1, 0.05]

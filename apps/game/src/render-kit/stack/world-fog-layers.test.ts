@@ -2,6 +2,8 @@
 // spec: docs/modern-rendering/fog.md#oracle-additions
 import { expect, test } from 'bun:test';
 
+import { UNDERWATER_FILTER } from '../world/water-eye.ts';
+import { fogLookLevers } from './sky-look.ts';
 import {
   CLASSIC_FOG,
   evaluateClosedForm,
@@ -278,7 +280,16 @@ test('a fog start before the mission distance moves the distance layer', () => {
   ).toBe(100);
 });
 
-test('the underwater medium is one dense camera-relative layer, the reference frame14486 values', () => {
+// T-517 Part H (owner, 2026-11-29: "Same as original"): an eye under water shows the original's filter at every level,
+// (0.2, 0.6, 0.6) at alpha 0.6 (`bin:0x484819..0x48483a`); this supersedes the 2026-11-10 choice of the Modern medium
+// as the default. The medium below stays available behind `fog.modernUnderwater`, off by default.
+// spec: docs/modern-rendering/fog.md#underwater
+test('under water every level shows the original filter; the Modern medium is opt-in (T-517 Part H)', () => {
+  expect(UNDERWATER_FILTER).toEqual([0.2, 0.6, 0.6, 0.6]);
+  expect(fogLookLevers.defaults.modernUnderwater).toBe(false);
+});
+
+test('the opt-in underwater medium is one dense camera-relative layer, the reference frame14486 values', () => {
   const look = seedFogLook(MISSIONS.world_1);
   const [water] = look.underwater;
 

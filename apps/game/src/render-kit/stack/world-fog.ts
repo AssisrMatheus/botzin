@@ -71,6 +71,17 @@ export const worldFogFactor = fogFactorOf(WORLD_1_SKY);
 export const worldFogHaze = (_cameraZ: number, distance: number) =>
   worldFogFactor(distance);
 
+/** The distance ramp as a node: 0 to the fog distance, 1 past the visible distance, a parabola between. */
+const rampNode = (
+  distance: Node<'float'>,
+  start: Node<'float'>,
+  span: Node<'float'>
+) => {
+  const remaining = float(1).sub(distance.sub(start).div(span).clamp(0, 1));
+
+  return float(1).sub(remaining.mul(remaining));
+};
+
 /**
  * The one fog model (ADR 0015, decision 6). The scene's `fogNode` and the water's last pass both build their haze
  * from `factor`, so a change to the fog lands here. The model owns the formula and the colour; each consumer keeps its
@@ -97,6 +108,10 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   const span = uniform(
     Math.max(visibleDistance - startDistance, 1e-3)
   ).setGroup(renderGroup);
+  // T-517 Part H: the same ramp, never held at 0. The Modern liquid surfaces fog themselves with the original's haze
+  // (water.md "The liquid surface keeps the original's haze"), so their copy follows `setFog` but not `setClassicHaze`.
+  const liquidStart = uniform(startDistance).setGroup(renderGroup);
+  const liquidSpan = uniform(span.value).setGroup(renderGroup);
   // The ramp's own values, kept while the Modern fog holds the Classic haze at 0 (`setClassicHaze`, T-455).
   let rampStart = startDistance;
   let rampSpan = span.value;
@@ -106,11 +121,7 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   const modern = createModernFog(sky);
   const encodedNode = uniform(new Vector3(...fogColor)).setGroup(renderGroup);
   /** The distance ramp as a node: 0 to the fog distance, 1 past the visible distance, a parabola between. */
-  const rampOf = (distance: Node<'float'>) => {
-    const remaining = float(1).sub(distance.sub(start).div(span).clamp(0, 1));
-
-    return float(1).sub(remaining.mul(remaining));
-  };
+  const rampOf = (distance: Node<'float'>) => rampNode(distance, start, span);
   // The volume term. The bands depend on the camera's height and are rebuilt on the CPU once per render (the original
   // does it once per frame in `SceneState::setupFog`, `bin:0x5e00f0`); the shader walks them per fragment, vertex or
   // object. A map whose volumes are all at percentage 0 (world_1, iceland: `fogStorm1 = 1`; no script calls
@@ -119,6 +130,15 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
     (volume) => volume.percentage > 0 && volume.visibleDistance > 0
   );
   const bandNodes = {
+    negative: Array.from({ length: MAX_FOG_BANDS }, () =>
+      uniform(new Vector2()).setGroup(renderGroup)
+    ),
+    positive: Array.from({ length: MAX_FOG_BANDS }, () =>
+      uniform(new Vector2()).setGroup(renderGroup)
+    )
+  };
+  /** The bands the liquid surfaces read (T-517 Part H): the same bands, never zeroed by `setClassicHaze`. */
+  const liquidBandNodes = {
     negative: Array.from({ length: MAX_FOG_BANDS }, () =>
       uniform(new Vector2()).setGroup(renderGroup)
     ),
@@ -140,6 +160,17 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
 
     builtAt = cameraZ;
     buildFogBandsInto(volumes, cameraZ, packed);
+    // The liquid surfaces' copy is written before the hold zeroes the factors.
+    for (let index = 0; index < MAX_FOG_BANDS; index += 1) {
+      liquidBandNodes.positive[index]?.value.set(
+        packed.positive[index * 2] ?? 0,
+        packed.positive[index * 2 + 1] ?? 0
+      );
+      liquidBandNodes.negative[index]?.value.set(
+        packed.negative[index * 2] ?? 0,
+        packed.negative[index * 2 + 1] ?? 0
+      );
+    }
     if (!classicHaze) {
       // Every band's factor (the odd entries) to 0: the volume term adds nothing while the Modern fog draws the fog.
       for (let index = 1; index < packed.positive.length; index += 2)
@@ -170,7 +201,12 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   if (volumesLive) {
     // Any one of the band uniforms drives the rebuild; the rest find the height unchanged and return at once. The
     // camera's scene Y is Torque's Z.
-    for (const node of [...bandNodes.positive, ...bandNodes.negative]) {
+    for (const node of [
+      ...bandNodes.positive,
+      ...bandNodes.negative,
+      ...liquidBandNodes.positive,
+      ...liquidBandNodes.negative
+    ]) {
       node.onRenderUpdate(({ camera }) => {
         if (camera !== null) {
           setCameraHeight(camera.matrixWorld.elements[13]);
@@ -180,48 +216,59 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
   }
 
   /** `SceneState::getHazeAndFog` (`bin:0x5df920`) of a distance node and a height-difference node (Torque Z). */
-  const hazeAndFogNode = (
-    distance: Node<'float'>,
-    deltaZ: Node<'float'>
-  ): Node<'float'> => {
-    const base = rampOf(distance);
+  const hazeNodeOf =
+    (startNode: typeof start, spanNode: typeof span, bands: typeof bandNodes) =>
+    (distance: Node<'float'>, deltaZ: Node<'float'>): Node<'float'> => {
+      const base = rampNode(distance, startNode, spanNode);
 
-    if (!volumesLive) {
-      return base;
-    }
-
-    return Fn(() => {
-      const below = deltaZ.lessThan(0);
-      const height = abs(deltaZ).toVar();
-      const remaining = distance.toVar();
-      const live = float(1).toVar();
-      const haze = float(0).toVar();
-
-      for (let index = 0; index < MAX_FOG_BANDS; index += 1) {
-        const positive = bandNodes.positive[index];
-        const negative = bandNodes.negative[index];
-
-        if (positive === undefined || negative === undefined) {
-          continue;
-        }
-
-        const cap = select(below, negative.x, positive.x);
-        const factor = select(below, negative.y, positive.y);
-        const inside = height.lessThan(cap);
-        const sub = select(inside, remaining, remaining.mul(cap).div(height));
-
-        haze.addAssign(
-          select(live.greaterThan(0.5), sub.mul(factor), float(0))
-        );
-        remaining.subAssign(sub);
-        height.subAssign(cap);
-        live.assign(select(inside, float(0), live));
+      if (!volumesLive) {
+        return base;
       }
 
-      // Past the visible distance the ramp is 1 before the volumes are read (`bin:0x5df920`).
-      return select(base.greaterThanEqual(1), float(1), base.add(haze).min(1));
-    })();
-  };
+      return Fn(() => {
+        const below = deltaZ.lessThan(0);
+        const height = abs(deltaZ).toVar();
+        const remaining = distance.toVar();
+        const live = float(1).toVar();
+        const haze = float(0).toVar();
+
+        for (let index = 0; index < MAX_FOG_BANDS; index += 1) {
+          const positive = bands.positive[index];
+          const negative = bands.negative[index];
+
+          if (positive === undefined || negative === undefined) {
+            continue;
+          }
+
+          const cap = select(below, negative.x, positive.x);
+          const factor = select(below, negative.y, positive.y);
+          const inside = height.lessThan(cap);
+          const sub = select(inside, remaining, remaining.mul(cap).div(height));
+
+          haze.addAssign(
+            select(live.greaterThan(0.5), sub.mul(factor), float(0))
+          );
+          remaining.subAssign(sub);
+          height.subAssign(cap);
+          live.assign(select(inside, float(0), live));
+        }
+
+        // Past the visible distance the ramp is 1 before the volumes are read (`bin:0x5df920`).
+        return select(
+          base.greaterThanEqual(1),
+          float(1),
+          base.add(haze).min(1)
+        );
+      })();
+    };
+
+  const hazeAndFogNode = hazeNodeOf(start, span, bandNodes);
+  /** The haze of the liquid surfaces (T-517 Part H): the same function on the never-held copies. */
+  const liquidHazeAndFogNode = hazeNodeOf(
+    liquidStart,
+    liquidSpan,
+    liquidBandNodes
+  );
 
   return {
     /** The fog colour as the mission and `glColor3ub` give it: sRGB-encoded, for passes that blend encoded values. */
@@ -281,6 +328,11 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
       cells[3] = 1 - remaining * remaining;
     },
     /**
+     * {@link hazeAndFog} on copies of the ramp and bands that `setClassicHaze` never holds at 0 (T-517 Part H): the
+     * original's own haze of a liquid surface, which the Modern liquids keep at every level.
+     */
+    liquidHazeAndFog: liquidHazeAndFogNode,
+    /**
      * The Modern half (T-455): the seeded layer list, its tuning, the underwater switch and the uniforms the layer fog
      * node reads.
      */
@@ -317,6 +369,8 @@ export const createWorldFogModel = (sky: FogSky = WORLD_1_SKY) => {
     }) => {
       rampStart = settings.distance;
       rampSpan = Math.max(settings.visibleDistance - settings.distance, 1e-3);
+      liquidStart.value = rampStart;
+      liquidSpan.value = rampSpan;
       if (classicHaze) {
         start.value = rampStart;
         span.value = rampSpan;

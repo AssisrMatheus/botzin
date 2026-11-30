@@ -115,9 +115,14 @@ export type LiquidPlan = {
   readonly surface: boolean;
 };
 
-/** The pieces a setup builds (water.md "Levels"). */
+/**
+ * The pieces a setup builds (water.md "Levels"). `foam` is the `liquids.foam` lever (T-517 Part H): the T-482 shore and
+ * open-water foam is built (Medium one pattern layer, High and Ultra two) only while it is on, so the default frame
+ * carries no foam node at all.
+ */
 // spec: docs/modern-rendering/water.md#liquids-as-built-t-461
-export const liquidPlan = (setup: LiquidSetup): LiquidPlan => {
+// spec: docs/modern-rendering/water.md#foam-behind-a-lever-t-517-part-h
+export const liquidPlan = (setup: LiquidSetup, foam = false): LiquidPlan => {
   const live =
     setup.level === 'medium' ||
     setup.level === 'high' ||
@@ -134,7 +139,8 @@ export const liquidPlan = (setup: LiquidSetup): LiquidPlan => {
           roundRobin: setup.level === 'medium'
         }
       : null,
-    foam: 'none',
+    foam:
+      !foam || !live ? 'none' : setup.level === 'medium' ? 'single' : 'layers',
     gridQuads,
     modernAcidLava: setup.level !== 'classic' && setup.acidLava === 'modern',
     refraction: false,
@@ -232,6 +238,10 @@ export const liquidLevers = defineLevers(
       cite: 'JONSWAP fetch in metres (horvath); a river is fetch-limited; rebuilds h0',
       number: [20000, 100, 500000, 100]
     },
+    foam: {
+      cite: "T-517 Part H (owner, 2026-11-29: 'keep it configurable but remove in favor of original effects for now'): builds the T-482 shore and open-water foam on Medium and up; off by default, so the shipped surfaces show only the original's effects",
+      flag: false
+    },
     foamBrightness: {
       cite: "foam's energy over a white Lambert surface under the same light (sea foam scatters more than a matte white; T-450 final validator fix: at 1 the shore foam read as the sand it covers); look value",
       number: [1.6, 0.5, 4, 0.05]
@@ -281,7 +291,7 @@ export const liquidLevers = defineLevers(
       number: [0.97, -1, 2, 0.01]
     },
     heightScale: {
-      cite: 'multiplier on the FFT vertex height (Decision 7); 1 is the spectrum as built',
+      cite: "the Modern wave height (T-517 Part H, owner 2026-11-29: 'keep it configurable but leave it similar to original for now'): multiplies the whole vertex displacement, mission trains and FFT cascades (Decision 7); 1 keeps the mission trains' crest at 0.73 of the original's waveMagnitude / 2 (water.md 'Wave height')",
       number: [1, 0, 3, 0.01]
     },
     lavaCrack: {
