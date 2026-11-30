@@ -360,6 +360,35 @@ fn level_never_lowered() {
     assert_eq!(progression(&svc, &cookie)["level"], 3);
 }
 
+/// The store itself never lowers the level: a commit computed from a stale read (a lower level than the one another
+/// commit already stored) keeps the stored level (`MAX(highest_level, ?)`, T-528 mutation M6b).
+#[test]
+fn a_stale_lower_level_never_lowers_the_stored_level() {
+    let clock = FakeClock::new(T0);
+    let svc = service(&clock);
+    let (alpha, _) = account(&svc, "alpha");
+    commit_one(&svc, "m1", T0, &alpha, 600);
+    let row = block_on(svc.store().progression(&alpha)).unwrap().unwrap();
+    assert_eq!((row.points, row.highest_level), (600, 2));
+    block_on(svc.store().commit_awards(
+        "m2",
+        &[crate::ledger::CommitEntry {
+            award: crate::ledger::AwardValues {
+                account_id: &alpha,
+                bonus: -8,
+                credits: 10,
+            },
+            level: 1,
+        }],
+        T0 + 1,
+        "stale",
+        T0 + 1,
+    ))
+    .unwrap();
+    let row = block_on(svc.store().progression(&alpha)).unwrap().unwrap();
+    assert_eq!((row.points, row.highest_level), (592, 2));
+}
+
 /// Ranking orders committed points with the ADR ties, shares positions, pages and is live.
 #[test]
 fn ranking_order_and_shared_positions() {
