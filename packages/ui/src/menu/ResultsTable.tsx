@@ -4,14 +4,22 @@ import { For } from 'solid-js';
 import { Frame } from '../frame/Frame.tsx';
 import { menuPart } from './menu.recipe.ts';
 
-/** The five columns use the original results tab stops. */
+/**
+ * The five columns use the original results tab stops. A value is a number, or the text the calling screen formatted
+ * (a pending award, ADR 0062: `(+12)`).
+ */
 export type ResultsTableProps = {
   readonly columns: readonly [string, string, string, string, string];
   readonly label: string;
   readonly rows: readonly {
     readonly id: number;
     readonly name: string;
-    readonly values: readonly [number, number, number, number];
+    readonly values: readonly [
+      number | string,
+      number | string,
+      number | string,
+      number | string
+    ];
   }[];
   readonly title: string;
 };
