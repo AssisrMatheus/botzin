@@ -181,6 +181,7 @@
   "menu_error_kick_unavailable": "Apenas o anfitrião da sala pode expulsar o outro jogador na sala.",
   "menu_error_leave_room_first": "Saia da sala atual antes de criar ou entrar em outra.",
   "menu_error_level_restricted": "Seu nível de jogador não permite entrar nesta sala.",
+  "menu_error_level_restricted_room": "Seu nível de jogador é {level}. A sala {room} aceita jogadores até o nível {roomLevel}, para que veteranos não enfrentem jogadores novos. Você pode jogar em: {allowed}.",
   "menu_error_locked_while_ready": "Desmarque Pronto antes de alterar time, bot ou equipamento.",
   "menu_error_match_content": "Não foi possível carregar o conteúdo da partida para {map}.",
   "menu_error_membership_expired": "Sua sessão na sala expirou ou você foi removido da sala.",

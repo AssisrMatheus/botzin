@@ -181,6 +181,7 @@
   "menu_error_kick_unavailable": "Only the room host can remove a waiting player.",
   "menu_error_leave_room_first": "Leave your current room before creating or joining another.",
   "menu_error_level_restricted": "Your player level cannot enter this room.",
+  "menu_error_level_restricted_room": "Your player level is {level}. The {room} room is open to players up to level {roomLevel}, so veterans cannot farm newer players. You can play in: {allowed}.",
   "menu_error_locked_while_ready": "Unready before changing your team, bot or equipment.",
   "menu_error_match_content": "Could not load match content for {map}.",
   "menu_error_membership_expired": "Your room session expired or you were removed from the room.",

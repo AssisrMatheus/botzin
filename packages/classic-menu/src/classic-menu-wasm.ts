@@ -188,6 +188,11 @@ export type ClassicMenuController = {
   profileLevel: () => number;
   /** Reads the player's saved points, distinct from spendable XP. */
   profilePoints: () => number;
+  /**
+   * Applies the account's committed points and level from the account service (ADR 0062); returns whether the
+   * standing was accepted (level 1..3). The level only greys room buttons; the room directory enforces the gate.
+   */
+  setStanding: (points: number, level: number) => boolean;
   /** Reads a fresh immutable snapshot of the current menu state. */
   snapshot: () => MenuSnapshot;
 };
@@ -501,6 +506,15 @@ export const loadClassicMenuWasm = async (
         profileLevel: () => must('botzin_classic_menu_profile_level', handle),
         /** Reads the committed profile points. */
         profilePoints: () => must('botzin_classic_menu_profile_points', handle),
+        /** Applies a committed standing within the ABI's representable range. */
+        setStanding: (points, level) =>
+          Number.isInteger(points) &&
+          points >= -2147483648 &&
+          points <= 2147483647 &&
+          Number.isInteger(level) &&
+          level >= 1 &&
+          level <= 3 &&
+          must('botzin_classic_menu_set_standing', handle, points, level) === 1,
         /** Reads a complete immutable snapshot of the state machine. */
         snapshot: () => {
           const mask = must('botzin_classic_menu_top_bar_mask', handle);

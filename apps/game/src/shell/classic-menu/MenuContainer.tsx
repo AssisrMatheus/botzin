@@ -1,6 +1,7 @@
 // spec: docs/specs/ui/classic-menu.md#match-return
 import {
   type MenuAction as Action,
+  ActionStatus,
   MenuAction,
   MenuOverlay,
   MenuScreen
@@ -69,7 +70,11 @@ import { createAuxiliary } from './auxiliary.tsx';
 import { ClassicOptions } from './ClassicOptions.tsx';
 import { exitBack, menuAction } from './commands.ts';
 import { creditsScroll } from './credits.ts';
-import { actionStatusMessage, menuErrorMessage } from './feedback.ts';
+import {
+  actionStatusMessage,
+  levelRestrictedMessage,
+  menuErrorMessage
+} from './feedback.ts';
 import {
   type BenchmarkResult,
   BenchmarkResultsOverlay
@@ -162,6 +167,19 @@ export function MenuContainer(props: {
   if (untrack(() => props.startOnLogin))
     controller.dispatch(MenuAction.OpenLogin, 0, 0);
   const [state, setState] = createSignal(controller.snapshot());
+  // spec: docs/specs/networking/accounts.md#progression
+  // The account's committed points and level replace the local ones (ADR 0062). They only grey the room buttons and
+  // fill InfoGui; the room directory enforces the gate from the account service's ticket.
+  createEffect(
+    () => props.account?.standing(),
+    (standing) => {
+      if (!standing) return;
+      if (controller.setStanding(standing.points, standing.level)) {
+        saveProfile();
+        setState(controller.snapshot());
+      }
+    }
+  );
   const [fields, setFields] = createSignal<Record<string, string>>({});
   const [passwordRoom, setPasswordRoom] = createSignal<RoomListing>();
   const [locked, setLocked] = createSignal(false);
@@ -251,7 +269,15 @@ export function MenuContainer(props: {
     const status = controller.dispatch(action, a, b);
     if (status === 0) saveProfile();
     setState(controller.snapshot());
-    if (status !== 0) setMessage(actionStatusMessage(status));
+    if (status !== 0)
+      setMessage(
+        status === ActionStatus.LevelRestricted &&
+          action === MenuAction.OpenServerList &&
+          a >= 1 &&
+          a <= 3
+          ? levelRestrictedMessage(controller.profileLevel(), a)
+          : actionStatusMessage(status)
+      );
     return status === 0;
   };
   /** Leaves the login screen for the main menu and keeps it closed for this tab. */
@@ -1163,7 +1189,11 @@ export function MenuContainer(props: {
         data,
         displayedRoom(),
         nick(),
-        controller.profilePoints()
+        controller.profilePoints(),
+        {
+          pendingPoints: props.account?.standing()?.pendingPoints,
+          rank: props.account?.standing()?.rank
+        }
       )
   };
   // spec: docs/specs/networking/accounts.md#profile

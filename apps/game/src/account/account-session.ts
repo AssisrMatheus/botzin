@@ -18,6 +18,7 @@ import {
   setLoggedInUser,
   type SyncStorage
 } from './profile-sync.ts';
+import { createStanding } from './standing.ts';
 
 /** The tab already chose guest play on the login screen (the screen does not open again on reload). */
 const GUEST_CHOSEN_KEY = 'botzin.account.v1.guest';
@@ -98,11 +99,15 @@ export const createAccountSession = (options: {
   const [user, setUser] = createSignal<string | undefined>(
     options.initial.kind === 'guest' ? undefined : options.initial.username
   );
+  // spec: docs/specs/networking/accounts.md#progression
+  const progress = createStanding({ api, storage, user });
+  void progress.refresh();
   const stop = followProfileWrites({
     api,
     /** The service ended the session: the player is a guest again. */
     onSignedOut: () => {
       setUser(undefined);
+      void progress.refresh();
     },
     profileId,
     storage,
@@ -177,8 +182,11 @@ export const createAccountSession = (options: {
       if (result.kind === 'offline') return false;
       setLoggedInUser(storage, undefined);
       setUser(undefined);
+      void progress.refresh();
       return true;
     },
+    /** Asks the service for the standing again (after a match report); offline keeps the last known value. */
+    refreshStanding: progress.refresh,
     /**
      * Creates an account that starts from this guest's whole profile, and logs in.
      * @returns the outcome
@@ -205,6 +213,7 @@ export const createAccountSession = (options: {
       if (result.kind !== 'ok') return failure(result);
       setLoggedInUser(storage, result.value);
       setUser(result.value);
+      void progress.refresh();
       return { kind: 'ok' };
     },
     /**
@@ -234,6 +243,8 @@ export const createAccountSession = (options: {
       const failed = failure(result);
       return failed.kind === 'failed' ? failed.reason : 'unknown';
     },
+    /** The committed standing and pending awards (ADR 0062); undefined for a guest or before anything is known. */
+    standing: progress.standing,
     /** Stops following profile writes. */
     stop,
     /** The logged-in username, or undefined for a guest. */

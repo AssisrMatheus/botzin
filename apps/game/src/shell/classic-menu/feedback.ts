@@ -30,6 +30,30 @@ const ACTION_STATUS_MESSAGES = {
   [ActionStatus.WrongGeneration]: m.menu_error_wrong_generation
 } as const satisfies Record<NonOkActionStatus, () => string>;
 
+/** The three public rooms by their `allowedLevel` (`mainMenuGui.gui:36,53,70`). */
+const ROOM_NAMES = [m.menu_novice, m.menu_advanced, m.menu_pro] as const;
+
+// spec: ADR 0062 (room gate `room >= level`, `script:base/client/ui/mainMenuGui.gui:131-147`)
+/**
+ * Explains a closed public room: the player's level, the highest level the room takes, and the rooms still open.
+ * @param level the player's committed level (1..3)
+ * @param room the room's `allowedLevel` (1..3)
+ * @returns the localized explanation, or the generic level message for values outside the public rooms
+ */
+export const levelRestrictedMessage = (level: number, room: number) => {
+  const name = ROOM_NAMES[room - 1];
+  if (!name || level < 1 || level > 3) return m.menu_error_level_restricted();
+  const allowed = ROOM_NAMES.slice(level - 1)
+    .map((label) => label())
+    .join(', ');
+  return m.menu_error_level_restricted_room({
+    allowed,
+    level: String(level),
+    room: name(),
+    roomLevel: String(room)
+  });
+};
+
 const CAPABILITY_GENERATION_ERROR = /^(.+) belongs to another bot generation$/u;
 const CAPABILITY_MAP_ERROR = /^Cannot read match content for (.+)$/u;
 const CAPABILITY_UNAVAILABLE_ERROR =
@@ -49,6 +73,8 @@ const NETWORK_ERROR_MESSAGES = {
   'Invalid request': m.menu_error_invalid_request,
   'Join a room first': m.menu_error_join_room_first,
   'Leave current room first': m.menu_error_leave_room_first,
+  // ADR 0062: the directory's server-side room gate (T-527).
+  level_restricted: m.menu_error_level_restricted,
   'Membership expired': m.menu_error_membership_expired,
   'MessagePack POST required': m.menu_error_invalid_request,
   'Missing match peer': m.menu_error_missing_match_peer,

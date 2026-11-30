@@ -559,6 +559,34 @@ pub unsafe extern "C" fn botzin_classic_menu_add_points(handle: *mut c_void, del
     state.profile.points
 }
 
+/// Replaces the profile's points and level with the account's committed standing from the account service
+/// (`ADR 0062`). The level only greys the room buttons; the room directory enforces the gate. Returns `1` when the
+/// standing was applied, `0` for a null handle or a level outside 1..=3.
+///
+/// # Safety
+/// `handle` must be null or a live, uniquely accessed menu handle.
+#[expect(
+    unsafe_code,
+    reason = "stable export and mutable handle access at the FFI boundary"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_classic_menu_set_standing(
+    handle: *mut c_void,
+    points: i32,
+    level: u32,
+) -> u32 {
+    // SAFETY: caller provides a live unique handle or null.
+    let Some(state) = (unsafe { state_mut(handle) }) else {
+        return 0;
+    };
+    if !(1..=3).contains(&level) {
+        return 0;
+    }
+    state.profile.points = points;
+    state.profile.level = level;
+    1
+}
+
 /// Returns the player's accumulated score.
 ///
 /// # Safety

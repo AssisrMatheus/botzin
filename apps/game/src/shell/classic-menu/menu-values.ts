@@ -233,6 +233,13 @@ export const syncLobbySettings = (
   );
 };
 
+/** The account standing InfoGui shows beside the points (ADR 0062); empty for a guest. */
+export type MenuProgress = {
+  readonly pendingPoints?: number;
+  readonly rank?: null | number;
+  readonly total?: number;
+};
+
 /** Values assigned by InfoGui, the avatar GUI and GameLobbyGui when the active player changes. */
 export function menuValue(
   control: MenuControl,
@@ -240,7 +247,8 @@ export function menuValue(
   data: MenuData,
   room: null | RoomSnapshot,
   nick: string,
-  points = 0
+  points = 0,
+  progress: MenuProgress = {}
 ) {
   const { avatar, lobby } = state;
   const bot = data.module.catalog.find(
@@ -286,8 +294,18 @@ export function menuValue(
     NUVal: String(avatar.xpRemaining),
     PlayerCredits: `${String(avatar.credits)}/${String(avatar.gold)}`,
     PlayerNick: nick,
-    PlayerPoints: String(points),
-    PlayerRanking: '—',
+    // ADR 0062: committed points (no floor, shown as `max(0, points)`), awards waiting for re-simulation in brackets.
+    PlayerPoints:
+      progress.pendingPoints === undefined || progress.pendingPoints === 0
+        ? String(Math.max(0, points))
+        : `${String(Math.max(0, points))} (${progress.pendingPoints > 0 ? '+' : ''}${String(progress.pendingPoints)})`,
+    // `InfoGui.gui:311`: `PlayerRanking.setValue(UserInfo.ranking @ "/" @ UserInfo.TotalRK)`; unranked shows a dash.
+    PlayerRanking:
+      progress.rank === undefined || progress.rank === null
+        ? '—'
+        : progress.total === undefined
+          ? String(progress.rank)
+          : `${String(progress.rank)}/${String(progress.total)}`,
     VersionText: 'v1.17'
   };
   return fields[control.name] ?? control.fields.text ?? '';

@@ -123,6 +123,31 @@ describe('@botzin/classic-menu WASM bridge', () => {
   });
 });
 
+// spec: ADR 0062 (committed standing from the account service; room gate `room >= level`,
+// script:base/client/ui/mainMenuGui.gui:131-147)
+test('a committed standing sets points and level, and level 2 keeps NOVICE closed', async () => {
+  const loaded = await loadClassicMenuWasm(readFileSync(wasmPath));
+  if (!('ok' in loaded)) throw loaded;
+  const menu = loaded.createMenu();
+  try {
+    expect(menu.setStanding(-40, 0)).toBe(false);
+    expect(menu.setStanding(-40, 4)).toBe(false);
+    expect(menu.setStanding(-40, 1.5)).toBe(false);
+    expect(menu.profileLevel()).toBe(1);
+    expect(menu.setStanding(612, 2)).toBe(true);
+    expect(menu.profilePoints()).toBe(612);
+    expect(menu.profileLevel()).toBe(2);
+    expect(menu.dispatch(MenuAction.OpenServerList, RoomLevel.Rookie)).toBe(
+      ActionStatus.LevelRestricted
+    );
+    expect(menu.dispatch(MenuAction.OpenServerList, RoomLevel.Veteran)).toBe(
+      ActionStatus.Ok
+    );
+  } finally {
+    menu.dispose();
+  }
+});
+
 test('transfers a versioned player save across WASM handles and rejects invalid input atomically', async () => {
   const loaded = await loadClassicMenuWasm(readFileSync(wasmPath));
   if (!('ok' in loaded)) throw loaded;

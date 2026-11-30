@@ -271,12 +271,16 @@ const fakeAccount = (user: string | undefined, online: boolean) => {
       setCurrent(undefined);
       return Promise.resolve(true);
     },
+    /** Has no standing to fetch. */
+    refreshStanding: () => Promise.resolve(undefined),
     /** Accepts the new account. */
     register: () => Promise.resolve({ kind: 'ok' } as const),
     /** Accepts the new password. */
     reset: () => Promise.resolve({ kind: 'ok' } as const),
     /** Names the reset link's account. */
     resetUsername: () => Promise.resolve({ username: 'ze_botz' }),
+    /** A fake account has no standing. */
+    standing: () => undefined,
     /** Stops nothing in the fake. */
     stop: () => undefined,
     user: current,

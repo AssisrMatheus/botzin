@@ -12,7 +12,11 @@ import type { MenuData } from './model.ts';
 
 import { m } from '../../../__generated__/paraglide/messages.js';
 import { setLocale } from '../../../__generated__/paraglide/runtime.js';
-import { actionStatusMessage, menuErrorMessage } from './feedback.ts';
+import {
+  actionStatusMessage,
+  levelRestrictedMessage,
+  menuErrorMessage
+} from './feedback.ts';
 
 const NON_OK_STATUSES = [
   ActionStatus.InvalidTransition,
@@ -250,4 +254,15 @@ describe('classic-menu localized error feedback', () => {
       );
     }
   });
+});
+
+// spec: ADR 0062 (room gate `room >= level`, script:base/client/ui/mainMenuGui.gui:131-147)
+test('a closed public room explains the level, the room limit and the rooms still open', () => {
+  void setLocale('en', { reload: false });
+  expect(levelRestrictedMessage(2, 1) as string).toBe(
+    'Your player level is 2. The Novice room is open to players up to level 1, so veterans cannot farm newer players. You can play in: Advanced, Pro.'
+  );
+  expect(levelRestrictedMessage(3, 2)).toContain('You can play in: Pro.');
+  expect(levelRestrictedMessage(0, 1)).toBe(m.menu_error_level_restricted());
+  expect(levelRestrictedMessage(2, 888)).toBe(m.menu_error_level_restricted());
 });

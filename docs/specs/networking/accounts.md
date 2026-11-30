@@ -179,6 +179,12 @@ The ranking lists accounts with a committed match, by points, then `points_reach
 with equal points share a position (1, 1, 3); a page starting inside a tie repeats it. Points have no floor; the
 client shows `max(0, points)`.
 
+**Client.** `apps/game/src/account/standing.ts` reads `GET progression` at boot, after a registration, after a match
+report and on sign-out (which clears it), and caches the last answer per username in `botzin.account.v1.standing`
+so the menu still shows the last known standing when the service is down. The cache only decides how the menu looks:
+the menu takes its points and level (`setStanding`), InfoGui shows `max(0, points)` with the pending sum in brackets
+and the rank, and the room buttons grey from that level; the directory enforces the gate from the seat ticket.
+
 ## Covers
 
 - `packages/account/`

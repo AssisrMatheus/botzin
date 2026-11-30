@@ -143,6 +143,18 @@ CREATE then stay disabled; GUEST always works. While a request runs the display 
 guest with `GuestIcon` beside the nickname. The nickname editor offers LOG IN to a guest outside a room and LOG OUT to
 a logged-in player ([accounts](../networking/accounts.md)).
 
+## Account standing and the room gate
+
+For a logged-in player, InfoGui's points and ranking come from the account's committed standing (ADR 0062): points
+shown as `max(0, points)` with the pending sum in brackets (`612 (+18)`), and the rank (`—` when unranked); a guest
+keeps the local values. The NOVICE, ADVANCED and PRO buttons keep the original rule, a room opens only when its
+`allowedLevel` is at least the player's level (`script:base/client/ui/mainMenuGui.gui:131-147`). Unlike the original,
+a closed room's button stays clickable and opens the menu notice explaining the player's level, the highest level the
+room takes and the rooms still open (owner, 2026-11-30). The directory enforces the same rule from the account
+service's seat ticket and answers `level_restricted`, shown as the generic level notice
+([classic directory](../networking/classic-directory.md)). Room cards show each player's patente badge
+(`level_0N.png`) and rank, and CPU cards Novice `level_01`, Advanced `level_05`, Pro `level_09`.
+
 ## Covers
 
 - `packages/ui/src/menu/LoginScreen.tsx` draws the login and register form; `LoginScreen.test.tsx` checks it.

@@ -34,6 +34,110 @@ const jsonObject = async (response: Response) => {
   }
 };
 
+/** One row of the ranking page. */
+export type RankingEntry = {
+  readonly level: number;
+  readonly patent: number;
+  readonly points: number;
+  readonly position: number;
+  readonly username: string;
+};
+
+/** One page of the ranking. */
+export type RankingPage = {
+  readonly entries: readonly RankingEntry[];
+  readonly offset: number;
+  readonly pageSize: number;
+  readonly total: number;
+};
+
+/**
+ * An account's standing (ADR 0062): committed points and credits (the only values ranking, badge, level and the room
+ * gate read), the awards still waiting for their re-simulation, the patente badge (1..9), the room level (1..3) and the
+ * ranking position (`null` before the first committed match).
+ */
+export type Standing = {
+  readonly credits: number;
+  readonly level: number;
+  readonly patent: number;
+  readonly pendingCredits: number;
+  readonly pendingPoints: number;
+  readonly points: number;
+  readonly rank: null | number;
+};
+
+/** Reads a finite integer, else undefined. */
+const integer = (value: unknown) =>
+  typeof value === 'number' && Number.isInteger(value) ? value : undefined;
+
+/**
+ * Reads a `Standing` body; any missing or malformed number makes the whole answer unusable.
+ * @param body the parsed JSON body
+ * @returns the standing, or undefined
+ */
+export const standing = (
+  body: Record<string, unknown>
+): Standing | undefined => {
+  const points = integer(body.points);
+  const credits = integer(body.credits);
+  const pendingPoints = integer(body.pendingPoints);
+  const pendingCredits = integer(body.pendingCredits);
+  const patent = integer(body.patent);
+  const level = integer(body.level);
+  const rank = body.rank === null ? null : integer(body.rank);
+  if (
+    points === undefined ||
+    credits === undefined ||
+    pendingPoints === undefined ||
+    pendingCredits === undefined ||
+    patent === undefined ||
+    level === undefined ||
+    rank === undefined
+  )
+    return undefined;
+  return {
+    credits,
+    level,
+    patent,
+    pendingCredits,
+    pendingPoints,
+    points,
+    rank
+  };
+};
+
+/** Reads a `RankingPage` body, dropping malformed rows. */
+const rankingPage = (
+  body: Record<string, unknown>
+): RankingPage | undefined => {
+  const offset = integer(body.offset);
+  const pageSize = integer(body.pageSize);
+  const total = integer(body.total);
+  if (
+    offset === undefined ||
+    pageSize === undefined ||
+    total === undefined ||
+    !Array.isArray(body.entries)
+  )
+    return undefined;
+  const entries = body.entries.flatMap((raw: unknown) => {
+    if (!raw || typeof raw !== 'object') return [];
+    const row = raw as Record<string, unknown>;
+    const position = integer(row.position);
+    const points = integer(row.points);
+    const patent = integer(row.patent);
+    const level = integer(row.level);
+    return position === undefined ||
+      points === undefined ||
+      patent === undefined ||
+      level === undefined ||
+      typeof row.username !== 'string'
+      ? []
+      : [{ level, patent, points, position, username: row.username }];
+  });
+  return { entries, offset, pageSize, total };
+};
+
 /** Keeps only string values of a `fields` object. */
 const toFields = (value: unknown): AccountFields =>
   value && typeof value === 'object'
@@ -146,6 +250,17 @@ export const createAccountApi = (
     /** Reads the account's whole profile. */
     profile: (timeoutMs?: number) =>
       call('profile', { method: 'GET', timeoutMs }, profile),
+    // spec: docs/specs/networking/accounts.md#progression
+    /** Reads the account's committed standing and its pending awards (ADR 0062). */
+    progression: (timeoutMs?: number) =>
+      call('progression', { method: 'GET', timeoutMs }, standing),
+    /** Reads one page of the live ranking of committed points (ADR 0062). */
+    ranking: (offset = 0, timeoutMs?: number) =>
+      call(
+        `ranking?offset=${String(Math.max(0, Math.trunc(offset)))}`,
+        { method: 'GET', timeoutMs },
+        rankingPage
+      ),
     /** Creates an account that starts from `fields`, and logs in. */
     register: (
       name: string,

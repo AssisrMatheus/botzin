@@ -130,6 +130,9 @@ Ported directly from `base/server/gamelobby.cs` and `base/missionList.cs`:
 All exports in `packages/classic-menu/src/ffi.rs` are `extern "C"` scalar functions prefixed `botzin_classic_menu_`
 (ADR 0007, no `wasm-bindgen`). `packages/classic-menu/src/classic-menu-wasm.ts` instantiates the module and exposes
 a typed `ClassicMenuController` with `dispatch`, `snapshot`, `catalog`, `missions`, and `dispose`.
+`botzin_classic_menu_set_standing(handle, points, level)` (`setStanding`) replaces the profile's points and level with
+the account's committed standing (ADR 0062); it refuses a level outside 1..=3. `open_server_list` keeps the original
+gate, `room >= level` (`script:base/client/ui/mainMenuGui.gui:131-147`).
 
 ## Covers
 
