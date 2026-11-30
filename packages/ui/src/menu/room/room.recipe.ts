@@ -120,37 +120,59 @@ export const roomSandboxToggleRecipe = cva({
   variants: baseVariants
 });
 
-/** The Add CPU card: an empty player slot (`GameLobbyPlayerBtn` size) under a team's players, a menu trigger. */
+/**
+ * The Add CPU card: an empty player slot (`GameLobbyPlayerBtn` size) under a team's players. It holds either its
+ * caption button or, in the same rectangle, the three difficulty rows.
+ */
 export const roomAddCpuRecipe = cva({
-  base: 'classic-room-add-cpu pointer-events-auto relative box-border block h-42 w-163 flex-[0_0_42px] cursor-pointer appearance-none overflow-hidden border-0 bg-transparent p-0 text-game-fg-default hover:brightness-125 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current focus-visible:outline-solid',
+  base: 'classic-room-add-cpu pointer-events-auto relative box-border block h-42 w-163 flex-[0_0_42px] overflow-hidden text-game-fg-default',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
 
-/** The Add CPU card's empty-slot backdrop: the team card art, dimmed as an unoccupied slot. */
+/** The Add CPU card's backdrop, the team card art: dimmed as an unoccupied slot, full while the rows show. */
 export const roomAddCpuBgRecipe = cva({
-  base: 'classic-room-add-cpu-bg pointer-events-none absolute inset-0 block h-42 w-163 opacity-40',
+  base: 'classic-room-add-cpu-bg pointer-events-none absolute inset-0 block h-42 w-163 transition-opacity duration-150 motion-reduce:transition-none',
+  defaultVariants: { open: false, preset: 'classic', theme: 'original' },
+  variants: {
+    ...baseVariants,
+    open: { false: 'opacity-40', true: 'opacity-100' }
+  }
+});
+
+/** The closed card's whole-slot button. The original's player card has one look (`tv01_n`, `_h` and `_d` are equal), so it has no hover. */
+export const roomAddCpuTriggerRecipe = cva({
+  base: 'classic-room-add-cpu-trigger absolute inset-0 box-border block size-full cursor-pointer appearance-none border-0 bg-transparent p-0 text-game-fg-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current focus-visible:outline-solid',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
 
-/** The Add CPU card's caption, in the player name face. */
+/**
+ * The Add CPU card's caption: where a player's nickname sits (`roomNameRecipe`), one size down (Tahoma Bold 10) and as
+ * dim as the empty slot behind it.
+ */
 export const roomAddCpuLabelRecipe = cva({
-  base: 'classic-room-add-cpu-label absolute top-13 left-19 h-16 w-141 overflow-hidden font-game-heading text-[12px] leading-[16px] font-bold text-ellipsis whitespace-nowrap',
+  base: 'classic-room-add-cpu-label pointer-events-none absolute top-2 left-19 h-16 w-141 overflow-hidden text-left font-game-heading text-[10px] leading-[16px] font-bold text-ellipsis whitespace-nowrap opacity-40',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
 
-/** The popup of difficulties opened by the Add CPU card. */
+/**
+ * The difficulty rows: a face-coloured panel over the art's inside (its baked captions, line and icons), within the
+ * card's frame, so the card keeps its border, colour and height.
+ */
 export const roomCpuMenuRecipe = cva({
-  base: 'classic-room-cpu-menu z-(--game-z-popup) box-border min-w-(--anchor-width) overflow-y-auto rounded-none border-(length:--game-border-width-hairline) border-solid border-game-display-rim bg-game-button-face p-1 text-game-fg-default shadow-game-bevel-raised outline-none',
+  base: 'classic-room-cpu-menu absolute top-2 left-2 box-border flex h-36 w-159 flex-col bg-game-display-face-card opacity-100 transition-opacity duration-150 outline-none motion-reduce:transition-none starting:opacity-0',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });
 
-/** One difficulty of the Add CPU popup. */
+/**
+ * One difficulty row: a third of the card, in the caption face one size down (Tahoma Bold 10, `GuiBotzin01hTextProfile`).
+ * The row under the pointer or the keyboard takes the original's lit list face (`lobby/inv01_h`, equal to `inv01_d`).
+ */
 export const roomCpuMenuItemRecipe = cva({
-  base: 'classic-room-cpu-menu-item relative flex cursor-pointer items-center rounded-none px-2 py-1 typo-body text-game-fg-default outline-none select-none data-highlighted:bg-game-display-rim data-highlighted:text-game-fg-inverse',
+  base: 'classic-room-cpu-menu-item box-border block h-12 w-full flex-[0_0_12px] cursor-pointer appearance-none overflow-hidden border-0 bg-transparent py-0 pr-4 pl-17 text-left font-game-heading text-[10px] leading-[12px] font-bold text-ellipsis whitespace-nowrap text-game-fg-default outline-none select-none focus:bg-game-display-face-active',
   defaultVariants: { preset: 'classic', theme: 'original' },
   variants: baseVariants
 });

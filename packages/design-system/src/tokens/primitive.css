@@ -73,6 +73,7 @@
     --game-primitive-color-azure-21: #154571; /* top.png 153,24: display right edge, ring 1 */
     --game-primitive-color-azure-22: #0d2c48; /* top.png 125,35: display bottom edge, ring 1 */
     --game-primitive-color-azure-23: #0b2034; /* bottom.png 120,27: PowerBar tick dots */
+    --game-primitive-color-azure-24: #0079c8; /* lobby/tv01_n.png 80,10: team player card face */
 
     /* Control: the menus' check boxes and arrow buttons (customProfiles.cs:186-201 botzinCheck*.png, frame 0 at row 1;
        menu/options/dec_n.png and dec_h.png, which dec_d.png and inc_*.png repeat or mirror). */

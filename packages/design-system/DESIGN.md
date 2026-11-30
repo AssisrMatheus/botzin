@@ -28,6 +28,7 @@ colors:
   display-face-active: '#a1da2b'
   display-face-lobby: '#008feb'
   display-face-input: '#00bdff'
+  display-face-card: '#0079c8'
   frame-line: '#cccccc'
   slot: '#000000'
   button-face: '#dedae1'

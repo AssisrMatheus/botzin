@@ -45,6 +45,7 @@
     --game-color-display-face-meter-light: var(--game-primitive-color-azure-12);
     --game-color-display-face-lobby: var(--game-primitive-color-azure-5);
     --game-color-display-face-input: var(--game-primitive-color-azure-1);
+    --game-color-display-face-card: var(--game-primitive-color-azure-24);
     --game-color-display-face-active: var(--game-primitive-color-lime-face-1);
     --game-color-display-ring-top-1: var(--game-primitive-color-azure-2);
     --game-color-display-ring-top-2: var(--game-primitive-color-azure-8);

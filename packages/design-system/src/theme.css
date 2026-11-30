@@ -124,6 +124,7 @@
   );
   --color-game-display-face-lobby: var(--game-color-display-face-lobby);
   --color-game-display-face-input: var(--game-color-display-face-input);
+  --color-game-display-face-card: var(--game-color-display-face-card);
   --color-game-display-face-active: var(--game-color-display-face-active);
   --color-game-display-ring-top-1: var(--game-color-display-ring-top-1);
   --color-game-display-ring-top-2: var(--game-color-display-ring-top-2);

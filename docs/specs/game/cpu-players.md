@@ -272,7 +272,11 @@ JSON, one `{clientId, difficulty, botDef, items, attributes}` per CPU seat); it 
 ## Room screen
 
 Under each team's players, the host sees an **Add CPU** card while that team has a free slot, below its players and CPU rows; a team may hold several CPUs. Clicking it
-opens a menu: **Novice**, **Advanced**, **Pro**. A CPU appears as a roster row named after its difficulty and number, always
+turns the card itself into three rows, **Novice**, **Advanced** and **Pro**, inside the same rectangle: the card keeps its
+frame, colour and height, and its caption and the art's own captions and icons give way to the rows. The row under the
+pointer or the keyboard is lit with the original's lit list face (`lobby/inv01_h`); a click or Enter chooses, Escape
+or leaving the card puts the caption back. The caption sits where a player's name does, one size down and as dim as
+the empty slot. A CPU appears as a roster row named after its difficulty and number, always
 ready; the host removes it from the row. Other players see CPU rows, never the Add CPU card.
 
 ## Covers

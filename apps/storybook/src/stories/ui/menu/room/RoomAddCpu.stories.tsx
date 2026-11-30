@@ -35,5 +35,8 @@ const meta = preview.meta({
   title: 'Blocks/RoomAddCpu'
 });
 
-/** The empty-slot card the host sees under a team's players; a click opens the difficulty menu. */
+/** The empty-slot card the host sees under a team's players; a click turns it into the difficulty rows. */
 export const Default = meta.story({});
+
+/** The same card after the click: Novice, Advanced and Pro as three rows inside its rectangle. */
+export const Open = meta.story({ args: { defaultOpen: true } });
