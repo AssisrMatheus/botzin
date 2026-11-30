@@ -109,8 +109,8 @@ failure is retried. The same layout can be published under the game site's `/val
 3. Deploy `botzin-match-validator` (its migration `v1` creates the `MatchValidator` SQLite class), then
    `botzin-classic-directory` (its `VALIDATOR` service binding needs the validator worker to exist).
 
-Bundle sizes (`wrangler deploy --dry-run --outdir`, 2026-11-30): `botzin-match-validator` 2 570.61 KiB, 859.30 KiB
-gzip (the 2.4 MB validator module and the 27 KB award module); `botzin-classic-directory` 188.89 KiB, 47.12 KiB gzip.
+Bundle sizes (`wrangler deploy --dry-run --outdir`, 2026-11-30): `botzin-match-validator` 2 585.44 KiB, 864.52 KiB
+gzip (the 2.4 MB validator module and the 27 KB award module); `botzin-classic-directory` 189.14 KiB, 47.19 KiB gzip.
 Cloudflare removed the compressed size limit on 2026-09-04: only the uncompressed 64 MiB counts, on every plan (both are
 also under the former 3 MB free limit).
 

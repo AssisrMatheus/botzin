@@ -1,6 +1,6 @@
 # Match report (client half)
 
-> **Status:** Built (client, T-528a); the directory `finish` op and the `MatchValidator` are T-528b
+> **Status:** Built (client, T-528a); the directory `finish` op is [`classic-directory.md`](classic-directory.md#match-report-and-awards) and the `MatchValidator` [`match-validator.md`](match-validator.md) (T-528b)
 
 A networked match of people records a signed replay and, at its confirmed verdict, each human seat reports it to the
 classic room directory, which writes pending awards that a fresh validator re-simulates and commits or rolls back

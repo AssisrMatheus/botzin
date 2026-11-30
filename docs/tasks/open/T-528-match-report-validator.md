@@ -18,12 +18,12 @@ commits or rolls back the awards (INV-NET-006).
 ## Done when
 
 - [x] Client exports the signed replay at the confirmed verdict (sim C-ABI + TS) (T-528a, pending validation)
-- [ ] Directory `finish` op: eligibility from the room (no CPU, more than one client), pending awards from the
-      reported result, room deleted, players returned to the room list
-- [ ] `MatchValidator` DO per match id: stores the replay in its SQLite storage, re-simulates in alarm-driven chunks,
-      calls commit or rollback once, then deletes its storage
-- [ ] Validation documents (content pack, terrain, shapes) served to the DO from the worker's static assets by hash
-      (INV-NET-010; no original or converted file)
+- [x] Directory `finish` op: eligibility from the room (no CPU, more than one client), pending awards from the
+      reported result, room deleted, players returned to the room list (T-528b, pending validation)
+- [x] `MatchValidator` DO per match id: stores the replay in its SQLite storage, re-simulates in alarm-driven chunks,
+      calls commit or rollback once, then deletes its storage (T-528b, pending validation)
+- [x] Validation documents (content pack, terrain, shapes) served to the DO from the worker's static assets by hash
+      (INV-NET-010; no original or converted file) (T-528b, pending validation)
 
 ### Match report contract (orchestrator, 2026-11-30; both halves follow it)
 
@@ -99,3 +99,41 @@ human seat has an account for awards (guests get nothing but the match still cou
   shows no winner and `Running` because the verdict after the leave was followed, after `delaysMs.end`, by the next
   mission with the one remaining client (`turn.rs` resets `initial_num_clients` and the winner); the client closes its
   replay on the checkpoint right after the verdict, inside the `over` phase.
+
+### Attempt 2 (2026-11-30, re-analyst, Opus): T-528b, the server half
+
+- **Built (`bb902729` validator):** `Validation::begin` / `step` (the one-shot `validate_with_releases` and
+  `validate_ranked` are it stepped once, departures included after the rebase), `botzin_validator_begin` /
+  `botzin_validator_step` / `botzin_validator_outcome_ptr|len` (`Outcome::to_json`, with each seat's `team` and the
+  `cpuSeats` count). **(`e25b0865`)** `packages/progression-wasm`: the ADR 0062 table as a 27 KB C-ABI module and its
+  TS loader `award.ts`, so the TS workers never copy the table (progression stays `no_std`). **(`b69d68ba`)**
+  `sim-derive fixtures --signed <max>` (a ranked match between `.wasm` peers whose script equips and fires, cut at the
+  verdict, tick 3402 on the synthetic world, signed by `acc-red` L1 and `acc-white` L2) and `sim-derive stage` (the
+  content-addressed `<kind>/<sourceSha256>.json` + `blobs/<sha256>` layout). **(`c03c6093`)**
+  `packages/classic-directory/src/finish.ts` and the `finish` op (1 MiB frames for `finish` only), the worker's
+  `finished/` records and `services.ts` (ACCOUNTS JSON, VALIDATOR MessagePack, secret header); `apps/match-validator`
+  (worker + `MatchValidator` DO, own `ASSETS` over `work/cloudflare-site/validation`). Specs: `classic-directory.md`
+  "Match report and awards", new `match-validator.md`; ADR 0020 follow-up G amendment.
+- **Decisions:** a counted match (launched, no CPU seat, >1 player) deletes its room at the first report, awarded or
+  not; awards need a 1v1 (the validator is two-client), channel 1 to 3 (888 none), a signed replay of the `matchId`
+  whose header seats equal the verified seat tickets (else void, no awards). `rematch` after the deletion answers 400
+  `Room expired`. Order: decay-index → validator `/start` → `award-pending` (failure voids the validator). The
+  validator re-simulates back to back, `STEP_TICKS` 600 000 per request/alarm (about 20 s CPU at the measured 21 µs per
+  tick), re-arms at `Date.now()`, so every match finishes in one step; `TIMEOUT_MS` 10 min is only a safety net.
+- **Oracle:** `cargo test -p botzin-validator` 16 passed (new `stepped_validation_matches_one_shot_validation`: valid,
+  departure, forged input, forged hash, unsigned ranked/unranked, not a replay, at 1, 30, 97 and 2000 ticks per step);
+  validator `bun test` 8 passed (stepped exports equal one-shot on every fixture and tamper case at 30, 97, 10^6);
+  `cargo test -p botzin-progression-wasm` 3 and its `bun test` 3; `cargo test -p botzin-sim-derive stage` 1;
+  `packages/classic-directory` `bun test` 40 (finish: eligible → pending, room deleted, one validator; later seat →
+  `/report`; quit → no call; accounts down → room deleted, no awards; validator down; award-pending down → void;
+  unrankable counted matches (unsigned, other match, account/level not the ticket, 888, guest-only, not a replay, team
+  match) → room deleted, nothing; CPU room kept; rematch → `Room expired`; frame limits); `apps/classic-directory`
+  `bun test` 18 (the DO with fake bindings); `apps/match-validator` `bun test` 11 (real validator wasm: commit of
+  re-simulated values `acc-red` -8/20 and `acc-white` 14/30 in one alarm, 6804 ticks, clock frozen; 300-tick steps
+  re-armed at now commit the same; tampered → rollback; timeout → rollback; void; eviction restarts and commits the
+  same; accounts retry; seats ≠ tickets → rollback; the dropped-disagreement void rule; worker secret and routing).
+- **Bundles (`wrangler deploy --dry-run --outdir work/t-528/bundles/<app>`):** see `match-validator.md` "Deployment".
+- **Open:** Workers Free gives 10 ms CPU per invocation (Cloudflare limits page), not 30 s; one match does not fit,
+  and `begin` alone may exceed it (`HYPOTHESIS`: strictness on DO alarms unmeasured). The sim has no state export, so an
+  evicted isolate restarts from tick 0. One validator build is held (older builds → `UnknownSimBuild`, INV-NET-010).
+  Staging the documents into `work/cloudflare-site/validation` belongs in the release flow (not wired here).

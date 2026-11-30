@@ -84,8 +84,9 @@ never on a quit, and never waits for the answer:
     { op: 'finish', room, token, matchId, endedAtMs, claim: { botsPerClient, seats: [{ seat, kills, alive, dropped, won }] },
       replay: <bin> }
 
-The answer is `{ ok: true, pending: [{ seat, bonus, credits }] }` (empty when the match awards nothing) or an error
-string. Only a `finish` frame may exceed 48 KiB, up to the codec's 1 MiB frame, with a replay of at most 960 KiB.
+The client half and the exact body are [`match-report.md`](match-report.md#the-finish-request); the transport also adds
+`versions`, which `finish` does not read (the room is found by its id and the seat by its token). The answer is
+`{ ok: true, pending: [{ seat, bonus, credits }] }` (empty when the match awards nothing) or an error string (HTTP 400). Only a `finish` frame may exceed 48 KiB, up to the codec's 1 MiB frame, with a replay of at most 960 KiB.
 `matchId` is 1 to 64 characters of `A-Za-z0-9._-`: the lower-case hex of the replay's `signatures.matchId`. `endedAtMs`
 is advisory and never used; the match end time the awards carry is the directory's clock at the first report.
 
