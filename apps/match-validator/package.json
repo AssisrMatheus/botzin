@@ -1,0 +1,27 @@
+{
+  "dependencies": {
+    "@botzin/classic-directory": "workspace:*",
+    "@botzin/codec": "workspace:*",
+    "@botzin/progression-wasm": "workspace:*",
+    "@botzin/validator": "workspace:*"
+  },
+  "devDependencies": {
+    "@botzin/eslint-config": "workspace:*",
+    "@botzin/sim": "workspace:*",
+    "@botzin/sim-derive": "workspace:*",
+    "@types/bun": "^1.4.4",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "wrangler": "4.113.0"
+  },
+  "name": "@botzin/match-validator",
+  "private": true,
+  "scripts": {
+    "fixtures": "bun scripts/fixtures.ts",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "test": "pnpm fixtures && bun test src",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "2026.11.30-16.55.12"
+}

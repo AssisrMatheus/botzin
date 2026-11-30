@@ -6,13 +6,20 @@ import {
   type Room,
   roomExpiresAt
 } from '@botzin/classic-directory/directory';
+import {
+  FINISH_WINDOW_MS,
+  type FinishedMatch,
+  sweepFinished
+} from '@botzin/classic-directory/finish';
 import { createRelayHub } from '@botzin/classic-directory/relay';
 import {
   createSignalingHub,
   isSameOriginUpgrade
 } from '@botzin/classic-directory/signaling';
+import progressionWasm from '@botzin/progression-wasm/botzin_progression_wasm.wasm';
 
 import { gamePage } from './game-page.ts';
+import { type FinishEnv, finishServices } from './services.ts';
 
 /** Optional static assets fetcher attached by Wrangler when serving the client bundle. */
 type AssetsBinding = {
@@ -33,7 +40,7 @@ type Store = {
   list<T>(options: { limit?: number; prefix: string }): Promise<Map<string, T>>;
   put(
     key: string,
-    value: Channels[number] | Guest | Room | string
+    value: Channels[number] | FinishedMatch | Guest | Room | string
   ): Promise<void>;
   setAlarm(time: number): Promise<void>;
 };
@@ -91,16 +98,31 @@ const upgradeWebSocket = (
 const departureKey = (room: Room, slot: number) =>
   'departure/' + room.id + '/' + String(slot);
 
-/** Schedules the first room deadline. An earlier wakeup will recheck refreshed heartbeats. */
-const scheduleExpiry = async (tx: Store, rooms: Room[]) => {
-  if (!rooms.length) return;
-  const next = Math.min(...rooms.map(roomExpiresAt));
+/** Schedules the first room or finished-match deadline. An earlier wakeup will recheck refreshed heartbeats. */
+const scheduleExpiry = async (
+  tx: Store,
+  rooms: Room[],
+  finished: FinishedMatch[] = []
+) => {
+  if (!rooms.length && !finished.length) return;
+  const next = Math.min(
+    ...rooms.map(roomExpiresAt),
+    ...finished.map(({ at }) => at + FINISH_WINDOW_MS)
+  );
   const scheduled = await tx.getAlarm();
   if (scheduled === null || scheduled > next) await tx.setAlarm(next);
 };
 
-/** Removes expired rooms and their separately stored departure records. */
-const sweepRooms = async (tx: Store, rooms: Map<string, Room>) => {
+/** Removes expired rooms, their separately stored departure records and finished matches past their window. */
+const sweepRooms = async (
+  tx: Store,
+  rooms: Map<string, Room>,
+  finished: Map<string, FinishedMatch> = new Map()
+) => {
+  const kept = [...finished.values()];
+  sweepFinished(kept, Date.now());
+  for (const [key, match] of finished)
+    if (!kept.includes(match)) await tx.delete(key);
   const live: Room[] = [];
   const now = Date.now();
   for (const [key, room] of rooms) {
@@ -112,7 +134,7 @@ const sweepRooms = async (tx: Store, rooms: Map<string, Room>) => {
           await tx.delete(departureKey(room, slot));
     }
   }
-  await scheduleExpiry(tx, live);
+  await scheduleExpiry(tx, live, kept);
 };
 
 /** One bounded directory shared by all independent browsers on this origin. */
@@ -123,8 +145,13 @@ export class ClassicDirectory {
       blockConcurrencyWhile<T>(work: () => Promise<T>): Promise<T>;
       storage: { transaction<T>(work: (tx: Store) => Promise<T>): Promise<T> };
     },
-    /** `ACCOUNTS_SERVICE_SECRET` verifies seat tickets (`wrangler secret put`); unset makes every player a guest. */
-    private readonly env: { ACCOUNTS_SERVICE_SECRET?: string } = {}
+    /**
+     * `ACCOUNTS_SERVICE_SECRET` verifies seat tickets (`wrangler secret put`); unset makes every player a guest. With
+     * the `ACCOUNTS` and `VALIDATOR` bindings it also authorises the match report's awards (T-528).
+     */
+    private readonly env: FinishEnv = {},
+    /** The compiled award table (`botzin_progression_wasm.wasm`). */
+    private readonly progression: WebAssembly.Module = progressionWasm
   ) {
     void state.blockConcurrencyWhile(async () => {
       // Previous releases kept dormant rooms and a per-profile seat index indefinitely.
@@ -146,10 +173,14 @@ export class ClassicDirectory {
     });
   }
 
-  /** Expires rooms even when every browser has closed. */
+  /** Expires rooms and finished matches even when every browser has closed. */
   alarm() {
     return this.state.storage.transaction(async (tx) =>
-      sweepRooms(tx, await tx.list<Room>({ prefix: 'room/' }))
+      sweepRooms(
+        tx,
+        await tx.list<Room>({ prefix: 'room/' }),
+        await tx.list<FinishedMatch>({ prefix: 'finished/' })
+      )
     );
   }
 
@@ -172,7 +203,9 @@ export class ClassicDirectory {
           const stored = await tx.list<Room>({ prefix: 'room/' });
           const chats = await tx.list<Channels[number]>({ prefix: 'chat/' });
           const mail = await tx.list<Guest>({ prefix: 'guest/' });
+          const ended = await tx.list<FinishedMatch>({ prefix: 'finished/' });
           const guests = [...mail.values()];
+          const finished = [...ended.values()];
           const rooms = [...stored.values()];
           const channels = Array.from(
             { length: 5 },
@@ -180,7 +213,7 @@ export class ClassicDirectory {
           );
           // Bounded keys fit individually within Durable Object storage's per-value limit.
           const previous = new Map(
-            [...stored, ...chats, ...mail].map(([key, value]) => [
+            [...stored, ...chats, ...mail, ...ended].map(([key, value]) => [
               key,
               JSON.stringify(value)
             ])
@@ -202,12 +235,12 @@ export class ClassicDirectory {
               }
             }
           }
-          const result = change(rooms, channels, guests);
+          const result = change(rooms, channels, guests, finished);
           const current = new Map<
             string,
-            Channels[number] | Guest | Room | string
+            Channels[number] | FinishedMatch | Guest | Room | string
           >();
-          await scheduleExpiry(tx, rooms);
+          await scheduleExpiry(tx, rooms, finished);
           const retainedDepartures = new Set<string>();
           for (const room of rooms) {
             const players = [];
@@ -228,6 +261,8 @@ export class ClassicDirectory {
             });
           }
           for (const guest of guests) current.set('guest/' + guest.id, guest);
+          for (const match of finished)
+            current.set('finished/' + match.matchId, match);
           for (const [index, lines] of channels.entries())
             if (lines.length) current.set('chat/' + String(index), lines);
           for (const [key, value] of current)
@@ -239,7 +274,8 @@ export class ClassicDirectory {
             if (!retainedDepartures.has(key)) await tx.delete(key);
           return result;
         }),
-      this.env.ACCOUNTS_SERVICE_SECRET
+      this.env.ACCOUNTS_SERVICE_SECRET,
+      finishServices(this.env, this.progression)
     );
   }
 }

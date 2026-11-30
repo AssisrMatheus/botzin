@@ -1,0 +1,3 @@
+[test]
+# Compile `.wasm` imports into modules, as Wrangler does (T-528).
+preload = ["./src/wasm-module-preload.ts"]

@@ -21,6 +21,13 @@ import {
 } from '@botzin/transport/classic-room';
 
 import { type Guest, guestRequest } from './contacts.ts';
+import {
+  claimFinish,
+  type FinishedMatch,
+  finishReport,
+  type FinishServices,
+  settleFinish
+} from './finish.ts';
 import { guestId } from './guest-id.ts';
 import { guestName } from './nickname.ts';
 import {
@@ -713,16 +720,28 @@ const dispatch = (
 };
 /** A transactional persistence adapter, or the in-memory development shard. */
 export type Transaction = (
-  change: (rooms: Rooms, channels: ChatLine[][], guests?: Guest[]) => unknown,
+  change: (
+    rooms: Rooms,
+    channels: ChatLine[][],
+    guests?: Guest[],
+    /** Matches whose rooms a report deleted, kept for the other seats' reports (T-528). */
+    finished?: FinishedMatch[]
+  ) => unknown,
   scope: { id?: string; session?: string }
 ) => Promise<unknown>;
+/** Largest frame of any operation but `finish`. */
+const FRAME_BYTES = 48 * 1024;
+/** Largest `finish` frame: it carries the match replay (T-528), within the codec's 1 MiB frame. */
+const FINISH_FRAME_BYTES = 1024 * 1024;
 /** Serves bounded MessagePack POSTs in both Vite and the serverless worker. */
 // INV-NET-004
 export const directoryRequest = async (
   request: Request,
   transaction: Transaction,
   /** Seat-ticket secret (`ACCOUNTS_SERVICE_SECRET`); without it every client is a guest. */
-  ticketSecret?: string
+  ticketSecret?: string,
+  /** The accounts worker, the validator and the award table for `finish` (T-528); without them a report awards nothing. */
+  services?: FinishServices
 ) => {
   /** Encodes a directory result and prevents intermediary caching. */
   const reply = (value: unknown, status: number) =>
@@ -743,23 +762,51 @@ export const directoryRequest = async (
     return reply('Origin refused', 403);
   const reader = request.body?.getReader();
   if (!reader) return reply('Empty request', 400);
-  const frame = new Uint8Array(48 * 1024);
+  const chunks: Uint8Array[] = [];
   let size = 0;
   try {
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) break;
-      if (chunk.value.length > frame.length - size) {
+      if (chunk.value.length > FINISH_FRAME_BYTES - size) {
         await reader.cancel();
         return reply('Request too large', 413);
       }
-      frame.set(chunk.value, size);
+      chunks.push(chunk.value);
       size += chunk.value.length;
     }
-    const data = decode(frame.subarray(0, size));
+    const frame = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      frame.set(chunk, at);
+      at += chunk.length;
+    }
+    const data = decode(frame);
     if (data instanceof Error || !data.value || typeof data.value !== 'object')
       return reply('Invalid request', 400);
     const fields = data.value as Fields;
+    // Only a match report carries a replay; every other operation keeps the small frame.
+    if (fields.op !== 'finish' && size > FRAME_BYTES)
+      return reply('Request too large', 413);
+    // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
+    if (fields.op === 'finish') {
+      const report = finishReport(fields);
+      const plan = (await transaction(
+        (rooms, _channels, _guests, finished = []) =>
+          claimFinish(rooms, finished, report, Date.now()),
+        {}
+      )) as Parameters<typeof settleFinish>[0];
+      const pending = await settleFinish(plan, services);
+      if (plan.kind === 'first' && pending.length > 0)
+        await transaction((_rooms, _channels, _guests, finished = []) => {
+          const match = finished.find(
+            (entry) => entry.matchId === plan.matchId
+          );
+          if (match) match.pending = pending;
+          return null;
+        }, {});
+      return reply({ ok: true, pending }, 200);
+    }
     if (typeof fields.op === 'string' && fields.op.startsWith('buddy'))
       fields.guest = await guestId(hex(fields.token, 64));
     const scope = {

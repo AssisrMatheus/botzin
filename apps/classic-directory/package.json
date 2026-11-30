@@ -1,6 +1,7 @@
 {
   "dependencies": {
-    "@botzin/classic-directory": "workspace:*"
+    "@botzin/classic-directory": "workspace:*",
+    "@botzin/progression-wasm": "workspace:*"
   },
   "devDependencies": {
     "@botzin/codec": "workspace:*",

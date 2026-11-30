@@ -2,6 +2,7 @@ import type { ChatLine } from '@botzin/transport/classic-room';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { Guest } from './contacts.ts';
+import type { FinishedMatch } from './finish.ts';
 
 import { directoryRequest, type Rooms } from './directory.ts';
 
@@ -10,6 +11,7 @@ export const classicDirectoryDev = () => {
   const guests: Guest[] = [];
   const rooms: Rooms = [];
   const channels: ChatLine[][] = [];
+  const finished: FinishedMatch[] = [];
   return {
     /** Registers the directory alongside the dev asset routes. */
     configureServer(server: {
@@ -31,7 +33,8 @@ export const classicDirectoryDev = () => {
           for await (const part of incoming as AsyncIterable<Uint8Array>) {
             const chunk = Buffer.from(part);
             size += chunk.length;
-            if (size > 4096) {
+            // A match report carries its replay (T-528); every other frame is small.
+            if (size > 1024 * 1024) {
               outgoing.writeHead(413).end();
               return;
             }
@@ -56,7 +59,7 @@ export const classicDirectoryDev = () => {
             method: 'POST'
           });
           const result = await directoryRequest(request, (change) =>
-            Promise.resolve(change(rooms, channels, guests))
+            Promise.resolve(change(rooms, channels, guests, finished))
           );
           outgoing
             .writeHead(result.status, Object.fromEntries(result.headers))

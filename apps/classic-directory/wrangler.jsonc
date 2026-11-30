@@ -37,5 +37,11 @@
   "name": "botzin-classic-directory",
   // spec: docs/specs/networking/accounts.md#routes
   // /api/account/* goes to the account worker (apps/accounts); without this binding it answers 404.
-  "services": [{ "binding": "ACCOUNTS", "service": "botzin-accounts" }]
+  // spec: docs/specs/networking/classic-directory.md#match-report-and-awards
+  // The match report reaches the account worker's internal routes and the match validator (apps/match-validator);
+  // both need `wrangler secret put ACCOUNTS_SERVICE_SECRET` here too. Without them a report awards nothing.
+  "services": [
+    { "binding": "ACCOUNTS", "service": "botzin-accounts" },
+    { "binding": "VALIDATOR", "service": "botzin-match-validator" }
+  ]
 }

@@ -241,6 +241,9 @@ importers:
       '@botzin/classic-directory':
         specifier: workspace:*
         version: link:../../packages/classic-directory
+      '@botzin/progression-wasm':
+        specifier: workspace:*
+        version: link:../../packages/progression-wasm
     devDependencies:
       '@botzin/codec':
         specifier: workspace:*
@@ -425,6 +428,43 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  apps/match-validator:
+    dependencies:
+      '@botzin/classic-directory':
+        specifier: workspace:*
+        version: link:../../packages/classic-directory
+      '@botzin/codec':
+        specifier: workspace:*
+        version: link:../../packages/codec
+      '@botzin/progression-wasm':
+        specifier: workspace:*
+        version: link:../../packages/progression-wasm
+      '@botzin/validator':
+        specifier: workspace:*
+        version: link:../../packages/validator
+    devDependencies:
+      '@botzin/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
+      '@botzin/sim':
+        specifier: workspace:*
+        version: link:../../packages/sim
+      '@botzin/sim-derive':
+        specifier: workspace:*
+        version: link:../../tooling/sim-derive
+      '@types/bun':
+        specifier: ^1.4.4
+        version: 1.4.4
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      wrangler:
+        specifier: 4.113.0
+        version: 4.113.0
+
   apps/relay:
     devDependencies:
       '@botzin/rust-gate':
@@ -546,6 +586,9 @@ importers:
       '@botzin/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
+      '@botzin/progression-wasm':
+        specifier: workspace:*
+        version: link:../progression-wasm
       '@types/bun':
         specifier: ^1.3.14
         version: 1.4.4

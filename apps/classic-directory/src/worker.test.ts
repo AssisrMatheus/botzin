@@ -1,3 +1,4 @@
+import { signSeatTicket } from '@botzin/classic-directory/test-tickets';
 // spec: docs/specs/networking/classic-directory.md
 import { decode, encode } from '@botzin/codec/msgpack';
 import {
@@ -8,6 +9,8 @@ import {
   setSystemTime,
   test
 } from 'bun:test';
+
+import type { FinishEnv } from './services.ts';
 
 import worker, { ClassicDirectory } from './worker.ts';
 
@@ -104,10 +107,7 @@ const createStore = () => {
 };
 
 /** A fresh shard with a typed call helper. */
-const createShard = (
-  store = createStore(),
-  env: { ACCOUNTS_SERVICE_SECRET?: string } = {}
-) => {
+const createShard = (store = createStore(), env: FinishEnv = {}) => {
   let initialized: Promise<unknown>;
   const directory = new ClassicDirectory(
     {
@@ -637,5 +637,199 @@ describe('account identity from a seat ticket', () => {
       players: object[];
     };
     expect(stored.players[0]).not.toHaveProperty('account');
+  });
+});
+
+// spec: docs/specs/networking/classic-directory.md#match-report-and-awards
+describe('match report (T-528)', () => {
+  const SECRET = 'worker-test-secret';
+  const MATCH = '5a'.repeat(32);
+  const RANKED = { ...SETTINGS, channel: 2 };
+
+  /** Fake account and validator workers that record what reaches them. */
+  const bindings = (accountsUp = true) => {
+    const accounts: { body: unknown; route: string; secret: null | string }[] =
+      [];
+    const validator: { body: unknown; route: string; secret: null | string }[] =
+      [];
+    const env: FinishEnv = {
+      ACCOUNTS: {
+        /** Answers decay-index and award-pending, or 503 when down. */
+        async fetch(request) {
+          const route = new URL(request.url).pathname;
+          const body = (await request.json()) as { accountIds?: string[] };
+          accounts.push({
+            body,
+            route,
+            secret: request.headers.get('X-Botzin-Service-Secret')
+          });
+          if (!accountsUp) return new Response(null, { status: 503 });
+          return Response.json(
+            route.endsWith('decay-index')
+              ? {
+                  decayIndex: Object.fromEntries(
+                    (body.accountIds ?? []).map((id) => [id, 0])
+                  )
+                }
+              : { awards: [] }
+          );
+        }
+      },
+      ACCOUNTS_SERVICE_SECRET: SECRET,
+      VALIDATOR: {
+        /** Records each validator route. */
+        async fetch(request) {
+          const body = decode(new Uint8Array(await request.arrayBuffer()));
+          validator.push({
+            body: body instanceof Error ? body : body.value,
+            route: new URL(request.url).pathname,
+            secret: request.headers.get('X-Botzin-Service-Secret')
+          });
+          return new Response(null, { status: 204 });
+        }
+      }
+    };
+    return { accounts, env, validator };
+  };
+
+  /** A replay carrying the header fields the directory checks. */
+  const replay = () =>
+    encode({
+      header: {
+        start: {
+          clients: [0, 1],
+          seats: [
+            { account: 'acc-red', level: 1 },
+            { account: 'acc-white', level: 2 }
+          ]
+        }
+      },
+      signatures: {
+        matchId: Uint8Array.from({ length: 32 }, () => 0x5a).buffer,
+        scheme: 'ed25519'
+      }
+    });
+
+  /** Seats red and white with their tickets and launches the round. */
+  const launched = async (shard: ReturnType<typeof createShard>) => {
+    const red = player('1', 'Red');
+    const white = player('2', 'White');
+    const id = roomId('7');
+    await shard.call({
+      ...red,
+      id,
+      name: 'Ranked',
+      op: 'create',
+      settings: RANKED,
+      ticket: await signSeatTicket(SECRET, 'acc-red', 1),
+      verifier: ''
+    });
+    await shard.call({
+      ...white,
+      id,
+      op: 'join',
+      ticket: await signSeatTicket(SECRET, 'acc-white', 2),
+      verifier: ''
+    });
+    for (const who of [red, white])
+      await shard.call({
+        id,
+        op: 'ready',
+        ready: true,
+        settings: RANKED,
+        token: who.token
+      });
+    await shard.call({ id, op: 'start', token: red.token });
+    return { id, red, white };
+  };
+
+  /** The report of `token`'s seat: white won. */
+  const finish = (id: string, token: string) => ({
+    claim: {
+      botsPerClient: 1,
+      seats: [
+        { alive: 0, dropped: false, kills: 0, seat: 0, won: false },
+        { alive: 1, dropped: false, kills: 1, seat: 1, won: true }
+      ]
+    },
+    endedAtMs: 0,
+    matchId: MATCH,
+    op: 'finish',
+    replay: replay(),
+    room: id,
+    token
+  });
+
+  test('an eligible report deletes the stored room, writes pending awards and starts the validator', async () => {
+    const services = bindings();
+    const shard = createShard(createStore(), services.env);
+    const { id, red, white } = await launched(shard);
+    expect(shard.keys('room/')).toEqual(['room/' + id]);
+
+    const answer = await shard.call(finish(id, white.token));
+    expect(answer.value).toEqual({
+      ok: true,
+      pending: [
+        { bonus: -8, credits: 20, seat: 0 },
+        { bonus: 22, credits: 46, seat: 1 }
+      ]
+    });
+    expect(shard.keys('room/')).toEqual([]);
+    expect(shard.keys('finished/')).toEqual(['finished/' + MATCH]);
+    expect(
+      services.accounts.map(({ route, secret }) => [route, secret])
+    ).toEqual([
+      ['/internal/progression/decay-index', SECRET],
+      ['/internal/progression/award-pending', SECRET]
+    ]);
+    expect(
+      services.validator.map(({ route, secret }) => [route, secret])
+    ).toEqual([['/start', SECRET]]);
+    expect(services.validator[0]?.body).toMatchObject({
+      channel: 2,
+      expectedReports: 2,
+      matchId: MATCH,
+      seat: 1
+    });
+
+    // The other seat's report goes to the same validator; the answer repeats the pending awards.
+    expect((await shard.call(finish(id, red.token))).value).toMatchObject({
+      ok: true,
+      pending: [{ seat: 0 }, { seat: 1 }]
+    });
+    expect(services.validator.map(({ route }) => route)).toEqual([
+      '/start',
+      '/report'
+    ]);
+
+    // The finished match is forgotten after its window.
+    setSystemTime(new Date(Date.now() + 121_000));
+    await shard.alarm();
+    expect(shard.keys('finished/')).toEqual([]);
+    setSystemTime();
+  });
+
+  test('accounts down: the room is still deleted and nothing is awarded', async () => {
+    const services = bindings(false);
+    const shard = createShard(createStore(), services.env);
+    const { id, white } = await launched(shard);
+    expect((await shard.call(finish(id, white.token))).value).toEqual({
+      ok: true,
+      pending: []
+    });
+    expect(shard.keys('room/')).toEqual([]);
+    expect(services.validator).toEqual([]);
+  });
+
+  test('without the bindings a report awards nothing but still deletes the room', async () => {
+    const shard = createShard(createStore(), {
+      ACCOUNTS_SERVICE_SECRET: SECRET
+    });
+    const { id, white } = await launched(shard);
+    expect((await shard.call(finish(id, white.token))).value).toEqual({
+      ok: true,
+      pending: []
+    });
+    expect(shard.keys('room/')).toEqual([]);
   });
 });

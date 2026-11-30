@@ -5,6 +5,7 @@
   },
   "devDependencies": {
     "@botzin/eslint-config": "workspace:*",
+    "@botzin/progression-wasm": "workspace:*",
     "@types/bun": "^1.3.14",
     "eslint": "^9.39.5",
     "typescript": "^5.9.3"

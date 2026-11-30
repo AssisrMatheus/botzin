@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // spec: docs/specs/networking/match-validator.md#deployment
+  // The staged derived documents (`sim-derive stage --out work/cloudflare-site/validation`); never an original or
+  // converted file (INV-NET-010). Not served publicly: the worker has no route and workers_dev is off.
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "../../work/cloudflare-site/validation"
+  },
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "class_name": "MatchValidator", "name": "MATCH_VALIDATOR" }]
+  },
+  "main": "src/worker.ts",
+  "migrations": [{ "new_sqlite_classes": ["MatchValidator"], "tag": "v1" }],
+  "name": "botzin-match-validator",
+  "observability": { "enabled": true },
+  // `wrangler secret put ACCOUNTS_SERVICE_SECRET` (the same value as on botzin-accounts and botzin-classic-directory).
+  "services": [{ "binding": "ACCOUNTS", "service": "botzin-accounts" }],
+  // Tunables (milliseconds, ticks); see docs/specs/networking/match-validator.md#tunables.
+  "vars": {
+    "COLLECT_MS": "15000",
+    "GIVE_UP_MS": "3600000",
+    "RETRY_MS": "30000",
+    "STEP_TICKS": "600000",
+    "TIMEOUT_MS": "600000"
+  },
+  // Reached only through the directory worker's VALIDATOR service binding.
+  "workers_dev": false
+}

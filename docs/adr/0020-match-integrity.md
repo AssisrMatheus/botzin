@@ -458,3 +458,23 @@ the original allows (INV-NET-008), never a behaviour the original does not have.
   its own reason (`CommitmentMismatch`, `SeedMismatch`, `MissingSignature`, `BadSignature`, `WrongSigner`, and
   `Unsigned` for a ranked validation of an unsigned replay). Format and flow: `research/replay-format.md`, "Signatures
   and seed (T-526)".
+
+## Amendment (2026-11-30, T-528): follow-up G, the validation service
+
+- **Status of G:** built as a Cloudflare Worker with one `MatchValidator` Durable Object per ranked match
+  (`apps/match-validator`; spec `docs/specs/networking/match-validator.md`), started by the classic directory's match
+  report (`docs/specs/networking/classic-directory.md`, "Match report and awards"). It runs the released
+  `botzin_validator.wasm` with the ranked rules over documents fetched by hash from its static assets (derived data
+  only, INV-NET-010), awards from its own final state (INV-NET-006) and commits or rolls back through the account
+  worker. Measured under Bun: about 21 µs per tick with documents, checks and signatures (the 3402-tick signed fixture,
+  two replays, 142 ms).
+- **Upload cap:** a report frame is at most 1 MiB (the codec's frame), its replay at most 960 KiB; the recorder's
+  65 536-tick cap keeps a signed replay under about 470 KB (`research/replay-format.md`). An over-cap upload is refused
+  by the directory before anything is simulated.
+- **Chunked re-simulation (Decision 4, "Limits"):** the validator steps the match (`Validation::begin` and `step`),
+  back to back with no pacing, at most `STEP_TICKS` ticks per request or alarm, and re-arms the alarm at once while ticks
+  remain. The sim exports no state, so an evicted isolate restarts the replay from tick 0.
+- **Open:** INV-NET-010 asks the validator to keep every released sim build; this worker holds one
+  `botzin_validator.wasm`, so a replay of an older build is invalid (`UnknownSimBuild`) until older validator modules are
+  held beside it. Workers Free gives 10 ms of CPU per invocation (Cloudflare limits page), less than one match needs;
+  see the spec's "Re-simulation".
