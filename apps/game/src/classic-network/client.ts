@@ -193,6 +193,32 @@ const sessionDigest = async (value: string) =>
       new TextEncoder().encode('botzin-classic-session-v1|' + value)
     )
   );
+/**
+ * Fetches the signed-in player's seat ticket from the accounts worker. The session cookie is scoped to
+ * `/api/account`, so the directory never sees it; the ticket is the proof the directory verifies (ADR 0062, T-527).
+ * @returns the ticket, or `undefined` for a guest or when accounts are unreachable (the player then joins as a guest)
+ */
+// spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate
+const fetchSeatTicket = async (href: string): Promise<string | undefined> => {
+  try {
+    const res = await fetch(new URL('/api/account/seat-ticket', href), {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal: AbortSignal.timeout(2500)
+    });
+    if (!res.ok) return undefined;
+    const body: unknown = await res.json();
+    return typeof body === 'object' &&
+      body !== null &&
+      'ticket' in body &&
+      typeof body.ticket === 'string'
+      ? body.ticket
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
 /** Builds the same-origin MessagePack directory request used by the lobby and seat recovery. */
 const directoryRequest = (
   href: string,
@@ -382,6 +408,7 @@ export const createClassicNetwork = ({
       token: randomHex(32)
     };
     const resolvedSession = session ?? activePlayerProfileId();
+    const ticket = await fetchSeatTicket(href);
     const state = await request(op, {
       id,
       nickname,
@@ -389,6 +416,7 @@ export const createClassicNetwork = ({
       ...(resolvedSession
         ? { session: await sessionDigest(resolvedSession) }
         : {}),
+      ...(ticket ? { ticket } : {}),
       token: own.token,
       verifier: await passwordProof(id, password),
       ...fields

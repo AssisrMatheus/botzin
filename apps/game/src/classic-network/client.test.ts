@@ -3,6 +3,7 @@ import {
   directoryRequest,
   type Rooms
 } from '@botzin/classic-directory/directory';
+import { decode } from '@botzin/codec/msgpack';
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import content from '../../../../packages/game-schema/fixtures/content.mvp.json';
@@ -585,4 +586,65 @@ test('a lone host with a CPU launches a local match: no slot, no room fragment, 
     { cpu: undefined, team: 1 },
     { cpu: 'novice', team: 2 }
   ]);
+});
+
+// spec: docs/specs/networking/classic-directory.md#account-identity-and-the-level-gate
+describe('seat ticket for a signed-in player', () => {
+  /** Answers the accounts ticket route with `ticketAnswer`; the rest goes to the in-memory directory. */
+  const stubWithTicket = (rooms: Rooms, ticketAnswer: () => Response) => {
+    stubDirectoryFetch(rooms);
+    const directory = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+      (input instanceof Request ? input.url : input.toString()).endsWith(
+        '/api/account/seat-ticket'
+      )
+        ? Promise.resolve(ticketAnswer())
+        : directory(input, init)) as typeof fetch;
+  };
+
+  test('the create request carries the ticket the accounts worker issued', async () => {
+    const rooms: Rooms = [];
+    stubWithTicket(rooms, () =>
+      Response.json({ ticket: 'payload.mac' }, { status: 200 })
+    );
+    const sent: { ticket?: unknown } = {};
+    const forward = globalThis.fetch;
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
+      if (init?.body instanceof Uint8Array) {
+        const frame = decode(init.body);
+        if (!(frame instanceof Error)) Object.assign(sent, frame.value);
+      }
+      return forward(input, init);
+    }) as typeof fetch;
+    const host = createClassicNetwork({
+      href: 'https://botzin.test/en/',
+      storage: memoryStorage(),
+      versions: VERSIONS
+    });
+    await host.create('Ranked', '', 'Host', SETTINGS, HOST_KIT);
+    expect(rooms).toHaveLength(1);
+    expect(sent.ticket).toBe('payload.mac');
+  });
+
+  test('accounts unreachable or signed out: the player is seated as a guest', async () => {
+    for (const answer of [
+      () => new Response('{}', { status: 401 }),
+      () => {
+        throw new TypeError('offline');
+      }
+    ]) {
+      const rooms: Rooms = [];
+      stubWithTicket(rooms, answer);
+      const host = createClassicNetwork({
+        href: 'https://botzin.test/en/',
+        storage: memoryStorage(),
+        versions: VERSIONS
+      });
+      await host.create('Guest', '', 'Host', SETTINGS, HOST_KIT);
+      expect(rooms[0]?.players[0]).not.toHaveProperty('account');
+    }
+  });
 });
