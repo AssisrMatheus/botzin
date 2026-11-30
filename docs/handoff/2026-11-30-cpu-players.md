@@ -17,13 +17,13 @@ Rooms can hold CPU players: seats the simulation plays by itself through a deter
 
 ## Not done, not checked
 
-- The deployed room directory worker still runs the old protocol: it must be deployed with this client, or the `cpu` operation is refused.
+- The room directory worker deploys with the client in the same workflow on a push to `main`; the deployed worker was not checked after the push.
 - No networked match with several people and CPUs was played in browsers; the two-peer agreement is a simulation test and the link-seat rule has unit tests.
 - No owner playtest of how human the three difficulties feel; the tuning tables are the place to adjust (`packages/sim/src/cpu/tuning.rs`, the `cpu` levers).
 - The `dev:cpu-match` e2e filters the `[ui-sdk] Meter has no accessible name` console warning, which other e2e cases have failed on since 2026-11-28; the warning itself is not fixed.
 
 ## Next
 
-1. Deploy the directory worker with the client.
+1. Check the deployed room accepts the `cpu` operation after the release.
 2. Play a room of two people and two CPUs over the relay and over P2P.
 3. Owner review of the three difficulties, then tune.
