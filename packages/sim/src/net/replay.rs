@@ -179,16 +179,17 @@ const fn plain(number: f32) -> f32 {
 }
 
 /// Feeds one confirmed input into a running digest: tick, client, axes, yaw, pitch, flags and equip slot, as
-/// fixed-size little-endian fields (27 bytes), so a validator can recompute it from a replay's runs.
-pub fn digest_input(digest: &mut Sha256, tick: u32, input: &ClientInput) {
-    digest.update(tick.to_le_bytes());
-    digest.update([input.client_id]);
+/// fixed-size little-endian fields (27 bytes), so a validator can recompute it from a replay's runs. Any SHA-256
+/// context takes it: the validator's resumable one exports its state between steps (T-530).
+pub fn digest_input<D: sha2::digest::Update>(digest: &mut D, tick: u32, input: &ClientInput) {
+    digest.update(&tick.to_le_bytes());
+    digest.update(&[input.client_id]);
     for axis in input.axes {
-        digest.update(plain(axis).to_le_bytes());
+        digest.update(&plain(axis).to_le_bytes());
     }
-    digest.update(plain(input.yaw).to_le_bytes());
-    digest.update(plain(input.pitch).to_le_bytes());
-    digest.update([
+    digest.update(&plain(input.yaw).to_le_bytes());
+    digest.update(&plain(input.pitch).to_le_bytes());
+    digest.update(&[
         u8::from(input.fire)
             | u8::from(input.jump) << 1
             | u8::from(input.equip_slot.is_some()) << 2

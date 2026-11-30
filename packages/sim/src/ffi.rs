@@ -876,6 +876,19 @@ impl Run {
         }
     }
 
+    /// Replaces the latest state of a re-simulation with `state` (T-530): a validator that persisted the state between
+    /// steps resumes from it on a session created from the same documents and setup. The rollback state is
+    /// [`MatchState`] and nothing else (ADR 0006), so stepping on from it gives what stepping on from the saved state
+    /// gives. Same contract as [`Self::replay_step`].
+    // ADR 0062
+    fn replay_restore(&mut self, state: MatchState) -> u32 {
+        if self.net.is_some() {
+            return WRONG_KIND;
+        }
+        self.state = state;
+        0
+    }
+
     /// Whether the next snapshot or frame carries the tail (HUD and events), and the events it carries: once per tick,
     /// and again after a rollback changed the latest state or when events wait.
     fn take_tail(&mut self) -> (bool, Vec<botzin_game_schema::snapshot::EventView>) {
@@ -1642,6 +1655,13 @@ impl Session {
         self.run
             .as_mut()
             .map_or(NO_SESSION, |run| run.replay_leave(client_id))
+    }
+
+    /// Replaces the latest state of a re-simulation (see `Run::replay_restore`); 0 or an error code.
+    pub fn replay_restore(&mut self, state: MatchState) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.replay_restore(state))
     }
 
     /// The desync hash of the latest state ([`state_hash`]); 0 for a failed session.
