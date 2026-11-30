@@ -21,8 +21,9 @@ Object, delete the room, then commit or roll back the points; ranking, badges an
 - [x] T-525: points ledger, ranking and progression routes in the accounts worker (D1)
 - [x] T-526: signed inputs and commit-reveal seed for ranked matches (INV-NET-007, INV-NET-009; ADR 0020 E, F)
 - [x] T-527: account identity in rooms (seat tickets from the accounts worker)
-- [ ] T-528: match report, room deletion and the fresh validator Durable Object (ADR 0020 G)
-- [ ] T-529: UI: end-game Bonus and Créditos, room-card badges and ranking, the room gate dialog, the ranking view
+- [x] T-528: match report, room deletion and the fresh validator Durable Object (ADR 0020 G)
+- [x] T-529: UI: end-game Bonus and Créditos, room-card badges and ranking, the room gate dialog, the ranking view
+- [ ] T-530: validation inside the Workers Free 10 ms CPU limit (found during T-528)
 - [ ] Independent validator PASS on the batch
 
 ## Notes / evidence
