@@ -8,7 +8,8 @@
 //!
 //! The engine drives only the exports the shell uses (`botzin_sim_alloc`, `botzin_sim_create_with_shapes`,
 //! `botzin_sim_error`, `botzin_sim_tick_ms`, `botzin_sim_step`, `botzin_sim_state_hash`, `botzin_sim_dealloc`,
-//! `botzin_sim_free`). Its id is the `SHA-256` of the module bytes.
+//! `botzin_sim_free`), and `botzin_sim_replay_leave` for a replay with departures (T-528; a module without it
+//! re-simulates only replays nobody left). Its id is the `SHA-256` of the module bytes.
 
 use botzin_game_schema::input::ClientInput;
 use wasmtime::{Engine as Runtime, Instance, Memory, Module, Store, TypedFunc};
@@ -81,6 +82,8 @@ pub struct WasmEngine {
     hash: TypedFunc<u32, u64>,
     /// `botzin_sim_free`.
     free: TypedFunc<u32, ()>,
+    /// `botzin_sim_replay_leave`, when the module exports it (T-528).
+    leave: Option<TypedFunc<(u32, u32), u32>>,
     /// The session handle, once created.
     handle: Option<u32>,
     /// The input buffer inside the module, reused every tick.
@@ -143,6 +146,9 @@ impl WasmEngine {
         let free = instance
             .get_typed_func(&mut store, "botzin_sim_free")
             .map_err(named)?;
+        let leave = instance
+            .get_typed_func(&mut store, "botzin_sim_replay_leave")
+            .ok();
         let input_len = u32::try_from(INPUT_BYTES).map_err(|error| error.to_string())?;
         let input = alloc.call(&mut store, input_len).map_err(named)?;
 
@@ -158,6 +164,7 @@ impl WasmEngine {
             step,
             hash,
             free,
+            leave,
             handle: None,
             input,
         })
@@ -240,6 +247,20 @@ impl Engine for WasmEngine {
                 &mut self.store,
                 (handle, self.input, u32::try_from(length).map_err(|_| TRAP)?),
             )
+            .map_err(|_| TRAP)?
+        {
+            0 => Ok(()),
+            code => Err(code),
+        }
+    }
+
+    /// `botzin_sim_replay_leave`; the trap code (1000) when the module does not export it.
+    fn leave(&mut self, client: u8) -> Result<(), u32> {
+        let handle = self.handle.ok_or(9_u32)?;
+        let leave = self.leave.as_ref().ok_or(TRAP)?;
+
+        match leave
+            .call(&mut self.store, (handle, u32::from(client)))
             .map_err(|_| TRAP)?
         {
             0 => Ok(()),

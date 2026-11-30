@@ -825,16 +825,18 @@ impl NetSession {
         self.recorder.as_mut()
     }
 
-    /// Exports the replay up to `end_tick` (clamped to the last confirmed tick) as `MessagePack`.
+    /// Exports the replay up to `end_tick` (clamped to the last confirmed tick) as `MessagePack`, with the agreed
+    /// departures that land inside it ([`Self::departures`], [`Recorder::export_with`]; T-528).
     ///
     /// # Errors
     ///
     /// [`NetError::Setup`] when recording was not started; [`NetError::Message`] when it does not encode.
+    // ADR 0062
     pub fn export_replay(&self, end_tick: u32, reason: &str) -> Result<Vec<u8>, NetError> {
         self.recorder
             .as_ref()
             .ok_or(NetError::Setup("recording was not started"))?
-            .export(end_tick, reason)
+            .export_with(end_tick, reason, &self.departures())
     }
 
     /// What this session knows of the match's inputs ([`super::resume`]): the confirmed history, its own inputs past

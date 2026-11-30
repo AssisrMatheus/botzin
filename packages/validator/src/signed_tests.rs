@@ -534,3 +534,179 @@ fn a_seed_not_matching_the_commitments_fails() {
         (0, Reason::HeaderMismatch("match id"))
     );
 }
+
+/// The survivor's replay of a signed match in which seat 1 left on purpose (its farewell) once it had confirmed
+/// `leave_at`, the departure `(client, last)` the survivor agreed, and the survivor (T-528).
+fn play_departure(leave_at: u32) -> (Vec<u8>, (u8, u32), Session) {
+    let terrain = flat_terrain();
+    let seed = seed_from_reveals(&NONCES);
+    let setup = setup(seed);
+    let document = header_document(&setup, seed, &terrain);
+    let mut peers = [0_u8, 1].map(|id| {
+        let mut peer = Session::create_net(CONTENT, &terrain, setup.as_bytes(), id);
+
+        assert_eq!(peer.error(), 0);
+        assert_eq!(peer.net_set_limit(TICKS), 0);
+        assert_eq!(
+            peer.net_start_replay_document(
+                document.as_bytes(),
+                botzin_sim::net::replay::ReplayLimits {
+                    max_ticks: TICKS,
+                    max_runs: 4_000,
+                },
+            ),
+            0
+        );
+        assert_eq!(peer.net_replay_signer(&SECRETS[usize::from(id)]), 0);
+        peer
+    });
+    let mut scripts = [0, 1].map(|local| Script { local, into: None });
+    let mut sent = [0_u32; 2];
+    let mut pending: Vec<(usize, u8, u32, [u8; 64])> = Vec::new();
+    let mut now = 0;
+    let mut gone = false;
+
+    while confirmed(&peers[0]) < TICKS {
+        now += 32;
+        assert!(now < TICKS * 32 * 4, "the match is not progressing");
+        let playing = if gone { 1 } else { 2 };
+
+        for index in 0..playing {
+            let peer = &mut peers[index];
+
+            if peer.net_ready() {
+                let tick = peer.state().unwrap().tick + 1;
+                let input = scripts[index].next(peer);
+                let encoded = encode_tick_inputs(&TickInputs {
+                    tick,
+                    inputs: vec![input],
+                })
+                .unwrap();
+                let code = peer.net_step(now, &encoded);
+
+                assert!(code == 0 || code == 10, "net_step {code}");
+            }
+            assert_eq!(peer.net_outgoing(now), 0);
+            let bytes = peer.outgoing_bytes().to_vec();
+
+            if !bytes.is_empty() && !gone {
+                assert_eq!(peers[1 - index].net_receive(now, &bytes), 0);
+            }
+            let peer = &peers[index];
+            let client = u8::try_from(index).unwrap();
+            let whole = confirmed(peer) / CHUNK_TICKS * CHUNK_TICKS;
+
+            while sent[index] + CHUNK_TICKS <= whole {
+                sent[index] += CHUNK_TICKS;
+                let signature = peer
+                    .net()
+                    .and_then(|net| net.recorder())
+                    .and_then(|recorder| recorder.signature(client, sent[index]))
+                    .unwrap();
+
+                if !gone {
+                    pending.push((1 - index, client, sent[index], signature));
+                }
+            }
+        }
+        pending.retain(|(to, client, tick, signature)| {
+            if gone && *to == 1 {
+                return false;
+            }
+            match peers[*to].net_replay_add_signature(*client, *tick, signature) {
+                0 => false,
+                21 => true,
+                code => panic!("signature of seat {client} at {tick} refused: {code}"),
+            }
+        });
+        if !gone && confirmed(&peers[1]) >= leave_at {
+            // Seat 1 leaves: its farewell reaches the survivor, and it plays no more.
+            assert_eq!(peers[1].net_farewell(), 0);
+            let farewell = peers[1].outgoing_bytes().to_vec();
+
+            assert_eq!(peers[0].net_receive_departure(&farewell), 0);
+            gone = true;
+        }
+    }
+    let [survivor, _] = peers;
+    let mut survivor = survivor;
+    let departure = survivor.net().unwrap().departures()[0];
+
+    assert_eq!(survivor.net_replay_sign_end(), 0);
+    assert_eq!(survivor.net_export_replay_outgoing(TICKS, "verdict"), 0);
+    (survivor.outgoing_bytes().to_vec(), departure, survivor)
+}
+
+#[test]
+/// A signed match in which a seat left on purpose validates, ranked: the validator re-simulates the agreed departure
+/// (`leave_client` after tick `last + 1`), ends on the survivor's own state, and reports that seat dropped, as the
+/// survivor's own end-of-match report says (T-528, ADR 0062 "dropped"). The leaver signed every checkpoint before the
+/// grace.
+// INV-NET-006, INV-NET-007, ADR 0062
+fn a_signed_replay_with_a_departure_validates_and_reports_dropped() {
+    let (replay, (client, last), survivor) = play_departure(1_200);
+
+    assert_eq!(client, 1);
+    let Verdict::Valid(outcome) = check(&replay, true) else {
+        panic!("{}", check(&replay, true));
+    };
+    let reports = botzin_sim::report::end_report(survivor.state().unwrap());
+
+    assert!(outcome.signed);
+    assert_eq!(outcome.ticks, TICKS);
+    assert_eq!(outcome.seats.len(), 2);
+    for (seat, report) in outcome.seats.iter().zip(&reports) {
+        assert_eq!(
+            (seat.client, seat.kills, seat.alive, seat.dropped, seat.won),
+            (
+                report.client,
+                report.kills,
+                report.alive,
+                report.dropped,
+                report.won
+            )
+        );
+    }
+    assert!(outcome.seats[1].dropped, "the leaver is dropped");
+    assert!(!outcome.seats[0].dropped);
+    assert_eq!(outcome.final_hash, survivor.state_hash());
+
+    // The leaver's signatures stop within the grace of its last tick, never earlier: one stripped before the grace
+    // fails like any missing signature.
+    let early = (last - crate::validate::DEPARTURE_GRACE - 1) / CHUNK_TICKS - 1;
+    let early_index = usize::try_from(early).unwrap();
+    let stripped = edit(&replay, |root| {
+        *walk(root, &["chunks", &early_index.to_string(), "3", "1"]) = Value::Plain(Wire::Nil);
+    });
+    let (tick, reason) = failure(check(&stripped, true));
+
+    assert_eq!(reason, Reason::MissingSignature { client: 1 });
+    assert_eq!(tick, (early + 1) * CHUNK_TICKS);
+
+    // Without its departure the leaver's missing signatures are no longer excused.
+    let silent = edit(&replay, |root| {
+        *walk(root, &["header", "end", "departures"]) = Value::Array(Vec::new());
+    });
+    let (tick, reason) = failure(check(&silent, true));
+
+    assert_eq!(reason, Reason::MissingSignature { client: 1 });
+    assert!(tick > last - crate::validate::DEPARTURE_GRACE, "{tick}");
+
+    // A departure moved a few ticks later no longer reproduces the survivor's checkpoints.
+    let late = edit(&replay, |root| {
+        *walk(root, &["header", "end", "departures", "0", "1"]) =
+            Value::Plain(Wire::from(u64::from(last + 5)));
+    });
+    let (_, reason) = failure(check(&late, true));
+
+    assert!(matches!(reason, Reason::HashMismatch { .. }), "{reason:?}");
+
+    // A departure before the leaver's last input is malformed: a departed client plays nothing.
+    let moved = edit(&replay, |root| {
+        *walk(root, &["header", "end", "departures", "0", "1"]) =
+            Value::Plain(Wire::from(u64::from(CHUNK_TICKS)));
+    });
+    let (_, reason) = failure(check(&moved, true));
+
+    assert_eq!(reason, Reason::Malformed("a departed client still plays"));
+}

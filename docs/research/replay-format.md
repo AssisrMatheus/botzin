@@ -16,12 +16,13 @@ Only confirmed ticks, in order, once each. A confirmed tick's inputs are real an
 message loss cannot make two peers record different bytes.
 
 ```text
-{ format: "botzin-replay", version: 3,                      // 2 added versions, 3 the seats and signatures (T-526)
+{ format: "botzin-replay", version: 4,                      // 2 versions, 3 seats and signatures (T-526), 4 departures (T-528)
   header: { build: { sim, content, terrain, shapes },        // hashes the shell passes in (ReplayHeader)
             versions: { sim, client, assets },
             start: { setup, seed: [a, b], tickMs, clients: [id, id],
                      seats: [ { key, account | nil, level, commit, reveal } ... ] },  // [] when unsigned
-            end:   { tick, reason, capped } },
+            end:   { tick, reason, capped,
+                     departures: [ [client, last] ... ] } },  // agreed departures landing inside the replay; [] if none
   signatures: { scheme: "ed25519", matchId } | nil,          // nil when the header names no seats
   inputs: [ [run ...], [run ...] ],                          // per client, ascending id
   chunks: [ [tick, hash, [digest0, digest1], [sig0 | nil, sig1 | nil] | nil] ... ] }
@@ -92,6 +93,28 @@ digest ‖ hash u64 LE` (91 bytes). The digest is the seat's running SHA-256 fro
   inside 3 000 recorded ticks, 0 allocations per tick (`signing_a_chunk_allocates_nothing`).
 - **Size.** Each chunk grows by two 64-byte signatures (about 134 B with framing): about 84 KB more for a 10-minute
   match (625 chunks). The row G cap of 65 536 ticks then bounds the chunk table at about 470 KB, still under 1 MiB.
+
+## Departures (T-528)
+
+ADR 0062 ("dropped"), INV-NET-006. A seat that leaves on purpose (its farewell, or a tick the shell agreed,
+`NetSession::departures`) plays its real inputs through its last stamped tick `last` and neutral ones after; every peer
+runs `respawn::leave_client` for it right after tick `last + 1`, which marks it not connected (the original's
+`DroppedClients`). The recorder writes the departures that land inside the replay (`last + 1 <= end.tick`) in
+`header.end.departures`, ascending by client; an export cut earlier names none.
+
+- **Re-simulation.** The validator steps tick `last + 1`, then calls the engine's `leave` (`Session::replay_leave`, the
+  `botzin_sim_replay_leave` export), so its state and the seat's `dropped` are the peers' own. A module without that
+  export re-simulates only replays nobody left.
+- **Shape.** One departure per client at most, ascending, inside the match; every run of a departed client after
+  `last` must be neutral (`Malformed("a departed client still plays")`).
+- **Signatures.** A departed seat stops signing: its signature may be missing at checkpoints after
+  `last - DEPARTURE_GRACE` (`WINDOW + D_MAX + CHUNK_TICKS` = 41 ticks: its confirmed tick trails its stamps by at most
+  the delay and the window, plus one chunk for the signature still on its way). Every earlier checkpoint carries it.
+  The departure itself is attested by the remaining seats: every state hash after `last + 1` includes the leave and
+  they sign it. A remaining seat could still claim a departure that did not happen; the leaver's own report, or
+  disagreeing reports, void the match (ADR 0062, Decision 1).
+- **Tests.** `a_departure_is_recorded_and_re_simulates` (`packages/sim/src/net/replay_tests.rs`) and
+  `a_signed_replay_with_a_departure_validates_and_reports_dropped` (`packages/validator/src/signed_tests.rs`).
 
 ## Final checkpoint (T-135)
 

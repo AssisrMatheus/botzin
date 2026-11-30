@@ -42,6 +42,13 @@ pub trait Engine {
     /// The sim's error code.
     fn step(&mut self, tick: u32, inputs: &[ClientInput; 2]) -> Result<(), u32>;
 
+    /// Removes client `client` right after the tick just stepped: a replay's agreed departure (T-528).
+    ///
+    /// # Errors
+    ///
+    /// The sim's error code.
+    fn leave(&mut self, client: u8) -> Result<(), u32>;
+
     /// The desync hash of the latest state.
     fn state_hash(&mut self) -> u64;
 
@@ -150,6 +157,18 @@ impl Engine for NativeEngine {
                 }
                 Ok(())
             }
+            code => Err(code),
+        }
+    }
+
+    /// [`Session::replay_leave`].
+    fn leave(&mut self, client: u8) -> Result<(), u32> {
+        let Some(session) = self.session.as_mut() else {
+            return Err(9);
+        };
+
+        match session.replay_leave(client) {
+            0 => Ok(()),
             code => Err(code),
         }
     }

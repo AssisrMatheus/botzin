@@ -25,7 +25,8 @@
 //!             versions: { sim, client, assets },   // opaque release ids (versions.md, "Carrying the versions")
 //!             start: { setup, seed: [a, b], tickMs, clients: [id, id],
 //!                      seats: [ { key, account | nil, level, commit, reveal } ... ] },  // [] when unsigned
-//!             end: { tick, reason, capped } },
+//!             end: { tick, reason, capped,
+//!                    departures: [ [client, last] ... ] } },   // ascending client; [] when nobody left
 //!   signatures: { scheme: "ed25519", matchId } | nil,   // nil when the header names no seats
 //!   inputs: [ [run ...], [run ...] ],   // per client, ascending id; run = [tick, x, y, z, yaw, pitch, flags, equip | nil]
 //!   chunks: [ [tick, hash, [digest, digest], [signature | nil, ...] | nil] ... ] }  // signatures in client order
@@ -34,6 +35,13 @@
 //! `flags` is `fire | jump << 1`. A client's input before its first run is neutral. `key`, `commit`, `reveal`,
 //! `matchId` and the digests are binary (32 bytes), a signature 64 bytes; `account` is the seat's account id (a
 //! guest has none) and `level` its committed level (1 to 3) at launch (ADR 0062, Decision 2).
+//!
+//! `departures` (T-528) lists the seats that left on purpose before the end, as the session agreed them
+//! ([`super::NetSession::departures`]): client `client` played its real inputs through tick `last`, neutral ones after,
+//! and the sim ran `respawn::leave_client` for it right after tick `last + 1`, after that tick's inputs. A validator
+//! applies the leave at the same point, so its re-simulated state (and the seat's `dropped`) is the peers' one. Only
+//! departures that land inside the replay (`last + 1 <= end`) are written. They are attested by the checkpoints:
+//! every state hash after `last + 1` reflects the leave, and the remaining seats sign it.
 
 use botzin_codec_rs::{Value, encode};
 use botzin_game_schema::input::ClientInput;
@@ -49,10 +57,10 @@ use super::session::HASH_EVERY;
 /// The replay format name.
 pub const FORMAT: &str = "botzin-replay";
 /// The replay format version. Version 2 added `header.versions`; version 3 added `header.start.seats`, the root
-/// `signatures` and the chunk signatures (T-526). Older replays are refused, never read with a default (versions.md,
-/// "Carrying the versions").
+/// `signatures` and the chunk signatures (T-526); version 4 added `header.end.departures` (T-528). Older replays are
+/// refused, never read with a default (versions.md, "Carrying the versions").
 // spec: docs/specs/release/versions.md#carrying-the-versions
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The signature scheme a signed replay names in its root `signatures`.
 pub const SIGNATURE_SCHEME: &str = "ed25519";
 /// Confirmed ticks per chunk (the checkpoint interval of ADR 0006).
@@ -536,7 +544,7 @@ impl Recorder {
     }
 
     /// The `header` object of the export.
-    fn header_value(&self, end: u32, reason: &str) -> Value {
+    fn header_value(&self, end: u32, reason: &str, departures: &[(u8, u32)]) -> Value {
         let key = |name: &str| Value::Plain(Wire::from(name));
         let text = |value: &str| Value::Plain(Wire::from(value));
         let uint = |number: u64| Value::Plain(Wire::from(number));
@@ -616,17 +624,65 @@ impl Recorder {
                         key("capped"),
                         Value::Plain(Wire::Boolean(self.capped.is_some())),
                     ),
+                    (
+                        key("departures"),
+                        Value::Array(
+                            departures
+                                .iter()
+                                .map(|(client, last)| {
+                                    Value::Array(vec![
+                                        uint(u64::from(*client)),
+                                        uint(u64::from(*last)),
+                                    ])
+                                })
+                                .collect(),
+                        ),
+                    ),
                 ]),
             ),
         ])
     }
 
-    /// Writes the replay up to `end_tick` (clamped to the last recorded tick) as odinlite `MessagePack`.
+    /// The departures of recorded clients that land inside a replay ending at `end` (`last + 1 <= end`), ascending by
+    /// client, one per client.
+    fn landed(&self, end: u32, departures: &[(u8, u32)]) -> Vec<(u8, u32)> {
+        let mut landed: Vec<(u8, u32)> = departures
+            .iter()
+            .copied()
+            .filter(|(client, last)| {
+                self.ids.contains(client) && last.checked_add(1).is_some_and(|lands| lands <= end)
+            })
+            .collect();
+
+        landed.sort_unstable();
+        landed.dedup_by_key(|(client, _)| *client);
+        landed
+    }
+
+    /// Writes the replay up to `end_tick` (clamped to the last recorded tick) as odinlite `MessagePack`, with no
+    /// departure ([`Self::export_with`]).
     ///
     /// # Errors
     ///
     /// [`NetError::Message`] when an input float is not finite or the value does not encode.
     pub fn export(&self, end_tick: u32, reason: &str) -> Result<Vec<u8>, NetError> {
+        self.export_with(end_tick, reason, &[])
+    }
+
+    /// Writes the replay up to `end_tick` (clamped to the last recorded tick) as odinlite `MessagePack`, with the
+    /// agreed `departures` `(client, last tick)` of the session: those of a recorded client that land inside the
+    /// replay (`last + 1 <= end`) are written, ascending by client (see the module docs).
+    ///
+    /// # Errors
+    ///
+    /// [`NetError::Message`] when an input float is not finite or the value does not encode.
+    // ADR 0062
+    pub fn export_with(
+        &self,
+        end_tick: u32,
+        reason: &str,
+        departures: &[(u8, u32)],
+    ) -> Result<Vec<u8>, NetError> {
         if !self.header.seats.is_empty() && self.signing == 0 {
             return Err(NetError::Message("replay seats do not match its clients"));
         }
@@ -636,6 +692,7 @@ impl Recorder {
             at if at == self.recorded => at,
             at => at - at % CHUNK_TICKS,
         };
+        let landed = self.landed(end, departures);
         let key = |name: &str| Value::Plain(Wire::from(name));
         let text = |value: &str| Value::Plain(Wire::from(value));
         let uint = |number: u64| Value::Plain(Wire::from(number));
@@ -726,7 +783,7 @@ impl Recorder {
         let root = Value::Object(vec![
             (key("format"), text(FORMAT)),
             (key("version"), uint(u64::from(VERSION))),
-            (key("header"), self.header_value(end, reason)),
+            (key("header"), self.header_value(end, reason, &landed)),
             (key("signatures"), signatures),
             (key("inputs"), Value::Array(inputs)),
             (key("chunks"), Value::Array(chunks)),

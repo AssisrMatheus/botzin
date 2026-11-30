@@ -77,6 +77,9 @@ pub struct Replay {
     pub reason: String,
     /// Recording stopped at a cap.
     pub capped: bool,
+    /// The agreed departures `(client, last tick)` that land inside the replay, as written (T-528): the client played
+    /// its real inputs through `last`, and left right after tick `last + 1`.
+    pub departures: Vec<(u8, u32)>,
     /// The human seats with their keys and commit-reveal, in client order; empty for an unsigned replay.
     pub seats: Vec<ReplaySeat>,
     /// The root signature section.
@@ -371,7 +374,15 @@ pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
     if !seats.is_empty() && seats.len() != 2 {
         return Err("seats: one per client");
     }
-    let [end_tick, reason, capped] = fields(end, ["tick", "reason", "capped"], "end")?;
+    let [end_tick, reason, capped, departures] =
+        fields(end, ["tick", "reason", "capped", "departures"], "end")?;
+    let departures = items(departures, "departures")?
+        .iter()
+        .map(|entry| match items(entry, "departure")? {
+            [client, last] => Ok((small(client, "departure")?, small(last, "departure")?)),
+            _ => Err("departure"),
+        })
+        .collect::<Result<Vec<(u8, u32)>, _>>()?;
     let [seed_a, seed_b] = items(seed, "seed")? else {
         return Err("seed");
     };
@@ -405,6 +416,7 @@ pub fn decode_replay(bytes: &[u8]) -> Result<Replay, &'static str> {
             Value::Plain(Wire::Boolean(flag)) => *flag,
             _ => return Err("capped"),
         },
+        departures,
         seats,
         signatures: signatures(signatures_value),
         runs: [runs_of(runs_a, ids[0])?, runs_of(runs_b, ids[1])?],

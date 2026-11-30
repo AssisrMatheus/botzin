@@ -11,7 +11,7 @@
 //!    document (below), then [`botzin_net_replay_signer`] with the local seat's secret.
 //! 3. During the match: after each step, for every whole chunk the session confirmed, read the local signature
 //!    with [`botzin_net_replay_signature`] and send it to every other seat; pass each one received to
-//!    [`botzin_net_replay_add_signature`] (22 "not confirmed yet" means offer it again after the next step; 24
+//!    [`botzin_net_replay_add_signature`] (21 "not confirmed yet" means offer it again after the next step; 23
 //!    "forged" means the ranked match is disputed).
 //! 4. At the end: [`botzin_net_replay_sign_end`], exchange the tail signatures the same way, then
 //!    [`botzin_net_export_replay`] and read the bytes at [`super::botzin_net_outgoing_ptr`] and

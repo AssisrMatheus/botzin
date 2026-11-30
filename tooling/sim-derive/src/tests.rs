@@ -324,6 +324,11 @@ impl Engine for Stub<'_> {
         Ok(())
     }
 
+    /// Nothing to remove.
+    fn leave(&mut self, _client: u8) -> Result<(), u32> {
+        Ok(())
+    }
+
     /// The recorded hash of the checkpoint just reached.
     fn state_hash(&mut self) -> u64 {
         let hash = self.hashes.get(self.reads).copied().unwrap();

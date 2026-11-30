@@ -405,9 +405,10 @@ fn the_header_carries_the_three_versions_as_the_caller_named_them() {
     assert_eq!(text("sim"), Value::Plain(Wire::from("sim-rel")));
     assert_eq!(text("client"), Value::Plain(Wire::from("client-1")));
     assert_eq!(text("assets"), Value::Plain(Wire::from("assets-1")));
-    // Version 2 introduced the versions; version 3 (T-526) added the seats and signatures beside them.
-    assert_eq!(*field(&root, "version"), Value::Plain(Wire::from(3_u64)));
-    assert_eq!(super::replay::VERSION, 3);
+    // Version 2 introduced the versions; version 3 (T-526) added the seats and signatures beside them; version 4
+    // (T-528) the departures.
+    assert_eq!(*field(&root, "version"), Value::Plain(Wire::from(4_u64)));
+    assert_eq!(super::replay::VERSION, 4);
 }
 
 /// A header that leaves any of the three versions empty is refused when recording starts.
@@ -836,4 +837,122 @@ fn signing_a_chunk_allocates_nothing() {
          (with recording), one verify {:?}",
         verified.elapsed()
     );
+}
+
+/// A seat that leaves on purpose is recorded in the replay (T-528, ADR 0062 "dropped"): the survivor's export names
+/// the departure, and the replay's inputs re-simulated with `leave_client` right after tick `last + 1` reproduce every
+/// checkpoint the survivor confirmed, ending with the leaver marked dropped. A replay cut before the departure lands
+/// names none.
+// ADR 0062
+#[test]
+fn a_departure_is_recorded_and_re_simulates() {
+    use super::{Stall, StepOutcome};
+
+    let fixture = fixture();
+    let env = fixture.env();
+    let mut link = Link::new(0, 0, 0);
+    // The recording has room past the 150 ticks both peers play together.
+    let mut run = run_with_setup(
+        &fixture,
+        &mut link,
+        150,
+        [0, 0],
+        &mut |_, client, _| neutral(client),
+        &mut |_, peer| {
+            let limits = super::replay::ReplayLimits {
+                max_ticks: 1_000,
+                max_runs: 1_000,
+            };
+
+            peer.start_recording(header(), limits).unwrap();
+        },
+    );
+    let farewell = run.peers[1].farewell().unwrap();
+
+    assert_eq!(run.peers[0].receive_departure(&env, &farewell).unwrap(), 1);
+    let [(client, last)] = run.peers[0].departures()[..] else {
+        panic!("one departure");
+    };
+    let target = (last + 2 * CHUNK_TICKS) / CHUNK_TICKS * CHUNK_TICKS + 7;
+    let survivor = &mut run.peers[0];
+    let mut now = 10_000;
+
+    survivor.set_limit(Some(target));
+    while survivor.confirmed_tick() < target {
+        now += TICK_MS;
+        match survivor.step(&env, now, neutral(0)).unwrap() {
+            StepOutcome::Advanced | StepOutcome::Stalled(Stall::Window) => {}
+            StepOutcome::Stalled(Stall::Limit) => break,
+        }
+    }
+    assert_eq!(survivor.confirmed_tick(), target);
+    assert_eq!(client, 1);
+
+    let root = decode(&survivor.export_replay(target, "verdict").unwrap()).unwrap();
+    let departures = field(field(field(&root, "header"), "end"), "departures");
+    let uint_value = |number: u32| Value::Plain(Wire::from(u64::from(number)));
+
+    assert_eq!(
+        departures,
+        &Value::Array(vec![Value::Array(vec![uint_value(1), uint_value(last)])])
+    );
+    // A replay that ends before the departure lands carries none.
+    let early = decode(&survivor.export_replay(last, "cut").unwrap()).unwrap();
+
+    assert_eq!(
+        field(field(field(&early, "header"), "end"), "departures"),
+        &Value::Array(Vec::new())
+    );
+
+    // The replay alone re-simulates: its inputs, plus the leave after tick `last + 1`.
+    let runs = items(field(&root, "inputs"));
+    let per_client = [expand(&runs[0], 0, target), expand(&runs[1], 1, target)];
+    let mut state = fixture.initial.clone();
+    let mut buffers = crate::tick::TickBuffers::new(0, 0, 0);
+    let mut chunk_hashes = Vec::new();
+
+    for tick in 1..=target {
+        let index = usize::try_from(tick - 1).unwrap();
+        let inputs: Vec<ClientInput> = per_client.iter().map(|list| list[index]).collect();
+
+        if tick > last {
+            assert_eq!(inputs[1], neutral(1), "the leaver plays after {last}");
+        }
+        let _ = tick_with(
+            &fixture.content,
+            &mut state,
+            &TickInputs { tick, inputs },
+            &fixture.world,
+            &FLIGHT,
+        )
+        .unwrap();
+        if tick == last + 1 {
+            crate::tick::apply_leave_client(
+                &fixture.content,
+                &mut state,
+                &fixture.world,
+                &mut buffers,
+                1,
+            )
+            .unwrap();
+        }
+        if tick % CHUNK_TICKS == 0 || tick == target {
+            chunk_hashes.push((tick, state_hash(&state)));
+        }
+    }
+    let recorded: Vec<(u32, u64)> = items(field(&root, "chunks"))
+        .iter()
+        .map(|chunk| {
+            let chunk = items(chunk);
+
+            (u32::try_from(uint(&chunk[0])).unwrap(), uint(&chunk[1]))
+        })
+        .collect();
+
+    assert_eq!(recorded, chunk_hashes);
+    assert_eq!(state_hash(&state), state_hash(survivor.state()));
+    let reports = crate::report::end_report(&state);
+
+    assert!(reports[1].dropped, "the leaver is dropped");
+    assert!(!reports[0].dropped);
 }

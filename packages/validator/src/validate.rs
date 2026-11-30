@@ -12,8 +12,9 @@
 //!    start record's; and every checkpoint carries each seat's Ed25519 signature of its recorded digest and the
 //!    recorded state hash (INV-NET-007). The seed is checked first because it is cheaper than the signatures. A
 //!    ranked validation ([`validate_ranked`]) refuses an unsigned replay.
-//! 6. Tick by tick: apply the recorded inputs, step the sim, extend each client's running digest, and at every
-//!    checkpoint compare the digests (client order) and then the state hash. The first difference is the verdict
+//! 6. Tick by tick: apply the recorded inputs, step the sim, run the agreed departures that land on the tick (T-528:
+//!    `leave_client` right after tick `last + 1`, as the rollback session does), extend each client's running digest,
+//!    and at every checkpoint compare the digests (client order) and then the state hash. The first difference is the verdict
 //!    and the checkpoint's tick: inputs and state are only attested at checkpoints, so a change is found at the
 //!    first checkpoint at or after it.
 //!
@@ -21,6 +22,7 @@
 //! the stack, and a checkpoint finalises a clone of each context on the stack.
 
 use botzin_game_schema::input::ClientInput;
+use botzin_sim::net::delay::{D_MAX, WINDOW};
 use botzin_sim::net::integrity::{
     SeedError, check_seed, chunk_message, key_is_valid, start_digest, verify,
 };
@@ -56,6 +58,12 @@ struct SetupClient {
     #[serde(default)]
     cpu: Option<serde_json::Value>,
 }
+
+/// How many ticks before its last stamped tick a departed seat may stop signing (T-528): its confirmed tick trails its
+/// stamps by at most the input delay and the rollback window, and one more chunk covers the signature that was still
+/// on its way when it left. Every earlier checkpoint must carry its signature like any other seat's.
+// INV-NET-007
+pub const DEPARTURE_GRACE: u32 = WINDOW + D_MAX as u32 + CHUNK_TICKS;
 
 /// A verdict that fails at `tick`.
 const fn invalid(tick: u32, reason: Reason) -> Verdict {
@@ -151,7 +159,45 @@ fn shape_checks(replay: &Replay) -> Result<(), Reason> {
     {
         return Err(Reason::Malformed("checkpoints are not one per chunk"));
     }
+    // Departures (T-528): one per recorded client at most, ascending, landing inside the replay; after its last tick a
+    // departed client's input is neutral, as the session gave it.
+    let mut previous = None;
+
+    for (client, last) in &replay.departures {
+        let Some(index) = replay.clients.iter().position(|id| id == client) else {
+            return Err(Reason::Malformed("a departure names no client"));
+        };
+        if previous.is_some_and(|before| before >= *client)
+            || last.checked_add(1).is_none_or(|lands| lands > end)
+        {
+            return Err(Reason::Malformed(
+                "departures are not ascending inside the match",
+            ));
+        }
+        let after = replay
+            .runs
+            .get(index)
+            .into_iter()
+            .flatten()
+            .filter(|run| run.tick > *last);
+
+        for run in after {
+            if run.input != neutral(*client) {
+                return Err(Reason::Malformed("a departed client still plays"));
+            }
+        }
+        previous = Some(*client);
+    }
     Ok(())
+}
+
+/// Whether `client`'s signature of the checkpoint at `tick` may be missing: it left at `last` and the checkpoint is
+/// within [`DEPARTURE_GRACE`] of it or after it (T-528).
+fn departed_by(replay: &Replay, client: u8, tick: u32) -> bool {
+    replay
+        .departures
+        .iter()
+        .any(|(id, last)| *id == client && tick > last.saturating_sub(DEPARTURE_GRACE))
 }
 
 /// A signed replay's commit-reveal, keys, match id and chunk signatures (INV-NET-007, INV-NET-009): the first
@@ -202,6 +248,9 @@ fn integrity_checks(replay: &Replay) -> Result<(), Verdict> {
             .enumerate()
         {
             let Some(signature) = signature else {
+                if departed_by(replay, *client, chunk.tick) {
+                    continue;
+                }
                 return Err(invalid(
                     chunk.tick,
                     Reason::MissingSignature { client: *client },
@@ -297,6 +346,13 @@ pub fn resimulate<E: Engine>(engine: &mut E, replay: &Replay) -> Result<(), Verd
         second.advance(tick);
         if let Err(code) = engine.step(tick, &[first.current, second.current]) {
             return Err(invalid(tick, Reason::TickRefused(code)));
+        }
+        for (client, last) in &replay.departures {
+            if last.checked_add(1) == Some(tick)
+                && let Err(code) = engine.leave(*client)
+            {
+                return Err(invalid(tick, Reason::TickRefused(code)));
+            }
         }
         if !tick.is_multiple_of(CHUNK_TICKS) && tick != replay.end_tick {
             continue;
@@ -531,6 +587,10 @@ mod release_tests {
             32
         }
         fn step(&mut self, _: u32, _: &[ClientInput; 2]) -> Result<(), u32> {
+            self.calls += 1;
+            Ok(())
+        }
+        fn leave(&mut self, _: u8) -> Result<(), u32> {
             self.calls += 1;
             Ok(())
         }

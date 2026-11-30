@@ -853,6 +853,29 @@ impl Run {
         }
     }
 
+    /// Removes client `client_id` from the match in place right after a re-simulated tick, as a rollback session does
+    /// for an agreed departure (`respawn::leave_client`, T-528): a replay's `departures` entry `(client, last)` runs it
+    /// after tick `last + 1`. Same contract as [`Self::replay_step`].
+    // ADR 0062
+    fn replay_leave(&mut self, client_id: u8) -> u32 {
+        if self.net.is_some() {
+            return WRONG_KIND;
+        }
+        match crate::tick::apply_leave_client(
+            &self.content,
+            &mut self.state,
+            &self.world,
+            &mut self.tick_buffers,
+            client_id,
+        ) {
+            Ok(()) => 0,
+            Err(error) => {
+                warn("leave failed", &error.to_string());
+                TICK
+            }
+        }
+    }
+
     /// Whether the next snapshot or frame carries the tail (HUD and events), and the events it carries: once per tick,
     /// and again after a rollback changed the latest state or when events wait.
     fn take_tail(&mut self) -> (bool, Vec<botzin_game_schema::snapshot::EventView>) {
@@ -1612,6 +1635,13 @@ impl Session {
         self.run
             .as_mut()
             .map_or(NO_SESSION, |run| run.replay_step(inputs))
+    }
+
+    /// Runs an agreed departure in place after a re-simulated tick (see `Run::replay_leave`); 0 or an error code.
+    pub fn replay_leave(&mut self, client_id: u8) -> u32 {
+        self.run
+            .as_mut()
+            .map_or(NO_SESSION, |run| run.replay_leave(client_id))
     }
 
     /// The desync hash of the latest state ([`state_hash`]); 0 for a failed session.
@@ -2469,6 +2499,26 @@ pub unsafe extern "C" fn botzin_sim_cast_terrain_ray_normal(
 pub unsafe extern "C" fn botzin_sim_state_hash(handle: *mut c_void) -> u64 {
     // SAFETY: forwarded from this function's contract.
     unsafe { session(handle) }.map_or(0, |found| found.state_hash())
+}
+
+/// Removes client `client` from a re-simulated match right after the tick just stepped, as a rollback session does for
+/// an agreed departure (a replay's `departures`, T-528; ADR 0062). Returns 0, or 7 the leave failed (or `client` is
+/// not a client id), 9 no session, 12 a rollback session (which applies its own departures).
+///
+/// # Safety
+/// `handle` must be null or a live handle from [`botzin_sim_create`].
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the shell (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_sim_replay_leave(handle: *mut c_void, client: u32) -> u32 {
+    let Ok(client) = u8::try_from(client) else {
+        return TICK;
+    };
+
+    // SAFETY: forwarded from this function's contract.
+    unsafe { session(handle) }.map_or(NO_SESSION, |found| found.replay_leave(client))
 }
 
 /// Starts a rollback session: [`botzin_sim_create`]'s three documents plus the client id this peer plays. The
