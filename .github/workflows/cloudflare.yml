@@ -178,6 +178,21 @@ jobs:
           fi
           gh release edit "$tag" --draft=false --latest=false
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SHA"
+      # spec: docs/specs/networking/match-validator.md#deployment
+      # The match validator holds only the derived documents (INV-NET-010) of every map this release can play, the
+      # same ones the sim release already ships, content-addressed under `validation/`. It deploys before the site's
+      # Worker, whose `VALIDATOR` service binding needs it to exist; ranked points never block the site (ADR 0062).
+      - name: Stage the validation documents and publish the match validator
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for docs in work/sim/dev/*/; do
+            test -f "$docs/manifest.json" || continue
+            pnpm --filter @botzin/sim-derive start stage --docs "$PWD/$docs" --out "$PWD/work/cloudflare-site/validation"
+          done
+          pnpm exec turbo run build --filter=@botzin/validator --filter=@botzin/progression-wasm
+          pnpm --filter @botzin/match-validator exec wrangler deploy
       - name: Publish Worker and static assets together
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
