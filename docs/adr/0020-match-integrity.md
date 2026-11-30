@@ -474,6 +474,13 @@ the original allows (INV-NET-008), never a behaviour the original does not have.
 - **Chunked re-simulation (Decision 4, "Limits"):** the validator steps the match (`Validation::begin` and `step`),
   back to back with no pacing, at most `STEP_TICKS` ticks per request or alarm, and re-arms the alarm at once while ticks
   remain. The sim exports no state, so an evicted isolate restarts the replay from tick 0.
+- **Seat keys bound to the room (T-528, attempt 4):** a per-match key travels only peer to peer, so the directory
+  could not tell the room's match from one a single seat signed alone with two keys of its own (Decision 3's "accounts
+  can certify it later"). Each human seat now registers its key, its seed commitment and the match id with the
+  directory before tick 0 under its member token (`rankKey`); the directory ranks only a replay of the registered match
+  id whose header keys and commitments are the registered ones, the round's match id comes from the registrations
+  (never from the first report), and the validator receives the keys with `/start` and refuses any replay whose
+  header keys differ. A round a seat did not register for is unranked; play never waits on it.
 - **Open:** INV-NET-010 asks the validator to keep every released sim build; this worker holds one
   `botzin_validator.wasm`, so a replay of an older build is invalid (`UnknownSimBuild`) until older validator modules are
   held beside it. Workers Free gives 10 ms of CPU per invocation (Cloudflare limits page), less than one match needs;

@@ -6,7 +6,7 @@
   harness: a finished eligible match's report writes pending awards, deletes the room, and one new `MatchValidator`
   Durable Object per match re-simulates the replay with `botzin_validator.wasm` across checkpoint-sized requests, then
   commits; a tampered replay rolls back; a quit (no verdict) awards nothing
-- **Attempts:** 1/3
+- **Attempts:** 2/3
 - **Depends on:** T-524, T-525, T-526, T-527
 
 ## Objective
@@ -180,3 +180,45 @@ human seat has an account for awards (guests get nothing but the match still cou
      where both replays cover the departure tick.
   4. Behaviour change to review: in a counted two-seat round, the first seat to return now waits in the room
      (`roundActive`) until the other returns or the report deletes the room, as in ten-seat rounds.
+
+### Attempt 4 (2026-11-30, re-analyst, Opus): seat keys bound to the room, the leaver's own replay
+
+Scope: Attempt 3 "Open" items 1 to 3.
+
+- **Built (directory, items 1 and 2):** a `rankKey` op (`registerRankKey`, `packages/classic-directory/src/directory.ts`):
+  each human seat of a launched counted round registers, with its member token and the round's `launch`, its
+  per-match public key, seed commitment and match id (64 hex each). Final once set (same values accepted, others
+  `Ranked key already registered`); the other seats may register up to `RANK_KEY_WINDOW_MS` (30 s) after the first
+  (`Ranked registration closed`), so a seat cannot opt in once the match goes its way; a returned seat cannot register;
+  a new launch or a reopened room forgets them. `roundOf` takes the round's match id and keys from the registrations
+  (only when every seat registered the same match id; otherwise the round is unranked: an unbound seat could be
+  impersonated). `rankedSeats` and later reports require `signatures.matchId`, the report's `matchId` and every header
+  key and commitment to equal the registered ones, so a match one seat signed alone, or a garbled match id reported
+  first, never names the round's validator and the honest report still ranks it. `/start` now carries `keys`.
+- **Built (validator):** `/start` requires `keys` (one 64-hex key per seat, else 400) and refuses a replay whose header
+  keys differ (400 `other_match`), as does `/report`; a stored replay whose keys differ is invalid at `open`.
+- **Built (client):** `createRankedMatch` gets `register`; right after `attach` records the header it hands its own
+  seat's key and commitment and `replayMatchId()` to it, before tick 0; the scene emits `match/rank-key`, the menu calls
+  `session.rankKey` → `client.rankKey` (`rankKey` op, `rankKeyFields`, 10 s timeout, never awaited by the match).
+- **Item 3, confirmed:** `NetSession::departures` lists only the other seats and a leaver confirms no tick past its
+  last stamped one, so its own replay ends before `last + 1` and names no departure
+  (`a_leavers_own_replay_ends_before_its_departure_lands`, `packages/sim/src/net/replay_tests.rs`). Fixed in the
+  validator's dropped rule (`disagrees`, `apps/match-validator/src/match-validator.ts`): a replay that ends before a
+  departure the other replay records lands is silent on that seat; one that runs past it and shows the seat playing
+  still disagrees (a made-up departure stays caught).
+- **Oracle:** `pnpm --filter @botzin/classic-directory test` 49 passed (new: a fabricated match with keys of its own,
+  then the real one ranks; a garbled match id first, then the honest report ranks; unregistered or disagreeing match
+  ids are unranked; registration final, bound to the launch, closed past the window; a returned seat cannot register
+  and a reopened room forgets keys; the first four fail with the Attempt 3 `finish.ts`).
+  `pnpm --filter @botzin/classic-directory-worker test` 18 passed (registers both seats through the stored room;
+  `/start` carries the keys). `pnpm --filter @botzin/match-validator test` 19 passed (new: foreign or missing keys
+  refused at `/start` and `/report` and invalid when stored; a leaver's replay ending before its departure lands
+  commits, one running past it rolls back; both fail with the Attempt 3 file). `cargo test -p botzin-sim --lib
+net::replay` 11 passed. `cargo test -p botzin-validator` 19 passed (crate unchanged). `apps/game`: `match-report.test.ts` and
+  `ranked/` 12 passed (new: each seat registers its own header key, commitment and the reported match id once, before
+  tick 0; the `rankKey` request fields and answer). Whole `pnpm --filter @botzin/game test`: 3024 passed, 4 failed
+  on missing worktree inputs (`work/scripts`, `work/sim`, `classic-menu` wasm); after linking them and building the
+  wasm, 3 pass and `src/renderer/loaded-world.test.ts` (a real-GPU browser materials check of a local match, which
+  never runs the ranked side) still times out waiting for the match in this worktree.
+- **Open:** the window is measured from the first registration, not from tick 0 (the directory never sees tick 0); a
+  seat can still opt out before the match by not registering, which leaves the round unranked for both, by design.

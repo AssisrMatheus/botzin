@@ -33,7 +33,9 @@
 A match awards anything only when all hold: it reached the sim's verdict (`checkGameState`, a quit awards nothing);
 it began with more than one client and no CPU seat; it reached round 2 with every human seat having fired at least
 once (read from the re-simulated state); the directory, accounts and validator were reachable. Guests play but receive
-nothing. If the replays submitted for one match disagree on who dropped (a peer-to-peer split), the match is void.
+nothing. If the replays submitted for one match disagree on who dropped (a peer-to-peer split), the match is void; a
+replay that ends before a departure lands is silent on it, not a disagreement (amended T-528, 2026-11-30: a leaver's own
+replay never records its own departure).
 
 ### 2. Per-seat values (from the re-simulation only)
 
@@ -64,10 +66,16 @@ level 3 after about 107 more, badge 9 after about 190 more.
 
 ### 4. Lifecycle
 
-1. At the confirmed verdict each human seat submits the signed replay to the room directory.
+0. At launch, before tick 0, each human seat registers its per-match public key, seed commitment and the match id
+   with the room directory through its member token; a round in which a seat did not register, or the seats registered
+   different match ids, is unranked (amended T-528, 2026-11-30: the keys otherwise go only peer to peer, so one seat
+   could report a whole match it signed alone with two keys of its own). The match never waits on it.
+1. At the confirmed verdict each human seat submits the signed replay to the room directory, which ranks only a replay
+   of the registered match id carrying the registered keys and commitments.
 2. The directory checks eligibility from the room, asks the accounts worker to write **pending** awards, deletes the
    room and returns the players to the room list.
-3. A new `MatchValidator` Durable Object, named by the match id, receives the replay, re-simulates it with the
+3. A new `MatchValidator` Durable Object, named by the match id, receives the replay and the registered keys
+   (it refuses a replay whose header keys differ), re-simulates it with the
    released validator WASM as fast as the sim runs, never in real time (owner, 2026-11-30): ticks run back to back
    with no wall-clock pacing. The only reason to split the work is the CPU limit of an invocation: on Workers Free
    (the plan this project runs on, owner) 10 ms per request or alarm, not the 30 s of Workers Paid (amended T-530,
