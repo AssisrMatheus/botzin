@@ -18,7 +18,8 @@ export const motdAreaParts = {
   display:
     'absolute [--gui-display-face:var(--game-motd-display-bg)] [--gui-display-shadow:var(--game-motd-display-shadow)]',
   divider: 'absolute bg-game-motd-divider',
-  line: 'block overflow-hidden whitespace-pre text-ellipsis',
+  /** A line wraps to at most two rows (14-unit leading, two fill the 29-unit window), then ends in an ellipsis. */
+  line: 'line-clamp-2 overflow-hidden break-words whitespace-pre-wrap',
   lines: 'block',
   /**
    * The scroll control's window: the lines start at the top and, once they overflow, the newest stays in view at the
