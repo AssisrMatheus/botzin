@@ -203,12 +203,21 @@ impl Engine for NativeEngine {
             signed: false,
             round: state.map_or(0, |state| state.turn.round_num),
             bots_per_client: state.map_or(0, |state| state.settings.players_per_client),
+            cpu_seats: state.map_or(0, |state| {
+                let cpus = botzin_sim::report::end_report(state)
+                    .iter()
+                    .filter(|report| report.cpu)
+                    .count();
+
+                u32::try_from(cpus).unwrap_or(u32::MAX)
+            }),
             seats: state.map_or_else(Vec::new, |state| {
                 botzin_sim::report::end_report(state)
                     .into_iter()
                     .filter(|report| !report.cpu)
                     .map(|report| SeatFacts {
                         client: report.client,
+                        team: report.team,
                         account: None,
                         level: 0,
                         kills: report.kills,

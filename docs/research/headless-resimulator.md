@@ -119,6 +119,26 @@ shot leaving the muzzle). `Session::step` and `replay_step` agree natively, so i
   that would disagree with browser peers on such ticks.** The observer and any native tool that re-simulates must run
   the `.wasm`, or the sim must stop using the platform libm (INV-NET-002 spirit). This needs a decision (Questions).
 
+## Stepped validation (T-528)
+
+A Durable Object gets a small CPU budget per alarm, so the validator also runs one match over many calls.
+`Validation::begin` (`packages/validator/src/validate.rs`) makes every check that needs no simulation (release, build,
+documents, header, shape, signatures, seed) and creates the match; each `Validation::step(engine, budget)` simulates at
+most `budget` ticks and compares the checkpoints on the way; the verdict comes once the last tick reproduced. The one-shot
+`validate_with_releases` and `validate_ranked` are this type stepped once with an unlimited budget, so both give the same
+verdict by construction; `stepped_validation_matches_one_shot_validation` (Rust, signed replay, valid and tampered) and
+the Bun test (every fixture and tamper case at 30, 97 and 1 000 000 ticks per step) pin it.
+
+The `.wasm` entry exposes it as `botzin_validator_begin(ranked, manifest, content, terrain, shapes, replay)` and
+`botzin_validator_step(budget)`; both return `0xFFFF_FFFF` while ticks remain, else the one-shot code (21 when no stepped
+validation runs). The match stays in the module's memory between calls; the documents can be released after `begin`. A
+valid verdict leaves its outcome as JSON at `botzin_validator_outcome_ptr` (`Outcome::to_json`: winner, round, bots per
+client, CPU seats, and per seat client, team, account, level, kills, alive, dropped, won, fired), which the
+`MatchValidator` awards from.
+
+The sim state itself cannot be serialised from the validator without a sim export, so a host that loses the module's
+memory between steps (an evicted isolate) starts the match again from tick 0; the result is the same by determinism.
+
 ## Commands
 
 ```text

@@ -23,11 +23,15 @@ type Case = {
 
 type Exports = {
   readonly botzin_validator_alloc: (length: number) => number;
+  readonly botzin_validator_begin: (...arguments_: number[]) => number;
   readonly botzin_validator_build_len: () => number;
   readonly botzin_validator_build_ptr: () => number;
   readonly botzin_validator_dealloc: (pointer: number, length: number) => void;
+  readonly botzin_validator_outcome_len: () => number;
+  readonly botzin_validator_outcome_ptr: () => number;
   readonly botzin_validator_report_len: () => number;
   readonly botzin_validator_report_ptr: () => number;
+  readonly botzin_validator_step: (budget: number) => number;
   readonly botzin_validator_tick: () => number;
   readonly botzin_validator_validate: (...arguments_: number[]) => number;
   readonly memory: WebAssembly.Memory;
@@ -80,6 +84,52 @@ const validate = (
       exported.botzin_validator_report_len()
     ),
     seconds,
+    tick: exported.botzin_validator_tick()
+  };
+};
+
+/** The code the stepped exports return while ticks remain. */
+const RUNNING = 0xff_ff_ff_ff;
+
+/** Re-simulates `replay` with the stepped exports, at most `budget` ticks per call; counts the calls. */
+const validateStepped = (
+  manifest: Uint8Array,
+  documents: readonly Uint8Array[],
+  replay: Uint8Array,
+  budget: number
+) => {
+  const buffers = [manifest, ...documents, replay].map((bytes) => {
+    const pointer = exported.botzin_validator_alloc(bytes.length);
+
+    new Uint8Array(exported.memory.buffer, pointer, bytes.length).set(bytes);
+
+    return [pointer, bytes.length] as const;
+  });
+  // A u32 export comes back as a signed i32: `>>> 0` reads it unsigned.
+  let code = exported.botzin_validator_begin(0, ...buffers.flat()) >>> 0;
+
+  // The documents and the replay are released once the match is created.
+  for (const [pointer, length] of buffers) {
+    exported.botzin_validator_dealloc(pointer, length);
+  }
+  let steps = 0;
+
+  while (code === RUNNING) {
+    steps += 1;
+    code = exported.botzin_validator_step(budget) >>> 0;
+  }
+
+  return {
+    code,
+    outcome: text(
+      exported.botzin_validator_outcome_ptr(),
+      exported.botzin_validator_outcome_len()
+    ),
+    report: text(
+      exported.botzin_validator_report_ptr(),
+      exported.botzin_validator_report_len()
+    ),
+    steps,
     tick: exported.botzin_validator_tick()
   };
 };
@@ -149,6 +199,64 @@ describe('the validator .wasm entry', () => {
         tick: tampered.tick
       });
     }
+  });
+
+  // T-528: a Durable Object alarm runs the same validation in steps; every fixture and tamper case gives the one-shot
+  // verdict, code, tick and report, and a valid verdict leaves its outcome as JSON.
+  test('stepped validation gives the one-shot verdict for every fixture and tamper case', async () => {
+    const replays = [
+      ...['peer0.replay', 'peer1.replay'].map((name) => ({
+        corruption: null,
+        file: name
+      })),
+      ...cases
+    ];
+
+    for (const entry of replays) {
+      const documents = { ...DOCUMENTS };
+
+      if (entry.corruption !== null) {
+        const copy = new Uint8Array(documents[entry.corruption.doc] ?? []);
+        const at = entry.corruption.offset % copy.length;
+
+        copy[at] = (copy[at] ?? 0) ^ 1;
+        documents[entry.corruption.doc] = copy;
+      }
+      const replay = await file(`${FIXTURES}/${entry.file}`).bytes();
+      const docs = [
+        documents.content ?? content,
+        documents.terrain ?? terrain,
+        documents.shapes ?? shapes
+      ];
+      const once = validate(manifest, docs, replay);
+
+      for (const budget of [30, 97, 1_000_000]) {
+        const stepped = validateStepped(manifest, docs, replay, budget);
+
+        expect({
+          code: stepped.code,
+          file: entry.file,
+          report: stepped.report,
+          tick: stepped.tick
+        }).toEqual({
+          code: once.code,
+          file: entry.file,
+          report: once.report,
+          tick: once.tick
+        });
+        if (once.code === 0) {
+          expect(stepped.steps).toBe(Math.ceil(once.tick / budget));
+          const outcome = JSON.parse(stepped.outcome) as { ticks: number };
+          expect(outcome.ticks).toBe(once.tick);
+        } else {
+          expect(stepped.outcome).toBe('');
+        }
+      }
+    }
+  });
+
+  test('a step without a running validation answers 21', () => {
+    expect(exported.botzin_validator_step(30)).toBe(21);
   });
 
   test('refuses a manifest that does not parse', () => {

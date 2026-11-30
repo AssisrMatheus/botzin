@@ -17,7 +17,7 @@ use rmpv::Value as Wire;
 
 use crate::docs::{Documents, Entry, Manifest, sha256_hex};
 use crate::engine::NativeEngine;
-use crate::validate::{validate, validate_ranked};
+use crate::validate::{Validation, validate, validate_ranked};
 use crate::verdict::{Outcome, Reason, Verdict};
 
 /// The MVP content document.
@@ -329,6 +329,7 @@ fn a_fully_signed_replay_validates_and_reports_the_seat_facts() {
     assert_eq!(outcome.seats.len(), 2);
     for (seat, report) in outcome.seats.iter().zip(&reports) {
         assert_eq!(seat.client, report.client);
+        assert_eq!(seat.team, report.team);
         assert_eq!(seat.kills, report.kills);
         assert_eq!(seat.alive, report.alive);
         assert_eq!(seat.dropped, report.dropped);
@@ -709,4 +710,100 @@ fn a_signed_replay_with_a_departure_validates_and_reports_dropped() {
     let (_, reason) = failure(check(&moved, true));
 
     assert_eq!(reason, Reason::Malformed("a departed client still plays"));
+}
+
+/// Validates `replay` stepped, at most `budget` ticks per [`Validation::step`], on a fresh linked engine, and counts
+/// the steps.
+fn check_stepped(replay: &[u8], ranked: bool, budget: u32) -> (Verdict, u32) {
+    let terrain = flat_terrain();
+    let manifest = holdings(&terrain);
+    let docs = Documents {
+        content: CONTENT,
+        terrain: &terrain,
+        shapes: &[],
+    };
+    let mut engine = NativeEngine::new(BUILD);
+    let mut validation =
+        match Validation::begin(&mut engine, &manifest, &docs, replay, &[], None, ranked) {
+            Ok(validation) => validation,
+            Err(verdict) => return (verdict, 0),
+        };
+    let mut steps = 0;
+
+    loop {
+        steps += 1;
+        let before = validation.tick();
+
+        if let Some(verdict) = validation.step(&mut engine, budget) {
+            // A verdict repeats without stepping on.
+            assert_eq!(
+                validation.step(&mut engine, budget).as_ref(),
+                Some(&verdict)
+            );
+            return (verdict, steps);
+        }
+        assert_eq!(
+            validation.tick(),
+            before + budget,
+            "a step simulates its whole budget"
+        );
+    }
+}
+
+#[test]
+/// T-528: a stepped validation gives exactly the one-shot verdict, for the valid signed replay, its unsigned form and
+/// every tampered form here, at budgets of 1 tick, 1 chunk, a prime number of ticks, and the whole match; a step never
+/// simulates more than its budget.
+// ADR 0020, ADR 0062
+fn stepped_validation_matches_one_shot_validation() {
+    let played = play();
+    let replay = &played.replays[0];
+    let forged_input = edit(replay, |root| {
+        let flags = walk(root, &["inputs", "0", "0", "6"]);
+        let Value::Plain(Wire::Integer(bits)) = flags else {
+            panic!("flags");
+        };
+        *flags = Value::Plain(Wire::from(bits.as_u64().unwrap() ^ 2));
+    });
+    let forged_hash = edit(replay, |root| {
+        let hash = walk(root, &["chunks", "20", "1"]);
+        let Value::Plain(Wire::Integer(value)) = hash else {
+            panic!("hash");
+        };
+        *hash = Value::Plain(Wire::from(value.as_u64().unwrap() ^ 1));
+    });
+    let unsigned = edit(replay, |root| {
+        *walk(root, &["header", "start", "seats"]) = Value::Array(Vec::new());
+        *walk(root, &["signatures"]) = Value::Plain(Wire::Nil);
+        let Value::Array(chunks) = walk(root, &["chunks"]) else {
+            panic!("chunks");
+        };
+        for chunk in chunks {
+            *walk(chunk, &["3"]) = Value::Plain(Wire::Nil);
+        }
+    });
+
+    let (departure, _, _) = play_departure(1_200);
+
+    for (name, bytes, ranked) in [
+        ("valid", replay.as_slice(), true),
+        ("valid with a departure", departure.as_slice(), true),
+        ("forged input", &forged_input, true),
+        ("forged hash", &forged_hash, true),
+        ("unsigned, ranked", &unsigned, true),
+        ("unsigned", &unsigned, false),
+        ("not a replay", b"nope".as_slice(), true),
+    ] {
+        let one_shot = check(bytes, ranked);
+
+        for budget in [1, CHUNK_TICKS, 97, TICKS] {
+            let (stepped, steps) = check_stepped(bytes, ranked, budget);
+
+            assert_eq!(stepped, one_shot, "{name} at {budget} ticks per step");
+            if name.starts_with("valid") {
+                assert_eq!(steps, TICKS.div_ceil(budget), "{name} at {budget}");
+            }
+        }
+    }
+    assert!(matches!(check(replay, true), Verdict::Valid(_)));
 }

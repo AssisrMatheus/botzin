@@ -295,10 +295,10 @@ fn integrity_checks(replay: &Replay) -> Result<(), Verdict> {
     Ok(())
 }
 
-/// One client's replay cursor: its runs, the next one, and the input in force.
-struct Cursor<'a> {
-    /// The client's runs.
-    runs: &'a [Run],
+/// One client's replay cursor: the index of its next run, the input in force and its running digest. It names the
+/// runs by index so a [`Validation`] can own the replay it walks.
+#[derive(Clone)]
+struct Cursor {
     /// Index of the next run to apply.
     next: usize,
     /// The input in force.
@@ -307,14 +307,111 @@ struct Cursor<'a> {
     digest: Sha256,
 }
 
-impl Cursor<'_> {
-    /// Applies a run starting at `tick`, if any, and mixes the tick's input into the digest.
-    fn advance(&mut self, tick: u32) {
-        if let Some(run) = self.runs.get(self.next).filter(|run| run.tick == tick) {
+impl Cursor {
+    /// A cursor before tick 1: the client is neutral.
+    fn new(client_id: u8) -> Self {
+        Self {
+            next: 0,
+            current: neutral(client_id),
+            digest: Sha256::new(),
+        }
+    }
+
+    /// Applies a run of `runs` starting at `tick`, if any, and mixes the tick's input into the digest.
+    fn advance(&mut self, runs: &[Run], tick: u32) {
+        if let Some(run) = runs.get(self.next).filter(|run| run.tick == tick) {
             self.current = run.input;
             self.next += 1;
         }
         digest_input(&mut self.digest, tick, &self.current);
+    }
+}
+
+/// Where a re-simulation stands: both cursors, the next checkpoint and the last tick stepped.
+#[derive(Clone)]
+struct Progress {
+    /// One cursor per client, in client order.
+    cursors: [Cursor; 2],
+    /// Index of the next checkpoint to compare.
+    chunk: usize,
+    /// The last tick stepped (0 before the first).
+    tick: u32,
+}
+
+impl Progress {
+    /// Before tick 1 of `replay`.
+    fn new(replay: &Replay) -> Self {
+        let [first, second] = replay.clients;
+
+        Self {
+            cursors: [Cursor::new(first), Cursor::new(second)],
+            chunk: 0,
+            tick: 0,
+        }
+    }
+
+    /// Steps `engine` through at most `budget` ticks of `replay`, comparing every checkpoint on the way: `Ok(true)`
+    /// once the last tick reproduced, `Ok(false)` when ticks remain, else the failing verdict. Allocates nothing.
+    fn advance<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        replay: &Replay,
+        budget: u32,
+    ) -> Result<bool, Verdict> {
+        let last = self.tick.saturating_add(budget).min(replay.end_tick);
+
+        while self.tick < last {
+            let tick = self.tick + 1;
+            let [first, second] = &mut self.cursors;
+
+            first.advance(&replay.runs[0], tick);
+            second.advance(&replay.runs[1], tick);
+            self.tick = tick;
+            if let Err(code) = engine.step(tick, &[first.current, second.current]) {
+                return Err(invalid(tick, Reason::TickRefused(code)));
+            }
+            for (client, last) in &replay.departures {
+                if last.checked_add(1) == Some(tick)
+                    && let Err(code) = engine.leave(*client)
+                {
+                    return Err(invalid(tick, Reason::TickRefused(code)));
+                }
+            }
+            if !tick.is_multiple_of(CHUNK_TICKS) && tick != replay.end_tick {
+                continue;
+            }
+            let Some(chunk) = replay.chunks.get(self.chunk) else {
+                return Err(invalid(
+                    tick,
+                    Reason::Malformed("checkpoints are not one per chunk"),
+                ));
+            };
+            self.chunk += 1;
+            let digests: [[u8; 32]; 2] = [
+                first.digest.clone().finalize().into(),
+                second.digest.clone().finalize().into(),
+            ];
+
+            for ((recorded, computed), client) in
+                chunk.digests.iter().zip(&digests).zip(replay.clients)
+            {
+                if recorded != computed {
+                    return Err(invalid(tick, Reason::DigestMismatch { client }));
+                }
+            }
+            let simulated = engine.state_hash();
+
+            if simulated != chunk.hash {
+                return Err(invalid(
+                    tick,
+                    Reason::HashMismatch {
+                        recorded: chunk.hash,
+                        simulated,
+                    },
+                ));
+            }
+        }
+        Ok(self.tick >= replay.end_tick)
     }
 }
 
@@ -325,68 +422,118 @@ impl Cursor<'_> {
 ///
 /// The invalid [`Verdict`] of the first tick that fails.
 pub fn resimulate<E: Engine>(engine: &mut E, replay: &Replay) -> Result<(), Verdict> {
-    let [first_id, second_id] = replay.clients;
-    let [first_runs, second_runs] = &replay.runs;
-    let mut first = Cursor {
-        runs: first_runs,
-        next: 0,
-        current: neutral(first_id),
-        digest: Sha256::new(),
-    };
-    let mut second = Cursor {
-        runs: second_runs,
-        next: 0,
-        current: neutral(second_id),
-        digest: Sha256::new(),
-    };
-    let mut chunks = replay.chunks.iter();
+    Progress::new(replay)
+        .advance(engine, replay, u32::MAX)
+        .map(|_| ())
+}
 
-    for tick in 1..=replay.end_tick {
-        first.advance(tick);
-        second.advance(tick);
-        if let Err(code) = engine.step(tick, &[first.current, second.current]) {
-            return Err(invalid(tick, Reason::TickRefused(code)));
+/// A re-simulation run in steps (T-528): [`Validation::begin`] makes every check that needs no simulation and
+/// starts the engine, then each [`Validation::step`] simulates at most a given number of ticks, so a host with a
+/// small CPU budget per call (a Durable Object alarm) can spread one match over many calls. The engine stays with
+/// the caller between steps. Stepping a replay to its end in any step sizes gives exactly the verdict
+/// [`validate_with_releases`] (or [`validate_ranked`]) gives in one call; that function is this type stepped once.
+// ADR 0020, ADR 0062
+pub struct Validation {
+    /// The decoded replay.
+    replay: Replay,
+    /// Where the re-simulation stands.
+    progress: Progress,
+    /// A ranked validation refuses a valid but unsigned replay ([`Reason::Unsigned`]).
+    ranked: bool,
+    /// The invalid verdict, once a tick failed.
+    failed: Option<Verdict>,
+}
+
+impl core::fmt::Debug for Validation {
+    /// The ticks done and to do.
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        out.debug_struct("Validation")
+            .field("tick", &self.progress.tick)
+            .field("end_tick", &self.replay.end_tick)
+            .field("ranked", &self.ranked)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Validation {
+    /// Decodes `replay_bytes`, makes every check that needs no simulation (release, build, documents, header,
+    /// shape, signatures and seed) and creates the match on `engine`.
+    ///
+    /// # Errors
+    ///
+    /// The invalid [`Verdict`] of the first check that fails; nothing is simulated then.
+    pub fn begin<E: Engine>(
+        engine: &mut E,
+        manifest: &Manifest,
+        docs: &Documents<'_>,
+        replay_bytes: &[u8],
+        releases: &[Release],
+        selected: Option<&Release>,
+        ranked: bool,
+    ) -> Result<Self, Verdict> {
+        let replay =
+            decode_replay(replay_bytes).map_err(|part| invalid(0, Reason::Malformed(part)))?;
+
+        check_release(
+            &replay.versions.sim_release,
+            engine.build_id(),
+            releases,
+            selected,
+        )
+        .map_err(|reason| invalid(0, reason))?;
+        pre_checks(engine, manifest, docs, &replay).map_err(|reason| invalid(0, reason))?;
+        shape_checks(&replay).map_err(|reason| invalid(0, reason))?;
+        integrity_checks(&replay)?;
+        engine
+            .create(docs, replay.setup.as_bytes())
+            .map_err(|code| invalid(0, Reason::StartRefused(code)))?;
+        if engine.tick_ms() != replay.tick_ms {
+            return Err(invalid(0, Reason::HeaderMismatch("tickMs")));
         }
-        for (client, last) in &replay.departures {
-            if last.checked_add(1) == Some(tick)
-                && let Err(code) = engine.leave(*client)
-            {
-                return Err(invalid(tick, Reason::TickRefused(code)));
+        Ok(Self {
+            progress: Progress::new(&replay),
+            replay,
+            ranked,
+            failed: None,
+        })
+    }
+
+    /// Simulates at most `budget` more ticks: `None` while ticks remain, else the verdict (from the engine's own final
+    /// state when valid). Call it again after a verdict and it returns the same verdict without stepping.
+    pub fn step<E: Engine>(&mut self, engine: &mut E, budget: u32) -> Option<Verdict> {
+        if let Some(verdict) = &self.failed {
+            return Some(verdict.clone());
+        }
+        match self.progress.advance(engine, &self.replay, budget) {
+            Ok(false) => None,
+            Ok(true) => {
+                let outcome = outcome(engine, &self.replay);
+
+                Some(if self.ranked && !outcome.signed {
+                    invalid(0, Reason::Unsigned)
+                } else {
+                    Verdict::Valid(outcome)
+                })
             }
-        }
-        if !tick.is_multiple_of(CHUNK_TICKS) && tick != replay.end_tick {
-            continue;
-        }
-        let Some(chunk) = chunks.next() else {
-            return Err(invalid(
-                tick,
-                Reason::Malformed("checkpoints are not one per chunk"),
-            ));
-        };
-        let digests: [[u8; 32]; 2] = [
-            first.digest.clone().finalize().into(),
-            second.digest.clone().finalize().into(),
-        ];
-
-        for ((recorded, computed), client) in chunk.digests.iter().zip(&digests).zip(replay.clients)
-        {
-            if recorded != computed {
-                return Err(invalid(tick, Reason::DigestMismatch { client }));
+            Err(verdict) => {
+                // A failed tick is final: the next call reports it again rather than stepping on.
+                self.failed = Some(verdict.clone());
+                Some(verdict)
             }
-        }
-        let simulated = engine.state_hash();
-
-        if simulated != chunk.hash {
-            return Err(invalid(
-                tick,
-                Reason::HashMismatch {
-                    recorded: chunk.hash,
-                    simulated,
-                },
-            ));
         }
     }
-    Ok(())
+
+    /// The last tick simulated.
+    #[must_use]
+    pub const fn tick(&self) -> u32 {
+        self.progress.tick
+    }
+
+    /// The replay's last tick.
+    #[must_use]
+    pub const fn end_tick(&self) -> u32 {
+        self.replay.end_tick
+    }
 }
 
 /// Re-simulates `replay_bytes` on `engine` over the derived documents and returns the verdict.
@@ -409,36 +556,39 @@ pub fn validate_with_releases<E: Engine>(
     releases: &[Release],
     selected: Option<&Release>,
 ) -> Verdict {
-    let replay = match decode_replay(replay_bytes) {
-        Ok(replay) => replay,
-        Err(part) => return invalid(0, Reason::Malformed(part)),
-    };
-
-    if let Err(reason) = check_release(
-        &replay.versions.sim_release,
-        engine.build_id(),
+    run_to_end(
+        engine,
+        manifest,
+        docs,
+        replay_bytes,
         releases,
         selected,
+        false,
+    )
+}
+
+/// [`Validation::begin`] and one step to the end.
+fn run_to_end<E: Engine>(
+    engine: &mut E,
+    manifest: &Manifest,
+    docs: &Documents<'_>,
+    replay_bytes: &[u8],
+    releases: &[Release],
+    selected: Option<&Release>,
+    ranked: bool,
+) -> Verdict {
+    match Validation::begin(
+        engine,
+        manifest,
+        docs,
+        replay_bytes,
+        releases,
+        selected,
+        ranked,
     ) {
-        return invalid(0, reason);
-    }
-    if let Err(reason) = pre_checks(engine, manifest, docs, &replay) {
-        return invalid(0, reason);
-    }
-    if let Err(reason) = shape_checks(&replay) {
-        return invalid(0, reason);
-    }
-    if let Err(verdict) = integrity_checks(&replay) {
-        return verdict;
-    }
-    if let Err(code) = engine.create(docs, replay.setup.as_bytes()) {
-        return invalid(0, Reason::StartRefused(code));
-    }
-    if engine.tick_ms() != replay.tick_ms {
-        return invalid(0, Reason::HeaderMismatch("tickMs"));
-    }
-    match resimulate(engine, &replay) {
-        Ok(()) => Verdict::Valid(outcome(engine, &replay)),
+        Ok(mut validation) => validation
+            .step(engine, u32::MAX)
+            .unwrap_or_else(|| invalid(0, Reason::Malformed("the re-simulation did not end"))),
         Err(verdict) => verdict,
     }
 }
@@ -476,10 +626,15 @@ pub fn validate_ranked<E: Engine>(
     releases: &[Release],
     selected: Option<&Release>,
 ) -> Verdict {
-    match validate_with_releases(engine, manifest, docs, replay_bytes, releases, selected) {
-        Verdict::Valid(outcome) if !outcome.signed => invalid(0, Reason::Unsigned),
-        verdict => verdict,
-    }
+    run_to_end(
+        engine,
+        manifest,
+        docs,
+        replay_bytes,
+        releases,
+        selected,
+        true,
+    )
 }
 
 /// Checks a replay's release identity before creating or stepping the engine.

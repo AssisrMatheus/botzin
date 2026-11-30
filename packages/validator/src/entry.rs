@@ -11,16 +11,38 @@ use core::cell::RefCell;
 
 use crate::docs::{Documents, Manifest};
 use crate::engine::{BUILD_ID, NativeEngine};
-use crate::validate::{validate, validate_ranked};
+use crate::validate::{Validation, validate, validate_ranked};
+use crate::verdict::Verdict;
 
 /// The code returned when the manifest does not parse.
 const MANIFEST: u32 = 12;
+/// The code [`botzin_validator_step`] returns when no stepped validation is running.
+pub const NOT_STARTED: u32 = 21;
+/// The code the stepped calls return while ticks remain.
+pub const RUNNING: u32 = u32::MAX;
 
 thread_local! {
     /// The last call's report line.
     static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
     /// The last call's tick.
     static TICK: RefCell<u32> = const { RefCell::new(0) };
+    /// The last valid verdict's outcome as JSON; empty after an invalid one.
+    static OUTCOME: RefCell<String> = const { RefCell::new(String::new()) };
+    /// The stepped validation in progress and its engine.
+    static STEPPED: RefCell<Option<(NativeEngine, Validation)>> = const { RefCell::new(None) };
+}
+
+/// Keeps a verdict's tick, report line and outcome for the host to read; returns its code.
+fn keep(verdict: &Verdict) -> u32 {
+    TICK.with(|cell| *cell.borrow_mut() = verdict.tick());
+    REPORT.with(|cell| *cell.borrow_mut() = verdict.to_string());
+    OUTCOME.with(|cell| {
+        *cell.borrow_mut() = match verdict {
+            Verdict::Valid(outcome) => outcome.to_json(),
+            Verdict::Invalid { .. } => String::new(),
+        };
+    });
+    verdict.code()
 }
 
 /// Rebuilds the slice the host wrote into a buffer from [`botzin_validator_alloc`].
@@ -157,7 +179,8 @@ unsafe fn run(ranked: bool, buffers: [(*const u8, usize); 5]) -> u32 {
     // SAFETY: forwarded from this function's contract.
     let [manifest, content, terrain, shapes, replay] =
         buffers.map(|(ptr, len)| unsafe { input(ptr, len) });
-    let (code, tick, line) = match Manifest::parse(manifest) {
+
+    match Manifest::parse(manifest) {
         Ok(manifest) => {
             let docs = Documents {
                 content,
@@ -170,17 +193,140 @@ unsafe fn run(ranked: bool, buffers: [(*const u8, usize); 5]) -> u32 {
             } else {
                 validate(&mut engine, &manifest, &docs, replay)
             };
-            (verdict.code(), verdict.tick(), verdict.to_string())
-        }
-        Err(error) => (MANIFEST, 0, format!("INVALID tick=0 manifest: {error}")),
-    };
 
-    TICK.with(|cell| *cell.borrow_mut() = tick);
-    REPORT.with(|cell| *cell.borrow_mut() = line);
-    code
+            keep(&verdict)
+        }
+        Err(error) => manifest_error(&error),
+    }
 }
 
-/// The tick of the last verdict: where an invalid replay first fails, the tick count of a valid one.
+/// Keeps the report of a manifest that does not parse; returns [`MANIFEST`].
+fn manifest_error(error: &str) -> u32 {
+    TICK.with(|cell| *cell.borrow_mut() = 0);
+    REPORT.with(|cell| *cell.borrow_mut() = format!("INVALID tick=0 manifest: {error}"));
+    OUTCOME.with(|cell| cell.borrow_mut().clear());
+    MANIFEST
+}
+
+/// Starts a stepped validation (T-528) of the replay over the manifest and documents (the arguments of
+/// [`botzin_validator_validate`], after `ranked`: non-zero for [`botzin_validator_validate_ranked`]'s rules). Makes
+/// every check that needs no simulation and creates the match; the documents may be released afterwards. Returns
+/// [`RUNNING`], or the verdict's code when a check already failed (then nothing is kept running). A validation
+/// already running is dropped.
+///
+/// # Safety
+/// As [`botzin_validator_validate`].
+// ADR 0020, ADR 0062
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn botzin_validator_begin(
+    ranked: u32,
+    manifest_ptr: *const u8,
+    manifest_len: usize,
+    content_ptr: *const u8,
+    content_len: usize,
+    terrain_ptr: *const u8,
+    terrain_len: usize,
+    shapes_ptr: *const u8,
+    shapes_len: usize,
+    replay_ptr: *const u8,
+    replay_len: usize,
+) -> u32 {
+    STEPPED.with(|cell| *cell.borrow_mut() = None);
+    // SAFETY: forwarded from this function's contract.
+    let [manifest, content, terrain, shapes, replay] = [
+        (manifest_ptr, manifest_len),
+        (content_ptr, content_len),
+        (terrain_ptr, terrain_len),
+        (shapes_ptr, shapes_len),
+        (replay_ptr, replay_len),
+    ]
+    .map(|(ptr, len)| unsafe { input(ptr, len) });
+    let manifest = match Manifest::parse(manifest) {
+        Ok(manifest) => manifest,
+        Err(error) => return manifest_error(&error),
+    };
+    let docs = Documents {
+        content,
+        terrain,
+        shapes,
+    };
+    let mut engine = NativeEngine::embedded();
+
+    match Validation::begin(
+        &mut engine,
+        &manifest,
+        &docs,
+        replay,
+        &[],
+        None,
+        ranked != 0,
+    ) {
+        Ok(validation) => {
+            TICK.with(|cell| *cell.borrow_mut() = 0);
+            STEPPED.with(|cell| *cell.borrow_mut() = Some((engine, validation)));
+            RUNNING
+        }
+        Err(verdict) => keep(&verdict),
+    }
+}
+
+/// Simulates at most `budget` more ticks of the stepped validation: [`RUNNING`] while ticks remain, else the
+/// verdict's code (the validation then ends; read the tick, report and outcome), or [`NOT_STARTED`] when none runs.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_validator_step(budget: u32) -> u32 {
+    let verdict = STEPPED.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let (engine, validation) = slot.as_mut()?;
+        let verdict = validation.step(engine, budget);
+
+        if verdict.is_some() {
+            *slot = None;
+        } else {
+            let tick = validation.tick();
+
+            TICK.with(|cell| *cell.borrow_mut() = tick);
+        }
+        Some(verdict)
+    });
+
+    match verdict {
+        None => NOT_STARTED,
+        Some(None) => RUNNING,
+        Some(Some(verdict)) => keep(&verdict),
+    }
+}
+
+/// The address of the last valid verdict's outcome JSON (UTF-8; empty after an invalid verdict); valid until the
+/// next call.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_validator_outcome_ptr() -> *const u8 {
+    OUTCOME.with(|cell| cell.borrow().as_ptr())
+}
+
+/// The length of the last valid verdict's outcome JSON.
+#[expect(
+    unsafe_code,
+    reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn botzin_validator_outcome_len() -> usize {
+    OUTCOME.with(|cell| cell.borrow().len())
+}
+
+/// The tick of the last verdict: where an invalid replay first fails, the tick count of a valid one; while a stepped
+/// validation runs, the last tick it simulated.
 #[expect(
     unsafe_code,
     reason = "`no_mangle` keeps the export name stable for the host (FFI boundary)"

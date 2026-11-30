@@ -187,6 +187,8 @@ impl fmt::Display for Reason {
 pub struct SeatFacts {
     /// Client id.
     pub client: u8,
+    /// The seat's team (1 or 2); the other team's seats are its opposing seats (ADR 0062 `mult`).
+    pub team: u8,
     /// The seat's account id from the signed header; `None` for a guest or an unsigned replay.
     pub account: Option<String>,
     /// The seat's committed level from the signed header; 0 for an unsigned replay.
@@ -222,6 +224,47 @@ pub struct Outcome {
     pub bots_per_client: u8,
     /// Each human seat's values, ascending client id, when the engine can read its state; empty otherwise.
     pub seats: Vec<SeatFacts>,
+    /// CPU seats that played (ADR 0061), when the engine can read its state; 0 otherwise.
+    pub cpu_seats: u32,
+}
+
+impl Outcome {
+    /// The outcome as one JSON object for a host that awards from it (T-528, ADR 0062): `ticks`, `finalHash` (hex),
+    /// `winnerTeam` (null before a verdict), `round`, `botsPerClient`, `signed`, `cpuSeats` and `seats` (`client`,
+    /// `team`, `account` or null, `level`, `kills`, `alive`, `dropped`, `won`, `fired`).
+    // ADR 0062
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        let seats: Vec<serde_json::Value> = self
+            .seats
+            .iter()
+            .map(|seat| {
+                serde_json::json!({
+                    "client": seat.client,
+                    "team": seat.team,
+                    "account": seat.account,
+                    "level": seat.level,
+                    "kills": seat.kills,
+                    "alive": seat.alive,
+                    "dropped": seat.dropped,
+                    "won": seat.won,
+                    "fired": seat.fired,
+                })
+            })
+            .collect();
+
+        serde_json::json!({
+            "ticks": self.ticks,
+            "finalHash": format!("{:016x}", self.final_hash),
+            "winnerTeam": self.winner_team,
+            "round": self.round,
+            "botsPerClient": self.bots_per_client,
+            "signed": self.signed,
+            "cpuSeats": self.cpu_seats,
+            "seats": seats,
+        })
+        .to_string()
+    }
 }
 
 /// The verdict on a replay.
