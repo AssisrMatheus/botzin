@@ -44,3 +44,20 @@ parts B and G, finished F, and validated (Antigravity's quota ran out three time
 
 Frames and sheets: `work/look-pass/` (`proposal.md` the audit; `g/final-clean/` and `sheet-g-clean.jpg` the current
 look; `validate/` the validator's frames).
+
+## Part H (same day, after the owner's answers)
+
+Commit `5e6ed969`. The owner answered the three questions: world_3 under water is the original's cyan filter
+(`fog.modernUnderwater` keeps the 2026-11-10 fog, off); wave height is the lever `liquids.heightScale` (default 1);
+foam is back behind `liquids.foam`, off at every level. Every Modern liquid keeps the original's own haze, which
+brought swamp and lava within about 10/255 of Classic.
+
+Still open in T-517:
+
+- world_3's sea (12 to 37) and iceland's water (about 42) miss the 10/255 liquid target because of the bed seen
+  through the water, not the surface. Owner decision pending: measure the surface's own contribution only
+  (recommended), or give geometry under a liquid the original's haze too.
+- Sky hue against Classic, the cloud model difference between levels, bot softness at high and ultra, and the
+  `modern-match` shots check are untouched.
+- No second validator pass has run.
+- Antigravity Neon's quota is exhausted until about 2026-12-03; Part H ran on Claude Opus.
