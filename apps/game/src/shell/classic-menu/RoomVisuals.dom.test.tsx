@@ -310,6 +310,19 @@ test('the host sees CPU rows and an Add CPU card under every team with a free sl
     expect(
       view.container.querySelectorAll('.classic-room-add-cpu')
     ).toHaveLength(2);
+    // spec: ADR 0062 (CPU badges by difficulty: Novice level_01, Pro level_09)
+    const badges = [
+      ...view.container.querySelectorAll<HTMLImageElement>(
+        '.classic-room-player img[src*="/lobby/level_0"]'
+      )
+    ].map((img) => img.getAttribute('src')?.replace(/^.*\/lobby\//, ''));
+    expect(badges).toEqual([
+      'level_01.png',
+      'level_01.png',
+      'level_01.png',
+      'level_09.png',
+      'level_09.png'
+    ]);
     const user = setupUser();
     const removes =
       view.container.querySelectorAll<HTMLButtonElement>('[data-remove-cpu]');

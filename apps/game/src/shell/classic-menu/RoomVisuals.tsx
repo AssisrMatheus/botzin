@@ -86,6 +86,17 @@ const difficultyLabel = (difficulty: CpuDifficulty) =>
     pro: m.menu_cpu_pro
   })[difficulty]();
 
+/**
+ * The patente badge a CPU card shows, by difficulty: Novice `level_01`, Advanced `level_05`, Pro `level_09`, the
+ * start, middle and top of the badge range. Display only; CPUs have no account.
+ */
+// spec: ADR 0062 (owner, 2026-11-30)
+const CPU_PATENT: Readonly<Record<CpuDifficulty, number>> = {
+  advanced: 5,
+  novice: 1,
+  pro: 9
+};
+
 /** Whether the room's host may change CPUs now: waiting in the room, before a round or while others finish one. */
 const hostCanChangeCpus = (room: RoomSnapshot) =>
   room.host && room.phase === 'room' && room.roundActive !== true;
@@ -132,7 +143,7 @@ const teamRosterRows = (
               difficulty: difficultyLabel(seat.difficulty),
               number: index + 1
             }),
-            rankArtSrc: `${data.artRoot}/lobby/level_01.png`,
+            rankArtSrc: `${data.artRoot}/lobby/level_0${String(CPU_PATENT[seat.difficulty])}.png`,
             ranking: '',
             ready: true,
             ...(removable
