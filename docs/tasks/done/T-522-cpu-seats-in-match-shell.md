@@ -80,3 +80,12 @@ InventoryContainer.tsx`, `AimDirectionContainer.tsx`, `shell/touch/TouchLayerCon
   run-record on nvidia/ampere → PASS 7/7 (`work/runs/ab6aa732-e148698bc17d0421/e2e-cpu-match.result`: CPU turn tick
   189 with 0 tray slots, CPU shot tick 462, person's turn tick 1083 with 1 slot). Final run on the tree with these
   docs: see the reply.
+
+### Validation (2026-11-30, anthropic/claude-opus-5-5 re-architect) - PASS
+
+- **Oracle.** `work/runs/29039677-3549b91f34110e5e/cargo-test-sim.result` (`cargo test -p botzin-sim -p botzin-game-schema`, exit 0, lib 496 passed, 33 ok result lines, tournament, golden digest and budget tests included); `work/runs/29039677-3549b91f34110e5e/e2e-cpu-match.result` (`PASS game e2e`, 7/7 checks, ADAPTER nvidia/ampere, HDR off; earlier `ab6aa732-*` records ignored: other tree). Both valid for HEAD 29039677 with `botzin_sim.wasm` sha256 c6f2eee4…; classic-directory 22 pass, ui `src/menu/room` 10 pass, storybook 454 pass, game unit tests of the touched files 212 pass, DOM (RoomVisuals, match-hud, TouchLayerContainer) 69 pass; `doc-links check` → `PASS doc-links check: 8663 citations in 1972 files, 575 Covers entries, 0 broken`.
+- **Mutations (each reverted, tree clean).** Selector without `ctx.restore(entry)` (`cpu/bt/mod.rs:591`) → `selector_restores_the_entry_draft_for_each_child` and `a_rejected_branch_leaves_the_rng_counter_unchanged` FAIL; `cpus` left out of `StateCopier` (`state_copy.rs:139`) → `the_copy_restores_every_field_of_match_state` and `peers_with_cpu_seats_agree_and_never_exchange_their_inputs` FAIL; outside CPU inputs kept (`cpu/mod.rs:122`) → `outside_inputs_for_a_cpu_seat_are_ignored` FAIL.
+- **Frames.** None compared (no frame oracle in these tasks).
+- **Citations.** `cpu-players.md` "In the match shell" and `match.md` net session match `cpu-seats.ts` (people first, link slot = client id, CPUs have no link), `resolve.ts` (`peopleOf`: slot and team checks count people; no refusal of a CPU-only roster), `net-session.ts` (`people`).
+- **Diff.** HUD hides the bot HUD, tray and FIRE on a turn the page does not own (`GameState.localSeats`, `botHudShown`), checked in DOM tests and in the e2e (0 tray slots on the CPU turn, 1 on the person's). `e2e/cpu-match.ts` excludes the ui-sdk `Meter has no accessible name` warning in this group only; the HEAD run logged no console messages, so it did not mask anything here, but that warning should be fixed at its source rather than filtered.
+- **Verdict.** PASS.

@@ -13,11 +13,11 @@ Seats the simulation plays by itself, added by the room host, at three difficult
 
 ## Done when
 
-- [ ] T-519: behaviour-tree engine, CPU seat, loadout roll, baseline tree, determinism tests
-- [ ] T-520: room directory, client, launch roster and the Add CPU card
-- [ ] T-521: Novice, Advanced and Pro trees and behaviours
-- [ ] T-522: CPU seats in the match shell (network peers, local match, warm-up loadouts)
-- [ ] Independent validator PASS on the batch
+- [x] T-519: behaviour-tree engine, CPU seat, loadout roll, baseline tree, determinism tests
+- [x] T-520: room directory, client, launch roster and the Add CPU card
+- [x] T-521: Novice, Advanced and Pro trees and behaviours
+- [x] T-522: CPU seats in the match shell (network peers, local match, warm-up loadouts)
+- [x] Independent validator PASS on the batch
 
 ## Notes / evidence
 

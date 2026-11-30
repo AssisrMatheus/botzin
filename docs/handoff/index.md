@@ -92,3 +92,5 @@ Latest: [Room heartbeat expiry](2026-11-27-room-heartbeats.md). Previously: [Pub
 [Modern water on Metal](2026-11-27-metal-water.md) covers the missing deep-water triangles.
 
 [End-of-match scoreboard](2026-11-27-scoreboard.md) records the original results layout.
+
+[CPU players](2026-11-30-cpu-players.md) records the behaviour-tree engine, the three difficulties, room seats and what was not checked.

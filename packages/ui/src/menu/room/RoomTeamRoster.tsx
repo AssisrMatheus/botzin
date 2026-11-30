@@ -44,7 +44,7 @@ export type RoomRosterPlayer = {
 
 /** Props of `RoomTeamRoster`. */
 export type RoomTeamRosterProps = PresetThemeProps & {
-  /** The host's Add CPU card under the players; absent unless the team has no CPU and a free slot. */
+  /** The host's Add CPU card under the players; absent unless the team has a free slot. */
   readonly addCpu?: Omit<RoomAddCpuProps, 'cardArtSrc' | 'preset' | 'theme'>;
   /** Team card background artwork URL (`tv01_n` red or `tb01_n` white). */
   readonly cardArtSrc: string;
