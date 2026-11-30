@@ -68,8 +68,10 @@ level 3 after about 107 more, badge 9 after about 190 more.
 2. The directory checks eligibility from the room, asks the accounts worker to write **pending** awards, deletes the
    room and returns the players to the room list.
 3. A new `MatchValidator` Durable Object, named by the match id, receives the replay, re-simulates it with the
-   released validator WASM in checkpoint-sized steps (alarm-driven, inside the 30 s CPU budget each incoming request
-   or alarm gets), computes the awards from its own final state with `packages/progression`, and asks the accounts
+   released validator WASM as fast as the sim runs, never in real time (owner, 2026-11-30): ticks run back to back
+   with no wall-clock pacing, and the only reason to split the work is the 30 s CPU budget each incoming request or
+   alarm gets, so a long match continues in the next step at once (`setAlarm(now)`) from its last checkpoint. It
+   computes the awards from its own final state with `packages/progression`, and asks the accounts
    worker to **commit** them, replacing the pending values, or to **roll back** on an invalid verdict. It then deletes
    its storage.
 4. The UI shows `committed (+pending)`. Ranking, badge, level and the room gate read committed values only.
