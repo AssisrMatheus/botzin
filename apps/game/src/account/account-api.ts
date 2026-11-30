@@ -64,6 +64,8 @@ export type Standing = {
   readonly pendingPoints: number;
   readonly points: number;
   readonly rank: null | number;
+  /** Ranked accounts in all (InfoGui's `TotalRK`); 0 when an older service leaves it out. */
+  readonly total: number;
 };
 
 /** Reads a finite integer, else undefined. */
@@ -85,6 +87,7 @@ export const standing = (
   const patent = integer(body.patent);
   const level = integer(body.level);
   const rank = body.rank === null ? null : integer(body.rank);
+  const total = body.total === undefined ? 0 : integer(body.total);
   if (
     points === undefined ||
     credits === undefined ||
@@ -92,7 +95,8 @@ export const standing = (
     pendingCredits === undefined ||
     patent === undefined ||
     level === undefined ||
-    rank === undefined
+    rank === undefined ||
+    total === undefined
   )
     return undefined;
   return {
@@ -102,7 +106,8 @@ export const standing = (
     pendingCredits,
     pendingPoints,
     points,
-    rank
+    rank,
+    total
   };
 };
 

@@ -1231,7 +1231,8 @@ export function MenuContainer(props: {
         controller.profilePoints(),
         {
           pendingPoints: props.account?.standing()?.pendingPoints,
-          rank: props.account?.standing()?.rank
+          rank: props.account?.standing()?.rank,
+          total: props.account?.standing()?.total ?? undefined
         }
       )
   };

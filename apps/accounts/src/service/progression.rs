@@ -203,6 +203,8 @@ struct ProgressionAnswer {
     level: u8,
     /// Ranking position, `null` when the account has no committed match.
     rank: Option<u32>,
+    /// Ranked accounts in all, InfoGui's `TotalRK` (`script:base/client/ui/InfoGui.gui:311`).
+    total: i64,
 }
 
 /// One row of the ranking answer.
@@ -573,6 +575,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
             };
             let pending = self.store.pending_sum(&row.id).await?;
             let rank = self.rank_of(&row).await?;
+            let total = self.store.count_ranked(None).await?;
             Ok(HttpResponse::json(
                 200,
                 &ProgressionAnswer {
@@ -583,6 +586,7 @@ impl<E: SqlExecutor, C: Clock, R: Entropy, T: TurnstileVerifier, M: EmailAdapter
                     patent: patent(row.points),
                     level: level_u8(row.highest_level),
                     rank,
+                    total,
                 },
             )
             .with_header("Cache-Control", "no-store".to_owned()))

@@ -170,10 +170,10 @@ It lives 300 seconds. The browser gets its own ticket from the public `GET /api/
 
 **Public routes.** Both answer with `Cache-Control: no-store`.
 
-| Route                  | Answer                                                                                                                                              |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET progression`      | 200 `{ points, credits, pendingPoints, pendingCredits, patent, level, rank }` (committed totals, the pending sum, `rank` null when unranked) or 401 |
-| `GET ranking?offset=N` | 200 `{ offset, pageSize: 50, total, entries: [{ position, username, points, patent, level }] }`; committed points only, live; 400 `invalid_offset`  |
+| Route                  | Answer                                                                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET progression`      | 200 `{ points, credits, pendingPoints, pendingCredits, patent, level, rank, total }` (committed totals, the pending sum, `rank` null when unranked, `total` ranked accounts, InfoGui's `rank/total`) or 401 |
+| `GET ranking?offset=N` | 200 `{ offset, pageSize: 50, total, entries: [{ position, username, points, patent, level }] }`; committed points only, live; 400 `invalid_offset`                                                          |
 
 The ranking lists accounts with a committed match, by points, then `points_reached_at`, then creation time. Accounts
 with equal points share a position (1, 1, 3); a page starting inside a tie repeats it. Points have no floor; the
@@ -183,7 +183,7 @@ client shows `max(0, points)`.
 report and on sign-out (which clears it), and caches the last answer per username in `botzin.account.v1.standing`
 so the menu still shows the last known standing when the service is down. The cache only decides how the menu looks:
 the menu takes its points and level (`setStanding`), InfoGui shows `max(0, points)` with the pending sum in brackets
-and the rank, and the room buttons grey from that level; the directory enforces the gate from the seat ticket.
+and `rank/total` (`InfoGui.gui:311`), and the room buttons grey from that level; the directory enforces the gate from the seat ticket.
 
 ## Covers
 

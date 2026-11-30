@@ -207,6 +207,7 @@ fn pending_is_idempotent() {
     assert_eq!(view["pendingCredits"], 30);
     assert_eq!(view["points"], 0);
     assert_eq!(view["rank"], Value::Null);
+    assert_eq!(view["total"], 0);
 }
 
 /// Commit replaces the pending values and applies once.
@@ -234,6 +235,7 @@ fn commit_applies_once() {
     );
     assert_eq!(view["pendingPoints"], 0);
     assert_eq!(view["rank"], 1);
+    assert_eq!(view["total"], 1);
 
     let again = ok(
         &svc,
