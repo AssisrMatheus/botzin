@@ -1,0 +1,51 @@
+# T-523: Ranked account points, validation and ranking (parent)
+
+- **Goal:** G4, G5
+- **Agent:** orchestrator
+- **Oracle:** every child passes its oracle and one independent validator pass; a two-account match with no CPU, played
+  to its verdict over the local stack (directory, accounts and validator workers under `wrangler dev`), shows pending
+  points at once, deletes the room, and commits them after the validator's re-simulation; the same match with one
+  tampered input chunk rolls them back
+- **Attempts:** 0/3
+- **Depends on:** none
+
+## Objective
+
+After a finished match (not a quit), award account points optimistically, re-simulate the match in a fresh Durable
+Object, delete the room, then commit or roll back the points; ranking, badges and the room gate read committed points
+(owner request, 2026-11-30; ADR 0062).
+
+## Done when
+
+- [ ] T-524: progression rules (ADR 0062 table) as one Rust crate, with eligibility (no CPU, more than one client)
+- [ ] T-525: points ledger, ranking and progression routes in the accounts worker (D1)
+- [ ] T-526: signed inputs and commit-reveal seed for ranked matches (INV-NET-007, INV-NET-009; ADR 0020 E, F)
+- [ ] T-527: account identity in rooms (seat tickets from the accounts worker)
+- [ ] T-528: match report, room deletion and the fresh validator Durable Object (ADR 0020 G)
+- [ ] T-529: UI: end-game Bonus and Créditos, room-card badges and ranking, the room gate dialog, the ranking view
+- [ ] Independent validator PASS on the batch
+
+## Notes / evidence
+
+- The original computed Bonus, Créditos, Points, `patent` and `level` on its master server (MASE), whose code is lost.
+  The client reported per client guid, kills, bots alive, dropped and winner (`script:base/server/game.cs:1341-1410`)
+  and asked only when the match began with more than one client and was online (`:1305-1309`). OpenMASE's emulator
+  states the formula is unknown (upstream `7679f46`, `src/progression/progression.go`). botzin.net's rules and ranking
+  pages are empty (fetched 2026-11-30). So the table is ours (owner, 2026-11-30: "I propose, you approve", then "have
+  an adversarial agent validate the points table, then you approve it or not").
+- Room gate (original client): a room button is active iff `allowedLevel >= UserInfo.level`, NOVICE 1, ADVANCED 2,
+  PRO 3 (`script:base/client/ui/mainMenuGui.gui:36,53,70,131-147`). Already ported as `ActionStatus::LevelRestricted`
+  (`packages/classic-menu/src/state.rs` `open_server_list`).
+- Badges: `level_01..09.png` from `client.patent` (`script:base/client/gamelobby.cs:266`).
+- Game-finish trigger: `packages/sim/src/score.rs` `verdict`/`check_game_state` port `checkGameState`
+  (`game.cs:1205-1312`) with the same five call sites; unchanged by this task.
+- Owner decisions 2026-11-30: CPU badges Novice `level_01`, Advanced `level_05`, Pro `level_09`; only matches with
+  no CPU seat award points.
+- Cloudflare free plan only: Containers need Workers Paid, so validation runs the `packages/validator` WASM in a
+  Durable Object (30 s CPU per incoming request; long matches split at replay checkpoints).
+
+## Questions
+
+## Attempt log
+
+Append one entry per attempt ([`../architecture/agent-loop.md`](../../architecture/agent-loop.md#attempt-log-entry)).
