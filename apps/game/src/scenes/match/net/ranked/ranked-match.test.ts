@@ -12,13 +12,14 @@ import { hotSeatSetup } from '../../sim/match-setup.ts';
 import { createFireScript } from '../../sim/scripted-inputs.ts';
 import { loadSimWasm } from '../../sim/sim-wasm.ts';
 import { createNetDriver } from '../net-driver.ts';
-import { readRankFrame } from './handshake.ts';
+import { hexOf, readRankFrame } from './handshake.ts';
 import {
   CHUNK_TICKS,
   createRankedMatch,
   GUEST,
   rankedEligible,
   type RankedReport,
+  type RankKeyRegistration,
   sha256Hex
 } from './ranked-match.ts';
 
@@ -171,6 +172,7 @@ const rankedPair = async (
   }));
   const clock = { now: 0 };
   const reports: RankedReport[][] = [[], []];
+  const registrations: RankKeyRegistration[][] = [[], []];
   const storages = [memoryStorage(), memoryStorage()];
   const ranked = [0, 1].map((index) => {
     const module = modules[index];
@@ -189,6 +191,10 @@ const rankedPair = async (
       /** The test clock. */
       now: () => clock.now,
       people: [0, 1],
+      /** Keeps the registration. */
+      register: (registration) => {
+        registrations[index]?.push(registration);
+      },
       /** Keeps the report. */
       report: (report) => {
         reports[index]?.push(report);
@@ -296,6 +302,7 @@ const rankedPair = async (
     documents: [contentBytes, terrain, new Uint8Array(0)] as const,
     drivers,
     ranked,
+    registrations,
     reports,
     run,
     sessions: sessions,
@@ -315,6 +322,11 @@ describe('the ranked match (T-528)', () => {
     expect(first?.seed()).not.toEqual(pair.setup.seed);
     // A reload of the page finds the settled launch, with its secret, until the report.
     expect(pair.storages[0]?.map.get('botzin.ranked.v1:room-1')).toBeDefined();
+    // Each seat registered its own key and commitment, and the match id both seats derive, before tick 0 (T-528).
+    expect(pair.registrations.map((list) => list.length)).toEqual([1, 1]);
+    expect(pair.sessions.map((session) => session.replayTick())).toEqual([
+      0, 0
+    ]);
 
     pair.run(700);
 
@@ -339,6 +351,20 @@ describe('the ranked match (T-528)', () => {
     expect(reportA.endedAtMs).toBe(1_764_500_000_000);
     expect(reportA.claim.botsPerClient).toBe(1);
     expect(reportA.claim.seats.map(({ seat }) => seat)).toEqual([0, 1]);
+    // The registrations name the reported match and the header's own seat keys and commitments, seat by seat.
+    const header = (
+      valueOf(reportA.replay) as {
+        header: {
+          start: { seats: { commit: ArrayBuffer; key: ArrayBuffer }[] };
+        };
+      }
+    ).header.start.seats.map(({ commit, key }) => ({
+      commit: hexOf(new Uint8Array(commit)),
+      key: hexOf(new Uint8Array(key))
+    }));
+    expect(pair.registrations.flat()).toEqual(
+      header.map((seat) => ({ ...seat, matchId: reportA.matchId }))
+    );
     // The launch is forgotten once reported.
     expect(pair.storages[0]?.map.size).toBe(0);
 

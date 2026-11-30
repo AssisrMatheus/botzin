@@ -266,6 +266,9 @@ export function menuSession(
     },
     /** Collects the selected team and equipment for the shared room. */
     profile: (profile: RoomProfile) => update(client.profile(profile)),
+    // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+    /** Registers the ranked match's per-match key before tick 0; resolves to whether the directory holds it. */
+    rankKey: client.rankKey,
     /** Applies the server's readiness acknowledgement. */
     ready: (value: boolean) => update(client.ready(value)),
     refresh,

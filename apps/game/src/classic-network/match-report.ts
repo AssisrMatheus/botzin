@@ -2,7 +2,7 @@ import type { RankedIdentity } from '../scenes/match/net/ranked/handshake.ts';
 // The match report a seat sends the classic directory at the confirmed verdict (T-528; ADR 0062, section 4): the
 // `finish` op of the directory's MessagePack POST transport (INV-NET-004), and the seat's account identity for the
 // ranked header. The client never waits on either: offline or an error means no points (ADR 0062, "Offline").
-import type { RankedReport } from '../shell/game-bus.ts';
+import type { RankedReport, RankKeyRegistration } from '../shell/game-bus.ts';
 
 /**
  * Fetches the signed-in player's seat ticket from the accounts worker. The session cookie is scoped to
@@ -75,6 +75,42 @@ export const finishFields = (
         matchId: report.matchId,
         replay: report.replay,
         room: member.id,
+        token: member.token
+      }
+    : undefined;
+
+/** A registration field: 64 lower-case hex characters. */
+const HEX_64 = /^[\da-f]{64}$/u;
+
+// spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+/**
+ * The fields of the `rankKey` request (the transport adds `op` and `versions`): the seat's membership, the round it
+ * plays (`launch`) and its per-match key, seed commitment and match id (T-528).
+ * @param member the seat's directory membership: the room id, its bearer token and the launched round
+ * @param member.id the room id
+ * @param member.launch the launched round, or null outside a round
+ * @param member.token the member bearer token
+ * @param registration the key, commitment and match id the ranked match derived
+ * @returns the request fields, or undefined outside a round or for a malformed registration
+ */
+export const rankKeyFields = (
+  member: {
+    readonly id: string;
+    readonly launch: null | string;
+    readonly token: string;
+  },
+  registration: RankKeyRegistration
+) =>
+  member.launch !== null &&
+  HEX_64.test(registration.commit) &&
+  HEX_64.test(registration.key) &&
+  HEX_64.test(registration.matchId)
+    ? {
+        commit: registration.commit,
+        id: member.id,
+        key: registration.key,
+        launch: member.launch,
+        matchId: registration.matchId,
         token: member.token
       }
     : undefined;

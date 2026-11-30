@@ -85,6 +85,11 @@ export type GameEvent =
       readonly type: 'match/report';
     }
   | {
+      /** This seat's per-match key, seed commitment and match id, to register with the room directory (T-528). */
+      readonly registration: RankKeyRegistration;
+      readonly type: 'match/rank-key';
+    }
+  | {
       readonly bytes?: Uint8Array;
       readonly seat: number;
       readonly tick: number;
@@ -292,6 +297,18 @@ export type RankedReport = {
   readonly endedAtMs: number;
   readonly matchId: string;
   readonly replay: Uint8Array;
+};
+
+/**
+ * What a seat of a ranked match registers with the room directory at launch, before tick 0 (`rankKey`,
+ * `docs/specs/networking/classic-directory.md#ranked-key-registration`, T-528): its per-match Ed25519 public key, its
+ * seed commitment and the match id, lower-case hex. The directory ranks only a replay carrying exactly the keys every
+ * seat registered, so no seat can report a match it signed alone.
+ */
+export type RankKeyRegistration = {
+  readonly commit: string;
+  readonly key: string;
+  readonly matchId: string;
 };
 
 /** The spectator's active view controls: the free camera and the trajectory preview. */

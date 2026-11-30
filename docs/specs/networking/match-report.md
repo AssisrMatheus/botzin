@@ -22,6 +22,11 @@ to the net session (`ranked` option of `createMatchNet`):
 - **Session.** The scene creates the session from the setup with the settled seed and attaches the recorder before any
   tick (`attach`: `botzin_net_start_replay` with the header document, then `botzin_net_replay_signer`). A refusal
   leaves the match unranked: it plays and reports nothing.
+- **Registration.** Right after `attach` recorded the header, the ranked side hands its own seat's key, commitment and
+  the match id (`botzin_net_replay_match_id`) to `register`; the scene emits `match/rank-key` and the menu sends the
+  directory's `rankKey` op ([`classic-directory.md`](classic-directory.md#ranked-key-registration)), before tick 0. The
+  match never waits on it: a registration that fails or times out (10 s) only leaves the round unranked. A page
+  reloaded mid-match registers the same values again, which the directory accepts.
 - **Pump.** After every pump that advanced the loop the net session calls `step` and sends what it returns (the
   signature exchange below). A paused, exiting or reconnecting match does not pump, so a quit before the verdict never
   reports.

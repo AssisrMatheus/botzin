@@ -327,6 +327,9 @@ active-match record, the room id (null for a local match) and the versions the r
   reliable channel, again every `SYNC_RETRY_MS`, and a seat that broke it fails the match before any session); each
   pump that advanced the loop sends the ranked side's chunk signatures, and from the first confirmed `over` tick it is
   told the verdict. A pump that does not advance (halted, exiting, reconnecting) does neither, so a quit never reports.
+  Once the session records the signed header, the scene emits `match/rank-key` with the seat's key, commitment and
+  match id for the room directory ([`classic-directory.md`](../../networking/classic-directory.md#ranked-key-registration));
+  nothing waits on it.
 - **Dispose.** Writes the checkpoint, clears the pump and the reconnect timers, closes the link, frees the rollback
   session and the store; a second call does nothing. `leave()` (the bus's `match/leave-round`) first dispatches
   `match/abandoned`, which clears the record and the checkpoint; a plain `dispose` (a page torn down) keeps both, so a

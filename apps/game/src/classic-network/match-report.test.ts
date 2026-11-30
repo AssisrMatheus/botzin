@@ -6,7 +6,12 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import type { RankedReport } from '../shell/game-bus.ts';
 
 import { createClassicNetwork } from './client.ts';
-import { finishFields, readPending, seatIdentity } from './match-report.ts';
+import {
+  finishFields,
+  rankKeyFields,
+  readPending,
+  seatIdentity
+} from './match-report.ts';
 
 const VERSIONS = { assets: 'dev', client: 'dev', sim: 'dev' };
 
@@ -162,6 +167,55 @@ describe('the finish request', () => {
 
     expect(await unseated.finish(REPORT)).toBeUndefined();
     expect(bodies).toEqual([]);
+  });
+});
+
+// spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+describe('the rankKey request', () => {
+  const REGISTRATION = {
+    commit: '33'.repeat(32),
+    key: '11'.repeat(32),
+    matchId: 'ab'.repeat(32)
+  };
+
+  test('names the seat, its launched round, and its key, commitment and match id; nothing outside a round', () => {
+    const member = { id: 'room-1', launch: 'f'.repeat(32), token: 'bearer-1' };
+
+    expect(rankKeyFields(member, REGISTRATION)).toEqual({
+      ...REGISTRATION,
+      id: 'room-1',
+      launch: 'f'.repeat(32),
+      token: 'bearer-1'
+    });
+    expect(
+      rankKeyFields({ ...member, launch: null }, REGISTRATION)
+    ).toBeUndefined();
+    expect(
+      rankKeyFields(member, { ...REGISTRATION, key: 'not hex' })
+    ).toBeUndefined();
+  });
+
+  test('is posted as the `rankKey` op and resolves to whether the directory holds it; an error resolves false', async () => {
+    const bodies = stubDirectory({ registered: true });
+    const network = createClassicNetwork({
+      href: 'https://botzin.test/en/',
+      storage: seatedStorage(),
+      versions: VERSIONS
+    });
+
+    expect(await network.rankKey(REGISTRATION)).toBe(true);
+    expect(bodies).toEqual([
+      {
+        ...REGISTRATION,
+        id: 'room-1',
+        launch: 'f'.repeat(32),
+        op: 'rankKey',
+        token: 'bearer-1',
+        versions: VERSIONS
+      }
+    ]);
+    stubDirectory('Ranked registration closed', 400);
+    expect(await network.rankKey(REGISTRATION)).toBe(false);
   });
 });
 

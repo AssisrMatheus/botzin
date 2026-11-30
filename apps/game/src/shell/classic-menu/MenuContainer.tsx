@@ -554,6 +554,10 @@ export function MenuContainer(props: {
       setAwards(new Map());
       const stopReport = value.onEvent((event) => {
         if (event.type === 'match/report') reportMatch(event.report);
+        // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+        // The ranked key goes to the directory before tick 0 and is never awaited: a failure leaves the round unranked.
+        if (event.type === 'match/rank-key')
+          void session.rankKey(event.registration);
       });
       const confirmed = confirmedResult();
       let saved = false;

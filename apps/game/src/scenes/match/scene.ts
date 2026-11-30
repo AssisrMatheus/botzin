@@ -809,6 +809,10 @@ export const composeMatch = async (
           identity: modules.rankedIdentity(),
           log,
           people,
+          /** Hands the registration to the shell, which sends it to the room directory before tick 0 (never awaited). */
+          register: (registration) => {
+            bus.emit({ registration, type: 'match/rank-key' });
+          },
           /** Hands the report to the shell, which sends it to the room directory (never awaited). */
           report: (report) => {
             bus.emit({ report, type: 'match/report' });

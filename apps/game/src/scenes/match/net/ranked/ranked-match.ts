@@ -8,7 +8,10 @@ import type { RenderSnapshot } from '@botzin/snapshot/types';
 
 import { encode } from '@botzin/codec/msgpack';
 
-import type { RankedReport } from '../../../../shell/game-bus.ts';
+import type {
+  RankedReport,
+  RankKeyRegistration
+} from '../../../../shell/game-bus.ts';
 import type { NetSession, RankedCrypto } from '../../sim/sim-wasm.ts';
 
 import {
@@ -45,7 +48,11 @@ export const GUEST: RankedIdentity = { account: null, level: 1 };
 /** How long a stored launch stays usable after the page that drew it, in milliseconds (a reload mid-match). */
 const STORED_LAUNCH_MS = 6 * 60 * 60 * 1000;
 
-export type { ClaimSeat, RankedReport } from '../../../../shell/game-bus.ts';
+export type {
+  ClaimSeat,
+  RankedReport,
+  RankKeyRegistration
+} from '../../../../shell/game-bus.ts';
 
 /** The facts of the match the replay header names besides the seats and the seed (`ffi/replay.rs`, `HeaderDoc`). */
 export type RankedDocuments = {
@@ -184,9 +191,11 @@ export const rankedEligible = (match: {
 /**
  * Creates the ranked side of one networked match. `people` are the human seats' client ids; `setup` the match setup
  * (its `seed` is replaced by the commit-reveal's); `identity` resolves this seat's account and committed level (a guest:
- * no account, level 1; a rejection counts as a guest). `report` receives the replay and claim at the confirmed verdict,
- * once; a match a seat forged a signature in, or whose recording was refused, reports nothing. A seat that breaks the
- * commit-reveal refuses the match before tick 0 (`join` and `receive` return the failure).
+ * no account, level 1; a rejection counts as a guest). `register` receives this seat's per-match key, commitment and
+ * match id once the recording starts, before tick 0, for the room directory (never awaited: a registration that fails
+ * only leaves the match unranked). `report` receives the replay and claim at the confirmed verdict, once; a match a
+ * seat forged a signature in, or whose recording was refused, reports nothing. A seat that breaks the commit-reveal
+ * refuses the match before tick 0 (`join` and `receive` return the failure).
  */
 // INV-NET-007, INV-NET-009, ADR 0062
 export const createRankedMatch = ({
@@ -198,6 +207,7 @@ export const createRankedMatch = ({
   now = () => performance.now(),
   people,
   random = (bytes) => globalThis.crypto.getRandomValues(bytes),
+  register,
   report,
   roomId,
   setup,
@@ -216,6 +226,8 @@ export const createRankedMatch = ({
   readonly now?: () => number;
   readonly people: readonly number[];
   readonly random?: (bytes: Uint8Array) => Uint8Array;
+  /** Hands this seat's registration to the room directory (`rankKey`), never awaited. */
+  readonly register?: (registration: RankKeyRegistration) => void;
   readonly report: (report: RankedReport) => void;
   readonly roomId: string;
   /** The match setup as the scene built it (`JSON.stringify` of `MatchSetup`). */
@@ -411,7 +423,24 @@ export const createRankedMatch = ({
       const failed =
         created.startReplay(header, 65_536, 43_690) ??
         created.replaySigner(launch.secret);
-      if (failed) disable('recording refused', { message: failed.message });
+      if (failed) {
+        disable('recording refused', { message: failed.message });
+        return;
+      }
+      // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+      // The directory binds the round to every seat's own key (T-528): registered before tick 0, never waited on.
+      // The header seats are in ascending client order (`createRankedHandshake`).
+      const own =
+        launch.seats[
+          [...new Set(people)].sort((a, b) => a - b).indexOf(local ?? -1)
+        ];
+      const matchId = created.replayMatchId();
+      if (own && !(matchId instanceof Error))
+        register?.({
+          commit: own.commit,
+          key: own.key,
+          matchId: hexOf(matchId)
+        });
     },
     /** Whether the ranked side gave up: the match reports nothing. */
     disabled: () => disabled,

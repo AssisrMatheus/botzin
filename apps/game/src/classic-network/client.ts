@@ -16,7 +16,7 @@ import {
 } from '@botzin/transport/classic-room';
 import { formatRoomFragment } from '@botzin/transport/room-url';
 
-import type { RankedReport } from '../shell/game-bus.ts';
+import type { RankedReport, RankKeyRegistration } from '../shell/game-bus.ts';
 
 import { prepareAdmission } from '../pages/_spectator-link.ts';
 import { clearPendingExit } from '../scenes/match/net/pending-exit.ts';
@@ -27,12 +27,16 @@ import {
   fetchSeatTicket,
   finishFields,
   type PendingAward,
+  rankKeyFields,
   readPending
 } from './match-report.ts';
 import { type Membership, parseMembership } from './membership.ts';
 import { activePlayerProfileId, profileRoomStorage } from './player-profile.ts';
 import { legacyRoundKey, openRound, sealRound } from './round-key.ts';
 import { membershipKey } from './tab.ts';
+
+/** How long a `rankKey` registration may take before the round is left unranked, in milliseconds. */
+const RANK_KEY_TIMEOUT_MS = 10_000;
 
 export {
   readPendingExit,
@@ -566,6 +570,31 @@ export const createClassicNetwork = ({
     /** Publishes the local WASM menu's kit before ready. */
     profile: (profile: RoomProfile) =>
       ordered(() => command('profile', { profile })),
+    // spec: docs/specs/networking/classic-directory.md#ranked-key-registration
+    /**
+     * Registers this seat's per-match key, seed commitment and match id for the launched round (the `rankKey` op,
+     * T-528): never ordered behind the room's commands and never awaited by the match. Resolves to whether the directory
+     * holds it; offline, an error or a timeout only leave the round unranked (ADR 0062, "Offline").
+     */
+    rankKey: async (registration: RankKeyRegistration): Promise<boolean> => {
+      const fields = member ? rankKeyFields(member, registration) : undefined;
+      if (!fields) return false;
+      try {
+        const answer = await request(
+          'rankKey',
+          fields,
+          AbortSignal.timeout(RANK_KEY_TIMEOUT_MS)
+        );
+        return (
+          typeof answer === 'object' &&
+          answer !== null &&
+          'registered' in answer &&
+          answer.registered === true
+        );
+      } catch {
+        return false;
+      }
+    },
     /** Updates this tab's ready flag. */
     ready: (ready: boolean) =>
       ordered(async () => {
