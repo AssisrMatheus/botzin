@@ -956,3 +956,54 @@ fn a_departure_is_recorded_and_re_simulates() {
     assert!(reports[1].dropped, "the leaver is dropped");
     assert!(!reports[0].dropped);
 }
+
+/// The leaver's own replay never names its own departure (T-528, ADR 0062 "dropped"; the `HYPOTHESIS` of attempt 3,
+/// confirmed): a session lists only the other seats' departures ([`super::NetSession::departures`]), and the leaver
+/// confirms no tick past its last stamped one, so whatever it exports ends before its departure lands (`last + 1`) and
+/// reads "not dropped" for itself. The validator must take such a replay as silent on that seat, never as a
+/// disagreement with the survivor's (`apps/match-validator`, the dropped rule).
+// ADR 0062
+#[test]
+fn a_leavers_own_replay_ends_before_its_departure_lands() {
+    let fixture = fixture();
+    let env = fixture.env();
+    let mut link = Link::new(0, 0, 0);
+    let run = run_with_setup(
+        &fixture,
+        &mut link,
+        150,
+        [0, 0],
+        &mut |_, client, _| neutral(client),
+        &mut |_, peer| {
+            let limits = super::replay::ReplayLimits {
+                max_ticks: 1_000,
+                max_runs: 1_000,
+            };
+
+            peer.start_recording(header(), limits).unwrap();
+        },
+    );
+    let mut peers = run.peers;
+    let farewell = peers[1].farewell().unwrap();
+
+    assert_eq!(peers[0].receive_departure(&env, &farewell).unwrap(), 1);
+    let [(1, last)] = peers[0].departures()[..] else {
+        panic!("the survivor records the departure");
+    };
+    let leaver = &peers[1];
+
+    assert!(
+        leaver.departures().is_empty(),
+        "a seat never lists its own departure"
+    );
+    assert!(leaver.confirmed_tick() <= last);
+
+    let root = decode(&leaver.export_replay(u32::MAX, "left").unwrap()).unwrap();
+    let end = field(field(&root, "header"), "end");
+
+    assert_eq!(field(end, "departures"), &Value::Array(Vec::new()));
+    assert!(
+        uint(field(end, "tick")) < u64::from(last) + 1,
+        "the leaver's replay ends before its departure lands"
+    );
+}
