@@ -36,7 +36,15 @@ export const installLevers = ({
   inspector: boolean;
   search: string;
 }) => {
-  const registry = createRegistry({ afterFrame: nextFrame, warn });
+  // Content-scope groups (the `cpu` tuning, T-521) are bound by a local match only, so the registry offers them whenever
+  // one is bound; a networked match binds none.
+  /** Offers content-scope groups: only a local match binds one. */
+  const contentAllowed = () => true;
+  const registry = createRegistry({
+    afterFrame: nextFrame,
+    contentAllowed,
+    warn
+  });
   const state = createTestState();
   const unbind = [
     registry.bind(testLevers, {

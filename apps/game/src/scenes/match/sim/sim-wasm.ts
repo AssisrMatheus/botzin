@@ -712,6 +712,41 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       return Array.isArray(parsed) ? parsed.filter(isCpuLoadout) : [];
     };
 
+    /**
+     * The CPU tuning tables (`botzin_sim_cpu_tuning_*`, T-521) for the debug `cpu` lever group: `read` is the tables in
+     * force as the simulation's JSON; `write` sets them (an empty string restores the defaults) and returns 0 when set,
+     * else the refusal (9: no session, 12: a rollback session, 1: not the tables' JSON, 2: a value out of range).
+     */
+    const cpuTuning = {
+      /** The tables in force, as JSON. */
+      read: () => {
+        const length = must('botzin_sim_cpu_tuning_len');
+
+        return new TextDecoder().decode(
+          new Uint8Array(
+            memory.buffer,
+            must('botzin_sim_cpu_tuning_ptr'),
+            length
+          )
+        );
+      },
+      /** Sets the tables from `json`; 0 when set, else the simulation's refusal code. */
+      write: (json: string) => {
+        const buffer = put(new TextEncoder().encode(json));
+
+        try {
+          return must(
+            'botzin_sim_cpu_tuning_set',
+            handle,
+            buffer.pointer,
+            buffer.length
+          );
+        } finally {
+          release(buffer);
+        }
+      }
+    };
+
     /** Releases the match. The session must not be used afterwards. */
     const free = () => {
       invoke('botzin_sim_free', handle);
@@ -724,6 +759,7 @@ export const loadSimWasm = async (bytes: BufferSource) => {
       castTerrainRay,
       castTerrainRayNormal,
       cpuLoadouts,
+      cpuTuning,
       frame,
       frameAt,
       frameBytes,

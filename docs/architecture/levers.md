@@ -65,6 +65,9 @@ for levers.
   only group `installLevers` binds itself: a scene binds its own groups at `activate` through the binder the page passes
   the engine, and `ready()` applies `?levers=` and mounts the panel after the first scene activated; T-391,
   [scene-levers](../specs/game/engine/scene-levers.md#rules)). `?inspector` mounts the panel; without it only the console commands exist.
+- The `cpu` group (T-521, scope `content`) is bound by the local match only, over the simulation's
+  `botzin_sim_cpu_tuning_*` exports (`sim-wasm.ts` `cpuTuning`, `scene.ts` `bindScopedLevers`). A networked match has
+  no local session, so a write throws a clear error (the simulation also refuses a rollback session, code 12).
 - The adapter does not call `.listen()`: it starts an animation-frame loop the Inspector cannot stop. It subscribes
   to the registry and pushes each change into its control, and removes its groups on dispose. The match's Inspector
   is private to `scenes/match/scene.ts`, so the adapter catches it from the first frame it reports, as the T-124 spike did

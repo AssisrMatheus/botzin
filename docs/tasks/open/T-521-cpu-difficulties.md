@@ -72,3 +72,8 @@ src/debug/cpu-levers.test.ts` → 3 pass. Logs: `work/t-521/`.
   the tournament counts wins on score only. The lobby accepts only 15/18/21 s turns.
 - **Next:** independent validation; the orchestrator exposes `botzin_sim_cpu_tuning_*` in
   `scenes/match/sim/sim-wasm.ts` and binds `cpuLevers` with `cpuLeverBindings` in a local debug match.
+
+- **Lever wiring:** `cpu-levers.ts` lint fixed (JSDoc, module order, no unused `NUMBERS`), `bindCpuLevers` and refusal
+  texts added; `sim-wasm.ts` exposes `cpuTuning` (`read`/`write` over `botzin_sim_cpu_tuning_*`); `scene.ts` binds the
+  group over the local session in debug builds (`body.cpuTuning`, `bindScopedLevers`); a networked match throws "needs a
+  local match". Test added for the registry path; docs updated.

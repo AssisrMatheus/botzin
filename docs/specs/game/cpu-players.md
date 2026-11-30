@@ -182,7 +182,8 @@ The values are lever-tunable in development (`cpu` lever group) and written back
   goal families, the utility sharpness, every score weight). The `cpu` lever group
   (`apps/game/src/debug/cpu-levers.ts`) reads and writes them through the debug exports `botzin_sim_cpu_tuning_len`,
   `_ptr` and `_set`; the simulation keeps a lever override per thread, outside the match state, and refuses it for a
-  rollback session, so a networked match always reads the source values (INV-LEVERS-001).
+  rollback session, so a networked match always reads the source values (INV-LEVERS-001). The match scene binds the
+  group over the local session only, in development and debug builds; a write in a networked match throws.
 - **Three trees from shared subtrees** (`cpu/brain/trees.rs`): off turn (a gesture after a kill), after the shot, no
   target, low clock, a finished walk or wall, the turn's plan (re-check the intention, list the goals, start the
   search), thinking, the one weighted choice over the difficulty's goal families, and carrying out the course

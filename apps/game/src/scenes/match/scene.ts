@@ -5,6 +5,7 @@ import { createLogger } from '@botzin/log/logger';
 import { materialColor } from 'three/tsl';
 import { Mesh, MeshBasicNodeMaterial, SphereGeometry } from 'three/webgpu';
 
+import type { CpuTuningPort } from '../../debug/cpu-levers.ts';
 import type { attachInspector } from '../../debug/dev-inspector.ts';
 // The match scene's module: the one definition the registry loads. `resolve` and `planAssets` are the scene's own
 // (T-378); `create` composes the match from the scene's own modules on the engine's renderer (T-393 deleted the old
@@ -32,6 +33,7 @@ import {
   roundSigner,
   roundVerifier
 } from '../../classic-network/round-proof.ts';
+import { bindCpuLevers } from '../../debug/cpu-levers.ts';
 import { DEBUG_BUILD } from '../../debug/debug-build.ts';
 import { trackUniformGroups } from '../../debug/uniform-groups.ts';
 import { devManifest } from '../../engine/assets/dev-assets.ts';
@@ -126,6 +128,8 @@ export type CreateMatchBody = (
   | (MatchSeams & {
       /** Finishes the initial bakes after the startup graphics settings have been applied. */
       readonly bakeInitial?: () => Promise<void>;
+      /** The CPU tuning tables of the local session, which the `cpu` lever group binds (T-521); absent in a production build. */
+      readonly cpuTuning?: CpuTuningPort;
       /** The world's graphics settings, which the `graphics` lever group binds (ADR 0050). */
       readonly graphicsSettings?: GraphicsSettings;
       /** The pipeline's description; a body that has one is measured by the `perf` probe in a debug session (T-452). */
@@ -1393,6 +1397,19 @@ export const composeMatch = async (
     tickMs: simLoop.session()?.tickMs
   });
 
+  /** The local session the `cpu` levers write to; a networked match has none, and says so. */
+  const localSession = () => {
+    const local = simLoop.session();
+
+    if (local === undefined) {
+      throw new Error(
+        'the cpu levers need a local match (a networked match cannot be tuned)'
+      );
+    }
+
+    return local;
+  };
+
   return {
     /** Finishes the load-time rendering work under the scene's loading overlay. */
     bakeInitial: async () => {
@@ -1402,6 +1419,16 @@ export const composeMatch = async (
       await modules.gpuIdle(renderer);
     },
     ...(debugSeam === undefined ? {} : { graphics: debugSeam.graphics }),
+    ...(DEBUG_BUILD
+      ? {
+          cpuTuning: {
+            /** The tables in force; a match without a local session has none. */
+            read: () => localSession().cpuTuning.read(),
+            /** Sets the tables on the local session; a networked match refuses. */
+            write: (json: string) => localSession().cpuTuning.write(json)
+          }
+        }
+      : {}),
     graphicsSettings: matchWorld.graphics,
     match: debugSeam?.match,
     net: debugSeam?.net,
@@ -1472,12 +1499,17 @@ export const composeMatch = async (
 // spec: docs/specs/game/engine/scene-levers.md#rules
 const bindScopedLevers = (
   context: SceneContext<EngineContext>,
-  graphics: GraphicsSettings | undefined
+  graphics: GraphicsSettings | undefined,
+  cpuTuning: CpuTuningPort | undefined
 ) => {
   const binder = context.debug?.levers;
 
   if (binder === undefined) return;
   for (const unbind of bindMatchLevers(binder)) context.disposer.add(unbind);
+  // T-521: the CPU players' tuning tables, over the local session only.
+  if (cpuTuning !== undefined) {
+    context.disposer.add(bindCpuLevers(binder, cpuTuning));
+  }
   if (graphics !== undefined) {
     context.disposer.add(bindGraphicsLevers(binder, graphics));
   }
@@ -1553,7 +1585,7 @@ export const matchSceneOf = (
             ...body.scene,
             /** Validation scenes bind their groups when they activate. */
             activate: () => {
-              bindScopedLevers(context, body.graphicsSettings);
+              bindScopedLevers(context, body.graphicsSettings, body.cpuTuning);
               body.scene.activate();
             }
           }
@@ -1562,7 +1594,7 @@ export const matchSceneOf = (
     if (body.bakeInitial !== undefined) {
       try {
         context.signal.throwIfAborted();
-        bindScopedLevers(context, body.graphicsSettings);
+        bindScopedLevers(context, body.graphicsSettings, body.cpuTuning);
         await context.debug?.levers?.applyInitial?.();
         await body.bakeInitial();
       } catch (error) {
