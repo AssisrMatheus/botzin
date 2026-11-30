@@ -44,7 +44,19 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install --no-self-update
+      # Dependencies and installed cargo binaries survive between runs; only workspace crates recompile.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: publish-site
+      # Turbo's local cache: unchanged workspaces restore their outputs instead of building.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-publish-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-publish-${{ runner.os }}-
       - name: Stamp the latest main commit for publication
         id: source
         env:
@@ -55,7 +67,6 @@ jobs:
           marker=$(git log --first-parent -1 --format=%H -- release.json)
           sha=$(git rev-parse HEAD)
           if [[ "$sha" != "$marker" ]]; then
-            rustup toolchain install --no-self-update
             # Include direct pushes without a contributor changeset. Changesets combines
             # these patch entries with authored notes and propagates dependency bumps.
             {
@@ -117,13 +128,14 @@ jobs:
       - name: Build the stamped release and retain immutable versions
         if: steps.archives.outputs.reuse != 'true'
         run: |
-          rustup toolchain install --no-self-update
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
           mkdir -p work
           cp -R originals/game/base work/assets
           tar --zstd -xf originals/release/browser-inputs.tar.zst
-          pnpm exec turbo run generate
-          pnpm --filter @botzin/account --filter @botzin/classic-menu --filter @botzin/sim --filter @botzin/movie --filter @botzin/terrain run build
+          # Only the game and what it loads: its workspace dependencies and the sim module, built in parallel by
+          # Turbo (the game's own Astro build runs inside stage:release with the release variables).
+          pnpm exec turbo run generate --filter=@botzin/game
+          pnpm exec turbo run build --filter=@botzin/game^... --filter=@botzin/sim
           previous=()
           if [[ -d "$RUNNER_TEMP/previous" ]]; then previous=(--previous "$RUNNER_TEMP/previous"); fi
           pnpm --filter @botzin/game run stage:release "$BOTZIN_VERSION" "${previous[@]}"
@@ -164,18 +176,42 @@ jobs:
           fi
           gh release edit "$tag" --draft=false --latest=false
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SHA"
+      - name: Publish Worker and static assets together
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm --filter @botzin/classic-directory-worker exec wrangler deploy
+
+  # The account worker deploys beside the site, not after it: it shares no build output with the site, and the game
+  # plays without accounts (INV-PLATFORM-004), so a failed account deploy keeps the last one live and never blocks
+  # the site.
+  accounts:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    continue-on-error: true
+    env:
+      CARGO_BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install --no-self-update
+      # Caches ~/.cargo/bin too, so `worker-build` is installed from source once, not on every deploy.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: publish-accounts
       - name: Migrate and publish the account worker
-        # The game plays without accounts (INV-PLATFORM-004): a failed account deploy keeps the last one live and
-        # never blocks the site.
-        continue-on-error: true
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           pnpm --filter @botzin/accounts exec wrangler d1 migrations apply botzin-accounts --remote
           pnpm --filter @botzin/accounts exec wrangler deploy
-      - name: Publish Worker and static assets together
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: pnpm --filter @botzin/classic-directory-worker exec wrangler deploy

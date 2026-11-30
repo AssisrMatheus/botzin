@@ -78,6 +78,11 @@ unwrap_used = "deny"
 [profile.dev.package.botzin-doc-links]
 opt-level = 2
 
+# The release tool runs as a dev build (`stage-release.mjs`) and `release check` hashes every retained file of the site
+# (1.6 GB in CI): unoptimised SHA-256 made that step take about 2.5 minutes. Only the hash crate is optimised.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 # T-026 (ADR 0007, H2): Rust panics abort. rustc enables legacy wasm exceptions on wasm32-unknown-emscripten
 # unless the crate builds with panic=abort; abort keeps the module free of Rust unwinding and independent of
