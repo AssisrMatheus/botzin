@@ -1,5 +1,12 @@
 # @botzin/sim
 
+## 2026.11.30-14.22.32
+
+### Patch Changes
+
+- Publish main commit `ce55d29b41ff6489204dd903d188f2d216fcfdcb`.
+- ce55d29: Every turn now starts with the bot's aim level, so the camera sits level behind the bot as on the first turn.
+
 ## 2026.11.30-2.48.34
 
 ### Patch Changes
