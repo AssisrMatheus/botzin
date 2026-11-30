@@ -185,17 +185,21 @@ struct Script {
     k: u32,
     /// Shots fired.
     fired: u32,
+    /// Equips tray slot 0 before firing, so the shots leave the barrel and the seat counts as having fired (the
+    /// signed fixture, T-528); the T-135 fixtures keep the spike's script without it.
+    equip: bool,
 }
 
 impl Script {
     /// A script for `local`.
-    const fn new(local: u8) -> Self {
+    const fn new(local: u8, equip: bool) -> Self {
         Self {
             local,
             episodes: 0,
             in_active: false,
             k: 0,
             fired: 0,
+            equip,
         }
     }
 
@@ -227,6 +231,13 @@ impl Script {
             (60, true)
         } else {
             (0, false)
+        };
+        // With `equip`, tray slot 0 is equipped two ticks in and the trigger waits until the weapon is up.
+        let fire_from = if self.equip {
+            input.equip_slot = (k == 2).then_some(0);
+            fire_from + 40
+        } else {
+            fire_from
         };
 
         if special && k < 8 {
@@ -269,10 +280,11 @@ struct Played {
     link: (u32, u32),
 }
 
-/// Plays `ticks` confirmed ticks between two peers over a link with 60 ms one way, up to 20 ms of jitter and 2 % loss.
-fn play<P: Peer>(peers: &mut [P; 2], ticks: u32) -> Result<Played, String> {
+/// Plays `ticks` confirmed ticks between two peers over a link with 60 ms one way, up to 20 ms of jitter and 2 % loss;
+/// `equip` selects the script that equips before firing.
+fn play<P: Peer>(peers: &mut [P; 2], ticks: u32, equip: bool) -> Result<Played, String> {
     let tick_ms = peers.first_mut().map_or(0, Peer::tick_ms);
-    let mut scripts = [Script::new(0), Script::new(1)];
+    let mut scripts = [Script::new(0, equip), Script::new(1, equip)];
     let mut queues: [Vec<(u32, Vec<u8>)>; 2] = [Vec::new(), Vec::new()];
     let mut accumulated = [0_u32; 2];
     let mut rng = Lcg(0x7135);
@@ -424,7 +436,7 @@ pub fn record(
             return Err("net session refused its limit or recording".to_owned());
         }
     }
-    let played = play(&mut peers, ticks)?;
+    let played = play(&mut peers, ticks, false)?;
     let take = usize::try_from(ticks).unwrap_or(0);
     let export = |peer: &NativePeer| {
         peer.0
@@ -484,7 +496,7 @@ pub fn record_wasm(
         peer.limit(ticks)?;
     }
     let tick_ms = peers.first_mut().map_or(0, Peer::tick_ms);
-    let played = play(&mut peers, ticks)?;
+    let played = play(&mut peers, ticks, false)?;
     let take = usize::try_from(ticks).unwrap_or(0);
     let [first, second] = &mut peers;
     let hashes = [first.hashes()?, second.hashes()?];
@@ -526,4 +538,211 @@ pub fn record_wasm(
         hashes: hashes.map(|list| list.into_iter().take(take).collect()),
         link: played.link,
     })
+}
+
+/// The fixed per-match secrets of the signed fixture's two seats (the shell draws them at random).
+#[cfg(not(target_arch = "wasm32"))]
+const SIGNED_SECRETS: [[u8; 32]; 2] = [[0x11; 32], [0x22; 32]];
+/// The fixed commit-reveal nonces of the signed fixture's two seats.
+#[cfg(not(target_arch = "wasm32"))]
+const SIGNED_NONCES: [[u8; 32]; 2] = [[0x33; 32], [0x44; 32]];
+
+/// A signed ranked replay recorded by `.wasm` peers and cut at the sim's verdict.
+#[derive(Debug)]
+pub struct Signed {
+    /// The replay, signed by both seats at every checkpoint.
+    pub replay: Vec<u8>,
+    /// The verdict tick (the replay's last tick).
+    pub verdict_tick: u32,
+    /// Each seat's account id and committed level, in client order.
+    pub seats: [(String, u8); 2],
+}
+
+/// Plays a ranked match between two `.wasm` peers (the shipped sim `wasm`, as in the browser) on map `map_id` with the
+/// derived documents `derived`, the seats `seats` (account id and committed level) and the script that equips and fires,
+/// for at most `max_ticks`; finds the tick of the sim's verdict by re-running the confirmed inputs on the linked sim
+/// (`botzin_validator::engine::NativeEngine`), and records the replay up to that tick with both seats' keys,
+/// commit-reveal seed and chunk signatures (T-526 format), as two seats exchanging their signatures would (T-528's
+/// `MatchValidator` fixture: the match is eligible for awards, ADR 0062 section 1).
+///
+/// # Errors
+///
+/// Why the match could not run or reached no verdict within `max_ticks`, or why a recorder refused a tick or a
+/// signature.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn record_signed_wasm(
+    originals: &Originals,
+    derived: &crate::docs::Derived,
+    map_id: &str,
+    wasm: &[u8],
+    seats: [(String, u8); 2],
+    max_ticks: u32,
+) -> Result<Signed, String> {
+    use botzin_sim::net::integrity::{commitment, public_key, seed_from_reveals};
+    use botzin_sim::net::replay::ReplaySeat;
+
+    use crate::wasm_peer::WasmPeer;
+
+    let seed = seed_from_reveals(&SIGNED_NONCES);
+    let setup = setup_json(map_id, seed);
+    let blob = encode_blob(&originals.shapes);
+    let engine = wasmtime::Engine::default();
+    let module = wasmtime::Module::new(&engine, wasm).map_err(|error| error.to_string())?;
+    let make = |id| {
+        WasmPeer::new(
+            &engine,
+            &module,
+            &originals.content,
+            &originals.terrain,
+            setup.as_bytes(),
+            &blob,
+            id,
+        )
+    };
+    let mut peers = [make(0)?, make(1)?];
+
+    for peer in &mut peers {
+        peer.limit(max_ticks)?;
+    }
+    let tick_ms = peers.first_mut().map_or(0, Peer::tick_ms);
+    let played = play(&mut peers, max_ticks, true)?;
+    let [first, _] = &mut peers;
+    let hashes = first.hashes()?;
+    let inputs = |tick: u32| {
+        [0_u8, 1].map(|id| {
+            played
+                .frames
+                .get(&(tick, id))
+                .copied()
+                .unwrap_or_else(|| neutral(id))
+        })
+    };
+    let verdict_tick = verdict_tick(derived, &setup, max_ticks, &inputs)?;
+    let mut header = header(originals, map_id, &sha256_hex(wasm), seed, tick_ms);
+
+    header.seats = seats
+        .iter()
+        .zip(SIGNED_SECRETS.iter().zip(&SIGNED_NONCES))
+        .map(|((account, level), (secret, nonce))| ReplaySeat {
+            key: public_key(secret),
+            account: Some(account.clone()),
+            level: *level,
+            commitment: commitment(nonce),
+            reveal: *nonce,
+        })
+        .collect();
+    let replay = sign_and_export(&header, verdict_tick, &hashes, &inputs)?;
+
+    Ok(Signed {
+        replay,
+        verdict_tick,
+        seats,
+    })
+}
+
+/// The first tick at which the linked sim (`botzin_validator::engine::NativeEngine` over the derived documents)
+/// reaches its verdict with the confirmed `inputs`, at most `max_ticks`.
+///
+/// # Errors
+///
+/// The sim refused the setup or a tick, or reached no verdict.
+#[cfg(not(target_arch = "wasm32"))]
+fn verdict_tick(
+    derived: &crate::docs::Derived,
+    setup: &str,
+    max_ticks: u32,
+    inputs: &impl Fn(u32) -> [ClientInput; 2],
+) -> Result<u32, String> {
+    use botzin_validator::docs::Documents;
+    use botzin_validator::engine::{Engine, NativeEngine};
+
+    let docs = Documents {
+        content: &derived.content,
+        terrain: &derived.terrain,
+        shapes: &derived.shapes,
+    };
+    let mut native = NativeEngine::new("fixture");
+
+    native
+        .create(&docs, setup.as_bytes())
+        .map_err(|code| format!("the linked sim refused the setup ({code})"))?;
+    for tick in 1..=max_ticks {
+        native
+            .step(tick, &inputs(tick))
+            .map_err(|code| format!("the linked sim refused tick {tick} ({code})"))?;
+        if native.outcome(tick).winner_team.is_some() {
+            return Ok(tick);
+        }
+    }
+    Err(format!("no verdict within {max_ticks} ticks"))
+}
+
+/// Records ticks `1..=end` with both seats' recorders (each signing its own checkpoints with its secret), hands each
+/// seat's signatures to the other as the shell does over the match transport, and exports the replay both agree on.
+///
+/// # Errors
+///
+/// A recorder refused its signer, a tick or a signature, or the seats exported different bytes.
+#[cfg(not(target_arch = "wasm32"))]
+fn sign_and_export(
+    header: &ReplayHeader,
+    end: u32,
+    hashes: &[u64],
+    inputs: &impl Fn(u32) -> [ClientInput; 2],
+) -> Result<Vec<u8>, String> {
+    use botzin_sim::net::replay::{CHUNK_TICKS, Recorder};
+
+    let limits = ReplayLimits {
+        max_ticks: end,
+        max_runs: 20_000,
+    };
+    let [mut red, mut white] = [0_u8, 1].map(|_| Recorder::new(header.clone(), [0, 1], limits));
+
+    for (client, (recorder, secret)) in [&mut red, &mut white]
+        .into_iter()
+        .zip(&SIGNED_SECRETS)
+        .enumerate()
+    {
+        recorder
+            .set_signer(u8::try_from(client).unwrap_or(0), secret)
+            .map_err(|error| error.to_string())?;
+    }
+    for tick in 1..=end {
+        let used = inputs(tick);
+        let hash = hashes
+            .get(usize::try_from(tick).unwrap_or(0) - 1)
+            .ok_or("a confirmed hash is missing")?;
+
+        red.record(tick, *hash, &used);
+        white.record(tick, *hash, &used);
+    }
+    for recorder in [&mut red, &mut white] {
+        let _ = recorder
+            .sign_end()
+            .map_err(|error| format!("sign_end: {error:?}"))?;
+    }
+    let checkpoints = (1..=end / CHUNK_TICKS)
+        .map(|chunk| chunk * CHUNK_TICKS)
+        .chain((!end.is_multiple_of(CHUNK_TICKS)).then_some(end));
+
+    for tick in checkpoints {
+        let from_red = red.signature(0, tick);
+        let from_white = white.signature(1, tick);
+
+        for (client, signature, to) in [(0_u8, from_red, &mut white), (1, from_white, &mut red)] {
+            let signature =
+                signature.ok_or_else(|| format!("seat {client} did not sign {tick}"))?;
+
+            to.add_signature(client, tick, &signature)
+                .map_err(|error| format!("seat {client} at {tick}: {error:?}"))?;
+        }
+    }
+    let replay = red
+        .export(end, "verdict")
+        .map_err(|error| error.to_string())?;
+
+    if white.export(end, "verdict").ok().as_ref() != Some(&replay) {
+        return Err("the two seats exported different replays".to_owned());
+    }
+    Ok(replay)
 }

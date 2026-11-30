@@ -554,7 +554,8 @@ Gates: `pnpm --filter @botzin/pwa-stage lint|typecheck|test`.
 ### sim-derive
 
 `pnpm --filter @botzin/sim-derive start derive --content <json> [--terrain <.ter>] --shapes-dir <dir> [--interiors-dir <dir>] --out <dir> [--map world_1]` and
-`pnpm --filter @botzin/sim-derive start fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>] [--map world_1]`
+`pnpm --filter @botzin/sim-derive start fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>] [--map world_1] [--signed <max ticks>]` and
+`pnpm --filter @botzin/sim-derive start stage --docs <dir> --out <dir>`
 
 `--map` is the content's map id (the mission stem): whose statics' shapes are read and, for `fixtures`, the `mapId` of the
 recorded match's setup. Maps with a terrain block require `--terrain`. Omit it for interior-only maps such as `world_2`,
@@ -568,7 +569,13 @@ between two rollback peers over a 60 ms, 2 % loss link and writes `peer0.replay`
 (`case-<name>.replay`) and `cases.json` (name, verdict code, tick, corrupted document byte). With `--sim-wasm` the peers are the shipped
 sim `.wasm` run by `wasmtime` (the replay the `.wasm` validator accepts; the native sim differs in the last bit of `sin`/`cos`/`acos` on the
 real world, `docs/research/headless-resimulator.md`); with `--sim-build` they are the in-process sessions. `--synthetic` needs no original
-file. Relative paths resolve from the working directory (under `pnpm --filter` that is the package directory: write `../../work/...`).
+file. `--signed <max ticks>` (with `--sim-wasm`, T-528) also plays a ranked match between two `.wasm` peers whose script equips
+and fires, cuts it at the sim's verdict and writes it signed by both seats (accounts `acc-red` level 1 and `acc-white` level 2)
+as `signed.replay` with `signed.json` (verdict tick, seats): the `MatchValidator`'s eligible fixture; the synthetic world
+reaches its verdict at tick 3402, so `--signed 4000` suffices. `stage` copies a derived documents directory (what `derive`
+writes) into the content-addressed layout the `MatchValidator` fetches from the game's static assets: `<kind>/<sourceSha256>.json`
+(the manifest entry `{ sourceSha256, sha256 }`, kind `content`, `terrain` or `shapes`) and `blobs/<sha256>` (the derived bytes);
+publish it under the site's `/validation/` path. Relative paths resolve from the working directory (under `pnpm --filter` that is the package directory: write `../../work/...`).
 Output is original-derived: keep it under `work/` (INV-ORIGINALS-002). Last line `PASS` or `FAIL`; exit 0, 1 on `FAIL`, 2 on usage.
 Gates: `pnpm --filter @botzin/sim-derive lint|typecheck|test` (the test needs `pnpm --filter @botzin/sim build` first).
 

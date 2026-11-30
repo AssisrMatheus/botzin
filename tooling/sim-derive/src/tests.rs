@@ -820,3 +820,51 @@ fn world_3_derives_and_its_replays_validate() {
         ],
     );
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+/// T-528: `stage` lays the derived documents out by hash for the `MatchValidator`: each kind's manifest entry under
+/// `<kind>/<sourceSha256>.json` and the bytes under `blobs/<sha256>`, which hash to that name; `derive` then `stage`
+/// round-trips the synthetic world, and a document that does not match its manifest is refused.
+fn stage_lays_the_documents_out_by_hash() {
+    let root = std::env::temp_dir().join(format!("sim-derive-stage-{}", std::process::id()));
+    let docs = root.join("docs");
+    let out = root.join("site");
+    let cwd = std::path::Path::new("/");
+    let run = |args: &[&str]| {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let mut report = Vec::new();
+        let code = crate::cli::run(&args, cwd, &mut report).unwrap();
+
+        (code, String::from_utf8(report).unwrap())
+    };
+    let docs_arg = docs.to_string_lossy().into_owned();
+    let out_arg = out.to_string_lossy().into_owned();
+
+    let (code, report) = run(&["derive", "--synthetic", "--out", &docs_arg]);
+    assert_eq!(code, std::process::ExitCode::SUCCESS, "{report}");
+    let (code, report) = run(&["stage", "--docs", &docs_arg, "--out", &out_arg]);
+    assert_eq!(code, std::process::ExitCode::SUCCESS, "{report}");
+    let manifest = Manifest::parse(&std::fs::read(docs.join("manifest.json")).unwrap()).unwrap();
+
+    for kind in DocKind::ALL {
+        let entry = manifest.entry(kind);
+        let staged: botzin_validator::docs::Entry = serde_json::from_slice(
+            &std::fs::read(
+                out.join(kind.name())
+                    .join(format!("{}.json", entry.source_sha256)),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let blob = std::fs::read(out.join("blobs").join(&entry.sha256)).unwrap();
+
+        assert_eq!(&staged, entry);
+        assert_eq!(botzin_validator::docs::sha256_hex(&blob), entry.sha256);
+    }
+    std::fs::write(docs.join("terrain.ter"), b"changed").unwrap();
+    let (code, report) = run(&["stage", "--docs", &docs_arg, "--out", &out_arg]);
+    assert_eq!(code, std::process::ExitCode::from(1), "{report}");
+    assert!(report.contains("terrain.ter does not match"), "{report}");
+    let _ = std::fs::remove_dir_all(&root);
+}

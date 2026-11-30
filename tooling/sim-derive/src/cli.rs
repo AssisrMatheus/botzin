@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use botzin_log::logger;
 use botzin_validator::docs::sha256_hex;
+use botzin_validator::verdict::DocKind;
 
 use crate::docs::{
     Derived, Originals, blob_keys, derive_for_map, encode_blob, is_interior_key, map_has_terrain,
@@ -25,7 +26,8 @@ synopsis:
   sim-derive derive --content <json> [--terrain <.ter>] --shapes-dir <dir> [--interiors-dir <dir>] --out <dir>
                     [--map world_1]
   sim-derive fixtures --out <dir> --ticks <n> (--sim-wasm <file> | --sim-build <sha256>) [--synthetic | <derive options>]
-                     [--map world_1]
+                     [--map world_1] [--signed <max ticks>]
+  sim-derive stage --docs <dir> --out <dir>
 
 derive    reduces the terrain to its heights and each static's DTS to its Collision-N meshes, checks the result
           against the originals (heights equal, hull planes bit for bit, 4000 casts per shape), and writes
@@ -44,6 +46,14 @@ fixtures  records a two-peer match of <n> ticks through the FFI session with the
           the browser) and peer1.replay is a copy of peer0.replay; with --sim-build they are the in-process
           sessions (the native and the .wasm sim differ in the last bit of sin/cos/acos in the real world, so only
           the former replays validate on the .wasm validator).
+--signed  (fixtures, with --sim-wasm) also plays a ranked match between two .wasm peers whose script equips and
+          fires, for at most <max ticks>, cuts it at the sim's verdict and writes it signed by both seats (accounts
+          acc-red level 1 and acc-white level 2; T-526 format) as signed.replay, with signed.json (verdict tick,
+          seats): the MatchValidator's eligible fixture (T-528).
+stage     copies the derived documents of --docs (what derive writes) into --out in the content-addressed layout the
+          MatchValidator fetches from the game's static assets (T-528, INV-NET-010: derived data only):
+          <kind>/<sourceSha256>.json holds the manifest entry { sourceSha256, sha256 } for kind content, terrain or
+          shapes, and blobs/<sha256> the derived bytes. Publish --out under the site's /validation/ path.
 --map     the content's map id (the mission stem, e.g. iceland): whose statics' shapes are read, and the mapId of the
           recorded match's setup. Default world_1.
 
@@ -73,6 +83,10 @@ struct Options {
     sim_wasm: Option<PathBuf>,
     /// Use the synthetic documents.
     synthetic: bool,
+    /// The most ticks the signed fixture may play before its verdict; `None` writes no signed fixture.
+    signed: Option<u32>,
+    /// The derived documents directory `stage` reads.
+    docs: Option<PathBuf>,
 }
 
 /// Parses the `--flag value` options.
@@ -103,6 +117,8 @@ fn options(args: &[&str], cwd: &Path) -> Option<Options> {
             "--ticks" => parsed.ticks = value.parse().ok()?,
             "--sim-build" => (*value).clone_into(&mut parsed.sim_build),
             "--sim-wasm" => parsed.sim_wasm = Some(cwd.join(value)),
+            "--signed" => parsed.signed = Some(value.parse().ok()?),
+            "--docs" => parsed.docs = Some(cwd.join(value)),
             _ => return None,
         }
     }
@@ -368,9 +384,111 @@ fn run_fixtures(options: &Options) -> Result<Vec<String>, String> {
         recorded.hashes[0] == recorded.hashes[1]
     ));
     lines.push(format!("tamper cases: {}", cases.len()));
+    let mut files = cases.len() + 2;
+
+    if let Some(max_ticks) = options.signed {
+        let wasm = wasm.as_deref().ok_or("--signed needs --sim-wasm")?;
+
+        lines.push(write_signed(
+            out,
+            &originals,
+            &derived,
+            &options.map,
+            wasm,
+            max_ticks,
+        )?);
+        files += 2;
+    }
     lines.push(format!(
-        "PASS sim-derive fixtures: {} files in {}",
-        cases.len() + 2,
+        "PASS sim-derive fixtures: {files} files in {}",
+        out.display()
+    ));
+    Ok(lines)
+}
+
+/// Plays, signs and writes the signed fixture (`signed.replay`, `signed.json`) into `out`; returns its report line.
+fn write_signed(
+    out: &Path,
+    originals: &Originals,
+    derived: &Derived,
+    map: &str,
+    wasm: &[u8],
+    max_ticks: u32,
+) -> Result<String, String> {
+    let signed = crate::record::record_signed_wasm(
+        originals,
+        derived,
+        map,
+        wasm,
+        [("acc-red".to_owned(), 1), ("acc-white".to_owned(), 2)],
+        max_ticks,
+    )?;
+    let seats: Vec<serde_json::Value> = signed
+        .seats
+        .iter()
+        .zip(0_u8..)
+        .map(|((account, level), client)| {
+            serde_json::json!({ "client": client, "account": account, "level": level })
+        })
+        .collect();
+
+    write(&out.join("signed.replay"), &signed.replay)?;
+    write(
+        &out.join("signed.json"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "file": "signed.replay",
+            "verdictTick": signed.verdict_tick,
+            "seats": seats,
+        }))
+        .map_err(|error| error.to_string())?
+        .as_bytes(),
+    )?;
+    Ok(format!(
+        "signed.replay: {} bytes, verdict at tick {}",
+        signed.replay.len(),
+        signed.verdict_tick
+    ))
+}
+
+/// `stage`: the content-addressed validation layout of a derived documents directory.
+fn run_stage(options: &Options) -> Result<Vec<String>, String> {
+    let docs = options.docs.as_ref().ok_or("--docs is required")?;
+    let out = options.out.as_ref().ok_or("--out is required")?;
+    let manifest = botzin_validator::docs::Manifest::parse(&read(&docs.join("manifest.json"))?)?;
+    let mut lines = vec![
+        format!("# sim-derive stage: {}", docs.display()),
+        String::new(),
+    ];
+
+    for (kind, file) in [
+        (DocKind::Content, "content.json"),
+        (DocKind::Terrain, "terrain.ter"),
+        (DocKind::Shapes, "shapes.blob"),
+    ] {
+        let entry = manifest.entry(kind);
+        let bytes = read(&docs.join(file))?;
+
+        if sha256_hex(&bytes) != entry.sha256 {
+            return Err(format!("{file} does not match its manifest entry"));
+        }
+        write(
+            &out.join(kind.name())
+                .join(format!("{}.json", entry.source_sha256)),
+            serde_json::to_string(entry)
+                .map_err(|error| error.to_string())?
+                .as_bytes(),
+        )?;
+        write(&out.join("blobs").join(&entry.sha256), &bytes)?;
+        lines.push(format!(
+            "{}: {} -> blobs/{} ({} bytes)",
+            kind.name(),
+            entry.source_sha256,
+            entry.sha256,
+            bytes.len()
+        ));
+    }
+    lines.push(format!(
+        "PASS sim-derive stage: 3 documents in {}",
         out.display()
     ));
     Ok(lines)
@@ -388,8 +506,9 @@ pub fn run(args: &[String], cwd: &Path, out: &mut impl Write) -> io::Result<Exit
             write!(out, "{HELP}")?;
             return Ok(ExitCode::SUCCESS);
         }
-        [command @ ("derive" | "fixtures"), rest @ ..] => match options(rest, cwd) {
+        [command @ ("derive" | "fixtures" | "stage"), rest @ ..] => match options(rest, cwd) {
             Some(parsed) if *command == "derive" => run_derive(&parsed),
+            Some(parsed) if *command == "stage" => run_stage(&parsed),
             Some(parsed) => run_fixtures(&parsed),
             None => {
                 writeln!(out, "bad arguments\n\n{HELP}")?;
