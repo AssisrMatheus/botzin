@@ -70,6 +70,21 @@ const matchIdOf = (replay: Uint8Array) => {
 };
 const MATCH = matchIdOf(SIGNED);
 
+/** The per-match seat keys of a replay's header, lower-case hex in seat order. */
+const keysOf = (replay: Uint8Array) => {
+  const decoded = decode(replay);
+  if (decoded instanceof Error) throw decoded;
+  return (
+    decoded.value as { header: { start: { seats: { key: ArrayBuffer }[] } } }
+  ).header.start.seats.map(({ key }) =>
+    Array.from(new Uint8Array(key), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('')
+  );
+};
+/** The keys the seats registered with the directory at launch: the fixture's own. */
+const KEYS = keysOf(SIGNED);
+
 /** The seats as the room seated them (the directory's seat tickets); the fixture's teams are 1 and 2. */
 const SEATS: RankedSeat[] = [
   { account: 'acc-red', level: 1, seat: 0, team: 1 },
@@ -115,6 +130,23 @@ const ofAnotherMatch = (replay: Uint8Array) => {
     ...root,
     padding: 'another match',
     signatures: { ...root.signatures, matchId: matchId.buffer }
+  });
+};
+
+/** `replay` whose header records that `client` left after its tick `last` (`header.end.departures`), at another length. */
+const withDeparture = (replay: Uint8Array, client: number, last: number) => {
+  const decoded = decode(replay);
+  if (decoded instanceof Error) throw decoded;
+  const root = decoded.value as {
+    header: { end: Record<string, unknown> };
+  };
+  return encode({
+    ...root,
+    header: {
+      ...root.header,
+      end: { ...root.header.end, departures: [[client, last]] }
+    },
+    padding: 'departure'
   });
 };
 
@@ -336,6 +368,7 @@ const start = (validator: MatchValidator, replay = SIGNED) =>
     channel: 2,
     endedAt: Math.floor(T0 / 1000),
     expectedReports: 2,
+    keys: KEYS,
     matchId: MATCH,
     replay,
     seat: 1,
@@ -611,6 +644,7 @@ describe('MatchValidator', () => {
       channel: 2,
       endedAt: 0,
       expectedReports: 2,
+      keys: KEYS,
       matchId: MATCH,
       replay: SIGNED,
       seat: 1,
@@ -650,6 +684,101 @@ describe('MatchValidator', () => {
         replay: OTHER_SEAT,
         seat: 0
       });
+      await drain(store, validator);
+      expect({ name, route: accounts.calls.at(-1)?.route }).toEqual({
+        name,
+        route: expected
+      });
+    }
+  });
+
+  test('a replay whose header keys are not the registered ones is refused at /start and /report, and invalid when stored', async () => {
+    const validator = createValidator(
+      store,
+      accounts,
+      assets,
+      { COLLECT_MS: '1' },
+      fake(new Map([[SIGNED.length, outcomeOf()]]))
+    );
+    const foreign = ['55'.repeat(32), '66'.repeat(32)];
+    // Keys missing or malformed: not a start the directory sends.
+    for (const keys of [undefined, ['xy'], [KEYS[0]]])
+      expect(
+        await post(validator, 'start', {
+          channel: 2,
+          endedAt: 0,
+          expectedReports: 2,
+          ...(keys ? { keys } : {}),
+          matchId: MATCH,
+          replay: SIGNED,
+          seat: 1,
+          seats: SEATS
+        })
+      ).toBe(400);
+    // The real match under keys no seat registered: a match one seat could have signed alone.
+    expect(
+      await post(validator, 'start', {
+        channel: 2,
+        endedAt: 0,
+        expectedReports: 2,
+        keys: foreign,
+        matchId: MATCH,
+        replay: SIGNED,
+        seat: 1,
+        seats: SEATS
+      })
+    ).toBe(400);
+    expect(store.data.size).toBe(0);
+    expect(await start(validator)).toBe(202);
+    // A stored match whose registered keys differ from the replay's header rolls back, however valid the replay.
+    const meta = store.data.get('meta') as { keys: string[] };
+    meta.keys = foreign;
+    expect(
+      await post(validator, 'report', {
+        matchId: MATCH,
+        replay: OTHER_SEAT,
+        seat: 0
+      })
+    ).toBe(400);
+    setSystemTime(new Date(T0 + 1));
+    await drain(store, validator);
+    expect(accounts.routes()).toEqual(['rollback']);
+  });
+
+  test("a leaver's own replay, which ends before its departure lands, never voids the match the stayer's replay proves", async () => {
+    // Red (seat 0) left after its tick 50: the stayer's replay records it and runs to the verdict; the leaver's own
+    // replay stops at its last stamped tick, so it shows red still playing.
+    const STAYER = withDeparture(SIGNED, 0, 50);
+    for (const [name, leaverTicks, expected] of [
+      ['ends before the departure lands', 50, 'commit'],
+      // A replay that runs past tick 51 and still shows red playing contradicts the departure: void.
+      ['runs past the departure', 51, 'rollback']
+    ] as const) {
+      store = createStorage();
+      accounts = createAccounts();
+      const validator = createValidator(
+        store,
+        accounts,
+        assets,
+        { COLLECT_MS: '1' },
+        fake(
+          new Map([
+            [
+              OTHER_SEAT.length,
+              outcomeOf({ ticks: leaverTicks, winnerTeam: null })
+            ],
+            [STAYER.length, outcomeOf({ dropped: true })]
+          ])
+        )
+      );
+      expect(await start(validator, STAYER)).toBe(202);
+      expect(
+        await post(validator, 'report', {
+          matchId: MATCH,
+          replay: OTHER_SEAT,
+          seat: 0
+        })
+      ).toBe(200);
       await drain(store, validator);
       expect({ name, route: accounts.calls.at(-1)?.route }).toEqual({
         name,

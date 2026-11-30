@@ -16,16 +16,19 @@ request is a `POST` with a MessagePack body and the header `X-Botzin-Service-Sec
 (401 without or with another value, compared in constant time; 503 when the worker has no secret). The body's
 `matchId` (1 to 64 of `A-Za-z0-9._-`, else 400) names the Durable Object (`idFromName`).
 
-| Route     | Body                                                                  | Answer                                                                       |
-| --------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `/start`  | `{ matchId, endedAt, channel, expectedReports, seat, seats, replay }` | 202, 409 when this match already started, 400 `other_match`                  |
-| `/report` | `{ matchId, seat, replay }`: another seat's replay of the match       | 200 `{ kept }` (false once collecting ended), 404 unknown, 400 `other_match` |
-| `/void`   | `{ matchId }`: the directory could not write the pending awards       | 200, 404 unknown                                                             |
+| Route     | Body                                                                        | Answer                                                                       |
+| --------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `/start`  | `{ matchId, endedAt, channel, expectedReports, seat, seats, keys, replay }` | 202, 409 when this match already started, 400 `other_match`                  |
+| `/report` | `{ matchId, seat, replay }`: another seat's replay of the match             | 200 `{ kept }` (false once collecting ended), 404 unknown, 400 `other_match` |
+| `/void`   | `{ matchId }`: the directory could not write the pending awards             | 200, 404 unknown                                                             |
 
 `seats` are the room's seats as the directory seated them from the seat tickets: `{ seat, account | null, level, team }`.
-Every replay is bound to the object's match: one whose header `signatures.matchId` (lower-case hex) is not the match id
-is refused with 400 `other_match` and never stored, and a stored one that names another match is invalid when
-validated, so a seat cannot void the match with a valid replay of another of its matches.
+`keys` are each seat's per-match public key as the seat registered it with the directory before tick 0 (64 lower-case
+hex, seat order, one per seat, else 400; [`classic-directory.md`](classic-directory.md#ranked-key-registration)).
+Every replay is bound to the object's match: one whose header `signatures.matchId` (lower-case hex) is not the match id,
+or whose header seat keys are not `keys`, is refused with 400 `other_match` and never stored, and a stored one that
+does not match is invalid when validated (as is every replay of a match stored without `keys`). So a seat cannot void
+the match with a valid replay of another of its matches, nor prove a match it signed alone with keys of its own.
 
 ## Lifecycle
 
@@ -43,7 +46,12 @@ validated, so a seat cannot void the match with a valid replay of another of its
    ticks; the earliest stored on a tie) decides, because each carries every seat's checkpoint signatures: a seat cannot
    cut its own replay short of the verdict so that it awards nothing. Its outcome's seats must carry exactly the
    directory's accounts and levels, else roll back. Valid replays that disagree on who dropped void the match (ADR 0062
-   section 1). Otherwise the awards come from `botzin_progression::award` (`@botzin/progression-wasm`) over the
+   section 1). A replay that ends before a departure lands (tick `last + 1` of the departure the other replay's
+   `header.end.departures` records) cannot record it and is silent on that seat, not a disagreement: a leaver's own
+   replay stops at its last stamped tick and never names its own departure (`NetSession::departures` lists only the
+   other seats; `a_leavers_own_replay_ends_before_its_departure_lands`), so it cannot void the match to dodge its loss.
+   A replay that runs past the landing tick and still shows the seat playing does disagree: that catches a departure a
+   remaining seat made up. Otherwise the awards come from `botzin_progression::award` (`@botzin/progression-wasm`) over the
    re-simulated facts: verdict reached (a winning team), round 2 reached, every human seat fired, no CPU seat, the room
    channel, the bots per client, each seat's team, kills, alive, dropped, won and signed level, and the decay index from
    accounts `decay-index`.

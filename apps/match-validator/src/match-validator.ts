@@ -98,6 +98,12 @@ type Meta = {
   decision?: Decision;
   endedAt: number;
   expected: number;
+  /**
+   * Each seat's per-match public key as the seat registered it with the directory (hex, seat order; T-528): a replay
+   * whose header carries other keys is not of this match. Absent in a meta stored before the registration: then no
+   * replay is of this match, and it rolls back.
+   */
+  keys?: string[];
   matchId: string;
   phase: 'collecting' | 'settling' | 'validating';
   /** The seat of each stored replay, in arrival order. */
@@ -138,12 +144,51 @@ const replayOf = (value: unknown) =>
 
 /**
  * Whether `replay`'s signed header names `matchId` (`signatures.matchId`, which the validator checks against the start
- * record and every checkpoint signature): only a replay of this object's match is kept or validated, so a seat cannot
- * void the match with a valid replay of another of its matches.
+ * record and every checkpoint signature) and carries exactly the seat `keys` the seats registered with the directory at
+ * launch: only a replay of this object's match is kept or validated, so a seat cannot void the match with a valid
+ * replay of another of its matches, nor prove one it signed alone with keys of its own.
  */
 // spec: docs/specs/networking/match-validator.md#lifecycle
-const ofMatch = (replay: Uint8Array, matchId: string) =>
-  replayFacts(replay)?.matchId === matchId;
+const ofMatch = (
+  replay: Uint8Array,
+  matchId: string,
+  keys: readonly string[] | undefined
+) => {
+  const facts = replayFacts(replay);
+  return (
+    facts?.matchId === matchId &&
+    facts.keys.length === keys?.length &&
+    keys.every((key, seat) => facts.keys[seat] === key)
+  );
+};
+
+/** A per-match public key as the directory forwards it: 64 lower-case hex characters. */
+const KEY = /^[0-9a-f]{64}$/u;
+
+/** A valid replay as the dropped rule reads it: its re-simulated outcome and the departures its header records. */
+type DroppedView = {
+  departures: readonly (readonly [number, number])[];
+  outcome: Outcome;
+};
+
+/**
+ * Whether two valid replays of one match disagree on who dropped (ADR 0062 section 1). A replay that ends before a
+ * departure lands (`last + 1`, the tick after which every peer runs the leave) cannot record it, so it is silent on that
+ * seat rather than saying "not dropped": a leaver's own replay stops at its last stamped tick and never names its own
+ * departure (`NetSession::departures` lists only the other seats), so it could otherwise void the match the stayer's
+ * replay proves and dodge the leaver's loss. A replay that runs past the landing tick and still shows the seat playing
+ * does disagree: that is how a departure a remaining seat made up is caught.
+ */
+// spec: docs/specs/networking/match-validator.md#lifecycle
+const disagrees = (a: DroppedView, b: DroppedView) =>
+  a.outcome.seats.some(({ client, dropped }) => {
+    const other = b.outcome.seats.find((seat) => seat.client === client);
+    if (!other) return true;
+    if (other.dropped === dropped) return false;
+    const [leaving, staying] = dropped ? [a, b] : [b, a];
+    const departure = leaving.departures.find(([seat]) => seat === client);
+    return departure === undefined || staying.outcome.ticks >= departure[1] + 1;
+  }) || a.outcome.seats.length !== b.outcome.seats.length;
 
 /** The validator of one match. */
 export class MatchValidator {
@@ -326,7 +371,7 @@ export class MatchValidator {
    * section 1).
    */
   // spec: docs/specs/networking/match-validator.md#lifecycle
-  private decide(meta: Meta): Decision {
+  private async decide(meta: Meta): Promise<Decision> {
     const valid = meta.verdicts.flatMap(({ code, outcome }, index) =>
       code === 0 && outcome ? [{ index, outcome }] : []
     );
@@ -360,12 +405,22 @@ export class MatchValidator {
       ) !== seated(meta.seats)
     )
       return { kind: 'rollback', reason: 'seats differ from the room' };
-    /** Who dropped, as `[client, dropped]`, comparable as text. */
-    const dropped = (seats: Outcome['seats']) =>
-      JSON.stringify(seats.map(({ client, dropped: gone }) => [client, gone]));
     // ADR 0062 section 1: valid replays of one match that disagree on who dropped void it.
-    const disagree = valid.some(
-      (other) => dropped(other.outcome.seats) !== dropped(outcome.seats)
+    const departures = await Promise.all(
+      valid.map(async ({ index }) => {
+        const stored = replayOf(
+          await this.state.storage.get(`replay/${String(index)}`)
+        );
+        return (stored ? replayFacts(stored)?.departures : undefined) ?? [];
+      })
+    );
+    const primaryDepartures =
+      departures[valid.indexOf(primary)] ?? ([] as [number, number][]);
+    const disagree = valid.some((other, at) =>
+      disagrees(
+        { departures: primaryDepartures, outcome },
+        { departures: departures[at] ?? [], outcome: other.outcome }
+      )
     );
     return { disagree, kind: 'award', primary: primary.index };
   }
@@ -397,7 +452,7 @@ export class MatchValidator {
         report: 'INVALID tick=0 malformed replay',
         tick: 0
       };
-    if (!ofMatch(replay, meta.matchId))
+    if (!ofMatch(replay, meta.matchId, meta.keys))
       return {
         code: 1,
         outcome: null,
@@ -439,7 +494,7 @@ export class MatchValidator {
       !meta.seats.some(({ seat }) => seat === body.seat)
     )
       return answer(400, { error: 'invalid_request' });
-    if (!ofMatch(replay, meta.matchId))
+    if (!ofMatch(replay, meta.matchId, meta.keys))
       return answer(400, { error: 'other_match' });
     if (meta.phase !== 'collecting' || meta.reports.includes(body.seat))
       return answer(200, { kept: false });
@@ -486,10 +541,13 @@ export class MatchValidator {
       typeof body.channel !== 'number' ||
       typeof body.endedAt !== 'number' ||
       typeof body.expectedReports !== 'number' ||
-      typeof body.seat !== 'number'
+      typeof body.seat !== 'number' ||
+      !Array.isArray(body.keys) ||
+      body.keys.length !== body.seats.length ||
+      !body.keys.every((key) => typeof key === 'string' && KEY.test(key))
     )
       return answer(400, { error: 'invalid_request' });
-    if (!ofMatch(replay, body.matchId))
+    if (!ofMatch(replay, body.matchId, body.keys))
       return answer(400, { error: 'other_match' });
     const now = Date.now();
     const meta: Meta = {
@@ -498,6 +556,7 @@ export class MatchValidator {
       deadline: now + tunable(this.env.TIMEOUT_MS, DEFAULTS.TIMEOUT_MS),
       endedAt: body.endedAt,
       expected: body.expectedReports,
+      keys: body.keys,
       matchId: body.matchId,
       phase: 'collecting',
       reports: [body.seat],
@@ -562,7 +621,7 @@ export class MatchValidator {
         report: verdict.report
       });
     }
-    meta.decision = this.decide(meta);
+    meta.decision = await this.decide(meta);
     meta.phase = 'settling';
   }
 
